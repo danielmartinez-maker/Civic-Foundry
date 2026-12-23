@@ -69,7 +69,7 @@ pub struct Works<'a> {
 }
 
 impl City {
-    fn address(&self, cell: usize) -> Address {
+    pub fn address(&self, cell: usize) -> Address {
         Address::new(cell, self.world.terrain().grid.width)
     }
 

@@ -108,6 +108,20 @@ pub enum ControlRefusal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidVehicle;
 
+/// The turn from a street onto an edge. Without a street on that edge, the only turn there is.
+fn turn_onto(network: &Network, [from, at]: [usize; 2], next: Option<&str>) -> Option<TurnCells> {
+    let onto = next.and_then(|name| network.edge_cells(name));
+    let onto = onto.filter(|edge| edge[0] == at);
+    if let Some(turn) = onto.and_then(|[_, to]| network.turn_through([from, at, to])) {
+        return Some(network.turn_cells(turn));
+    }
+    let way = network.way_through([from, at])?;
+    match network.turns_after(way) {
+        [only] => Some(network.turn_cells(only)),
+        _ => None,
+    }
+}
+
 /// Junctions and turns are given by position in the network, which must be the
 /// one that `keep_existing` saw last.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -195,6 +209,46 @@ impl Junctions {
         Ok(junctions)
     }
 
+    /// Adds those who wait in a save from before V10. `next` gives the edge that a vehicle
+    /// takes after the junction, or `None` if there is no such vehicle.
+    pub fn restore_old_queues<'a>(
+        &mut self,
+        saved: &BTreeMap<String, Vec<OldApproach>>,
+        network: &Network,
+        next: impl Fn(&str) -> Option<Option<&'a str>>,
+    ) -> Result<(), InvalidJunctions> {
+        for (node, approaches) in saved {
+            let at = network.node_cell(node).ok_or(InvalidJunctions)?;
+            for approach in approaches {
+                let edge = network.edge_cells(&approach.incoming_edge_id);
+                let from = edge.filter(|edge| edge[1] == at).ok_or(InvalidJunctions)?[0];
+                for entry in &approach.entries {
+                    let next = next(&entry.vehicle_id).ok_or(InvalidJunctions)?;
+                    let turn = turn_onto(network, [from, at], next).ok_or(InvalidJunctions)?;
+                    let vehicle = entry.vehicle_id.clone();
+                    if self.vehicles.contains(&vehicle) {
+                        return Err(InvalidJunctions);
+                    }
+                    if entry.released {
+                        self.vehicles.insert(vehicle.clone());
+                        let released = self.released.entry(at).or_default();
+                        released.push(Released { vehicle, turn });
+                        released.sort_by(|a, b| compare_ids(&a.vehicle, &b.vehicle));
+                        continue;
+                    }
+                    let queued = SavedQueued {
+                        vehicle_id: vehicle,
+                        traveler_weight: entry.traveler_weight,
+                        queued_tick: entry.queued_tick,
+                        priority: entry.priority,
+                    };
+                    self.enqueue(turn, queued.try_into()?);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// As in a save, in the order of names.
     pub fn saved(&self, network: &Network) -> SavedJunctions {
         let mut saved = SavedJunctions::default();
@@ -255,7 +309,7 @@ impl Junctions {
 
     /// As in saves from before V10, by junction and then by the street that those who
     /// wait come from. Later saves still have it.
-    pub fn saved_by_street(&self, network: &Network) -> HashMap<String, Vec<OldApproach>> {
+    pub fn saved_by_street(&self, network: &Network) -> BTreeMap<String, Vec<OldApproach>> {
         let mut entries: BTreeMap<(usize, String), Vec<Queued>> = BTreeMap::new();
         let mut released = entries.clone();
         for ([from, at, _], queue) in &self.queues {
@@ -274,7 +328,7 @@ impl Junctions {
                 is_emergency: false,
             });
         }
-        let mut saved: HashMap<_, Vec<_>> = HashMap::new();
+        let mut saved: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for (key, mut waiting) in entries {
             let mut released = released.remove(&key).unwrap_or_default();
             waiting.sort_by(Queued::order);

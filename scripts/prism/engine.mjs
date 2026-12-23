@@ -310,8 +310,38 @@ class PrismEngine {
         `Prism city: ${CITY_ERRORS[code - 1] ?? `error ${code}`}`,
       );
     });
+    return this.#city(at);
+  }
+
+  #city(at) {
+    if (!at) throw new Error("Prism city: cannot start");
     const world = this.#held(this.#exports.prism_city_world(at));
     return new City(this.#exports, at, world);
+  }
+
+  /** Where a new game starts, or the city with people. */
+  scenario(isLiving) {
+    return this.#city(this.#exports.prism_city_scenario(isLiving ? 1 : 0));
+  }
+
+  /** An empty city on a new map. */
+  newCity({ seed, width, height, preset, funds }) {
+    const { prism_city_found } = this.#exports;
+    const code = WORLD_FORM_PRESETS.indexOf(preset);
+    return this.#city(prism_city_found(seed, width, height, code, funds));
+  }
+
+  /** An empty city on a player's elevation map. */
+  importCity(text) {
+    const { memory, prism_alloc, prism_free, prism_city_import } =
+      this.#exports;
+    const bytes = new TextEncoder().encode(text);
+    const words = Math.ceil(bytes.length / 8) + 1;
+    const input = prism_alloc(words);
+    new Uint8Array(memory.buffer, input, bytes.length).set(bytes);
+    const at = prism_city_import(input, bytes.length);
+    prism_free(input, words);
+    return this.#city(at);
   }
 
   /** Makes a world from the text of a player's elevation map. */

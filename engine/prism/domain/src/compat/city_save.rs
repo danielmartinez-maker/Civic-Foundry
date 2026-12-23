@@ -1,6 +1,6 @@
 //! Imports the land and geography projection of Civic Foundry saves.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -183,7 +183,7 @@ pub struct SavedCity {
     pub traffic: SavedTraffic,
     /// Since V10, `transportation3R` has all this and more.
     #[serde(default)]
-    pub intersections: Option<HashMap<String, Vec<OldApproach>>>,
+    pub intersections: Option<BTreeMap<String, Vec<OldApproach>>>,
     #[serde(default)]
     pub pavement_wear: Option<Vec<SavedWear>>,
     #[serde(default, rename = "transportation3R")]
@@ -339,14 +339,14 @@ pub struct SavedStreetTimes {
 }
 
 /// Those who wait at a junction and come from one street.
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OldApproach {
     pub incoming_edge_id: String,
     pub entries: Vec<OldQueued>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OldQueued {
     pub vehicle_id: String,
@@ -569,7 +569,7 @@ pub struct SavedWasteSite {
 #[serde(rename_all = "camelCase")]
 pub struct ServiceCache {
     pub demand: ServiceDemand,
-    pub access_by_building: HashMap<String, SavedAccess>,
+    pub access_by_building: BTreeMap<String, SavedAccess>,
     pub neighborhood: Neighborhoods,
     pub education: Schooling,
     /// In the last ten ticks.
@@ -604,7 +604,7 @@ pub struct CachedUtilities {
     pub power: SupplyTotals,
     pub water: SupplyTotals,
     /// By name.
-    pub per_building: HashMap<String, Supplied>,
+    pub per_building: BTreeMap<String, Supplied>,
 }
 
 /// Power or water in the whole city.
@@ -775,7 +775,7 @@ pub struct Schooling {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Neighborhoods {
-    pub per_building: HashMap<String, SavedQuality>,
+    pub per_building: BTreeMap<String, SavedQuality>,
     #[serde(flatten)]
     pub average: SavedServiceQuality,
 }
@@ -819,7 +819,7 @@ pub enum Issue {
 #[serde(rename_all = "camelCase")]
 pub struct ServiceDemand {
     pub eligible_students: f64,
-    pub per_building: HashMap<String, SavedNeeds>,
+    pub per_building: BTreeMap<String, SavedNeeds>,
 }
 
 /// What a building needs from each department.
@@ -1270,10 +1270,13 @@ pub struct ImportedCity {
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
     /// Both by building, from when they were last measured.
-    pub needs: HashMap<String, SavedNeeds>,
-    pub access: HashMap<String, SavedAccess>,
+    pub needs: BTreeMap<String, SavedNeeds>,
+    pub access: BTreeMap<String, SavedAccess>,
     pub field_services: SavedFieldServices,
     pub junctions: SavedJunctions,
+    /// Who waits at junctions in a save from before V10, by the name of the junction. Which
+    /// way they go is only in their trips.
+    pub old_queues: BTreeMap<String, Vec<OldApproach>>,
     pub obstructions: SavedObstructions,
     /// Saves before V28 have none.
     pub wear: Option<Vec<SavedWear>>,
@@ -1292,7 +1295,7 @@ pub struct ImportedCity {
     /// How it was in the last round.
     pub schooling: Schooling,
     /// How good services made neighborhoods then, by building.
-    pub quality: HashMap<String, SavedQuality>,
+    pub quality: BTreeMap<String, SavedQuality>,
     /// How much waste there was then.
     pub generated_waste: f64,
     pub supply: CachedUtilities,
@@ -1451,7 +1454,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         dynamic_routing: routing,
         incidents: obstructions,
         parking,
-    } = read_transportation(marker, save.transportation_3r, save.intersections)?;
+    } = read_transportation(marker, save.transportation_3r)?;
     let wear = since(marker, FIRST_WITH_WEAR, "pavementWear", save.pavement_wear)?;
     let property = SavedProperty {
         land: save.property_market,
@@ -1540,6 +1543,10 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         access: save.service_cached.access_by_building,
         field_services,
         junctions,
+        old_queues: save
+            .intersections
+            .filter(|_| marker.is_before(FIRST_WITH_JUNCTIONS))
+            .unwrap_or_default(),
         obstructions,
         wear,
         parking,
@@ -1573,21 +1580,12 @@ fn since<T>(
     })
 }
 
-/// Before V10, saves only named the cells that a waiting vehicle came from. Its
-/// trip had the rest, and those are not read here yet.
 fn read_transportation(
     marker: SaveMarker,
     saved: Option<Transportation>,
-    old: Option<HashMap<String, Vec<OldApproach>>>,
 ) -> Result<Transportation, P2AError> {
     let Some(mut transportation) = since(marker, FIRST_WITH_JUNCTIONS, "transportation3R", saved)?
     else {
-        let mut approaches = old.iter().flat_map(HashMap::values).flatten();
-        if approaches.any(|approach| !approach.entries.is_empty()) {
-            return Err(P2AError::Decode {
-                message: "vehicles that wait at junctions cannot be read from before V10".into(),
-            });
-        }
         return Ok(Default::default());
     };
     if marker.is_before(FIRST_WITH_SIGNAL_TIMINGS) {

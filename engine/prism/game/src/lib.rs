@@ -8,4 +8,5 @@ pub mod numbers;
 pub mod overlays;
 pub mod panels;
 pub mod scene;
+pub mod streets;
 pub mod tools;
