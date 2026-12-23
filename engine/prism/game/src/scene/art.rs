@@ -11,6 +11,8 @@ use prism_domain::cadastre::id_order::id_key;
 use prism_domain::transit::DepotKind;
 use prism_domain::world::types::Biome;
 
+use super::extras::{self, first_lot};
+
 /// How large pictures are shown without zoom that were drawn while the game was built, and
 /// what is drawn on top of them.
 pub const SCALE: f64 = 0.5;
@@ -47,6 +49,19 @@ pub enum Sheet {
     /// What is below the buildings of the sheets from `Midrise` on.
     Yards,
     Shades,
+    /// From here on, only this game has them. See `extras.rs`.
+    Traffic,
+    Fleet,
+    People,
+    MoreHomes,
+    MoreShops,
+    MoreMidrise,
+    MoreWorkshops,
+    MoreFactories,
+    MoreTowers,
+    MoreOffices,
+    MoreLots,
+    MoreShades,
 }
 
 /// How pictures lie on a sheet, in pixels.
@@ -72,7 +87,7 @@ const fn layout(columns: usize, size: (usize, usize), anchor: (usize, usize)) ->
 }
 
 impl Sheet {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 33] = [
         Self::Terrain,
         Self::Roads,
         Self::Utilities,
@@ -94,6 +109,18 @@ impl Sheet {
         Self::Sites,
         Self::Yards,
         Self::Shades,
+        Self::Traffic,
+        Self::Fleet,
+        Self::People,
+        Self::MoreHomes,
+        Self::MoreShops,
+        Self::MoreMidrise,
+        Self::MoreWorkshops,
+        Self::MoreFactories,
+        Self::MoreTowers,
+        Self::MoreOffices,
+        Self::MoreLots,
+        Self::MoreShades,
     ];
 
     pub fn name(self) -> &'static str {
@@ -119,7 +146,76 @@ impl Sheet {
             Self::Sites => "sites",
             Self::Yards => "yards",
             Self::Shades => "shades",
+            Self::Traffic => "traffic",
+            Self::Fleet => "fleet",
+            Self::People => "people",
+            Self::MoreHomes => "morehomes",
+            Self::MoreShops => "moreshops",
+            Self::MoreMidrise => "moremidrise",
+            Self::MoreWorkshops => "moreworkshops",
+            Self::MoreFactories => "morefactories",
+            Self::MoreTowers => "moretowers",
+            Self::MoreOffices => "moreoffices",
+            Self::MoreLots => "morelots",
+            Self::MoreShades => "moreshades",
         }
+    }
+
+    /// The name of the sheet that says which parts of its pictures can be dyed: red for walls
+    /// and other main parts, green for roofs and blue for accents.
+    pub fn dyes(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Homes => "homesdyes",
+            Self::Shops => "shopsdyes",
+            Self::Midrise => "midrisedyes",
+            Self::Workshops => "workshopsdyes",
+            Self::Factories => "factoriesdyes",
+            Self::Towers => "towersdyes",
+            Self::Offices => "officesdyes",
+            Self::Public => "publicdyes",
+            Self::Flora => "floradyes",
+            Self::Traffic => "trafficdyes",
+            Self::Fleet => "fleetdyes",
+            Self::People => "peopledyes",
+            Self::MoreHomes => "morehomesdyes",
+            Self::MoreShops => "moreshopsdyes",
+            Self::MoreMidrise => "moremidrisedyes",
+            Self::MoreWorkshops => "moreworkshopsdyes",
+            Self::MoreFactories => "morefactoriesdyes",
+            Self::MoreTowers => "moretowersdyes",
+            Self::MoreOffices => "moreofficesdyes",
+            _ => return None,
+        })
+    }
+
+    /// Whether only this game has it.
+    pub fn is_extra(self) -> bool {
+        self as usize >= Self::Traffic as usize
+    }
+
+    /// Whether something is built on its pictures.
+    pub fn has_buildings(self) -> bool {
+        let is_shared = matches!(
+            self,
+            Self::Homes
+                | Self::Shops
+                | Self::Midrise
+                | Self::Workshops
+                | Self::Factories
+                | Self::Towers
+                | Self::Offices
+                | Self::Public
+                | Self::Sites
+        );
+        is_shared || extras::first_lot(self).is_some()
+    }
+
+    /// Whether its pictures carry their shadow with them, as they move.
+    pub fn moves(self) -> bool {
+        matches!(
+            self,
+            Self::Cars | Self::Traffic | Self::Fleet | Self::People
+        )
     }
 
     pub fn layout(self) -> Layout {
@@ -134,24 +230,42 @@ impl Sheet {
             Self::Roads => layout(16, FLAT, (64, 32)),
             Self::Utilities => layout(8, TALL, (64, 160)),
             Self::Vehicles => layout(48, (80, 64), (40, 43)),
-            Self::Ground | Self::Streets | Self::Lots | Self::Yards => {
+            Self::Ground | Self::Streets | Self::Lots | Self::Yards | Self::MoreLots => {
                 rendered((198, 102), (99, 51), RENDERED)
             }
-            Self::Homes | Self::Shops => rendered((192, 192), (96, 138), RENDERED),
+            Self::Homes | Self::Shops | Self::MoreHomes | Self::MoreShops => {
+                rendered((192, 192), (96, 138), RENDERED)
+            }
             Self::Flora => rendered((144, 192), (72, 156), RENDERED),
             Self::Cars => rendered((120, 96), (60, 64), RENDERED),
             Self::Shadows => Layout {
                 columns: 27,
                 ..rendered((144, 72), (51, 45), SOFT)
             },
-            Self::Midrise | Self::Workshops | Self::Public => {
-                rendered((192, 228), (96, 174), RENDERED)
+            Self::Midrise
+            | Self::Workshops
+            | Self::Public
+            | Self::MoreMidrise
+            | Self::MoreWorkshops => rendered((192, 228), (96, 174), RENDERED),
+            Self::Factories | Self::MoreFactories => rendered((192, 276), (96, 222), RENDERED),
+            Self::Towers | Self::Offices | Self::Sites | Self::MoreTowers | Self::MoreOffices => {
+                rendered((192, 336), (96, 282), RENDERED)
             }
-            Self::Factories => rendered((192, 276), (96, 222), RENDERED),
-            Self::Towers | Self::Offices | Self::Sites => rendered((192, 336), (96, 282), RENDERED),
-            Self::Shades => Layout {
+            Self::Shades | Self::MoreShades => Layout {
                 columns: 18,
                 ..rendered((222, 84), (51, 54), SOFT)
+            },
+            Self::Traffic => Layout {
+                columns: 32,
+                ..rendered((102, 78), (51, 48), RENDERED)
+            },
+            Self::Fleet => Layout {
+                columns: 16,
+                ..rendered((174, 126), (87, 81), RENDERED)
+            },
+            Self::People => Layout {
+                columns: 64,
+                ..rendered((54, 54), (21, 42), RENDERED)
             },
         }
     }
@@ -166,7 +280,7 @@ pub enum Stage {
 }
 
 impl Stage {
-    const ALL: [Self; 4] = [Self::Site, Self::Foundation, Self::Structure, Self::Facade];
+    pub const ALL: [Self; 4] = [Self::Site, Self::Foundation, Self::Structure, Self::Facade];
 
     fn name(self) -> &'static str {
         match self {
@@ -254,6 +368,7 @@ impl Picture {
     pub fn seen_from(self, side: usize) -> Self {
         match self.sheet {
             Sheet::Homes | Sheet::Shops => Self::new(self.sheet, self.slot / 4 * 4 + side),
+            sheet if first_lot(sheet).is_some() => Self::new(sheet, self.slot / 4 * 4 + side),
             sheet if group(sheet).is_some_and(|(it, _)| it.sides == 4) => {
                 Self::new(sheet, self.slot / 4 * 4 + side)
             }
@@ -266,7 +381,10 @@ impl Picture {
         match self.sheet {
             Sheet::Homes => Some(Self::new(Sheet::Lots, self.slot)),
             Sheet::Shops => Some(Self::new(Sheet::Lots, HOUSES + self.slot)),
-            _ => Some(Self::new(Sheet::Yards, self.shared_slot()?)),
+            sheet => match first_lot(sheet) {
+                Some(first) => Some(Self::new(Sheet::MoreLots, first + self.slot)),
+                None => Some(Self::new(Sheet::Yards, self.shared_slot()?)),
+            },
         }
     }
 
@@ -275,7 +393,10 @@ impl Picture {
             Sheet::Homes => Some(Self::new(Sheet::Shadows, self.slot)),
             Sheet::Shops => Some(Self::new(Sheet::Shadows, HOUSES + self.slot)),
             Sheet::Flora => Some(Self::new(Sheet::Shadows, 2 * HOUSES + self.slot)),
-            _ => Some(Self::new(Sheet::Shades, self.shared_slot()?)),
+            sheet => match first_lot(sheet) {
+                Some(first) => Some(Self::new(Sheet::MoreShades, first + self.slot)),
+                None => Some(Self::new(Sheet::Shades, self.shared_slot()?)),
+            },
         }
     }
 
@@ -554,6 +675,10 @@ pub struct Catalog {
     entries: Vec<Entry>,
     /// The pictures for each kind of thing, by their names.
     kinds: Vec<(Kind, Vec<Picture>)>,
+    is_rich: bool,
+    /// How many pixels of the picture buildings are high, by sheet and slot. Measured by
+    /// `prism-art`.
+    heights: Vec<(&'static str, Vec<u16>)>,
 }
 
 impl Default for Catalog {
@@ -585,7 +710,24 @@ fn below(all: &[(Option<Kind>, Entry)]) -> Vec<(Option<Kind>, Entry)> {
 }
 
 impl Catalog {
+    /// Only what the TypeScript reference has too.
     pub fn new() -> Self {
+        Self::sorted(Self::shared(), false)
+    }
+
+    /// With all that only this game has.
+    pub fn rich() -> Self {
+        let mut all = Self::shared();
+        all.extend(extras::entries());
+        Self::sorted(all, true)
+    }
+
+    /// Whether the map looks better than the one of the reference.
+    pub fn is_rich(&self) -> bool {
+        self.is_rich
+    }
+
+    fn shared() -> Vec<(Option<Kind>, Entry)> {
         let mut all: Vec<(Option<Kind>, Entry)> = Vec::new();
         let mut add = |kind: Option<Kind>, name: String, picture: Picture| {
             all.push((kind, Entry { name, picture }));
@@ -722,10 +864,10 @@ impl Catalog {
         }
         let below = below(&all);
         all.extend(below);
-        Self::sorted(all)
+        all
     }
 
-    fn sorted(all: Vec<(Option<Kind>, Entry)>) -> Self {
+    fn sorted(all: Vec<(Option<Kind>, Entry)>, is_rich: bool) -> Self {
         let mut kinds: Vec<(Kind, Vec<&Entry>)> = Vec::new();
         for (kind, entry) in &all {
             let Some(kind) = *kind else { continue };
@@ -741,7 +883,17 @@ impl Catalog {
         Self {
             kinds: kinds.collect(),
             entries: all.into_iter().map(|(_, entry)| entry).collect(),
+            is_rich,
+            heights: if is_rich { heights() } else { Vec::new() },
         }
+    }
+
+    /// How high above the ground something ends that is built, in logical pixels.
+    pub fn height(&self, picture: Picture) -> f64 {
+        let name = picture.sheet.name();
+        let heights = self.heights.iter().find(|(it, _)| *it == name);
+        let height = heights.and_then(|(_, heights)| heights.get(picture.slot));
+        height.map_or(40.0, |&it| f64::from(it)) * picture.sheet.layout().scale
     }
 
     pub fn entries(&self) -> &[Entry] {
@@ -773,6 +925,16 @@ impl Catalog {
     pub fn pick(&self, kind: Kind, thing: &str) -> Picture {
         choose(self.of(kind), thing)
     }
+}
+
+fn heights() -> Vec<(&'static str, Vec<u16>)> {
+    let lines = include_str!("heights.txt").lines();
+    let lines = lines.filter_map(|line| {
+        let mut words = line.split(' ');
+        let sheet = words.next()?;
+        Some((sheet, words.filter_map(|it| it.parse().ok()).collect()))
+    });
+    lines.collect()
 }
 
 pub fn choose(pictures: &[Picture], thing: &str) -> Picture {

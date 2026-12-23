@@ -15,7 +15,10 @@ ROOT = Path(__file__).resolve().parents[2]
 # Where `npm run build` puts the game.
 GAME = Path(os.environ.get("CIVIC_FOUNDRY_GAME", ROOT / "dist")).resolve()
 ORIGIN = "http://civic.test"
-SHEETS = 21
+SHEETS = 33
+STANDS_STILL = (
+    "() => window.__civicApp && !JSON.parse(window.__civicApp.state()).isChanging"
+)
 HAS_SHEETS = "() => window.__civicApp && !JSON.parse(window.__civicApp.state()).isLoading"
 
 
@@ -52,13 +55,17 @@ class Game:
         self.settle()
 
     def settle(self) -> None:
-        """Waits until the game has drawn what changed, with all pictures that it needs."""
+        """Waits until the game has drawn what changed, with all pictures that it needs.
+
+        New buildings bounce for a moment, and old ones sink into the ground.
+        """
         frames = (
             "() => new Promise(done => requestAnimationFrame("
             "() => requestAnimationFrame(() => requestAnimationFrame(done))))"
         )
         self.page.evaluate(frames)
         self.page.wait_for_function(HAS_SHEETS)
+        self.page.wait_for_function(STANDS_STILL)
         self.page.evaluate(frames)
 
     def open_plain(self, width: int, height: int, seed: int, funds: float) -> None:

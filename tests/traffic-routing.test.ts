@@ -4,9 +4,11 @@ import { type TerrainCell, TerrainGrid } from '../src/world/terrain/TerrainGrid.
 import { TreasurySystem } from '../src/simulation/treasury/TreasurySystem.ts';
 import { RoadSystem } from '../src/world/roads/RoadSystem.ts';
 import { type TransportationEdge, TransportationGraph } from '../src/simulation/traffic/TransportationGraph.ts';
-import { PathfindingSystem } from '../src/simulation/traffic/PathfindingSystem.ts';
+import { carMover, PathfindingSystem, throughSignalAt } from '../src/simulation/traffic/PathfindingSystem.ts';
+import { TrafficSystem } from '../src/simulation/traffic/TrafficSystem.ts';
+import { Transportation3RRuntime } from '../src/simulation/transportation/TransportNetworkStore.ts';
 import { TripGenerationSystem } from '../src/simulation/traffic/TripGenerationSystem.ts';
-import { IntersectionSystem } from '../src/simulation/traffic/IntersectionSystem.ts';
+import { DEFAULT_SIGNAL_TIMING, IntersectionSystem } from '../src/simulation/traffic/IntersectionSystem.ts';
 import type { Building } from '../src/simulation/buildings/BuildingSystem.ts';
 import { type MobilityPersonTrip, MobilityScheduler } from '../src/simulation/mobility/MobilityScheduler.ts';
 import { TransitNetworkSystem } from '../src/simulation/transit/TransitNetworkSystem.ts';
@@ -308,4 +310,117 @@ test("BUG-02 multi-target routing matches independent weighted routes and shares
   roads.remove(4, 5);
   assert.ok(graph.rebuildIfNeeded(roads));
   assert.throws(() => stale(start, start), /graph changed/);
+});
+
+/** Two equal ways from (1,3) to (7,3): over row 1 and over row 5. */
+function ringTown(kind: 'local' | 'arterial' = 'local') {
+  const roads = new RoadSystem(flatTerrain());
+  const row = (y: number) => Array.from({ length: 5 }, (_, i) => ({ x: 2 + i, y }));
+  const column = (x: number) => Array.from({ length: 5 }, (_, i) => ({ x, y: 1 + i }));
+  const treasury = new TreasurySystem(1_000_000);
+  for (const cells of [row(1), row(5), column(2), column(6), [{ x: 1, y: 3 }, { x: 2, y: 3 }], [{ x: 6, y: 3 }, { x: 7, y: 3 }]])
+    roads.placePath(cells, kind, treasury);
+  const graph = new TransportationGraph();
+  const runtime = new Transportation3RRuntime();
+  const refresh = () => runtime.refreshNetwork(roads, graph);
+  refresh();
+  const planner = (tick = 0) => runtime.createRoutePlanner(graph, {}, tick);
+  const isUpper = (edges: readonly string[]) => edges.some((id) => id.startsWith('e:n:4,1>'));
+  return { roads, graph, runtime, refresh, planner, isUpper };
+}
+const RING_START = { node: 'n:1,3' };
+const RING_END = 'n:7,3';
+
+test('cars spread over equal ways before a street is full', () => {
+  const { planner: create, isUpper } = ringTown();
+  const planner = create();
+  const mover = carMover(40);
+  const start = { node: 'n:2,3' };
+  const upper = [0, 1].map(() => {
+    const ways = planner.bestWay(start, 'n:6,3', mover);
+    assert.ok(ways);
+    planner.add(planner.follow(start, ways, mover), 40);
+    return isUpper(planner.edgesOf(ways));
+  });
+  assert.notEqual(upper[0], upper[1]);
+});
+
+test('a plan that is taken back leaves nothing, and sirens do not queue', () => {
+  const planner = ringTown().planner();
+  const mover = carMover(6);
+  const ways = planner.bestWay(RING_START, RING_END, mover);
+  assert.ok(ways);
+  const plan = planner.follow(RING_START, ways, mover);
+  assert.ok(plan.arrivals.length > 0);
+  planner.add(plan, 6);
+  assert.ok(planner.follow(RING_START, ways, mover).ticks > plan.ticks);
+  const siren = planner.follow(RING_START, ways, { ...mover, hasSiren: true });
+  assert.ok(siren.ticks < planner.follow(RING_START, ways, mover).ticks);
+  planner.remove(plan, 6);
+  const again = planner.follow(RING_START, ways, mover);
+  assert.ok(Math.abs(again.ticks - plan.ticks) < 1e-6);
+});
+
+test('a planner avoids a street that a crash closes', () => {
+  const { runtime, planner, isUpper } = ringTown('arterial');
+  const mover = carMover(1);
+  const before = planner();
+  const usual = before.bestWay(RING_START, RING_END, mover);
+  assert.ok(usual);
+  const closed = before.edgesOf(usual)[Math.floor(usual.length / 2)]!;
+  runtime.incidents.upsert({
+    id: 'crash:0:test:severe',
+    kind: 'crash',
+    segmentId: runtime.segmentIdForLegacyEdge(closed)!,
+    laneIds: [],
+    capacityMultiplier: 0,
+    traversalPenaltyTicks: 20,
+    startTick: 0,
+    endTick: 90,
+    requiredResponse: 'medical',
+  });
+  const after = planner();
+  assert.equal(after.follow(RING_START, usual, mover).ticks, Infinity);
+  const other = after.bestWay(RING_START, RING_END, mover);
+  assert.ok(other);
+  assert.notEqual(isUpper(after.edgesOf(other)), isUpper(before.edgesOf(usual)));
+});
+
+test('a car whose street is demolished takes another way, and fails if there is none', () => {
+  const { roads, graph, refresh, planner, isUpper } = ringTown();
+  const start = planner();
+  const ways = start.bestWay(RING_START, RING_END, carMover(1));
+  assert.ok(ways);
+  const traffic = new TrafficSystem();
+  const route = { ...start.routeOf(RING_START.node, ways), totalCost: 1 };
+  traffic.submitTrip(
+    { id: 'trip', purpose: 'commute', originBuildingId: 'a', destinationBuildingId: 'b', travelerWeight: 1, departureTick: 0 },
+    route, 0, 10,
+  );
+  const wasUpper = isUpper(route.edgeIds);
+  const repair = () => {
+    refresh();
+    traffic.repairRoutesAfterRoadChange(graph, new IntersectionSystem(), 1, () => planner(1));
+  };
+  roads.remove(4, wasUpper ? 1 : 5);
+  repair();
+  const [car] = traffic.activeVehicles;
+  assert.ok(car);
+  assert.equal(car.edgeIds[0], route.edgeIds[0]);
+  assert.equal(car.edgeIds.at(-1), route.edgeIds.at(-1));
+  assert.notEqual(isUpper(car.edgeIds), wasUpper);
+  roads.remove(4, wasUpper ? 5 : 1);
+  repair();
+  assert.equal(traffic.activeVehicles.length, 0);
+});
+
+test('a signal lets a queue through only while it is green', () => {
+  const through = (at: number, work: number, kind: 'left' | 'through' | 'right' = 'through') =>
+    throughSignalAt(DEFAULT_SIGNAL_TIMING, kind, true, at, work);
+  const { cycleTicks: cycle, horizontalThroughTicks: green } = DEFAULT_SIGNAL_TIMING;
+  assert.equal(through(0, 2), 2);
+  assert.equal(through(green, 2), cycle + 2);
+  assert.equal(through(green - 1, 3), cycle + 2);
+  assert.equal(through(0, green + 1), cycle + 1);
+  assert.equal(through(green, 2, 'right'), green + 2);
 });

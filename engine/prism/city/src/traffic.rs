@@ -12,6 +12,7 @@ use crate::congestion::{Congestion, TrafficReport};
 use crate::junctions::{Junctions, Queued};
 use crate::network::Network;
 use crate::obstructions::Effect;
+use crate::planner::{Mover, Plan, Planner, Start};
 use crate::records::given_number;
 
 const TOLERANCE: f64 = 1e-9;
@@ -102,6 +103,29 @@ struct Vehicle {
 impl Vehicle {
     fn way(&self, network: &Network) -> usize {
         way(network, &self.cells[self.at..])
+    }
+
+    /// The carriageways after the one it is on.
+    fn ahead(&self, network: &Network) -> Vec<usize> {
+        let cells = self.cells[self.at + 1..].windows(2);
+        cells.map(|cells| way(network, cells)).collect()
+    }
+
+    /// Goes another way after the street it is on.
+    fn turn_off(&mut self, network: &Network, ways: &[usize]) {
+        self.cells.truncate(self.at + 2);
+        let ends = ways.iter().map(|&way| network.ends_of(way)[1]);
+        self.cells.extend(ends);
+    }
+
+    /// The cell it left last.
+    fn from(&self) -> usize {
+        self.cells[self.at]
+    }
+
+    /// The cell it goes to.
+    fn through(&self) -> usize {
+        self.cells[self.at + 1]
     }
 
     fn move_on(&mut self) {
@@ -418,21 +442,119 @@ impl Traffic {
             .collect();
     }
 
-    /// Ends trips that would have to pass a street which is gone. Others forget
-    /// the part of their way behind them if some of that is gone.
-    pub(crate) fn repair(&mut self, network: &Network, junctions: &mut Junctions, tick: u64) {
+    /// Tells a planner about all cars on their way. Returns where they are and their plans,
+    /// in the order of their names.
+    pub(crate) fn forecast(&self, planner: &mut Planner, network: &Network) -> Vec<(Start, Plan)> {
+        self.forecast_without(planner, network, &[])
+    }
+
+    fn forecast_without(
+        &self,
+        planner: &mut Planner,
+        network: &Network,
+        left_out: &[usize],
+    ) -> Vec<(Start, Plan)> {
+        let mut weights = vec![0.0; network.carriageways().len()];
+        for vehicle in &self.vehicles {
+            if let Some(way) = network.way_through([vehicle.from(), vehicle.through()]) {
+                weights[way] += vehicle.trip.weight;
+            }
+        }
+        let starts = self.vehicles.iter().map(|vehicle| {
+            let way = network.way_through([vehicle.from(), vehicle.through()])?;
+            if vehicle.is_queued {
+                return Some(Start::Along(way, 0.0));
+            }
+            let ticks = planner.ticks_with(way, weights[way]);
+            Some(Start::Along(way, f64::max(0.0, ticks - vehicle.progress)))
+        });
+        let starts: Vec<_> = starts.collect();
+        let vehicles = self.vehicles.iter().zip(starts).enumerate();
+        let plans = vehicles.map(|(index, (vehicle, start))| {
+            let start = start.unwrap_or(Start::Junction(0));
+            if left_out.contains(&index) {
+                return (start, Plan::default());
+            }
+            let weight = vehicle.trip.weight;
+            let plan = planner.follow(start, &vehicle.ahead(network), Mover::car(weight));
+            planner.add(&plan, weight);
+            (start, plan)
+        });
+        plans.collect()
+    }
+
+    /// Lets cars that lose time go another way if that is clearly better. They look around
+    /// one after the other, and know what those before them have chosen.
+    pub(crate) fn divert(&mut self, planner: &mut Planner, network: &Network) {
+        let plans = self.forecast(planner, network);
+        for (vehicle, (start, plan)) in self.vehicles.iter_mut().zip(plans) {
+            if vehicle.is_queued || !planner.is_held_up(&plan) {
+                continue;
+            }
+            let weight = vehicle.trip.weight;
+            let mover = Mover::car(weight);
+            planner.remove(&plan, weight);
+            let ways = planner.diversion(start, &vehicle.ahead(network), mover);
+            if let Some(ways) = &ways {
+                vehicle.turn_off(network, ways);
+            }
+            let plan = ways.map_or(plan, |ways| planner.follow(start, &ways, mover));
+            planner.add(&plan, weight);
+        }
+    }
+
+    /// Finds other ways for cars that would have to pass a street which is gone, and ends
+    /// their trips if there are none. Others forget the part of their way behind them if some
+    /// of that is gone. `effects` and `others` are as for a planner.
+    pub(crate) fn repair(
+        &mut self,
+        network: &Network,
+        junctions: &mut Junctions,
+        effects: &[Effect],
+        others: Vec<f64>,
+        tick: u64,
+    ) {
         let is_gone = |&cell: &usize| network.junction_at(cell).is_none();
         let mut stranded = Vec::new();
         for (index, vehicle) in self.vehicles.iter_mut().enumerate() {
-            if vehicle.cells[vehicle.at..].iter().any(is_gone) {
-                stranded.push(index);
-            } else if vehicle.cells.iter().any(is_gone) {
+            let is_stranded = vehicle.cells[vehicle.at..].iter().any(is_gone);
+            if vehicle.cells[..vehicle.at].iter().any(is_gone) {
                 vehicle.cells.drain(..vehicle.at);
                 vehicle.at = 0;
             }
+            if is_stranded {
+                stranded.push(index);
+                junctions.remove(&vehicle.id);
+            }
         }
-        for vehicle in self.take(stranded) {
-            junctions.remove(&vehicle.id);
+        if stranded.is_empty() {
+            return;
+        }
+        let mut planner = Planner::new(network, junctions, effects, others, tick);
+        let plans = self.forecast_without(&mut planner, network, &stranded);
+        let mut lost = Vec::new();
+        for index in stranded {
+            let vehicle = &mut self.vehicles[index];
+            let end = vehicle.cells.last().copied();
+            let end = end.and_then(|cell| network.junction_at(cell));
+            let is_on_street = network
+                .way_through([vehicle.from(), vehicle.through()])
+                .is_some();
+            let mover = Mover::car(vehicle.trip.weight);
+            let start = plans[index].0;
+            let ways = end
+                .filter(|_| is_on_street)
+                .and_then(|end| planner.best_way(start, end, mover));
+            let Some(ways) = ways else {
+                lost.push(index);
+                continue;
+            };
+            vehicle.turn_off(network, &ways);
+            // It gets to the junction again, to wait for its new turn.
+            vehicle.is_queued = false;
+            planner.add(&planner.follow(start, &ways, mover), mover.weight);
+        }
+        for vehicle in self.take(lost) {
             self.fail(vehicle, tick);
         }
     }
@@ -740,8 +862,65 @@ mod tests {
         let cells = [0, 1, 2].map(|_| Some(RoadKind::Local));
         let cells = cells.into_iter().chain([None; 7]).collect();
         let network = Network::build(&Roads::from_cells(cells), 5);
-        traffic.repair(&network, &mut Junctions::default(), 9);
+        let ways = network.carriageways().len();
+        let effects = vec![Effect::NONE; ways];
+        let others = vec![0.0; ways];
+        traffic.repair(&network, &mut Junctions::default(), &effects, others, 9);
         assert_eq!((traffic.failed, traffic.vehicles.len()), (1, 1));
         assert_eq!(traffic.outcomes[0].actual_ticks, 10.0);
+    }
+
+    /// A block of streets, 5 by 3 cells, with a street down the middle.
+    fn block(closed: &[usize]) -> Network {
+        let local = Some(RoadKind::Local);
+        let mut cells = vec![local; 5];
+        cells.extend([local, None, local, None, local]);
+        cells.extend([local; 5]);
+        for &cell in closed {
+            cells[cell] = None;
+        }
+        Network::build(&Roads::from_cells(cells), 5)
+    }
+
+    fn cells_of(traffic: &Traffic) -> &[usize] {
+        &traffic.vehicles[0].cells
+    }
+
+    #[test]
+    fn cars_find_another_way_when_their_street_goes() {
+        let network = block(&[]);
+        let mut traffic = empty(&network);
+        send(&mut traffic, &network, &[0, 1, 2, 3, 4]);
+        let network = block(&[3]);
+        let ways = network.carriageways().len();
+        let effects = vec![Effect::NONE; ways];
+        let mut junctions = Junctions::default();
+        traffic.repair(&network, &mut junctions, &effects, vec![0.0; ways], 9);
+        assert_eq!(traffic.failed, 0);
+        assert_eq!(cells_of(&traffic)[..2], [0, 1]);
+        assert_eq!(cells_of(&traffic).last(), Some(&4));
+        assert!(!cells_of(&traffic).contains(&3));
+        run(&mut traffic, &network, &mut junctions, &HashSet::new());
+        assert_eq!((traffic.completed, traffic.failed), (1, 0));
+    }
+
+    #[test]
+    fn cars_turn_off_before_a_street_that_does_not_move() {
+        let network = block(&[]);
+        let junctions = Junctions::default();
+        let effects = vec![Effect::NONE; network.carriageways().len()];
+        let mut traffic = empty(&network);
+        send(&mut traffic, &network, &[0, 1, 2, 3, 4]);
+        let mut divert = |others: Vec<f64>| {
+            let mut planner = Planner::new(&network, &junctions, &effects, others, 9);
+            traffic.divert(&mut planner, &network);
+            cells_of(&traffic).to_vec()
+        };
+        let mut others = vec![0.0; network.carriageways().len()];
+        assert_eq!(divert(others.clone()), [0, 1, 2, 3, 4]);
+        others[network.way_through([2, 3]).unwrap()] = 120.0;
+        let cells = divert(others);
+        assert_eq!((cells[1], cells.last()), (1, Some(&4)));
+        assert!(!cells.windows(2).any(|cells| cells == [2, 3]));
     }
 }

@@ -5,7 +5,7 @@
 use std::f64::consts::{PI, TAU};
 
 use crate::color::{Rgb, vivid};
-use crate::scene::{Scene, Skin, Spot};
+use crate::scene::{Dye, Scene, Skin, Spot};
 
 const STEEL: Rgb = 0x5e_6a6f;
 const ALLOY: Rgb = 0x9b_a8a8;
@@ -23,6 +23,17 @@ pub fn kit(scene: &mut Scene, name: &str, style: usize) {
         style,
         accent: ACCENT[style % 5],
     };
+    kit.scene.dye(Dye::Third, vivid(kit.accent));
+    kit.scene.dye(Dye::Second, vivid(WOOD));
+    let dye = match name {
+        "street_planter_01" => 0,
+        "street_recycling_01" => 1,
+        _ => 3,
+    };
+    if name.starts_with("street") {
+        let color = kit.colors()[dye];
+        kit.scene.dye(Dye::Main, vivid(color));
+    }
     match name {
         "street_planter_01" => kit.planter(),
         "street_recycling_01" => kit.recycling(),

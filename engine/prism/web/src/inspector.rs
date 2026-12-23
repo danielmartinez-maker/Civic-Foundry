@@ -298,7 +298,7 @@ impl App {
     /// Follows someone on the map.
     pub fn follow(&mut self, key: &str) {
         page::set_value(STREET, key);
-        self.show.track(streets::trip_of(key));
+        self.show.track(streets::party_of(key));
         self.show_passersby();
     }
 

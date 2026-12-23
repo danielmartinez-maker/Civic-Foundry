@@ -7,15 +7,17 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use prism_game::scene::art::{Catalog, Layout, Picture, Sheet};
+use prism_game::scene::extras::{CYCLISTS, PEOPLE_ANGLES, VEHICLE_ANGLES, WALKERS, first_lot};
 use serde::Serialize;
 
 use crate::cars::on_street;
 use crate::color::{Finish, Paint, linear, shade};
 use crate::kits::kit;
 use crate::paint::Image;
+use crate::people::{Work, cyclist, walker, worker};
 use crate::plants::plant;
-use crate::scene::{Part, Scene, Skin, Spot};
-use crate::{flats, homes, industry, offices, public, shops, sites};
+use crate::scene::{Dye, Part, Scene, Skin, Spot};
+use crate::{designs, flats, homes, industry, offices, public, shops, sites, traffic};
 
 /// Pixels of the map without zoom that a cell is wide.
 const CELL: f64 = 64.0;
@@ -41,14 +43,21 @@ pub fn models(catalog: &Catalog) -> Vec<Model> {
             Sheet::Midrise | Sheet::Workshops | Sheet::Factories => 4,
             Sheet::Towers | Sheet::Offices | Sheet::Public => 4,
             Sheet::Flora | Sheet::Sites => 1,
+            Sheet::Traffic | Sheet::Fleet => VEHICLE_ANGLES,
+            Sheet::People => PEOPLE_ANGLES,
+            sheet if first_lot(sheet).is_some() => 4,
             _ => return None,
         };
         let name = entry.name.strip_suffix("_o0")?;
         // The first style is the one without a number.
-        let (name, style) = name.rsplit_once("_v").unwrap_or((name, "01"));
+        let numbered = name.rsplit_once("_v").and_then(|(name, style)| {
+            let style: usize = style.parse().ok()?;
+            Some((name, style))
+        });
+        let (name, style) = numbered.unwrap_or((name, 1));
         Some(Model {
             name: name.to_owned(),
-            style: style.parse::<usize>().ok()? - 1,
+            style: style - 1,
             picture: entry.picture,
             sides,
         })
@@ -56,8 +65,39 @@ pub fn models(catalog: &Catalog) -> Vec<Model> {
     modeled.collect()
 }
 
+/// How much higher floors and doors are than they are modeled, so that they are as high as
+/// those of houses, which the scale of the map follows: a cell is 16 meters wide.
+fn raised(name: &str) -> f64 {
+    match name.strip_prefix("more_").unwrap_or(name) {
+        "res_high_slab_01" | "res_high_podium_01" | "res_high_tower_01" => 1.4,
+        "com_high_hotel_01" => 1.35,
+        "com_high_office_01" | "com_high_corporate_01" | "com_mid_hotel_01" => 1.3,
+        "com_mid_block_01" => 1.15,
+        "tower" | "office" => 1.3,
+        "shop" => 1.1,
+        "com_low_strip_01" | "com_low_office_01" | "factory" => 1.2,
+        "flats" | "store" | "workshop" | "depot" => 1.25,
+        name if name.starts_with("res_mid") || name.starts_with("com_mid") => 1.25,
+        name if name.starts_with("ind_low") || name.starts_with("ind_mid") => 1.25,
+        name if name.starts_with("ind_high") => 1.2,
+        name if name.starts_with("civic") || name.starts_with("utility") => 1.2,
+        _ => 1.0,
+    }
+}
+
 impl Model {
     pub fn build(&self) -> Scene {
+        let mut scene = if self.picture.sheet.is_extra() {
+            self.build_extra()
+        } else {
+            self.build_shared()
+        };
+        scene.raise(raised(&self.name));
+        scene
+    }
+
+    /// One of those that the reference shows too.
+    fn build_shared(&self) -> Scene {
         let mut scene = Scene::default();
         let (into, style) = (&mut scene, self.style);
         match self.name.as_str() {
@@ -117,6 +157,47 @@ impl Model {
     }
 }
 
+impl Model {
+    /// One of those that only this game has.
+    fn build_extra(&self) -> Scene {
+        let mut scene = Scene::neutral();
+        let (into, design) = (&mut scene, self.style);
+        let words: Vec<_> = self.name.splitn(2, '_').collect();
+        let number = |at: usize| -> usize {
+            let numbers = self.name.split('_').skip(1).map(|it| it.parse().ok());
+            numbers
+                .collect::<Option<Vec<_>>>()
+                .expect("both are numbers")[at]
+        };
+        match (words[0], words[1]) {
+            ("car", name) => traffic::car(into, name),
+            ("fleet", name) => traffic::of_fleet(into, name),
+            ("person", _) => {
+                let (person, pose) = (number(0), number(1));
+                match person.checked_sub(WALKERS) {
+                    None => walker(into, person, pose),
+                    Some(kind) if kind < CYCLISTS => cyclist(into, kind, pose),
+                    Some(kind) => {
+                        let work = [Work::Carrying, Work::Hammering, Work::Drilling];
+                        worker(into, work[kind - CYCLISTS], pose);
+                    }
+                }
+            }
+            (_, "house") => designs::house(into, design),
+            (_, "shop") => designs::shop(into, design),
+            (_, "flats") => designs::flats(into, design),
+            (_, "store") => designs::store(into, design),
+            (_, "workshop") => designs::workshop(into, design, false),
+            (_, "depot") => designs::workshop(into, design, true),
+            (_, "factory") => designs::factory(into, design),
+            (_, "tower") => designs::tower(into, design),
+            (_, "office") => designs::office(into, design),
+            (_, name) => unreachable!("there is no design {name}"),
+        }
+        scene
+    }
+}
+
 /// What a picture shows of a model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -126,14 +207,16 @@ pub enum Layer {
     /// The garden or yard.
     Flat,
     Shadow,
+    /// Which parts can be dyed.
+    Dyes,
 }
 
 #[derive(Clone, Debug)]
 pub struct Shot {
     pub layer: Layer,
     pub picture: Picture,
-    /// How many times it was turned clockwise.
-    pub side: usize,
+    /// How much of a whole turn clockwise it was turned.
+    pub turn: f64,
 }
 
 impl Shot {
@@ -157,21 +240,24 @@ pub fn shots(model: &Model, sheets: &[Sheet], alone: bool) -> Vec<Shot> {
             shots.extend(wanted.map(|picture| Shot {
                 layer,
                 picture,
-                side,
+                turn: side as f64 / model.sides as f64,
             }));
         };
         shoot(Layer::Solid, Some(picture));
         let below = |it: Option<Picture>| it.filter(|_| alone || picture.is_first_of_form());
         shoot(Layer::Flat, below(picture.lot()));
         // Cars move, so they carry their shadow with them.
-        let is_car = picture.sheet == Sheet::Cars;
         shoot(
             Layer::Shadow,
-            if is_car {
+            if picture.sheet.moves() {
                 Some(picture)
             } else {
                 below(picture.shadow())
             },
+        );
+        shoot(
+            Layer::Dyes,
+            Some(picture).filter(|it| it.sheet.dyes().is_some()),
         );
     }
     shots
@@ -193,6 +279,8 @@ struct Coat {
     color: [f64; 3],
     /// Its darkest and lightest tone, for finishes with a pattern.
     tones: [[f64; 3]; 2],
+    /// What says how it can be dyed.
+    dye: [f64; 3],
 }
 
 #[derive(Serialize)]
@@ -324,12 +412,13 @@ fn frame(shot: &Shot, folder: &Path) -> Frame {
             Layer::Solid => 72,
             Layer::Flat => 32,
             Layer::Shadow => 40,
+            Layer::Dyes => 12,
         },
-        turn: -(shot.side as f64) * PI / 2.0,
+        turn: -shot.turn * 2.0 * PI,
     }
 }
 
-fn coat(paint: Paint) -> Coat {
+fn coat(scene: &Scene, paint: Paint) -> Coat {
     let (low, high) = match paint.finish {
         Finish::Siding => (0.84, 1.05),
         Finish::Brick => (0.78, 1.14),
@@ -339,6 +428,12 @@ fn coat(paint: Paint) -> Coat {
         finish: paint.finish,
         color: linear(paint.color),
         tones: [low, high].map(|by| linear(shade(paint.color, by))),
+        dye: match scene.dye_of(paint.color) {
+            None => [0.0, 0.0, 0.0],
+            Some(Dye::Main) => [1.0, 0.0, 0.0],
+            Some(Dye::Second) => [0.0, 1.0, 0.0],
+            Some(Dye::Third) => [0.0, 0.0, 1.0],
+        },
     }
 }
 
@@ -382,7 +477,7 @@ pub fn write(scene: &Scene, shots: &[Shot], folder: &Path, file: &Path) -> io::R
         }
     }
     let job = Job {
-        paints: paints.into_iter().map(coat).collect(),
+        paints: paints.into_iter().map(|it| coat(scene, it)).collect(),
         parts,
         lawns,
         shots: shots.iter().map(|shot| frame(shot, folder)).collect(),
@@ -416,7 +511,7 @@ mod tests {
 
     #[test]
     fn every_picture_of_a_model_is_taken_once() {
-        let catalog = Catalog::new();
+        let catalog = Catalog::rich();
         let sheets = [
             Sheet::Homes,
             Sheet::Shops,
@@ -433,6 +528,18 @@ mod tests {
             Sheet::Sites,
             Sheet::Yards,
             Sheet::Shades,
+            Sheet::Traffic,
+            Sheet::Fleet,
+            Sheet::People,
+            Sheet::MoreHomes,
+            Sheet::MoreShops,
+            Sheet::MoreMidrise,
+            Sheet::MoreWorkshops,
+            Sheet::MoreFactories,
+            Sheet::MoreTowers,
+            Sheet::MoreOffices,
+            Sheet::MoreLots,
+            Sheet::MoreShades,
         ];
         let mut taken = Vec::new();
         for model in models(&catalog) {
@@ -454,16 +561,79 @@ mod tests {
                 .map(|it| it.slot)
                 .collect();
             slots.sort_unstable();
-            let each = if sheet == Sheet::Cars { 2 } else { 1 };
+            let each = 1 + usize::from(sheet.moves()) + usize::from(sheet.dyes().is_some());
             assert_eq!(slots.len(), count * each, "{sheet:?}");
             slots.dedup();
             assert!(slots.into_iter().eq(0..count), "{sheet:?}");
         }
     }
 
+    /// How long, wide and high all parts together are.
+    fn size(parts: &[crate::scene::Part]) -> [f64; 3] {
+        let corners = || parts.iter().flat_map(|it| &it.corners);
+        [|it: &Spot| it.0, |it: &Spot| it.1, |it: &Spot| it.2].map(|along| {
+            let ends = corners().map(along).fold((f64::MAX, f64::MIN), |ends, it| {
+                (ends.0.min(it), ends.1.max(it))
+            });
+            ends.1 - ends.0
+        })
+    }
+
+    #[test]
+    fn all_things_have_the_same_scale() {
+        use prism_game::scene::extras::{PERSON, VEHICLE};
+
+        let all = models(&Catalog::rich());
+        let named = |name: &str| {
+            let found = all.iter().find(|it| it.name.starts_with(name));
+            size(&found.expect("it is on a sheet").build().parts)
+        };
+        let person = named("person_0_0")[2] * PERSON;
+        let mut low = Vec::new();
+        for model in &all {
+            let doors = model.build().doors;
+            for door in doors.into_iter().filter(|it| !(person..0.17).contains(it)) {
+                low.push((model.name.clone(), model.style, door));
+            }
+        }
+        assert!(low.is_empty(), "people of {person} at doors: {low:?}");
+
+        let mut yard = Scene::default();
+        crate::blocks::trailer(&mut yard, (0.0, 0.0), 0.0, 0, Some(0));
+        let truck = size(&yard.parts);
+        for car in all.iter().filter(|it| it.name.starts_with("car_")) {
+            let [length, width, height] = size(&car.build().parts).map(|it| it * VEHICLE);
+            // A person is 1.75 meters high, or a little less than that share of a car.
+            assert!(
+                length > 1.4 * person && length < 3.2 * person,
+                "{car:?} {length}"
+            );
+            assert!(height < 1.1 * person, "{car:?}");
+            // Two of them fit on the asphalt of a small street, which is 0.55 wide.
+            assert!(width < 0.55 / 2.0 * 0.7, "{car:?}");
+            assert!(truck[0] > length && truck[2] > height, "{car:?}");
+        }
+    }
+
+    #[test]
+    fn raising_a_building_only_lifts_what_keeps_its_size() {
+        let mut scene = Scene::default();
+        scene.cuboid((0.0, 0.1), (0.0, 0.1), (0.0, 0.2), 0, 0.0);
+        scene.cuboid((0.0, 0.1), (0.0, 0.1), (0.2, 0.25), 0, 0.0);
+        scene.keep(1);
+        scene.raise(1.5);
+        let ends = |at: usize| {
+            let ups = scene.parts[at].corners.iter().map(|it| it.2);
+            ups.fold((f64::MAX, f64::MIN), |it, up| (it.0.min(up), it.1.max(up)))
+        };
+        let close = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() + (a.1 - b.1).abs() < 1e-9;
+        assert!(close(ends(0), (0.0, 0.3)), "{:?}", ends(0));
+        assert!(close(ends(1), (0.3, 0.35)), "{:?}", ends(1));
+    }
+
     #[test]
     fn models_are_the_same_each_time_and_stay_near_their_cell() {
-        for model in models(&Catalog::new()) {
+        for model in models(&Catalog::rich()) {
             let (one, other) = (model.build(), model.build());
             assert!(!one.parts.is_empty(), "{model:?}");
             assert_eq!(one.parts.len(), other.parts.len(), "{model:?}");
@@ -487,7 +657,7 @@ mod tests {
 
     #[test]
     fn styles_of_a_form_share_their_yard_and_shadow() {
-        let all = models(&Catalog::new());
+        let all = models(&Catalog::rich());
         for model in all.iter().filter(|it| !it.picture.is_first_of_form()) {
             let first = all.iter().find(|it| {
                 it.name == model.name

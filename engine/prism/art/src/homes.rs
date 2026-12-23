@@ -7,14 +7,15 @@ use crate::chance::Chance;
 use crate::color::Finish::{Brick, Glass, Matte, Siding};
 use crate::color::{Paint, Rgb, mixed, shade};
 use crate::plants::{hedge, slim_tree, tree};
-use crate::scene::{Gable, Scene, Span, Spot, WHITE, WINDOW, Wall, gable_roof, hip_roof, span};
+use crate::scene::{
+    Dye, Gable, Scene, Span, Spot, WHITE, WINDOW, Wall, gable_roof, hip_roof, span,
+};
 use crate::yard::{
     CONCRETE, DOORS, PAVER, ROOFS, TREES, WALLS, chimney, fence, flip, garden_bed, garden_table,
     pool,
 };
 
 const DOOR: (f64, f64) = (0.066, 0.135);
-const CAR: f64 = 0.66;
 
 /// Paths from the street to the door and the garage, and trees.
 fn front_yard(
@@ -55,6 +56,9 @@ pub fn cottage(scene: &mut Scene, style: usize) {
     scene.lawn(100 + style, 0.15);
     let walls = Siding.on(WALLS[style]);
     let (roof, door) = (ROOFS[style], DOORS[style * 3 % 10]);
+    scene.dye(Dye::Main, walls);
+    scene.dye(Dye::Second, roof);
+    scene.dye(Dye::Third, door);
     let (xs, ys) = ((-0.21, 0.21), (-0.13, 0.25));
     let ((x0, x1), (y0, y1), z0, z1) = (xs, ys, 0.025, 0.2);
     let around = |(from, to): Span| (from - 0.006, to + 0.006);
@@ -171,6 +175,9 @@ pub fn family_house(scene: &mut Scene, style: usize) {
         Siding.on(WALLS[(style * 3 + 1) % 10])
     };
     let (roof, door) = (ROOFS[(style * 3 + 2) % 10], DOORS[style]);
+    scene.dye(Dye::Main, walls);
+    scene.dye(Dye::Second, roof);
+    scene.dye(Dye::Third, door);
     let xs = span(-0.3 * flip, 0.1 * flip);
     let (y0, y1, z0) = (-0.12, 0.24, 0.02);
     let (ys, top) = ((y0, y1), z0 + 2.0 * FLOOR);
@@ -309,7 +316,7 @@ pub fn family_house(scene: &mut Scene, style: usize) {
         } else {
             PI / 2.0
         };
-        car.park(scene, (x, -0.27), turn, CAR);
+        car.park(scene, (x, -0.27), turn);
     }
     if style.is_multiple_of(3) {
         pool(scene, (-0.05 * flip, 0.385), (0.22, 0.11));
@@ -330,6 +337,9 @@ pub fn ranch(scene: &mut Scene, style: usize) {
     let walls = finish.on(WALLS[(style * 7 + 5) % 10]);
     let accent = Brick.on(ACCENTS[style % 4]);
     let (roof, door) = (ROOFS[(style * 7 + 1) % 10], DOORS[(style * 7 + 4) % 10]);
+    scene.dye(Dye::Main, walls);
+    scene.dye(Dye::Second, roof);
+    scene.dye(Dye::Third, door);
     let (z0, z1) = (0.015, 0.165);
     // One wing along the back, and another toward the street.
     scene.cuboid((-0.37, 0.37), (0.0, 0.25), (0.0, z1), walls, 0.002);
@@ -408,7 +418,7 @@ pub fn ranch(scene: &mut Scene, style: usize) {
                 color: PAINTS[(style * 3 + 1) % 10],
                 style,
             };
-            car.park(scene, (drive, -0.34), -PI / 2.0, CAR);
+            car.park(scene, (drive, -0.34), -PI / 2.0);
         }
         let height = chance.between(0.36, 0.44);
         let kind = TREES[(style + 1) % 10];

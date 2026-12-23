@@ -18,7 +18,13 @@ import {
 import type { RoadType } from "../../data/roads.ts";
 import type { RoadSystem } from "../../world/roads/RoadSystem.ts";
 import type { EdgeTrafficMetric } from "../traffic/TrafficSystem.ts";
-import type { RouteResult } from "../traffic/PathfindingSystem.ts";
+import {
+  RoutePlanner,
+  type PlannerEffect,
+  type PlannerNetwork,
+  type PlannerTurn,
+  type RouteResult,
+} from "../traffic/PathfindingSystem.ts";
 import type {
   TransportationEdge,
   TransportationGraph,
@@ -1810,6 +1816,13 @@ export class Transportation3RRuntime {
   private readonly legacyNodeByJunction = new Map<JunctionId, string>();
   private readonly segmentByCarriageway = new Map<CarriagewayId, RoadSegment>();
   private readonly movementByTurn = new Map<string, TurnMovementId>();
+  private plannerCache:
+    | Readonly<{
+        snapshot: TransportNetworkSnapshot;
+        revision: number;
+        network: PlannerNetwork;
+      }>
+    | undefined;
   private readonly roadTypeBySegment = new Map<string, RoadType>();
   private readonly pavementWear = new Map<string, number>();
   private pavementRows: readonly PavementWearRow[] | undefined;
@@ -2311,6 +2324,111 @@ export class Transportation3RRuntime {
       distanceMeters,
       routeCost: best.totalCost,
     };
+  }
+
+  /** What a way costs a car now, as `findLegacyRoute` adds it up. */
+  legacyRouteCost(
+    graph: TransportationGraph,
+    edgeIds: readonly string[],
+  ): number {
+    const { streets, streetByEdge } = this.plannerStreets(graph);
+    let turns: readonly PlannerTurn[] = [];
+    return edgeIds.reduce((cost, edgeId) => {
+      const street = streetByEdge.get(edgeId);
+      const carriagewayId = this.carriagewayByLegacyEdge.get(edgeId);
+      if (street === undefined || carriagewayId === undefined) return Infinity;
+      const turn = turns.find(({ to }) => to === street);
+      const { edge } = streets[street]!;
+      ({ turns } = streets[street]!);
+      const ticks = this.dynamicRouting.carriagewayTicks(
+        carriagewayId,
+        edge.freeFlowTicks,
+      );
+      return cost + (ticks + (turn?.penaltyTicks ?? 0));
+    }, 0);
+  }
+
+  /** The streets as route planners see them, in the order of the carriageways. */
+  private plannerStreets(graph: TransportationGraph): PlannerNetwork {
+    const snapshot = this.networkSnapshot();
+    const cached = this.plannerCache;
+    if (cached?.snapshot === snapshot && cached.revision === graph.revision)
+      return cached.network;
+    const indexById = new Map(
+      snapshot.carriageways.map(({ id }, index) => [id, index]),
+    );
+    const turns = snapshot.carriageways.map((): PlannerTurn[] => []);
+    snapshot.movements.forEach((movement, index) => {
+      const from = indexById.get(movement.fromCarriagewayId);
+      const to = indexById.get(movement.toCarriagewayId);
+      if (from === undefined || to === undefined || !movement.allowed) return;
+      const allows = (vehicle: number): boolean =>
+        (movement.permissions & vehicle) !== 0;
+      turns[from]!.push({
+        index,
+        from,
+        to,
+        kind: movement.turnKind,
+        penaltyTicks: movement.basePenaltyTicks,
+        forCars: allows(VEHICLE_PERMISSION.privateCar),
+        forBicycles: allows(VEHICLE_PERMISSION.bicycle),
+      });
+    });
+    const streetByEdge = new Map<string, number>();
+    const leaving = new Map<string, number[]>();
+    const streets = snapshot.carriageways.map(({ id, laneIds }, index) => {
+      const edge = graph.getEdge(this.legacyEdgeByCarriageway.get(id) ?? "");
+      if (!edge) throw new Error(`carriageway ${id} has no edge`);
+      streetByEdge.set(edge.id, index);
+      const others = leaving.get(edge.from) ?? [];
+      others.push(index);
+      leaving.set(edge.from, others);
+      return Object.freeze({
+        edge,
+        lanes: laneIds.length,
+        isHorizontal: graph.getNode(edge.from)?.y === graph.getNode(edge.to)?.y,
+        turns: Object.freeze(turns[index]!),
+        hasJunction: graph.outgoingEdges(edge.to).length > 2,
+      });
+    });
+    const network = Object.freeze({ streets, streetByEdge, leaving });
+    this.plannerCache = { snapshot, revision: graph.revision, network };
+    return network;
+  }
+
+  /** TRN-06: a planner for the streets as they are now, without any cars yet. */
+  createRoutePlanner(
+    graph: TransportationGraph,
+    otherLoads: Readonly<Record<string, number>>,
+    tick: number,
+  ): RoutePlanner {
+    const network = this.plannerStreets(graph);
+    const effects = new Map<number, PlannerEffect>();
+    if (this.incidents.hasActive())
+      this.networkSnapshot().carriageways.forEach(({ id, laneIds }, index) => {
+        const segment = this.segmentByCarriageway.get(id);
+        if (!segment) return;
+        const effect = this.incidents.effectsForSegment(segment.id);
+        effects.set(index, {
+          openShare: effect.capacityMultiplier,
+          delayTicks: effect.traversalPenaltyTicks,
+          allLanesClosed: laneIds.every((lane) =>
+            effect.closedLaneIds.includes(lane),
+          ),
+        });
+      });
+    return new RoutePlanner({
+      network,
+      effect: (street) => effects.get(street),
+      control: (nodeId) => {
+        const junction = this.junctionByLegacyNode.get(nodeId);
+        return junction && this.intersections.controlType(junction) === "signal"
+          ? this.intersections.signalTiming(junction)
+          : "stop";
+      },
+      otherLoads,
+      tick,
+    });
   }
 
   segmentIdForLegacyEdge(edgeId: string): string | undefined {

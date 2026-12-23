@@ -1,7 +1,8 @@
 """Hands the models of prism-art to Blender, which has no interface for Rust.
 
 All shapes, colors and light come from Rust; see src/job.rs. `render <job>...` turns models
-into raw pictures, and `save <raw> <png>...` compresses finished sheets.
+into raw pictures, `save <raw> <png>...` compresses finished sheets, and `load <png> <raw>...`
+reads them again.
 """
 
 import json
@@ -90,6 +91,18 @@ def render(path):
     tint = new('ShaderNodeAttribute')
     tint.attribute_name = 'tint'
     join(tint.outputs['Color'], node.inputs['Base Color'])
+
+    def mark(color):
+        material = bpy.data.materials.new('Mark')
+        material.use_nodes = True
+        nodes, join = material.node_tree.nodes, material.node_tree.links.new
+        light = nodes.new('ShaderNodeEmission')
+        light.inputs['Color'].default_value = (*color, 1)
+        join(light.outputs[0], next(it for it in nodes if it.type == 'OUTPUT_MATERIAL').inputs['Surface'])
+        return material
+
+    marks = [mark(it['dye']) for it in job['paints']]
+    no_mark = mark((0, 0, 0))
     paints, lawns = [paint(it) for it in job['paints']], [lawn(it) for it in job['lawns']]
 
     pivot = link('Pivot', None)
@@ -108,7 +121,7 @@ def render(path):
         if part['bevel']:
             edge = ob.modifiers.new('Edge', 'BEVEL')
             edge.width, edge.segments, edge.limit_method = part['bevel'], 2, 'ANGLE'
-        parts.append((ob, part['flat']))
+        parts.append((ob, part['flat'], mesh.materials[0], no_mark if part['paint'] is None else marks[part['paint']]))
     ground = bpy.data.meshes.new('Catcher')
     ground.from_pydata([(-6, -6, 0), (6, -6, 0), (6, 6, 0), (-6, 6, 0)], [], [(0, 1, 2, 3)])
     catcher = link('Catcher', ground)
@@ -138,7 +151,8 @@ def render(path):
     for shot in job['shots']:
         layer = shot['layer']
         pivot.rotation_euler = (0, 0, shot['turn'])
-        for ob, is_flat in parts:
+        for ob, is_flat, material, own_mark in parts:
+            ob.data.materials[0] = own_mark if layer == 'dyes' else material
             is_shown = is_flat == (layer == 'flat')
             # The ground still reflects light on to walls while the camera ignores it.
             ob.hide_render = not is_shown and layer != 'solid'
@@ -146,16 +160,24 @@ def render(path):
         catcher.hide_render = layer != 'shadow'
         camera.location, camera.data.ortho_scale = shot['from'], shot['width']
         scene.render.resolution_x, scene.render.resolution_y = shot['size']
-        cycles.samples = shot['samples']
+        cycles.samples, cycles.use_denoising = shot['samples'], layer != 'dyes'
+        scene.view_settings.view_transform = 'Raw' if layer == 'dyes' else 'Standard'
         scene.render.filepath = shot['file'] + '.png'
         bpy.ops.render.render(write_still=True)
-        image = bpy.data.images.load(scene.render.filepath)
-        pixels = np.empty(len(image.pixels), np.float32)
-        image.pixels.foreach_get(pixels)
-        rows = pixels.reshape(shot['size'][1], -1)[::-1]
-        (rows * 255 + 0.5).astype(np.uint8).tofile(shot['file'])
-        bpy.data.images.remove(image)
+        load(scene.render.filepath, shot['file'])
         Path(scene.render.filepath).unlink()
+
+
+def load(png, raw):
+    import bpy
+    import numpy as np
+
+    image = bpy.data.images.load(png)
+    pixels = np.empty(len(image.pixels), np.float32)
+    image.pixels.foreach_get(pixels)
+    rows = pixels.reshape(image.size[1], -1)[::-1]
+    (rows * 255 + 0.5).astype(np.uint8).tofile(raw)
+    bpy.data.images.remove(image)
 
 
 if __name__ == '__main__':
@@ -164,5 +186,5 @@ if __name__ == '__main__':
         for file in files:
             render(file)
     else:
-        for raw, png in zip(files[::2], files[1::2]):
-            save(raw, png)
+        for source, target in zip(files[::2], files[1::2]):
+            (load if action == 'load' else save)(source, target)

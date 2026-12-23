@@ -7,7 +7,7 @@ use crate::blocks::{
 use crate::color::Finish::{Brick, Glass, Matte, Water};
 use crate::color::{Paint, Rgb, shade};
 use crate::plants::hedge;
-use crate::scene::{Gable, Scene, Spot, WHITE, Wall, gable_roof};
+use crate::scene::{Dye, Gable, Scene, Spot, WHITE, Wall, gable_roof};
 use crate::shops::{BRICKS, CREAM, SIGNS, awning, shopfront};
 use crate::yard::{CONCRETE, DOORS, PAVER, ROOFS, WALLS, cooler, garden_table, pool};
 
@@ -45,6 +45,14 @@ pub fn rowhouses(scene: &mut Scene, style: usize) {
         } else {
             Brick.on(BRICKS[number % 10])
         };
+        scene.dye(
+            if home % 2 == 0 {
+                Dye::Main
+            } else {
+                Dye::Second
+            },
+            walls,
+        );
         let trim = if home % 2 == 0 { WHITE } else { CREAM };
         let block = Block {
             xs: (from + 0.001, to - 0.001),
@@ -88,7 +96,7 @@ pub fn rowhouses(scene: &mut Scene, style: usize) {
         }
         // Stairs up to the door.
         let color = DOORS[(number + 1) % 10];
-        wall.door(scene, door, z, (0.05, 0.09), color, trim);
+        wall.door(scene, door, z, (0.05, 0.107), color, trim);
         for step in 0..3 {
             let step = f64::from(step);
             let (xs, ys) = (
@@ -146,6 +154,8 @@ pub fn walkup(scene: &mut Scene, style: usize) {
     scene.lawn(710 + look.form, 0.05);
     let walls = Brick.on(BRICKS[(style * 3 + 1) % 10]);
     let accent = look.color(&[0x3f_6f86, 0xc9_7a3f, 0x4f_7f5a, 0x9a_4a4a, 0x5a_5f8a]);
+    scene.dye(Dye::Main, walls);
+    scene.dye(Dye::Third, accent);
     front(scene, 0.0, -0.2);
     let block = Block {
         xs: (-0.38, 0.38),
@@ -186,7 +196,7 @@ pub fn walkup(scene: &mut Scene, style: usize) {
         let z = f64::from(floor) * 0.12;
         glass.cuboid(scene, (-0.045, 0.045), (z, z + 0.008), (0.0, 0.007), WHITE);
     }
-    glass.door(scene, 0.0, 0.0, (0.06, 0.1), DOORS[style], WHITE);
+    glass.door(scene, 0.0, 0.0, (0.06, 0.107), DOORS[style], WHITE);
     scene.cuboid(
         (-0.06, 0.06),
         (hall.0 - 0.05, hall.0),
@@ -234,6 +244,9 @@ pub fn courtyard(scene: &mut Scene, style: usize) {
     let walls = Matte.on(look.color(&[0xf1_e4c8, 0xe3_b28f, 0xc8_d3bf, 0xf0_ece0, 0xd9_a58a]));
     let base = Brick.on(BRICKS[(style * 3 + 2) % 10]);
     let roof = look.color(&[0xa3_553f, 0x5b_6357, 0x7a_4f43, 0x4f_5b6b, 0x8c_5a3e]);
+    scene.dye(Dye::Main, walls);
+    scene.dye(Dye::Second, roof);
+    scene.dye(Dye::Third, base);
     front(scene, 0.0, 0.1);
     let floors = 4;
     let wings = [
@@ -305,7 +318,7 @@ pub fn courtyard(scene: &mut Scene, style: usize) {
         }
         balcony(scene, Wall::Front(0.1), (-0.06, 0.06), z, 0.05, rail);
     }
-    Wall::Front(0.1).door(scene, 0.0, 0.0, (0.07, 0.1), DOORS[style], WHITE);
+    Wall::Front(0.1).door(scene, 0.0, 0.0, (0.07, 0.107), DOORS[style], WHITE);
     // The garden with a fountain.
     let at = |z| Spot(0.0, -0.12, z);
     scene.paved((-0.12, 0.12), (-0.22, -0.02), PAVER, Some(0.04));
@@ -342,6 +355,8 @@ pub fn slab(scene: &mut Scene, style: usize) {
     scene.lawn(730 + look.form, 0.05);
     let walls = Matte.on(look.color(&[0xf3_efe4, 0xe9_d9bd, 0xd3_dde0, 0xf0_e2d2, 0xe6_e8e2]));
     let accent = look.color(&[0xd9_6a3f, 0x3f_7f93, 0xe0_a83a, 0x6f_9a55, 0xb5_4f5c]);
+    scene.dye(Dye::Main, walls);
+    scene.dye(Dye::Third, accent);
     front(scene, 0.0, -0.13);
     // A glass hall on the ground.
     let hall = Block {
@@ -361,7 +376,7 @@ pub fn slab(scene: &mut Scene, style: usize) {
         xs: (-0.42, 0.42),
         ys: (-0.15, 0.15),
         z: 0.13,
-        floors: if look.form == 0 { 11 } else { 9 },
+        floors: if look.form == 0 { 9 } else { 8 },
         floor: FLOOR,
     };
     let face = Face::Windows {
@@ -427,6 +442,8 @@ pub fn podium(scene: &mut Scene, style: usize) {
     scene.paved((-0.6, 0.6), (-0.6, 0.6), PAVER, Some(0.083));
     let brick = Brick.on(BRICKS[(style * 3) % 10]);
     let color = SIGNS[style * 2 % 10];
+    scene.dye(Dye::Second, brick);
+    scene.dye(Dye::Third, color);
     let base = Block {
         xs: (-0.42, 0.42),
         ys: (-0.32, 0.36),
@@ -480,10 +497,11 @@ pub fn podium(scene: &mut Scene, style: usize) {
         xs: mirrored((-0.12, 0.36), flip),
         ys: (-0.18, 0.28),
         z: deck,
-        floors: if look.form == 0 { 12 } else { 10 },
+        floors: if look.form == 0 { 9 } else { 8 },
         floor: 0.096,
     };
     let walls = Matte.on(look.color(&[0xef_e6d3, 0xd2_dadb, 0xe8_c9a8, 0xf4_f0e6, 0xc4_cfc4]));
+    scene.dye(Dye::Main, walls);
     let face = Face::Windows {
         wall: walls,
         trim: shade(walls.color, 0.85),
@@ -561,11 +579,13 @@ pub fn tower(scene: &mut Scene, style: usize) {
     scene.paved((-0.3, 0.3), (-0.3, 0.3), PAVER, Some(0.05));
     let glass = Glass.on(look.color(&[0x5d_94b3, 0x6a_a39c, 0x7f_98b8, 0x58_8a9c, 0x84_a7a0]));
     let accent = look.color(&[0xc9_8a4a, 0x8a_5a3c, 0x4d_6f80, 0xb0_5a48, 0x6b_7a5a]);
+    scene.dye(Dye::Main, glass);
+    scene.dye(Dye::Third, accent);
     let block = Block {
         xs: (-0.22, 0.22),
         ys: (-0.22, 0.22),
         z: 0.0,
-        floors: if look.form == 0 { 16 } else { 14 },
+        floors: if look.form == 0 { 12 } else { 11 },
         floor: FLOOR,
     };
     let face = Face::Glass {

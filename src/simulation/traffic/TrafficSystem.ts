@@ -1,5 +1,11 @@
 import { clamp01 } from "../core/types.ts";
-import type { RouteResult } from "./PathfindingSystem.ts";
+import {
+  carMover,
+  type PlannerStart,
+  type RoutePlan,
+  type RoutePlanner,
+  type RouteResult,
+} from "./PathfindingSystem.ts";
 import type { TripPurpose, TripRequest } from "./TripGenerationSystem.ts";
 import type { IntersectionSystem } from "./IntersectionSystem.ts";
 import type {
@@ -248,8 +254,9 @@ export class TrafficSystem {
    * edge a vehicle names, so a vehicle must not keep naming a demolished
    * edge until the next traffic step. Repairs run in sorted vehicle order.
    * A vehicle whose remaining route (or queued node) names a demolished
-   * edge fails exactly as `invalidateMissingRoutes` would fail it at this
-   * tick — same outcome record, same queue removal. A vehicle naming only
+   * edge looks for another way from where it is. Without a planner, or if
+   * there is none, it fails exactly as `invalidateMissingRoutes` would fail
+   * it at this tick — same outcome record, same queue removal. A vehicle naming only
    * already-traversed edges keeps its trip: the traversed prefix is pruned
    * and indexing restarts at its current edge, so its remaining route,
    * progress and queued state are unchanged. Vehicles naming only live
@@ -259,7 +266,9 @@ export class TrafficSystem {
     graph: TransportationGraph,
     intersections: IntersectionSystem,
     tick: number,
+    createPlanner?: () => RoutePlanner,
   ): void {
+    const stranded = new Set<MutableTrafficVehicle>();
     for (const vehicle of this.sortedVehicles()) {
       const namesMissingEdge = vehicle.edgeIds.some(
         (edgeId) => !graph.getEdge(edgeId),
@@ -273,12 +282,137 @@ export class TrafficSystem {
         vehicle.edgeIds
           .slice(vehicle.currentEdgeIndex)
           .some((edgeId) => !graph.getEdge(edgeId));
-      if (remainingMissingEdge || queuedAtMissingNode) {
+      const isStranded = remainingMissingEdge || queuedAtMissingNode;
+      if (isStranded && !createPlanner) {
         this.fail(vehicle, intersections, tick);
         continue;
       }
-      vehicle.edgeIds = vehicle.edgeIds.slice(vehicle.currentEdgeIndex);
-      vehicle.currentEdgeIndex = 0;
+      if (
+        vehicle.edgeIds
+          .slice(0, vehicle.currentEdgeIndex)
+          .some((edgeId) => !graph.getEdge(edgeId))
+      ) {
+        vehicle.edgeIds = vehicle.edgeIds.slice(vehicle.currentEdgeIndex);
+        vehicle.currentEdgeIndex = 0;
+      }
+      if (isStranded) stranded.add(vehicle);
+    }
+    if (!createPlanner || stranded.size === 0) return;
+    const planner = createPlanner();
+    const plans = this.forecast(planner, stranded);
+    for (const [vehicle, { start }] of plans) {
+      if (!stranded.has(vehicle)) continue;
+      const edgeId = vehicle.edgeIds.at(-1);
+      // The node that it goes to, from the name of the edge.
+      const end = edgeId?.slice(edgeId.indexOf(">") + 1);
+      const mover = carMover(vehicle.travelerWeight);
+      const ways =
+        start && end && graph.getNode(end)
+          ? planner.bestWay(start, end, mover)
+          : null;
+      if (!start || !ways) {
+        this.fail(vehicle, intersections, tick);
+        continue;
+      }
+      intersections.removeVehicle(vehicle.id);
+      this.turnOff(vehicle, planner.edgesOf(ways));
+      // It gets to the junction again, to wait for its new turn.
+      vehicle.status = "moving";
+      delete vehicle.queuedNodeId;
+      planner.add(planner.follow(start, ways, mover), mover.weight);
+    }
+  }
+
+  /** Goes another way after the street it is on. */
+  private turnOff(
+    vehicle: MutableTrafficVehicle,
+    edgeIds: readonly string[],
+  ): void {
+    vehicle.edgeIds = [
+      ...vehicle.edgeIds.slice(0, vehicle.currentEdgeIndex + 1),
+      ...edgeIds,
+    ];
+  }
+
+  /**
+   * Tells a planner about all cars on their way but some. Returns where they are and
+   * their plans, in the order of their names.
+   */
+  forecast(
+    planner: RoutePlanner,
+    leftOut: ReadonlySet<unknown> = new Set(),
+  ): ReadonlyMap<
+    MutableTrafficVehicle,
+    Readonly<{ start: PlannerStart | null; plan: RoutePlan | null }>
+  > {
+    const { streetByEdge } = planner.network;
+    const vehicles = this.sortedVehicles();
+    const streetOf = (vehicle: MutableTrafficVehicle): number | undefined =>
+      streetByEdge.get(vehicle.edgeIds[vehicle.currentEdgeIndex] ?? "");
+    const weights = new Map<number, number>();
+    for (const vehicle of vehicles) {
+      const street = streetOf(vehicle);
+      if (street !== undefined)
+        weights.set(
+          street,
+          (weights.get(street) ?? 0) + vehicle.travelerWeight,
+        );
+    }
+    const plans = new Map<
+      MutableTrafficVehicle,
+      { start: PlannerStart | null; plan: RoutePlan | null }
+    >();
+    for (const vehicle of vehicles) {
+      const street = streetOf(vehicle);
+      const start =
+        street === undefined
+          ? null
+          : {
+              street,
+              ticksLeft:
+                vehicle.status === "queued"
+                  ? 0
+                  : Math.max(
+                      0,
+                      planner.ticksWith(street, weights.get(street) ?? 0) -
+                        vehicle.edgeProgressTicks,
+                    ),
+            };
+      const ahead = leftOut.has(vehicle)
+        ? null
+        : planner.waysOf(vehicle.edgeIds.slice(vehicle.currentEdgeIndex + 1));
+      if (!start || !ahead) {
+        plans.set(vehicle, { start, plan: null });
+        continue;
+      }
+      const weight = vehicle.travelerWeight;
+      const plan = planner.follow(start, ahead, carMover(weight));
+      planner.add(plan, weight);
+      plans.set(vehicle, { start, plan });
+    }
+    return plans;
+  }
+
+  /**
+   * Lets cars that lose time go another way if that is clearly better. They look around
+   * one after the other, and know what those before them have chosen.
+   */
+  divertVehicles(planner: RoutePlanner): void {
+    for (const [vehicle, { start, plan }] of this.forecast(planner)) {
+      if (
+        !start ||
+        !plan ||
+        vehicle.status === "queued" ||
+        !planner.isHeldUp(plan)
+      )
+        continue;
+      const weight = vehicle.travelerWeight;
+      const mover = carMover(weight);
+      planner.remove(plan, weight);
+      const ahead = vehicle.edgeIds.slice(vehicle.currentEdgeIndex + 1);
+      const ways = planner.diversion(start, planner.waysOf(ahead) ?? [], mover);
+      if (ways) this.turnOff(vehicle, planner.edgesOf(ways));
+      planner.add(ways ? planner.follow(start, ways, mover) : plan, weight);
     }
   }
 

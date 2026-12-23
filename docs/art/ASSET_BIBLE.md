@@ -204,6 +204,55 @@ and the build copies them. Models, colors and layouts are Rust code in
   `PassAAssetManifest.ts` hold the same table, and `npm run prism:test` compares
   them. A sheet must stay below 5 MB.
 
+### One scale
+
+A cell is 16 meters wide: 0.0625 cells per meter on the ground and upward. Houses and
+streets follow that, and all else follows them.
+
+| Thing               | Size in cells       | In meters |
+| ------------------- | ------------------- | --------- |
+| Person in the game  | 0.12 to 0.13 high   | 2         |
+| Door                | at least as high    | over 2    |
+| Floor of a building | 0.12 to 0.16 high   | 2 to 2.6  |
+| Private car         | 0.18 to 0.29 long   | 3 to 4.6  |
+| Asphalt of a street | 0.55 and 0.68 wide  | 9 and 11  |
+| Container           | 0.19 × 0.09 × 0.086 | 3 long    |
+| Tree                | 0.26 to 0.74 high   | 4 to 12   |
+| Stop sign           | 0.19 high           | 3         |
+| Traffic light       | 0.28 high           | 4.5       |
+
+- People are a little too large, or nobody would find them. Floors, trucks and containers
+  are a little too small, so that towers and yards fit their cell.
+- Models of large buildings are lower than they should be. `raised` in
+  `engine/prism/art/src/job.rs` makes their floors and doors higher, while cars,
+  containers and tables in their yards keep their size.
+- Vehicles, people and street furniture are rendered larger than they are drawn. `VEHICLE`
+  and `PERSON` in `engine/prism/game/src/scene/extras.rs` and `kit_size` in `look.rs` say
+  how large they are on the map of the Rust game.
+- A test in `engine/prism/art` measures all models: people fit through every door, and cars
+  fit their lane and are the same size in yards as on streets.
+
+### Sheets that only the Rust game has
+
+The names of these sheets start with "more", or are Traffic, Fleet and People. The TypeScript
+reference does not have them, and what the reference draws stays as it was.
+
+| Sheet                                 | Slot size | What is on it                                                                               |
+| ------------------------------------- | --------- | ------------------------------------------------------------------------------------------- |
+| More homes, shops, midrise, and so on | as above  | More designs of each kind of building, with their own lots and shades                       |
+| Traffic                               | 102×78    | Private cars of several bodies, in 16 directions                                            |
+| Fleet                                 | 174×126   | Service vehicles, trucks and buses, in 16 directions                                        |
+| People                                | 54×54     | People who walk, cycle, carry, hammer and drill, in 8 directions, with 8 pictures of a step |
+| Names that end in "dyes"              | half size | Which parts of a picture take which of three dyes. Traffic and people have the full size    |
+
+- A dye keeps how light a part is and gives it another color. `game/src/scene/look.rs` picks
+  dyes from the name of what stands there, so a city looks the same after it is loaded.
+- `game/src/scene/heights.txt` says how high each picture is, for buildings that grow and for
+  scaffolds. `--heights` writes it. Run that after every change of models.
+- `--only-dyes` makes the marks of sheets again and leaves their pictures as they are.
+- Variety is counted by a test: every kind of building, plant, car and person must come in at
+  least 15 times as many looks as the reference has.
+
 To make them again, install Blender's Python package (`pip install bpy`, version
 5.2) and run this from `engine/prism`. Name sheets at the end to make only those.
 

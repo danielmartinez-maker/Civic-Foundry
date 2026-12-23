@@ -31,6 +31,7 @@ pub mod old_waste;
 pub mod parking;
 pub mod patients;
 pub mod pavement;
+mod planner;
 pub mod policy;
 pub mod power;
 pub mod projects;

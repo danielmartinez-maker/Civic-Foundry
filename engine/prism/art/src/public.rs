@@ -9,7 +9,7 @@ use crate::blocks::{
 use crate::cars::{Car, PAINTS};
 use crate::color::Finish::{Brick, Glass, Glow, Matte, Metal, Satin, Water};
 use crate::color::{Paint, Rgb, shade};
-use crate::scene::{Scene, Span, Spot, WHITE, WINDOW, Wall};
+use crate::scene::{Dye, Scene, Span, Spot, WHITE, WINDOW, Wall};
 use crate::shops::CREAM;
 use crate::yard::{CONCRETE, PAVER, cooler, fence};
 
@@ -91,7 +91,9 @@ fn coach(
             scene.rod(at(y), at(y + 0.008), 0.017, DARK, 12);
         }
     }
+    scene.stretch(first, [1.25, 1.5, 1.35]);
     scene.place(first, Spot(x, y, 0.004), turn, 1.0);
+    scene.keep(first);
 }
 
 /// A sign that is seen from afar: a cross in the color of the place.
@@ -128,7 +130,7 @@ fn parked(scene: &mut Scene, look: &Look, xs: Span, y: f64, count: usize) {
             color: PAINTS[(spot * 3 + look.form * 2) % 10],
             style: spot,
         };
-        car.park(scene, (f64::midpoint(a, b), y), PI / 2.0, 0.6);
+        car.park(scene, (f64::midpoint(a, b), y), PI / 2.0);
     }
 }
 
@@ -137,6 +139,7 @@ pub fn fire_station(scene: &mut Scene, style: usize) {
     let flip = look.flip();
     scene.lawn(900 + look.form, 0.0);
     let brick = Brick.on(look.color(&[0xb0_4a38, 0xa8_5a42]));
+    scene.dye(Dye::Main, brick);
     let red = 0xc8_352a;
     let garage = Block {
         xs: mirrored((-0.44, 0.16), flip),
@@ -223,21 +226,23 @@ pub fn fire_station(scene: &mut Scene, style: usize) {
     roof_machines(scene, (0.32 * flip, 0.12), house.top() + 0.004, brick);
     // An engine with its ladder in front of the first door.
     let x = -0.34 * flip;
+    let first = scene.parts.len();
     coach(scene, (x, -0.3), -PI / 2.0, 0.23, (red, WHITE));
     for side in [-0.012, 0.012] {
-        let at = |y| Spot(x + side, y, 0.118);
+        let at = |y| Spot(x + side, y, 0.156);
         scene.rod(at(-0.22), at(-0.39), 0.003, 0xd8_dcdcu32, 6);
     }
     for step in 0..7 {
         let y = -0.23 - f64::from(step) * 0.024;
         scene.rod(
-            Spot(x - 0.012, y, 0.118),
-            Spot(x + 0.012, y, 0.118),
+            Spot(x - 0.012, y, 0.156),
+            Spot(x + 0.012, y, 0.156),
             0.002,
             0xd8_dcdcu32,
             5,
         );
     }
+    scene.keep(first);
     scene.cuboid(
         (x - 0.024, x + 0.024),
         (-0.4, -0.39),
@@ -267,6 +272,7 @@ pub fn police_station(scene: &mut Scene, style: usize) {
     scene.lawn(910 + look.form, 0.0);
     scene.paved((-0.6, 0.6), (-0.6, -0.14), CONCRETE, Some(0.15));
     let wall = Matte.on(look.color(&[0xe9_e6db, 0xd7_dde0]));
+    scene.dye(Dye::Main, wall);
     let blue = 0x2f_5a9e;
     let main = Block {
         xs: (-0.4, 0.4),
@@ -334,7 +340,8 @@ pub fn police_station(scene: &mut Scene, style: usize) {
             color: 0xf4_f4f0,
             style: 0,
         };
-        car.park(scene, (x, -0.3), PI / 2.0, 0.66);
+        let first = scene.parts.len();
+        car.park(scene, (x, -0.3), PI / 2.0);
         let roof = if at % 2 == 1 { 0.107 } else { 0.089 };
         scene.cuboid(
             (x - 0.022, x),
@@ -354,6 +361,8 @@ pub fn police_station(scene: &mut Scene, style: usize) {
             let door = (x + side - 0.0015, x + side + 0.0015);
             scene.cuboid(door, (-0.36, -0.26), (0.024, 0.048), blue, 0.0);
         }
+        // The lights stay on the roof.
+        scene.keep(first);
     }
     flag(scene, (0.17 * flip, -0.4), 0.38, blue);
     trees(
@@ -370,6 +379,7 @@ pub fn clinic(scene: &mut Scene, style: usize) {
     scene.lawn(920 + look.form, 0.0);
     scene.paved((-0.6, 0.6), (-0.6, -0.34), PAVER, Some(0.083));
     let teal = look.color(&[0x2a_9a94, 0x3f_8a6c]);
+    scene.dye(Dye::Third, teal);
     let wall = Matte.on(0xf4_f3ec);
     let face = Face::Windows {
         wall,
@@ -466,6 +476,8 @@ pub fn school(scene: &mut Scene, style: usize) {
     scene.paved((-0.6, 0.6), (-0.6, -0.4), PAVER, Some(0.083));
     let brick = Brick.on(look.color(&[0xc2_7050, 0xb5_8a62]));
     let color = look.color(&[0x2f_72a8, 0x3f_8a5c]);
+    scene.dye(Dye::Main, brick);
+    scene.dye(Dye::Third, color);
     let face = Face::Windows {
         wall: brick,
         trim: WHITE,
@@ -720,6 +732,8 @@ pub fn recycling_center(scene: &mut Scene, style: usize) {
     scene.paved((-0.46, 0.46), (-0.6, 0.44), CONCRETE, Some(0.23));
     let green = look.color(&[0x4d_9a4f, 0x2f_8f83]);
     let wall = Satin.on(look.color(&[0xee_efe8, 0xe6_e4d6]));
+    scene.dye(Dye::Main, wall);
+    scene.dye(Dye::Third, green);
     let hall = Block {
         xs: mirrored((-0.42, 0.14), flip),
         ys: (0.02, 0.4),
@@ -810,6 +824,7 @@ pub fn hospital(scene: &mut Scene, style: usize) {
     let flip = look.flip();
     scene.paved((-0.6, 0.6), (-0.6, 0.6), PAVER, Some(0.083));
     let teal = look.color(&[0x2a_8f9a, 0x35_6bab]);
+    scene.dye(Dye::Third, teal);
     let wall = Matte.on(0xf5_f3ec);
     let face = Face::Bands {
         band: wall,
@@ -886,7 +901,7 @@ pub fn hospital(scene: &mut Scene, style: usize) {
     let front = Wall::Front(-0.2);
     let x = -0.14 * flip;
     for u in [x - 0.04, x + 0.04] {
-        front.door(scene, u, 0.0, (0.065, 0.1), 0x2f_3a42, WHITE);
+        front.door(scene, u, 0.0, (0.065, 0.107), 0x2f_3a42, WHITE);
     }
     scene.cuboid(
         (x - 0.13, x + 0.13),
@@ -917,14 +932,16 @@ pub fn hospital(scene: &mut Scene, style: usize) {
     );
     for x in [0.2, 0.32] {
         let x = x * flip;
+        let first = scene.parts.len();
         coach(scene, (x, -0.33), PI / 2.0, 0.15, (0xf6_f5ef, 0xd8_452f));
         scene.cuboid(
             (x - 0.02, x + 0.02),
             (-0.29, -0.28),
-            (0.104, 0.114),
+            (0.139, 0.151),
             Glow.on(0x4a_90ff),
             0.0,
         );
+        scene.keep(first);
     }
     let places = [
         (-0.42, -0.42),
@@ -944,6 +961,8 @@ pub fn bus_depot(scene: &mut Scene, style: usize) {
     scene.paved((-0.46, 0.46), (-0.6, 0.44), ASPHALT, None);
     let color = look.color(&[0xe0_8a2c, 0x2f_8f83]);
     let wall = Matte.on(look.color(&[0xf0_ebdd, 0xe3_e6e2]));
+    scene.dye(Dye::Main, wall);
+    scene.dye(Dye::Third, color);
     let hall = Block {
         xs: mirrored((-0.44, 0.2), flip),
         ys: (0.06, 0.4),
@@ -1009,7 +1028,7 @@ pub fn bus_depot(scene: &mut Scene, style: usize) {
     office.build(scene, face);
     office.roof(scene, parapet(wall, color));
     let x = 0.32 * flip;
-    Wall::Front(0.0).door(scene, x, 0.0, (0.06, 0.1), color, WHITE);
+    Wall::Front(0.0).door(scene, x, 0.0, (0.06, 0.107), color, WHITE);
     sign(
         scene,
         Wall::Front(0.0),
@@ -1048,6 +1067,7 @@ pub fn rail_yard(scene: &mut Scene, style: usize) {
     scene.lawn(980 + look.form, 0.3);
     scene.flat((-0.6, 0.6), (-0.3, 0.42), (0.0, 0.005), 0xa3_9a8au32);
     let color = look.color(&[0x3f_8a6c, 0xc8_5a35]);
+    scene.dye(Dye::Third, color);
     let tracks = [-0.22, -0.08, 0.1, 0.26];
     for y in tracks {
         for tie in 0..22 {
@@ -1211,6 +1231,7 @@ pub fn power(scene: &mut Scene, style: usize) {
     scene.lawn(990 + look.form, 0.1);
     scene.flat((-0.45, 0.45), (-0.42, 0.44), (0.0, 0.005), 0xb5_afa2u32);
     let color = look.color(&[0x3a_78b0, 0xe0_a32c]);
+    scene.dye(Dye::Third, color);
     let hall = Block {
         xs: mirrored((-0.42, 0.06), flip),
         ys: (0.06, 0.38),
@@ -1323,6 +1344,7 @@ pub fn water(scene: &mut Scene, style: usize) {
     let flip = look.flip();
     scene.lawn(1000 + look.form, 0.05);
     let color = look.color(&[0x3a_8fc0, 0x3f_9a94]);
+    scene.dye(Dye::Main, color);
     let (x, y) = (-0.24 * flip, 0.2);
     let at = |z: f64| Spot(x, y, z);
     scene.cone(at(0.0), at(0.06), (0.09, 0.05), CONCRETE, 20);
@@ -1359,7 +1381,7 @@ pub fn water(scene: &mut Scene, style: usize) {
     };
     house.build(scene, face);
     house.roof(scene, parapet(brick, color));
-    Wall::Front(-0.26).door(scene, -0.25 * flip, 0.0, (0.06, 0.105), color, WHITE);
+    Wall::Front(-0.26).door(scene, -0.25 * flip, 0.0, (0.06, 0.107), color, WHITE);
     cooler(scene, (-0.3 * flip, -0.14), 0.164);
     pipe(
         scene,

@@ -12,12 +12,13 @@ use crate::field_services::{InvalidFieldServices, Places};
 use crate::junctions::{Junctions, Queued};
 use crate::network::Network;
 use crate::obstructions::Effect;
+use crate::planner::{Mover, Planner, Start};
 use crate::services::{Department, Services, moved_up};
 use crate::traffic::STREETS_WITHOUT_QUEUE;
 
 const TOLERANCE: f64 = 1e-9;
 /// How much of a delay is left for vehicles that others make way for.
-const EMERGENCY_DELAY: f64 = 0.55;
+pub(crate) const EMERGENCY_DELAY: f64 = 0.55;
 
 /// A vehicle, which belongs to a facility.
 #[derive(Clone, Debug, PartialEq)]
@@ -531,6 +532,38 @@ impl Responders {
                     junctions.remove(&name);
                 }
             }
+        }
+    }
+
+    /// Lets vehicles that lose time go another way if that is clearly better.
+    pub(crate) fn divert(&mut self, planner: &Planner, network: &Network) {
+        for vehicle in &mut self.0 {
+            if !vehicle.is_driving() || vehicle.is_queued {
+                continue;
+            }
+            let way = vehicle.step().and_then(|cells| network.way_through(cells));
+            let Some(way) = way else {
+                continue;
+            };
+            let cells = vehicle.cells()[vehicle.at + 1..].windows(2);
+            let ahead: Option<Vec<_>> = cells
+                .map(|cells| network.way_through([cells[0], cells[1]]))
+                .collect();
+            let free = network.road_kind(way).free_flow_ticks();
+            let start = Start::Along(way, f64::max(0.0, free - vehicle.progress));
+            let mover = Mover::responder(vehicle.weight(), vehicle.department.is_emergency());
+            let ways = ahead.and_then(|ahead| planner.diversion(start, &ahead, mover));
+            let Some(ways) = ways else {
+                continue;
+            };
+            let kept = vehicle.at + 2;
+            let cells = if vehicle.duty == SavedDuty::Outbound {
+                &mut vehicle.way_out
+            } else {
+                &mut vehicle.way_back
+            };
+            cells.truncate(kept);
+            cells.extend(ways.iter().map(|&way| network.ends_of(way)[1]));
         }
     }
 

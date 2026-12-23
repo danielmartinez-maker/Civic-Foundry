@@ -13,8 +13,14 @@ use crate::obstructions::{
     CrashMarker, Detour, Effect, Obstructions, Risks, WorkSite, WorksRefusal,
 };
 use crate::pavement::Resurfacing;
+use crate::planner::Planner;
 use crate::routing::StreetTime;
 use crate::signals::Control;
+
+/// How often those who drive look for a better way, and when. They do so between two rounds
+/// of travelers.
+const TICKS_PER_LOOK: u64 = 20;
+const LOOK_AT: u64 = 10;
 
 /// A junction where someone has to wait, for the map.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -38,10 +44,7 @@ impl City {
     /// moves.
     pub fn prepare_streets(&mut self, tick: u64) {
         self.tick = tick;
-        // The order matters for the sums.
-        let mut loads = self.field_services.responders.loads(&self.network);
-        add_loads(&mut loads, &self.transit.loads(&self.network));
-        add_loads(&mut loads, &self.economy.loads(&self.network));
+        let loads = self.other_loads();
         self.traffic.refresh(&self.network, &loads);
         self.advance_parking(tick);
 
@@ -74,6 +77,29 @@ impl City {
         for crash in crashes {
             self.field_services.report_crash(crash, &sites, grid, tick);
         }
+    }
+
+    /// Lets everyone who drives and loses time look for a better way, now and then.
+    pub fn divert(&mut self, tick: u64) {
+        if tick % TICKS_PER_LOOK != LOOK_AT {
+            return;
+        }
+        let effects = self.obstructions.effects(&self.network, tick);
+        let others = self.other_loads();
+        let network = &self.network;
+        let mut planner = Planner::new(network, &self.junctions, &effects, others, tick);
+        self.traffic.divert(&mut planner, network);
+        self.economy.divert_trucks(&planner, network);
+        self.field_services.responders.divert(&planner, network);
+    }
+
+    /// What everything but cars adds to the traffic on each carriageway.
+    pub(super) fn other_loads(&self) -> Vec<f64> {
+        // The order matters for the sums.
+        let mut loads = self.field_services.responders.loads(&self.network);
+        add_loads(&mut loads, &self.transit.loads(&self.network));
+        add_loads(&mut loads, &self.economy.loads(&self.network));
+        loads
     }
 
     /// Works out how long streets take with the traffic of the last step.

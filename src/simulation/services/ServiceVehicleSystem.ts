@@ -8,6 +8,7 @@ import type {
   ServiceFacilitySystem,
 } from "./ServiceFacilitySystem.ts";
 import type {
+  RoutePlanner,
   RouteResult,
   PathfindingSystem,
 } from "../traffic/PathfindingSystem.ts";
@@ -568,6 +569,33 @@ export class ServiceVehicleSystem {
       }
     }
     return events;
+  }
+
+  /** Lets vehicles that lose time go another way if that is clearly better. */
+  divertVehicles(planner: RoutePlanner): void {
+    for (const vehicle of this.vehicles.values()) {
+      if (
+        (vehicle.state !== "outbound" && vehicle.state !== "returning") ||
+        vehicle.queuedNodeId !== undefined
+      )
+        continue;
+      const leg = vehicle.state === "outbound" ? "edgeIds" : "returnEdgeIds";
+      const edges = planner.divertedEdges(
+        vehicle[leg].slice(vehicle.currentEdgeIndex),
+        vehicle.edgeProgressTicks,
+        {
+          weight: vehicle.vehicleType === "garbage_truck" ? 2 : 1,
+          queues: true,
+          hasSiren: isEmergency(vehicle.vehicleType),
+          isPrivate: false,
+        },
+      );
+      if (edges)
+        vehicle[leg] = [
+          ...vehicle[leg].slice(0, vehicle.currentEdgeIndex + 1),
+          ...edges,
+        ];
+    }
   }
 
   edgeLoads(): Record<string, number> {

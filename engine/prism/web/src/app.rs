@@ -1,6 +1,6 @@
 //! The game while it runs.
 
-use std::cell::RefCell;
+use std::cell::{self, RefCell};
 use std::rc::Rc;
 
 use prism_city::city::City;
@@ -95,7 +95,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
     let canvas: HtmlCanvasElement = page::find("#world").ok_or("no map on the page")?;
     let app = App {
         city,
-        show: Show::default(),
+        show: Show::rich(),
         painter: Painter::new(canvas.clone())?,
         canvas,
         still: page::window().match_media("(prefers-reduced-motion: reduce)")?,
@@ -178,22 +178,36 @@ fn load_sheets(app: &Shared) -> Result<(), JsValue> {
     let wanted = app.borrow_mut().show.wanted();
     for sheet in wanted {
         let image = HtmlImageElement::new()?;
-        let (own, loaded) = (app.clone(), image.clone());
-        let done = Closure::once_into_js(move || {
-            let mut app = own.borrow_mut();
-            match app.painter.add_sheet(sheet, loaded) {
-                Ok(()) => app.show.add_sheet(sheet),
-                Err(error) => {
-                    web_sys::console::error_1(&error);
-                    app.show.give_up(sheet);
+        let marks = sheet.dyes().map(|_| HtmlImageElement::new()).transpose()?;
+        // The pictures have to wait for what says how they are dyed.
+        let left = Rc::new(cell::Cell::new(1 + u32::from(marks.is_some())));
+        let load = |target: &HtmlImageElement, name: &str| {
+            let (own, left) = (app.clone(), left.clone());
+            let (image, marks) = (image.clone(), marks.clone());
+            let done = Closure::once_into_js(move || {
+                left.set(left.get() - 1);
+                if left.get() > 0 {
+                    return;
                 }
-            }
-        });
-        let own = app.clone();
-        let failed = Closure::once_into_js(move || own.borrow_mut().show.give_up(sheet));
-        image.set_onload(Some(done.unchecked_ref()));
-        image.set_onerror(Some(failed.unchecked_ref()));
-        image.set_src(&format!("./assets/atlases/{}.png", sheet.name()));
+                let mut app = own.borrow_mut();
+                match app.painter.add_sheet(sheet, image, marks) {
+                    Ok(()) => app.show.add_sheet(sheet),
+                    Err(error) => {
+                        web_sys::console::error_1(&error);
+                        app.show.give_up(sheet);
+                    }
+                }
+            });
+            let own = app.clone();
+            let failed = Closure::once_into_js(move || own.borrow_mut().show.give_up(sheet));
+            target.set_onload(Some(done.unchecked_ref()));
+            target.set_onerror(Some(failed.unchecked_ref()));
+            target.set_src(&format!("./assets/atlases/{name}.png"));
+        };
+        load(&image, sheet.name());
+        if let (Some(marks), Some(name)) = (&marks, sheet.dyes()) {
+            load(marks, name);
+        }
     }
     Ok(())
 }

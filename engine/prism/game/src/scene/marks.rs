@@ -106,9 +106,9 @@ pub fn lamps(lamps: Lamps, style: usize) -> Drawing {
     ];
     for (x, y, street) in posts {
         let foot = Point::new((x - y) * 64.0, (x + y + 0.052) * 32.0);
-        let red = Point::new(foot.x, foot.y - 25.5 * scale);
-        let green = Point::new(foot.x, foot.y - 17.5 * scale);
-        let mut housing = stroke(solid(0x18_262e), 5.0);
+        let red = Point::new(foot.x, foot.y - 18.4 * scale);
+        let green = Point::new(foot.x, foot.y - 12.6 * scale);
+        let mut housing = stroke(solid(0x18_262e), 3.6);
         housing.has_round_ends = true;
         drawing.trace(Outline::line(red, green), housing);
         let (lamp, color) = if lamps == street {
@@ -116,8 +116,8 @@ pub fn lamps(lamps: Lamps, style: usize) -> Drawing {
         } else {
             (red, 0xff_493c)
         };
-        drawing.fill(Outline::circle(lamp, 4.0), see_through(color, 0.28));
-        drawing.fill(Outline::circle(lamp, 2.3), solid(color));
+        drawing.fill(Outline::circle(lamp, 2.9), see_through(color, 0.28));
+        drawing.fill(Outline::circle(lamp, 1.7), solid(color));
     }
     drawing
 }
@@ -169,6 +169,53 @@ pub fn vehicle_dots(
             }
             _ => {}
         }
+    }
+    drawing
+}
+
+/// Lids, patches, cracks and other traces of use on roads. Only this game has them.
+pub fn wear(road: &Sprite, lay: Lay) -> Drawing {
+    let mut drawing = Drawing::default();
+    let number = visual_hash(&format!("wear|{}", road.key));
+    // Along and across the lane, in cells.
+    let share = |shift: u32| f64::from(number >> shift & 31) / 31.0 - 0.5;
+    let middle = road.at + Point::new(share(4) * 0.3, share(9) * 0.3);
+    let on = |x: f64, y: f64| lay.logical(middle + Point::new(x, y));
+    let at = on(0.0, 0.0);
+    match number % 16 {
+        0..=2 => {
+            drawing.fill(
+                Outline::Ellipse(at, 2.7, 1.35),
+                see_through(0x3a_3d40, 0.75),
+            );
+            let rim = stroke(see_through(0x8d_9194, 0.7), 0.5);
+            drawing.trace(Outline::Ellipse(at, 2.1, 1.05), rim);
+        }
+        3..=5 => {
+            let (x, y) = (0.05 + share(14).abs() * 0.1, 0.04 + share(19).abs() * 0.08);
+            let corners = [on(-x, -y), on(x, -y), on(x, y), on(-x, y)];
+            let color = if number & 1 << 24 == 0 {
+                0x35_383b
+            } else {
+                0x9a_9a96
+            };
+            drawing.polygon(&corners, see_through(color, 0.22));
+        }
+        6 | 7 => {
+            let steps = (0..5).map(|step| {
+                let x = f64::from(step) * 0.05 - 0.1;
+                on(x, share(12 + step * 3) * 0.05)
+            });
+            let crack = Outline::Lines(vec![steps.collect()]);
+            drawing.trace(crack, stroke(see_through(0x2c_2f32, 0.4), 0.5));
+        }
+        8 => {
+            for (size, opacity) in [(4.4, 0.1), (2.6, 0.13)] {
+                let stain = Outline::Ellipse(at, size, size / 2.0);
+                drawing.fill(stain, see_through(0x1c_2024, opacity));
+            }
+        }
+        _ => {}
     }
     drawing
 }

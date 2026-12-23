@@ -18,9 +18,9 @@ use crate::network::{Network, Turn, TurnCells};
 use crate::roads::RoadKind;
 use crate::signals::{Control, InvalidTiming, Light, SignalTiming};
 
-const TICKS_PER_MINUTE: f64 = 600.0;
+pub(crate) const TICKS_PER_MINUTE: f64 = 600.0;
 /// How much of a lane's traffic gets through where everybody stops.
-const STOP_SHARE: f64 = 0.5;
+pub(crate) const STOP_SHARE: f64 = 0.5;
 const MOST_CREDIT_TICKS: f64 = 10.0;
 /// Weights this close to nothing are.
 const TOLERANCE: f64 = 1e-9;

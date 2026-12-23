@@ -5112,10 +5112,12 @@ function stepTravel(core) {
   const { tick } = core.clock;
   const routeCycle = core.cycleRoutePlanner();
   const crossingControl = core.crossingControl();
+  const routeStroll = core.strollPlanner();
   const graph = core.transportationGraph;
   core.mobilitySnapshot = core.mobility.tick({
     routeCycle,
     crossingControl,
+    routeStroll,
     tick,
     roadGraph: graph,
     transit: core.transit,
@@ -5137,7 +5139,7 @@ function stepTravel(core) {
             core.tripTravelDemand(),
           )
         : [],
-    submitCarTrip: (trip, travelerWeight, route) =>
+    submitCarTrip: (trip, travelerWeight, route) => {
       core.traffic.submitTrip(
         { ...trip, id: trip.sourceTripId, travelerWeight },
         route,
@@ -5146,7 +5148,9 @@ function stepTravel(core) {
           (sum, id) => sum + graph.getEdge(id).freeFlowTicks,
           0,
         ),
-      ),
+      );
+      core.afterCarTripSubmitted(route, travelerWeight);
+    },
   });
 }
 

@@ -4,9 +4,10 @@ use std::f64::consts::TAU;
 
 use prism_domain::math::hypot;
 
-use super::art::{Picture, Sheet};
-use super::camera::{Camera, Point};
+use super::art::Sheet;
+use super::camera::{Camera, Point, TILE_WIDTH};
 use super::drawing::{Drawing, Outline, Paint, Stroke};
+use super::look::{Cut, Shown};
 use super::show::Part;
 
 /// Of a miter, as a multiple of half the width of the line.
@@ -28,6 +29,8 @@ pub struct Vertex {
     pub sheet: f32,
     /// Red, green, blue and opacity.
     pub color: [u8; 4],
+    /// The colors of dyed parts, by their positions in the palette. The last one has no use.
+    pub dyes: [u8; 4],
 }
 
 /// Triangles from back to front, three corners each.
@@ -52,12 +55,20 @@ impl Mesh {
         match part {
             Part::Tiles(tiles) => {
                 for tile in tiles {
-                    self.picture(tile.picture, tile.at, color(tile.tint, 1.0));
+                    self.shown(&Shown {
+                        tint: tile.tint,
+                        is_mirrored: tile.is_mirrored,
+                        ..Shown::new(tile.picture, tile.at)
+                    });
                 }
             }
             Part::Picture(picture, at, opacity) => {
-                self.picture(picture, at, color(0xff_ffff, opacity));
+                self.shown(&Shown {
+                    opacity,
+                    ..Shown::new(picture, at)
+                });
             }
+            Part::Shown(shown) => self.shown(&shown),
             Part::Drawing(drawing, at, scale) => self.drawing(drawing, Place { at, scale }),
             Part::Fixed(drawing) => {
                 // Undoes what the camera does to all corners.
@@ -68,34 +79,74 @@ impl Mesh {
         }
     }
 
-    fn picture(&mut self, picture: Picture, at: Point, color: [u8; 4]) {
-        let layout = picture.sheet.layout();
-        let (left, top) = picture.corner();
-        let corner = |x: usize, y: usize| {
-            let from_anchor = Point::new(
-                x as f64 - layout.anchor.0 as f64,
-                y as f64 - layout.anchor.1 as f64,
+    fn shown(&mut self, shown: &Shown) {
+        let layout = shown.picture.sheet.layout();
+        let (left, top) = shown.picture.corner();
+        let (width, height) = (layout.width as f64, layout.height as f64);
+        let anchor = Point::new(layout.anchor.0 as f64, layout.anchor.1 as f64);
+        let scale = layout.scale * shown.size;
+        let [x_scale, y_scale] = shown.is_mirrored.map(|it| if it { -scale } else { scale });
+        let color = color(shown.tint, shown.opacity);
+        let [main, second, third] = shown.dyes;
+        let corner = |x: f64, y: f64| {
+            let away = Point::new(
+                (x - anchor.x) * x_scale,
+                (y - anchor.y) * y_scale * shown.stretch,
             );
-            let at = at + from_anchor * layout.scale;
+            let at = shown.at + away;
             Vertex {
                 at: [at.x as f32, at.y as f32],
-                on_sheet: [(left + x) as f32, (top + y) as f32],
-                sheet: sheet_number(picture.sheet),
+                on_sheet: [(left as f64 + x) as f32, (top as f64 + y) as f32],
+                sheet: sheet_number(shown.picture.sheet),
                 color,
+                dyes: [main, second, third, 0],
             }
         };
-        let (width, height) = (layout.width, layout.height);
-        let corners = [
-            corner(0, 0),
-            corner(width, 0),
-            corner(width, height),
-            corner(0, height),
-        ];
-        self.0.extend([0, 1, 2, 0, 2, 3].map(|it| corners[it]));
+        let mut piece = |corners: [Vertex; 4]| {
+            self.0.extend([0, 1, 2, 0, 2, 3].map(|it| corners[it]));
+        };
+        let (h, is_below) = match shown.cut {
+            Cut::Whole => {
+                piece([
+                    corner(0.0, 0.0),
+                    corner(width, 0.0),
+                    corner(width, height),
+                    corner(0.0, height),
+                ]);
+                return;
+            }
+            Cut::Below(h) => (h, true),
+            Cut::Above(h) => (h, false),
+        };
+        // At one height, the two walls in front form a V.
+        let reach = TILE_WIDTH / 2.0 / layout.scale;
+        let line = |x: f64| {
+            let aside = (x - anchor.x).abs().min(reach);
+            (anchor.y + (reach - aside) / 2.0 - h / layout.scale).clamp(0.0, height)
+        };
+        let columns = [0.0, anchor.x - reach, anchor.x, anchor.x + reach, width];
+        let columns = columns.map(|x| x.clamp(0.0, width));
+        for pair in columns.windows(2).filter(|it| it[1] > it[0]) {
+            let (from, to) = (pair[0], pair[1]);
+            let (a, b) = (line(from), line(to));
+            let end = if is_below { height } else { 0.0 };
+            if (a - end).abs() + (b - end).abs() > 0.0 {
+                piece([
+                    corner(from, a),
+                    corner(to, b),
+                    corner(to, end),
+                    corner(from, end),
+                ]);
+            }
+        }
     }
 
     fn drawing(&mut self, drawing: &Drawing, place: Place) {
         for shape in &drawing.0 {
+            if let (&Outline::Haze(at, x, y), Some(paint)) = (&shape.outline, shape.fill) {
+                self.haze(at, Point::new(x, y), paint, place);
+                continue;
+            }
             let is_line = matches!(shape.outline, Outline::Lines(_));
             for points in lines_of(&shape.outline) {
                 if let Some(paint) = shape.fill.filter(|_| !is_line) {
@@ -117,8 +168,24 @@ impl Mesh {
                 on_sheet: [0.0; 2],
                 sheet: NO_SHEET,
                 color,
+                dyes: [0; 4],
             }
         }));
+    }
+
+    fn haze(&mut self, middle: Point, reach: Point, paint: Paint, place: Place) {
+        const STEPS: usize = 6;
+        let around = |step: usize| {
+            let (sin, cos) = (step as f64 * TAU / STEPS as f64).sin_cos();
+            middle + Point::new(cos * reach.x, sin * reach.y)
+        };
+        for step in 0..STEPS {
+            let first = self.0.len();
+            self.triangle([middle, around(step), around(step + 1)], paint, place);
+            for corner in &mut self.0[first + 1..] {
+                corner.color[3] = 0;
+            }
+        }
     }
 
     /// Only for shapes without dents.
@@ -203,6 +270,7 @@ fn lines_of(outline: &Outline) -> Vec<Vec<Point>> {
     match outline {
         Outline::Lines(lines) => lines.clone(),
         Outline::Polygon(corners) => vec![corners.clone()],
+        Outline::Haze(..) => Vec::new(),
         Outline::Ellipse(at, x, y) => {
             let steps = 4 * (2.3 * (x + y).sqrt()).ceil().max(2.0) as usize;
             let around = |step: usize| {

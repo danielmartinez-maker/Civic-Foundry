@@ -126,7 +126,7 @@ impl App {
         self.show_inspector();
         if let Some(trip) = target.trip {
             let mode = Kind::ALL[at].id();
-            self.follow(&format!("trip:{trip}/{mode}"));
+            self.follow(&format!("person-trip:{trip}/{mode}"));
         }
         page::focus("#world");
         self.say(

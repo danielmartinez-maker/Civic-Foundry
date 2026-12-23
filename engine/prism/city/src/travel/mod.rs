@@ -17,8 +17,9 @@ use crate::coverage::Streets;
 use crate::economy::names::Number;
 use crate::homes::Address;
 use crate::junctions::Junctions;
-use crate::network::{BICYCLE, Network, PRIVATE_CAR};
+use crate::network::{BICYCLE, Network};
 use crate::parking::Parking;
+use crate::planner::{Mover, Planner, Start, search};
 use crate::roads::RoadKind;
 use crate::routes::Route;
 use crate::signals::Control;
@@ -57,6 +58,15 @@ const FUEL_PER_CELL: f64 = 0.05;
 const MOST_DELAY: f64 = 20.0;
 /// Pedestrians look this long before they cross where there is no light.
 const LOOK_TICKS: f64 = 3.0;
+/// What people on foot dislike, in ticks: a slope of 100 %, a cell along an arterial and one
+/// along a street that is full.
+const SLOPE_ON_FOOT: f64 = 100.0;
+const BESIDE_ARTERIAL: f64 = 3.0;
+const BESIDE_TRAFFIC: f64 = 4.0;
+/// Those who cycle only mind to go up.
+const CLIMB_BY_BICYCLE: f64 = 150.0;
+/// No slope is worse than this.
+const MOST_SLOPE: f64 = 18.0;
 /// Only junctions of at least this many streets have crossings.
 const STREETS_WITH_CROSSING: usize = 3;
 
@@ -123,11 +133,13 @@ pub struct Travel {
 
 /// Everyone and everything that travelers depend on. They only fill cars, transit
 /// and parking places.
-pub(crate) struct Scene<'a> {
+pub(crate) struct Scene<'a, 'b> {
     /// With how long carriageways take for everything but cars.
     pub streets: Streets<'a>,
     /// How long they take for cars.
     pub car_costs: &'a [f64],
+    /// Knows of all cars on their way.
+    pub planner: &'a mut Planner<'b>,
     pub terrain: &'a Terrain,
     pub junctions: &'a Junctions,
     /// Of streets, from 0 to 1.
@@ -205,10 +217,20 @@ struct Choice {
     wait: f64,
 }
 
+/// A way on foot or by bicycle.
+struct Stroll {
+    /// How far it is at least. What people are ready to go depends on this.
+    cells: f64,
+    /// The cells of the best way, which may be a little longer.
+    way: Vec<usize>,
+    /// How long it takes without waits. These decide where people go, but not whether.
+    ticks: f64,
+}
+
 /// All ways for a trip.
 struct Ways {
-    walk: Option<Route>,
-    cycle: Option<Route>,
+    walk: Option<Stroll>,
+    cycle: Option<Stroll>,
     car: Option<Route>,
     /// The best journey, and if some people cannot use that, the best for them.
     transit: Vec<Journey>,
@@ -288,6 +310,10 @@ impl Ways {
                 });
             }
             if let Some(route) = self.car.as_ref().filter(|_| drivers > 0.0) {
+                let start = Start::Junction(route.junctions[0]);
+                let mover = Mover::car(drivers);
+                let plan = scene.planner.follow(start, &route.carriageways, mover);
+                scene.planner.add(&plan, drivers);
                 let trip_by_car = trip.by_car(drivers, width);
                 // The game stops here when it runs out of names. This city goes on
                 // without the car.
@@ -569,8 +595,8 @@ impl Travel {
         }
 
         let segments = demand.segments(trip.origin);
-        let ways = find_ways(&trip, [start, end], &segments, map, scene);
         let weights = weights(trip.weight, &segments);
+        let ways = find_ways(&trip, [start, end], (&segments, &weights), map, scene);
         let choices = self.choices(&trip, &segments, &ways, scene);
         let picks = ways.settle(&trip, &choices, &weights, scene);
 
@@ -596,7 +622,6 @@ impl Travel {
                 _ => None,
             };
             if let Some(route) = route {
-                let cells = route.junctions.iter();
                 let journey = StreetJourney {
                     trip: trip.number.0,
                     origin: trip.origin,
@@ -605,7 +630,7 @@ impl Travel {
                     departed: trip.departed,
                     is_cycling: mode == TravelMode::Cycle,
                     weight,
-                    cells: cells.map(|&at| network.junctions()[at].cell).collect(),
+                    cells: route.way.clone(),
                 };
                 self.plan_crossings(&journey, network, scene.junctions);
                 self.journeys.push_back(journey);
@@ -649,19 +674,18 @@ impl Travel {
         let width = scene.streets.grid.width;
         let supply = scene.parking.supply(trip.destination, width);
         let walk = |segment: &Segment| {
-            let cells = ways.walk.as_ref()?.cost;
+            let Stroll { cells, ticks, .. } = *ways.walk.as_ref()?;
             let longest = if segment.is_reduced {
                 LONGEST_SHORT_WALK
             } else {
                 LONGEST_WALK
             };
-            (cells <= longest).then_some((Way::Walk, cells * WALK_TICKS as f64, 0.0))
+            (cells <= longest).then_some((Way::Walk, ticks, 0.0))
         };
         let cycle = |segment: &Segment| {
-            let cells = ways.cycle.as_ref()?.cost;
+            let Stroll { cells, ticks, .. } = *ways.cycle.as_ref()?;
             let can_cycle = !segment.is_reduced && cells <= LONGEST_RIDE as f64;
-            let cost = cells * CYCLE_TICKS as f64 + CYCLE_EFFORT;
-            can_cycle.then_some((Way::Cycle, cost, 0.0))
+            can_cycle.then_some((Way::Cycle, ticks + CYCLE_EFFORT, 0.0))
         };
         let transit = |segment: &Segment| {
             let at = if segment.is_reduced { ways.gentle? } else { 0 };
@@ -724,13 +748,8 @@ impl Travel {
             };
             if has_crossing(network, cell) {
                 let junction = network.junction_at(cell).expect("it is on a street");
-                at += match junctions.control(network, junction) {
-                    Control::Stop => LOOK_TICKS,
-                    Control::Signal => {
-                        let is_horizontal = before.abs_diff(cell) == 1;
-                        junctions.timing(cell).wait_to_cross(is_horizontal, at)
-                    }
-                };
+                let is_horizontal = before.abs_diff(cell) == 1;
+                at += kerb_wait(network, junctions, junction, is_horizontal, at);
                 let start = at.ceil() as u64;
                 let crossing = Crossing {
                     cell,
@@ -761,7 +780,7 @@ fn has_crossing(network: &Network, cell: usize) -> bool {
 fn find_ways(
     trip: &PersonTrip,
     [start, end]: [usize; 2],
-    segments: &[Segment],
+    (segments, weights): (&[Segment], &[f64]),
     map: &TransitMap,
     scene: &Scene,
 ) -> Ways {
@@ -771,8 +790,20 @@ fn find_ways(
         .parking
         .supply(trip.destination, scene.streets.grid.width);
     let car = if supply.is_none_or(|supply| supply.available > 0) {
-        let cost = |way: usize| scene.car_costs[way];
-        network.cheapest_route_with_turns(start, end, PRIVATE_CAR, cost)
+        let drivers = segments.iter().zip(weights);
+        let drivers = drivers.filter(|(segment, _)| segment.has_car);
+        let mover = Mover::car(drivers.fold(0.0, |sum, (_, weight)| sum + weight));
+        let from = Start::Junction(start);
+        let ways = scene.planner.best_way(from, end, mover);
+        ways.map(|carriageways| {
+            let ends = carriageways.iter();
+            let ends = ends.map(|&way| network.carriageways()[way].to);
+            Route {
+                junctions: std::iter::once(start).chain(ends).collect(),
+                cost: network.cost_along(&carriageways, scene.car_costs),
+                carriageways,
+            }
+        })
     } else {
         None
     };
@@ -801,17 +832,104 @@ fn find_ways(
         one_if(is_open && is_calm(ends.from) && is_calm(ends.to))
     };
     let can_cycle = is_near && segments.iter().any(|segment| !segment.is_reduced);
+    let shortest_walk = is_near
+        .then(|| network.cheapest_route(start, end, walk))
+        .flatten()
+        .filter(|route| route.cost <= LONGEST_WALK);
+    let shortest_ride = can_cycle
+        .then(|| network.cheapest_route_with_free_turns(start, end, BICYCLE, cycle))
+        .flatten()
+        .filter(|route| route.cost <= LONGEST_RIDE as f64);
+    let ends = [start, end];
     Ways {
-        walk: is_near
-            .then(|| network.cheapest_route(start, end, walk))
-            .flatten(),
-        cycle: can_cycle
-            .then(|| network.cheapest_route_with_free_turns(start, end, BICYCLE, cycle))
-            .flatten(),
+        walk: shortest_walk
+            .and_then(|route| stroll(scene, trip.departed, ends, route.cost, false, walk)),
+        cycle: shortest_ride
+            .and_then(|route| stroll(scene, trip.departed, ends, route.cost, true, cycle)),
         car,
         transit: best.into_iter().chain(gentle).collect(),
         gentle: gentle_at,
         end: network.junctions()[end].cell,
+    }
+}
+
+/// How many ticks longer people would rather walk or cycle than along a cell like this.
+/// `bustle` says how full of traffic it is, from 0 to 1.
+fn unpleasantness(grade: f64, is_loud: bool, bustle: f64, is_cycling: bool) -> f64 {
+    let slope = if is_cycling {
+        f64::max(0.0, grade) * CLIMB_BY_BICYCLE
+    } else {
+        grade.abs() * SLOPE_ON_FOOT
+    };
+    let loud = if is_loud { BESIDE_ARTERIAL } else { 0.0 };
+    f64::min(MOST_SLOPE, slope) + loud + bustle * BESIDE_TRAFFIC
+}
+
+/// The best way on foot or by bicycle. It has the least time with all waits at junctions, and
+/// people also dislike slopes and traffic. `is_open` gives a finite number for the
+/// carriageways that they can take.
+fn stroll(
+    scene: &Scene,
+    departed: u64,
+    [start, end]: [usize; 2],
+    cells: f64,
+    is_cycling: bool,
+    is_open: impl Fn(usize) -> f64,
+) -> Option<Stroll> {
+    let Streets { network, .. } = scene.streets;
+    let ticks = if is_cycling { CYCLE_TICKS } else { WALK_TICKS } as f64;
+    let dislike = |way: usize, at: f64| {
+        let [from, to] = network.ends_of(way);
+        let rise = scene.terrain.elevation[to] - scene.terrain.elevation[from];
+        let grade = rise / scene.terrain.meters_per_cell;
+        let is_loud = network.road_kind(way) == RoadKind::Arterial;
+        unpleasantness(grade, is_loud, scene.planner.bustle(way, at), is_cycling)
+    };
+    // As in `plan_crossings`: people start in the middle of a cell.
+    let step = |turn: Option<usize>, way: usize, at: f64| {
+        if !is_open(way).is_finite() {
+            return None;
+        }
+        let Some(turn) = turn else {
+            return Some((ticks / 2.0, dislike(way, 0.0)));
+        };
+        let turn = &network.turns()[turn];
+        if is_cycling && turn.permissions() & BICYCLE == 0 {
+            return None;
+        }
+        let junction = network.carriageways()[turn.from].to;
+        let is_horizontal = network.is_horizontal(turn.from);
+        let now = departed as f64 + at;
+        let wait = kerb_wait(network, scene.junctions, junction, is_horizontal, now);
+        Some((at + wait + ticks, dislike(way, at)))
+    };
+    // The first carriageway only takes half as long.
+    let (ways, _) = search(network, Start::Junction(start), end, 0.0, step)?;
+    let ends = ways.iter().map(|&way| network.ends_of(way)[1]);
+    let first = network.junctions()[start].cell;
+    Some(Stroll {
+        cells,
+        ticks: ways.len() as f64 * ticks,
+        way: std::iter::once(first).chain(ends).collect(),
+    })
+}
+
+/// How long people wait before they cross at a junction. It depends on the street that they
+/// come along.
+fn kerb_wait(
+    network: &Network,
+    junctions: &Junctions,
+    junction: usize,
+    is_horizontal: bool,
+    at: f64,
+) -> f64 {
+    let cell = network.junctions()[junction].cell;
+    if !has_crossing(network, cell) {
+        return 0.0;
+    }
+    match junctions.control(network, junction) {
+        Control::Stop => LOOK_TICKS,
+        Control::Signal => junctions.timing(cell).wait_to_cross(is_horizontal, at),
     }
 }
 
@@ -831,4 +949,22 @@ fn weights(travelers: f64, segments: &[Segment]) -> Vec<f64> {
         f64::max(0.0, weight)
     });
     weights.collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn people_avoid_hills_and_busy_streets() {
+        let on_foot = |grade, is_loud, bustle| unpleasantness(grade, is_loud, bustle, false);
+        assert_eq!(on_foot(0.0, false, 0.0), 0.0);
+        assert!(on_foot(0.1, false, 0.0) > on_foot(0.0, true, 0.0));
+        assert_eq!(on_foot(-0.1, false, 0.0), on_foot(0.1, false, 0.0));
+        assert!(on_foot(0.0, false, 1.0) > on_foot(0.0, false, 0.5));
+        // Nobody avoids a hill at any price, and bicycles roll down.
+        assert_eq!(on_foot(9.0, false, 0.0), MOST_SLOPE);
+        assert_eq!(unpleasantness(-0.1, false, 0.0, true), 0.0);
+        assert!(unpleasantness(0.1, false, 0.0, true) > on_foot(0.1, false, 0.0));
+    }
 }
