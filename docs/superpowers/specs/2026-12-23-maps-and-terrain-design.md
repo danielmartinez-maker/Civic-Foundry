@@ -1,6 +1,6 @@
 # A real 3D city on real land
 
-Status: awaiting owner approval. The version the owner approved earlier on 2026-12-23 drew land in
+Status: approved by the owner on 2026-12-23. The version the owner approved earlier on 2026-12-23 drew land in
 the present flat pictures; it is in the history of this file. Mountain Valley (`MOD-01`) goes on as
 approved, as it is the same in both.
 
