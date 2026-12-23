@@ -190,7 +190,7 @@ impl City {
 
     /// Puts the smallest building on every lot, as if it had always been there.
     fn build_all_lots(&mut self) -> Result<(), BrokenScenario> {
-        for lot in self.lots() {
+        for lot in self.plots.lots() {
             let definition = DEFINITIONS.iter().find(|it| it.zone == lot.zone);
             let building = LotBuilding {
                 definition: definition.ok_or("no building for a zone")?,
