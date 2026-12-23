@@ -1,5 +1,7 @@
 # Land Renderer Implementation Plan
 
+> **On hold.** This plan is for raised land under flat pictures. The [design](../specs/2026-12-23-maps-and-terrain-design.md) now proposes real 3D. If the owner approves that, a new plan takes the place of this one.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Draw land with real relief, blended ground and living water, with a renderer that is ready for maps of 1024 × 1024 cells.

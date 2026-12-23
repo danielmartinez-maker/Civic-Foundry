@@ -1,30 +1,52 @@
-# Maps, terrain and natural resources
+# A real 3D city on real land
 
-Status: approved by the owner on 2026-12-23.
+Status: awaiting owner approval. The version the owner approved earlier on 2026-12-23 drew land in
+the present flat pictures; it is in the history of this file. Mountain Valley (`MOD-01`) goes on as
+approved, as it is the same in both.
 
 ## Intent
 
-The owner asked for "highly detailed and realistic terrain", then: "I envision what Cities
-Skylines does, lots of maps with different resources and terrains", then: designed maps,
-"but make it more ambitious", and then: "Make it more ambitious, and upgrade the engine and
-renderer so the XL maps become feasible". Players should pick a place, see at once that it is a real
-landscape, and play differently because of it.
+What the owner asked for, in order:
 
-Everything not quoted above is a proposal by the author of this document.
+1. "highly detailed and realistic terrain"
+2. "what Cities Skylines does, lots of maps with different resources and terrains"
+3. designed maps, "but make it more ambitious"
+4. "upgrade the engine and renderer so the XL maps become feasible"
+5. "make the plan as ambitious as you can for my pc"
+
+Everything else here is a proposal by the author of this document.
+
+## The machine
+
+An MSI Thin GF63 12VE: Core i7-12650H (10 cores, 16 threads), GeForce RTX 4050 Laptop with 6 GB at
+45 W, 16 GB of RAM, Windows 11. The author assumes its 1920 × 1080 screen is used. All limits below
+are for this machine, plugged in.
+
+| Limit                | Aim                                                                |
+| -------------------- | ------------------------------------------------------------------ |
+| Frame rate           | 60 per second in a large city, and never under 45                  |
+| Graphics memory      | 4.5 GB, as Windows and other programs need some of the 6           |
+| Memory               | 8 GB for the whole game, as Windows needs its part of the 16       |
+| Triangles in a frame | 8 million, and 8 million more for shadows                          |
+| Threads              | One draws, one runs the page, and up to 10 simulate                |
+| Heat                 | 60 frames per second as the default limit, and 30 when on battery  |
+
+These are aims. The author's machine has no graphics card, so step 1 ends with a test on the
+owner's laptop, and the aims are set again from what it shows.
 
 ## What exists (measured 2026-12-23)
 
-- One starting map, 120 × 72 cells of 30 m, heights 8.7 to 110.5 m, steepest slope 4.7 %.
-  Its sea is a straight strip over the last tenth of the columns.
-- `terrain_generator.rs` has six presets made of four sine waves. Players cannot choose one.
-- Soils, forest and scrub are mostly drawn at random per cell, so neighbors have little in
-  common.
-- `scene/ground.rs` draws flat tiles, tinted by slope. `Lay::logical` ignores height. Clicks
-  use the inverse of that flat projection.
+- **Every building, plant, vehicle and person is a 3D model already.** `engine/prism/art` makes them
+  in Rust, and Blender only takes pictures of them, which the game shows. There are 692 models with
+  6.8 million triangles, not counting edges that Blender bevels. A house has about 17,000, a tower
+  30,000, a car 600. Parts know their color, finish (brick, glass, metal) and dye. An earlier version
+  of this document said that a free camera needs all art to be made again. That was wrong.
+- One starting map, 120 × 72 cells of 30 m, with heights from 8.7 to 110.5 m and slopes under 5 %.
+- Land is drawn flat, soils are random per cell, and there are no natural resources.
 - Slopes trouble pedestrians and cyclists. They do not affect cars or what roads cost.
-- There are no natural resources. Factories consume one good, `IndustrialInputs`.
-- Drawing builds all triangles again and sends them to the graphics card in every frame.
-- The simulation runs on the thread of the page, so a slow tick freezes the picture.
+- The Windows app is Electron. The simulation runs on one thread, that of the page.
+- WebGPU works in the version of Chromium that tests use, on a processor instead of a graphics
+  card. So pictures can be tested without one, but speed cannot.
 
 What limits larger maps, measured in headless Chromium on 4 cores. Runs of one kind ran at the same
 time, so these are rough. The cities were new squares of streets with zones in them, over 40 or
@@ -50,89 +72,178 @@ large cities, then drawing. The land itself is not the obstacle.
 
 ## The whole program
 
-Seven stages. Each is playable and merged on its own, and gets its own design and approval before
-it is built. Only stage 1 is specified here in full.
+Seven stages. Each is playable and merged on its own, and gets its own design and approval. Stage 1
+is specified below.
 
-1. **A new renderer, and land that looks real.** Built for XL maps from the start. Relief, blended
-   ground, living water and sunlight, in every city, also saved ones. And the first designed
-   map, Mountain Valley, at today's size, to show it.
-2. **The XL engine.** Maps of up to 1024 × 1024 cells: 31 km a side, 121 times today's area. See
-   below.
-3. **Twenty maps and a picker**, in three sizes: 256, 512 and 1024 cells a side. Landforms made by
-   rules and shaped by erosion, so that rivers cut valleys and coasts wind. Five climates:
-   temperate, boreal, arid, tropical and alpine, each with its own ground and plants. A picker
-   with a preview, a description, and ratings for building space, water, resources and
-   difficulty.
-4. **Land that matters.** Slopes change road costs and driving speed. Bridges, tunnels, cuttings,
-   embankments and retaining walls.
-5. **Natural resources.** Ore, coal, oil, gas, stone, fertile soil, timber and fish, on a map layer.
-   Mines, wells, quarries, farms, forestry and harbors supply distinct chains of factories in
-   place of imports. Some run out. Others renew, unless overused or polluted.
-6. **A living world.** Day and night, seasons, snow, rain, fog, and floods that are seen where the
-   simulation has them.
-7. **Make your own.** Random maps with a seed to share, an editor, and maps as files.
+1. **Real 3D.** A new renderer, a camera that goes anywhere from the sky to the pavement, all models
+   in 3D, real land and water, sun, shadows, and day and night. With Mountain Valley.
+2. **The XL engine.** Maps of 1024 × 1024 cells: 31 km a side, 944 km², 121 times today's area. The
+   simulation runs as a native program beside the page and uses the cores of the processor.
+3. **Twenty maps and a picker.** Three sizes, five climates, land shaped by erosion.
+4. **Land that matters.** Slopes change costs and speed. Bridges, tunnels, cuttings, embankments,
+   retaining walls and dams.
+5. **Natural resources.** Ore, coal, oil, gas, stone, fertile soil, timber and fish, with mines,
+   wells, quarries, farms, forestry and harbors that supply distinct chains of factories.
+6. **A living world.** Seasons, snow that settles, rain on wet streets, fog, storms, and floods that
+   run over the land as the simulation has them. Sound that follows the camera.
+7. **Make your own.** Random maps with a seed, an editor, maps as files, and a photo mode.
 
 The twenty maps: River Delta, Mountain Valley, Island Chain, Fjord, Dry Mesa, Lake Country, Great
 Plains, Volcanic Coast, Canyon River, Highland Moor, Jungle Bay, Twin Rivers, Glacier Pass, Salt
 Flats, Barrier Islands, Karst Hills, Crater Lake, Northern Archipelago, Oasis and Grand Estuary.
 
-### What stage 2 must reach
+### What stage 2 must reach on this laptop
 
-Its own design settles how. These are its aims, not measurements.
-
-- **Saves.** A 1024 × 1024 map with a 320 × 320 city saves into at most 60 MB, in the browser's
-  database instead of `localStorage`. What can be worked out again from the land is left out, and
-  cells are stored as packed numbers. This changes the meaning of saved fields, so rule 1 of
-  [the save format](../../SAVE_FORMAT.md#when-the-save-format-may-go-up) requires a new one. All
-  older saves still open.
-- **Simulation.** A 320 × 320 city has a mean tick of at most 30 ms, by working out only what
-  changed. Results stay the same, tick for tick, which tests check against today's.
-- **No freezes.** The city runs in a thread of its own. The page keeps the picture, the camera and
-  the controls, sends orders to the city and gets back what changed. No tick delays a frame.
-- **Opening.** A 1024 × 1024 map opens in at most 5 s, with progress shown.
-- **Memory.** At most 1.5 GB for the largest map with a 320 × 320 city.
-
-If the aims for 1024 cannot be met, 512 × 512 (15 km a side) ships as the largest size and the
-owner is told why.
+- A city of 512 × 512 cells with a mean tick of at most 30 ms and no tick that delays a frame. Today
+  one of 320 × 320 takes 169 ms or more.
+- The same results tick for tick, whatever the number of threads, and in the browser too.
+- A 1024 × 1024 map opens in at most 4 s, and saves in the background into at most 60 MB. Older saves
+  still open. Rule 1 of [the save format](../../SAVE_FORMAT.md#when-the-save-format-may-go-up)
+  requires a new format, as the meaning of saved fields changes.
+- If 1024 cannot be met, 512 × 512 ships as the largest and the owner is told why. If there is room to
+  spare, 2048 × 2048 (61 km a side) is tried.
 
 ## Approaches
 
-- **A. Designed maps (picked by the owner).** Rules and a fixed seed per map, tuned by hand.
-  Fixed in number, but each is fair and has a character.
-- **B. Random maps.** Endless, but often bland or unfair. Comes back in stage 7 on A's rules.
-- **C. Real height data.** Real, but often awkward to play, and needs sourcing and licenses.
+**Maps:** designed ones, picked by the owner over random maps and real height data.
 
-For the renderer:
+**Picture:**
 
-- **Rebuild it on WebGL 2 (chosen by the author).** Runs on all machines that run the game now.
-  What limits it today is how it is used, not WebGL.
-- **Move to WebGPU.** Newer and faster at some things, but not on every machine, so the game would
-  need two renderers. The new one keeps the graphics calls in one place, so this stays possible.
-- **An existing 3D engine.** A large dependency that fits neither the pictures nor the code.
+- **Real 3D from the models that exist (recommended).** A free camera, true shadows, reflections and
+  night lights, and buildings that stand properly on slopes. The largest step, and it takes the place
+  of the drawing code of today.
+- **Raised land under the present pictures.** What was approved before. Less work, and it runs on
+  weaker machines, but four fixed views, light painted in, and a graphics card that does little.
+- **An engine such as Unreal, Unity or Bevy.** Many effects at once, but the panels, the page and the
+  tests would be made again, and the first two would need the game moved out of Rust.
 
-For drawing relief in stage 1:
+**How the graphics card is reached:**
 
-- **Raise the present isometric picture (chosen by the author).** Keeps all building art, the
-  four views and the controls.
-- **A free 3D camera.** All art is rendered from four fixed angles, so it would all be remade.
-- **Shading only.** Cheap, but mountains would still look flat.
+- **The `wgpu` library in Rust, through WebGPU in the Windows app (recommended).** Modern, with
+  programs on the card that choose what to draw. The page and panels stay. The same code can later
+  run in a native window.
+- **A native window with Direct3D 12 now.** Would add hardware ray tracing and DLSS, which WebGPU
+  does not have, but all panels and forms would be made again first. Can follow later.
+- **WebGL 2.** Cannot choose on the card what to draw, which 3D cities of this size need.
 
-## Stage 1: land that looks real
+**The simulation in stage 2:** a native program that the Windows app starts, over threads in
+WebAssembly, which need an unstable Rust compiler and have at most 4 GB.
+
+## Stage 1: real 3D
 
 ### Goals
 
-- Hills, valleys and cliffs are visible in all four views.
-- A player can tell sand, rock, wetland, scrub, meadow and forest floor apart without a layer.
-- No visible grid of squares on open ground at any zoom.
-- The sea and shore look natural and move.
-- Clicks, tools, layers and saves work as before.
-- Drawing is ready for 1024 × 1024 cells, though such maps come with stage 2.
+- The player flies from a view of the whole map down to a street, turns and tilts freely, and always
+  knows where they are.
+- Land looks like land: ridges, gullies, cliffs, meadows, wet banks, beaches.
+- The city has the light of a real place at each hour.
+- Clicks, tools, layers, panels, saves and rules work as before.
 
 ### Not in stage 1
 
-Other new maps, the picker, larger maps for players, resources, slope rules, bridges, climates,
-weather, and day and night. No change to the
-simulation, to the save format or to dependencies.
+Larger maps for players, new rules, resources, weather and seasons. No change to the simulation or the
+save format. New models are not needed, though some get simpler versions for far away.
+
+### What would make it a failure
+
+A stuttering laptop, a view that hides the city or loses the player, or a city that looks worse than
+the rendered pictures of today.
+
+### Camera
+
+- Turns freely, tilts from 12° above the ground to straight down, and goes from 2 m above a street to
+  the whole map. The wheel moves toward the pointer. Q and E still turn by a quarter, with a glide.
+- Starts at the angle and size of today, so the game feels familiar.
+- Never goes below the land or into a building. Home brings the view back. A small map shows where
+  the player is.
+- Follows a car, bus or person when the player asks.
+- Glides stop at once for players who want less motion.
+
+### Land
+
+- Heights are true to scale, with an exaggeration from 1 to 2, by default 1.5, in the settings. The
+  scale is fixed when a city opens.
+- Cells hold the heights that rules use. Between them, the picture adds gullies, ledges and
+  roughness down to 1 m, which follow slope and water, and never move a cell by more than 1 m or
+  change what is flat, built or wet. The same city always looks the same.
+- Triangles are 1 m wide nearby and wider far away, without gaps or jumps.
+- Buildings stand on level pads with banks or retaining walls. Streets are smoothed into the land.
+- Materials: meadow, lawn, dry scrub, forest floor, reedy wetland, sand, gravel, clay, peat, rock and
+  cliff. Height, slope, water and smooth noise decide where they lie; soils and plants only bias
+  that, as they are random per cell. Each has color, relief and gloss, blends into the next, and
+  does not repeat visibly from above. The Inspector still reports the exact soil of a cell.
+- Grass, reeds, flowers and stones stand on the ground within 150 m and bend in the wind.
+
+### Water
+
+- Shores wind by up to 0.4 of a cell, and stay clear of what is built. Rules and clicks follow cells.
+- Depth, a visible bed, waves that run up the beach, foam, rivers that flow downhill with white water
+  where steep, and reflections of the sky, land and buildings.
+- Still while the game is paused, and for players who want less motion.
+
+### City
+
+- All models in real 3D, with the same choice of designs and dyes as today, so a city is recognized.
+- Materials by finish: brick with courses, siding, metal, glass that reflects the sky, and water.
+- Four versions of each model for growing distance, made by a tool in Rust. Far away, trees and
+  buildings are pictures from several sides, and farther still blocks.
+- Vehicles have wheels that turn and lights that shine. People walk with moving limbs.
+- Building sites, cranes, scaffolds and short scenes work as today.
+
+### Light
+
+- Sun and moon follow the clock of the city, with an "always day" setting. Shadows are sharp nearby
+  and soft far away, also from hills and clouds.
+- Sky with real scattering, haze over distance, and soft shade in corners.
+- At night, windows, street lamps, signals and vehicles give light. Thousands may shine at once.
+- Exposure adapts softly. Colors stay readable: a layer or a selected cell looks the same at any hour.
+
+### Settings
+
+- Low, Medium, High and Ultra. The game measures the machine at first start and picks one. On this
+  laptop, High is the aim.
+- The picture is drawn at a lower resolution and sharpened when frames take too long, down to 67 %.
+  Text and panels always stay sharp.
+- The Windows app asks for the RTX 4050 and not the graphics of the processor, and says which it got.
+
+### Machines without WebGPU
+
+They keep the flat map of today, which gets no new looks. When 3D has shipped for a while, the owner
+decides whether it goes.
+
+### Order of work
+
+Each step ends with pictures. Steps 1, 4 and 8 also end with a Windows build for the owner to try.
+
+1. **Proof on the laptop.** The renderer, free camera, raw land of Mountain Valley and 5,000 buildings
+   in 3D with shadows. A built-in test flies a fixed route for a minute and writes a report with frame
+   times and memory. The owner runs it, and the aims are confirmed or changed before more is built.
+2. All models, their simpler versions, dyes and finishes. Looks are compared with the pictures of
+   today, side by side.
+3. The whole city: streets, lots, vehicles, people, sites, signals, and clicks, tools and layers.
+4. Land: fine relief, pads, materials and shadows. From here the 3D map is the default in Windows.
+5. Water and shores.
+6. Sky, day and night, and lights.
+7. Grass, stones, reeds, wind, and following a car or person.
+8. Settings, small map, far views of 1024 × 1024 cells, documentation.
+
+### Proof
+
+- Rust tests: what is picked at a pixel is what is seen there, for cameras all around; land has no
+  gaps; pads are level; fine relief stays within its limits; the same city gives the same picture;
+  drawing changes nothing in the city; all 692 models keep their size in each version.
+- Browser: the smokes of today, and pictures from fixed cameras, on the processor.
+- Speed: the report of the built-in test from the owner's laptop, in the pull requests of steps 1, 4
+  and 8.
+
+### What it needs
+
+- A decision record that takes the place of [ADR 0002](../../adr/0002-desktop-gpu-runtime.md) and
+  [ADR 0004](../../adr/0004-rust-game.md) as far as they name WebGL.
+- New Rust libraries: `wgpu`, and `glam` for matrices. No others without asking.
+- The map-drawing files, which the ART-01 claim (38931) holds. A new crate, `engine/prism/view`,
+  keeps most of this apart from them.
+- Claims for `GFX-01`, `GFX-02`, `GFX-04`, `GFX-05` and `ART-03`.
 
 ### The first map: Mountain Valley
 
@@ -151,117 +262,3 @@ cliffs. It stays as it is, and a second choice in the menu shows what the new la
 ### What would make it a failure
 
 Pretty land that hides the city, a wrong cell under the pointer, or a game that stutters.
-
-### The renderer
-
-- Land and water are chunks that stay on the graphics card and are sent again only when they
-  change. Heights and materials are textures that the shader reads.
-- Everything that stands or moves is one instance of a few numbers instead of six corners, kept per
-  chunk. Only what moves is sent in each frame.
-- Only chunks in view are drawn. Far away, chunks have fewer triangles, without gaps between them.
-- Players can zoom out until the whole map fits. Below zoom 0.3, trees become canopies painted on
-  the land and small things vanish. Below 0.12, buildings become simple blocks in their colors.
-  Changes from one to the other fade.
-- A small map in a corner shows the land, streets and view, and a click on it goes there.
-- If the graphics card loses its memory, all of it is sent again, as now.
-
-### Relief
-
-- Height at a corner of a cell is the mean of the cells that meet there. Between corners it is
-  interpolated. All that is drawn takes its height from this one place in `game/src/scene/`.
-- One meter is `39.2 / meters_per_cell` pixels at zoom 1, times an exaggeration of 2.5. If the
-  highest land would rise over 640 pixels above the lowest, or more than 5 % of the cells would be
-  hidden in any of the four views, the exaggeration is lowered, but never below 1. It is worked out when a city opens and stays the same until another opens, so that shaping
-  land does not move the rest of the map.
-- The sea and each lake are drawn level, each at the mean height of its own cells. Corners that
-  touch them take that level, and lower land beside them is drawn just above it. Rivers follow
-  their own cells downhill and never stand above their banks.
-- Imported maps have meters and follow the same rule. Only old saves without meters
-  (`legacy_compatibility`) use relative heights, over 160 pixels, with the scale fixed on opening.
-- Streets, their wear, zones and layers are draped over the land.
-- Buildings, sites, facilities, trees, people and vehicles stand upright at the height below
-  them. A cell with a building or facility has a level pad at its mean height. Where it differs
-  from the land beside it, an upright side on the edge of the cell joins them: earth, or stone
-  where the drop is over 8 pixels. Such a side belongs to the higher cell. Streets have no pads.
-- Land in front hides what is behind it. The author suggests a depth buffer to which only land
-  writes, and a depth per object from its row. The builder may choose another way.
-- Steep land that falls away from the viewer can be hidden, as in any game with a fixed view.
-  Turning the map shows it.
-- The housing layer, which has its own canvas, uses raised corners and leaves out hidden cells.
-- A hidden selected cell keeps its outline, drawn faintly through the hill.
-- A click picks the front-most land under the pointer. The keyboard and camera focus still
-  reach every cell. The edges of the map show a cut through the earth down to the lowest land.
-- `Show::default()`, which is compared with the TypeScript reference, stays flat. Relief belongs
-  to `Show::rich()`, which the page uses.
-
-### Ground
-
-- Materials: meadow, lawn, dry scrub, forest floor, reedy wetland, sand, gravel, clay, peat,
-  rock and cliff. Soil, plants, slope and distance to water decide their shares in a cell.
-- Height, slope, distance to water and smooth fixed noise decide where patches lie. Soils and
-  plants, averaged over 2 cells, only bias that, as averaging them alone would give the same mix
-  everywhere. One or two materials dominate each place. Forest floor follows the cells that have
-  trees. Patches blend without seams. The Inspector still reports the exact soil of the cell.
-- Cliff appears from a slope of 35 % and is complete at 60 %.
-- Built cells show lawn, and a worn edge within a third of a cell of streets.
-- Light comes from the left, like that of the rendered buildings, and is smooth over the land.
-  Hills cast soft shadows on land, worked out when the land changes. Objects in such a shadow are
-  darker. Slow shadows of clouds pass over land, but not for players who want less motion.
-- Materials are painted by `engine/prism/art`, like the present grass, and need no new tools.
-- From zoom 1.2, stones, tufts, flowers, reeds and driftwood appear where they belong, and fade
-  in over 0.3 of zoom. They depend on the cell alone, never on chance or time.
-
-### Water
-
-- The shoreline winds by up to 0.4 of a cell within the cells on both sides, so a cell stays
-  water or land as far as rules and clicks go. Beside streets, zones and buildings it bends
-  only toward the water.
-- Beach where land is gentle, and rock where it is steep.
-- Color goes from shallow to deep over 6 cells from the shore. The ground shows through shallows.
-- Ripples glitter in the sun, waves run up the beach, and rivers flow downhill, with white water
-  where they are steep.
-- Players who ask their system for less motion, and a paused game, see still water.
-
-### Speed
-
-- On the 120 × 72 populated city, the median time to build and send a frame is at most half of that
-  on the commit before, in the same browser on the same machine.
-- On a 1024 × 1024 test map with 100,000 trees and 20,000 buildings, building and sending a frame
-  takes at most 4 ms at any zoom, and turning the map at most 0.5 s.
-- At most 400 MB of graphics memory on that map.
-- 60 frames per second on a laptop with integrated graphics. The author has only a machine without
-  a graphics card, so the owner is asked to check this one.
-- Shaping land updates only the chunks it touches, within one frame.
-
-### Proof
-
-- Rust tests: for every cell and all four views, its middle, unless hidden, is picked as that cell; edges
-  of neighbors meet; pads are level; the exaggeration stays within its limit; the same city gives
-  the same land; drawing changes nothing in the city.
-- Browser: before and after pictures of the populated city, and of Mountain Valley, at near
-  and far zoom and in four views. The existing smokes pass, with their expectations changed only
-  where the look was meant to change.
-- `npm run verify` and `npm run prism:test`, or what replaces them if the TypeScript game is
-  retired first ([#698](https://github.com/danielmartinez-maker/Civic-Foundry/pull/698)).
-
-### Order of work
-
-Each step ends with pictures for the owner.
-
-1. The new renderer with today's look, so that any difference is a mistake.
-2. Heights in the projection, and picking.
-3. Raised ground, hiding, and draped streets, zones and layers.
-4. Pads, sides and everything that stands or moves.
-5. Materials, light and shadows.
-6. Water and shores.
-7. Mountain Valley and its place in the menu.
-8. Far zoom, the small map, details up close, the 1024 test map, documentation.
-
-Roadmap items: `ART-03` for terrain, `GFX-05` for water, `MOD-01` for the map, and
-`GFX-01` and `GFX-02` for the renderer. All need an accepted claim before
-work begins. `GFX-08` is held by someone else, so its screenshot baselines are not touched.
-
-## Left to the builder
-
-File layout, how shares and depth reach the shader, the painting itself, chunk sizes, and the
-exact colors, within the look of [the asset bible](../../art/ASSET_BIBLE.md).
