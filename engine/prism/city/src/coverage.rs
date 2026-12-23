@@ -1,6 +1,5 @@
 //! How well services reach buildings.
 
-use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use prism_domain::compat::city_save::{SavedAccess, Schooling};
@@ -107,44 +106,11 @@ impl Streets<'_> {
                     self.network.reach(start, &targets, cost)
                 });
             }
-            let mut best: Option<(&Reach, usize, f64)> = None;
-            for start in starts {
-                let reach = &from[start];
-                for &end in ends {
-                    let Some(cost) = reach.cost_to(end) else {
-                        continue;
-                    };
-                    let is_better = best.is_none_or(|(other, other_end, other_cost)| {
-                        is_less(cost, other_cost, || {
-                            self.compare_names((reach, end), (other, other_end))
-                        })
-                    });
-                    if is_better {
-                        best = Some((reach, end, cost));
-                    }
-                }
-            }
-            best.map(|(_, _, cost)| cost)
+            let ways = starts.iter().map(|start| &from[start]);
+            let costs = ways.flat_map(|reach| ends.iter().filter_map(|&end| reach.cost_to(end)));
+            costs.min_by(f64::total_cmp)
         }
     }
-
-    /// The order of the names of routes, which are those of their streets.
-    fn compare_names(&self, a: (&Reach, usize), b: (&Reach, usize)) -> Ordering {
-        let [a, b] = [a, b].map(|(reach, end)| {
-            let route = self.network.route_within(reach, end);
-            let ways = route.map_or(Vec::new(), |route| route.carriageways);
-            ways.into_iter().map(|way| {
-                let way = self.network.carriageways()[way];
-                (way.from, way.to)
-            })
-        });
-        a.cmp(b)
-    }
-}
-
-/// Whether a cost is lower. Those that are the same go by name.
-fn is_less(cost: f64, best: f64, by_name: impl FnOnce() -> Ordering) -> bool {
-    cost < best - TOLERANCE || (cost - best).abs() <= TOLERANCE && by_name().is_lt()
 }
 
 impl Department {
@@ -210,9 +176,8 @@ pub fn access(
                     continue;
                 };
                 let cost = travel + facility.preparation;
-                // Facilities come in the order of their names.
-                let keep_first = || Ordering::Greater;
-                if best.is_none_or(|(best, _)| is_less(cost, best, keep_first)) {
+                // The first of equal ones is kept. They come in the order of their names.
+                if best.is_none_or(|(best, _)| cost < best - TOLERANCE) {
                     let nearness = clamp01(1.0 - travel / department.longest_ticks());
                     let share = if need <= 0.0 {
                         1.0
