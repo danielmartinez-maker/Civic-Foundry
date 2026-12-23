@@ -1,32 +1,9 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const addon = require(resolve(process.argv[2]));
-const shadowTest = fileURLToPath(
-  new URL("../../../tests/native-engine-bridge.test.ts", import.meta.url),
-);
-const integration = spawnSync(
-  process.execPath,
-  [
-    "--experimental-strip-types",
-    "--test",
-    "--test-name-pattern=native addon compares all stepped core projection hashes",
-    shadowTest,
-  ],
-  {
-    stdio: "inherit",
-    env: { ...process.env, CIVIC_NATIVE_ADDON_PATH: resolve(process.argv[2]) },
-  },
-);
-assert.equal(
-  integration.status,
-  0,
-  "native shadow projection integration failed",
-);
 const handle = addon.createEngine({ seed: 7, startTick: 2, speed: 1 });
 assert.equal(JSON.parse(addon.getSnapshot(handle)).tick, 2);
 assert.throws(() => addon.step(handle, 0.5), /safe integer/);

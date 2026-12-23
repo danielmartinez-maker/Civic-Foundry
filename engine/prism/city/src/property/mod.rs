@@ -1,5 +1,5 @@
-//! Who owns land and homes, what homes cost, and who lends for them, from
-//! `PropertyMarketSystem.ts`. Money is in cents, unless said otherwise.
+//! Who owns land and homes, what homes cost, and who lends for them. Money is in cents,
+//! unless said otherwise.
 
 pub mod construction;
 pub mod displacement;

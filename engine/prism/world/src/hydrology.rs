@@ -1,5 +1,4 @@
-//! Watersheds, channels and flood risk, from `WatershedModel.ts` and
-//! `HydrologyModel.ts`.
+//! Watersheds, channels and flood risk.
 
 use crate::drainage::{
     DrainageError, Grid, build_receivers, downstream_order, receiver_index, resolve_depressions,
@@ -145,8 +144,8 @@ fn assign_primary_channels(
     }
 }
 
-/// TypeScript breaks ties on the text ID, which stops following numeric order
-/// once an index needs more than six digits.
+/// Breaks ties. It stops following numeric order once an index needs more than six
+/// digits.
 fn channel_label(index: usize) -> String {
     format!("{index:06}")
 }

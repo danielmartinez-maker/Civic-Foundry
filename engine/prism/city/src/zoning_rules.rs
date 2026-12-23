@@ -1,5 +1,4 @@
-//! What may be built on a parcel, from `ZoningDistrictCatalog.ts`,
-//! `BuildableEnvelopeSystem.ts` and `ZoningComplianceSystem.ts`.
+//! What may be built on a parcel.
 //!
 //! The game can also add overlay rules to a district, but nothing in it does.
 

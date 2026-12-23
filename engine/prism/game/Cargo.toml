@@ -6,7 +6,7 @@ publish.workspace = true
 version.workspace = true
 
 [lib]
-crate-type = ["cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [dependencies]
 prism-city = { path = "../city" }

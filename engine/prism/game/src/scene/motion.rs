@@ -1,5 +1,4 @@
-//! What moves between ticks: vehicles, cranes and the lights of service vehicles, from
-//! `VehicleVisuals.ts`, `ConstructionVisuals.ts` and `ServiceVehicleRenderer.ts`. Curves
+//! What moves between ticks: vehicles, cranes and the lights of service vehicles. Curves
 //! were sampled from the animations that the pictures come from.
 
 use std::f64::consts::PI;

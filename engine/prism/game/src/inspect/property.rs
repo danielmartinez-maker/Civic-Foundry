@@ -1,5 +1,4 @@
-//! Who wants to build in a place, and the loans of those who live there, from
-//! `GameApp.ts`.
+//! Who wants to build in a place, and the loans of those who live there.
 
 use prism_city::city::City;
 use prism_city::city::building::Decision;

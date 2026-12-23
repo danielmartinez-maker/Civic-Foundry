@@ -1,6 +1,6 @@
 # Prism current-save integration
 
-The `prism-domain` crate in `engine/prism/domain` reads the world, land parcels, roads, zones, buildings, utilities, services, calls, junctions, cars, residents, households, businesses and money of a saved city, and edits parcels. TypeScript stays in charge, and the game does not load it. See [Prism in Rust](../PRISM_RUST.md) for overall status.
+The `prism-domain` crate in `engine/prism/domain` reads the world, land parcels, roads, zones, buildings, utilities, services, calls, junctions, cars, residents, households, businesses and money of a saved city, and edits parcels. The game opens saves through it. See [Prism in Rust](../PRISM_RUST.md) for overall status.
 
 ## Inspect a city save
 
@@ -10,19 +10,7 @@ From the repository root, run:
 cargo +1.98.0 run --locked --manifest-path engine/prism/Cargo.toml -p prism-domain --bin prism-city-inspect -- city.json
 ```
 
-Use `-` in place of the filename to read JSON from standard input. The inspector validates the world, urban fabric, roads, zoning, building and treasury data, then reports the save format or version, tick, spatial dimensions, parcel IDs, lineage count, and canonical spatial hash. It reads save format 1 and the numbered saves V9 through V34, and refuses mixed, invalid and newer save markers as the game does. Gameplay and the current save envelope remain owned by the existing runtime. The hash covers the world and cadastre projection.
-
-The compatibility test generates its saves through the current TypeScript serializers and covers a played city in all 27 formats, a committed parcel split, reload, and rejection of malformed inputs. Prism is stricter than the game in one tested case: it refuses a parcel history tick of 2^53 or more. This command builds the inspector and runs the test:
-
-```sh
-npm run prism:test:saves
-```
-
-## Authority handoff
-
-The current runtime owns terrain, geography, hydrology, flooding, and cadastre. Prism's import builds derived indexes and validates spatial state alongside that runtime. Current main also has a separate native C++ migration control plane. Rust Prism is tracked separately and leaves its C++ authority ledger untouched.
-
-The land handoff needs an application bridge with one writable owner per domain. It must preserve parcel IDs, zoning and building references, property history, deterministic continuing saves, and rollback after a failed edit. Geography and cadastre can advance independently of flood and hydrology computation. Once those gates are verified on the same gameplay scenario, the application can select a native owner and retire its superseded paths.
+Use `-` in place of the filename to read JSON from standard input. The inspector validates the world, urban fabric, roads, zoning, building and treasury data, then reports the save format or version, tick, spatial dimensions, parcel IDs, lineage count, and canonical spatial hash. It reads save format 1 and the numbered saves V9 through V34, and refuses mixed, invalid and newer save markers. The hash covers the world and cadastre projection.
 
 ## Spatial checkpoints and replay
 
@@ -36,8 +24,8 @@ prism-city-inspect --replay next-history.json
 
 Place the built inspector on your path or use its full path. The edits file contains an array of records with `sequence` (`tick`, `phase`, `ordinal`) and a typed `command`. Supported commands are split, assemble, create easement, remove easement, and dedicate right of way. Sequence order is strict. A rejected batch emits no replacement history.
 
-The checkpoint carries the world/cadastre hash. Each committed event carries its resulting cadastre hash. Replay validates the checkpoint and executes each edit in order before it returns a state. A journal can continue at the same simulation tick with a higher phase or ordinal. The tests compare a native split/replay with the actual live game’s cadastral mutation service.
+The checkpoint carries the world/cadastre hash. Each committed event carries its resulting cadastre hash. Replay validates the checkpoint and executes each edit in order before it returns a state. A journal can continue at the same simulation tick with a higher phase or ordinal.
 
-The inspector also accepts `--edit-batch <edits.json|->`, with a `cadastre` and a list of `commands`. It reports each result and the parcels after it, including refused edits. The parcel tests use it to compare random edits with the game; [Prism in Rust](../PRISM_RUST.md#evidence-2026-12-22) gives the results. `--polygon-batch <polygons.json|->` does the same for combining polygons, and `--parcel-batch <plans.json|->` for making parcels from roads and zones.
+The inspector also accepts `--edit-batch <edits.json|->`, with a `cadastre` and a list of `commands`. It reports each result and the parcels after it, including refused edits. `--polygon-batch <polygons.json|->` does the same for combining polygons, and `--parcel-batch <plans.json|->` for making parcels from roads and zones.
 
 This spatial history is a first Chrono-Lattice slice. Complete-city checkpoints, typed deltas for other domains, crash-consistent segment storage, retention, and production Save migration are separate remaining gates.

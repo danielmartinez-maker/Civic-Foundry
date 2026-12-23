@@ -4,7 +4,7 @@ Civic Foundry is a systems-heavy city, metropolitan, and regional simulation bui
 
 ## Current status
 
-See the [canonical product specification and delivery roadmap](../MASTER_SPEC_AND_ROADMAP.md) for target scope, work status and the agent claim register. For accepted runtime behavior, consult current source, fresh tests and the [root README](../../README.md). The persistence version is the value written by `serializeCore` in `src/save/save.ts`.
+See the [canonical product specification and delivery roadmap](../MASTER_SPEC_AND_ROADMAP.md) for target scope, work status and the agent claim register. For accepted runtime behavior, consult current source, fresh tests and the [root README](../../README.md). The persistence version is the value written by `SAVE_FORMAT` in `engine/prism/domain/src/compat/city_save.rs`.
 
 ## Start here
 

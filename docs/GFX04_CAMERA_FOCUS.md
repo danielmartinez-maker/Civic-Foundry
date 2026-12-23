@@ -1,5 +1,7 @@
 # GFX-04: Map focus
 
+> The scripts and tests named here belonged to the TypeScript game, which is [retired](adr/0005-retire-typescript.md). They are in commit `0926cf72`.
+
 Home recenters the map and Connections cycles outside-road gateways. Both use a
 280 ms pan in normal-motion mode. The target ends at the current viewport
 center if resized during the move, and the camera keeps its current zoom and quarter-turn.

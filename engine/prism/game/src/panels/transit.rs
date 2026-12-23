@@ -1,4 +1,4 @@
-//! How lines of public transport do, from `TransitPanel.ts`.
+//! How lines of public transport do.
 
 use prism_city::city::City;
 use prism_city::economy::names::Number;

@@ -1,6 +1,5 @@
-//! What to do with a building: keep it, renovate it, use it for something else, replace
-//! it or join its parcel with others. From `HighestBestUseSystem.ts`,
-//! `SiteAssemblySystem.ts` and the values in `SimulationCore.ts`.
+//! What to do with a building: keep it, renovate it, use it for something else, replace it
+//! or join its parcel with others.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap};

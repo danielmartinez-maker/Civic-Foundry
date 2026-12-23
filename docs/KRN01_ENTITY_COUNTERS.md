@@ -1,5 +1,7 @@
 # Entity ID counter integrity
 
+> The scripts and tests named here belonged to the TypeScript game, which is [retired](adr/0005-retire-typescript.md). They are in commit `0926cf72`.
+
 Utilities, civic facilities, dispatch jobs, incidents, traffic vehicles, trips, transit stops, lines, vehicles, passenger splits, depots, units, freight vehicles, freight orders, shipments, firms and property transactions each own their own monotonically increasing ID counter. On restore, an owner validates its counter and all existing IDs before changing its state. Counters must be positive safe integers and greater than every existing canonical numeric ID in that owner's namespace; duplicate IDs are rejected. Gaps are valid. A counter at the maximum safe integer represents an exhausted namespace, so new allocations fail before charging money or mutating state. Incident creation also leaves its counter unchanged if dispatch cannot allocate a job.
 
 These checks use existing save fields and add no save version. Candidate hydration rejects a forged counter; an unsuccessful direct restore leaves the owner unchanged. Older saves with valid counters continue unchanged. Two counters are owner-local by necessity: trip generation retains no issued trips (in-flight trips live with traffic vehicles), so it validates form and exhaustion only; the shipment counter is validated by the economy scheduler against the shipment IDs retained on its freight vehicles before any subsystem restores.

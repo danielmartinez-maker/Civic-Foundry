@@ -1,7 +1,7 @@
-//! Road cells, from `RoadSystem.ts` and `src/data/roads.ts`.
+//! Road cells.
 //!
-//! These are the rules of roads alone. `City` checks whether something is in
-//! the way or needs the road.
+//! These are the rules of roads alone. `City` checks whether something is in the way or
+//! needs the road.
 
 use prism_domain::compat::city_save::{SavedRoadKind, SavedRoads};
 use prism_domain::js_math::round;

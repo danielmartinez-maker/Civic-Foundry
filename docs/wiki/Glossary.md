@@ -72,7 +72,7 @@
 
 **Save V21** — persistence envelope (`saveVersion: 21`, `gameVersion: 0.21.0-life-cycle`): Save V20 plus `householdLifeCycle`, the Phase 8 carried births and deaths and life-event totals.
 
-**Save V22** — construction-ledger persistence envelope (`saveVersion: 22`, `gameVersion: 0.22.0-construction-ledger`): Save V21 plus each development finance project's posted draw and capitalized interest balances in integer cents. Whether it is still the head envelope is whatever `serializeCore` in `src/save/save.ts` writes today.
+**Save V22** — construction-ledger persistence envelope (`saveVersion: 22`, `gameVersion: 0.22.0-construction-ledger`): Save V21 plus each development finance project's posted draw and capitalized interest balances in integer cents. Whether it is still the head envelope is whatever `SAVE_FORMAT` in `engine/prism/domain/src/compat/city_save.rs` writes today.
 
 **Save V23** — persistence envelope (`saveVersion: 23`, `gameVersion: 0.23.0-crash-responders`): Save V22 plus the explicit crash roadway target recorded on crash-response incidents and their jobs, so responders travel to the crash segment; older incidents carry no target and keep building-access dispatch.
 
@@ -132,11 +132,11 @@
 
 **Save V9** — Urban Fabric persistence envelope (`saveVersion: 9`, `gameVersion: 0.9.0-urban-fabric`).
 
-**GpuWorldRenderer** — PixiJS/WebGL production presentation renderer.
+**GpuWorldRenderer** — the renderer of the retired TypeScript game. `game/src/scene` and `web` draw the map now.
 
 **IsometricCamera** — projection/input contract for world/canvas conversion, pan, zoom, rotation, and picking.
 
-**Prism Engine** — the game in Rust, in `engine/prism/`. Players run it; the TypeScript simulation is the reference that it is compared with. The C++ mirror only re-encodes and hashes snapshots.
+**Prism Engine** — the game in Rust, in `engine/prism/`. The C++ mirror only re-encodes and hashes snapshots.
 
 **Implemented** — accepted current behavior backed by code and verification.
 

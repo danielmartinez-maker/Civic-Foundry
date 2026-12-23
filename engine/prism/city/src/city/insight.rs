@@ -1,5 +1,4 @@
-//! What players can find out about a building, from `Inspector.ts` and
-//! `TrafficAnalytics.ts`. Nothing here changes the city.
+//! What players can find out about a building. Nothing here changes the city.
 
 use std::collections::BTreeSet;
 

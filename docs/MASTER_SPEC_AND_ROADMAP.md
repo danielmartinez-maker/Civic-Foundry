@@ -13,13 +13,13 @@ Core loop: observe → diagnose → plan → preview → commit typed command �
 - One authoritative owner per fact; typed commands and immutable read models. No renderer-driven outcomes, duplicate authoritative ledgers or accidental compatibility cutovers.
 - Deterministic stable ordering, integer cents and conserved integer/weighted physical quantities as appropriate; seeded simulation RNG, never wall-clock inputs. Claim PIN randomness is **repository coordination only**, not simulation RNG.
 - Explicit units, cadence, spatial scope, boundary flows, rounding and missing-data rules. Each new state owner participates in transaction checkpoints, invariant checks and save migration. Do not reinterpret existing save versions.
-- Keep existing playable systems working until the replacement passes parity and acceptance. Preserve frozen compatibility oracles. Follow AGENTS.md, architecture and tooling guards; no new dependencies or TypeScript files unless explicitly authorized.
+- Keep existing playable systems working until the replacement passes parity and acceptance. Preserve frozen compatibility oracles. Follow AGENTS.md and the architecture; no new dependencies unless explicitly authorized.
 - UI and graphics consume authoritative snapshots; expose bottlenecks, cause, magnitude, time and affected entities. Provide clear errors, keyboard access, redundant visual encodings and adjustable motion.
 - Native Prism authority transfers require an explicit reviewed decision; native hashes or mirrors alone are not proof of cutover.
 
 ## 2. Status and evidence policy
 
-The baseline below is a documentation-derived snapshot, not a fresh execution of tests. Read current main, `src/save/save.ts`, current PRs and actual source before selecting work. New saves use format 1, which replaced the V numbers on 2026-12-22; raise it only under [the save format rules](SAVE_FORMAT.md#when-the-save-format-may-go-up). 0A/1R/2R and desktop GPU are documented implemented; 3R/4R/7R and six 6R slices await acceptance; 5R/8/9 are incomplete; P1 is derived only. Later phases are targets. Existing historical plans can use obsolete numbering; map by behavior and authority, never by number alone.
+The baseline below is a documentation-derived snapshot, not a fresh execution of tests. Read current main, `engine/prism/`, current PRs and actual source before selecting work. New saves use format 1, which replaced the V numbers on 2026-12-22; raise it only under [the save format rules](SAVE_FORMAT.md#when-the-save-format-may-go-up). 0A/1R/2R and desktop GPU are documented implemented; 3R/4R/7R and six 6R slices await acceptance; 5R/8/9 are incomplete; P1 is derived only. Later phases are targets. Existing historical plans can use obsolete numbering; map by behavior and authority, never by number alone.
 
 Allowed delivery states: AVAILABLE, CLAIMED, IN_PROGRESS, BLOCKED, REVIEW, DONE, SUPERSEDED. AVAILABLE means eligible for inspection, not proof of absence or readiness. DONE requires merged implementation plus evidence; a design or open PR cannot establish DONE. If source already fulfills a slice, reconcile it with tests and evidence rather than reimplementing. Priorities: P0 correctness/dependency/production-critical; P1 core gameplay; P2 breadth; P3 optional long-term. No completion percentages inferred from task counts.
 
@@ -1977,7 +1977,7 @@ Domain acceptance: Vertical clearance and ownership constraints validated; excav
 
 ### ENG — Prism native engine (P0; Cross-cutting)
 
-Baseline: Players run the Rust game since [ADR 0004](adr/0004-rust-game.md); TypeScript is the reference that it is compared with. Verify against current code and live PRs before implementation.
+Baseline: The game is written in Rust, in `engine/prism`. TypeScript was removed ([ADR 0005](adr/0005-retire-typescript.md)), so paths under `src/` in older entries are history. Verify against current code and live PRs before implementation.
 
 Target behavior: Native projection parity per domain; save bridge; deterministic differential tests; native scheduling; profiling; ownership cutover proposals; fallback and migration; ABI contracts; native packaging.
 

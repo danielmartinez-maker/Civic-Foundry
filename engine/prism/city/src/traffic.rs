@@ -1,4 +1,4 @@
-//! Cars on their way, from `TrafficSystem.ts`.
+//! Cars on their way.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 

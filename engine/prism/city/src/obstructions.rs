@@ -1,6 +1,4 @@
-//! Crashes, road works and whatever else is in the way on streets, from
-//! `TransportationIncidentSystem` and `Transportation3RRuntime` in
-//! `TransportNetworkStore.ts`.
+//! Crashes, road works and whatever else is in the way on streets.
 
 use std::collections::{HashSet, VecDeque};
 

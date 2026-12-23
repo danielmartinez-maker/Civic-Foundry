@@ -47,10 +47,9 @@ Useful commands include:
 ```bash
 npm ci
 npm test
-npm run typecheck
+npm run prism:check
 npm run lint
 npm run policy:check
-npm run architecture:check
 npm run format:check
 npm run assets:policy
 npm run assets:check

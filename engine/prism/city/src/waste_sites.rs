@@ -1,5 +1,4 @@
-//! Waste at landfills and recycling centers, from `CivicInstitutionSystem` in
-//! `ServiceFacilitySystem.ts`.
+//! Waste at landfills and recycling centers.
 
 use std::collections::BTreeSet;
 

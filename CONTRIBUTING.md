@@ -1,25 +1,23 @@
 # Contributing to Civic Foundry
 
-Civic Foundry uses focused branches around `main`, strict TypeScript, deterministic simulation contracts, and automated repository gates. Changes should preserve system authority and remain independently reviewable.
+Civic Foundry uses focused branches around `main`, Rust, deterministic simulation contracts, and automated repository gates. Changes should preserve system authority and remain independently reviewable.
 
 ## Setup
 
-Use Node.js 22 or newer and Python 3.
+Use Node.js 22 or newer, Python 3 and Rust ([rustup](https://rustup.rs) fetches the right version).
 
 ```bash
 npm ci
-npm run verify:fast
+npm run verify
 ```
 
-`verify:fast` is the inner-loop gate. The full portable acceptance gate is:
+While you work on the game, run `cargo test` in `engine/prism/`. The full portable acceptance gate is:
 
 ```bash
 npm run verify:full
 ```
 
 Browser and visual smoke tests require the Python packages and Chromium setup documented in `docs/TEST_MATRIX.md` and used by `.github/workflows/ci.yml`.
-
-`npm run verify` remains a compatibility command for existing branches and plans. It runs the fast gate plus deterministic asset validation and the production build. New completion evidence should use `verify:full` when the portable browser runtime is available.
 
 ## Branches and commits
 
@@ -47,24 +45,7 @@ Link pull requests to the relevant issue, design, or implementation plan when on
 
 ## Required verification
 
-Before requesting review, run the strongest applicable local tier:
-
-```bash
-npm run verify:fast
-```
-
-Before declaring a portable tranche complete, run:
-
-```bash
-npm run verify:full
-```
-
-The canonical test and command ownership matrix is `docs/TEST_MATRIX.md`.
-
-- Tier 1 (`verify:fast`) covers the C++ TypeScript-rewrite ledger, count, parity, and authority gates, changed-file formatting, ESLint, repository policy, architecture boundaries, production TypeScript, test TypeScript, Node tests, and asset repository policy.
-- `npm run verify` adds deterministic atlas/source validation and the production build for backward compatibility with existing plans.
-- Tier 2 (`verify:full`) adds all portable browser and visual smoke suites.
-- Tier 3 is reserved for genuinely platform/infrastructure-specific acceptance such as Windows packaging/launch, GitHub administrative policy, or future native/GPU checks that cannot run portably.
+Run `npm run verify` before you ask for a review, and `npm run verify:full` when Chromium is there. [The test matrix](docs/TEST_MATRIX.md) lists the commands and where CI runs them. Only the Windows installer and the C++ mirror need another platform.
 
 A CI failure should ordinarily be reproducible through one of these documented commands. Do not classify a failed gate as infrastructure without specific evidence.
 
@@ -88,18 +69,12 @@ Source policy can document and test these expectations, but GitHub branch protec
 
 Respect the authority model documented in `docs/ARCHITECTURE.md`.
 
-- `WorldFoundation` is the sole physical/geographic authority.
-- `CadastralGraph` is the canonical legal-land authority; `LotSystem` is only its derived compatibility facade.
-- The current save format is `SAVE_FORMAT` in `src/save/save.ts` — read the number there rather than trusting prose, and never repurpose an existing format or V-numbered version. Raise it only when [the save format rules](docs/SAVE_FORMAT.md#when-the-save-format-may-go-up) require it.
-- Parcel zoning, envelopes, massing, lifecycle, renovation, highest-and-best-use, property holdings, and site assembly are owned by the Urban Fabric systems on the live core (`BuildableEnvelopeSystem`, `ZoningComplianceSystem`, `BuildingMassingSystem`, `BuildingLifecycleSystem`, `RenovationSystem`, `HighestBestUseSystem`, `PropertyMarketSystem`, `SiteAssemblySystem`), with `CadastralRuntimeMutationService` as the cross-domain land-transaction boundary.
-- `Transportation3RRuntime` is the transportation authority of the live core; the frozen V7 oracle keeps legacy transportation.
-- `CivicInstitutionSystem` is the service-operations authority of the live core; the frozen V7 oracle keeps funding-only services.
-- `TransitFleetSystem`, the live-only economy policies (`FirmAccountsSystem`, `SkilledLaborMarket`, `EntrepreneurshipSystem`, `SupplierChoiceSystem`), `RealEstateRegistry`, `PropertyMarkets`, `MortgageBook`, `DevelopmentFinanceBook`, `PlanningPipeline`, `RedevelopmentSafeguards`, and `HouseholdRegistry` are live-core authorities installed only in `SimulationCore` (see `src/simulation/core/SimulationCoreBase.ts`); their persisted state is the later envelope additions (`transitFleet`, `firmAccounts`, `realEstate`, `propertyMarkets`, `mortgages`, `developmentFinance`, `planning`, `redevelopmentSafeguards`, `households`, `householdLifeCycle`).
-- Rendering is a read-only presentation consumer and must not manufacture simulation outcomes.
-- The game that players run is written in Rust, in `engine/prism/`. The TypeScript simulation under `src/` is its reference: `npm run prism:test` compares both tick by tick, so until TypeScript is removed a gameplay change goes into both. See [Prism in Rust](docs/PRISM_RUST.md). The C++ mirror in `cpp/` re-encodes and hashes snapshots; the game does not load it. Do not extend the C++ mirror.
-- Simulation/world/save/data code must not depend on application or UI implementation details.
-- Simulation and world code must not depend on rendering.
-- Prefer composition, narrow typed interfaces, and explicit dependency passing over deep inheritance or new mutable globals.
+- Every kind of state has one owner. The [map of owners](docs/ARCHITECTURE.md) and [where they are in the code](docs/PRISM_RUST.md) come first.
+- The save format is `SAVE_FORMAT` in `engine/prism/domain/src/compat/city_save.rs`. Never repurpose an existing format or V-numbered version. Raise it only when [the save format rules](docs/SAVE_FORMAT.md#when-the-save-format-may-go-up) require it.
+- Panels and pictures read the city and must not manufacture simulation outcomes.
+- Crates in `engine/prism/` depend one way: `web` → `game` → `city` → `world` → `domain`.
+- The C++ mirror in `cpp/` re-encodes and hashes snapshots; the game does not load it. Do not extend it.
+- Prefer composition, narrow interfaces, and explicit dependency passing over deep inheritance or new mutable globals.
 - Keep internal helpers private to their module/domain unless they are an intentional public API.
 - Do not change save ownership, canonical identity, or system authority as an incidental part of another feature.
 
@@ -120,11 +95,11 @@ Use the appropriate class:
 - benchmarks for measured performance budgets;
 - repository/architecture policy tests for engineering contracts.
 
-Tests are typechecked separately through `tsconfig.tests.json`; successful execution through Node strip-types is not a substitute for test TypeScript validity.
+[Testing](docs/TESTING.md) says where each kind of test goes.
 
 ## Formatting
 
-`npm run format:check` covers every supported text file changed relative to the integration base. TypeScript, JavaScript/MJS, JSON, and YAML use Prettier. Markdown uses a deterministic trailing-whitespace/final-newline contract so large historical tables are not reformatted solely for column alignment. Generated/build outputs are excluded.
+`npm run format:check` covers every supported text file changed relative to the integration base. JavaScript/MJS, JSON, and YAML use Prettier. Markdown uses a deterministic trailing-whitespace/final-newline contract so large historical tables are not reformatted solely for column alignment. Generated/build outputs are excluded.
 
 Run:
 

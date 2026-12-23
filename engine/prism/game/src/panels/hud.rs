@@ -1,4 +1,4 @@
-//! What the bar at the top and the City board show, from `Hud.ts`.
+//! What the bar at the top and the City board show.
 
 use prism_city::city::City;
 use prism_city::utilities::WATER_CAPACITY;

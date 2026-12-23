@@ -1,5 +1,7 @@
 # KRN-04 / 74806: replay scenarios and fault recovery
 
+> The scripts and tests named here belonged to the TypeScript game, which is [retired](adr/0005-retire-typescript.md). They are in commit `0926cf72`.
+
 The existing `scripts/audit-simulation-replay.mjs` now covers three deterministic scenarios and failures in command dispatch, system execution and invariant checking. The default remains `mixed-neighborhood` with an invariant fault and the existing `mixed-neighborhood-v1` fixture tag. Report schema 1 and its original recovery fields remain; scenario, observed fault details and final funding/line observations are additive.
 
 ## Scenario and failure contracts

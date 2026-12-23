@@ -1,6 +1,5 @@
-//! Who travels where and how, from `PersonTripSystem.ts` and `MobilityScheduler.ts`.
-//! People from every home go to work and to shops. They walk, cycle, take transit or
-//! drive, whatever costs them the least time and money.
+//! Who travels where and how. People from every home go to work and to shops. They walk,
+//! cycle, take transit or drive, whatever costs them the least time and money.
 
 use std::collections::{HashSet, VecDeque};
 

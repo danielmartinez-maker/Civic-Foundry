@@ -1,5 +1,4 @@
-//! The pictures of the city and where they are on the sheets, from
-//! `PassAAssetManifest.ts` and `VariantSelector.ts`.
+//! The pictures of the city and where they are on the sheets.
 
 use prism_city::building_types::Intensity;
 use prism_city::roads::RoadKind;
@@ -717,19 +716,19 @@ fn below(all: &[(Option<Kind>, Entry)]) -> Vec<(Option<Kind>, Entry)> {
 }
 
 impl Catalog {
-    /// Only what the TypeScript reference has too.
+    /// The first set of pictures, without what `extras` adds.
     pub fn new() -> Self {
         Self::sorted(Self::shared(), false)
     }
 
-    /// With all that only this game has.
+    /// Everything, as players see it.
     pub fn rich() -> Self {
         let mut all = Self::shared();
         all.extend(extras::entries());
         Self::sorted(all, true)
     }
 
-    /// Whether the map looks better than the one of the reference.
+    /// Whether it has more than the first set.
     pub fn is_rich(&self) -> bool {
         self.is_rich
     }

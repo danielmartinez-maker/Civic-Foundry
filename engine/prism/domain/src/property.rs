@@ -1,5 +1,4 @@
-//! Owners, homes for sale and rent, loans and permits in a save, from
-//! `PropertyMarketSystem.ts`. Money is in cents.
+//! Owners, homes for sale and rent, loans and permits in a save. Money is in cents.
 
 use std::collections::BTreeMap;
 

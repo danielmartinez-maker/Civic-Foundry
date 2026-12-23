@@ -1,4 +1,4 @@
-//! How well transit does, from `MobilityScheduler.ts`.
+//! How well transit does.
 
 use std::collections::BTreeMap;
 

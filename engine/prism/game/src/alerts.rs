@@ -1,4 +1,4 @@
-//! What the game tells players by itself, from `GameApp.ts`.
+//! What the game tells players by itself.
 
 use prism_city::city::City;
 use prism_domain::compat::city_save::SavedCallStatus;

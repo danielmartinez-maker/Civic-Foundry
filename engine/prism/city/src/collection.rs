@@ -1,5 +1,5 @@
-//! Waste that waits at buildings and is on its way, from `WasteCollectionSystem.ts`.
-//! `waste_sites` has what is at landfills and recycling centers.
+//! Waste that waits at buildings and is on its way. `waste_sites` has what is at landfills
+//! and recycling centers.
 
 use std::collections::{BTreeSet, HashMap};
 

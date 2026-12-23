@@ -1,5 +1,5 @@
-//! What power stations and water plants did when they were last looked at, from the views
-//! of `UtilitySystem.ts`. Saves do not have it.
+//! What power stations and water plants did when they were last looked at. Saves do not
+//! have it.
 
 use super::City;
 use crate::power::Station;

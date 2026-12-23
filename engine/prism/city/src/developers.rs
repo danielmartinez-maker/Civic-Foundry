@@ -1,4 +1,4 @@
-//! Developers, who compete for places to build, from `DeveloperMarketSystem.ts`.
+//! Developers, who compete for places to build.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};

@@ -1,8 +1,7 @@
-//! The buildings of a city, from `BuildingSystem.ts` and
-//! `reconcileCanonicalBuildingProjection` in `SimulationCoreBase.ts`.
+//! The buildings of a city.
 //!
-//! The market puts buildings on lots. Each also stands on a parcel, with a
-//! footprint, floors, wear and permits of its own.
+//! The market puts buildings on lots. Each also stands on a parcel, with a footprint,
+//! floors, wear and permits of its own.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -372,8 +371,7 @@ fn is_on(footprint: &[WorldPoint], ground: &[WorldPoint]) -> bool {
     areas.any(|area| area.is_ok_and(|area| area > OVERLAP_TOLERANCE_M2))
 }
 
-/// How a building of the market stands in its cell, from
-/// `LegacyBuildingProjection.ts`.
+/// How a building of the market stands in its cell.
 struct Shape {
     footprint: Vec<WorldPoint>,
     stories: u32,

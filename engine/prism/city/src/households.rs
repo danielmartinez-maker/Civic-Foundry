@@ -1,9 +1,8 @@
 //! Households: who lives together, how they grow, age and die, and what they save.
-//! From `HouseholdRegistry` in `PopulationSystem.ts`.
 //!
-//! They are counted in groups of the same kind in the same homes, and a group can
-//! have a fraction of a household. `Residents` decides how many people live where,
-//! and households follow.
+//! They are counted in groups of the same kind in the same homes, and a group can have a
+//! fraction of a household. `Residents` decides how many people live where, and households
+//! follow.
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::BTreeMap;

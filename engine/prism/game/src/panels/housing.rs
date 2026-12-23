@@ -1,4 +1,4 @@
-//! Homes, the people in them and the market for both, from `LandHousingPanel.ts`.
+//! Homes, the people in them and the market for both.
 
 use std::collections::BTreeMap;
 

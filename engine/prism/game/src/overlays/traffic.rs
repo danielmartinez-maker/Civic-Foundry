@@ -1,4 +1,4 @@
-//! How streets do, from `TrafficOverlayLayer.ts`.
+//! How streets do.
 
 use prism_city::city::City;
 
