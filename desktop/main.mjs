@@ -10,7 +10,7 @@ import {
 // Application identity used by Windows for taskbar grouping, notifications and the installer.
 const APP_ID = "com.civicfoundry.desktop";
 const SMOKE = process.env.CIVIC_FOUNDRY_SMOKE === "1";
-const SPRITE_SHEETS = 8;
+const SPRITE_SHEETS = 15;
 const SMOKE_TIMEOUT_MS = 30_000;
 
 const root = fileURLToPath(new URL("..", import.meta.url));
