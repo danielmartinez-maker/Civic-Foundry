@@ -235,7 +235,8 @@ Not ported yet:
   answered and cost the same, also when they refused. Three sets of 40 towns were compared,
   84,000 ticks in all. There was one mistake to correct. The game picks between suppliers
   that cost nearly the same by adding up the way again, and Rust did not, so in one town a
-  truck went elsewhere.
+  truck went elsewhere. The comparison of businesses now has streets with such tiny
+  differences and fails if this mistake comes back.
 - 8,400 pictures of the map in each set had the same ground, streets, buildings, vehicles,
   people, lights and data views in the same places, with the camera moved, zoomed and
   turned. The comparison is of what to draw, before the graphics card draws it.
