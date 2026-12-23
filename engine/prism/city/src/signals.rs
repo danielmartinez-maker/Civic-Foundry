@@ -235,4 +235,25 @@ mod tests {
         assert_eq!(timing.light(TurnKind::Through, true, 5), Light::Green);
         assert_eq!(timing.light(TurnKind::Right, false, 5), Light::RightOnRed);
     }
+
+    /// Counts the ticks of green one by one.
+    #[test]
+    fn planners_know_when_lights_turn_green() {
+        let timing = SignalTiming {
+            offset: 7,
+            ..SignalTiming::default()
+        };
+        for is_horizontal in [true, false] {
+            for turn in [TurnKind::Through, TurnKind::Left] {
+                for (at, work) in (0..200).flat_map(|at| [1, 5, 60].map(|work| (at, work))) {
+                    let green =
+                        |&tick: &u64| timing.light(turn, is_horizontal, tick) == Light::Green;
+                    let last = (at..).filter(green).nth(work - 1).unwrap();
+                    let through = timing.get_through(turn, is_horizontal, at as f64, work as f64);
+                    assert_eq!(through, (last + 1) as f64, "{turn:?} {at} {work}");
+                }
+            }
+        }
+        assert_eq!(timing.get_through(TurnKind::Right, true, 50.0, 4.0), 54.0);
+    }
 }

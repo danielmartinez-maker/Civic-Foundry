@@ -869,4 +869,58 @@ mod tests {
         assert_eq!((traffic.failed, traffic.vehicles.len()), (1, 1));
         assert_eq!(traffic.outcomes[0].actual_ticks, 10.0);
     }
+
+    /// A block of streets, 5 by 3 cells, with a street down the middle.
+    fn block(closed: &[usize]) -> Network {
+        let local = Some(RoadKind::Local);
+        let mut cells = vec![local; 5];
+        cells.extend([local, None, local, None, local]);
+        cells.extend([local; 5]);
+        for &cell in closed {
+            cells[cell] = None;
+        }
+        Network::build(&Roads::from_cells(cells), 5)
+    }
+
+    fn cells_of(traffic: &Traffic) -> &[usize] {
+        &traffic.vehicles[0].cells
+    }
+
+    #[test]
+    fn cars_find_another_way_when_their_street_goes() {
+        let network = block(&[]);
+        let mut traffic = empty(&network);
+        send(&mut traffic, &network, &[0, 1, 2, 3, 4]);
+        let network = block(&[3]);
+        let ways = network.carriageways().len();
+        let effects = vec![Effect::NONE; ways];
+        let mut junctions = Junctions::default();
+        traffic.repair(&network, &mut junctions, &effects, vec![0.0; ways], 9);
+        assert_eq!(traffic.failed, 0);
+        assert_eq!(cells_of(&traffic)[..2], [0, 1]);
+        assert_eq!(cells_of(&traffic).last(), Some(&4));
+        assert!(!cells_of(&traffic).contains(&3));
+        run(&mut traffic, &network, &mut junctions, &HashSet::new());
+        assert_eq!((traffic.completed, traffic.failed), (1, 0));
+    }
+
+    #[test]
+    fn cars_turn_off_before_a_street_that_does_not_move() {
+        let network = block(&[]);
+        let junctions = Junctions::default();
+        let effects = vec![Effect::NONE; network.carriageways().len()];
+        let mut traffic = empty(&network);
+        send(&mut traffic, &network, &[0, 1, 2, 3, 4]);
+        let mut divert = |others: Vec<f64>| {
+            let mut planner = Planner::new(&network, &junctions, &effects, others, 9);
+            traffic.divert(&mut planner, &network);
+            cells_of(&traffic).to_vec()
+        };
+        let mut others = vec![0.0; network.carriageways().len()];
+        assert_eq!(divert(others.clone()), [0, 1, 2, 3, 4]);
+        others[network.way_through([2, 3]).unwrap()] = 120.0;
+        let cells = divert(others);
+        assert_eq!((cells[1], cells.last()), (1, Some(&4)));
+        assert!(!cells.windows(2).any(|cells| cells == [2, 3]));
+    }
 }

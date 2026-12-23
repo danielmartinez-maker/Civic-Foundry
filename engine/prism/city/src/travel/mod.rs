@@ -853,6 +853,18 @@ fn find_ways(
     }
 }
 
+/// How many ticks longer people would rather walk or cycle than along a cell like this.
+/// `bustle` says how full of traffic it is, from 0 to 1.
+fn unpleasantness(grade: f64, is_loud: bool, bustle: f64, is_cycling: bool) -> f64 {
+    let slope = if is_cycling {
+        f64::max(0.0, grade) * CLIMB_BY_BICYCLE
+    } else {
+        grade.abs() * SLOPE_ON_FOOT
+    };
+    let loud = if is_loud { BESIDE_ARTERIAL } else { 0.0 };
+    f64::min(MOST_SLOPE, slope) + loud + bustle * BESIDE_TRAFFIC
+}
+
 /// The best way on foot or by bicycle. It has the least time with all waits at junctions, and
 /// people also dislike slopes and traffic. `is_open` gives a finite number for the
 /// carriageways that they can take.
@@ -870,14 +882,8 @@ fn stroll(
         let [from, to] = network.ends_of(way);
         let rise = scene.terrain.elevation[to] - scene.terrain.elevation[from];
         let grade = rise / scene.terrain.meters_per_cell;
-        let slope = if is_cycling {
-            f64::max(0.0, grade) * CLIMB_BY_BICYCLE
-        } else {
-            grade.abs() * SLOPE_ON_FOOT
-        };
         let is_loud = network.road_kind(way) == RoadKind::Arterial;
-        let loud = if is_loud { BESIDE_ARTERIAL } else { 0.0 };
-        f64::min(MOST_SLOPE, slope) + loud + scene.planner.bustle(way, at) * BESIDE_TRAFFIC
+        unpleasantness(grade, is_loud, scene.planner.bustle(way, at), is_cycling)
     };
     // As in `plan_crossings`: people start in the middle of a cell.
     let step = |turn: Option<usize>, way: usize, at: f64| {
@@ -943,4 +949,22 @@ fn weights(travelers: f64, segments: &[Segment]) -> Vec<f64> {
         f64::max(0.0, weight)
     });
     weights.collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn people_avoid_hills_and_busy_streets() {
+        let on_foot = |grade, is_loud, bustle| unpleasantness(grade, is_loud, bustle, false);
+        assert_eq!(on_foot(0.0, false, 0.0), 0.0);
+        assert!(on_foot(0.1, false, 0.0) > on_foot(0.0, true, 0.0));
+        assert_eq!(on_foot(-0.1, false, 0.0), on_foot(0.1, false, 0.0));
+        assert!(on_foot(0.0, false, 1.0) > on_foot(0.0, false, 0.5));
+        // Nobody avoids a hill at any price, and bicycles roll down.
+        assert_eq!(on_foot(9.0, false, 0.0), MOST_SLOPE);
+        assert_eq!(unpleasantness(-0.1, false, 0.0, true), 0.0);
+        assert!(unpleasantness(0.1, false, 0.0, true) > on_foot(0.1, false, 0.0));
+    }
 }

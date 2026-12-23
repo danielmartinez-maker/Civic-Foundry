@@ -509,3 +509,164 @@ pub(crate) fn search(
     }
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::city::City;
+    use crate::roads::{RoadKind, Roads};
+
+    const WIDTH: usize = 7;
+
+    /// Two streets of the same length from cell 7 to cell 13, along the top and the bottom.
+    /// At both ends, one more cell leads away.
+    fn ring(top: RoadKind) -> Network {
+        let local = Some(RoadKind::Local);
+        let mut cells = vec![Some(top); WIDTH];
+        cells.extend([local, None, None, None, None, None, local]);
+        cells.extend([local; WIDTH]);
+        Network::build(&Roads::from_cells(cells), WIDTH)
+    }
+
+    /// The same with a street down the middle, so that junctions have stop signs.
+    fn ladder() -> Network {
+        let local = Some(RoadKind::Local);
+        let mut cells = vec![local; WIDTH];
+        cells.extend([local, None, None, local, None, None, local]);
+        cells.extend([local; WIDTH]);
+        Network::build(&Roads::from_cells(cells), WIDTH)
+    }
+
+    fn planner<'a>(
+        network: &'a Network,
+        junctions: &'a Junctions,
+        effects: &'a [Effect],
+    ) -> Planner<'a> {
+        let others = vec![0.0; network.carriageways().len()];
+        Planner::new(network, junctions, effects, others, 0)
+    }
+
+    fn open(network: &Network) -> Vec<Effect> {
+        vec![Effect::NONE; network.carriageways().len()]
+    }
+
+    fn cells(network: &Network, ways: &[usize]) -> Vec<usize> {
+        ways.iter().map(|&way| network.ends_of(way)[1]).collect()
+    }
+
+    fn ends(network: &Network) -> (Start, usize) {
+        let [start, end] = [7, 13].map(|cell| network.junction_at(cell).unwrap());
+        (Start::Junction(start), end)
+    }
+
+    fn passes(network: &Network, ways: &[usize], cell: usize) -> bool {
+        cells(network, ways).contains(&cell)
+    }
+
+    #[test]
+    fn cars_spread_over_streets_before_they_are_full() {
+        let network = ring(RoadKind::Local);
+        let (junctions, effects) = (Junctions::default(), open(&network));
+        let mut planner = planner(&network, &junctions, &effects);
+        let (start, end) = ends(&network);
+        let mover = Mover::car(40.0);
+        let first = planner.best_way(start, end, mover).unwrap();
+        planner.add(&planner.follow(start, &first, mover), 40.0);
+        let second = planner.best_way(start, end, mover).unwrap();
+        assert_eq!(first.len(), second.len());
+        assert_ne!(passes(&network, &first, 3), passes(&network, &second, 3));
+    }
+
+    #[test]
+    fn a_plan_that_is_taken_back_leaves_nothing() {
+        let network = ladder();
+        let (junctions, effects) = (Junctions::default(), open(&network));
+        let mut planner = planner(&network, &junctions, &effects);
+        let (start, end) = ends(&network);
+        let mover = Mover::car(4.0);
+        let way = planner.best_way(start, end, mover).unwrap();
+        let plan = planner.follow(start, &way, mover);
+        assert!(!plan.arrivals.is_empty());
+        planner.add(&plan, 4.0);
+        assert!(planner.follow(start, &way, mover).ticks > plan.ticks);
+        planner.remove(&plan, 4.0);
+        assert!(planner.arrivals.iter().all(Vec::is_empty));
+        assert!((planner.follow(start, &way, mover).ticks - plan.ticks).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_closed_street_is_avoided() {
+        let network = ring(RoadKind::Arterial);
+        let junctions = Junctions::default();
+        let (start, end) = ends(&network);
+        let mover = Mover::car(1.0);
+        let mut effects = open(&network);
+        let usual = planner(&network, &junctions, &effects).best_way(start, end, mover);
+        let usual = usual.unwrap();
+        assert!(passes(&network, &usual, 3));
+        let closed = usual[usual.len() / 2];
+        effects[closed].open_share = 0.0;
+        let planner = planner(&network, &junctions, &effects);
+        let other = planner.best_way(start, end, mover).unwrap();
+        assert!(!passes(&network, &other, 3));
+        assert_eq!(planner.follow(start, &usual, mover).ticks, f64::INFINITY);
+        // Someone who is already on the way turns off, or turns back if the street allows it.
+        let ahead = &usual[1..];
+        let along = Start::Along(usual[0], 1.0);
+        let diversion = planner.diversion(along, ahead, mover);
+        assert_ne!(diversion.as_deref(), Some(ahead));
+    }
+
+    #[test]
+    fn a_queue_is_gone_after_a_while() {
+        let network = ladder();
+        let (junctions, effects) = (Junctions::default(), open(&network));
+        let mut planner = planner(&network, &junctions, &effects);
+        for (from, at) in [(1, 10.0), (2, 12.0)] {
+            let arrival = Arrival {
+                from,
+                at,
+                work: 30.0,
+            };
+            planner.arrive((0, arrival));
+        }
+        assert_eq!(planner.queue(0, 1, 5.0), (5.0, 1));
+        assert_eq!(planner.queue(0, 1, 11.0), (40.0, 1));
+        assert_eq!(planner.queue(0, 3, 20.0), (70.0, 3));
+        assert_eq!(planner.queue(0, 3, 50.0), (70.0, 2));
+        assert_eq!(planner.queue(0, 3, 80.0), (80.0, 1));
+    }
+
+    #[test]
+    fn sirens_do_not_wait_for_the_queue() {
+        let network = ladder();
+        let (junctions, effects) = (Junctions::default(), open(&network));
+        let mut planner = planner(&network, &junctions, &effects);
+        let (start, end) = ends(&network);
+        let car = Mover::car(5.0);
+        let way = planner.best_way(start, end, car).unwrap();
+        for _ in 0..4 {
+            planner.add(&planner.follow(start, &way, car), 5.0);
+        }
+        let ticks = |mover| planner.follow(start, &way, mover).ticks;
+        assert!(ticks(Mover::responder(1.0, true)) < ticks(Mover::responder(1.0, false)));
+        assert!(ticks(Mover::truck(1.0)) < ticks(Mover::car(1.0)));
+    }
+
+    /// Nothing about plans is saved, so a loaded city must come to the same ones.
+    #[test]
+    fn a_loaded_city_goes_on_in_the_same_way() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..137 {
+            city.step().ok().unwrap();
+        }
+        let save = |city: &City| serde_json::to_vec(&city.saved()).unwrap();
+        let mut loaded = City::load(&save(&city)).ok().unwrap();
+        for _ in 0..250 {
+            city.step().ok().unwrap();
+            loaded.step().ok().unwrap();
+        }
+        assert!(city.traffic().finished()[0] > 0);
+        assert!(save(&city) == save(&loaded));
+    }
+}
