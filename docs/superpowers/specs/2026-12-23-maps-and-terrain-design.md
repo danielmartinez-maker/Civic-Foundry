@@ -258,7 +258,3 @@ cliffs. It stays as it is, and a second choice in the menu shows what the new la
   with a fixed seed. It starts empty but for one road from the southern edge, with the starter
   funds. That road crosses the river on a causeway, as there are no bridges before stage 4.
 - In stage 3 it is remade at full size. Cities begun on this one keep their land.
-
-### What would make it a failure
-
-Pretty land that hides the city, a wrong cell under the pointer, or a game that stutters.
