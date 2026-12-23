@@ -4,14 +4,13 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 use prism_domain::cadastre::id_order::compare_ids;
-use prism_domain::compat::city_save::SavedCallStatus;
 
 use crate::calls::{Call, CallKind, Calls};
 use crate::coverage::Streets;
 use crate::network::Network;
 use crate::responders::{Responders, Trip};
 use crate::routes::Route;
-use crate::services::Services;
+use crate::services::{Department, Services};
 
 const TOLERANCE: f64 = 1e-9;
 /// Fires this bad, or that wait this long, may be answered from another district.
@@ -85,10 +84,10 @@ pub(crate) fn send_waiting(
     districts: &[Option<usize>],
     tick: u64,
 ) {
-    let mut waiting = calls.open();
-    waiting.retain(|call| call.status == SavedCallStatus::Waiting);
-    waiting.sort_by(|a, b| a.order(b, tick));
+    let mut waiting = calls.waiting();
+    waiting.sort_unstable_by(|a, b| a.order(b, tick));
     let waiting: Vec<_> = waiting.into_iter().cloned().collect();
+    let mut facilities: HashMap<Department, Vec<usize>> = HashMap::new();
     for call in waiting {
         if !is_used(call.building) {
             calls.give_up(&call.name, tick);
@@ -98,7 +97,13 @@ pub(crate) fn send_waiting(
             Some(site) => Vec::from_iter(streets.network.junction_at(site.anchor)),
             None => streets.doors(call.building),
         };
-        let ready = ready(&call, responders, services, streets, districts, tick);
+        let department = call.kind.department();
+        let facilities = facilities
+            .entry(department)
+            .or_insert_with(|| services.of(department));
+        let ready = ready(
+            &call, facilities, responders, services, streets, districts, tick,
+        );
         let Some(offer) = best_offer(&call, &ends, &ready, services, streets) else {
             continue;
         };
@@ -112,6 +117,7 @@ pub(crate) fn send_waiting(
 
 fn ready(
     call: &Call,
+    facilities: &[usize],
     responders: &Responders,
     services: &Services,
     streets: Streets,
@@ -124,9 +130,9 @@ fn ready(
     };
     let is_open_to_all =
         call.severity >= URGENT || call.waited(tick) >= LONGEST_WAIT_FOR_OWN_DISTRICT;
-    let facilities = services.of(call.kind.department()).into_iter();
+    let facilities = facilities.iter();
     facilities
-        .filter_map(|facility| {
+        .filter_map(|&facility| {
             let cell = services.list()[facility].cell;
             let nearness = match (own, districts[cell]) {
                 (None, _) => Nearness::Own,

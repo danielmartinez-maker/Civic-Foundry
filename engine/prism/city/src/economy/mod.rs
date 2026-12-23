@@ -36,7 +36,7 @@ use crate::homes::Address;
 use crate::network::Network;
 use crate::planner::Planner;
 use crate::road_groups::RoadGroups;
-use crate::routes::Route;
+use crate::routes::{Reach, Route};
 use crate::service_demand::Site;
 use crate::zones::ZoneKind;
 
@@ -817,17 +817,15 @@ impl Economy {
             if !is_exporting {
                 continue;
             }
-            let routes: Vec<_> = self
+            let drives: Vec<_> = self
                 .doors(firm.cell, around.network)
                 .into_iter()
-                .map(|start| cheapest_routes(around, start, &ends))
+                .map(|start| Drives::from(start, &ends, around))
                 .collect();
             let mut best: Option<(Place, f64)> = None;
             for &gateway in &self.gateways {
                 let end = around.network.junction_at(gateway.cell(self.grid.width));
-                let costs = routes
-                    .iter()
-                    .filter_map(|routes| Some(travel_time(routes.get(&end?)?, around)));
+                let costs = drives.iter().filter_map(|drives| drives.times[end?]);
                 for cost in costs {
                     let is_better = best.is_none_or(|(known, least)| {
                         cost < least - TOLERANCE
@@ -884,8 +882,8 @@ impl Economy {
             .map(|order| self.doors_of(order.destination, network))
             .collect();
         let ends = doors.iter().flatten().copied().collect();
-        // The cheapest routes from each junction, once someone needs them.
-        let mut routes: HashMap<usize, HashMap<usize, Route>> = HashMap::new();
+        // From each junction, once someone needs it.
+        let mut drives: HashMap<usize, Drives> = HashMap::new();
         let gateways = self.gateways.iter();
         let mut limits: HashMap<_, _> = gateways
             .filter_map(|gateway| {
@@ -904,15 +902,17 @@ impl Economy {
             for offer in self.offers(order, &limits) {
                 let starts = self.doors_of(offer.from, network);
                 for &start in &starts {
-                    routes
+                    drives
                         .entry(start)
-                        .or_insert_with(|| cheapest_routes(around, start, &ends));
+                        .or_insert_with(|| Drives::from(start, &ends, around));
                 }
-                let Some(way) = self.best_way(&starts, doors, &routes, network) else {
+                let Some(way) = self.best_way(&starts, doors, &drives, network) else {
                     continue;
                 };
                 let [start, end] = way.junctions;
-                let travel = travel_time(&routes[&start][&end], around);
+                let Some(travel) = drives[&start].times[end] else {
+                    continue;
+                };
                 let cost = offer.delivered_cost(order, travel);
                 if best.as_ref().is_none_or(|(_, _, least)| cost < *least) {
                     best = Some((offer, way, cost));
@@ -920,8 +920,12 @@ impl Economy {
             }
             if let Some((offer, way, _)) = best {
                 let [start, end] = way.junctions;
-                let route = &routes[&start][&end];
-                self.send(order, &offer, route, around, tick);
+                let drives = &drives[&start];
+                let route = network.route_within(&drives.reach, end);
+                let Some((route, travel)) = route.zip(drives.times[end]) else {
+                    continue;
+                };
+                self.send(order, &offer, &route, travel, network, tick);
                 if let Partner::Gateway(place) = offer.from
                     && let Some(left) = limits.get_mut(&place.cell(self.grid.width))
                 {
@@ -959,7 +963,7 @@ impl Economy {
         &self,
         starts: &[usize],
         ends: &[usize],
-        routes: &HashMap<usize, HashMap<usize, Route>>,
+        drives: &HashMap<usize, Drives>,
         network: &Network,
     ) -> Option<Way> {
         let names = |junctions: [usize; 2]| {
@@ -968,20 +972,17 @@ impl Economy {
         let mut best: Option<Way> = None;
         for &start in starts {
             for &end in ends {
-                let Some(route) = routes[&start].get(&end) else {
+                let Some(cost) = drives[&start].reach.cost_to(end) else {
                     continue;
                 };
                 let junctions = [start, end];
                 let is_better = best.as_ref().is_none_or(|best| {
-                    route.cost < best.cost - TOLERANCE
-                        || ((route.cost - best.cost).abs() <= TOLERANCE
+                    cost < best.cost - TOLERANCE
+                        || ((cost - best.cost).abs() <= TOLERANCE
                             && names(junctions) < names(best.junctions))
                 });
                 if is_better {
-                    best = Some(Way {
-                        junctions,
-                        cost: route.cost,
-                    });
+                    best = Some(Way { junctions, cost });
                 }
             }
         }
@@ -993,11 +994,10 @@ impl Economy {
         order: &Order,
         offer: &Offer,
         route: &Route,
-        around: &Surroundings,
+        travel: f64,
+        network: &Network,
         tick: u64,
     ) {
-        let network = around.network;
-        let travel = travel_time(route, around);
         let cells = route.junctions.iter();
         let mut cells: Vec<_> = cells.map(|&at| network.junctions()[at].cell).collect();
         let ends = [cells[0], cells[cells.len() - 1]];
@@ -1041,21 +1041,20 @@ struct Way {
     cost: f64,
 }
 
-fn cheapest_routes(
-    around: &Surroundings,
-    start: usize,
-    ends: &HashSet<usize>,
-) -> HashMap<usize, Route> {
-    around
-        .network
-        .cheapest_routes(start, ends, |way| around.costs[way])
+/// How far trucks drive from a junction.
+struct Drives {
+    reach: Reach,
+    /// How long they take to each end. The exact time can decide between two suppliers.
+    times: Vec<Option<f64>>,
 }
 
-/// Adds up the time of a route once more. The search may leave out a difference below its
-/// tolerance, and that can decide between two suppliers.
-fn travel_time(route: &Route, around: &Surroundings) -> f64 {
-    let ways = route.carriageways.iter();
-    ways.fold(0.0, |sum, &way| sum + around.costs[way])
+impl Drives {
+    fn from(start: usize, ends: &HashSet<usize>, around: &Surroundings) -> Self {
+        let cost = |way: usize| around.costs[way];
+        let reach = around.network.reach(start, ends, cost);
+        let times = around.network.exact_costs(&reach, cost);
+        Self { reach, times }
+    }
 }
 
 /// The workforce and those of it who work for the city.

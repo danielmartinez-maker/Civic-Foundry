@@ -9,7 +9,7 @@ use prism_world::js_math::clamp01;
 use serde::Serialize;
 
 use crate::network::Network;
-use crate::routes::Route;
+use crate::routes::Reach;
 use crate::service_demand::{Needs, Site, homes};
 use crate::services::{DEPARTMENTS, Department, Services};
 
@@ -96,40 +96,48 @@ impl Streets<'_> {
         doors
     }
 
-    /// The cheapest routes from here to all targets at once. Kept, so that asking
-    /// again costs nothing.
+    /// The cost of the cheapest route between two groups of junctions, of which the second
+    /// are among the targets. Kept, so that asking again costs nothing.
     fn routes_to(self, targets: HashSet<usize>) -> impl FnMut(&[usize], &[usize]) -> Option<f64> {
-        let mut from: HashMap<usize, HashMap<usize, Route>> = HashMap::new();
+        let mut from: HashMap<usize, Reach> = HashMap::new();
         move |starts, ends| {
             for &start in starts {
                 from.entry(start).or_insert_with(|| {
                     let cost = |way: usize| self.costs[way];
-                    self.network.cheapest_routes(start, &targets, cost)
+                    self.network.reach(start, &targets, cost)
                 });
             }
-            let routes = starts
-                .iter()
-                .flat_map(|start| ends.iter().filter_map(|end| from[start].get(end)));
-            let mut best: Option<&Route> = None;
-            for route in routes {
-                let is_better = best.is_none_or(|best| {
-                    is_less(route.cost, best.cost, || self.compare_names(route, best))
-                });
-                if is_better {
-                    best = Some(route);
+            let mut best: Option<(&Reach, usize, f64)> = None;
+            for start in starts {
+                let reach = &from[start];
+                for &end in ends {
+                    let Some(cost) = reach.cost_to(end) else {
+                        continue;
+                    };
+                    let is_better = best.is_none_or(|(other, other_end, other_cost)| {
+                        is_less(cost, other_cost, || {
+                            self.compare_names((reach, end), (other, other_end))
+                        })
+                    });
+                    if is_better {
+                        best = Some((reach, end, cost));
+                    }
                 }
             }
-            best.map(|route| route.cost)
+            best.map(|(_, _, cost)| cost)
         }
     }
 
     /// The order of the names of routes, which are those of their streets.
-    fn compare_names(&self, a: &Route, b: &Route) -> Ordering {
-        let ends = |&way: &usize| {
-            let way = self.network.carriageways()[way];
-            (way.from, way.to)
-        };
-        let [a, b] = [a, b].map(|route| route.carriageways.iter().map(ends));
+    fn compare_names(&self, a: (&Reach, usize), b: (&Reach, usize)) -> Ordering {
+        let [a, b] = [a, b].map(|(reach, end)| {
+            let route = self.network.route_within(reach, end);
+            let ways = route.map_or(Vec::new(), |route| route.carriageways);
+            ways.into_iter().map(|way| {
+                let way = self.network.carriageways()[way];
+                (way.from, way.to)
+            })
+        });
         a.cmp(b)
     }
 }

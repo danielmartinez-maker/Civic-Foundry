@@ -18,7 +18,7 @@ const LEAST_FUNDING: f64 = 50.0;
 const MOST_FUNDING: f64 = 150.0;
 
 /// Codes are shared with `scripts/prism/`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Department {
     Fire = 1,

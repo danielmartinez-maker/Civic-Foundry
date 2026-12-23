@@ -10,8 +10,8 @@ use prism_world::drainage::Grid;
 use prism_world::random::SeededRandom;
 
 use crate::calls::{Call, CallKind, Calls, CrashSite};
+use crate::economy::names::Place;
 use crate::field_services::{InvalidFieldServices, Places};
-use crate::lots::lot_id;
 use crate::records::{Record, Records};
 use crate::service_demand::{FireRisk, Needs, Site, Unresolved};
 
@@ -247,7 +247,7 @@ impl Emergencies {
             if spreads {
                 let mut near: Vec<_> = grid.sides(building).collect();
                 near.retain(|cell| used.contains(cell));
-                near.sort_by_cached_key(|&cell| id_key(&lot_id(cell, grid.width)));
+                near.sort_unstable_by_key(|&cell| Place::of(cell, grid.width));
                 for cell in near {
                     if !self.is_at(EmergencyKind::Fire, cell) {
                         let severity = f64::max(0.2, severity * 0.5);

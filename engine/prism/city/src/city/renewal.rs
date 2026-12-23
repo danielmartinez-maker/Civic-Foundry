@@ -16,6 +16,7 @@ use crate::best_use::{
 };
 use crate::budget::interest_rate;
 use crate::building_types::Typology;
+use crate::economy::names;
 use crate::land_prices::LandPrices;
 use crate::lots::{CELL_METERS, Lot, lot_id};
 use crate::projects::{Project, usual_land_value};
@@ -416,7 +417,7 @@ impl City {
                 };
             };
             let mut cells = cells.clone();
-            cells.sort_by_cached_key(|&cell| lot_id(cell, width));
+            cells.sort_unstable_by_key(|&cell| names::Place::of(cell, width));
             let (mut room, mut taken, mut is_empty) = (0.0, 0.0, true);
             for cell in &cells {
                 let building = &self.buildings.on_lots()[cell];
