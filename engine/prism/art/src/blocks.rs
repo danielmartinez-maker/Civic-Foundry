@@ -99,7 +99,15 @@ impl Block {
             Face::Windows { wall, .. } => wall,
             Face::Bands { glass, .. } | Face::Glass { glass, .. } => glass,
         };
-        scene.cuboid(self.xs, self.ys, (z, top), paint, 0.002);
+        let walls = scene.cuboid(self.xs, self.ys, (z, top), paint, 0.002);
+        if !matches!(face, Face::Windows { .. }) {
+            let step = match face {
+                Face::Glass { step, .. } => step,
+                _ => 0.15,
+            };
+            let count = |(from, to): Span| ((to - from) / step).round().max(1.0) as usize;
+            walls.panes = Some([count(self.xs), count(self.ys), self.floors]);
+        }
         for (wall, (from, to)) in self.walls() {
             let level = |floor: usize| z + floor as f64 * self.floor;
             let evenly = |step: f64| {
