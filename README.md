@@ -10,6 +10,10 @@ Choose **Start tutorial** to explore the starter roads with time paused. Each le
 
 Choose **Play starter city** to explore on your own. **Menu** pauses play and lets you restart the tutorial in your current city. Changes made in the tutorial are real. **Save** replaces the previous local save, and **Load saved city** restores it in place of unsaved work.
 
+### Settle Mountain Valley
+
+Choose **Play Mountain Valley** at launch for an empty valley below a ridge that rises about 800 m above it. One road leads in from the south and crosses the river on a causeway, the only way over it, as there are no bridges yet. The flat land lies along both banks. You start paused with the same funds as in the starter city.
+
 ### Explore a populated city
 
 Choose **Play populated city** at launch to take over Market Street with homes, shops, industry, utilities, public services and a four-stop bus line. The city is already running and has ongoing costs. Starting it leaves your previous save in place until you choose **Save**.

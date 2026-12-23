@@ -21,6 +21,7 @@ use super::saving::{MapOrigin, saved_world};
 use crate::building_types::DEFINITIONS;
 use crate::buildings::LotBuilding;
 use crate::city::CityError;
+use crate::maps;
 use crate::roads::RoadKind;
 use crate::services::ServiceKind;
 use crate::utilities::UtilityKind;
@@ -61,6 +62,27 @@ impl City {
         let mut city = Self::found_on(&world, STARTER_FUNDS, Some("local-terrain-raster"))?;
         city.papers.speed = 0.0;
         Ok(city)
+    }
+
+    /// An empty city in the valley of [`maps::mountain_valley`], where one road leads in.
+    pub fn mountain_valley() -> Result<Self, BrokenScenario> {
+        let world = World::import(&maps::mountain_valley())?;
+        let mut city = Self::found_on(&world, STARTER_FUNDS, Some("mountain-valley"))?;
+        city.papers.speed = 0.0;
+        let rows = maps::VALLEY_ROAD_END as u32..world.terrain().grid.height as u32;
+        let path: Vec<_> = rows
+            .map(|y| (maps::VALLEY_ROAD as f64, f64::from(y)))
+            .collect();
+        city.build_road(&path, RoadKind::Arterial)?;
+        city.grant_roads(STARTER_FUNDS);
+        Ok(city)
+    }
+
+    /// Pays back what the first roads cost.
+    fn grant_roads(&mut self, funds: f64) {
+        let paid = funds - self.treasury.balance();
+        self.treasury
+            .credit(paid, "Regional starter roads grant".to_owned());
     }
 
     fn found_on(world: &World, funds: f64, scenario: Option<&str>) -> Result<Self, CityError> {
@@ -124,9 +146,7 @@ impl City {
         for (kind, path) in streets {
             city.build_road(&path, kind)?;
         }
-        let paid = funds - city.treasury.balance();
-        city.treasury
-            .credit(paid, "Regional starter roads grant".to_owned());
+        city.grant_roads(funds);
         Ok(city)
     }
 

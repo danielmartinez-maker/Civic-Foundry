@@ -20,6 +20,7 @@ pub mod households;
 pub mod junctions;
 pub mod land_prices;
 pub mod lots;
+pub mod maps;
 pub mod massing;
 pub mod neighborhoods;
 pub mod network;
