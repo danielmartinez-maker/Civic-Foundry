@@ -3,6 +3,7 @@
 
 use prism_city::city::City;
 use prism_city::city::sights::StormTest;
+use prism_city::maps::{VALLEY_ROAD, VALLEY_ROAD_END};
 use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
@@ -20,6 +21,8 @@ use crate::page;
 const FINDER_ZOOM: f64 = 1.25;
 /// Streets of the living city.
 const MARKET_STREET: (usize, usize) = (56, 36);
+/// Where the road into the valley ends, with the river and the ridge around it.
+const VALLEY: (usize, usize) = (VALLEY_ROAD, VALLEY_ROAD_END + 3);
 const WARMING: &str = r#"[data-testid="climate-scenario-result"]"#;
 const STORM: &str = r#"[data-testid="storm-surface-result"]"#;
 const IMPORT_STATUS: &str = "[data-terrain-import-status]";
@@ -270,6 +273,22 @@ impl App {
         self.look_at(MARKET_STREET, false);
         self.say(
             "Market Street is running. Open City to find cars, walkers and buses.",
+            Mood::Good,
+        );
+        true
+    }
+
+    /// Opens an empty city in Mountain Valley. Returns whether that worked.
+    pub fn start_valley(&mut self) -> bool {
+        let Ok(city) = City::mountain_valley() else {
+            return false;
+        };
+        self.storage.forget_loads();
+        self.open_city(city);
+        self.set_speed(0.0);
+        self.look_at(VALLEY, false);
+        self.say(
+            "Welcome to Mountain Valley, paused. Build from the road over the river.",
             Mood::Good,
         );
         true
