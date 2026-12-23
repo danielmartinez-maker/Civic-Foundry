@@ -3,7 +3,7 @@
 use prism_city::city::City;
 use prism_domain::world::types::Biome;
 
-use super::art::Picture;
+use super::art::{Picture, Sheet};
 use super::camera::{Lay, Point, TILE_HEIGHT, TILE_WIDTH};
 use super::drawing::{Drawing, Outline, Stroke, rgb, see_through, solid, stroke};
 use super::sprites::Stand;
@@ -215,7 +215,7 @@ fn plain_color(biome: Biome) -> u32 {
 
 impl Ground {
     /// Without pictures, cells have plain colors.
-    pub fn of(stand: Stand, has_pictures: bool) -> Self {
+    pub fn of(stand: Stand, has: impl Fn(Sheet) -> bool) -> Self {
         let lay = stand.lay();
         let land = Land::of(stand.city, lay);
         let mut base = land.base();
@@ -245,7 +245,7 @@ impl Ground {
             let has_shore = land.edges(cell, &mut base, &mut chunk.surface);
             let is_water = land.is_water[cell];
             let diamond = lay.diamond(sprite.at);
-            if has_pictures {
+            if has(sprite.picture.sheet) {
                 chunk.tiles.push(Tile {
                     picture: sprite.picture,
                     at,

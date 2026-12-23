@@ -77,6 +77,7 @@ marked in the table or under Evidence.
 | What tools do, cost and answer | `game/src/tools.rs` | `ui/ToolController.ts`, `app/GameApp.ts` |
 | Data views of the map and their legends | `game/src/overlays/`, `game/src/scene/charts.rs` | the overlay layers in `rendering/` |
 | The map: ground, streets, buildings, vehicles, people, lights, cranes and the camera | `game/src/scene/` | `rendering/gpu/`, `rendering/isometric/`, `rendering/assets/` and the vehicle renderers |
+| The models and paint of the map's rendered pictures. Blender renders them, through a short Python file | `art/src/` | none; see [the asset bible](art/ASSET_BIBLE.md#rendered-sheets) |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
 
 The world is ported, except for scenario options that only tests use: custom borders,

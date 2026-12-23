@@ -9158,6 +9158,8 @@ class GameMap {
       renderer.zoningLayer,
       renderer.roadSprites.container,
       renderer.roadLayer,
+      renderer.lotSprites.container,
+      renderer.shadowSprites.container,
       renderer.shadowLayer,
       renderer.objectSprites.container,
       renderer.frontStreetLayer,

@@ -11,8 +11,13 @@ use prism_domain::cadastre::id_order::id_key;
 use prism_domain::transit::DepotKind;
 use prism_domain::world::types::Biome;
 
-/// How large pictures are shown without zoom.
+/// How large pictures are shown without zoom that were drawn while the game was built, and
+/// what is drawn on top of them.
 pub const SCALE: f64 = 0.5;
+/// The same for pictures that were rendered with Blender, which have more details.
+const RENDERED: f64 = 1.0 / 3.0;
+/// The same for shadows, which are soft.
+const SOFT: f64 = 1.0 / 1.5;
 
 /// Everything is drawn in this many styles.
 pub const STYLES: usize = 10;
@@ -26,8 +31,15 @@ pub enum Sheet {
     Construction,
     Civic,
     Utilities,
-    Vegetation,
     Vehicles,
+    Ground,
+    Streets,
+    Homes,
+    Shops,
+    Flora,
+    Cars,
+    Lots,
+    Shadows,
 }
 
 /// How pictures lie on a sheet, in pixels.
@@ -38,6 +50,8 @@ pub struct Layout {
     pub height: usize,
     /// The point of a picture that goes on the middle of its cell.
     pub anchor: (usize, usize),
+    /// How large it is shown without zoom.
+    pub scale: f64,
 }
 
 const fn layout(columns: usize, size: (usize, usize), anchor: (usize, usize)) -> Layout {
@@ -46,19 +60,27 @@ const fn layout(columns: usize, size: (usize, usize), anchor: (usize, usize)) ->
         width: size.0,
         height: size.1,
         anchor,
+        scale: SCALE,
     }
 }
 
 impl Sheet {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 15] = [
         Self::Terrain,
         Self::Roads,
         Self::Buildings,
         Self::Construction,
         Self::Civic,
         Self::Utilities,
-        Self::Vegetation,
         Self::Vehicles,
+        Self::Ground,
+        Self::Streets,
+        Self::Homes,
+        Self::Shops,
+        Self::Flora,
+        Self::Cars,
+        Self::Lots,
+        Self::Shadows,
     ];
 
     pub fn name(self) -> &'static str {
@@ -69,22 +91,40 @@ impl Sheet {
             Self::Construction => "construction",
             Self::Civic => "civic",
             Self::Utilities => "utilities",
-            Self::Vegetation => "vegetation",
             Self::Vehicles => "vehicles",
+            Self::Ground => "ground",
+            Self::Streets => "streets",
+            Self::Homes => "homes",
+            Self::Shops => "shops",
+            Self::Flora => "flora",
+            Self::Cars => "cars",
+            Self::Lots => "lots",
+            Self::Shadows => "shadows",
         }
     }
 
     pub fn layout(self) -> Layout {
         const FLAT: (usize, usize) = (128, 64);
         const TALL: (usize, usize) = (128, 192);
+        let rendered = |size, anchor, scale| Layout {
+            scale,
+            ..layout(20, size, anchor)
+        };
         match self {
             Self::Terrain => layout(8, FLAT, (64, 32)),
             Self::Roads => layout(16, FLAT, (64, 32)),
             Self::Buildings => layout(32, TALL, (64, 160)),
             Self::Construction | Self::Civic => layout(16, TALL, (64, 160)),
             Self::Utilities => layout(8, TALL, (64, 160)),
-            Self::Vegetation => layout(10, (96, 160), (48, 144)),
             Self::Vehicles => layout(48, (80, 64), (40, 43)),
+            Self::Ground | Self::Streets | Self::Lots => rendered((198, 102), (99, 51), RENDERED),
+            Self::Homes | Self::Shops => rendered((192, 192), (96, 138), RENDERED),
+            Self::Flora => rendered((144, 192), (72, 156), RENDERED),
+            Self::Cars => rendered((120, 96), (60, 64), RENDERED),
+            Self::Shadows => Layout {
+                columns: 27,
+                ..rendered((144, 72), (51, 45), SOFT)
+            },
         }
     }
 }
@@ -181,7 +221,38 @@ impl Picture {
         } = self.sheet.layout();
         (self.slot % columns * width, self.slot / columns * height)
     }
+
+    /// A building as seen from one of its four sides, where there are pictures of them.
+    pub fn seen_from(self, side: usize) -> Self {
+        match self.sheet {
+            Sheet::Homes | Sheet::Shops => Self::new(self.sheet, self.slot / 4 * 4 + side),
+            _ => self,
+        }
+    }
+
+    /// The garden or yard around a building.
+    pub fn lot(self) -> Option<Self> {
+        match self.sheet {
+            Sheet::Homes => Some(Self::new(Sheet::Lots, self.slot)),
+            Sheet::Shops => Some(Self::new(Sheet::Lots, HOUSES + self.slot)),
+            _ => None,
+        }
+    }
+
+    pub fn shadow(self) -> Option<Self> {
+        match self.sheet {
+            Sheet::Homes => Some(Self::new(Sheet::Shadows, self.slot)),
+            Sheet::Shops => Some(Self::new(Sheet::Shadows, HOUSES + self.slot)),
+            Sheet::Flora => Some(Self::new(Sheet::Shadows, 2 * HOUSES + self.slot)),
+            _ => None,
+        }
+    }
 }
+
+/// How many designs of homes and of shops there are in each style.
+const DESIGNS: usize = 3;
+/// How many pictures of homes and of shops there are.
+const HOUSES: usize = STYLES * DESIGNS * 4;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
@@ -351,13 +422,30 @@ pub fn road(kind: RoadKind, sides: u32, style: usize) -> Picture {
         RoadKind::Collector => 1,
         RoadKind::Arterial => 2,
     };
-    Picture::new(Sheet::Roads, (style * 4 + kind) * 16 + sides as usize)
+    road_picture(kind, sides as usize, style)
+}
+
+/// By the position in [`ROAD_TYPES`].
+fn road_picture(kind: usize, sides: usize, style: usize) -> Picture {
+    if kind < 2 {
+        Picture::new(Sheet::Streets, (style * 2 + kind) * 16 + sides)
+    } else {
+        Picture::new(Sheet::Roads, (style * ROAD_TYPES.len() + kind) * 16 + sides)
+    }
 }
 
 /// A vehicle seen from one of four sides.
 pub fn vehicle(model: Model, style: usize, side: usize) -> Picture {
-    let family = style * MODELS.len() + model as usize;
-    Picture::new(Sheet::Vehicles, family * 4 + side)
+    vehicle_picture(model as usize, style, side)
+}
+
+/// By the position in [`MODELS`].
+fn vehicle_picture(model: usize, style: usize, side: usize) -> Picture {
+    if model < 2 {
+        Picture::new(Sheet::Cars, (style * 2 + model) * 4 + side)
+    } else {
+        Picture::new(Sheet::Vehicles, (style * MODELS.len() + model) * 4 + side)
+    }
 }
 
 /// Someone in the street in one of the poses of a step.
@@ -381,19 +469,43 @@ impl Default for Catalog {
     }
 }
 
+/// The lots, and then the shadows, of all pictures that have one.
+fn below(all: &[(Option<Kind>, Entry)]) -> Vec<(Option<Kind>, Entry)> {
+    let on = |sheet: Sheet| all.iter().filter(move |(_, it)| it.picture.sheet == sheet);
+    let of = |sheets: &[Sheet], what: &str, below: fn(Picture) -> Option<Picture>| {
+        let above = sheets.iter().flat_map(|&sheet| on(sheet));
+        let entries = above.filter_map(|(_, Entry { name, picture })| {
+            let name = format!("{what}_{name}");
+            let picture = below(*picture)?;
+            Some((None, Entry { name, picture }))
+        });
+        entries.collect::<Vec<_>>()
+    };
+    let mut entries = of(&[Sheet::Homes, Sheet::Shops], "lot", Picture::lot);
+    let shaded = [Sheet::Homes, Sheet::Shops, Sheet::Flora];
+    entries.extend(of(&shaded, "shadow", Picture::shadow));
+    entries
+}
+
 impl Catalog {
     pub fn new() -> Self {
         let mut all: Vec<(Option<Kind>, Entry)> = Vec::new();
-        let mut add = |kind: Option<Kind>, name: String, sheet: Sheet, slot: usize| {
-            let picture = Picture::new(sheet, slot);
+        let mut add = |kind: Option<Kind>, name: String, picture: Picture| {
             all.push((kind, Entry { name, picture }));
         };
         for style in 0..STYLES {
             for (at, (biome, name)) in GROUND.into_iter().enumerate() {
                 for twin in 0..2 {
-                    let name = format!("terrain_{name}_{:02}", style * 2 + twin + 1);
-                    let slot = (style * GROUND.len() + at) * 2 + twin;
-                    add(Some(Kind::Ground(biome)), name, Sheet::Terrain, slot);
+                    let number = style * 2 + twin;
+                    let name = format!("terrain_{name}_{:02}", number + 1);
+                    let picture = match biome {
+                        Biome::Grass => Picture::new(Sheet::Ground, number),
+                        Biome::Forest => Picture::new(Sheet::Ground, STYLES * 2 + number),
+                        Biome::Rock | Biome::Water => {
+                            Picture::new(Sheet::Terrain, (style * GROUND.len() + at) * 2 + twin)
+                        }
+                    };
+                    add(Some(Kind::Ground(biome)), name, picture);
                 }
             }
         }
@@ -401,8 +513,7 @@ impl Catalog {
             for (at, kind) in ROAD_TYPES.into_iter().enumerate() {
                 for mask in 0..16 {
                     let name = styled(&format!("road_{kind}_mask_{mask:02}"), style);
-                    let slot = (style * ROAD_TYPES.len() + at) * 16 + mask;
-                    add(None, name, Sheet::Roads, slot);
+                    add(None, name, road_picture(at, mask, style));
                 }
             }
         }
@@ -410,8 +521,27 @@ impl Catalog {
         for style in 0..STYLES {
             for (at, (name, zone, intensity)) in BUILDINGS.into_iter().enumerate() {
                 let kind = Kind::Building(zone, intensity);
-                let slot = style * BUILDINGS.len() + at;
-                add(Some(kind), turnless(name, style), Sheet::Buildings, slot);
+                let sheet = match (zone, intensity) {
+                    (Residential, Low) => Sheet::Homes,
+                    (Commercial, Low) => Sheet::Shops,
+                    _ => {
+                        let slot = style * BUILDINGS.len() + at;
+                        let picture = Picture::new(Sheet::Buildings, slot);
+                        add(Some(kind), turnless(name, style), picture);
+                        continue;
+                    }
+                };
+                let mut alike = BUILDINGS.iter().take(at);
+                let design = alike
+                    .by_ref()
+                    .filter(|it| (it.1, it.2) == (zone, intensity));
+                let slot = (style * DESIGNS + design.count()) * 4;
+                for side in 0..4 {
+                    // Only the first is there to choose from.
+                    let name = format!("{}_o{side}", styled(name, style));
+                    let kind = (side == 0).then_some(kind);
+                    add(kind, name, Picture::new(sheet, slot + side));
+                }
             }
         }
         for style in 0..STYLES {
@@ -421,12 +551,8 @@ impl Catalog {
                     let types = INTENSITIES.len() * Stage::ALL.len();
                     let slot = style * types + row * Stage::ALL.len() + at;
                     let kind = Kind::Site(intensity, stage);
-                    add(
-                        Some(kind),
-                        turnless(&name, style),
-                        Sheet::Construction,
-                        slot,
-                    );
+                    let picture = Picture::new(Sheet::Construction, slot);
+                    add(Some(kind), turnless(&name, style), picture);
                 }
             }
         }
@@ -434,19 +560,22 @@ impl Catalog {
             for (at, (name, civic)) in CIVIC.into_iter().enumerate() {
                 let name = turnless(&format!("civic_{name}_01"), style);
                 let slot = style * CIVIC.len() + at;
-                add(Some(Kind::Civic(civic)), name, Sheet::Civic, slot);
+                let picture = Picture::new(Sheet::Civic, slot);
+                add(Some(Kind::Civic(civic)), name, picture);
             }
         }
         for style in 0..STYLES {
             for (at, (name, kind)) in UTILITIES.into_iter().enumerate() {
                 let slot = style * UTILITIES.len() + at;
-                add(Some(kind), turnless(name, style), Sheet::Utilities, slot);
+                let picture = Picture::new(Sheet::Utilities, slot);
+                add(Some(kind), turnless(name, style), picture);
             }
         }
         let mut slots = 0..;
         let mut plant = |kind, name: &str, style| {
             let slot = slots.next().expect("there is no end");
-            add(Some(kind), turnless(name, style), Sheet::Vegetation, slot);
+            let picture = Picture::new(Sheet::Flora, slot);
+            add(Some(kind), turnless(name, style), picture);
         };
         for style in 0..STYLES {
             for (name, it) in PLANTS {
@@ -463,25 +592,27 @@ impl Catalog {
                 plant(Kind::Recreation, &format!("recreation_{name}_01"), style);
             }
         }
-        let mut slots = 0..;
-        let mut turning = |name: &str| {
+        let mut turning = |name: &str, picture: &dyn Fn(usize) -> Picture| {
             for side in 0..4 {
-                let slot = slots.next().expect("there is no end");
-                add(None, format!("{name}_o{side}"), Sheet::Vehicles, slot);
+                add(None, format!("{name}_o{side}"), picture(side));
             }
         };
         for style in 0..STYLES {
-            for name in MODELS {
-                turning(&styled(&format!("vehicle_{name}_01"), style));
+            for (at, name) in MODELS.into_iter().enumerate() {
+                let name = styled(&format!("vehicle_{name}_01"), style);
+                turning(&name, &|side| vehicle_picture(at, style, side));
             }
         }
         for outfit in 0..OUTFITS {
-            for mode in ["walk", "cycle"] {
+            for (is_cycling, mode) in [(false, "walk"), (true, "cycle")] {
                 for pose in 0..POSES {
-                    turning(&format!("street_{mode}_{outfit}_{pose}"));
+                    let name = format!("street_{mode}_{outfit}_{pose}");
+                    turning(&name, &|side| walker(is_cycling, outfit, pose, side));
                 }
             }
         }
+        let below = below(&all);
+        all.extend(below);
         Self::sorted(all)
     }
 
@@ -513,7 +644,6 @@ impl Catalog {
         &entry.expect("all pictures have names").name
     }
 
-    /// The pictures of a kind, for `choose`.
     /// Which of the styles a picture has, from 0. Only for pictures with a side in their name.
     pub fn style(&self, picture: Picture) -> usize {
         let name = self.name(picture);
@@ -524,6 +654,7 @@ impl Catalog {
         style.map_or(0, |style: usize| style - 1)
     }
 
+    /// The pictures of a kind, for `choose`.
     pub fn of(&self, kind: Kind) -> &[Picture] {
         let kinds = self.kinds.iter().find(|(it, _)| *it == kind);
         &kinds.expect("all kinds have pictures").1

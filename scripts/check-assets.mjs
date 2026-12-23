@@ -31,6 +31,8 @@ function normalize(path) {
 export function isForbiddenAssetPath(path) {
   const normalized = normalize(path).toLowerCase();
   if (!normalized.startsWith("assets/")) return false;
+  // Rendered by engine/prism/art. Builds must not need Blender.
+  if (/^assets\/rendered\/[a-z]+\.png$/.test(normalized)) return false;
   return forbiddenExtensions.has(extname(normalized));
 }
 
@@ -50,7 +52,7 @@ export async function runAssetPolicyCheck() {
     );
     for (const path of failures) console.error(`- ${path}`);
     console.error(
-      "Generated runtime assets belong in dist/. Approved large binary sources require Git LFS and architectural review.",
+      "Generated runtime assets belong in dist/, and only sheets rendered with Blender in assets/rendered/. Approved large binary sources require Git LFS and architectural review.",
     );
     process.exitCode = 1;
     return;

@@ -9,14 +9,20 @@ export type AssetManifestEntry = Readonly<{
   anchor: Readonly<{ x: number; y: number }>;
   category: string;
   subcategory?: string;
-  zone?: 'residential' | 'commercial' | 'industrial';
-  intensity?: 'low' | 'medium' | 'high';
-  qualityTier?: 'economy' | 'standard' | 'premium' | 'luxury';
-  condition?: 'new' | 'maintained' | 'aging' | 'neglected' | 'abandoned';
+  zone?: "residential" | "commercial" | "industrial";
+  intensity?: "low" | "medium" | "high";
+  qualityTier?: "economy" | "standard" | "premium" | "luxury";
+  condition?: "new" | "maintained" | "aging" | "neglected" | "abandoned";
   constructionStage?: string;
   orientation?: AssetOrientation;
   animation?: Readonly<{ frames: number; frameTicks: number }>;
   nightVariantAssetId?: string;
+  /** Pixels of the sheet for each logical pixel; 2 where it is left out. */
+  pixelsPerUnit?: number;
+  /** The garden or yard, which lies flat below everything that stands. */
+  lotAssetId?: string;
+  /** Falls on lots and streets, but never on what stands there. */
+  shadowAssetId?: string;
   weight?: number;
   tags?: readonly string[];
 }>;
@@ -37,8 +43,8 @@ export type AssetManifest = Readonly<{
 export type AssetQuery = Readonly<{
   category?: string;
   subcategory?: string;
-  zone?: AssetManifestEntry['zone'];
-  intensity?: AssetManifestEntry['intensity'];
+  zone?: AssetManifestEntry["zone"];
+  intensity?: AssetManifestEntry["intensity"];
   constructionStage?: string;
   variantKey?: string;
   orientation?: AssetOrientation;
@@ -46,5 +52,9 @@ export type AssetQuery = Readonly<{
 }>;
 
 export type AssetResolution =
-  | Readonly<{ kind: 'sprite'; entry: AssetManifestEntry; image: HTMLImageElement }>
-  | Readonly<{ kind: 'fallback'; assetId: string; reason: string }>;
+  | Readonly<{
+      kind: "sprite";
+      entry: AssetManifestEntry;
+      image: HTMLImageElement;
+    }>
+  | Readonly<{ kind: "fallback"; assetId: string; reason: string }>;

@@ -156,7 +156,10 @@ pub struct Show {
     zones: Drawing,
     roads: Vec<Placed>,
     plain_roads: Drawing,
-    shadows: Drawing,
+    lots: Vec<Placed>,
+    shadows: Vec<Placed>,
+    /// For buildings without a picture of theirs.
+    plain_shadows: Drawing,
     objects: Vec<Placed>,
     strolls: Vec<(Stroll, Bounds)>,
     controls: BTreeMap<usize, JunctionControl>,
@@ -205,7 +208,9 @@ impl Default for Show {
             zones: Drawing::default(),
             roads: Vec::new(),
             plain_roads: Drawing::default(),
-            shadows: Drawing::default(),
+            lots: Vec::new(),
+            shadows: Vec::new(),
+            plain_shadows: Drawing::default(),
             objects: Vec::new(),
             strolls: Vec::new(),
             controls: BTreeMap::new(),
@@ -379,7 +384,7 @@ impl Show {
             });
         if !same_land {
             self.counts.ground_rebuilds += 1;
-            self.ground = Ground::of(stand, self.has(Sheet::Terrain));
+            self.ground = Ground::of(stand, |it| self.has(it));
         }
         if !same_zones {
             self.counts.zone_rebuilds += 1;
@@ -387,11 +392,7 @@ impl Show {
         }
         if !same_roads {
             let roads = stand.roads();
-            self.plain_roads = if self.has(Sheet::Roads) {
-                Drawing::default()
-            } else {
-                marks::plain_roads(&roads, self.lay)
-            };
+            self.plain_roads = marks::plain_roads(&roads, self.lay, |it| self.has(it));
             self.roads = self.place(roads, false);
         }
         let mut has_changed = !same_roads || !same_zones;
@@ -407,7 +408,14 @@ impl Show {
             if !is_same {
                 has_changed = true;
                 self.counts.object_rebuilds += 1;
-                self.shadows = marks::shadows(&objects, lay);
+                let below = |what: fn(Picture) -> Option<Picture>| {
+                    let sprites = objects.iter();
+                    let sprites = sprites.filter_map(|it| Some(it.with(what(it.picture)?)));
+                    self.place(sprites.collect(), false)
+                };
+                let (lots, shadows) = (below(Picture::lot), below(Picture::shadow));
+                (self.lots, self.shadows) = (lots, shadows);
+                self.plain_shadows = marks::shadows(&objects, lay, |it| self.has(it));
                 self.objects = self.place(objects, !self.strolls.is_empty());
             }
         }
@@ -475,7 +483,7 @@ impl Show {
         };
         let sprites = stand.vehicles();
         let is_next = !has_new_ground && city.tick == self.vehicle_tick + 1;
-        let is_smooth = is_next && wish.speed > 0.0 && !wish.is_still && self.has(Sheet::Vehicles);
+        let is_smooth = is_next && wish.speed > 0.0 && !wish.is_still;
         // As they were last drawn.
         let phase = self.moment.phase;
         let before: HashMap<_, _> = self
@@ -486,7 +494,8 @@ impl Show {
         let mut moving = HashSet::new();
         let mut drive = |sprite: Sprite| {
             let at = self.lay.logical(sprite.at);
-            let from = before.get(&sprite.key).filter(|_| is_smooth);
+            let from = before.get(&sprite.key);
+            let from = from.filter(|_| is_smooth && self.has(sprite.picture.sheet));
             let from = from.map(|car| car.at(phase)).filter(|&from| {
                 let way = at - from;
                 let distance = way.x.hypot(way.y);
@@ -634,7 +643,9 @@ impl Show {
     /// Draws what differs from frame to frame.
     fn compose(&mut self, city: &City, wish: &Wish) {
         let (view, zoom, lay) = (self.view(wish.screen), self.camera.zoom(), self.lay);
-        for placed in self.roads.iter_mut().chain(&mut self.objects) {
+        let below = self.roads.iter_mut().chain(&mut self.lots);
+        let below = below.chain(&mut self.shadows);
+        for placed in below.chain(&mut self.objects) {
             let is_near = zoom >= TREE_ZOOM || !placed.sprite.key.starts_with("tree:");
             placed.is_visible = is_near && placed.bounds.touches(view);
         }
@@ -642,9 +653,15 @@ impl Show {
         let mut lights = Drawing::default();
         if zoom >= DETAIL_ZOOM {
             for car in &self.vehicles {
-                let ahead = car.sprite.ahead.filter(|_| self.has(Sheet::Vehicles));
+                let ahead = car.sprite.ahead;
+                let ahead = ahead.filter(|_| self.has(car.sprite.picture.sheet));
                 if ahead.is_some_and(|it| self.crossed.contains(&it.cell)) {
-                    marks::brake_lights(car.sprite.side, car.at(phase), &mut lights);
+                    marks::brake_lights(
+                        car.sprite.picture.sheet,
+                        car.sprite.side,
+                        car.at(phase),
+                        &mut lights,
+                    );
                 }
             }
             let near = view.grown(LIGHT_REACH);
@@ -657,7 +674,7 @@ impl Show {
         }
         self.lights = lights;
         let sprites: Vec<_> = self.vehicles.iter().map(|it| it.sprite.clone()).collect();
-        self.dots = marks::vehicle_dots(&sprites, lay, zoom, self.has(Sheet::Vehicles));
+        self.dots = marks::vehicle_dots(&sprites, lay, zoom, |it| self.has(it));
         self.crowd = if self.has(Sheet::Vehicles) {
             self.people(wish, self.moment.strolls.unwrap_or(0))
         } else {
@@ -731,7 +748,10 @@ impl Show {
             parts.push(Part::Picture(road.sprite.picture, road.at, 1.0));
         }
         parts.push(whole(&self.plain_roads));
-        parts.push(whole(&self.shadows));
+        for below in self.lots.iter().chain(&self.shadows).filter(is_visible) {
+            parts.push(Part::Picture(below.sprite.picture, below.at, 1.0));
+        }
+        parts.push(whole(&self.plain_shadows));
         let mut people = self.people_by_row();
         for (position, placed) in self.objects.iter().enumerate() {
             parts.extend(people.remove(&Some(position)).unwrap_or_default());
@@ -746,8 +766,8 @@ impl Show {
             }
         }
         parts.extend(people.remove(&None).unwrap_or_default());
-        if self.has(Sheet::Vehicles) {
-            for car in &self.vehicles {
+        for car in &self.vehicles {
+            if self.has(car.sprite.picture.sheet) {
                 let at = car.at(self.moment.phase);
                 parts.push(Part::Picture(car.sprite.picture, at, 1.0));
             }

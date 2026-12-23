@@ -2,7 +2,7 @@
 
 use std::f64::consts::TAU;
 
-use super::art::{Picture, SCALE, Sheet};
+use super::art::{Picture, Sheet};
 use super::camera::{Camera, Point};
 use super::drawing::{Drawing, Outline, Paint, Stroke};
 use super::show::Part;
@@ -74,7 +74,7 @@ impl Mesh {
                 x as f64 - layout.anchor.0 as f64,
                 y as f64 - layout.anchor.1 as f64,
             );
-            let at = at + from_anchor * SCALE;
+            let at = at + from_anchor * layout.scale;
             Vertex {
                 at: [at.x as f32, at.y as f32],
                 on_sheet: [(left + x) as f32, (top + y) as f32],

@@ -1,6 +1,6 @@
 //! What of the map is on the screen, from `IsometricCulling.ts`.
 
-use super::art::{Picture, SCALE};
+use super::art::Picture;
 use super::camera::Point;
 
 /// A rectangle.
@@ -22,7 +22,7 @@ impl Bounds {
     /// All that a picture at some place covers.
     pub fn of_picture(picture: Picture, at: Point) -> Self {
         let layout = picture.sheet.layout();
-        let size = |(x, y): (usize, usize)| Point::new(x as f64, y as f64) * SCALE;
+        let size = |(x, y): (usize, usize)| Point::new(x as f64, y as f64) * layout.scale;
         let from = at - size(layout.anchor);
         let to = from + size((layout.width, layout.height));
         Self { from, to }

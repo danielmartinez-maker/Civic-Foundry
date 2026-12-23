@@ -10,7 +10,9 @@ import {
   terrainCommands,
 } from "../src/rendering/passes/GroundRenderPass.ts";
 import {
+  lotCommands,
   objectCommands,
+  shadowCommands,
   recreationZoningSignature,
   staticSceneSignature,
 } from "../src/rendering/passes/ObjectRenderPass.ts";
@@ -204,6 +206,64 @@ test("camera rotation changes road masks and draw order but never the building v
       .map((command) => command.key)
       .join();
   assert.notEqual(order(0), order(2));
+});
+
+test("rendered homes face their street however the camera is turned", () => {
+  // Which way each cell looks: south, west, north and east, as `_o0` to `_o3`.
+  const homes = [
+    { x: 4, y: 3, side: 0 },
+    { x: 5, y: 4, side: 1 },
+    { x: 4, y: 5, side: 2 },
+    { x: 3, y: 4, side: 3 },
+    { x: 8, y: 7, side: 0 },
+  ];
+  const core = new SimulationCore({
+    terrain: new TerrainGrid(
+      10,
+      8,
+      Array.from({ length: 80 }, () => ({
+        elevation: 0.5,
+        water: false,
+        buildable: true,
+        biome: "grass",
+      })),
+    ),
+    startingFunds: 1_000_000,
+  });
+  assert.ok(core.buildRoad([{ x: 4, y: 4 }], "local").ok);
+  core.buildings.restore(
+    homes.map(({ x, y }) => ({
+      id: `b:${x},${y}`,
+      lotId: `lot:${x},${y}`,
+      x,
+      y,
+      zone: "residential",
+      definitionId: "residential_cottage",
+      status: "occupied",
+      constructionStartedTick: 0,
+      completionTick: 0,
+    })),
+  );
+  for (const turn of [0, 1, 2, 3] as const) {
+    const objects = objectCommands(core, catalog, turn);
+    const lots = lotCommands(objects, catalog);
+    const shadows = shadowCommands(objects, catalog);
+    for (const { x, y, side } of homes) {
+      const key = `building:b:${x},${y}`;
+      const home = objects.find((command) => command.key === key)!;
+      assert.match(home.assetId, new RegExp(`_o${(side + turn) % 4}$`));
+      const under = [lots, shadows].map(
+        (commands) => commands.find((command) => command.key === key)?.assetId,
+      );
+      assert.deepEqual(under, [
+        `lot_${home.assetId}`,
+        `shadow_${home.assetId}`,
+      ]);
+    }
+    assert.equal(lots.length, homes.length);
+    for (const command of [...lots, ...shadows])
+      assert.ok(manifestIds.has(command.assetId), command.assetId);
+  }
 });
 
 test("static scene signature tracks content and rotation but not repeated reads", () => {

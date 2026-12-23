@@ -52,6 +52,7 @@ import type {
 } from "../../world/terrain/TerrainGrid.ts";
 import { AssetRegistry } from "../assets/AssetRegistry.ts";
 import {
+  artScale,
   planManifestFrames,
   type SpriteAnchor,
 } from "../assets/AssetManifestValidation.ts";
@@ -67,7 +68,9 @@ import {
 } from "../isometric/IsometricProjection.ts";
 import { roadCommands, terrainCommands } from "../passes/GroundRenderPass.ts";
 import {
+  lotCommands,
   objectCommands,
+  shadowCommands,
   recreationZoningSignature,
 } from "../passes/ObjectRenderPass.ts";
 import type { BlockStyle, SpriteCommand } from "../passes/RenderOrder.ts";
@@ -462,7 +465,7 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
-/** Source art is authored at 2x: a 128x64 cell displays as a 64x32 logical tile. */
+/** People and the parts that are drawn on top of pictures count two pixels for a logical one. */
 const SOURCE_ART_SCALE = 0.5;
 
 /**
@@ -548,18 +551,19 @@ class GpuSpriteLayer {
       let sprite = this.sprites.get(command.key);
       if (!sprite) {
         sprite = new Sprite(resolved.texture);
-        sprite.scale.set(SOURCE_ART_SCALE);
         this.sprites.set(command.key, sprite);
       } else if (sprite.texture !== resolved.texture) {
         sprite.texture = resolved.texture;
       }
+      const scale = artScale(resolved.entry);
+      sprite.scale.set(scale);
       sprite.anchor.set(resolved.anchor.x, resolved.anchor.y);
       sprite.position.set(at.x, at.y);
       this.container.addChild(sprite);
       decorate?.(sprite, resolved.entry, command.key);
       if (this.buckets) {
-        const w = resolved.entry.sourceRect.width * SOURCE_ART_SCALE;
-        const h = resolved.entry.sourceRect.height * SOURCE_ART_SCALE;
+        const w = resolved.entry.sourceRect.width * scale;
+        const h = resolved.entry.sourceRect.height * scale;
         this.index(
           sprite,
           at,
@@ -704,6 +708,16 @@ export class GpuWorldRenderer {
   >();
   private blockedCells = new Set<string>();
   private lastStreetFrame = -1;
+  private readonly lotSprites = new GpuSpriteLayer(
+    new Container(),
+    this.atlases,
+    true,
+  );
+  private readonly shadowSprites = new GpuSpriteLayer(
+    new Container(),
+    this.atlases,
+    true,
+  );
   private readonly shadowLayer = new Graphics();
   private readonly objectSprites = new GpuSpriteLayer(
     new Container(),
@@ -1003,6 +1017,8 @@ export class GpuWorldRenderer {
     );
     if (viewChanged || staticChanged) {
       this.roadSprites.cull(this.view, this.camera.zoom);
+      this.lotSprites.cull(this.view, this.camera.zoom);
+      this.shadowSprites.cull(this.view, this.camera.zoom);
       this.objectSprites.cull(this.view, this.camera.zoom);
     }
     if (coreChanged) this.trackJourney(null);
@@ -1096,6 +1112,8 @@ export class GpuWorldRenderer {
       this.zoningLayer,
       this.roadSprites.container,
       this.roadLayer,
+      this.lotSprites.container,
+      this.shadowSprites.container,
       this.shadowLayer,
       this.objectSprites.container,
       this.frontStreetLayer,
@@ -1280,8 +1298,8 @@ export class GpuWorldRenderer {
             y: at.y,
             anchorX: texture.anchor.x,
             anchorY: texture.anchor.y,
-            scaleX: SOURCE_ART_SCALE,
-            scaleY: SOURCE_ART_SCALE,
+            scaleX: artScale(texture.entry),
+            scaleY: artScale(texture.entry),
             tint: terrainTint(
               cell,
               east,
@@ -1543,6 +1561,13 @@ export class GpuWorldRenderer {
         this.assetCatalog,
         this.camera.quarterTurns,
       );
+      const place = (command: SpriteCommand) =>
+        this.logicalPoint(command, size);
+      this.lotSprites.sync(lotCommands(commands, this.assetCatalog), place);
+      this.shadowSprites.sync(
+        shadowCommands(commands, this.assetCatalog),
+        place,
+      );
       this.drawBuildingShadows(commands, size);
       for (const { graphic } of this.hoists) graphic.destroy();
       this.hoists.length = 0;
@@ -1614,6 +1639,8 @@ export class GpuWorldRenderer {
     this.shadowLayer.clear();
     for (const command of commands) {
       if (command.fallback.kind !== "block") continue;
+      // Rendered buildings bring their own.
+      if (this.shadowSprites.sprite(command.key)) continue;
       const { x, y } = this.logicalPoint(command, size);
       const reach = command.fallback.height * 0.82;
       this.shadowLayer
@@ -2034,9 +2061,11 @@ export class GpuWorldRenderer {
       // Project the rear bumper and axle perpendicular to the isometric heading.
       const dx = approach.heading === 0 || approach.heading === 3 ? 1 : -1;
       const dy = approach.heading < 2 ? 1 : -1;
+      // Rendered cars are longer.
+      const rear = sprite.scale.x < SOURCE_ART_SCALE ? 6.2 : 4;
       for (const side of [-1, 1]) {
-        const x = sprite.x - dx * 4 + side * dy * 1.7;
-        const y = sprite.y - 2 - dy * 2 - side * dx * 0.85;
+        const x = sprite.x - dx * rear + side * dy * 1.7;
+        const y = sprite.y - 2 - (dy * rear) / 2 - side * dx * 0.85;
         this.brakeLayer
           .circle(x, y, 1.5)
           .fill({ color: 0xff321e, alpha: 0.45 })

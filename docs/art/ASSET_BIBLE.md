@@ -125,7 +125,7 @@ Do not represent lower-value districts as generalized ruin. Do not use random hu
 - No generated tiny text intended to be readable.
 - Avoid distinctive proprietary UI/icon silhouettes.
 
-All Pass A world geometry is generated from source-controlled original vector instructions in `tools/isometric_art.py` and rasterized into runtime atlases.
+All Pass A world geometry that is not listed under Rendered sheets is generated from source-controlled original vector instructions in `tools/isometric_art.py` and rasterized into runtime atlases.
 
 ## Transparency
 
@@ -149,7 +149,7 @@ Source contracts live in:
 - `assets/source/construction.svg`
 - `assets/source/civic.svg`
 - `assets/source/utilities.svg`
-- `assets/source/vegetation.svg`
+- `assets/source/vegetation.svg` (built, but no longer shown; see Rendered sheets)
 - `assets/source/vehicles.svg`
 
 The checked-in SVG files define sheet dimensions/contracts. Original vector geometry is generated deterministically by `tools/isometric_art.py`. `tools/render_isometric_atlases.py` validates the contracts and uses Playwright/Chromium to rasterize exact-size PNG atlases into:
@@ -171,13 +171,43 @@ Runtime atlas images are generated build outputs and are not authoritative sourc
 
 To rasterize with a specific Chromium binary (for example a preinstalled browser in CI or a cloud container), set `CIVIC_FOUNDRY_CHROMIUM` to its path before running `npm run assets:build` or `npm run build`.
 
+### Rendered sheets
+
+Low-density homes and shops, local and collector streets, grass, forest, plants,
+street furniture, places to play and private cars come from Blender. Their sheets
+are in `assets/rendered/`, which is the only place in the repository for images,
+and the build copies them. Models, colors and layouts are Rust code in
+`engine/prism/art`; `engine/prism/art/blender.py` only hands them to Blender.
+
+| Sheet | Slot size | Anchor | Scale at zoom 1 |
+|---|---|---|---|
+| Ground, streets, lots | 198×102 | 99,51 | 1/3 |
+| Homes, shops | 192×192 | 96,138 | 1/3 |
+| Flora | 144×192 | 72,156 | 1/3 |
+| Cars | 120×96 | 60,64 | 1/3 |
+| Shadows | 144×72 | 51,45 | 2/3 |
+
+- Buildings have four pictures from true angles and face the street beside them.
+- Gardens and shadows are separate and lie under everything that stands.
+- The sun is at the left. Level ground keeps the color it was given, so painted
+  streets and rendered gardens meet without a seam.
+- `Sheet` in `engine/prism/game/src/scene/art.rs` and `RENDERED_SHEETS` in
+  `PassAAssetManifest.ts` hold the same table, and `npm run prism:test` compares
+  them. A sheet must stay below 5 MB.
+
+To make them again, install Blender's Python package (`pip install bpy`, version
+5.2) and run this from `engine/prism`. Name sheets at the end to make only those.
+
+```sh
+cargo run --release -p prism-art -- --python <path to that Python>
+```
+
 ### Sprite cells
 
 | Family | Slot size | Anchor (cell-diamond centre) |
 |---|---|---|
 | Terrain / road tiles | 128×64 | 64,32 |
 | Buildings, construction, civic, utilities | 128×192 | 64,160 |
-| Vegetation | 96×160 | 48,144 |
 | Vehicles | 80×64 | 40,43 |
 
 Construction, civic and utility sprites share the building cell so their lots sit exactly on the gameplay diamond. Every sprite is clipped to its slot so cast shadows never bleed into a neighbouring atlas region.

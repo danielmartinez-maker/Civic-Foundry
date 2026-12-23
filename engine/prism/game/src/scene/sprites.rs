@@ -72,6 +72,11 @@ pub enum Rig {
 }
 
 impl Sprite {
+    /// The same place with another picture, or nothing without one.
+    pub fn with(&self, picture: Picture) -> Self {
+        Self::new(self.key.clone(), picture, self.at, StandIn::Nothing)
+    }
+
     fn new(key: String, picture: Picture, at: Point, stand_in: StandIn) -> Self {
         Self {
             key,
@@ -128,6 +133,9 @@ pub struct Stand<'a> {
     pub turn: usize,
 }
 
+/// Where buildings can have their street, and the side of them that faces south then. At a
+/// corner, the first one counts.
+const FRONTS: [((isize, isize), usize); 4] = [((0, 1), 0), ((1, 0), 3), ((0, -1), 2), ((-1, 0), 1)];
 const BESIDE: [(isize, isize); 4] = [(0, 1), (0, -1), (1, 0), (-1, 0)];
 
 impl Stand<'_> {
@@ -243,8 +251,9 @@ impl Stand<'_> {
                 None => {
                     let zone = building.definition.zone;
                     let thing = format!("{name}|{}", building.definition.id);
+                    let picture = self.art.pick(Kind::Building(zone, intensity), &thing);
                     (
-                        self.art.pick(Kind::Building(zone, intensity), &thing),
+                        picture.seen_from(self.visible_side(cell)),
                         StandIn::Block(Block::Zone(zone), height),
                     )
                 }
@@ -256,6 +265,13 @@ impl Stand<'_> {
             }
             (stage.is_some(), name, sprite)
         })
+    }
+
+    /// The side of a building that players see, so that its front stays at the street.
+    fn visible_side(&self, cell: usize) -> usize {
+        let mut fronts = FRONTS.iter();
+        let front = fronts.find(|(side, _)| self.road_beside(cell, *side).is_some());
+        (front.map_or(0, |&(_, side)| side) + self.turn) % 4
     }
 
     /// How far a building in a cell is. `None` once it is finished.

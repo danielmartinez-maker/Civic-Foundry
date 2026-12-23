@@ -9,7 +9,8 @@ from playwright.sync_api import sync_playwright
 from isometric_visual_smoke import DIST, assert_screenshot_has_variance, center_on, route_asset
 
 ORIGIN = 'http://civic.test'
-EXPECTED_SLOTS = {style * 8 + i for style in (2, 5, 8) for i in range(6)}
+# Rock is still on the terrain sheet. Grass and forest have their own.
+EXPECTED_SLOTS = {f'terrain:{style * 8 + i}' for style in (2, 5, 8) for i in (4, 5)} | {f'ground:{i}' for i in range(40)}
 
 
 def main():
@@ -50,7 +51,8 @@ def main():
               await app.renderer.preloadAssets();
               const registry = new AssetRegistry(PASS_A_ASSET_MANIFEST);
               const slots = new Map(registry.query({category: 'terrain'}).map(
-                ({assetId, sourceRect: r}) => [assetId, (r.y / 64) * 8 + r.x / 128]));
+                ({assetId, atlasId, sourceRect: r}) => [assetId,
+                  `${atlasId}:${(r.y / r.height) * (atlasId === 'ground' ? 20 : 8) + r.x / r.width}`]));
               const commands = turn => terrainCommands(app.core, registry, turn);
               const initial = commands(0);
               const identities = order => JSON.stringify(order.map(c => [c.key, c.assetId].join('|')).sort());
@@ -83,7 +85,7 @@ def main():
             assert after == result['serialized'], 'terrain drawing or rotation changed the save'
             assert page.evaluate('() => window.__civicApp.renderer.assetDiagnostics()') == []
             assert not errors, errors
-            print('ART03_TERRAIN_DECALS_SMOKE_PASS', width, height, '18 new slots; 960 terrain sprites; no save changes')
+            print('ART03_TERRAIN_DECALS_SMOKE_PASS', width, height, '46 slots; 960 terrain sprites; no save changes')
             page.close()
         browser.close()
 

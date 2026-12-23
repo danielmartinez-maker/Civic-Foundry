@@ -12,6 +12,13 @@ test("raw raster assets under assets are rejected", () => {
   assert.equal(isForbiddenAssetPath("assets/raw/terrain.png"), true);
 });
 
+test("only the rendered sheets that the game loads may be images", () => {
+  assert.equal(isForbiddenAssetPath("assets/rendered/homes.png"), false);
+  assert.equal(isForbiddenAssetPath("assets/rendered/homes.blend"), true);
+  assert.equal(isForbiddenAssetPath("assets/rendered/raw/homes.png"), true);
+  assert.equal(isForbiddenAssetPath("assets/homes.png"), true);
+});
+
 test("raw audio assets under assets are rejected", () => {
   assert.equal(isForbiddenAssetPath("assets/raw/music.wav"), true);
 });

@@ -13,6 +13,7 @@ import {
   PASS_A_BUILDING_VARIANTS,
   PASS_A_STYLE_COUNT,
   PASS_A_VEHICLE_FAMILIES,
+  RENDERED_SHEETS,
   TRANSPORT_MARKER_TYPES,
 } from "../src/rendering/assets/PassAAssetManifest.ts";
 import { SimulationCore } from "../src/simulation/core/SimulationCore.ts";
@@ -75,8 +76,8 @@ test("manifest validation reports duplicate IDs and invalid geometry", () => {
 
 test("expanded atlas contains at least ten visual families per original family and unique slots", () => {
   const { entries } = PASS_A_ASSET_MANIFEST;
-  assert.equal(entries.length, 2150);
-  assert.equal(new Set(entries.map((entry) => entry.variantKey)).size, 1610);
+  assert.equal(entries.length, 2970);
+  assert.equal(new Set(entries.map((entry) => entry.variantKey)).size, 1890);
   const slots = entries.map(
     ({ atlasId, sourceRect: { x, y } }) => `${atlasId}:${x}:${y}`,
   );
@@ -90,7 +91,10 @@ test("Pass A manifest validates and contains complete Tier 1 coverage", () => {
   const baseCounts = {
     terrain: 8,
     road: 64,
-    building: 27,
+    // Six of them were rendered from four sides.
+    building: 27 + 6 * 3,
+    lot: 6 * 4,
+    shadow: 6 * 4 + 16,
     construction: 12,
     civic: 9,
     utility: 3,
@@ -108,20 +112,87 @@ test("Pass A manifest validates and contains complete Tier 1 coverage", () => {
   }
 });
 
-test("pocket recreation variants stay on the end of the vegetation atlas", () => {
+test("rendered sheets have the size, frames and scale that the game expects", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const folder = new URL("../assets/rendered/", import.meta.url);
+  const rendered = PASS_A_ASSET_MANIFEST.atlases.filter(({ atlasId }) =>
+    RENDERED_SHEETS.includes(atlasId),
+  );
+  assert.deepEqual(
+    readdirSync(folder)
+      .filter((name) => name.endsWith(".png"))
+      .sort(),
+    rendered.map(({ atlasId }) => `${atlasId}.png`).sort(),
+  );
+  for (const { atlasId, width, height } of rendered) {
+    const png = readFileSync(new URL(`${atlasId}.png`, folder));
+    assert.deepEqual(
+      [png.readUInt32BE(16), png.readUInt32BE(20)],
+      [width, height],
+      atlasId,
+    );
+    assert.ok(width <= 4096 && height <= 4096, atlasId);
+    for (const entry of PASS_A_ASSET_MANIFEST.entries)
+      if (entry.atlasId === atlasId)
+        assert.equal(entry.pixelsPerUnit, atlasId === "shadows" ? 1.5 : 3);
+  }
+});
+
+test("rendered buildings have four sides, each with its own lot and shadow", () => {
+  const entries = new Map(
+    PASS_A_ASSET_MANIFEST.entries.map((entry) => [entry.assetId, entry]),
+  );
+  const homes = [...entries.values()].filter(
+    ({ atlasId }) => atlasId === "homes" || atlasId === "shops",
+  );
+  assert.equal(homes.length, 240);
+  const lots = new Set<string>();
+  const shadows = new Set<string>();
+  for (const { lotAssetId = "", shadowAssetId = "", ...entry } of homes) {
+    assert.ok(!entry.tags?.includes("symmetric"), entry.assetId);
+    const lot = entries.get(lotAssetId);
+    const shadow = entries.get(shadowAssetId);
+    assert.equal(lot?.category, "lot");
+    assert.equal(shadow?.category, "shadow");
+    assert.equal(lot?.orientation, entry.orientation);
+    assert.equal(shadow?.orientation, entry.orientation);
+    lots.add(lotAssetId);
+    shadows.add(shadowAssetId);
+  }
+  assert.equal(lots.size, 240);
+  assert.equal(shadows.size, 240);
+});
+
+test("a manifest entry cannot name a missing lot or shadow or a scale of zero", () => {
+  const base = validManifest();
+  const entry = {
+    ...base.entries[0]!,
+    lotAssetId: "lot",
+    shadowAssetId: "shade",
+    pixelsPerUnit: 0,
+  };
+  const errors = validateAssetManifest({ ...base, entries: [entry] }).join(
+    "\n",
+  );
+  assert.match(errors, /references missing lot: lot/);
+  assert.match(errors, /references missing shadow: shade/);
+  assert.match(errors, /pixelsPerUnit must be positive/);
+});
+
+test("pocket recreation variants stay on the end of the flora sheet", () => {
   const entries = PASS_A_ASSET_MANIFEST.entries.filter(
     (e) => e.category === "recreation",
   );
   assert.equal(entries.length, 40);
   for (const [i, entry] of entries.entries()) {
-    assert.equal(entry.atlasId, "vegetation");
+    assert.equal(entry.atlasId, "flora");
     assert.deepEqual(entry.sourceRect, {
-      x: (i % 10) * 96,
-      y: (12 + Math.floor(i / 10)) * 160,
-      width: 96,
-      height: 160,
+      x: (i % 20) * 144,
+      y: (6 + Math.floor(i / 20)) * 192,
+      width: 144,
+      height: 192,
     });
-    assert.deepEqual(entry.anchor, { x: 48, y: 144 });
+    assert.deepEqual(entry.anchor, { x: 72, y: 156 });
   }
 });
 
@@ -198,24 +269,24 @@ test("atlas frame planning maps every Pass A entry to an in-bounds sub-rectangle
   assert.equal(plan.frames.size, PASS_A_ASSET_MANIFEST.entries.length);
   const road = plan.frames.get("road_collector_mask_05");
   assert.deepEqual(road, {
-    atlasId: "roads",
-    frame: { x: 5 * 128, y: 64, width: 128, height: 64 },
+    atlasId: "streets",
+    frame: { x: (21 % 20) * 198, y: 102, width: 198, height: 102 },
     anchor: { x: 0.5, y: 0.5 },
   });
   const vehicle = plan.frames.get("vehicle_suv_01_o3");
   assert.deepEqual(vehicle?.frame, {
-    x: (1 * 4 + 3) * 80,
+    x: (1 * 4 + 3) * 120,
     y: 0,
-    width: 80,
-    height: 64,
+    width: 120,
+    height: 96,
   });
-  assert.deepEqual(vehicle?.anchor, { x: 40 / 80, y: 43 / 64 });
+  assert.deepEqual(vehicle?.anchor, { x: 60 / 120, y: 64 / 96 });
   const building = PASS_A_ASSET_MANIFEST.entries.find(
     (entry) => entry.category === "building",
   )!;
   assert.deepEqual(normalizedSpriteAnchor(building), {
-    x: 64 / 128,
-    y: 160 / 192,
+    x: 96 / 192,
+    y: 138 / 192,
   });
 });
 

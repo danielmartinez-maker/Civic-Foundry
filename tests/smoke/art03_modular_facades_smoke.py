@@ -1,4 +1,4 @@
-"""Exercise six authored building facades through live game selection and WebGL."""
+"""Exercise four authored building facades through live game selection and WebGL."""
 import os
 from io import BytesIO
 from pathlib import Path
@@ -25,9 +25,10 @@ FIXTURE = """async () => {
   const core = app.core; core.clock.setSpeed(0);
   const registry = new AssetRegistry(PASS_A_ASSET_MANIFEST);
   const entries = registry.query({category:'building'});
-  const slot = ({sourceRect:r}) => r.y/192*32+r.x/128;
+  const slot = ({atlasId,sourceRect:r}) => atlasId==='buildings' ? r.y/192*32+r.x/128 : -1;
   const lookup = new Map(entries.map(e=>[e.assetId,slot(e)]));
-  const specs = [['residential','residential_rowhouse',58,166],['commercial','commercial_shop',63,171],
+  // Low-density shops have rendered sheets of their own.
+  const specs = [['residential','residential_rowhouse',58,166],
     ['industrial','industrial_workshop',72,180]];
   const buildings=[];
   for(const [i,[zone,definitionId,...slots]] of specs.entries()){
@@ -46,7 +47,7 @@ FIXTURE = """async () => {
   core.buildings.restore(buildings);
   const selected = turn => objectCommands(core,registry,turn).filter(c=>c.key.startsWith('building:'))
     .map(c=>lookup.get(c.assetId)).sort((a,b)=>a-b).join(',');
-  for(let turn=0;turn<4;turn++) if(selected(turn)!=='58,63,72,166,171,180') throw Error('wrong facade selection');
+  for(let turn=0;turn<4;turn++) if(selected(turn)!=='58,72,166,180') throw Error('wrong facade selection');
   app.centerMap(); await app.renderer.preloadAssets();
   return JSON.stringify(serializeCore(core));
 }"""
@@ -69,9 +70,9 @@ def render(browser, width, height, html, baseline=None):
         page.get_by_test_id("start-city").click()
         page.wait_for_function("() => !!window.__civicApp")
         saved = page.evaluate(FIXTURE)
-        page.wait_for_function("() => window.__civicApp.renderer.debugSceneStats().objectSprites === 6")
+        page.wait_for_function("() => window.__civicApp.renderer.debugSceneStats().objectSprites === 4")
         center_on(page, 11, 11)
-        page.wait_for_function("() => window.__civicApp.renderer.debugSceneStats().visibleObjectDrawables === 6")
+        page.wait_for_function("() => window.__civicApp.renderer.debugSceneStats().visibleObjectDrawables === 4")
         shot = page.locator("#world").screenshot()
         assert_screenshot_has_variance(shot, "facade fixture")
         assert page.evaluate("() => window.__civicApp.renderer.assetDiagnostics()") == []
@@ -99,7 +100,7 @@ def main():
                 changed=delta.width*delta.height-delta.convert("RGB").point(lambda n: 255 if n else 0).convert("L").histogram()[0]
                 assert changed>100,(w,h,changed)
                 print("before/after visible pixels changed",changed)
-            print("ART03_MODULAR_FACADES_SMOKE_PASS",w,h,"six actual retained sprites, four turn selectors, unchanged save")
+            print("ART03_MODULAR_FACADES_SMOKE_PASS",w,h,"four actual retained sprites, four turn selectors, unchanged save")
         browser.close()
 
 

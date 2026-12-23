@@ -4,6 +4,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
   rename,
   rm,
   writeFile,
@@ -80,6 +81,18 @@ async function copyHudFonts(root, dist) {
     }
     await copyFile(source, join(fonts, file));
   }
+}
+
+/** Sheets rendered with Blender, which the build itself does not need. */
+async function copyRenderedSheets(root, dist) {
+  const rendered = join(root, "assets", "rendered");
+  if (!(await pathExists(rendered))) return;
+  for (const name of await readdir(rendered))
+    if (name.endsWith(".png"))
+      await copyFile(
+        join(rendered, name),
+        join(dist, "assets", "atlases", name),
+      );
 }
 
 function runCommand(command, args, { cwd, label }) {
@@ -180,6 +193,7 @@ export async function build(root = repositoryRoot, prismPath) {
     await copyOptionalVendorFiles(root, next);
     await copyHudFonts(root, next);
     await runAtlasRenderer(root, next);
+    await copyRenderedSheets(root, next);
 
     let hadPrevious = false;
     try {
