@@ -19,6 +19,8 @@ const TOLERANCE: f64 = 1e-9;
 const RECENT_OUTCOMES: usize = 128;
 /// Vehicles wait their turn where more streets than this leave.
 pub(crate) const STREETS_WITHOUT_QUEUE: usize = 2;
+/// Each driver only looks for a better way every so many times that some do.
+const LOOKS_PER_TURN: u64 = 3;
 const EPOCH_TICKS: u64 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,6 +103,12 @@ struct Vehicle {
 }
 
 impl Vehicle {
+    /// The number in its name.
+    fn number(&self) -> u64 {
+        let number = self.id.rsplit(':').next();
+        number.and_then(|it| it.parse().ok()).unwrap_or(0)
+    }
+
     fn way(&self, network: &Network) -> usize {
         way(network, &self.cells[self.at..])
     }
@@ -485,10 +493,14 @@ impl Traffic {
 
     /// Lets cars that lose time go another way if that is clearly better. They look around
     /// one after the other, and know what those before them have chosen.
-    pub(crate) fn divert(&mut self, planner: &mut Planner, network: &Network) {
+    ///
+    /// Not everyone looks at the same time: in a large city that would take too long for one
+    /// tick, and all would choose the same streets. `look` counts the times that some did.
+    pub(crate) fn divert(&mut self, planner: &mut Planner, network: &Network, look: u64) {
         let plans = self.forecast(planner, network);
         for (vehicle, (start, plan)) in self.vehicles.iter_mut().zip(plans) {
-            if vehicle.is_queued || !planner.is_held_up(&plan) {
+            let looks = (vehicle.number() + look).is_multiple_of(LOOKS_PER_TURN);
+            if !looks || vehicle.is_queued || !planner.is_held_up(&plan) {
                 continue;
             }
             let weight = vehicle.trip.weight;
@@ -911,15 +923,19 @@ mod tests {
         let effects = vec![Effect::NONE; network.carriageways().len()];
         let mut traffic = empty(&network);
         send(&mut traffic, &network, &[0, 1, 2, 3, 4]);
-        let mut divert = |others: Vec<f64>| {
+        let mut divert = |others: Vec<f64>, look: u64| {
             let mut planner = Planner::new(&network, &junctions, &effects, others, 9);
-            traffic.divert(&mut planner, &network);
+            traffic.divert(&mut planner, &network, look);
             cells_of(&traffic).to_vec()
         };
         let mut others = vec![0.0; network.carriageways().len()];
-        assert_eq!(divert(others.clone()), [0, 1, 2, 3, 4]);
+        assert_eq!(divert(others.clone(), 0), [0, 1, 2, 3, 4]);
         others[network.way_through([2, 3]).unwrap()] = 120.0;
-        let cells = divert(others);
+        // One in so many looks is that of this driver.
+        let mut looks = (0..LOOKS_PER_TURN).map(|look| divert(others.clone(), look));
+        let turned_off = looks.position(|cells| cells != [0, 1, 2, 3, 4]);
+        assert_eq!(turned_off.map(|look| look as u64), Some(2));
+        let cells = divert(others.clone(), 0);
         assert_eq!((cells[1], cells.last()), (1, Some(&4)));
         assert!(!cells.windows(2).any(|cells| cells == [2, 3]));
     }
