@@ -33,7 +33,7 @@ Run the asset policy test, build, then run the Chromium smoke with Playwright/Pi
 
 ```sh
 node --experimental-strip-types --test tests/asset_policy.test.ts
-npm run build
+npm run build:typescript
 python tests/smoke/art03_modular_facades_smoke.py
 ```
 

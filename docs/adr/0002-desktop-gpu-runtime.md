@@ -1,6 +1,6 @@
 # ADR 0002: Desktop GPU Runtime
 
-- Status: Accepted
+- Status: Accepted. [ADR 0004](0004-rust-game.md) replaces its PixiJS renderer.
 - Date: 2026-08-27
 
 ## Context

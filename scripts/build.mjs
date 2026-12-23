@@ -1,13 +1,4 @@
-import {
-  access,
-  copyFile,
-  mkdir,
-  mkdtemp,
-  readFile,
-  rename,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { access, copyFile, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawn } from "node:child_process";
@@ -23,16 +14,15 @@ async function pathExists(path) {
   }
 }
 
-async function copyStaticFiles(root, dist) {
+async function copyStyles(root, dist) {
   const workspace = join(root, "src", "workspace.css");
   if (await pathExists(workspace)) {
     await copyFile(workspace, join(dist, "workspace.css"));
   }
-  await copyFile(join(root, "index.html"), join(dist, "index.html"));
   await copyFile(join(root, "src", "styles.css"), join(dist, "styles.css"));
 }
 
-async function copyOptionalVendorFiles(root, dist) {
+async function copyVendorFiles(root, dist) {
   const vendor = join(dist, "vendor");
   await mkdir(vendor, { recursive: true });
 
@@ -117,6 +107,57 @@ async function runTypeScriptCompiler(root, dist) {
   );
 }
 
+/** The game that players get: `engine/prism`, as WebAssembly. */
+export async function compileRustGame(root, dist) {
+  const engine = join(root, "engine", "prism");
+  // Developers can have another folder for all their projects in their Cargo settings.
+  const built = join(engine, "target");
+  const cargo = async (args, label) => {
+    try {
+      await runCommand("cargo", args, { cwd: engine, label });
+    } catch (error) {
+      if (error?.code !== "ENOENT") throw error;
+      throw new Error(
+        "Building the game requires Rust. Install it from https://rustup.rs.",
+        { cause: error },
+      );
+    }
+  };
+  const target = "wasm32-unknown-unknown";
+  await cargo(
+    [
+      "build",
+      "--release",
+      "--locked",
+      "-p",
+      "prism-web",
+      "--target",
+      target,
+      "--target-dir",
+      built,
+    ],
+    "Rust compilation",
+  );
+  const game = join(dist, "game");
+  await mkdir(game);
+  const module = join(built, target, "release", "prism_web.wasm");
+  await cargo(
+    ["run", "--quiet", "--locked", "-p", "prism-bundle", "--", module, game],
+    "WebAssembly bundling",
+  );
+  const web = join(engine, "web");
+  await copyFile(join(web, "index.html"), join(dist, "index.html"));
+  for (const name of ["math.js", "start.js"])
+    await copyFile(join(web, name), join(game, name));
+}
+
+/** The game that the Rust one was ported from, to compare them. */
+export async function compileTypeScriptGame(root, dist) {
+  await runTypeScriptCompiler(root, dist);
+  await copyFile(join(root, "index.html"), join(dist, "index.html"));
+  await copyVendorFiles(root, dist);
+}
+
 async function runAtlasRenderer(root, dist) {
   const script = join(root, "tools", "render_isometric_atlases.py");
   const atlasArgs = [script, "--output-dir", join(dist, "assets", "atlases")];
@@ -155,8 +196,14 @@ async function runAtlasRenderer(root, dist) {
   });
 }
 
-/** @param {string} [root] @param {string} [prismPath] */
-export async function build(root = repositoryRoot, prismPath) {
+/**
+ * @param {string} [root]
+ * @param {(root: string, dist: string) => Promise<void>} [compileGame]
+ */
+export async function build(
+  root = repositoryRoot,
+  compileGame = compileRustGame,
+) {
   root = resolve(root);
   const dist = join(root, "dist");
   // Both renames stay on the same filesystem. Nothing touches the last good
@@ -167,17 +214,8 @@ export async function build(root = repositoryRoot, prismPath) {
   let preserveBackup = false;
   try {
     await mkdir(next);
-    await runTypeScriptCompiler(root, next);
-    await copyStaticFiles(root, next);
-    if (prismPath) {
-      const bytes = await readFile(prismPath);
-      await WebAssembly.compile(bytes);
-      const index = join(next, "index.html");
-      const html = await readFile(index, "utf8");
-      const payload = `<script id="prism-wasm" type="application/wasm">${bytes.toString("base64")}</script>`;
-      await writeFile(index, html.replace("</body>", payload + "</body>"));
-    }
-    await copyOptionalVendorFiles(root, next);
+    await compileGame(root, next);
+    await copyStyles(root, next);
     await copyHudFonts(root, next);
     await runAtlasRenderer(root, next);
 
@@ -223,13 +261,11 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   try {
-    const prism = process.argv.includes("--prism")
-      ? join(
-          repositoryRoot,
-          "engine/prism/target/wasm32-unknown-unknown/release/prism_game.wasm",
-        )
-      : undefined;
-    await build(repositoryRoot, prism);
+    const isOld = process.argv.includes("--typescript");
+    await build(
+      repositoryRoot,
+      isOld ? compileTypeScriptGame : compileRustGame,
+    );
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;

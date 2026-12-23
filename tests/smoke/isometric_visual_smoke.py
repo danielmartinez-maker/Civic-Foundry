@@ -107,7 +107,7 @@ def capture(page, name: str, x: int, y: int) -> None:
 
 def main() -> None:
     if not (DIST / "src/main.js").is_file():
-        raise RuntimeError("dist build missing; run npm run build first")
+        raise RuntimeError("dist build missing; run npm run build:typescript first")
     OUTPUT.mkdir(parents=True, exist_ok=True)
     html = (DIST / "index.html").read_text().replace("<head>", '<head><base href="http://civic.test/">', 1)
     errors: list[str] = []

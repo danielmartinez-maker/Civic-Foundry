@@ -29,7 +29,7 @@ def route_asset(route, request):
 
 def main() -> None:
     if not (DIST / "src/main.js").is_file():
-        raise RuntimeError("dist build missing; run npm run build first")
+        raise RuntimeError("dist build missing; run npm run build:typescript first")
 
 
     errors: list[str] = []

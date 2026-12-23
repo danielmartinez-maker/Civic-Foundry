@@ -1,16 +1,15 @@
 # Prism in Rust
 
-The goal is to move the whole game to Rust. This page records what has moved.
-TypeScript owns the simulation. The optional Prism build uses Rust for a
-read-only municipal operating credit assessment in Budget.
+The game that players run is written in Rust, in `engine/prism/`. The TypeScript game under
+`src/` is its reference. `npm run prism:test` compares the two, so a gameplay change goes
+into both until TypeScript is removed.
+
+`npm run build` puts the Rust game in `dist/`, and `npm run build:typescript` the reference.
+The page keeps cities under the same names in the browser, so players keep theirs.
+`node --experimental-strip-types scripts/prism/credit.mjs city.json` prints the municipal
+operating credit of a save, after `npm run prism:build`.
 
 ## Municipal operating credit
-
-Run `npm run prism:build` and then `npm run build -- --prism`. The second
-command embeds the local WebAssembly module in the offline game. Open Budget
-and refresh the cash audit. A plain `npm run build` omits the module and grade.
-After the Prism build, inspect a save without opening the game with
-`node --experimental-strip-types scripts/prism/credit.mjs city.json`.
 
 The assessment and adjacent bill use the economy snapshot published by the
 simulation tick and saved as `cached.economy`. An unpaid bill gives
@@ -78,6 +77,7 @@ marked in the table or under Evidence.
 | Data views of the map and their legends | `game/src/overlays/`, `game/src/scene/charts.rs` | the overlay layers in `rendering/` |
 | The map: ground, streets, buildings, vehicles, people, lights, cranes and the camera | `game/src/scene/` | `rendering/gpu/`, `rendering/isometric/`, `rendering/assets/` and the vehicle renderers |
 | New cities: the starter city, the populated city and maps that players import | `city/src/city/founding.rs` | `createStarterCity`, `createLivingCity` and the constructor of `SimulationCore.ts` |
+| The page: buttons, keyboard, mouse, menus, lessons, saves in the browser, and WebGL | `web/` | `main.ts`, `app/GameApp.ts`, `ui/`, `rendering/gpu/GpuWorldRenderer.ts` |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
 
 The world is ported, except for scenario options that only tests use: custom borders,
@@ -111,8 +111,6 @@ Not ported yet:
 - Deleting a stop. The game can (`removeStop`), but only takes stops off lines.
 - Joining parcels because they are worth more together. The game works out which ones, as
   Rust does, but nothing in the game joins them yet (`executeSiteAssembly`).
-- Drawing the map on the graphics card. Rust lists what to draw and turns it into triangles.
-- The page around it all: buttons, keyboard, mouse, menus, files and messages about them.
 
 ## Evidence, 2026-12-22
 
@@ -243,6 +241,21 @@ Not ported yet:
   turned. The comparison is of what to draw, before the graphics card draws it.
 - 20 new cities were the same at first and 60 to 600 ticks later: the starter city, the
   populated city, one on each kind of map and 12 on imported maps.
+- The page was compared with the TypeScript one in a browser. On a city after 600 ticks,
+  all panels, 24 places in the Inspector and every data view had the same text, as did
+  about 80 steps of play with tools, taxes, lines, policies, saves and lessons. Keys, the
+  order of the Tab key and imported maps also worked the same. Of the pictures, about 7 of
+  1.3 million pixels differed.
+- 2,040 random clicks, choices and entries in the Inspector and panels of three cities, with
+  time passing, showed the same text and led to the same saves. They include road works,
+  turns, signals, curbs, earthworks and new terms for mortgages. Overhauls of service
+  buildings did not come up.
+- Different on purpose: the operating credit always shows, a tax of 7% is no longer written
+  as 7.000000000000001%, a save that cannot be opened gets a plain message, parts of the
+  Inspector are filled when they are opened, a district report is brought up to date when its
+  choices change, residents show their age of today instead of when they were first looked
+  at, and the pathfinding debug row is gone.
+- On a busy city, a frame takes about half as much script time as before.
 - Eleven deliberate mistakes in terrain editing, 18 in climate and surveys, 10 in imports,
   14 in roads and money, 15 in streets and routes, 26 in changes of the land, 41 in lots
   and buildings, 37 in utilities, 43 in services, 42 in junctions, 49 in cars and 54 in how

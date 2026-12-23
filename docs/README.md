@@ -19,7 +19,8 @@ Start with **[Civic Foundry Wiki Home](wiki/Home.md)** for a structured overview
 - [Testing](TESTING.md) — verification strategy and test gates.
 - [Test Matrix](TEST_MATRIX.md) — local commands and CI ownership.
 - [Engineering Standards](ENGINEERING_STANDARDS.md) — repository engineering rules.
-- [Native Engine — Stack 0](cpp/NATIVE_ENGINE.md) — transitional/shadow C++ mirror; TypeScript remains gameplay-authoritative. New Prism work targets Rust, starting with the approved [flood trial](superpowers/specs/2026-12-22-prism-rust-flood-trial-design.md).
+- [Prism in Rust](PRISM_RUST.md) — the game that players run, what it was compared with, and how.
+- [Native Engine — Stack 0](cpp/NATIVE_ENGINE.md) — transitional C++ mirror that the game does not load.
 - [Balancing](BALANCING.md) — balancing/calibration guidance.
 - [ADRs](adr/) — accepted architecture decisions.
 - [Art documentation](art/) — presentation and asset guidance.

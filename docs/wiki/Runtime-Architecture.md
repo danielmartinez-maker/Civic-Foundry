@@ -19,7 +19,7 @@ Electron desktop host
       → PixiJS / WebGL
 ```
 
-The browser and Electron desktop targets execute the same authoritative TypeScript simulation.
+The browser and Electron desktop targets execute the same game: the Rust one in `engine/prism/`, compiled to WebAssembly. This page names the TypeScript systems that it was ported from and is compared with.
 
 ## Authority map
 
@@ -65,8 +65,6 @@ Identical authoritative inputs, seed, and ordered commands should produce the sa
 
 ## Prism Engine
 
-**Prism Engine is currently a target/conceptual umbrella architecture, not an integrated authoritative runtime object.** The accepted runtime remains `SimulationKernel` + `SimulationCore` + domain authorities + `GpuWorldRenderer`. Future Prism work must earn authority through the same implementation, determinism, persistence, migration, performance, and documentation gates as every other replacement.
+**Prism Engine is the game in Rust, in `engine/prism/`.** Players run it. The TypeScript simulation is its reference, and `npm run prism:test` checks that both make the same city tick by tick. A gameplay change goes into both until TypeScript is removed. [Prism in Rust](../PRISM_RUST.md) shows where each system is.
 
-The existing C++ mirror (`cpp/`) re-encodes and hashes snapshots of 11 domains that TypeScript has already calculated. It simulates none of them, and the game does not load it. All gameplay domains remain TypeScript-authoritative (`docs/cpp/NATIVE_AUTHORITY_STATE.json`).
-
-Rust is the chosen direction for new Prism work. The first step is an approved [flood trial](../superpowers/specs/2026-12-22-prism-rust-flood-trial-design.md); the C++ mirror stays until that trial is accepted. The [Prism design](../superpowers/specs/2026-12-15-prism-engine-design.md) still sets the authority gates and the domain order. The parity evidence validator checks that recorded parity values agree, but cannot establish their provenance.
+The C++ mirror (`cpp/`) re-encodes and hashes snapshots of 11 domains that TypeScript has already calculated. It simulates none of them, and the game does not load it.

@@ -56,8 +56,7 @@ npm run assets:policy
 npm run assets:check
 npm run build
 npm run test:smoke
-npm run test:smoke:urban-fabric
-npm run test:smoke:isometric
+npm run test:smoke:portable
 npm run dev
 npm run desktop
 ```

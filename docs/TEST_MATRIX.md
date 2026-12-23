@@ -27,12 +27,13 @@ The network-backed dependency audit is intentionally separate from `verify:fast`
 | Asset repository policy | `npm run assets:policy` | `acceptance` / Fast verification | Fast | Yes | Portable | Assets / repository |
 | Dependency security audit | `npm run security:audit` | `acceptance` / Dependency security audit | Network-backed | Yes in CI | Portable + npm registry | Supply chain |
 | Deterministic atlas source validation | `npm run assets:check` | `acceptance` / Asset source validation | Medium | Yes | Portable + Python/Pillow | Assets |
-| Production build | `npm run build` | `acceptance` / Production build | Medium | Yes | Portable | Build / presentation |
-| Phase 6 browser smoke | `npm run test:smoke` | `acceptance` / Portable browser and visual acceptance | Browser | Yes | Chromium | Gameplay integration |
-| Phase 7 browser smoke | `npm run test:smoke:phase7` | `acceptance` / Portable browser and visual acceptance | Browser | Yes | Chromium | Housing / land compatibility |
-| Urban Fabric browser smoke | `npm run test:smoke:urban-fabric` | `acceptance` / Portable browser and visual acceptance | Browser | Yes | Chromium | Cadastre / Save V9 |
-| Isometric interaction smoke | `npm run test:smoke:isometric` | `acceptance` / Portable browser and visual acceptance | Browser | Yes | Chromium | Presentation |
-| Isometric visual smoke | `python tests/smoke/isometric_visual_smoke.py` | `acceptance` / Portable browser and visual acceptance | Visual | Yes | Chromium | Presentation |
+| Production build | `npm run build` | `acceptance` / Production build | Medium | Yes | Portable + Rust | Build / presentation |
+| Rust game against its reference | `npm run prism:test` | `prism-rust` | Slow | Yes | Portable + Rust | All simulation domains |
+| Play, tools, businesses and saves | `npm run test:smoke` | `acceptance` / Portable browser and visual acceptance | Browser | Yes | Chromium | Gameplay integration |
+| Housing, parcels, policies and projects | `python tests/smoke/rust_housing_smoke.py` | `acceptance` / Portable browser and visual acceptance | Browser | Yes | Chromium | Housing / land |
+| Map tools, camera and drawing | `python tests/smoke/rust_map_smoke.py` | `acceptance` / Portable browser and visual acceptance | Browser | Yes | Chromium | Presentation |
+| Road wear | `python tests/smoke/rust_pavement_smoke.py` | `acceptance` / Portable browser and visual acceptance | Browser | Yes | Chromium | Transportation |
+| Sprite sheets, pictures of a town and signals | `python tests/smoke/rust_pictures_smoke.py` | `acceptance` / Portable browser and visual acceptance | Visual | Yes | Chromium | Presentation |
 | Portable smoke aggregate | `npm run test:smoke:portable` | `acceptance` / Portable browser and visual acceptance | Browser/visual | Yes | Chromium | Cross-domain |
 | Full portable acceptance | `npm run verify:full` | CI is deliberately decomposed into the same constituent gates | Full | Yes for completion | Portable + Chromium | Repository-wide |
 | C++ GoogleTest/C ABI/N-API Debug suite | `ctest --test-dir cpp/build-msvc -C Debug --output-on-failure` | `native-msvc` / MSVC Debug tests | Native | Yes for Stack 0 | Windows/MSVC | Native migration substrate |
@@ -41,13 +42,13 @@ The network-backed dependency audit is intentionally separate from `verify:fast`
 | Clang ASan/UBSan suite | `ctest --test-dir cpp/build-clang --output-on-failure` after sanitizer configuration | `native-clang-sanitized` | Native/sanitizer | Yes for Stack 0 | Linux/Clang | Native correctness / UB |
 | Windows desktop launch/package | `npm run desktop:dist` + `node scripts/desktop-smoke.mjs release/win-unpacked/CivicFoundry.exe` | `Desktop Windows x64` / package | Platform | Yes | Windows x64 | Desktop host |
 | Desktop host smoke (development Electron) | `npm run test:desktop:smoke` | Local only | Platform | No | Electron | Desktop host |
-| BUG-06 tick recovery | `python tests/smoke/game_tick_recovery_smoke.py` after `npm run build` | Focused local smoke | Browser | No | Chromium | Preserves save, reloads in app, resumes a single frame loop |
+| BUG-06 tick recovery | `python tests/smoke/game_tick_recovery_smoke.py` after `npm run build:typescript` | Focused local smoke | Browser | No | Chromium | Preserves save, reloads in app, resumes a single frame loop |
 | BUG-06 startup/build failure paths | `node --experimental-strip-types --test tests/build_script.test.ts` | `acceptance` through `npm test` | Fast | Yes | Portable | Stubbed Electron lifecycle; compiler and atlas failure staging |
 | PRF-06 hardware reference tiers | `node --experimental-strip-types --test tests/build_script.test.ts` | `acceptance` through `npm test` | Fast | Yes | Portable | Desktop hardware policy |
 
 ## Native migration prerequisites
 
-Stack 0 pins the vcpkg registry baseline in `cpp/vcpkg.json`. Configure the native project with CMake 3.30+ and the vcpkg toolchain. The production gameplay runtime remains TypeScript-authoritative; native tests validate the migration substrate and shadow parity only.
+Stack 0 pins the vcpkg registry baseline in `cpp/vcpkg.json`. Configure the native project with CMake 3.30+ and the vcpkg toolchain. Players run the Rust game in `engine/prism/`; native C++ tests validate the migration substrate and shadow parity only.
 
 Example Debug configuration:
 

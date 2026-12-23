@@ -45,7 +45,7 @@ covers the exact season boundaries, unchanged wetness, terrain/cover order,
 demolition, balanced service and load cap, water isolation, read-only inspection,
 frozen legacy demand and next-pass Save V28 replay.
 
-After `npm run build`, run
+After `npm run build:typescript`, run
 `python tests/smoke/env01_seasonal_heat_smoke.py` (set
 `CIVIC_FOUNDRY_CHROMIUM` if needed). It opens the compiled game's real tile
 inspector at two viewports and verifies paved-vs-open air, cooling power and a

@@ -1,0 +1,127 @@
+"""Opens the game in Rust in a browser, for the smokes named rust_*_smoke.py."""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import os
+from contextlib import contextmanager
+from pathlib import Path
+from urllib.parse import urlparse
+
+from playwright.sync_api import Page, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[2]
+# Where `npm run build` puts the game.
+GAME = Path(os.environ.get("CIVIC_FOUNDRY_GAME", ROOT / "dist")).resolve()
+ORIGIN = "http://civic.test"
+SHEETS = 8
+
+
+def serve(route) -> None:
+    path = (GAME / (urlparse(route.request.url).path.lstrip("/") or "index.html")).resolve()
+    if GAME not in path.parents or not path.is_file():
+        route.fulfill(status=404, body="not found")
+        return
+    kind = "application/wasm" if path.suffix == ".wasm" else mimetypes.guess_type(path.name)[0]
+    route.fulfill(
+        status=200, body=path.read_bytes(), content_type=kind or "application/octet-stream",
+    )
+
+
+class Game:
+    """The page and `window.__civicApp` on it."""
+
+    def __init__(self, page: Page) -> None:
+        self.page = page
+
+    def call(self, method: str, *values):
+        return self.page.evaluate(
+            "([method, values]) => window.__civicApp[method](...values)", [method, list(values)],
+        )
+
+    def state(self) -> dict:
+        return json.loads(self.call("state"))
+
+    def save(self) -> dict:
+        return json.loads(self.call("save"))
+
+    def load(self, save: dict) -> None:
+        self.call("load", json.dumps(save))
+        self.settle()
+
+    def settle(self) -> None:
+        """Waits until the game has drawn what changed."""
+        self.page.evaluate(
+            "() => new Promise(done => requestAnimationFrame("
+            "() => requestAnimationFrame(() => requestAnimationFrame(done))))",
+        )
+
+    def open_plain(self, width: int, height: int, seed: int, funds: float) -> None:
+        self.call("openPlain", width, height, seed, funds)
+        self.settle()
+
+    def use(self, tool: str, start: tuple[int, int], end: tuple[int, int] | None = None) -> None:
+        """Drags a tool over the map without the pointer. Fails if the game refuses."""
+        self.page.evaluate(
+            """([tool, from, to]) => {
+              const cell = it => new Uint32Array(it);
+              window.__civicApp.useTool(tool, cell(from), cell(to));
+            }""",
+            [tool, list(start), list(end or start)],
+        )
+
+    def step(self, ticks: int) -> None:
+        self.call("step", ticks)
+        self.settle()
+
+    def on_page(self, x: float, y: float) -> tuple[float, float]:
+        """The middle of a cell on the page."""
+        point = self.page.evaluate("([x, y]) => [...window.__civicApp.point(x, y)]", [x, y])
+        box = self.page.get_by_test_id("world-canvas").bounding_box()
+        assert box, "the map has no place on the page"
+        return box["x"] + point[0], box["y"] + point[1]
+
+    def click_cell(self, x: int, y: int) -> None:
+        """Clicks a cell with the pointer, after moving it to where no panel covers it."""
+        self.call("lookAt", x, y)
+        self.settle()
+        at = self.on_page(x, y)
+        covered_by = self.page.evaluate("([x, y]) => document.elementFromPoint(x, y)?.id", at)
+        assert covered_by == "world", (covered_by, at)
+        self.page.mouse.click(*at)
+
+    def notice(self) -> str:
+        return self.page.locator("#notification").text_content() or ""
+
+
+@contextmanager
+def open_game(width: int = 1680, height: int = 1050, start: str = "play", may_fail: bool = False):
+    """A city on a page, started with a button of the menu.
+
+    Fails at the end if the browser reported an error, unless it `may_fail`.
+    """
+    if not (GAME / "game").is_dir():
+        raise RuntimeError(f"there is no build of the game in Rust in {GAME}")
+    errors: list[str] = []
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            executable_path=os.environ.get("CIVIC_FOUNDRY_CHROMIUM"), headless=True,
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        page = browser.new_page(viewport={"width": width, "height": height})
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on(
+            "console",
+            lambda message: errors.append(message.text) if message.type == "error" else None,
+        )
+        page.route(ORIGIN + "/**", serve)
+        page.goto(ORIGIN + "/")
+        page.wait_for_function(
+            "count => window.__civicApp && JSON.parse(window.__civicApp.state()).sheets === count",
+            arg=SHEETS,
+        )
+        page.locator(f'#city-menu [data-do="{start}"]').click()
+        yield Game(page)
+        browser.close()
+    assert may_fail or not errors, errors

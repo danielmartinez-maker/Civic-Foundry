@@ -29,7 +29,7 @@ building, its additional cooling demand in simulation power units.
 ## Verification
 
 Run `node --experimental-strip-types --test tests/world-foundation-integration.test.ts`
-and `npm run verify:fast`. After `npm run build`, run
+and `npm run verify:fast`. After `npm run build:typescript`, run
 `python tests/smoke/env07_climate_scenario_smoke.py`. The smoke uses both
 1600×1000 and 1024×650 viewports and checks keyboard input, bounded comparisons,
 the empty/out-of-bounds cases and unchanged saved city state.

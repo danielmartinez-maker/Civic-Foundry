@@ -1,0 +1,333 @@
+//! The game while it runs.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use prism_city::city::City;
+use prism_domain::world::raster::TerrainRaster;
+use prism_game::alerts;
+use prism_game::overlays::{Layer, View};
+use prism_game::panels::economy;
+use prism_game::panels::housing::Sample;
+use prism_game::scene::art::Sheet;
+use prism_game::scene::camera::{Lay, Point};
+use prism_game::scene::mesh::Mesh;
+use prism_game::scene::show::{Show, Wish};
+use prism_game::tools::{TOOLS, ToolSpec};
+use wasm_bindgen::closure::Closure;
+use wasm_bindgen::{JsCast, JsValue};
+use web_sys::{HtmlCanvasElement, HtmlElement, HtmlImageElement, MediaQueryList};
+
+use crate::events;
+use crate::gl::Painter;
+use crate::hud::{BROKEN, Messages, Mood};
+use crate::inspector::Offers;
+use crate::layers::{Drawn, Fabric};
+use crate::map::{Cell, Gesture};
+use crate::menu::{self, Guide};
+use crate::page;
+use crate::storage::Storage;
+
+/// The longest time between two frames that the city catches up on.
+const LONGEST_FRAME_MS: f64 = 250.0;
+/// At normal speed.
+const TICKS_PER_MS: f64 = 0.01;
+const TICKS_PER_ROUND: u64 = 10;
+
+pub struct App {
+    pub city: City,
+    pub show: Show,
+    pub painter: Painter,
+    pub canvas: HtmlCanvasElement,
+    still: Option<MediaQueryList>,
+    /// Ticks that passed but were not simulated yet.
+    pub due: f64,
+    last_frame_ms: f64,
+    /// Changes whenever the player changed the city.
+    pub edits: u64,
+    pub needs_frame: bool,
+    /// How often the map was drawn.
+    pub frames: u64,
+    /// After a tick failed, until the player opens another city.
+    pub is_broken: bool,
+    /// The last group of ticks after which the panels were written.
+    pub round: Option<u64>,
+    pub storage: Storage,
+    pub messages: Messages,
+    /// The panel that is open.
+    pub panel: Option<String>,
+
+    pub tool: &'static ToolSpec,
+    /// The button that gets the focus back after a tool was used with the keyboard.
+    pub tool_button: Option<HtmlElement>,
+    pub gesture: Option<Gesture>,
+    /// The cells that the map highlights.
+    pub path: Vec<Cell>,
+    pub selected: Option<Cell>,
+    pub offers: Offers,
+
+    /// What the map shows on top of the city.
+    pub view: Option<View>,
+    pub fabric: Option<Fabric>,
+    /// The parcel that the map outlines with a layer for the division of land.
+    pub parcel: Option<String>,
+    /// When the legend was written, and after how many edits.
+    pub legend_key: (u64, u64),
+    /// What the picture of homes was drawn from.
+    pub homes: Option<Drawn>,
+    pub baseline: Option<Sample>,
+
+    /// Which outside connection comes next.
+    pub next_connection: usize,
+    /// Which one of each kind on the streets comes next.
+    pub found: [usize; 6],
+    pub raster: Option<TerrainRaster>,
+    /// Counts files with ground, so that an earlier one that takes longer changes nothing.
+    pub imports: u32,
+    pub guide: Guide,
+    /// Whether the page itself opened the comparison of taxes just now.
+    pub has_opened_taxes: bool,
+}
+
+pub type Shared = Rc<RefCell<App>>;
+
+/// Opens a city on the page and lets it run.
+pub fn start(city: City) -> Result<(), JsValue> {
+    let canvas: HtmlCanvasElement = page::find("#world").ok_or("no map on the page")?;
+    let app = App {
+        city,
+        show: Show::default(),
+        painter: Painter::new(canvas.clone())?,
+        canvas,
+        still: page::window().match_media("(prefers-reduced-motion: reduce)")?,
+        due: 0.0,
+        last_frame_ms: now(),
+        edits: 0,
+        needs_frame: true,
+        frames: 0,
+        is_broken: false,
+        round: None,
+        storage: Storage::default(),
+        messages: Messages::default(),
+        panel: None,
+        tool: &TOOLS[0],
+        tool_button: None,
+        gesture: None,
+        path: Vec::new(),
+        selected: None,
+        offers: Offers::default(),
+        view: None,
+        fabric: None,
+        parcel: None,
+        legend_key: (0, 0),
+        homes: None,
+        baseline: None,
+        next_connection: 0,
+        found: [0; 6],
+        raster: None,
+        imports: 0,
+        guide: Guide::default(),
+        has_opened_taxes: false,
+    };
+    let app = Rc::new(RefCell::new(app));
+    app.borrow_mut().show_all();
+    events::wire(&app)?;
+    load_sheets(&app)?;
+    watch_context(&app)?;
+    crate::hooks::expose(&app)?;
+    run(app)
+}
+
+pub fn now() -> f64 {
+    page::window().performance().map_or(0.0, |it| it.now())
+}
+
+type Step = Closure<dyn FnMut(f64)>;
+
+/// Calls the app for each frame.
+fn run(app: Shared) -> Result<(), JsValue> {
+    let next: Rc<RefCell<Option<Step>>> = Rc::default();
+    let this = next.clone();
+    let step = move |time| {
+        // First, so that the game goes on if this frame fails.
+        if let Some(step) = this.borrow().as_ref() {
+            request(step);
+        }
+        app.borrow_mut().frame(time);
+    };
+    let step = next
+        .borrow_mut()
+        .insert(Closure::new(step))
+        .as_ref()
+        .clone();
+    page::window().request_animation_frame(step.unchecked_ref())?;
+    Ok(())
+}
+
+fn request(step: &Step) {
+    let step = step.as_ref().unchecked_ref();
+    if let Err(error) = page::window().request_animation_frame(step) {
+        web_sys::console::error_1(&error);
+    }
+}
+
+/// Until a sheet is there, plain shapes stand for its pictures.
+fn load_sheets(app: &Shared) -> Result<(), JsValue> {
+    for sheet in Sheet::ALL {
+        let image = HtmlImageElement::new()?;
+        let (app, loaded) = (app.clone(), image.clone());
+        let done = Closure::once_into_js(move || {
+            let mut app = app.borrow_mut();
+            match app.painter.add_sheet(sheet, loaded) {
+                Ok(()) => app.show.add_sheet(sheet),
+                Err(error) => web_sys::console::error_1(&error),
+            }
+        });
+        image.set_onload(Some(done.unchecked_ref()));
+        image.set_src(&format!("./assets/atlases/{}.png", sheet.name()));
+    }
+    Ok(())
+}
+
+fn watch_context(app: &Shared) -> Result<(), JsValue> {
+    let canvas = app.borrow().canvas.clone();
+    // Otherwise the browser never gives it back.
+    let lost = Closure::<dyn Fn(web_sys::Event)>::new(|event: web_sys::Event| {
+        event.prevent_default();
+    });
+    let app = app.clone();
+    let restored = Closure::<dyn Fn()>::new(move || {
+        let mut app = app.borrow_mut();
+        if let Err(error) = app.painter.restore() {
+            web_sys::console::error_1(&error);
+        }
+        app.needs_frame = true;
+    });
+    let lost = lost.into_js_value();
+    let restored = restored.into_js_value();
+    canvas.add_event_listener_with_callback("webglcontextlost", lost.unchecked_ref())?;
+    canvas.add_event_listener_with_callback("webglcontextrestored", restored.unchecked_ref())
+}
+
+impl App {
+    /// Fills the page for the first time.
+    fn show_all(&mut self) {
+        self.pick_tool("inspect");
+        self.look_at_middle(false);
+        self.show_rates();
+        self.show_lines(None);
+        self.show_policy();
+        self.show_inspector();
+        self.show_legend();
+        self.open_menu(true);
+    }
+
+    /// Must be called after each change of the city by the player.
+    pub fn edited(&mut self) {
+        self.edits += 1;
+        self.needs_frame = true;
+    }
+
+    /// Whether the player prefers that things do not move.
+    pub fn is_still(&self) -> bool {
+        self.still.as_ref().is_some_and(MediaQueryList::matches)
+    }
+
+    pub fn lay(&self) -> Lay {
+        let grid = &self.city.world.terrain().grid;
+        Lay {
+            width: grid.width,
+            height: grid.height,
+            turn: self.show.camera.turn(),
+        }
+    }
+
+    fn frame(&mut self, time: f64) {
+        let passed = (time - self.last_frame_ms).clamp(0.0, LONGEST_FRAME_MS);
+        self.last_frame_ms = time;
+        if self.is_broken {
+            return;
+        }
+        if self.city.speed() > 0.0 && !menu::is_menu_open() {
+            self.due += passed * TICKS_PER_MS * self.city.speed();
+            if self.due >= 1.0 && !self.run_ticks() {
+                return;
+            }
+        }
+        self.show_hud();
+        self.draw(time);
+        self.show_passersby();
+        self.show_round();
+        self.refresh_legend();
+        page::write(r#"[data-debug="traffic"]"#, &alerts::traffic(&self.city));
+        self.tell_of_trouble();
+    }
+
+    /// Whether all went well.
+    fn run_ticks(&mut self) -> bool {
+        while self.due >= 1.0 {
+            self.due -= 1.0;
+            if let Err(error) = self.city.step() {
+                web_sys::console::error_1(&format!("A tick failed: {error:?}").into());
+                self.is_broken = true;
+                self.due = 0.0;
+                self.set_speed(0.0);
+                self.say(BROKEN, Mood::Bad);
+                return false;
+            }
+        }
+        self.tell_of_crashes();
+        self.follow_works();
+        true
+    }
+
+    /// Writes the panels that follow the city, but not with every tick.
+    fn show_round(&mut self) {
+        let round = Some(self.city.tick / TICKS_PER_ROUND);
+        if self.round == round {
+            return;
+        }
+        self.round = round;
+        if self.panel.as_deref() == Some("city") {
+            self.show_street_counts();
+        }
+        self.show_service();
+        page::write_html("[data-economy-summary]", &economy::html(&self.city));
+        self.show_housing();
+    }
+
+    fn draw(&mut self, time: f64) {
+        let place = self.canvas.get_bounding_client_rect();
+        let (width, height) = (place.width(), place.height());
+        if width <= 0.0 || height <= 0.0 {
+            return;
+        }
+        let wish = Wish {
+            // Homes have a picture of their own.
+            overlay: self.view.filter(|it| it.layer() != Layer::Housing),
+            parcel: self.parcel.as_deref(),
+            selected: self.selected,
+            path: &self.path,
+            speed: self.city.speed(),
+            tick_share: self.due,
+            now_ms: time,
+            is_still: self.is_still(),
+            screen: Point::new(width, height),
+            edits: self.edits,
+        };
+        let is_new = self.show.update(&self.city, &wish);
+        self.draw_homes(self.lay(), (width, height));
+        if !is_new && !self.needs_frame {
+            return;
+        }
+        self.needs_frame = false;
+        self.frames += 1;
+        let mut mesh = Mesh::default();
+        for part in self.show.frame() {
+            mesh.add(part, &self.show.camera);
+        }
+        let density = page::window().device_pixel_ratio().max(1.0);
+        let camera = &self.show.camera;
+        self.painter.draw(&mesh, camera, (width, height), density);
+    }
+}

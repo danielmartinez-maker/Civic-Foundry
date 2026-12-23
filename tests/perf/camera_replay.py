@@ -133,7 +133,7 @@ def main():
         parser.error("require at least one run and 12 frames")
     dist = ROOT / "dist"
     if not (dist / "src/main.js").is_file():
-        parser.error("dist build missing; run npm run build")
+        parser.error("dist build missing; run npm run build:typescript")
     source_head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     args = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] if opts.graphics == "software" else []
     with sync_playwright() as p:
