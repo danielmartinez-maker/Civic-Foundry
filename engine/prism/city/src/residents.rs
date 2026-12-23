@@ -1,5 +1,4 @@
-//! Who lives where: people move in, move to better homes, lose them and look for
-//! new ones. From `HousingRelocationSystem.ts` and `HousingChoiceSystem.ts`.
+//! Who lives where: people move in, move to better homes, lose them and look for new ones.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};

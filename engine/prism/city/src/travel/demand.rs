@@ -1,6 +1,5 @@
-//! Who wants to travel, from `TripGenerationSystem.ts` and `SimulationCoreBase.ts`.
-//! Every home sends out the same trips, but some households travel more than others,
-//! and not everyone has a car or can walk far.
+//! Who wants to travel. Every home sends out the same trips, but some households travel
+//! more than others, and not everyone has a car or can walk far.
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;

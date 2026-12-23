@@ -1,5 +1,7 @@
 # ANA-03 / 25959: development project appraisal
 
+> The scripts and tests named here belonged to the TypeScript game, which is [retired](adr/0005-retire-typescript.md). They are in commit `0926cf72`.
+
 Select a building with an active financed project. Its Inspector uses the
 existing development finance pro forma and its scheduled completion tick. The break-even exit value
 is the pro forma total cost, including costs and carry already in the book.

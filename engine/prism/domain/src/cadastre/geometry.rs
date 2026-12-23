@@ -1,8 +1,7 @@
-//! Polygon arithmetic for parcels, ported from `Geometry.ts`.
+//! Polygon arithmetic for parcels.
 //!
-//! Points are snapped to whole centimeters and kept in meters. Sums are taken
-//! in meters, in the game's order, because areas must equal the game's to the
-//! last bit.
+//! Points are snapped to whole centimeters and kept in meters. Sums are taken in meters, in
+//! the game's order, because areas must equal the game's to the last bit.
 
 use std::cmp::Ordering;
 
@@ -88,8 +87,7 @@ pub fn polygon_centroid(ring: &[WorldPoint]) -> Result<WorldPoint, P2AError> {
     })
 }
 
-/// `hasSelfIntersection` in `CadastralValidator.ts`: whether two sides that are
-/// not neighbors touch.
+/// Whether two sides that are not neighbors touch.
 pub fn ring_self_intersects(ring: &[WorldPoint]) -> Result<bool, P2AError> {
     let ring = normalize_ring(ring)?;
     let side = |index: usize| (ring[index], ring[(index + 1) % ring.len()]);

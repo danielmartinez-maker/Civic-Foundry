@@ -1,4 +1,4 @@
-//! Where water flows, from `DepressionResolver.ts` and `DrainageGraph.ts`.
+//! Where water flows.
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
@@ -90,8 +90,8 @@ impl Eq for Spill {}
 
 impl Ord for Spill {
     fn cmp(&self, other: &Self) -> Ordering {
-        // Elevations are finite. `partial_cmp` treats -0 and 0 as equal, as
-        // TypeScript does; `total_cmp` would not.
+        // Elevations are finite. `partial_cmp` treats -0 and 0 as equal;
+        // `total_cmp` would not.
         other
             .elevation
             .partial_cmp(&self.elevation)
@@ -227,8 +227,8 @@ pub fn receiver_index(receiver: i32, count: usize) -> Result<Option<usize>, Drai
 }
 
 /// Orders cells from upstream to downstream, always taking the lowest-numbered
-/// ready cell. That order decides floating-point rounding, so it must match
-/// TypeScript.
+/// ready cell. That order decides floating-point rounding, so another one
+/// changes maps.
 pub fn downstream_order(receiver: &[i32]) -> Result<Vec<u32>, DrainageError> {
     let count = receiver.len();
     let mut waiting_on = vec![0_u32; count];

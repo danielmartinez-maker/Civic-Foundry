@@ -1,5 +1,4 @@
-//! Staff, wear and repairs of service facilities, from `CivicInstitutionSystem`
-//! in `ServiceFacilitySystem.ts`.
+//! Staff, wear and repairs of service facilities.
 
 use prism_domain::js_math::round;
 use serde::{Deserialize, Serialize};

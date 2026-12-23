@@ -1,4 +1,4 @@
-//! The budget page, from `GameApp.ts`.
+//! The budget page.
 
 use prism_city::budget::{Grade, operating_credit};
 use prism_city::city::City;

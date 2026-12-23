@@ -1,5 +1,4 @@
-//! How wet the roads are, from `transportationWeatherWetness` in
-//! `TransportNetworkStore.ts`.
+//! How wet the roads are.
 
 /// The weather stays the same for this long.
 const WINDOW_TICKS: u64 = 240;

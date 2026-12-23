@@ -119,9 +119,9 @@ fn decodes_supported_envelope_without_semantic_validation() {
 }
 
 #[test]
-fn preserves_live_typescript_world_wire_literals_and_fields() {
+fn preserves_world_wire_literals_and_fields() {
     let decoded = decode_envelope_json(live_world_wire_envelope_json())
-        .expect("current TypeScript world wire contract should decode");
+        .expect("world wire contract should decode");
     let world = serde_json::to_value(decoded.world).expect("world wire should serialize");
 
     assert_eq!(world["terrain"]["samples"][0]["soilClass"], "rock");

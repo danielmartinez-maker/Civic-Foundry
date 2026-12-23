@@ -1,4 +1,4 @@
-//! Where vehicles are on the map, from `VehicleRenderer.ts` and the renderers beside it.
+//! Where vehicles are on the map.
 
 use prism_domain::compat::city_save::{SavedDuty, SavedResponderKind};
 use prism_domain::transit::TransitMode;

@@ -1,4 +1,4 @@
-//! What of the map is on the screen, from `IsometricCulling.ts`.
+//! What of the map is on the screen.
 
 use super::art::Picture;
 use super::camera::Point;

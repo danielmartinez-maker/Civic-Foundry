@@ -96,7 +96,7 @@ fn sprite_text(art: &Catalog, layer: &str, sprite: &Sprite) -> String {
     .join("\t")
 }
 
-/// What [`Show::frame`] has, one per line, for comparisons with the game.
+/// What [`Show::frame`] has, one per line, for tests.
 pub fn frame_text(show: &Show, is_new: bool) -> String {
     let camera = &show.camera;
     let pan = camera.pan();

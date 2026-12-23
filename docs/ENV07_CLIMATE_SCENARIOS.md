@@ -1,5 +1,7 @@
 # ENV-07 / 90213: Illustrative warming scenarios
 
+> The scripts and tests named here belonged to the TypeScript game, which is [retired](adr/0005-retire-typescript.md). They are in commit `0926cf72`.
+
 Open **City → Climate scenario**, enter a tile's Inspector coordinates, and
 choose **Now**, **10**, **25**, or **50 years**. The result compares the unforced
 baseline and the chosen warming path at the same sample tick. It lists regional

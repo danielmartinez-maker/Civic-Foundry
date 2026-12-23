@@ -1,5 +1,5 @@
-//! What players can change about a place, as HTML, from the `bind…` methods of
-//! `GameApp.ts`. Everything is empty where it does not apply.
+//! What players can change about a place, as HTML. Everything is empty where it does not
+//! apply.
 
 use prism_city::city::City;
 use prism_city::city::RenewalRefusal;

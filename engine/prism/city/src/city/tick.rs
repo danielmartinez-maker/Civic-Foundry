@@ -1,5 +1,4 @@
-//! Everything that happens in a tick, from `runLegacyV7Tick` in
-//! `LegacySimulationCoreBase.ts` and the systems that `SimulationCore.ts` adds to it.
+//! Everything that happens in a tick.
 
 use std::collections::HashSet;
 

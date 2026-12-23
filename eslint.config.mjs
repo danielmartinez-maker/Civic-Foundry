@@ -1,7 +1,4 @@
 import js from "@eslint/js";
-import tseslint from "typescript-eslint";
-
-const typeScriptFiles = ["src/**/*.ts", "tests/**/*.ts"];
 
 export default [
   {
@@ -10,38 +7,21 @@ export default [
       "node_modules/**",
       ".worktrees/**",
       "test-artifacts/**",
+      "engine/**",
     ],
   },
   {
-    files: typeScriptFiles,
-    languageOptions: {
-      parser: tseslint.parser,
-    },
-    plugins: {
-      "@typescript-eslint": tseslint.plugin,
-    },
+    files: ["**/*.mjs"],
     rules: {
       ...js.configs.recommended.rules,
+      // Browser, Node and Electron names are not told apart here.
       "no-undef": "off",
-      "no-unused-vars": "off",
-      "no-empty": "warn",
-      "no-useless-assignment": "warn",
-      "no-debugger": "error",
       "no-eval": "error",
       "no-new-func": "error",
-      "prefer-const": "warn",
-      "@typescript-eslint/consistent-type-imports": [
-        "warn",
-        { prefer: "type-imports" },
-      ],
-      "@typescript-eslint/no-explicit-any": "warn",
-      "@typescript-eslint/no-unused-vars": [
-        "warn",
-        {
-          argsIgnorePattern: "^_",
-          varsIgnorePattern: "^_",
-        },
-      ],
+      // `build.mjs` reports both errors in one.
+      "preserve-caught-error": "off",
+      "prefer-const": "error",
+      "no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
     },
   },
 ];

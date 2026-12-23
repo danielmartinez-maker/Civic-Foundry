@@ -1,4 +1,4 @@
-//! Lines and stops of public transport, from `TransitOverlayLayer.ts`.
+//! Lines and stops of public transport.
 
 use prism_city::city::City;
 use prism_city::economy::names::Number;

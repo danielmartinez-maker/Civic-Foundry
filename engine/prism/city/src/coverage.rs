@@ -1,5 +1,4 @@
-//! How well services reach buildings, from `ServiceAccessibilitySystem.ts` and
-//! `EducationSystem.ts`.
+//! How well services reach buildings.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};

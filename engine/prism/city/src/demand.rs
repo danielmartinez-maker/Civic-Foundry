@@ -1,4 +1,4 @@
-//! How much the city wants more of each kind of building, from `DemandSystem.ts`.
+//! How much the city wants more of each kind of building.
 
 use prism_domain::compat::city_save::ByZone;
 use prism_domain::economy::Employment;

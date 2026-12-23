@@ -55,9 +55,9 @@ const NUMBERED_GAME_VERSIONS: [&str; 26] = [
     "0.34.0-alternate-feeder-isolation",
 ];
 const OLDEST_NUMBERED_VERSION: usize = 9;
-/// The game that writes `SAVE_FORMAT`, as in `src/save/save.ts`.
+/// The game that writes `SAVE_FORMAT`.
 pub const GAME_VERSION: &str = "0.35.0";
-/// Matches `SAVE_FORMAT` in `src/save/save.ts`.
+/// The format of saves. `docs/SAVE_FORMAT.md` says when it may go up.
 pub const SAVE_FORMAT: u32 = 1;
 /// First numbered version that saves `transportation3R`.
 const FIRST_WITH_JUNCTIONS: u32 = 10;
@@ -1623,7 +1623,7 @@ fn read_earthworks(
     })
 }
 
-/// Applies the same rules as `hydrateCore` in `src/save/save.ts`.
+/// Accepts the current format, and the versions that came before formats.
 fn read_marker(header: SaveHeader) -> Result<SaveMarker, P2AError> {
     let Some(format) = header.save_format else {
         return read_numbered_marker(header.save_version, header.game_version);

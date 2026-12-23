@@ -1,5 +1,7 @@
 # PRF-02 — Memory, Save, and Spatial Index Budgets
 
+> The scripts and tests named here belonged to the TypeScript game, which is [retired](adr/0005-retire-typescript.md). They are in commit `0926cf72`.
+
 **Work package:** PRF-02 / claim 81873. This adds read-only diagnostics for the currently authoritative TypeScript simulation. It does not modify saves, spatial index internals, simulation scheduling, or gameplay state. The existing `GeometryIndex` is derived from `WorldFoundation`; the index is not an independent authority.
 
 ## Run a reproducible sample

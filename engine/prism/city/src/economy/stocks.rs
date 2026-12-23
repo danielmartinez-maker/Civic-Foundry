@@ -1,5 +1,4 @@
-//! Goods that firms hold, use and make, from `InventorySystem.ts` and
-//! `ProductionSystem.ts`.
+//! Goods that firms hold, use and make.
 
 use prism_domain::economy::{Commodity, FirmKind, Stock};
 use prism_world::js_math::clamp01;

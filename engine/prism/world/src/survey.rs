@@ -1,6 +1,5 @@
-//! Read-only advice about a cell: what can be dug, where its rain goes, whether
-//! it suits building, and what paving it does to a storm. From
-//! `WorldFoundation.ts`, `SoilModel.ts` and `HydrologyModel.ts`.
+//! Read-only advice about a cell: what can be dug, where its rain goes, whether it suits
+//! building, and what paving it does to a storm.
 
 use crate::drainage::NO_RECEIVER;
 use crate::flood::{FloodError, FloodResult, Storm};
