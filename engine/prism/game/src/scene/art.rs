@@ -513,7 +513,6 @@ impl Catalog {
         &entry.expect("all pictures have names").name
     }
 
-    /// The pictures of a kind, for `choose`.
     /// Which of the styles a picture has, from 0. Only for pictures with a side in their name.
     pub fn style(&self, picture: Picture) -> usize {
         let name = self.name(picture);
@@ -524,6 +523,7 @@ impl Catalog {
         style.map_or(0, |style: usize| style - 1)
     }
 
+    /// The pictures of a kind, for `choose`.
     pub fn of(&self, kind: Kind) -> &[Picture] {
         let kinds = self.kinds.iter().find(|(it, _)| *it == kind);
         &kinds.expect("all kinds have pictures").1

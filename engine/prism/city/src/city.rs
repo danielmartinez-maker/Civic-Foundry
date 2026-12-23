@@ -7,7 +7,7 @@ use prism_domain::cadastre::generation::generate_parcels;
 use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::cadastre::resurvey::{SurveyRefusal, resurvey};
 use prism_domain::compat::city_save::{
-    ByZone, Quality, SavedEarthworks, SavedFieldServices, SavedParcelRules, SavedPolicy,
+    ByZone, Quality, SavedDuty, SavedEarthworks, SavedFieldServices, SavedParcelRules, SavedPolicy,
     SavedRevenue, SavedServiceQuality, Schooling, Settlement, Supplied, SupplyTotals, WasteBalance,
     import_city_save_json,
 };
@@ -83,6 +83,7 @@ use saving::{MapOrigin, Papers};
 
 pub mod building;
 pub mod earthworks;
+pub mod founding;
 pub mod insight;
 pub mod on_street;
 mod outlook;
@@ -93,7 +94,7 @@ mod property;
 mod renewal;
 mod saving;
 pub mod sights;
-pub(crate) mod streets;
+pub mod streets;
 mod tick;
 mod transit;
 mod travel;
@@ -564,7 +565,28 @@ impl City {
         let roads = Roads::load(&saved.roads, &world)?;
         let mut network = Network::build(&roads, world.terrain().grid.width);
         network.restore_bans(&saved.private_car_left_turn_bans)?;
-        let junctions = Junctions::load(saved.junctions, &network)?;
+        let mut junctions = Junctions::load(saved.junctions, &network)?;
+        junctions.restore_old_queues(&saved.old_queues, &network, |name| {
+            let cars = &saved.traffic.vehicles;
+            if let Some(car) = cars.iter().find(|it| it.id == name) {
+                return Some(
+                    car.edge_ids
+                        .get(car.current_edge_index + 1)
+                        .map(String::as_str),
+                );
+            }
+            let vehicles = &saved.field_services.vehicles;
+            let vehicle = vehicles.iter().find(|it| it.id == name)?;
+            let route = match vehicle.state {
+                SavedDuty::Returning => &vehicle.return_edge_ids,
+                _ => &vehicle.edge_ids,
+            };
+            Some(
+                route
+                    .get(vehicle.current_edge_index + 1)
+                    .map(String::as_str),
+            )
+        })?;
         let traffic = Traffic::load(saved.traffic, &network)?;
         let zones = Zones::load(&saved.zones, &world, &roads)?;
         let parcels = saved.land.mirror.cadastre;
@@ -2069,7 +2091,7 @@ fn load_hydrology(saved: &HydrologySnapshot) -> Result<Hydrology, CityError> {
 }
 
 /// Reads what is saved for each building. Nothing depends on buildings that are gone.
-fn by_cell<S, T: From<S>>(saved: HashMap<String, S>, grid: &Grid) -> HashMap<usize, T> {
+fn by_cell<S, T: From<S>>(saved: BTreeMap<String, S>, grid: &Grid) -> HashMap<usize, T> {
     let known = saved.into_iter().filter_map(|(building, value)| {
         let lot = building.strip_prefix("building:")?;
         Some((lot_cell(lot, grid)?, value.into()))

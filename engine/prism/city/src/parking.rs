@@ -221,6 +221,10 @@ impl Parking {
     }
 
     /// `survey` has to follow, so that prices change.
+    pub fn meter_rate(&self) -> f64 {
+        self.meter_rate
+    }
+
     pub fn set_meter_rate(&mut self, rate: f64) -> Result<(), InvalidMeterRate> {
         if !(0.0..=HIGHEST_METER_RATE).contains(&rate) {
             return Err(InvalidMeterRate);

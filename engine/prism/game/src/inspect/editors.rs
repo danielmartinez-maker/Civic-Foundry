@@ -2,9 +2,11 @@
 
 use prism_city::city::City;
 use prism_city::city::earthworks::EarthworksRefusal;
+use prism_city::junctions::ControlRefusal;
 use prism_city::roads::RoadKind;
-use prism_city::signals::Control;
+use prism_city::signals::{Control, SignalTiming};
 use prism_domain::compat::city_save::SavedSignalTiming;
+use prism_domain::js_math::MAX_SAFE_INTEGER;
 use prism_domain::parking::CurbRule;
 use prism_world::earthworks::{Earthworks, Operation, Quote, Refusal};
 
@@ -80,6 +82,19 @@ pub fn earthworks_refusal(refusal: EarthworksRefusal) -> &'static str {
     }
 }
 
+/// The cost of the work, and whether the city can pay it.
+pub fn earthworks_quote(
+    city: &City,
+    x: usize,
+    y: usize,
+    draft: EarthworksDraft,
+) -> (String, Option<Quote>) {
+    let quote = draft.at(x, y).map(|work| city.quote_earthworks(work));
+    let done = quote.as_ref().and_then(|quote| quote.as_ref().ok());
+    let done = done.filter(|quote| city.can_pay(quote.cost)).cloned();
+    (quote_text(quote.as_ref(), done.is_some()), done)
+}
+
 fn quote_text(quote: Option<&Result<Quote, EarthworksRefusal>>, is_affordable: bool) -> String {
     match quote {
         None => "Enter a valid operation, radius and step.".to_owned(),
@@ -137,6 +152,56 @@ fn option(value: &str, label: &str, chosen: &str) -> String {
     format!(r#"<option value="{value}"{selected}>{label}</option>"#)
 }
 
+/// The fields for a traffic light, in the order of `signal_timing`.
+pub const SIGNAL_FIELDS: [(&str, &str); 6] = [
+    ("cycleTicks", "Cycle"),
+    ("horizontalThroughTicks", "H through"),
+    ("horizontalLeftTicks", "H left"),
+    ("verticalThroughTicks", "V through"),
+    ("verticalLeftTicks", "V left"),
+    ("phaseOffsetTicks", "Offset"),
+];
+
+/// Reads what a player typed for a traffic light.
+pub fn signal_timing(fields: &[String; 6]) -> Result<SignalTiming, String> {
+    if fields.iter().any(|it| it.trim().is_empty()) {
+        return Err("A number is required for every signal timing field.".to_owned());
+    }
+    let mut ticks = [0; 6];
+    for ((text, (_, label)), ticks) in fields.iter().zip(SIGNAL_FIELDS).zip(&mut ticks) {
+        let number = number(text).filter(|it| it.fract() == 0.0 && *it >= 0.0);
+        let number = number.filter(|it| *it <= MAX_SAFE_INTEGER);
+        *ticks = number.ok_or(format!("{label} must be a whole number of ticks."))? as u64;
+    }
+    let [cycle, greens @ .., offset] = ticks;
+    if greens.contains(&0) {
+        return Err("Every green light must last at least 1 tick.".to_owned());
+    }
+    if greens.iter().sum::<u64>() != cycle {
+        return Err("The four green lights must add up to the cycle.".to_owned());
+    }
+    if offset >= cycle {
+        return Err("The offset must be shorter than the cycle.".to_owned());
+    }
+    let timing = SavedSignalTiming {
+        cycle_ticks: cycle,
+        horizontal_through_ticks: greens[0],
+        horizontal_left_ticks: greens[1],
+        vertical_through_ticks: greens[2],
+        vertical_left_ticks: greens[3],
+        phase_offset_ticks: offset,
+    };
+    let invalid = |_| "Signal timing rejected.".to_owned();
+    SignalTiming::try_from(timing).map_err(invalid)
+}
+
+pub fn signal_refusal(refusal: ControlRefusal) -> &'static str {
+    match refusal {
+        ControlRefusal::NoJunction => "not a road junction",
+        ControlRefusal::TooFewStreets => "only intersections of three or more roads take signals",
+    }
+}
+
 /// Empty where there is no traffic light.
 pub fn signals(city: &City, cell: usize) -> String {
     let junction = city.junction(cell);
@@ -144,27 +209,16 @@ pub fn signals(city: &City, cell: usize) -> String {
         return String::new();
     }
     let timing: SavedSignalTiming = city.junctions().timing(cell).into();
-    let fields = [
-        ("cycleTicks", "Cycle", timing.cycle_ticks),
-        (
-            "horizontalThroughTicks",
-            "H through",
-            timing.horizontal_through_ticks,
-        ),
-        (
-            "horizontalLeftTicks",
-            "H left",
-            timing.horizontal_left_ticks,
-        ),
-        (
-            "verticalThroughTicks",
-            "V through",
-            timing.vertical_through_ticks,
-        ),
-        ("verticalLeftTicks", "V left", timing.vertical_left_ticks),
-        ("phaseOffsetTicks", "Offset", timing.phase_offset_ticks),
+    let ticks = [
+        timing.cycle_ticks,
+        timing.horizontal_through_ticks,
+        timing.horizontal_left_ticks,
+        timing.vertical_through_ticks,
+        timing.vertical_left_ticks,
+        timing.phase_offset_ticks,
     ];
-    let fields = fields.map(|(field, label, ticks)| {
+    let fields = SIGNAL_FIELDS.iter().zip(ticks);
+    let fields = fields.map(|((field, label), ticks)| {
         format!(
             concat!(
                 r#"<label class="field-row signal-timing-row"><span>{label}</span>"#,
@@ -181,7 +235,7 @@ pub fn signals(city: &City, cell: usize) -> String {
             r#"<button class="action-btn" type="button" data-action="apply-signal-timing" data-testid="signal-timing-apply">Apply timing</button>"#,
             r#"<button class="action-btn ghost" type="button" data-action="reset-signal-timing" data-testid="signal-timing-reset">Reset to default</button></div>"#,
         ),
-        fields.concat()
+        fields.collect::<String>()
     )
 }
 

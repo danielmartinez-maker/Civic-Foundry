@@ -28,47 +28,82 @@ pub enum View {
     Housing(HousingView),
 }
 
-/// All views. The position of each is its code.
-const VIEWS: [View; 34] = [
-    View::Traffic(TrafficView::Congestion),
-    View::Traffic(TrafficView::Speed),
-    View::Traffic(TrafficView::Volume),
-    View::Traffic(TrafficView::Bottlenecks),
-    View::Service(ServiceView::Quality),
-    View::Service(ServiceView::Fire),
-    View::Service(ServiceView::Police),
-    View::Service(ServiceView::Healthcare),
-    View::Service(ServiceView::Education),
-    View::Service(ServiceView::Garbage),
-    View::Service(ServiceView::Landfills),
-    View::Transit(TransitView::Plain),
-    View::Transit(TransitView::Routes),
-    View::Transit(TransitView::Access),
-    View::Transit(TransitView::Ridership),
-    View::Transit(TransitView::Crowding),
-    View::Transit(TransitView::Wait),
-    View::Transit(TransitView::Reliability),
-    View::Transit(TransitView::ModeShare),
-    View::Transit(TransitView::Accessibility),
-    View::Economy(EconomyView::Health),
-    View::Economy(EconomyView::Jobs),
-    View::Economy(EconomyView::Production),
-    View::Economy(EconomyView::Shortages),
-    View::Economy(EconomyView::FreightVolume),
-    View::Economy(EconomyView::FreightRoutes),
-    View::Economy(EconomyView::LogisticsDelay),
-    View::Economy(EconomyView::Gateways),
-    View::Economy(EconomyView::TradeFlow),
-    View::Housing(HousingView::Affordability),
-    View::Housing(HousingView::Occupancy),
-    View::Housing(HousingView::Tenure),
-    View::Housing(HousingView::Relocation),
-    View::Housing(HousingView::Redevelopment),
+/// All views and what the page calls them within their kind. The position is the code.
+const VIEWS: [(&str, View); 34] = [
+    ("congestion", View::Traffic(TrafficView::Congestion)),
+    ("speed", View::Traffic(TrafficView::Speed)),
+    ("volume", View::Traffic(TrafficView::Volume)),
+    ("bottlenecks", View::Traffic(TrafficView::Bottlenecks)),
+    ("quality", View::Service(ServiceView::Quality)),
+    ("fire", View::Service(ServiceView::Fire)),
+    ("police", View::Service(ServiceView::Police)),
+    ("healthcare", View::Service(ServiceView::Healthcare)),
+    ("education", View::Service(ServiceView::Education)),
+    ("garbage", View::Service(ServiceView::Garbage)),
+    ("landfill-readiness", View::Service(ServiceView::Landfills)),
+    ("", View::Transit(TransitView::Plain)),
+    ("routes", View::Transit(TransitView::Routes)),
+    ("access", View::Transit(TransitView::Access)),
+    ("ridership", View::Transit(TransitView::Ridership)),
+    ("crowding", View::Transit(TransitView::Crowding)),
+    ("wait", View::Transit(TransitView::Wait)),
+    ("reliability", View::Transit(TransitView::Reliability)),
+    ("mode-share", View::Transit(TransitView::ModeShare)),
+    ("accessibility", View::Transit(TransitView::Accessibility)),
+    ("firm-health", View::Economy(EconomyView::Health)),
+    ("jobs", View::Economy(EconomyView::Jobs)),
+    ("production", View::Economy(EconomyView::Production)),
+    ("shortages", View::Economy(EconomyView::Shortages)),
+    ("freight-volume", View::Economy(EconomyView::FreightVolume)),
+    ("freight-routes", View::Economy(EconomyView::FreightRoutes)),
+    (
+        "logistics-delay",
+        View::Economy(EconomyView::LogisticsDelay),
+    ),
+    ("gateways", View::Economy(EconomyView::Gateways)),
+    ("trade-flow", View::Economy(EconomyView::TradeFlow)),
+    ("affordability", View::Housing(HousingView::Affordability)),
+    ("occupancy", View::Housing(HousingView::Occupancy)),
+    ("tenure", View::Housing(HousingView::Tenure)),
+    (
+        "relocation-pressure",
+        View::Housing(HousingView::Relocation),
+    ),
+    (
+        "redevelopment-pressure",
+        View::Housing(HousingView::Redevelopment),
+    ),
 ];
 
+/// What the player chooses a view from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layer {
+    Traffic,
+    Service,
+    Transit,
+    Economy,
+    Housing,
+}
+
 impl View {
+    pub fn layer(self) -> Layer {
+        match self {
+            Self::Traffic(_) => Layer::Traffic,
+            Self::Service(_) => Layer::Service,
+            Self::Transit(_) => Layer::Transit,
+            Self::Economy(_) => Layer::Economy,
+            Self::Housing(_) => Layer::Housing,
+        }
+    }
+
+    pub fn named(layer: Layer, name: &str) -> Option<Self> {
+        let mut views = VIEWS.iter().filter(|it| !it.0.is_empty());
+        let found = views.find(|it| it.1.layer() == layer && it.0 == name);
+        found.map(|it| it.1)
+    }
+
     pub fn from_code(code: u32) -> Option<Self> {
-        VIEWS.get(code as usize).copied()
+        VIEWS.get(code as usize).map(|it| it.1)
     }
 }
 

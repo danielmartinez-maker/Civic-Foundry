@@ -23,6 +23,10 @@ impl City {
         }
     }
 
+    pub fn meter_rate(&self) -> f64 {
+        self.parking.meter_rate()
+    }
+
     /// Multiplies what all parking costs, from 0 to 4.
     pub fn set_meter_rate(&mut self, rate: f64) -> Result<(), InvalidMeterRate> {
         self.parking.set_meter_rate(rate)?;

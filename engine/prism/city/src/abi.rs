@@ -16,6 +16,8 @@ use prism_domain::obstructions::{SavedObstructions, SavedWear};
 use prism_domain::parking::CurbRule;
 use prism_domain::transit::{DepotKind, StopKind, TransitMode};
 use prism_domain::travel::SavedTravel;
+use prism_domain::world::raster::TerrainRaster;
+use prism_world::terrain_generator::Preset;
 use prism_world::world::World;
 use serde::{Deserialize, Serialize};
 
@@ -56,6 +58,49 @@ const UNKNOWN_KIND: i32 = -1;
 const PROTECTED_PARCEL: i32 = 7;
 const SURVEY_FAILED: i32 = 8;
 const NO_ROUTE: i32 = -1;
+
+fn hand_out(city: Option<City>) -> *mut City {
+    city.map_or(ptr::null_mut(), |city| Box::into_raw(Box::new(city)))
+}
+
+/// The city that players start with, or the one with people in it. Returns null if that
+/// fails.
+#[unsafe(no_mangle)]
+pub extern "C" fn prism_city_scenario(is_living: bool) -> *mut City {
+    let city = if is_living {
+        City::living()
+    } else {
+        City::starter()
+    };
+    hand_out(city.ok())
+}
+
+/// An empty city on a map. `preset` is as for `prism_world_generate`. Returns null if there
+/// can be no such map.
+#[unsafe(no_mangle)]
+pub extern "C" fn prism_city_found(
+    seed: u32,
+    width: usize,
+    height: usize,
+    preset: u32,
+    funds: f64,
+) -> *mut City {
+    let world = Preset::from_code(preset)
+        .and_then(|preset| World::generate(seed, width, height, 30.0, preset).ok());
+    hand_out(world.and_then(|world| City::found(&world, funds).ok()))
+}
+
+/// An empty city on a player's own map, from UTF-8 JSON. Returns null if the map is not
+/// valid.
+///
+/// # Safety
+/// `text` must point to `length` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn prism_city_import(text: *const u8, length: usize) -> *mut City {
+    // SAFETY: the caller guarantees the bytes.
+    let raster = TerrainRaster::parse(unsafe { slice::from_raw_parts(text, length) });
+    hand_out(raster.ok().and_then(|it| City::found_on_import(&it).ok()))
+}
 
 /// Reads a save as UTF-8 JSON. Returns 0 and writes a city to `city_out`, or a
 /// `CityError` code.

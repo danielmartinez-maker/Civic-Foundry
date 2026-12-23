@@ -77,6 +77,7 @@ marked in the table or under Evidence.
 | What tools do, cost and answer | `game/src/tools.rs` | `ui/ToolController.ts`, `app/GameApp.ts` |
 | Data views of the map and their legends | `game/src/overlays/`, `game/src/scene/charts.rs` | the overlay layers in `rendering/` |
 | The map: ground, streets, buildings, vehicles, people, lights, cranes and the camera | `game/src/scene/` | `rendering/gpu/`, `rendering/isometric/`, `rendering/assets/` and the vehicle renderers |
+| New cities: the starter city, the populated city and maps that players import | `city/src/city/founding.rs` | `createStarterCity`, `createLivingCity` and the constructor of `SimulationCore.ts` |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
 
 The world is ported, except for scenario options that only tests use: custom borders,
@@ -93,10 +94,9 @@ is loaded, and change together or not at all. Zoning rules of single parcels are
 Rust cannot change them.
 
 Rust refuses saves with a service off the map, of an unknown kind or in another
-department than its kind has. The game loads those. It also refuses saves from before
-V10 in which vehicles wait at a junction, saves where a vehicle is listed twice at
-junctions or came at part of a tick, and saves where the streets of a car's or a service
-vehicle's trip do not follow each other or turn back. The same goes for calls and vehicles
+department than its kind has. The game loads those. It also refuses saves where a vehicle
+is listed twice at junctions or came at part of a tick, and saves where the streets of a
+car's or a service vehicle's trip do not follow each other or turn back. The same goes for calls and vehicles
 that contradict each other, such as two vehicles for one call. Rust also refuses saves where
 the people in homes and without one do not add up to the population. The game finds homes
 for the rest. The same goes for trucks that are past the end of their route or do not carry
@@ -111,7 +111,6 @@ Not ported yet:
 - Deleting a stop. The game can (`removeStop`), but only takes stops off lines.
 - Joining parcels because they are worth more together. The game works out which ones, as
   Rust does, but nothing in the game joins them yet (`executeSiteAssembly`).
-- Starting a new city.
 - Drawing the map on the graphics card. Rust lists what to draw and turns it into triangles.
 - The page around it all: buttons, keyboard, mouse, menus, files and messages about them.
 
@@ -242,6 +241,8 @@ Not ported yet:
 - 8,400 pictures of the map in each set had the same ground, streets, buildings, vehicles,
   people, lights and data views in the same places, with the camera moved, zoomed and
   turned. The comparison is of what to draw, before the graphics card draws it.
+- 20 new cities were the same at first and 60 to 600 ticks later: the starter city, the
+  populated city, one on each kind of map and 12 on imported maps.
 - Eleven deliberate mistakes in terrain editing, 18 in climate and surveys, 10 in imports,
   14 in roads and money, 15 in streets and routes, 26 in changes of the land, 41 in lots
   and buildings, 37 in utilities, 43 in services, 42 in junctions, 49 in cars and 54 in how
