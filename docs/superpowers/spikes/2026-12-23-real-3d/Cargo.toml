@@ -1,0 +1,17 @@
+[package]
+name="view3d"
+version="0.1.0"
+edition="2024"
+[lib]
+crate-type=["cdylib"]
+[dependencies]
+wgpu={version="31.0.1",default-features=false,features=["webgpu","wgsl","std"]}
+glam={version="0.34",features=["bytemuck"]}
+bytemuck={version="1",features=["derive"]}
+wasm-bindgen="=0.2.130"
+wasm-bindgen-futures="0.4"
+js-sys="0.3"
+web-sys={version="0.3",features=["HtmlCanvasElement","Window","Document","Performance","console"]}
+[profile.release]
+opt-level=3
+lto="thin"

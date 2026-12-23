@@ -1,0 +1,63 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Civic Foundry 3D test</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#0d141b;color:#eef2f4;font:15px/1.5 "Segoe UI",system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.panel{position:fixed;background:#0f1820e6;border:1px solid #ffffff24;border-radius:8px;padding:14px 16px}
+#bar{left:16px;top:16px;width:330px}h1{font-size:17px;margin:0 0 6px;font-weight:600}p{margin:0 0 10px;color:#c2ccd3}
+button{font:inherit;font-weight:600;background:#f0b64a;color:#1b1405;border:0;border-radius:6px;padding:8px 14px;cursor:pointer}button.quiet{background:#ffffff1f;color:#fff}
+button:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:2px}label{display:block;margin-top:12px;color:#c2ccd3}input{width:100%}
+#stats{margin-top:8px;font-variant-numeric:tabular-nums;color:#c2ccd3;font-size:13px}
+#result{left:50%;top:50%;transform:translate(-50%,-50%);width:min(660px,92vw);max-height:88vh;overflow:auto}
+table{border-collapse:collapse;width:100%;margin:8px 0 14px;font-variant-numeric:tabular-nums}td,th{text-align:right;padding:5px 8px;border-bottom:1px solid #ffffff1c}td:first-child,th:first-child{text-align:left}
+#note{left:50%;top:16px;transform:translateX(-50%);display:none}[hidden]{display:none!important}
+</style></head><body><canvas id="c" aria-label="3D view of a valley with a city"></canvas>
+<div class="panel" id="bar"><h1>Civic Foundry 3D test</h1><p id="say">Loading the valley…</p>
+<div id="tools" hidden><button id="run">Run the speed test</button><label>Time of day <input id="hour" type="range" min="0" max="24" step="0.05" value="16"></label><div id="stats"></div></div></div>
+<div class="panel" id="note" role="status"></div><div class="panel" id="result" hidden></div>
+<script type="module">
+/*MODULE*/
+const $=id=>document.getElementById(id),canvas=$('c'),q=new URLSearchParams(location.search);
+const size=()=>{const d=Math.min(devicePixelRatio||1,1.5);return[Math.round(innerWidth*d),Math.round(innerHeight*d)]};
+const bytes=async(id,zip)=>{const r=await fetch('data:application/octet-stream;base64,'+$(id).textContent.trim()).then(r=>r.arrayBuffer());$(id).remove();
+ return zip?new Uint8Array(await new Response(new Blob([r]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()):r};
+let game,cam={x:91,y:50,d:62,yaw:.5,tilt:.5},hour=16,bias=1,card='unknown',test=null,keys=new Set,frames=[],start=0;
+const fail=t=>{$('say').textContent=t};
+const views=[
+ {name:'Whole valley',hour:16,at:t=>({x:108,y:62,d:120,yaw:.1+t*.5,tilt:.42})},
+ {name:'City from above',hour:14,at:t=>({x:91,y:46,d:46-t*12,yaw:.6+t*.7,tilt:.72})},
+ {name:'Along the streets',hour:17.2,at:t=>({x:80+t*22,y:44.5,d:2.6,yaw:-1.6+t*.06,tilt:.13})},
+ {name:'City at night',hour:21.5,at:t=>({x:91,y:46,d:20,yaw:-.4+t*.8,tilt:.38})},
+ {name:'Double detail',hour:15,bias:2,at:t=>({x:91,y:46,d:32,yaw:2.2+t*.7,tilt:.5})}];
+const LONG=+(q.get('seconds')||11);
+const mid=(a,p)=>{const s=[...a].sort((x,y)=>x-y);return s[Math.min(s.length-1,Math.floor(s.length*p))]??0};
+function finish(){const rows=test.rows.map((r,i)=>{const f=r.f,avg=f.reduce((a,b)=>a+b,0)/f.length;return{view:views[i].name,fps:+(1000/avg).toFixed(1),low:+(1000/mid(f,.99)).toFixed(1),gpu:r.g.length?+mid(r.g,.5).toFixed(2):null,cpu:+mid(r.c,.5).toFixed(2),million:+(mid(r.t,.5)/1e6).toFixed(1)}});
+ const n=game.counts();const out={card,size:size().join('x'),mb:Math.round(game.memory()/1e6),buildings:n[0],trees:n[1],cars:n[2],rows};
+ const text=`Civic Foundry 3D test\nGraphics card: ${card}\nPicture: ${out.size}, buffers and targets ${out.mb} MB\n${n[0]} buildings, ${n[1]} trees, ${n[2]} cars\n`+rows.map(r=>`${r.view}: ${r.fps} fps, slowest 1% ${r.low} fps, card ${r.gpu??'?'} ms, processor ${r.cpu} ms, ${r.million} million triangles`).join('\n');
+ window.result=out;test=null;bias=1;$('bar').hidden=false;$('note').style.display='none';const b=$('result');b.hidden=false;b.innerHTML='<h1>Result</h1><p></p><table><thead><tr><th>View</th><th>Frames per second</th><th>Slowest 1%</th><th>Card, ms</th><th>Triangles</th></tr></thead><tbody></tbody></table><button id="copy">Copy the result</button> <button class="quiet" id="shut">Look around</button>';
+ b.querySelector('p').textContent='Graphics card: '+card+'. Copy this and paste it to Claude.';
+ for(const r of rows){const tr=document.createElement('tr');for(const v of[r.view,r.fps,r.low,r.gpu??'?',r.million+' M']){const td=document.createElement('td');td.textContent=v;tr.append(td)}b.querySelector('tbody').append(tr)}
+ $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(text);$('copy').textContent='Copied'}catch{const a=document.createElement('textarea');a.value=text;a.rows=9;a.style.width='100%';b.append(a);a.select()}};$('shut').onclick=()=>{b.hidden=true}}
+let last=0,lastGpu=-1;
+function tick(now){requestAnimationFrame(tick);const dt=now-last;last=now;const[w,h]=size();if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;game.resize(w,h)}
+ if(test){const el=(now-test.t0)/1000,k=Math.floor(el/LONG);if(document.hidden)test.hid=true;if(k>=views.length){finish()}else{const v=views[k],t=(el%LONG)/LONG;cam=v.at(t);hour=v.hour;bias=v.bias||1;$('note').textContent=`${k+1} of ${views.length}: ${v.name}`;
+  if(k!==test.k){test.k=k;test.skip=now+Math.min(1000,LONG*150)}else if(now>test.skip){const r=test.rows[k];r.f.push(dt);r.t.push(game.triangles());r.c.push(test.cpu);const g=game.gpu_ms();if(g>0&&g!==lastGpu)r.g.push(g);lastGpu=g}}}
+ else{const s=Math.min(dt,60)/1000*cam.d*.9;const f=[-Math.sin(cam.yaw),Math.cos(cam.yaw)],r=[Math.cos(cam.yaw),Math.sin(cam.yaw)];
+  const go=(a,b)=>{cam.x+=a*s;cam.y+=b*s};if(keys.has('w')||keys.has('arrowup'))go(...f);if(keys.has('s')||keys.has('arrowdown'))go(-f[0],-f[1]);if(keys.has('d')||keys.has('arrowright'))go(...r);if(keys.has('a')||keys.has('arrowleft'))go(-r[0],-r[1]);if(keys.has('q'))cam.yaw-=dt*.0012;if(keys.has('e'))cam.yaw+=dt*.0012}
+ cam.x=Math.min(236,Math.max(4,cam.x));cam.y=Math.min(140,Math.max(4,cam.y));
+ const a=performance.now();game.frame(cam.x,cam.y,cam.d,cam.yaw,cam.tilt,hour,(now-start)/1000,bias);if(test)test.cpu=performance.now()-a;
+ frames.push(dt);if(frames.length>=30){const avg=frames.reduce((a,b)=>a+b,0)/frames.length;$('stats').textContent=`${(1000/avg).toFixed(0)} fps, ${(game.triangles()/1e6).toFixed(1)} million triangles. ${card}`;frames=[]}}
+addEventListener('keydown',e=>{if(e.target.tagName!=='INPUT')keys.add(e.key.toLowerCase())});addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));addEventListener('blur',()=>keys.clear());
+canvas.addEventListener('contextmenu',e=>e.preventDefault());canvas.addEventListener('pointerdown',e=>canvas.setPointerCapture(e.pointerId));
+canvas.addEventListener('pointermove',e=>{if(!e.buttons||test)return;if(e.buttons&1&&!e.shiftKey){const s=cam.d*.85/innerHeight,x=-e.movementX*s,y=e.movementY*s/Math.max(.35,Math.sin(cam.tilt));cam.x+=Math.cos(cam.yaw)*x-Math.sin(cam.yaw)*y;cam.y+=Math.sin(cam.yaw)*x+Math.cos(cam.yaw)*y}else{cam.yaw-=e.movementX*.005;cam.tilt=Math.min(1.5,Math.max(.04,cam.tilt+e.movementY*.004))}});
+canvas.addEventListener('wheel',e=>{e.preventDefault();if(!test)cam.d=Math.min(260,Math.max(1,cam.d*Math.exp(Math.sign(e.deltaY)*.13)))},{passive:false});
+$('hour').oninput=e=>{hour=+e.target.value};
+$('run').onclick=()=>{$('result').hidden=true;$('bar').hidden=true;$('note').style.display='block';test={t0:performance.now(),k:-1,skip:0,cpu:0,rows:views.map(()=>({f:[],g:[],c:[],t:[]}))}};
+try{if(!navigator.gpu)throw'This browser has no WebGPU. Open this file with Google Chrome or Microsoft Edge.';
+ const a=await navigator.gpu.requestAdapter({powerPreference:'high-performance'});if(!a)throw'The browser found no graphics card that it can use. Open this file with Google Chrome or Microsoft Edge.';
+ card=[a.info.vendor,a.info.architecture,a.info.description].filter(Boolean).join(' ')||'unknown';
+ await new Promise(r=>setTimeout(r,30));await init({module_or_path:await bytes('wasm',false)});[canvas.width,canvas.height]=size();
+ game=await Proof.start(canvas,await bytes('data',true));window.game=game;
+ const n=game.counts();$('say').textContent=`${n[0].toLocaleString()} buildings and ${n[1].toLocaleString()} trees. Drag to move, right-drag to turn and tilt, wheel to zoom, or use W A S D, Q and E.`;
+ if(!/nvidia/i.test(card)){const p=document.createElement('p');p.textContent=`The browser uses "${card}", not the NVIDIA card.`;$('tools').prepend(p)}
+ $('tools').hidden=false;start=last=performance.now();window.view=(c,h)=>{Object.assign(cam,c);hour=h};if(!q.has('still'))requestAnimationFrame(tick);window.ready=true}catch(e){console.error(e);fail(typeof e==='string'?e:'The test could not start: '+(e.message||e))}
+</script><script type="application/octet-stream" id="wasm">/*WASM*/</script><script type="application/octet-stream" id="data">/*DATA*/</script></body></html>
