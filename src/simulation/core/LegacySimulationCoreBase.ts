@@ -691,6 +691,18 @@ export class LegacySimulationCore {
     return undefined;
   }
 
+  /** TRN-06 hooks: the V7 oracle does not plan with the time in mind. */
+  protected strollPlanner(): MobilityTickContext["routeStroll"] {
+    return undefined;
+  }
+
+  protected afterCarTripSubmitted(
+    _route: RouteResult,
+    _travelerWeight: number,
+  ): void {}
+
+  protected divertVehicles(): void {}
+
   /** Revision the economy uses to detect network changes (in-memory counter for the V7 oracle). */
   protected economyGraphRevision(): number {
     return this.transportationGraph.revision;
@@ -898,9 +910,11 @@ export class LegacySimulationCore {
 
     const crossingControl = this.crossingControl();
     const routeCycle = this.cycleRoutePlanner();
+    const routeStroll = this.strollPlanner();
     this.mobilitySnapshot = this.mobility.tick({
       ...(routeCycle ? { routeCycle } : {}),
       ...(crossingControl ? { crossingControl } : {}),
+      ...(routeStroll ? { routeStroll } : {}),
       tick: this.clock.tick,
       roadGraph: this.transportationGraph,
       transit: this.transit,
@@ -944,8 +958,10 @@ export class LegacySimulationCore {
           this.clock.tick,
           freeFlowTicks,
         );
+        this.afterCarTripSubmitted(route, travelerWeight);
       },
     });
+    this.divertVehicles();
 
     const edgeLoads = this.mergeEdgeLoads(
       this.serviceVehicles.edgeLoads(),

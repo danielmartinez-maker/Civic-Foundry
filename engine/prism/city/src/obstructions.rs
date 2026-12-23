@@ -51,7 +51,7 @@ pub struct Effect {
 }
 
 impl Effect {
-    const NONE: Self = Self {
+    pub(crate) const NONE: Self = Self {
         open_share: 1.0,
         delay: 0.0,
         has_no_lanes: false,

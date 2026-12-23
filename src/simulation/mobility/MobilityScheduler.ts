@@ -110,6 +110,16 @@ export type MobilityTickContext = Readonly<{
     segment?: TravelerSegment,
   ) => number | null;
   /**
+   * TRN-06: the way on foot or by bicycle that people like best, with waits at junctions.
+   * These decide where people go, but not whether. Without this, they take the shortest way.
+   */
+  routeStroll?: (
+    mode: "walk" | "cycle",
+    trip: MobilityPersonTrip,
+    startNodeId: string,
+    endNodeId: string,
+  ) => readonly string[] | null;
+  /**
    * 5R.2: weighted traveler segments (income band, car access, reduced
    * mobility) for a trip. Absent or empty, the trip is one car-or-transit
    * traveler, as in the V7 model.
@@ -158,6 +168,41 @@ export const ACTIVE_MODE_RULES = Object.freeze({
   maxCycleCells: 40,
   reducedMobilityCrowdingFactor: 1.5,
 });
+
+/**
+ * How many ticks longer people would rather walk or cycle than along a cell like this.
+ * `bustle` says how full of traffic it is, from 0 to 1. Those who cycle only mind to go up.
+ */
+export function strollDislike(
+  grade: number,
+  isLoud: boolean,
+  bustle: number,
+  isCycling: boolean,
+): number {
+  const slope = isCycling ? Math.max(0, grade) * 150 : Math.abs(grade) * 100;
+  return Math.min(18, slope) + (isLoud ? 3 : 0) + bustle * 4;
+}
+
+/** How many of a trip's travelers belong to each segment. */
+export function segmentWeights(
+  travelerWeight: number,
+  segments: readonly TravelerSegment[],
+): number[] {
+  const totalShare = segments.reduce(
+    (sum, segment) => sum + Math.max(0, segment.share),
+    0,
+  );
+  if (!(totalShare > 0)) throw new Error("traveler segments carry no share");
+  let assigned = 0;
+  return segments.map((segment, index) => {
+    const weight =
+      index === segments.length - 1
+        ? travelerWeight - assigned
+        : (travelerWeight * Math.max(0, segment.share)) / totalShare;
+    assigned += weight;
+    return Math.max(0, weight);
+  });
+}
 
 export type MobilityDecision = Readonly<{
   mode: "car" | "transit" | "walk" | "cycle" | "unmet";
@@ -879,20 +924,36 @@ export class MobilityScheduler {
         : null;
     const cycleCells = cycleRoute?.distanceCells ?? Number.POSITIVE_INFINITY;
     const crowding = this.crowdingPenaltyTicks + this.capacityPressureTicks();
-    const totalShare = segments.reduce(
-      (sum, segment) => sum + Math.max(0, segment.share),
-      0,
+    const weights = segmentWeights(trip.travelerWeight, segments);
+    const { routeStroll } = context;
+    const stroll = (
+      mode: "walk" | "cycle",
+      distance: number,
+      longest: number,
+      ticksPerCell: number,
+      shortest: readonly string[] | undefined,
+    ) => {
+      if (!(distance <= longest)) return null;
+      const nodeIds = routeStroll?.(mode, trip, start, end);
+      if (nodeIds)
+        return { nodeIds, cost: (nodeIds.length - 1) * ticksPerCell };
+      if (routeStroll) return null;
+      return { nodeIds: shortest ?? [], cost: distance * ticksPerCell };
+    };
+    const walk = stroll(
+      "walk",
+      cells,
+      ACTIVE_MODE_RULES.maxWalkCells,
+      ACTIVE_MODE_RULES.walkTicksPerCell,
+      activeRoute?.nodeIds,
     );
-    if (!(totalShare > 0)) throw new Error("traveler segments carry no share");
-    let assigned = 0;
-    const weights = segments.map((segment, index) => {
-      const weight =
-        index === segments.length - 1
-          ? trip.travelerWeight - assigned
-          : (trip.travelerWeight * Math.max(0, segment.share)) / totalShare;
-      assigned += weight;
-      return Math.max(0, weight);
-    });
+    const ride = stroll(
+      "cycle",
+      cycleCells,
+      ACTIVE_MODE_RULES.maxCycleCells,
+      ACTIVE_MODE_RULES.cycleTicksPerCell,
+      cycleRoute?.nodeIds,
+    );
     const ranked = segments.map((segment): Option[] => {
       const options: Option[] = [];
       if (segment.carAvailable && carRoute) {
@@ -935,21 +996,12 @@ export class MobilityScheduler {
       const walkLimit = segment.reducedMobility
         ? ACTIVE_MODE_RULES.maxAccessibleWalkCells
         : ACTIVE_MODE_RULES.maxWalkCells;
-      if (cells <= walkLimit)
-        options.push({
-          mode: "walk",
-          cost: cells * ACTIVE_MODE_RULES.walkTicksPerCell,
-          waitTicks: 0,
-        });
-      if (
-        !segment.reducedMobility &&
-        cycleCells <= ACTIVE_MODE_RULES.maxCycleCells
-      )
+      if (walk && cells <= walkLimit)
+        options.push({ mode: "walk", cost: walk.cost, waitTicks: 0 });
+      if (ride && !segment.reducedMobility)
         options.push({
           mode: "cycle",
-          cost:
-            cycleCells * ACTIVE_MODE_RULES.cycleTicksPerCell +
-            ACTIVE_MODE_RULES.cycleComfortTicks,
+          cost: ride.cost + ACTIVE_MODE_RULES.cycleComfortTicks,
           waitTicks: 0,
         });
       return options.sort(
@@ -1055,18 +1107,12 @@ export class MobilityScheduler {
         const weight = weightOf(mode);
         if (weight <= 0) continue;
         if (mode === "walk" || mode === "cycle") {
-          const nodes =
-            (mode === "cycle" ? cycleRoute?.nodeIds : activeRoute?.nodeIds) ??
-            [];
+          const nodes = (mode === "cycle" ? ride : walk)?.nodeIds ?? [];
           const path = nodes.flatMap((id) => {
             const node = context.roadGraph.getNode(id);
             return node ? [Object.freeze({ x: node.x, y: node.y })] : [];
           });
-          if (
-            path.length > 1 &&
-            path.length === nodes.length &&
-            path.length <= ACTIVE_MODE_RULES.maxCycleCells + 1
-          ) {
+          if (path.length > 1 && path.length === nodes.length) {
             const {
               id,
               originBuildingId,

@@ -1680,8 +1680,15 @@ impl City {
                 self.tick,
             );
             // It counts as part of the next tick.
-            self.traffic
-                .repair(&self.network, &mut self.junctions, self.tick + 1);
+            let others = self.other_loads();
+            let effects = self.obstructions.effects(&self.network, self.tick);
+            self.traffic.repair(
+                &self.network,
+                &mut self.junctions,
+                &effects,
+                others,
+                self.tick + 1,
+            );
             self.transit.follow_roads(&self.network, self.tick + 1);
             self.travel.follow_roads(&self.network);
             let width = self.world.terrain().grid.width;

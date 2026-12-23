@@ -1,5 +1,8 @@
 import type { Commodity } from "../../data/economy.ts";
-import type { RouteResult } from "../traffic/PathfindingSystem.ts";
+import type {
+  RoutePlanner,
+  RouteResult,
+} from "../traffic/PathfindingSystem.ts";
 import type {
   TransportationEdge,
   TransportationGraph,
@@ -113,6 +116,27 @@ export class FreightVehicleSystem {
   getVehicle(id: string): FreightVehicle | undefined {
     const v = this.vehicles.get(id);
     return v ? this.copy(v) : undefined;
+  }
+  /** Lets trucks that lose time go another way if that is clearly better. */
+  divertVehicles(planner: RoutePlanner): void {
+    for (const v of this.vehicles.values()) {
+      if (v.status !== "moving") continue;
+      const edges = planner.divertedEdges(
+        v.routeEdgeIds.slice(v.currentEdgeIndex),
+        v.edgeProgressTicks,
+        {
+          weight: v.shipment.vehicleWeight,
+          queues: false,
+          hasSiren: false,
+          isPrivate: false,
+        },
+      );
+      if (edges)
+        v.routeEdgeIds = [
+          ...v.routeEdgeIds.slice(0, v.currentEdgeIndex + 1),
+          ...edges,
+        ];
+    }
   }
   edgeLoads(): Record<string, number> {
     const result: Record<string, number> = {};

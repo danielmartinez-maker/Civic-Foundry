@@ -32,6 +32,7 @@ impl City {
         self.step_field_services(tick);
         self.run_economy(tick, &self.economy_input());
         self.step_travel(tick);
+        self.divert(tick);
         self.step_traffic(tick, &vec![0.0; self.street_costs.len()], &HashSet::new());
         self.advance_projects(tick);
         if is_round {

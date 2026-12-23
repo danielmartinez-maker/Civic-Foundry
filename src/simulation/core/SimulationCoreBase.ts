@@ -163,13 +163,20 @@ import {
   MovementAwareIntersectionAdapter,
   type SignalTiming,
 } from "../traffic/IntersectionSystem.ts";
-import { VEHICLE_PERMISSION } from "../transportation/TransportNetworkTypes.ts";
 import type { TransportationEdge } from "../traffic/TransportationGraph.ts";
-import type { RouteResult } from "../traffic/PathfindingSystem.ts";
-import type {
-  MobilityPersonTrip,
-  MobilityTickContext,
-  TravelerSegment,
+import {
+  carMover,
+  type RoutePlanner,
+  type RouteResult,
+} from "../traffic/PathfindingSystem.ts";
+import {
+  ACTIVE_MODE_RULES,
+  curbWait,
+  segmentWeights,
+  strollDislike,
+  type MobilityPersonTrip,
+  type MobilityTickContext,
+  type TravelerSegment,
 } from "../mobility/MobilityScheduler.ts";
 import type { JourneyPlan } from "../transit/JourneyPlanner.ts";
 import {
@@ -1364,7 +1371,8 @@ export class SimulationCore extends LegacySimulationCore {
    * (`TrafficSystem.repairRoutesAfterRoadChange`,
    * `TransitOperationsSystem.repairRoutesAfterRoadChange` and
    * `EconomyScheduler.repairRoutesAfterRoadChange`, each in sorted vehicle
-   * order): a vehicle whose remaining route names a demolished edge fails
+   * order): a car whose remaining route names a demolished edge looks for
+   * another way, and one without another way, a transit run or a truck fails
    * with the outcome/event the next tick's step would produce (traffic and
    * transit outcomes are recorded at that tick; freight emits the
    * needs-replan/failed its economy step emits on reaching the edge), and
@@ -1428,6 +1436,7 @@ export class SimulationCore extends LegacySimulationCore {
       this.transportationGraph,
       this.intersections,
       this.clock.tick + 1,
+      () => this.createRoutePlanner(this.clock.tick + 1),
     );
     // Surface transit runs naming a demolished road edge fail (or prune a
     // traversed prefix) in this same call, through the operations settle
@@ -1701,17 +1710,126 @@ export class SimulationCore extends LegacySimulationCore {
     startNodeId: string,
     endNodeId: string,
   ): RouteResult | null {
-    return this.transportation3R.findLegacyRoute(
-      this.transportationGraph,
-      startNodeId,
-      endNodeId,
-      {
-        permissions: VEHICLE_PERMISSION.privateCar,
-        destinationAccessible: this.carDestinationAvailable(
-          trip.destinationBuildingId,
-        ),
-      },
+    if (!this.carDestinationAvailable(trip.destinationBuildingId)) return null;
+    const segments = this.travelerSegments(trip);
+    const weights = segmentWeights(trip.travelerWeight, segments);
+    const drivers = weights.reduce(
+      (sum, weight, index) =>
+        segments[index]?.carAvailable ? sum + weight : sum,
+      0,
     );
+    const planner = this.currentTravelPlanner();
+    const start = { node: startNodeId };
+    const ways = planner.bestWay(start, endNodeId, carMover(drivers));
+    if (!ways) return null;
+    const route = planner.routeOf(startNodeId, ways);
+    const totalCost = this.transportation3R.legacyRouteCost(
+      this.transportationGraph,
+      route.edgeIds,
+    );
+    return Object.freeze({ ...route, totalCost });
+  }
+
+  /** Knows of all cars on their way, and of those that start in the same round. */
+  private travelPlanner: RoutePlanner | null = null;
+
+  private createRoutePlanner(tick: number): RoutePlanner {
+    return this.transportation3R.createRoutePlanner(
+      this.transportationGraph,
+      this.mergeEdgeLoads(
+        this.serviceVehicles.edgeLoads(),
+        this.mobility.vehicles.edgeLoads(),
+        this.economyDomain.freightVehicles.edgeLoads(),
+      ),
+      tick,
+    );
+  }
+
+  private currentTravelPlanner(): RoutePlanner {
+    if (this.travelPlanner) return this.travelPlanner;
+    const planner = this.createRoutePlanner(this.clock.tick);
+    this.traffic.forecast(planner);
+    return (this.travelPlanner = planner);
+  }
+
+  protected override afterCarTripSubmitted(
+    route: RouteResult,
+    travelerWeight: number,
+  ): void {
+    const planner = this.currentTravelPlanner();
+    const ways = planner.waysOf(route.edgeIds);
+    const start = route.nodeIds[0];
+    if (!ways || start === undefined) return;
+    const mover = carMover(travelerWeight);
+    planner.add(planner.follow({ node: start }, ways, mover), travelerWeight);
+  }
+
+  /** Everyone who drives and loses time looks for a better way, between two rounds of trips. */
+  protected override divertVehicles(): void {
+    this.travelPlanner = null;
+    const { tick } = this.clock;
+    if (tick % 20 !== 10) return;
+    const planner = this.createRoutePlanner(tick);
+    this.traffic.divertVehicles(planner);
+    this.economyDomain.freightVehicles.divertVehicles(planner);
+    this.serviceVehicles.divertVehicles(planner);
+  }
+
+  protected override strollPlanner(): NonNullable<
+    MobilityTickContext["routeStroll"]
+  > {
+    // Called at the start of each tick of travel, before anyone has left.
+    this.travelPlanner = null;
+    const crossingControl = this.crossingControl();
+    const { terrain } = this.world;
+    const elevation = (nodeId: string): number => {
+      const node = this.transportationGraph.getNode(nodeId);
+      return node ? terrain.getPhysical(node.x, node.y).elevationMeters : 0;
+    };
+    return (mode, trip, start, end) => {
+      const planner = this.currentTravelPlanner();
+      const { streets } = planner.network;
+      const isCycling = mode === "cycle";
+      const ticks = isCycling
+        ? ACTIVE_MODE_RULES.cycleTicksPerCell
+        : ACTIVE_MODE_RULES.walkTicksPerCell;
+      const isCalm = (nodeId: string): boolean =>
+        this.transportationGraph.getNode(nodeId)?.roadType !== "arterial";
+      const isOpen = (street: number): boolean => {
+        const { edge } = streets[street]!;
+        if (isCycling && !(isCalm(edge.from) && isCalm(edge.to))) return false;
+        return planner.isOpen(street, isCycling);
+      };
+      const dislike = (street: number, at: number): number => {
+        const { edge } = streets[street]!;
+        const rise = elevation(edge.to) - elevation(edge.from);
+        return strollDislike(
+          rise / terrain.metersPerCell,
+          edge.roadType === "arterial",
+          planner.bustle(street, at),
+          isCycling,
+        );
+      };
+      const found = planner.search(
+        { node: start },
+        end,
+        0,
+        (turn, street, at) => {
+          if (!isOpen(street)) return null;
+          // People start in the middle of a cell.
+          if (!turn) return { at: ticks / 2, dislike: dislike(street, 0) };
+          if (isCycling && !turn.forBicycles) return null;
+          const { edge, isHorizontal } = streets[turn.from]!;
+          const wait = curbWait(
+            crossingControl(edge.to),
+            isHorizontal,
+            trip.departureTick + at,
+          );
+          return { at: at + wait + ticks, dislike: dislike(street, at) };
+        },
+      );
+      return found && planner.routeOf(start, found.ways).nodeIds;
+    };
   }
 
   /**
