@@ -3,11 +3,11 @@
 use prism_city::city::City;
 use prism_domain::world::types::Biome;
 
-use super::art::{Picture, Sheet};
+use super::art::{Kind, Picture, Sheet};
 use super::camera::{Lay, Point, TILE_HEIGHT, TILE_WIDTH};
 use super::drawing::{Drawing, Outline, Stroke, rgb, see_through, solid, stroke};
 use super::look;
-use super::sprites::Stand;
+use super::sprites::{Sprite, Stand};
 use super::view::Bounds;
 
 /// In cells.
@@ -28,6 +28,8 @@ pub struct Tile {
 pub struct Chunk {
     pub bounds: Bounds,
     pub tiles: Vec<Tile>,
+    /// Water and rock on top of all tiles, which would reach over their edges.
+    pub patches: Vec<Tile>,
     /// Shores and rough land, on top of the tiles.
     pub surface: Drawing,
     /// Only seen from close by.
@@ -149,6 +151,23 @@ impl Land {
         base
     }
 
+    /// A meadow below water or rock, which does not cover all of its cell there.
+    fn below(&self, cell: usize, sprite: &Sprite, stand: Stand) -> Option<Tile> {
+        let near = NEAR.iter().chain(&NEXT);
+        let mut near = near.filter_map(|&step| self.beside(cell, step));
+        let near = near.find(|&it| {
+            let biome = stand.city.biome(it);
+            biome != Biome::Water && biome != stand.city.biome(cell)
+        })?;
+        let (x, y) = (cell % self.lay.width, cell / self.lay.width);
+        Some(Tile {
+            picture: stand.art.pick(Kind::Ground(Biome::Grass), &sprite.key),
+            at: self.lay.logical(sprite.at),
+            tint: grown(self.tint(near), look::lushness(x, y)),
+            is_mirrored: look::of_ground(&sprite.key),
+        })
+    }
+
     /// Draws the shores of a water cell and the sides of the map. Returns whether it has shores.
     fn edges(&self, cell: usize, base: &mut Drawing, surface: &mut Drawing) -> bool {
         let is_water = self.is_water[cell];
@@ -246,6 +265,7 @@ impl Ground {
                 Chunk {
                     bounds: Bounds::NONE,
                     tiles: Vec::new(),
+                    patches: Vec::new(),
                     surface: Drawing::default(),
                     waves: Drawing::default(),
                 }
@@ -256,20 +276,38 @@ impl Ground {
                 from: at - reach,
                 to: at + reach,
             });
-            let has_shore = land.edges(cell, &mut base, &mut chunk.surface);
+            // Those pictures have their own shores.
+            let is_patch = sprite.picture.sheet == Sheet::Nature && has(Sheet::Nature);
+            let mut shores = Drawing::default();
+            let has_shore = land.edges(cell, &mut base, &mut shores);
+            if !is_patch {
+                chunk.surface.0.extend(shores.0);
+            }
             let is_water = land.is_water[cell];
             let diamond = lay.diamond(sprite.at);
             if has(sprite.picture.sheet) {
                 let is_rich = stand.art.is_rich();
-                chunk.tiles.push(Tile {
+                if is_patch && has(Sheet::Ground) {
+                    chunk.tiles.extend(land.below(cell, &sprite, stand));
+                }
+                let tiles = if is_patch {
+                    &mut chunk.patches
+                } else {
+                    &mut chunk.tiles
+                };
+                tiles.push(Tile {
                     picture: sprite.picture,
                     at,
-                    tint: if is_rich && !is_water {
+                    tint: if is_patch && is_water {
+                        0xff_ffff
+                    } else if is_patch {
+                        land.tint(cell)
+                    } else if is_rich && !is_water {
                         grown(land.tint(cell), look::lushness(x, y))
                     } else {
                         land.tint(cell)
                     },
-                    is_mirrored: if is_rich {
+                    is_mirrored: if is_rich && !is_patch {
                         look::of_ground(&sprite.key)
                     } else {
                         [false; 2]
@@ -285,10 +323,10 @@ impl Ground {
                 chunk.surface.fill(shade, see_through(0x1d_4a1c, 0.42));
             }
             let is_buildable = stand.city.world.terrain().buildable[cell] != 0;
-            if !is_buildable && !is_water {
+            if !is_buildable && !is_water && !is_patch {
                 chunk.surface.polygon(&diamond, see_through(0xe6_d7b1, 0.1));
             }
-            if is_water {
+            if is_water && !is_patch {
                 waves(x, y, at, has_shore, &mut chunk.waves);
             }
         }

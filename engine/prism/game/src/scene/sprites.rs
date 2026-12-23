@@ -21,7 +21,7 @@ use super::art::{
     vehicle, visual_hash,
 };
 use super::camera::{Lay, Point};
-use super::extras::{self, Paving};
+use super::extras::{self, Patch, Paving};
 use super::look::{self, Dyes, Look, Shown};
 use super::motion::{Beacon, crane_height};
 use super::works::{Renovation, Work};
@@ -197,6 +197,33 @@ impl Stand<'_> {
         self.city.roads().cells()[y * lay.width + x]
     }
 
+    /// Which cells around one have another kind of ground, one bit for each, clockwise from the
+    /// north of the picture. What is off the map is the same.
+    fn others(&self, cell: usize) -> u8 {
+        const AROUND: [(isize, isize); 8] = [
+            (0, -1),
+            (1, -1),
+            (1, 0),
+            (1, 1),
+            (0, 1),
+            (-1, 1),
+            (-1, 0),
+            (-1, -1),
+        ];
+        let (lay, biome) = (self.lay(), self.city.biome(cell));
+        let (x, y) = self.position(cell);
+        let is_other = |(dx, dy): (isize, isize)| {
+            let x = x.checked_add_signed(dx).filter(|&x| x < lay.width);
+            let y = y.checked_add_signed(dy).filter(|&y| y < lay.height);
+            let beside = x.zip(y).map(|(x, y)| self.city.biome(y * lay.width + x));
+            // Rocks may stand in the water.
+            beside.is_some_and(|it| it != biome && (biome, it) != (Biome::Rock, Biome::Water))
+        };
+        let bits = AROUND.into_iter().enumerate();
+        let bits = bits.filter(|&(_, step)| is_other(step));
+        bits.map(|(at, _)| 1 << ((at + 2 * self.turn) % 8)).sum()
+    }
+
     pub fn ground(&self) -> Vec<Sprite> {
         let count = self.lay().width * self.lay().height;
         let tile = |cell: usize| {
@@ -208,7 +235,14 @@ impl Stand<'_> {
                 _ => biome,
             };
             let thing = format!("terrain:{}|{place}", super::art::ground_name(shown));
-            let picture = self.art.pick(Kind::Ground(shown), &thing);
+            let mut picture = self.art.pick(Kind::Ground(shown), &thing);
+            if self.art.is_rich() && matches!(shown, Biome::Rock | Biome::Water) {
+                let patch = Patch {
+                    is_water: shown == Biome::Water,
+                    others: self.others(cell),
+                };
+                picture = patch.picture(visual_hash(&thing) as usize / 16);
+            }
             let key = format!("terrain:{place}");
             let sprite = Sprite::new(
                 key.clone(),
