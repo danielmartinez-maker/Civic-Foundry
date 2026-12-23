@@ -59,6 +59,9 @@ impl City {
             &mut self.junctions,
             tick,
         );
+        if crashes.is_empty() {
+            return;
+        }
         let sites = self.sites();
         let grid = &self.world.terrain().grid;
         for crash in crashes {

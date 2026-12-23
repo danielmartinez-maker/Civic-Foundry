@@ -10,6 +10,7 @@ use std::ops::Range;
 
 use prism_world::drainage::Grid;
 
+use crate::economy::names::Place;
 use crate::roads::{RoadKind, Roads};
 
 /// Kinds of traffic, as bits. Codes are shared with the game.
@@ -101,7 +102,7 @@ impl Network {
             .enumerate()
             .filter_map(|(cell, kind)| kind.map(|kind| Junction { cell, kind }))
             .collect();
-        junctions.sort_by_cached_key(|junction| name_order(junction.cell, width));
+        junctions.sort_by_key(|junction| Place::of(junction.cell, width));
 
         let mut junction_at = vec![None; roads.cells().len()];
         for (index, junction) in junctions.iter().enumerate() {
@@ -379,7 +380,7 @@ impl Network {
         let name = |cell: usize| format!("{},{}", cell % self.width, cell / self.width);
         let [from, to] = ends.map(name);
         let mut segment = ends;
-        segment.sort_by_key(|&cell| name_order(cell, self.width));
+        segment.sort_by_key(|&cell| Place::of(cell, self.width));
         let [a, b] = segment.map(name);
         format!("c:s:legacy:{a}>{b}:j:legacy:{from}>j:legacy:{to}")
     }
@@ -488,10 +489,6 @@ impl Network {
 /// Names hold a cell as `x,y`, and text puts 10 before 2.
 pub(crate) fn turns_back(cells: &[usize]) -> bool {
     cells.windows(3).any(|cells| cells[0] == cells[2])
-}
-
-fn name_order(cell: usize, width: usize) -> (String, String) {
-    ((cell % width).to_string(), (cell / width).to_string())
 }
 
 #[cfg(test)]

@@ -21,6 +21,22 @@ pub struct Route {
     pub cost: f64,
 }
 
+/// How far some junctions are from a start. See `Network::reach`.
+#[derive(Clone, Debug)]
+pub struct Reach {
+    start: usize,
+    /// Of the ends that were asked for and can be reached.
+    costs: Vec<Option<f64>>,
+    /// The junction before each.
+    previous: Vec<Option<usize>>,
+}
+
+impl Reach {
+    pub fn cost_to(&self, end: usize) -> Option<f64> {
+        self.costs[end]
+    }
+}
+
 impl RoadKind {
     /// Time to cross one cell of empty road.
     pub fn free_flow_ticks(self) -> f64 {
@@ -73,26 +89,67 @@ impl Network {
         ends: &HashSet<usize>,
         cost: impl Fn(usize) -> f64,
     ) -> HashMap<usize, Route> {
-        let mut routes = HashMap::new();
-        let mut left = ends.clone();
-        if left.is_empty() {
-            return routes;
+        let reach = self.reach(start, ends, cost);
+        let routes = ends.iter();
+        let routes = routes.filter_map(|&end| Some((end, self.route_within(&reach, end)?)));
+        routes.collect()
+    }
+
+    /// How far these ends are from a start. That is much less work than all routes. Every
+    /// street that is open must cost something.
+    pub fn reach(&self, start: usize, ends: &HashSet<usize>, cost: impl Fn(usize) -> f64) -> Reach {
+        let mut reach = Reach {
+            start,
+            costs: vec![None; self.junctions().len()],
+            previous: Vec::new(),
+        };
+        let mut left = ends.len();
+        if left == 0 {
+            return reach;
         }
         let steps = |junction: usize, step: &mut dyn FnMut(usize, f64)| {
             for &way in self.leaving(junction) {
                 step(self.carriageways()[way].to, cost(way));
             }
         };
-        let reach = |junction, cost, previous: &[_]| {
-            if left.remove(&junction) {
-                let route = retrace(start, junction, previous)
-                    .and_then(|junctions| self.follow(junctions, cost));
-                routes.extend(route.map(|route| (junction, route)));
+        let costs = &mut reach.costs;
+        let arrive = |junction: usize, cost, _: &[_]| {
+            if costs[junction].is_none() && ends.contains(&junction) {
+                costs[junction] = Some(cost);
+                left -= 1;
             }
-            left.is_empty()
+            left == 0
         };
-        explore(self.junctions().len(), start, |_| 0.0, steps, reach);
-        routes
+        reach.previous = explore(self.junctions().len(), start, |_| 0.0, steps, arrive);
+        reach
+    }
+
+    /// Adds up the cost to each of the ends once more, from the start on. The search may leave
+    /// out a difference below its tolerance.
+    pub fn exact_costs(&self, reach: &Reach, cost: impl Fn(usize) -> f64) -> Vec<Option<f64>> {
+        let mut sums = vec![None; reach.costs.len()];
+        sums[reach.start] = Some(0.0);
+        let mut path = Vec::new();
+        for end in (0..sums.len()).filter(|&end| reach.costs[end].is_some()) {
+            let mut junction = end;
+            while sums[junction].is_none()
+                && let Some(before) = reach.previous[junction]
+            {
+                path.push([before, junction]);
+                junction = before;
+            }
+            while let Some([from, to]) = path.pop() {
+                let way = self.way_between([from, to]);
+                sums[to] = sums[from].zip(way).map(|(sum, way)| sum + cost(way));
+            }
+        }
+        sums
+    }
+
+    /// The route to one of the ends that were asked for.
+    pub fn route_within(&self, reach: &Reach, end: usize) -> Option<Route> {
+        let cost = reach.cost_to(end)?;
+        self.follow(retrace(reach.start, end, &reach.previous)?, cost)
     }
 
     /// The route through these junctions.
@@ -252,7 +309,7 @@ fn search(
 /// Goes to places from the nearest to the farthest. `steps` reports each place that
 /// can come next and its cost. `estimate` must never be more than the cost still
 /// to come. `reach` is told each place, its cost, and from where all places were
-/// reached so far, and returns whether to stop.
+/// reached so far, and returns whether to stop. Returns from where all were reached.
 ///
 /// Among equal paths, a place is reached from the lowest numbered one, because the
 /// game compares the names of the steps, and they begin with where a step starts.
@@ -262,7 +319,7 @@ fn explore(
     estimate: impl Fn(usize) -> f64,
     steps: impl Fn(usize, &mut dyn FnMut(usize, f64)),
     mut reach: impl FnMut(usize, f64, &[Option<usize>]) -> bool,
-) {
+) -> Vec<Option<usize>> {
     let mut best = vec![None; places];
     let mut previous: Vec<Option<usize>> = vec![None; places];
     let mut queue = BinaryHeap::new();
@@ -279,7 +336,7 @@ fn explore(
             continue;
         }
         if reach(place, known, &previous) {
-            return;
+            break;
         }
         steps(place, &mut |next, step| {
             if !is_open(step) {
@@ -302,6 +359,7 @@ fn explore(
             }
         });
     }
+    previous
 }
 
 fn is_open(cost: f64) -> bool {
@@ -310,13 +368,12 @@ fn is_open(cost: f64) -> bool {
 
 /// `None` if steps that cost nothing led around in a circle.
 fn retrace(start: usize, end: usize, previous: &[Option<usize>]) -> Option<Vec<usize>> {
-    let longest = previous.iter().flatten().count() + 1;
     let mut path = vec![end];
     let mut place = end;
     while place != start {
         place = previous[place]?;
         path.push(place);
-        if path.len() > longest {
+        if path.len() > previous.len() {
             return None;
         }
     }

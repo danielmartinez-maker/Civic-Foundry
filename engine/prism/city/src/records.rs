@@ -100,7 +100,12 @@ impl<T: Record> Records<T> {
     }
 
     pub fn open_by_name(&self) -> Vec<&T> {
-        by_name(self.open())
+        self.open_if(|_| true)
+    }
+
+    /// Those for which this holds, in the order of their names.
+    pub fn open_if(&self, mut holds: impl FnMut(&T) -> bool) -> Vec<&T> {
+        by_name(self.open().filter(|record| holds(record)))
     }
 
     pub fn all_by_name(&self) -> Vec<&T> {

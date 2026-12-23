@@ -34,6 +34,7 @@ use crate::demand::{DemandInput, demand};
 use crate::developers::{Developers, InvalidDevelopers};
 use crate::dispatch::send_waiting;
 use crate::economy::labor::Pool;
+use crate::economy::names::Place;
 use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
 use crate::emergencies::EmergencyKind;
 use crate::field_services::{FieldServices, InvalidFieldServices, Places};
@@ -41,7 +42,7 @@ use crate::homes::{Address, LivingQuality, Market, Quote, Room};
 use crate::households::{Households, InvalidHouseholds};
 use crate::junctions::{ControlRefusal, InvalidJunctions, Junctions};
 use crate::land_prices::{LandPrices, LotConditions, MarketInput};
-use crate::lots::{Lot, Plots, lot_cell, lot_id};
+use crate::lots::{Lot, Plots, lot_cell};
 use crate::massing::Drafts;
 use crate::neighborhoods::{CallOutcomes, Neighborhoods, neighborhoods};
 use crate::network::{InvalidTurnBan, Network};
@@ -1199,7 +1200,7 @@ impl City {
     /// follows from it.
     pub fn step_field_services(&mut self, tick: u64) {
         self.tick = tick;
-        let used = self.sites().iter().map(|site| site.cell).collect();
+        let used = used_lots(&self.buildings).map(|(cell, _)| cell).collect();
         self.field_services.step(
             Streets {
                 network: &self.network,
@@ -1361,8 +1362,9 @@ impl City {
 
     /// Residents for whom there are homes.
     fn homes_room(&self) -> f64 {
-        let sites = self.sites();
-        let rooms = homes(&sites).map(|site| site.definition.resident_capacity);
+        let used = used_lots(&self.buildings).map(|(_, building)| building.definition);
+        let homes = used.filter(|definition| definition.zone == ZoneKind::Residential);
+        let rooms = homes.map(|definition| definition.resident_capacity);
         f64::from(rooms.sum::<u32>())
     }
 
@@ -1817,17 +1819,23 @@ impl City {
 }
 
 /// The buildings in use, in the order of their names.
-fn sites(buildings: &Buildings, width: usize) -> Vec<Site> {
+/// The buildings in use, by cell.
+fn used_lots(buildings: &Buildings) -> impl Iterator<Item = (usize, &LotBuilding)> {
     let on_lots = buildings.on_lots().iter();
-    let mut sites: Vec<_> = on_lots
+    on_lots
         .filter(|(_, building)| building.status == LotBuildingStatus::Occupied)
-        .map(|(&cell, building)| Site {
+        .map(|(&cell, building)| (cell, building))
+}
+
+fn sites(buildings: &Buildings, width: usize) -> Vec<Site> {
+    let mut sites: Vec<_> = used_lots(buildings)
+        .map(|(cell, building)| Site {
             cell,
             definition: building.definition,
             completion_tick: building.completion_tick,
         })
         .collect();
-    sites.sort_by_cached_key(|site| lot_id(site.cell, width));
+    sites.sort_unstable_by_key(|site| Place::of(site.cell, width));
     sites
 }
 

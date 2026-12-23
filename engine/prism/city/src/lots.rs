@@ -14,6 +14,7 @@ use prism_domain::error::P2AError;
 use prism_domain::js_math::round;
 use prism_world::drainage::Grid;
 
+use crate::economy::names::Place;
 use crate::zones::ZoneKind;
 
 pub const CELL_METERS: f64 = 20.0;
@@ -157,7 +158,7 @@ impl Plots {
 
         let lots = lots(parcels, grid);
         let mut named: Vec<_> = lots.iter().collect();
-        named.sort_by_cached_key(|lot| id_key(&lot_id(lot.cell, grid.width)));
+        named.sort_unstable_by_key(|lot| Place::of(lot.cell, grid.width));
         let mut lots_of = vec![Vec::new(); list.len()];
         for lot in named {
             for &position in &at[lot.cell] {

@@ -8,7 +8,7 @@ use prism_domain::js_math::MAX_SAFE_INTEGER;
 use prism_world::drainage::Grid;
 
 use crate::building_types::Definition;
-use crate::lots::lot_id;
+use crate::economy::names::Place;
 
 /// Of one power station, in units of `Definition::power_demand`.
 pub const POWER_CAPACITY: f64 = 180.0;
@@ -305,7 +305,7 @@ impl Consumer {
 /// Puts row-by-row consumers in the order of the buildings' names.
 pub fn by_name(consumers: &[Consumer], map_width: usize) -> Vec<Consumer> {
     let mut sorted = consumers.to_vec();
-    sorted.sort_by_cached_key(|consumer| lot_id(consumer.cell, map_width));
+    sorted.sort_by_key(|consumer| Place::of(consumer.cell, map_width));
     sorted
 }
 
