@@ -19,7 +19,7 @@ Electron desktop host
       → PixiJS / WebGL
 ```
 
-The browser and Electron desktop targets execute the same game: the Rust one in `engine/prism/`, compiled to WebAssembly. This page names the TypeScript systems that it was ported from and is compared with.
+The browser and Electron desktop targets execute the same game: the Rust one in `engine/prism/`, compiled to WebAssembly. This page uses the names that the systems had in the TypeScript game, which it was ported from. [Prism in Rust](../PRISM_RUST.md#where-the-systems-of-the-old-game-are) says where each now is.
 
 ## Authority map
 
@@ -65,6 +65,6 @@ Identical authoritative inputs, seed, and ordered commands should produce the sa
 
 ## Prism Engine
 
-**Prism Engine is the game in Rust, in `engine/prism/`.** Players run it. The TypeScript simulation is its reference, and `npm run prism:test` checks that both make the same city tick by tick. A gameplay change goes into both until TypeScript is removed. [Prism in Rust](../PRISM_RUST.md) shows where each system is.
+**Prism Engine is the game in Rust, in `engine/prism/`.** [Prism in Rust](../PRISM_RUST.md) shows where each system is.
 
-The C++ mirror (`cpp/`) re-encodes and hashes snapshots of 11 domains that TypeScript has already calculated. It simulates none of them, and the game does not load it.
+The C++ mirror (`cpp/`) re-encodes and hashes snapshots of 11 domains. It simulates none of them, and the game does not load it.

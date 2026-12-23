@@ -1,5 +1,4 @@
-//! How long streets took when the game last looked, from `updateCosts` in
-//! `TransportNetworkStore.ts`. Only saves and players see it.
+//! How long streets took when the game last looked. Only saves and players see it.
 
 use prism_domain::compat::city_save::{SavedRouting, SavedStreetTimes};
 

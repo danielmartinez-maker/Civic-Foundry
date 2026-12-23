@@ -1,5 +1,4 @@
-//! Homes for rent and for sale, and what makes one attractive, from
-//! `HousingTenureSystem.ts` and `HousingEconomics.ts`.
+//! Homes for rent and for sale, and what makes one attractive.
 
 use std::cmp::Ordering;
 

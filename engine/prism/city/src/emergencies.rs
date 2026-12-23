@@ -1,4 +1,4 @@
-//! Fires, crimes and patients, from `IncidentSystem.ts`.
+//! Fires, crimes and patients.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 

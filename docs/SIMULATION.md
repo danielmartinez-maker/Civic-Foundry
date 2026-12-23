@@ -157,7 +157,7 @@ Urban Fabric coordinates are measured in the same physical world coordinate syst
 
 ## Persistence and continuation
 
-Current default serialization is the `saveVersion` written by `serializeCore` in `src/save/save.ts`; Save V9 is one carried layer in that envelope. The continuation sequence restores:
+Saves have the format `SAVE_FORMAT` in `engine/prism/domain/src/compat/city_save.rs`; Save V9 is one carried layer in them. The continuation sequence restores:
 
 1. inherited V8/World Foundation and legacy city state;
 2. canonical cadastral topology and lineage;

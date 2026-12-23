@@ -1,6 +1,5 @@
-//! Fire and police stations, clinics, schools and waste sites, from
-//! `ServiceFacilitySystem.ts` and `src/data/services.ts`. `upkeep`, `patients`
-//! and `waste_sites` hold what goes on inside them.
+//! Fire and police stations, clinics, schools and waste sites. `upkeep`, `patients` and
+//! `waste_sites` hold what goes on inside them.
 
 use std::collections::BTreeSet;
 

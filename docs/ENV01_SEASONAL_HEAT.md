@@ -1,5 +1,7 @@
 # ENV-01 / 78465: Seasonal heat and cooling load
 
+> The scripts and tests named here belonged to the TypeScript game, which is [retired](adr/0005-retire-typescript.md). They are in commit `0926cf72`.
+
 Inspect an empty tile or a building to see its season, regional air temperature,
 surface wetness and modeled local air temperature. The land-cover line shows why
 a paved neighborhood reads hotter than nearby grass, trees or open water.

@@ -1,4 +1,4 @@
-//! How businesses and goods do, from `EconomyOverlayLayer.ts`.
+//! How businesses and goods do.
 
 use std::collections::HashMap;
 

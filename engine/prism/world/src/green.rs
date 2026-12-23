@@ -1,5 +1,4 @@
-//! Green land around a cell, and what splits it, from `greenCorridorAt` in
-//! `WorldFoundation.ts`.
+//! Green land around a cell, and what splits it.
 
 use crate::terrain::{SurfaceWater, Vegetation};
 use crate::world::World;

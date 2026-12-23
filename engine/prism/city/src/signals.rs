@@ -1,5 +1,4 @@
-//! Who may go at a junction, from `IntersectionControlSystem` in
-//! `IntersectionSystem.ts`.
+//! Who may go at a junction.
 
 use prism_domain::compat::city_save::{SavedControl, SavedSignalTiming};
 use prism_domain::js_math::MAX_SAFE_INTEGER;

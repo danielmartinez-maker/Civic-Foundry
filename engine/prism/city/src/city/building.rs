@@ -1,6 +1,4 @@
-//! How developers build in a city, from `evaluateDevelopmentMarket` in
-//! `LegacySimulationCoreBase.ts` and `collectVacantDevelopmentOpportunities` in
-//! `SimulationCoreBase.ts`.
+//! How developers build in a city.
 
 use std::collections::HashMap;
 use std::mem;

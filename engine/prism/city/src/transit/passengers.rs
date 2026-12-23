@@ -1,4 +1,4 @@
-//! People who wait for transit, from `PassengerQueueSystem.ts`.
+//! People who wait for transit.
 
 use prism_domain::transit::Direction;
 

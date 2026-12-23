@@ -1,5 +1,4 @@
-//! How buildings age, and what it takes to keep them up, from
-//! `BuildingLifecycleSystem.ts`.
+//! How buildings age, and what it takes to keep them up.
 
 use prism_domain::buildings::{Building, Lifecycle};
 use prism_world::js_math::{clamp, max, min};

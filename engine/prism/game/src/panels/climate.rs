@@ -1,4 +1,4 @@
-//! What warming or a storm would do to a place, from `Hud.ts`.
+//! What warming or a storm would do to a place.
 
 use prism_city::city::City;
 use prism_city::city::sights::{StormReading, StormRefusal, StormTest};

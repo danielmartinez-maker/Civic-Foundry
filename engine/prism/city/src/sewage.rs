@@ -1,5 +1,4 @@
-//! Wastewater, from `WastewaterSystem` in `UtilitySystem.ts`. Water plants also
-//! treat what comes back from the buildings.
+//! Wastewater. Water plants also treat what comes back from the buildings.
 
 use std::collections::HashMap;
 

@@ -1,4 +1,4 @@
-//! Residents as persons, from the `Personhood` part of `PopulationSystem.ts`.
+//! Residents as persons.
 //!
 //! The city only counts people. Who they are follows from the seed and their number, so
 //! they are only made up when someone looks.

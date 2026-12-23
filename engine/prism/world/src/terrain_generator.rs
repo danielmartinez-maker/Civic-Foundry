@@ -1,5 +1,4 @@
-//! New ground from a seed, from `TerrainGenerator.ts` and `WorldGenerator.ts`.
-//! Scenario overrides and imported elevation maps are not supported.
+//! New ground. Scenario overrides and imported elevation maps are not supported.
 
 use prism_domain::math;
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
@@ -273,7 +272,7 @@ fn choose_soil(
     }
 }
 
-/// Draws from the stream only on dry ground, as TypeScript does.
+/// Draws from the stream only on dry ground.
 fn choose_vegetation(
     water: u8,
     groundwater: f64,

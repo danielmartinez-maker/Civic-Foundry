@@ -52,7 +52,7 @@ Electron desktop host
       → Urban Fabric systems
       → transitional gameplay domains
     → GpuWorldRenderer
-      → PixiJS / WebGL
+      → WebGL 2
 ```
 
 Current milestone status:
@@ -69,7 +69,7 @@ Current milestone status:
 - 8 — Households & People: **in progress**. Residents live in weighted households of seven types, each with members by age, education and activity, cars, savings and debt. Households follow the housing system's placements exactly and settle income, living and housing costs every month. Each month people come of age, retire and leave home, and births and deaths change the population in whole people. Household composition also drives travel demand — workers commute, seniors travel less and own fewer cars, families generate escort and school-run trips — derived from the registry with the legacy band averages (55/85/95% car ownership, 6% reduced mobility) preserved exactly at the legacy household mix, and no new saved state. Individual people are likewise materialized deterministically from the household cohorts as a derived read-model (dense `person:N` sequences conserving the population exactly by citywide largest-remainder apportionment, exact ages from `birthTick`, hash-drawn sex/education/status/names, unplaced residents included, shown in the Inspector's residents list and person card) with the household registry remaining the only authority and no new saved state. The head envelope below carries Save V21's life cycle and persists each construction project's posted draw and interest balances in the developer's separate construction debt account — untouched by sale and rent repayment — so ledger postings survive save and load exactly once. The Housing dock's Households & People dashboard shows population and unplaced residents, households by type with their income-band mix and average size, age, education and activity structure, savings and debt, and cumulative life events since founding.
 - 9 — Metropolitan Infrastructure Networks: **in progress**. 9.1 water supply is implemented (Save V26): each water facility produces its catalogue capacity into bounded storage every 10 ticks, road-component zones receive pro-rata delivery apportioned in exact integer units, and storage levels persist in the save. 9.2 wastewater is implemented (Save V27): 80% of delivered water returns as wastewater, collected treatment-first into each water facility's bounded pending queue, treated at catalogue capacity and discharged, conserving integer units exactly; untreated excess is reported for Phase 10 and affects no ratio in 9.2. Power and landfill keep the legacy lumped model; stormwater, electricity and telecommunications slices remain design only.
 
-New cities are saved in format 1 (`SAVE_FORMAT` in `src/save/save.ts`). V1 to V34 saves still load. The number rises only under [these rules](docs/SAVE_FORMAT.md#when-the-save-format-may-go-up).
+New cities are saved in format 1 (`SAVE_FORMAT` in `engine/prism/domain/src/compat/city_save.rs`). V1 to V34 saves still load. The number rises only under [these rules](docs/SAVE_FORMAT.md#when-the-save-format-may-go-up).
 
 Civic facility inspectors distinguish resident employees from regional recruits. Resident civic employees share the workforce with private firms, so the employment summary counts them once; facility staffing adjusts when the resident workforce contracts. The household dashboard's aggregate graduation flow responds to school enrollment, access and quality. See [Civic employment](docs/CIV01_CIVIC_EMPLOYMENT.md).
 
@@ -95,7 +95,7 @@ Civic Foundry uses one authoritative owner per fact.
 - Current transportation, transit, economy, housing, services, utilities, tax, and treasury systems remain playable through compatibility seams where their deeper 2.0 replacements have not yet earned authority.
 - `GpuWorldRenderer` is presentation-only. It reads authoritative state and cannot manufacture simulation outcomes or save facts.
 - Electron owns window/application hosting, not simulation state.
-- The game that players run is written in Rust, in `engine/prism/`. The TypeScript simulation under `src/` is its reference: `npm run prism:test` compares both tick by tick, so until TypeScript is removed a gameplay change goes into both. See [Prism in Rust](docs/PRISM_RUST.md). The C++ mirror in `cpp/` re-encodes and hashes snapshots; the game does not load it.
+- The game is written in Rust, in `engine/prism/`. See [Prism in Rust](docs/PRISM_RUST.md). The C++ mirror in `cpp/` re-encodes and hashes snapshots; the game does not load it.
 
 See `docs/ARCHITECTURE.md`, `docs/SAVE_FORMAT.md`, and the current roadmap/contributor documentation for the complete ownership model.
 
@@ -111,7 +111,7 @@ The accepted 2R foundation includes canonical cadastral parcels/topology, dimens
 
 ### Desktop GPU runtime
 
-The production `GameApp` world path uses PixiJS 8 with WebGL and the existing isometric camera contract. Electron hosts the same local `dist/` application used by browser development. Node integration is disabled in the renderer context, context isolation and sandboxing are enabled, and unexpected navigation/window creation is denied.
+The production `GameApp` world path uses WebGL 2 and the existing isometric camera contract. Electron hosts the same local `dist/` application used by browser development. Node integration is disabled in the renderer context, context isolation and sandboxing are enabled, and unexpected navigation/window creation is denied.
 
 Legacy Canvas2D presentation sources can remain as migration references where active stacks still depend on their semantics, but they are not the production world-rendering authority.
 
@@ -133,14 +133,8 @@ The repository baseline uses:
 
 - Node.js 22;
 - Rust, in the version that `engine/prism/rust-toolchain.toml` names, for the game;
-- TypeScript 5.8.3 with strict production settings;
-- a separate no-emit test TypeScript project;
-- Node's built-in test runner with TypeScript strip-types;
-- ESLint 10 plus TypeScript ESLint;
-- Prettier 3 for changed TypeScript/JavaScript/JSON/YAML files;
+- Node's built-in test runner, ESLint 10 and Prettier 3 for the scripts;
 - deterministic Markdown whitespace/final-newline formatting without audit-table reflow;
-- `clipper2-ts` behind controlled cadastral geometry boundaries;
-- PixiJS 8.20.1;
 - Electron 44 (patched 44.x) and electron-builder 26 for Windows x64 packaging;
 - Python Playwright 1.55.0 + Chromium for browser smoke testing;
 - Pillow 11.3.0 for deterministic visual/asset tooling.
@@ -155,23 +149,11 @@ Install Rust with [rustup](https://rustup.rs). The first build fetches the right
 
 ## Canonical verification
 
-### Tier 1 — fast inner loop
-
-```bash
-npm run verify:fast
-```
-
-Covers changed-file formatting, lint, repository policy, architecture policy, production TypeScript, test TypeScript, Node tests, and asset repository policy.
-
-### Compatibility core gate
-
 ```bash
 npm run verify
 ```
 
-Retained for existing branches/plans. It runs the fast tier plus deterministic asset-source validation and the production build.
-
-### Tier 2 — full portable acceptance
+Checks format, lint, repository rules, all Rust and Node tests, the drawn pictures and the build. `npm run verify:fast` leaves out Rust, the pictures and the build. `npm run verify:full` adds the browser smokes.
 
 Install the browser runtime when needed:
 
@@ -180,13 +162,7 @@ python -m pip install playwright==1.55.0 Pillow==11.3.0
 python -m playwright install chromium
 ```
 
-Then run:
-
-```bash
-npm run verify:full
-```
-
-This adds the complete portable browser/visual acceptance stack. CI runs the same constituent commands and installs Linux browser dependencies with Playwright's `--with-deps` option.
+CI runs the same commands and installs Linux browser dependencies with Playwright's `--with-deps` option.
 
 ### Supply-chain audit
 
@@ -200,11 +176,9 @@ This network-backed npm audit is separate from the fast offline-capable tier and
 
 ```bash
 npm test
-npm run typecheck
-npm run typecheck:tests
+npm run prism:check
 npm run lint
 npm run policy:check
-npm run architecture:check
 npm run format:check
 npm run assets:policy
 npm run assets:check
@@ -221,7 +195,7 @@ The permanent suite/command/platform ownership map is `docs/TEST_MATRIX.md`.
 
 ## Build and run
 
-`npm run build` compiles the Rust game to WebAssembly in `dist/` and generates deterministic atlases. `npm run build:typescript` puts the TypeScript reference there instead, which the older browser smokes in `tests/smoke/` need. `npm run dev` serves the compiled browser build on port 5173. `npm run desktop` performs a production build and launches the local build inside the hardened Electron desktop host.
+`npm run build` compiles the Rust game to WebAssembly in `dist/` and generates deterministic atlases. `npm run dev` serves the compiled browser build on port 5173. `npm run desktop` performs a production build and launches the local build inside the hardened Electron desktop host.
 
 ### Windows x64 app
 

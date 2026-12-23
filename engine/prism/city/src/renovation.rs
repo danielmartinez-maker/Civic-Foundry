@@ -1,5 +1,4 @@
-//! What it costs to renovate a building or to use it for something else, from
-//! `RenovationSystem.ts`.
+//! What it costs to renovate a building or to use it for something else.
 
 use prism_domain::buildings::{
     Building, BuildingStatus, Lifecycle, Project, ProjectKind, ProjectPhase, RenovationScope, Use,

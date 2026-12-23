@@ -1,5 +1,7 @@
 # Prism flood trial
 
+> The scripts and tests named here belonged to the TypeScript game, which is [retired](adr/0005-retire-typescript.md). They are in commit `0926cf72`.
+
 Rust in `engine/prism/` calculates the same design storm as
 `src/world/hydrology/FloodModel.ts`. TypeScript stays in charge: the game does
 not load the Rust code. Design:

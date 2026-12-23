@@ -1,4 +1,4 @@
-//! The city's money, from `TreasurySystem.ts`.
+//! The city's money.
 
 use prism_domain::compat::city_save::{SavedPosting, SavedTreasury};
 

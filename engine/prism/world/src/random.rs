@@ -1,4 +1,4 @@
-//! Seeded random streams, from `SeededRandom.ts` and `RandomStreamRegistry.ts`.
+//! Seeded random streams.
 
 const ZERO_STATE_REPLACEMENT: u32 = 0x6d2b_79f5;
 

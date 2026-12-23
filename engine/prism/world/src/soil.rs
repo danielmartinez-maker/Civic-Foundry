@@ -1,4 +1,4 @@
-//! Engineering soil classes, from `src/world/terrain/SoilModel.ts`.
+//! Engineering soil classes.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]

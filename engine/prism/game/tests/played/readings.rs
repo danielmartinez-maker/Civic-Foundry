@@ -45,6 +45,8 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         lines::vehicles(city),
         lines::status(city, None),
         alerts::traffic(city),
+        // What could be done with each building. No panel has it yet.
+        format!("{:?}", city.renewal()),
     ];
     let draft = ByZone {
         residential: 0.05,
@@ -148,7 +150,7 @@ pub fn overlays(city: &City) -> String {
 
 /// Has the pictures of every sheet, as the game has soon after it starts.
 pub fn show() -> Show {
-    let mut show = Show::default();
+    let mut show = Show::rich();
     for sheet in Sheet::ALL {
         show.add_sheet(sheet);
     }

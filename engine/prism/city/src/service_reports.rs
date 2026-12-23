@@ -1,6 +1,4 @@
-//! What the player asks about services, from `deriveServiceDistrictReports` in
-//! `ServiceAccessibilitySystem.ts`, and `serviceProcurementQueue` and
-//! `landfillDecommissionReadiness` in `SimulationCore.ts`.
+//! What the player asks about services.
 
 use std::collections::{HashMap, HashSet};
 

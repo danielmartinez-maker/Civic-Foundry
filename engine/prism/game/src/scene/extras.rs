@@ -1,5 +1,4 @@
-//! Pictures that only this game has, on top of those that it shares with the TypeScript
-//! reference: more buildings, and vehicles and people that turn smoothly.
+//! Pictures on top of the first set: more buildings, and vehicles and people that turn smoothly.
 
 use prism_city::building_types::Intensity::{self, High, Low, Medium};
 pub use prism_city::roads::RoadKind;

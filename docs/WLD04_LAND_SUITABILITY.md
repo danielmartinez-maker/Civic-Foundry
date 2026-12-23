@@ -1,5 +1,7 @@
 # WLD-04: Land suitability and terrain construction costs
 
+> The scripts and tests named here belonged to the TypeScript game, which is [retired](adr/0005-retire-typescript.md). They are in commit `0926cf72`.
+
 Task: **WLD-04**, claim PIN **18228**. This document describes the implemented derived-site decision contract. It does not replace the canonical roadmap or the authoritative terrain/hydrology models.
 
 ## Existing baseline and gap

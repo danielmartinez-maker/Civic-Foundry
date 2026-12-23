@@ -1,6 +1,5 @@
-//! Everything that service vehicles do outside: calls, the emergencies behind them,
-//! and waste. From `runLegacyV7Tick` in `LegacySimulationCoreBase.ts` and the crash
-//! responses in `SimulationCoreBase.ts`.
+//! Everything that service vehicles do outside: calls, the emergencies behind them, and
+//! waste.
 
 use std::collections::{HashMap, HashSet};
 

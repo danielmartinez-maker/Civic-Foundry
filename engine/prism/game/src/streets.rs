@@ -1,4 +1,4 @@
-//! Finds those who are on the streets, from `GameApp.ts`.
+//! Finds those who are on the streets.
 
 use prism_city::city::City;
 use prism_city::city::on_street::{Fleet, OnStreet};

@@ -1,5 +1,7 @@
 # GOV-05: recent municipal cash audit
 
+> The scripts and tests named here belonged to the TypeScript game, which is [retired](adr/0005-retire-typescript.md). They are in commit `0926cf72`.
+
 Open **Budget → Recent cash audit**. The snapshot is computed on drawer open,
 explicit refresh and successful city load, not each frame or simulation tick.
 The audit distinguishes empty history, broken balance transitions and a mismatch

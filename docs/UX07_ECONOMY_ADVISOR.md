@@ -1,5 +1,7 @@
 # Economy advisor — UX-07 / PIN 22361
 
+> The scripts and tests named here belonged to the TypeScript game, which is [retired](adr/0005-retire-typescript.md). They are in commit `0926cf72`.
+
 The Economy drawer now begins with a briefing instead of requiring players to interpret the full economic ledger unaided. Each of up to three priorities shows a current observation, the figures behind it, a practical next step and an outcome to watch. The detailed indicators remain directly below the briefing.
 
 An empty city gets a first-neighborhood checklist. Forming firms get time-to-open guidance; premises in a known re-letting hold show the actual earliest application tick. For established cities, input supply and distressed businesses precede labor concerns, followed by qualified workers outside commuting range, missing skills, too few jobs and general hiring. A neutral fallback suggests careful expansion without asserting that every city system is healthy.

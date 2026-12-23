@@ -1,4 +1,4 @@
-//! Physical ground, from `TerrainField.ts` and `TerrainTypes.ts`.
+//! Physical ground.
 
 use prism_domain::math;
 use prism_domain::world::types::SurfaceWaterClass;

@@ -1,5 +1,4 @@
-//! Who owns the buildings and homes of a city, from `advanceRealEstate`,
-//! `residentialUnitStock` and `displacementCheck` in `SimulationCoreBase.ts`.
+//! Who owns the buildings and homes of a city.
 
 use std::collections::HashMap;
 

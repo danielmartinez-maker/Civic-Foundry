@@ -1,4 +1,4 @@
-//! Goods on the road, from `FreightVehicleSystem.ts`.
+//! Goods on the road.
 
 use prism_domain::economy::{Commodity, SavedShipment, SavedTruck, SavedTrucks, TruckStatus};
 use prism_domain::js_math::MAX_SAFE_INTEGER;

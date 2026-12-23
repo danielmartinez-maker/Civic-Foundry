@@ -1,4 +1,4 @@
-//! Forms that change what is in a cell, from `Inspector.ts`.
+//! Forms that change what is in a cell.
 
 use prism_city::city::City;
 use prism_city::city::earthworks::EarthworksRefusal;

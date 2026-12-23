@@ -1,5 +1,4 @@
-//! Who wants which goods, and what they cost at the door, from
-//! `FreightDemandSystem.ts` and `SupplierChoiceSystem` in `EconomyScheduler.ts`.
+//! Who wants which goods, and what they cost at the door.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 

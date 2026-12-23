@@ -23,35 +23,9 @@ async function pathExists(path) {
 }
 
 async function copyStyles(root, dist) {
-  const workspace = join(root, "src", "workspace.css");
-  if (await pathExists(workspace)) {
-    await copyFile(workspace, join(dist, "workspace.css"));
-  }
-  await copyFile(join(root, "src", "styles.css"), join(dist, "styles.css"));
-}
-
-async function copyVendorFiles(root, dist) {
-  const vendor = join(dist, "vendor");
-  await mkdir(vendor, { recursive: true });
-
-  const clipperSource = join(
-    root,
-    "node_modules",
-    "clipper2-ts",
-    "dist",
-    "clipper2.min.mjs",
-  );
-  if (await pathExists(clipperSource)) {
-    await copyFile(clipperSource, join(vendor, "clipper2.min.mjs"));
-  }
-
-  const pixiSource = join(root, "node_modules", "pixi.js", "dist", "pixi.mjs");
-  if (!(await pathExists(pixiSource))) {
-    throw new Error(
-      "PixiJS browser runtime is missing; run npm ci before building.",
-    );
-  }
-  await copyFile(pixiSource, join(vendor, "pixi.mjs"));
+  const web = join(root, "engine", "prism", "web");
+  for (const name of ["styles.css", "workspace.css"])
+    await copyFile(join(web, name), join(dist, name));
 }
 
 // HUD typefaces (OFL-1.1) ship inside dist so the offline desktop app never fetches fonts.
@@ -115,18 +89,6 @@ function runCommand(command, args, { cwd, label }) {
   });
 }
 
-async function runTypeScriptCompiler(root, dist) {
-  const compiler = join(root, "node_modules", "typescript", "bin", "tsc");
-  await runCommand(
-    process.execPath,
-    [compiler, "-p", join(root, "tsconfig.json"), "--outDir", dist],
-    {
-      cwd: root,
-      label: "TypeScript compilation",
-    },
-  );
-}
-
 /** The game that players get: `engine/prism`, as WebAssembly. */
 export async function compileRustGame(root, dist) {
   const engine = join(root, "engine", "prism");
@@ -168,13 +130,6 @@ export async function compileRustGame(root, dist) {
   const web = join(engine, "web");
   await copyFile(join(web, "index.html"), join(dist, "index.html"));
   await copyFile(join(web, "start.js"), join(game, "start.js"));
-}
-
-/** The game that the Rust one was ported from, to compare them. */
-export async function compileTypeScriptGame(root, dist) {
-  await runTypeScriptCompiler(root, dist);
-  await copyFile(join(root, "index.html"), join(dist, "index.html"));
-  await copyVendorFiles(root, dist);
 }
 
 async function runAtlasRenderer(root, dist) {
@@ -281,11 +236,7 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   try {
-    const isOld = process.argv.includes("--typescript");
-    await build(
-      repositoryRoot,
-      isOld ? compileTypeScriptGame : compileRustGame,
-    );
+    await build();
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;

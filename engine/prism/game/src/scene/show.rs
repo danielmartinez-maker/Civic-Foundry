@@ -1,4 +1,4 @@
-//! The map as players see it from one frame to the next, from `GpuWorldRenderer.ts`.
+//! The map as players see it.
 //!
 //! [`Show::update`] looks at the city and finds out whether there is anything new to see.
 //! [`Show::frame`] then lists what to draw, from back to front.

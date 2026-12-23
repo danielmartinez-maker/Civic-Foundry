@@ -1,5 +1,4 @@
-//! What the city earns and pays each round, from `EconomySystem.ts`, and what makes
-//! people want to live there.
+//! What the city earns and pays each round.
 
 use prism_domain::compat::city_save::Settlement;
 use prism_world::js_math::{clamp, clamp01};

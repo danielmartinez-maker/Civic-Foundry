@@ -1,7 +1,5 @@
-//! What players see of a city, ported from `src/ui/` and `src/app/`. It only reads
-//! the city. Texts must match those of TypeScript to the letter.
+//! What players see of a city. It only reads the city.
 
-mod abi;
 pub mod alerts;
 pub mod inspect;
 pub mod numbers;
