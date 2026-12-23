@@ -78,6 +78,19 @@ pub enum Part<'a> {
     Fixed(&'a Drawing),
 }
 
+/// How far a sheet of pictures is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Supply {
+    /// Plain shapes stand for its pictures.
+    #[default]
+    Missing,
+    /// It comes when it is needed, so nothing stands for its pictures.
+    Expected,
+    Ready,
+    /// It cannot be loaded. Plain shapes stand for its pictures too.
+    Broken,
+}
+
 /// Something on the map that stays where it is.
 #[derive(Clone, Debug)]
 struct Placed {
@@ -143,8 +156,13 @@ struct Moment {
 
 pub struct Show {
     pub art: Catalog,
-    /// Which sheets of pictures are there.
-    sheets: [bool; Sheet::ALL.len()],
+    sheets: [Supply; Sheet::ALL.len()],
+    /// The sheets with pictures that were on the map at some time.
+    needs: [bool; Sheet::ALL.len()],
+    /// Those that `wanted` returned.
+    asked: [bool; Sheet::ALL.len()],
+    /// Whether pictures of the ground arrived after it was built.
+    is_ground_old: bool,
     pub camera: Camera,
     lay: Lay,
     basis: Option<Basis>,
@@ -193,7 +211,10 @@ impl Default for Show {
     fn default() -> Self {
         Self {
             art: Catalog::new(),
-            sheets: [false; Sheet::ALL.len()],
+            sheets: Default::default(),
+            needs: Default::default(),
+            asked: Default::default(),
+            is_ground_old: false,
             camera: Camera::default(),
             lay: Lay {
                 width: 0,
@@ -241,18 +262,60 @@ impl Default for Show {
 impl Show {
     /// Says that the pictures of a sheet can be drawn now.
     pub fn add_sheet(&mut self, sheet: Sheet) {
-        self.sheets[sheet as usize] = true;
+        let before = std::mem::replace(&mut self.sheets[sheet as usize], Supply::Ready);
+        match before {
+            // Everything has its place already.
+            Supply::Expected => {
+                self.version += 1;
+                self.is_ground_old |= matches!(sheet, Sheet::Terrain | Sheet::Ground);
+            }
+            _ => self.basis = None,
+        }
+    }
+
+    /// Says that a sheet cannot be loaded.
+    pub fn give_up(&mut self, sheet: Sheet) {
+        self.sheets[sheet as usize] = Supply::Broken;
         self.basis = None;
+    }
+
+    /// Says that sheets come when they are `wanted`.
+    pub fn expect_sheets(&mut self) {
+        self.sheets = [Supply::Expected; Sheet::ALL.len()];
+        self.basis = None;
+    }
+
+    /// The expected sheets that are needed by now, each only once.
+    pub fn wanted(&mut self) -> Vec<Sheet> {
+        let mut wanted = Sheet::ALL.to_vec();
+        wanted.retain(|&it| {
+            let at = it as usize;
+            let is_new = self.needs[at] && !self.asked[at];
+            is_new && self.sheets[at] == Supply::Expected
+        });
+        for &sheet in &wanted {
+            self.asked[sheet as usize] = true;
+        }
+        wanted
+    }
+
+    /// Whether wanted sheets are still on their way.
+    pub fn is_waiting(&self) -> bool {
+        let mut sheets = self.sheets.iter().zip(&self.asked);
+        sheets.any(|(&sheet, &is_asked)| is_asked && sheet == Supply::Expected)
     }
 
     /// Forgets the city, before another one is shown.
     pub fn close(&mut self) {
-        let (art, sheets, mut camera) = (std::mem::take(&mut self.art), self.sheets, self.camera);
+        let (art, mut camera) = (std::mem::take(&mut self.art), self.camera);
+        let (sheets, needs, asked) = (self.sheets, self.needs, self.asked);
         camera.cancel_focus();
         let (version, counts) = (self.version, self.counts);
         *self = Self {
             art,
             sheets,
+            needs,
+            asked,
             camera,
             version,
             counts,
@@ -282,7 +345,33 @@ impl Show {
     }
 
     fn has(&self, sheet: Sheet) -> bool {
-        self.sheets[sheet as usize]
+        self.sheets[sheet as usize] == Supply::Ready
+    }
+
+    /// Whether a sheet is there or on its way.
+    fn expects(&self, sheet: Sheet) -> bool {
+        matches!(
+            self.sheets[sheet as usize],
+            Supply::Ready | Supply::Expected
+        )
+    }
+
+    fn need(&mut self, pictures: impl IntoIterator<Item = Picture>) {
+        for picture in pictures {
+            self.needs[picture.sheet as usize] = true;
+        }
+    }
+
+    /// Builds the ground anew once its pictures are there.
+    fn renew_ground(&mut self, city: &City) {
+        let stand = Stand {
+            city,
+            art: &self.art,
+            turn: self.camera.turn(),
+        };
+        self.counts.ground_rebuilds += 1;
+        self.ground = Ground::of(stand, |it| self.has(it));
+        self.is_ground_old = false;
     }
 
     /// The part of the map that is on the screen.
@@ -309,6 +398,8 @@ impl Show {
             let has_new_ground = self.stand(city);
             self.drive(city, wish, has_new_ground);
             self.signal(city);
+        } else if self.is_ground_old {
+            self.renew_ground(city);
         }
         if is_later || self.chart.0 != wish.overlay {
             let drawing = wish.overlay.map(|view| charts::chart(city, lay, view));
@@ -385,6 +476,8 @@ impl Show {
         if !same_land {
             self.counts.ground_rebuilds += 1;
             self.ground = Ground::of(stand, |it| self.has(it));
+            self.is_ground_old = false;
+            self.need(stand.ground().iter().map(|it| it.picture));
         }
         if !same_zones {
             self.counts.zone_rebuilds += 1;
@@ -392,7 +485,8 @@ impl Show {
         }
         if !same_roads {
             let roads = stand.roads();
-            self.plain_roads = marks::plain_roads(&roads, self.lay, |it| self.has(it));
+            self.plain_roads = marks::plain_roads(&roads, self.lay, |it| self.expects(it));
+            self.need(roads.iter().map(|it| it.picture));
             self.roads = self.place(roads, false);
         }
         let mut has_changed = !same_roads || !same_zones;
@@ -415,7 +509,14 @@ impl Show {
                 };
                 let (lots, shadows) = (below(Picture::lot), below(Picture::shadow));
                 (self.lots, self.shadows) = (lots, shadows);
-                self.plain_shadows = marks::shadows(&objects, lay, |it| self.has(it));
+                self.plain_shadows = marks::shadows(&objects, lay, |it| self.expects(it));
+                // Buildings must not be gone for a moment when they are finished.
+                let shown = objects.iter().map(|it| it.picture).chain(stand.coming());
+                let with_ground = |it: Picture| [Some(it), it.lot(), it.shadow()];
+                self.need(shown.flat_map(with_ground).flatten());
+                if !self.strolls.is_empty() {
+                    self.needs[Sheet::Vehicles as usize] = true;
+                }
                 self.objects = self.place(objects, !self.strolls.is_empty());
             }
         }
@@ -447,7 +548,7 @@ impl Show {
             let row = (has_people && at.y > last).then_some(at.y);
             last = row.unwrap_or(last);
             let (bounds, block) = match sprite.stand_in {
-                _ if self.has(sprite.picture.sheet) => {
+                _ if self.expects(sprite.picture.sheet) => {
                     (Bounds::of_picture(sprite.picture, at), Drawing::default())
                 }
                 StandIn::Block(block, height) => {
@@ -492,6 +593,7 @@ impl Show {
             .map(|it| (&it.sprite.key, it))
             .collect();
         let mut moving = HashSet::new();
+        let shown: Vec<_> = sprites.iter().map(|it| it.picture).collect();
         let mut drive = |sprite: Sprite| {
             let at = self.lay.logical(sprite.at);
             let from = before.get(&sprite.key);
@@ -520,6 +622,7 @@ impl Show {
             Car { sprite, at, motion }
         };
         let vehicles: Vec<_> = sprites.into_iter().map(&mut drive).collect();
+        self.need(shown);
         if !vehicles.is_empty() || !self.vehicles.is_empty() {
             self.version += 1;
         }
@@ -560,6 +663,9 @@ impl Show {
         let crossed = crossings.chain(crossing).collect();
         if travelers != self.travelers || crossed != self.crossed {
             self.version += 1;
+        }
+        if !travelers.is_empty() {
+            self.needs[Sheet::Vehicles as usize] = true;
         }
         self.travelers = travelers;
         self.crossed = crossed;
@@ -674,7 +780,7 @@ impl Show {
         }
         self.lights = lights;
         let sprites: Vec<_> = self.vehicles.iter().map(|it| it.sprite.clone()).collect();
-        self.dots = marks::vehicle_dots(&sprites, lay, zoom, |it| self.has(it));
+        self.dots = marks::vehicle_dots(&sprites, lay, zoom, |it| self.expects(it));
         self.crowd = if self.has(Sheet::Vehicles) {
             self.people(wish, self.moment.strolls.unwrap_or(0))
         } else {
@@ -743,7 +849,8 @@ impl Show {
             }
         }
         parts.push(whole(&self.zones));
-        let is_visible = |placed: &&Placed| placed.is_visible;
+        let is_visible =
+            |placed: &&Placed| placed.is_visible && self.has(placed.sprite.picture.sheet);
         for road in self.roads.iter().filter(is_visible) {
             parts.push(Part::Picture(road.sprite.picture, road.at, 1.0));
         }
@@ -762,6 +869,7 @@ impl Show {
                 parts.push(Part::Picture(placed.sprite.picture, placed.at, 1.0));
                 parts.push(Part::Drawing(&self.rigs[position], placed.at, SCALE));
             } else {
+                // Empty while the picture is loading.
                 parts.push(Part::Drawing(&placed.block, placed.at, 1.0));
             }
         }
@@ -844,5 +952,79 @@ impl Basis {
             crashes: city.crash_markers(),
             controls: controls(city),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wish(now_ms: f64) -> Wish<'static> {
+        Wish {
+            overlay: None,
+            parcel: None,
+            selected: None,
+            path: &[],
+            speed: 0.0,
+            tick_share: 0.0,
+            now_ms,
+            is_still: false,
+            screen: Point::new(4000.0, 3000.0),
+            edits: 0,
+        }
+    }
+
+    fn pictures(show: &Show) -> usize {
+        let is_picture = |part: &&Part| matches!(part, Part::Picture(..));
+        show.frame().iter().filter(is_picture).count()
+    }
+
+    #[test]
+    fn sheets_are_wanted_once_and_only_if_the_map_needs_them() {
+        let city = City::living().ok().expect("a city");
+        let mut show = Show::default();
+        show.expect_sheets();
+        assert!(!show.is_waiting());
+        show.camera.zoom_by(0.5, Point::default());
+        show.update(&city, &wish(0.0));
+        let wanted = show.wanted();
+        for sheet in [Sheet::Ground, Sheet::Streets, Sheet::Public, Sheet::Yards] {
+            assert!(wanted.contains(&sheet), "{}", sheet.name());
+        }
+        // Nothing is being built, and nothing crashed.
+        assert!(!wanted.contains(&Sheet::Sites));
+        assert!(!wanted.contains(&Sheet::Towers));
+        assert_eq!(show.wanted(), []);
+        assert!(show.is_waiting());
+
+        // Nothing stands for what is on its way.
+        assert_eq!(pictures(&show), 0);
+        assert!(show.objects.iter().all(|it| it.block.0.is_empty()));
+        let counts = show.counts();
+        for &sheet in &wanted {
+            show.add_sheet(sheet);
+        }
+        assert!(!show.is_waiting());
+        assert!(show.update(&city, &wish(1.0)));
+        assert!(pictures(&show) > 100);
+        assert!(!show.ground.chunks[0].tiles.is_empty());
+        let after = show.counts();
+        assert_eq!(after.object_rebuilds, counts.object_rebuilds);
+        assert_eq!(after.ground_rebuilds, counts.ground_rebuilds + 1);
+        assert!(!show.update(&city, &wish(2.0)));
+    }
+
+    #[test]
+    fn blocks_stand_for_a_sheet_that_cannot_be_loaded() {
+        let city = City::living().ok().expect("a city");
+        let mut show = Show::default();
+        show.expect_sheets();
+        show.update(&city, &wish(0.0));
+        for sheet in show.wanted() {
+            show.give_up(sheet);
+        }
+        assert!(show.update(&city, &wish(1.0)));
+        assert!(!show.is_waiting());
+        assert!(show.objects.iter().any(|it| !it.block.0.is_empty()));
     }
 }

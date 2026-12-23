@@ -2,6 +2,7 @@
 
 use std::f64::consts::PI;
 
+use crate::blocks::{Parapet, parapet_roof};
 use crate::cars::{Car, PAINTS};
 use crate::chance::Chance;
 use crate::color::Finish::{Brick, Glass, Glow, Matte, Satin, Water};
@@ -11,17 +12,17 @@ use crate::plants::{hedge, shrub, slim_tree, tree};
 use crate::scene::{Scene, Span, Spot, WHITE, WINDOW, Wall, span};
 use crate::yard::{PAVER, ROOFS, TREES, WALLS, cooler, flip, garden_table};
 
-const CREAM: Rgb = 0xef_e6d0;
-const BRICKS: [Rgb; 10] = [
+pub const CREAM: Rgb = 0xef_e6d0;
+pub const BRICKS: [Rgb; 10] = [
     0xb5_654c, 0xc9_8f6a, 0x9c_5546, 0xd5_a57c, 0xa8_7860, 0x8f_5a4d, 0xc7_7a58, 0xb8_8d74,
     0xa3_634f, 0xd9_b596,
 ];
-const SIGNS: [Rgb; 10] = [
+pub const SIGNS: [Rgb; 10] = [
     0xc8_412f, 0x2d_7d8a, 0xe2_982f, 0x35_6bab, 0x5a_8f3d, 0x8d_3f63, 0x1f_5a57, 0xd9_622b,
     0x6b_56a5, 0x2f_3f52,
 ];
 
-fn awning(
+pub fn awning(
     scene: &mut Scene,
     (from, to): Span,
     y: f64,
@@ -48,7 +49,7 @@ fn awning(
 }
 
 /// Large panes with goods behind them.
-fn shopfront(
+pub fn shopfront(
     scene: &mut Scene,
     wall: Wall,
     (from, to): Span,
@@ -87,45 +88,6 @@ fn shopfront(
                 color,
             );
         }
-    }
-}
-
-/// How a flat roof looks.
-struct Parapet {
-    wall: Paint,
-    cap: Rgb,
-    height: f64,
-    deck: Rgb,
-}
-
-fn parapet_roof(scene: &mut Scene, (x0, x1): Span, (y0, y1): Span, z: f64, look: Parapet) {
-    const T: f64 = 0.012;
-    let Parapet {
-        wall,
-        cap,
-        height,
-        deck,
-    } = look;
-    let top = z + height;
-    scene.cuboid((x0, x1), (y0, y1), (z, z + 0.004), deck, 0.0);
-    let sides = [
-        ((x0, x1), (y0, y0 + T)),
-        ((x0, x1), (y1 - T, y1)),
-        ((x0, x0 + T), (y0, y1)),
-        ((x1 - T, x1), (y0, y1)),
-    ];
-    for (xs, ys) in sides {
-        scene.cuboid(xs, ys, (z, top), wall, 0.0);
-    }
-    let (a, b, c, d) = (x0 - 0.006, x1 + 0.006, y0 - 0.006, y1 + 0.006);
-    let caps = [
-        ((a, b), (c, y0 + T)),
-        ((a, b), (y1 - T, d)),
-        ((a, x0 + T), (y0, y1)),
-        ((x1 - T, b), (y0, y1)),
-    ];
-    for (xs, ys) in caps {
-        scene.cuboid(xs, ys, (top, top + 0.009), cap, 0.002);
     }
 }
 

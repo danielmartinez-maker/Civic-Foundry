@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from playwright.sync_api import expect
 
-from rust_game import SHEETS, open_game
+from rust_game import open_game
 
 
 def zones(game) -> dict[tuple[int, int], str]:
@@ -22,6 +22,22 @@ def drag(game, start: tuple[int, int], end: tuple[int, int]) -> None:
     mouse.down()
     mouse.move(*game.on_page(*end), steps=8)
     game.settle()
+
+
+def check_sheets(game) -> None:
+    """Pictures load once, when something on the map needs them."""
+    loaded: list[str] = []
+    game.page.on("request", lambda it: loaded.append(it.url.rsplit("/", 1)[-1]))
+    before = game.state()["sheets"]
+    game.open_plain(24, 24, seed=1, funds=5_000_000)
+    assert not {"sites.png", "public.png"} & set(loaded), loaded
+    game.use("road-local", (4, 10), (14, 10))
+    game.use("service-fire", (6, 11))
+    game.use("service-fire", (8, 11))
+    game.settle()
+    assert loaded.count("public.png") == 1, loaded
+    assert len(loaded) == len(set(loaded)), loaded
+    assert game.state()["sheets"] == before + len(loaded), (before, loaded)
 
 
 def check_drawing(game) -> None:
@@ -118,7 +134,7 @@ def check_saves(game) -> None:
 
 def main() -> None:
     with open_game(1720, 1080) as game:
-        assert game.state()["sheets"] == SHEETS
+        check_sheets(game)
         game.open_plain(40, 24, seed=4242, funds=1_000_000)
         state = game.state()
         assert (state["zoom"], state["turn"]) == (1, 0), state

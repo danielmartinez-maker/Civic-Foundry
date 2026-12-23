@@ -7,7 +7,7 @@ use std::path::Path;
 use prism_game::scene::art::{Catalog, Layout, Picture, Sheet, sheet_height};
 
 use crate::ground::{ForestFloor, Grass, Light, Street};
-use crate::job::{Layer, Shot, models, shots};
+use crate::job::{Layer, Model, Shot, models, shots};
 
 const SHADOW: [u8; 3] = [18, 32, 52];
 /// Pixels of a cell that is painted flat. It is a little larger than its place, so that no
@@ -128,6 +128,15 @@ impl Image {
         });
     }
 
+    /// For the last step, which is in Python as nothing here compresses.
+    fn write(&self, file: &Path) -> io::Result<()> {
+        let mut data = Vec::new();
+        data.extend((self.width as u32).to_be_bytes());
+        data.extend((self.height as u32).to_be_bytes());
+        data.extend(self.filtered());
+        fs::write(file, data)
+    }
+
     /// The rows of a PNG file before their compression. Each says how it was predicted from
     /// what is before it.
     fn filtered(&self) -> Vec<u8> {
@@ -234,15 +243,69 @@ fn returned(shots: &[Shot], picture: Picture, folder: &Path) -> io::Result<Image
         Image::read(&shot.file(folder), picture.sheet)
     };
     match picture.sheet {
-        Sheet::Lots => Ok(read(Layer::Flat)?.cut()),
-        Sheet::Shadows => Ok(read(Layer::Shadow)?.shadow()),
+        Sheet::Lots | Sheet::Yards => Ok(read(Layer::Flat)?.cut()),
+        Sheet::Shadows | Sheet::Shades => Ok(read(Layer::Shadow)?.shadow()),
         Sheet::Cars => Ok(read(Layer::Solid)?.over(&read(Layer::Shadow)?.shadow())),
         _ => read(Layer::Solid),
     }
 }
 
-/// Puts all pictures of a sheet together and writes it for the last step, which is in Python
-/// as nothing here compresses.
+/// Shows models on their lots, to judge them without rendering whole sheets.
+pub fn preview(models: &[Model], folder: &Path, file: &Path) -> io::Result<()> {
+    const CELL: (usize, usize) = (420, 360);
+    const COLUMNS: usize = 5;
+    const MIDDLE: (usize, usize) = (130, 296);
+    let shown = models
+        .iter()
+        .flat_map(|it| (0..it.sides).map(move |side| (it, side)));
+    let shown: Vec<_> = shown.collect();
+    let rows = shown.len().div_ceil(COLUMNS);
+    let mut all = Image::from_fn(COLUMNS * CELL.0, rows * CELL.1, |_, _| [0.52, 0.65, 0.36]);
+    for (at, (model, side)) in shown.into_iter().enumerate() {
+        let picture = Picture {
+            slot: model.picture.slot + side,
+            ..model.picture
+        };
+        let shots = shots(model, &Sheet::ALL, true);
+        let corner = (at % COLUMNS * CELL.0, at / COLUMNS * CELL.1);
+        let layers = [picture.lot(), picture.shadow(), Some(picture)];
+        for picture in layers.into_iter().flatten() {
+            let layout = picture.sheet.layout();
+            let image = returned(&shots, picture, folder)?;
+            // Soft shadows have fewer pixels.
+            let zoom = (layout.scale * 3.0).round() as usize;
+            for y in 0..layout.height * zoom {
+                for x in 0..layout.width * zoom {
+                    let left = corner.0 + MIDDLE.0 + x;
+                    let top = corner.1 + MIDDLE.1 + y;
+                    let (Some(x), Some(y)) = (
+                        left.checked_sub(layout.anchor.0 * zoom),
+                        top.checked_sub(layout.anchor.1 * zoom),
+                    ) else {
+                        continue;
+                    };
+                    let place = (y * all.width + x) * 4;
+                    let from = (top - corner.1 - MIDDLE.1) / zoom * layout.width;
+                    let from = (from + (left - corner.0 - MIDDLE.0) / zoom) * 4;
+                    let is_inside = x / CELL.0 == at % COLUMNS && y / CELL.1 == at / COLUMNS;
+                    if !is_inside {
+                        continue;
+                    }
+                    let alpha = f64::from(image.pixels[from + 3]) / 255.0;
+                    for channel in 0..3 {
+                        let below = f64::from(all.pixels[place + channel]);
+                        let above = f64::from(image.pixels[from + channel]);
+                        let light = above * alpha + below * (1.0 - alpha);
+                        all.pixels[place + channel] = light.round() as u8;
+                    }
+                }
+            }
+        }
+    }
+    all.write(file)
+}
+
+/// Puts all pictures of a sheet together and writes it.
 pub fn pack(catalog: &Catalog, sheet: Sheet, folder: &Path, file: &Path) -> io::Result<()> {
     let layout = sheet.layout();
     let mut all = Image::new(layout.columns * layout.width, sheet_height(catalog, sheet));
@@ -251,7 +314,10 @@ pub fn pack(catalog: &Catalog, sheet: Sheet, folder: &Path, file: &Path) -> io::
         Vec::new()
     } else {
         let models = models(catalog);
-        models.iter().flat_map(|it| shots(it, &[sheet])).collect()
+        models
+            .iter()
+            .flat_map(|it| shots(it, &[sheet], false))
+            .collect()
     };
     let pictures = catalog.entries().iter().map(|it| it.picture);
     for picture in pictures.filter(|it| it.sheet == sheet) {
@@ -263,11 +329,7 @@ pub fn pack(catalog: &Catalog, sheet: Sheet, folder: &Path, file: &Path) -> io::
         all.put(&image, picture.corner());
     }
     all.simplify();
-    let mut data = Vec::new();
-    data.extend((all.width as u32).to_be_bytes());
-    data.extend((all.height as u32).to_be_bytes());
-    data.extend(all.filtered());
-    fs::write(file, data)
+    all.write(file)
 }
 
 #[cfg(test)]

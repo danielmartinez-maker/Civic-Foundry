@@ -29,7 +29,9 @@ def check_sheets(game) -> None:
         assert image.width == max(it["x"] + it["width"] for it in entries), (sheet, image.size)
         assert image.height == max(it["y"] + it["height"] for it in entries), (sheet, image.size)
         looks: dict[bytes, str] = {}
-        for it in entries:
+        # Colors of a building share one picture of its yard and shadow.
+        places = {(it["x"], it["y"]): it for it in reversed(entries)}
+        for it in places.values():
             left, top = it["x"], it["y"]
             tile = image.crop((left, top, left + it["width"], top + it["height"]))
             assert tile.getchannel("A").getbbox(), (it["name"], "is empty")
@@ -41,7 +43,8 @@ def check_sheets(game) -> None:
             seen = Image.new("RGBA", tile.size, "#778766")
             seen.alpha_composite(tile)
             look = hashlib.sha256(seen.tobytes()).digest()
-            assert look not in looks, (it["name"], "looks like", looks[look])
+            # Two landfills may lie on the same earth: what stands on it tells them apart.
+            assert sheet == "yards" or look not in looks, (it["name"], "looks like", looks[look])
             looks[look] = it["name"]
 
 

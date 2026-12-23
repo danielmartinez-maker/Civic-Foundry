@@ -317,9 +317,10 @@ type GpuSpriteTexture = Readonly<{
 }>;
 
 /**
- * Loads each Pass A atlas exactly once and caches one sub-rectangle Texture per
- * manifest entry. Missing/failed atlases are recorded as diagnostics; callers
- * fall back to primitive drawing for any asset id without a texture.
+ * Loads each Pass A atlas once, when a picture of it is first asked for, and
+ * caches one sub-rectangle Texture per manifest entry. Missing/failed atlases are
+ * recorded as diagnostics; callers fall back to primitive drawing for any asset id
+ * without a texture that is not loading either.
  */
 class GpuAtlasTextures {
   private readonly manifest: AssetManifest;
@@ -327,7 +328,9 @@ class GpuAtlasTextures {
   private readonly textures = new Map<string, GpuSpriteTexture>();
   private readonly diagnosticSet = new Set<string>();
   private readonly validateSource: (source: ImageSource) => void;
-  private loading: Promise<void> | null = null;
+  private readonly requests = new Map<string, Promise<void>>();
+  private readonly loading = new Set<string>();
+  private plan: ReturnType<typeof planManifestFrames> | null = null;
   private generationValue = 0;
 
   /**
@@ -346,18 +349,32 @@ class GpuAtlasTextures {
         this.entries.set(entry.assetId, entry);
   }
 
-  /** Increments whenever the set of available textures changes; retained layers rebuild on change. */
+  /**
+   * Increments when new textures are there and no others are on their way, so
+   * atlases that are needed together cause a single redraw.
+   */
   get generation(): number {
     return this.generationValue;
   }
 
-  load(): Promise<void> {
-    this.loading ??= this.loadAll();
-    return this.loading;
+  async loadAll(): Promise<void> {
+    await Promise.all(
+      this.manifest.atlases.map(({ atlasId }) => this.request(atlasId)),
+    );
   }
 
+  /** The texture, if it is there. Otherwise its atlas starts to load. */
   texture(assetId: string): GpuSpriteTexture | null {
-    return this.textures.get(assetId) ?? null;
+    const texture = this.textures.get(assetId);
+    if (texture) return texture;
+    const entry = this.entries.get(assetId);
+    if (entry) void this.request(entry.atlasId);
+    return null;
+  }
+
+  isLoading(assetId: string): boolean {
+    const entry = this.entries.get(assetId);
+    return entry !== undefined && this.loading.has(entry.atlasId);
   }
 
   hasEntry(assetId: string): boolean {
@@ -372,55 +389,72 @@ class GpuAtlasTextures {
     this.diagnosticSet.add(`${assetId}: manifest entry missing`);
   }
 
-  private async loadAll(): Promise<void> {
-    const plan = planManifestFrames(this.manifest);
-    for (const error of plan.errors) this.diagnosticSet.add(error);
+  private request(atlasId: string): Promise<void> {
+    let request = this.requests.get(atlasId);
+    if (!request) {
+      request = this.load(atlasId);
+      this.requests.set(atlasId, request);
+    }
+    return request;
+  }
+
+  private async load(atlasId: string): Promise<void> {
     if (typeof Image === "undefined") {
       this.diagnosticSet.add(
         "Image constructor unavailable; raster atlases cannot load in this environment",
       );
       return;
     }
-    const sources = new Map<string, ImageSource>();
-    await Promise.all(
-      this.manifest.atlases.map(async (atlas) => {
-        try {
-          const image = await loadImage(atlas.url);
-          if (
-            image.naturalWidth < atlas.width ||
-            image.naturalHeight < atlas.height
-          ) {
-            this.diagnosticSet.add(
-              `atlas ${atlas.atlasId} is ${image.naturalWidth}x${image.naturalHeight}, manifest expects ${atlas.width}x${atlas.height}`,
-            );
-          }
-          const source = new ImageSource({
-            resource: image,
-            autoGenerateMipmaps: true,
-            scaleMode: "linear",
-          });
-          try {
-            this.validateSource(source);
-          } catch (error) {
-            source.destroy();
-            this.diagnosticSet.add(
-              `atlas not usable as a GPU texture: ${atlas.atlasId} (${atlas.url})${error instanceof Error && error.message ? `: ${error.message}` : ""}`,
-            );
-            return;
-          }
-          sources.set(atlas.atlasId, source);
-        } catch (error) {
-          this.diagnosticSet.add(
-            `atlas failed to load: ${atlas.atlasId} (${atlas.url})${error instanceof Error && error.message ? `: ${error.message}` : ""}`,
-          );
-        }
-      }),
-    );
+    this.loading.add(atlasId);
+    const source = await this.loadSource(atlasId);
+    if (source) this.addTextures(atlasId, source);
+    this.loading.delete(atlasId);
+    if (!this.loading.size) this.generationValue += 1;
+  }
 
-    for (const [assetId, planned] of plan.frames) {
-      const source = sources.get(planned.atlasId);
+  private async loadSource(atlasId: string): Promise<ImageSource | null> {
+    const atlas = this.manifest.atlases.find((it) => it.atlasId === atlasId);
+    if (!atlas) return null;
+    try {
+      const image = await loadImage(atlas.url);
+      if (
+        image.naturalWidth < atlas.width ||
+        image.naturalHeight < atlas.height
+      ) {
+        this.diagnosticSet.add(
+          `atlas ${atlas.atlasId} is ${image.naturalWidth}x${image.naturalHeight}, manifest expects ${atlas.width}x${atlas.height}`,
+        );
+      }
+      const source = new ImageSource({
+        resource: image,
+        autoGenerateMipmaps: true,
+        scaleMode: "linear",
+      });
+      try {
+        this.validateSource(source);
+        return source;
+      } catch (error) {
+        source.destroy();
+        this.diagnosticSet.add(
+          `atlas not usable as a GPU texture: ${atlas.atlasId} (${atlas.url})${error instanceof Error && error.message ? `: ${error.message}` : ""}`,
+        );
+      }
+    } catch (error) {
+      this.diagnosticSet.add(
+        `atlas failed to load: ${atlas.atlasId} (${atlas.url})${error instanceof Error && error.message ? `: ${error.message}` : ""}`,
+      );
+    }
+    return null;
+  }
+
+  private addTextures(atlasId: string, source: ImageSource): void {
+    if (!this.plan) {
+      this.plan = planManifestFrames(this.manifest);
+      for (const error of this.plan.errors) this.diagnosticSet.add(error);
+    }
+    for (const [assetId, planned] of this.plan.frames) {
       const entry = this.entries.get(assetId);
-      if (!source || !entry) continue;
+      if (planned.atlasId !== atlasId || !entry) continue;
       if (
         planned.frame.x + planned.frame.width > source.width ||
         planned.frame.y + planned.frame.height > source.height
@@ -443,7 +477,6 @@ class GpuAtlasTextures {
         }),
       );
     }
-    this.generationValue += 1;
   }
 }
 
@@ -479,7 +512,6 @@ const SOURCE_ART_SCALE = 0.5;
 
 type LayerItem = {
   command: SpriteCommand;
-  generation: number;
   /** The picture, or the block in its place. */
   node: Container;
   sprite: Sprite | null;
@@ -510,7 +542,8 @@ const MOST_MOVES = 64;
  * the command order, so draw order always equals the deterministic depth order
  * of the command list. Commands whose texture is not available are returned (or
  * materialised inline via `inlineFallback`) so the caller can draw the
- * primitive fallback in their place.
+ * primitive fallback in their place. While a texture is loading, what was there
+ * before stays.
  */
 class GpuSpriteLayer {
   readonly container: Container;
@@ -522,6 +555,7 @@ class GpuSpriteLayer {
   private visibleDrawablesValue = 0;
   private indexedDrawablesValue = 0;
   private sprites = 0;
+  private isWaitingValue = false;
 
   constructor(
     container: Container,
@@ -535,6 +569,10 @@ class GpuSpriteLayer {
     this.buckets = spatialCull ? new Map() : null;
   }
 
+  /** Whether pictures were still loading at the last sync. */
+  get isWaiting(): boolean {
+    return this.isWaitingValue;
+  }
   get spriteCount(): number {
     return this.sprites;
   }
@@ -554,7 +592,7 @@ class GpuSpriteLayer {
     place: (command: SpriteCommand) => Point,
     { inlineFallback, below, above }: LayerParts = {},
   ): SpriteCommand[] {
-    const generation = this.atlases.generation;
+    this.isWaitingValue = false;
     const misses: SpriteCommand[] = [];
     const order: Container[] = [];
     const seen = new Set<string>();
@@ -563,9 +601,8 @@ class GpuSpriteLayer {
     for (const command of commands) {
       const { key } = command;
       let item = this.items.get(key);
-      if (item?.command === command && item.generation === generation) {
+      if (item?.sprite && item.command === command) {
         seen.add(key);
-        if (!item.sprite) misses.push(command);
         const under = below?.(item.node.position);
         if (under) order.push(under);
         order.push(item.node);
@@ -579,6 +616,15 @@ class GpuSpriteLayer {
       if (!resolved) {
         if (!this.atlases.hasEntry(command.assetId))
           this.atlases.noteMissingEntry(command.assetId);
+        if (this.atlases.isLoading(command.assetId)) {
+          this.isWaitingValue = true;
+          if (!item?.sprite || item.node.x !== at.x || item.node.y !== at.y)
+            continue;
+          seen.add(key);
+          order.push(item.node);
+          if (item.part) order.push(item.part);
+          continue;
+        }
         misses.push(command);
         this.drop(key);
         const node = inlineFallback?.(command, at) ?? null;
@@ -586,7 +632,6 @@ class GpuSpriteLayer {
         node.position.set(at.x, at.y);
         item = {
           command,
-          generation,
           node,
           sprite: null,
           part: null,
@@ -613,14 +658,11 @@ class GpuSpriteLayer {
         this.drop(key);
         item = undefined;
       }
-      const isSame =
-        item?.command.assetId === command.assetId &&
-        item.generation === generation;
+      const isSame = item?.command.assetId === command.assetId;
       const sprite = item?.sprite ?? new Sprite(resolved.texture);
       if (!item) {
         item = {
           command,
-          generation,
           node: sprite,
           sprite,
           part: null,
@@ -631,7 +673,6 @@ class GpuSpriteLayer {
         this.sprites++;
       }
       item.command = command;
-      item.generation = generation;
       const scale = artScale(resolved.entry);
       if (!isSame) {
         sprite.texture = resolved.texture;
@@ -911,6 +952,8 @@ export class GpuWorldRenderer {
     turn: number;
     generation: number;
   }> | null = null;
+  private terrainIsWaiting = false;
+  private artGeneration = 0;
   private readonly terrainChunks = new Map<number, TerrainChunk>();
   private terrainTileCount = 0;
   private visibleTerrainChunks = 0;
@@ -975,7 +1018,6 @@ export class GpuWorldRenderer {
       this.frameDirty = true;
     });
     this.initializing = this.initialize();
-    void this.initializing.then(() => this.atlases.load());
   }
 
   get cellSize(): number {
@@ -1086,7 +1128,7 @@ export class GpuWorldRenderer {
 
   async preloadAssets(): Promise<void> {
     await this.initializing;
-    await this.atlases.load();
+    await this.atlases.loadAll();
   }
 
   assetDiagnostics(): readonly string[] {
@@ -1157,12 +1199,16 @@ export class GpuWorldRenderer {
         this.reduceMotion.matches,
       );
     }
+    const { generation } = this.atlases;
+    const hasNewArt = this.artGeneration !== generation;
+    this.artGeneration = generation;
     const terrainChanged = this.syncTerrain(core, size);
     const viewChanged = this.syncView(terrainChanged);
     const staticChanged = this.syncStaticScene(
       core,
       size,
       coreChanged || terrainChanged,
+      hasNewArt,
     );
     if (viewChanged || staticChanged) {
       this.roadSprites.cull(this.view, this.camera.zoom);
@@ -1180,12 +1226,12 @@ export class GpuWorldRenderer {
       core,
       size,
       coreChanged || terrainChanged,
-      staticChanged,
+      staticChanged || (hasNewArt && this.vehicleSprites.isWaiting),
     );
     const streetChanged = this.syncStreetLife(
       core,
       size,
-      viewChanged || staticChanged || motionChanged,
+      viewChanged || staticChanged || motionChanged || hasNewArt,
     );
     if (vehiclesChanged || streetChanged || viewChanged || staticChanged)
       this.drawBrakeLights();
@@ -1364,7 +1410,7 @@ export class GpuWorldRenderer {
       key.terrain === core.terrain &&
       key.terrainRevision === terrainRevision &&
       key.turn === turn &&
-      key.generation === generation
+      (key.generation === generation || !this.terrainIsWaiting)
     )
       return false;
     this.terrainKey = {
@@ -1373,6 +1419,7 @@ export class GpuWorldRenderer {
       turn,
       generation,
     };
+    this.terrainIsWaiting = false;
     this.terrainRebuilds++;
     this.terrainTileCount = 0;
     const isLand = (x: number, y: number): boolean =>
@@ -1459,6 +1506,8 @@ export class GpuWorldRenderer {
         chunk.tiles.particleChildren.push(tile);
         this.terrainTileCount++;
       } else {
+        if (this.atlases.isLoading(command.assetId))
+          this.terrainIsWaiting = true;
         if (!this.atlases.hasEntry(command.assetId))
           this.atlases.noteMissingEntry(command.assetId);
         const biome =
@@ -1580,9 +1629,12 @@ export class GpuWorldRenderer {
     core: SimulationCore,
     size: RendererWorldSize,
     reset: boolean,
+    hasNewArt: boolean,
   ): boolean {
     const roadsChanged =
-      reset || this.roadRevision !== core.roads.geometryRevision;
+      reset ||
+      (hasNewArt && this.roadSprites.isWaiting) ||
+      this.roadRevision !== core.roads.geometryRevision;
     const zoningChanged =
       reset || this.zoneRevision !== core.zoning.cellRevision;
     const markers = core.transportation3R.transportMarkers();
@@ -1606,6 +1658,10 @@ export class GpuWorldRenderer {
       roadsChanged ||
       recreationChanged ||
       stageChanged ||
+      (hasNewArt &&
+        (this.lotSprites.isWaiting ||
+          this.shadowSprites.isWaiting ||
+          this.objectSprites.isWaiting)) ||
       this.buildingRevision !== core.buildings.legacyRevision ||
       this.serviceRevision !== core.services.revision ||
       this.utilityRevision !== core.utilities.facilityRevision ||
@@ -1801,8 +1857,10 @@ export class GpuWorldRenderer {
   ): void {
     // Rendered buildings bring their own.
     const blocks = commands.filter(
-      ({ fallback, key }) =>
-        fallback.kind === "block" && !this.shadowSprites.sprite(key),
+      ({ fallback, key, assetId }) =>
+        fallback.kind === "block" &&
+        !this.shadowSprites.sprite(key) &&
+        !this.atlases.isLoading(assetId),
     );
     const places = `${this.camera.quarterTurns}|${blocks
       .map(({ x, y, fallback }) =>

@@ -27,9 +27,6 @@ pub const STYLES: usize = 10;
 pub enum Sheet {
     Terrain,
     Roads,
-    Buildings,
-    Construction,
-    Civic,
     Utilities,
     Vehicles,
     Ground,
@@ -40,6 +37,16 @@ pub enum Sheet {
     Cars,
     Lots,
     Shadows,
+    Midrise,
+    Workshops,
+    Factories,
+    Towers,
+    Offices,
+    Public,
+    Sites,
+    /// What is below the buildings of the sheets from `Midrise` on.
+    Yards,
+    Shades,
 }
 
 /// How pictures lie on a sheet, in pixels.
@@ -65,12 +72,9 @@ const fn layout(columns: usize, size: (usize, usize), anchor: (usize, usize)) ->
 }
 
 impl Sheet {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 21] = [
         Self::Terrain,
         Self::Roads,
-        Self::Buildings,
-        Self::Construction,
-        Self::Civic,
         Self::Utilities,
         Self::Vehicles,
         Self::Ground,
@@ -81,15 +85,21 @@ impl Sheet {
         Self::Cars,
         Self::Lots,
         Self::Shadows,
+        Self::Midrise,
+        Self::Workshops,
+        Self::Factories,
+        Self::Towers,
+        Self::Offices,
+        Self::Public,
+        Self::Sites,
+        Self::Yards,
+        Self::Shades,
     ];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Terrain => "terrain",
             Self::Roads => "roads",
-            Self::Buildings => "buildings",
-            Self::Construction => "construction",
-            Self::Civic => "civic",
             Self::Utilities => "utilities",
             Self::Vehicles => "vehicles",
             Self::Ground => "ground",
@@ -100,6 +110,15 @@ impl Sheet {
             Self::Cars => "cars",
             Self::Lots => "lots",
             Self::Shadows => "shadows",
+            Self::Midrise => "midrise",
+            Self::Workshops => "workshops",
+            Self::Factories => "factories",
+            Self::Towers => "towers",
+            Self::Offices => "offices",
+            Self::Public => "public",
+            Self::Sites => "sites",
+            Self::Yards => "yards",
+            Self::Shades => "shades",
         }
     }
 
@@ -113,17 +132,26 @@ impl Sheet {
         match self {
             Self::Terrain => layout(8, FLAT, (64, 32)),
             Self::Roads => layout(16, FLAT, (64, 32)),
-            Self::Buildings => layout(32, TALL, (64, 160)),
-            Self::Construction | Self::Civic => layout(16, TALL, (64, 160)),
             Self::Utilities => layout(8, TALL, (64, 160)),
             Self::Vehicles => layout(48, (80, 64), (40, 43)),
-            Self::Ground | Self::Streets | Self::Lots => rendered((198, 102), (99, 51), RENDERED),
+            Self::Ground | Self::Streets | Self::Lots | Self::Yards => {
+                rendered((198, 102), (99, 51), RENDERED)
+            }
             Self::Homes | Self::Shops => rendered((192, 192), (96, 138), RENDERED),
             Self::Flora => rendered((144, 192), (72, 156), RENDERED),
             Self::Cars => rendered((120, 96), (60, 64), RENDERED),
             Self::Shadows => Layout {
                 columns: 27,
                 ..rendered((144, 72), (51, 45), SOFT)
+            },
+            Self::Midrise | Self::Workshops | Self::Public => {
+                rendered((192, 228), (96, 174), RENDERED)
+            }
+            Self::Factories => rendered((192, 276), (96, 222), RENDERED),
+            Self::Towers | Self::Offices | Self::Sites => rendered((192, 336), (96, 282), RENDERED),
+            Self::Shades => Layout {
+                columns: 18,
+                ..rendered((222, 84), (51, 54), SOFT)
             },
         }
     }
@@ -226,6 +254,9 @@ impl Picture {
     pub fn seen_from(self, side: usize) -> Self {
         match self.sheet {
             Sheet::Homes | Sheet::Shops => Self::new(self.sheet, self.slot / 4 * 4 + side),
+            sheet if group(sheet).is_some_and(|(it, _)| it.sides == 4) => {
+                Self::new(sheet, self.slot / 4 * 4 + side)
+            }
             _ => self,
         }
     }
@@ -235,7 +266,7 @@ impl Picture {
         match self.sheet {
             Sheet::Homes => Some(Self::new(Sheet::Lots, self.slot)),
             Sheet::Shops => Some(Self::new(Sheet::Lots, HOUSES + self.slot)),
-            _ => None,
+            _ => Some(Self::new(Sheet::Yards, self.shared_slot()?)),
         }
     }
 
@@ -244,9 +275,68 @@ impl Picture {
             Sheet::Homes => Some(Self::new(Sheet::Shadows, self.slot)),
             Sheet::Shops => Some(Self::new(Sheet::Shadows, HOUSES + self.slot)),
             Sheet::Flora => Some(Self::new(Sheet::Shadows, 2 * HOUSES + self.slot)),
-            _ => None,
+            _ => Some(Self::new(Sheet::Shades, self.shared_slot()?)),
         }
     }
+
+    /// Where on `Yards` and `Shades` the ones of a large building are. Its styles have two
+    /// forms in turn, and those of the same form differ in color only.
+    fn shared_slot(self) -> Option<usize> {
+        let (group, first) = group(self.sheet)?;
+        let each = group.designs * group.sides;
+        Some(first + self.slot % (FORMS * each))
+    }
+
+    /// Whether it is of the first style that has its yard and its shadow.
+    pub fn is_first_of_form(self) -> bool {
+        group(self.sheet).is_none_or(|(it, _)| self.slot < FORMS * it.designs * it.sides)
+    }
+}
+
+const FORMS: usize = 2;
+
+/// A sheet of buildings that share yards and shadows.
+struct Group {
+    sheet: Sheet,
+    designs: usize,
+    sides: usize,
+    styles: usize,
+}
+
+const fn of_group(sheet: Sheet, designs: usize, sides: usize, styles: usize) -> Group {
+    Group {
+        sheet,
+        designs,
+        sides,
+        styles,
+    }
+}
+
+const GROUPS: [Group; 7] = [
+    of_group(Sheet::Midrise, 6, 4, 5),
+    of_group(Sheet::Workshops, 6, 4, 5),
+    of_group(Sheet::Factories, 3, 4, 5),
+    of_group(Sheet::Towers, 3, 4, 5),
+    of_group(Sheet::Offices, 3, 4, 5),
+    of_group(Sheet::Public, 12, 4, 2),
+    of_group(Sheet::Sites, 12, 1, 5),
+];
+
+/// The group of a sheet, with how many yards those before it have.
+fn group(sheet: Sheet) -> Option<(&'static Group, usize)> {
+    let mut first = 0;
+    for group in &GROUPS {
+        if group.sheet == sheet {
+            return Some((group, first));
+        }
+        first += FORMS * group.designs * group.sides;
+    }
+    None
+}
+
+/// How many styles the buildings of a sheet come in.
+fn styles_of(sheet: Sheet) -> usize {
+    group(sheet).map_or(STYLES, |(it, _)| it.styles)
 }
 
 /// How many designs of homes and of shops there are in each style.
@@ -327,10 +417,13 @@ const CIVIC: [(&str, Civic); 9] = [
     ("rail_yard", Civic::Depot(DepotKind::RailYard)),
 ];
 
-const UTILITIES: [(&str, Kind); 7] = [
-    ("utility_power_01", Kind::Utility(UtilityKind::Power)),
-    ("utility_water_01", Kind::Utility(UtilityKind::Water)),
-    ("utility_landfill_01", Kind::Utility(UtilityKind::Landfill)),
+const UTILITIES: [(&str, UtilityKind); 3] = [
+    ("utility_power_01", UtilityKind::Power),
+    ("utility_water_01", UtilityKind::Water),
+    ("utility_landfill_01", UtilityKind::Landfill),
+];
+
+const MARKERS: [(&str, Kind); 4] = [
     (
         "transport_signal_01",
         Kind::Marker(Marker::Control(Control::Signal)),
@@ -474,7 +567,8 @@ fn below(all: &[(Option<Kind>, Entry)]) -> Vec<(Option<Kind>, Entry)> {
     let on = |sheet: Sheet| all.iter().filter(move |(_, it)| it.picture.sheet == sheet);
     let of = |sheets: &[Sheet], what: &str, below: fn(Picture) -> Option<Picture>| {
         let above = sheets.iter().flat_map(|&sheet| on(sheet));
-        let entries = above.filter_map(|(_, Entry { name, picture })| {
+        let first = above.filter(|(_, it)| it.picture.is_first_of_form());
+        let entries = first.filter_map(|(_, Entry { name, picture })| {
             let name = format!("{what}_{name}");
             let picture = below(*picture)?;
             Some((None, Entry { name, picture }))
@@ -484,6 +578,9 @@ fn below(all: &[(Option<Kind>, Entry)]) -> Vec<(Option<Kind>, Entry)> {
     let mut entries = of(&[Sheet::Homes, Sheet::Shops], "lot", Picture::lot);
     let shaded = [Sheet::Homes, Sheet::Shops, Sheet::Flora];
     entries.extend(of(&shaded, "shadow", Picture::shadow));
+    let large = GROUPS.map(|it| it.sheet);
+    entries.extend(of(&large, "lot", Picture::lot));
+    entries.extend(of(&large, "shadow", Picture::shadow));
     entries
 }
 
@@ -524,18 +621,23 @@ impl Catalog {
                 let sheet = match (zone, intensity) {
                     (Residential, Low) => Sheet::Homes,
                     (Commercial, Low) => Sheet::Shops,
-                    _ => {
-                        let slot = style * BUILDINGS.len() + at;
-                        let picture = Picture::new(Sheet::Buildings, slot);
-                        add(Some(kind), turnless(name, style), picture);
-                        continue;
-                    }
+                    (Residential | Commercial, Medium) => Sheet::Midrise,
+                    (Industrial, Low | Medium) => Sheet::Workshops,
+                    (Industrial, High) => Sheet::Factories,
+                    (Residential, High) => Sheet::Towers,
+                    (Commercial, High) => Sheet::Offices,
                 };
-                let mut alike = BUILDINGS.iter().take(at);
-                let design = alike
-                    .by_ref()
-                    .filter(|it| (it.1, it.2) == (zone, intensity));
-                let slot = (style * DESIGNS + design.count()) * 4;
+                if style >= styles_of(sheet) {
+                    continue;
+                }
+                let of_zone = at % 9;
+                // Two zones or two densities share a sheet.
+                let (designs, design) = match sheet {
+                    Sheet::Midrise => (6, of_zone % 3 + if zone == Commercial { 3 } else { 0 }),
+                    Sheet::Workshops => (6, of_zone),
+                    _ => (DESIGNS, of_zone % 3),
+                };
+                let slot = (style * designs + design) * 4;
                 for side in 0..4 {
                     // Only the first is there to choose from.
                     let name = format!("{}_o{side}", styled(name, style));
@@ -544,29 +646,36 @@ impl Catalog {
                 }
             }
         }
-        for style in 0..STYLES {
+        for style in 0..styles_of(Sheet::Sites) {
             for (row, (intensity, name)) in INTENSITIES.into_iter().enumerate() {
                 for (at, stage) in Stage::ALL.into_iter().enumerate() {
                     let name = format!("construction_{name}_{}", stage.name());
                     let types = INTENSITIES.len() * Stage::ALL.len();
                     let slot = style * types + row * Stage::ALL.len() + at;
                     let kind = Kind::Site(intensity, stage);
-                    let picture = Picture::new(Sheet::Construction, slot);
+                    let picture = Picture::new(Sheet::Sites, slot);
                     add(Some(kind), turnless(&name, style), picture);
                 }
             }
         }
-        for style in 0..STYLES {
-            for (at, (name, civic)) in CIVIC.into_iter().enumerate() {
-                let name = turnless(&format!("civic_{name}_01"), style);
-                let slot = style * CIVIC.len() + at;
-                let picture = Picture::new(Sheet::Civic, slot);
-                add(Some(Kind::Civic(civic)), name, picture);
+        for style in 0..styles_of(Sheet::Public) {
+            let civic = CIVIC.map(|(name, it)| (format!("civic_{name}_01"), Kind::Civic(it)));
+            let utilities = UTILITIES.map(|(name, it)| (name.to_owned(), Kind::Utility(it)));
+            let types = civic.len() + utilities.len();
+            for (at, (name, kind)) in civic.into_iter().chain(utilities).enumerate() {
+                for side in 0..4 {
+                    let name = format!("{}_o{side}", styled(&name, style));
+                    let kind = (side == 0).then_some(kind);
+                    let slot = (style * types + at) * 4 + side;
+                    add(kind, name, Picture::new(Sheet::Public, slot));
+                }
             }
         }
         for style in 0..STYLES {
-            for (at, (name, kind)) in UTILITIES.into_iter().enumerate() {
-                let slot = style * UTILITIES.len() + at;
+            for (at, (name, kind)) in MARKERS.into_iter().enumerate() {
+                // Older drawings of the utilities come before them in each style.
+                let before = UTILITIES.len();
+                let slot = style * (before + MARKERS.len()) + before + at;
                 let picture = Picture::new(Sheet::Utilities, slot);
                 add(Some(kind), turnless(name, style), picture);
             }
@@ -691,7 +800,7 @@ pub fn visual_hash(text: &str) -> u32 {
 pub fn sheet_height(catalog: &Catalog, sheet: Sheet) -> usize {
     let on_sheet = catalog.entries.iter().map(|it| it.picture);
     let on_sheet = on_sheet.filter(|it| it.sheet == sheet);
-    let count = on_sheet.count();
+    let last = on_sheet.map(|it| it.slot).max();
     let layout = sheet.layout();
-    count.div_ceil(layout.columns) * layout.height
+    last.map_or(0, |last| last / layout.columns + 1) * layout.height
 }

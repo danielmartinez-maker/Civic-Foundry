@@ -15,7 +15,7 @@ use crate::kits::kit;
 use crate::paint::Image;
 use crate::plants::plant;
 use crate::scene::{Part, Scene, Skin, Spot};
-use crate::{homes, shops};
+use crate::{flats, homes, industry, offices, public, shops, sites};
 
 /// Pixels of the map without zoom that a cell is wide.
 const CELL: f64 = 64.0;
@@ -38,7 +38,9 @@ pub fn models(catalog: &Catalog) -> Vec<Model> {
     let modeled = catalog.entries().iter().filter_map(|entry| {
         let sides = match entry.picture.sheet {
             Sheet::Homes | Sheet::Shops | Sheet::Cars => 4,
-            Sheet::Flora => 1,
+            Sheet::Midrise | Sheet::Workshops | Sheet::Factories => 4,
+            Sheet::Towers | Sheet::Offices | Sheet::Public => 4,
+            Sheet::Flora | Sheet::Sites => 1,
             _ => return None,
         };
         let name = entry.name.strip_suffix("_o0")?;
@@ -65,12 +67,51 @@ impl Model {
             "com_low_corner_01" => shops::corner_shop(into, style),
             "com_low_strip_01" => shops::strip_mall(into, style),
             "com_low_office_01" => shops::small_office(into, style),
+            "res_mid_rowhouse_01" => flats::rowhouses(into, style),
+            "res_mid_walkup_01" => flats::walkup(into, style),
+            "res_mid_courtyard_01" => flats::courtyard(into, style),
+            "res_high_slab_01" => flats::slab(into, style),
+            "res_high_podium_01" => flats::podium(into, style),
+            "res_high_tower_01" => flats::tower(into, style),
+            "com_mid_block_01" => offices::block(into, style),
+            "com_mid_office_01" => offices::midrise_office(into, style),
+            "com_mid_hotel_01" => offices::midrise_hotel(into, style),
+            "com_high_office_01" => offices::glass_tower(into, style),
+            "com_high_hotel_01" => offices::grand_hotel(into, style),
+            "com_high_corporate_01" => offices::headquarters(into, style),
+            "ind_low_workshop_01" => industry::workshop(into, style),
+            "ind_low_repair_01" => industry::repair(into, style),
+            "ind_low_warehouse_01" => industry::warehouse(into, style),
+            "ind_mid_distribution_01" => industry::distribution(into, style),
+            "ind_mid_logistics_01" => industry::logistics(into, style),
+            "ind_mid_factory_01" => industry::factory(into, style),
+            "ind_high_plant_01" => industry::plant(into, style),
+            "ind_high_processing_01" => industry::processing(into, style),
+            "ind_high_manufacturing_01" => industry::manufacturing(into, style),
+            "civic_fire_station_01" => public::fire_station(into, style),
+            "civic_police_station_01" => public::police_station(into, style),
+            "civic_clinic_01" => public::clinic(into, style),
+            "civic_elementary_school_01" => public::school(into, style),
+            "civic_landfill_01" => public::landfill(into, style, false),
+            "civic_recycling_center_01" => public::recycling_center(into, style),
+            "civic_hospital_01" => public::hospital(into, style),
+            "civic_bus_depot_01" => public::bus_depot(into, style),
+            "civic_rail_yard_01" => public::rail_yard(into, style),
+            "utility_power_01" => public::power(into, style),
+            "utility_water_01" => public::water(into, style),
+            "utility_landfill_01" => public::landfill(into, style, true),
             "vehicle_sedan_01" => on_street(into, false, style),
             "vehicle_suv_01" => on_street(into, true, style),
             name if name.starts_with("street_") || name.starts_with("recreation_") => {
                 kit(into, name, style);
             }
-            name => plant(into, name, style),
+            name => match name.strip_prefix("construction_") {
+                Some(name) => {
+                    let (density, stage) = name.split_once('_').expect("it names both");
+                    sites::site(into, density, stage, style);
+                }
+                None => plant(into, name, style),
+            },
         }
         scene
     }
@@ -102,8 +143,9 @@ impl Shot {
     }
 }
 
-/// All pictures of a model that go on one of these sheets.
-pub fn shots(model: &Model, sheets: &[Sheet]) -> Vec<Shot> {
+/// All pictures of a model that go on one of these sheets. What styles share is only taken
+/// once, except for a model `alone`.
+pub fn shots(model: &Model, sheets: &[Sheet], alone: bool) -> Vec<Shot> {
     let mut shots = Vec::new();
     for side in 0..model.sides {
         let picture = Picture {
@@ -119,7 +161,8 @@ pub fn shots(model: &Model, sheets: &[Sheet]) -> Vec<Shot> {
             }));
         };
         shoot(Layer::Solid, Some(picture));
-        shoot(Layer::Flat, picture.lot());
+        let below = |it: Option<Picture>| it.filter(|_| alone || picture.is_first_of_form());
+        shoot(Layer::Flat, below(picture.lot()));
         // Cars move, so they carry their shadow with them.
         let is_car = picture.sheet == Sheet::Cars;
         shoot(
@@ -127,7 +170,7 @@ pub fn shots(model: &Model, sheets: &[Sheet]) -> Vec<Shot> {
             if is_car {
                 Some(picture)
             } else {
-                picture.shadow()
+                below(picture.shadow())
             },
         );
     }
@@ -162,6 +205,47 @@ struct Shape {
     flat: bool,
     smooth: bool,
     bevel: f64,
+}
+
+impl Shape {
+    /// Whether both can be one part.
+    fn is_like(&self, other: &Self) -> bool {
+        self.paint.is_some()
+            && self.paint == other.paint
+            && (self.flat, self.smooth) == (other.flat, other.smooth)
+            && self.bevel.total_cmp(&other.bevel).is_eq()
+    }
+
+    /// Moves all corners away from the middle by this much.
+    fn grow(&mut self, by: f64) {
+        for axis in 0..3 {
+            let all = self.corners.iter().map(|it| it[axis]);
+            let low = all.clone().fold(f64::INFINITY, f64::min);
+            let high = all.fold(f64::NEG_INFINITY, f64::max);
+            let middle = f64::midpoint(low, high);
+            for corner in &mut self.corners {
+                corner[axis] += by * (corner[axis] - middle) / (high - middle).max(1e-3);
+            }
+        }
+    }
+
+    /// Lifts its foot out of the ground, which the camera ignores although it is dark in there.
+    fn stand(&mut self) {
+        const GROUND: f64 = 0.007;
+        if self.corners.iter().any(|it| it[2] > 2.0 * GROUND) {
+            for corner in &mut self.corners {
+                corner[2] = corner[2].max(GROUND);
+            }
+        }
+    }
+
+    fn take_in(&mut self, other: Self) {
+        let first = self.corners.len();
+        self.corners.extend(other.corners);
+        let faces = other.faces.into_iter();
+        self.faces
+            .extend(faces.map(|face| face.into_iter().map(|at| first + at).collect()));
+    }
 }
 
 #[derive(Serialize)]
@@ -262,9 +346,15 @@ fn coat(paint: Paint) -> Coat {
 pub fn write(scene: &Scene, shots: &[Shot], folder: &Path, file: &Path) -> io::Result<()> {
     let mut paints: Vec<Paint> = Vec::new();
     let mut lawns = Vec::new();
-    let mut parts = Vec::new();
-    for part in &scene.parts {
+    let mut parts: Vec<Shape> = Vec::new();
+    let has_ground = scene.parts.iter().any(|it| it.is_flat);
+    for (at, part) in scene.parts.iter().enumerate() {
         let mut shape = shape(part);
+        // Where walls of two parts are at the very same place, both would be black.
+        shape.grow((at % 25) as f64 * 2e-5);
+        if !part.is_flat && has_ground {
+            shape.stand();
+        }
         match &part.skin {
             Skin::Plain(paint) => {
                 let known = paints.iter().position(|it| it == paint);
@@ -284,7 +374,12 @@ pub fn write(scene: &Scene, shots: &[Shot], folder: &Path, file: &Path) -> io::R
                 lawns.push(path);
             }
         }
-        parts.push(shape);
+        // Blender is faster with fewer parts.
+        let same = parts.iter_mut().find(|it| shape.is_like(it));
+        match same {
+            Some(same) => same.take_in(shape),
+            None => parts.push(shape),
+        }
     }
     let job = Job {
         paints: paints.into_iter().map(coat).collect(),
@@ -329,10 +424,23 @@ mod tests {
             Sheet::Cars,
             Sheet::Lots,
             Sheet::Shadows,
+            Sheet::Midrise,
+            Sheet::Workshops,
+            Sheet::Factories,
+            Sheet::Towers,
+            Sheet::Offices,
+            Sheet::Public,
+            Sheet::Sites,
+            Sheet::Yards,
+            Sheet::Shades,
         ];
         let mut taken = Vec::new();
         for model in models(&catalog) {
-            taken.extend(shots(&model, &sheets).into_iter().map(|it| it.picture));
+            taken.extend(
+                shots(&model, &sheets, false)
+                    .into_iter()
+                    .map(|it| it.picture),
+            );
         }
         for sheet in sheets {
             let count = catalog
@@ -364,7 +472,7 @@ mod tests {
                 for &Spot(x, y, z) in &part.corners {
                     assert!(x.is_finite() && y.is_finite() && z.is_finite(), "{model:?}");
                     assert!(
-                        x.abs().max(y.abs()) < 0.75 && z < 1.1,
+                        x.abs().max(y.abs()) < 0.75 && z < 1.95,
                         "{model:?} {x} {y} {z}"
                     );
                 }
@@ -373,6 +481,26 @@ mod tests {
                     part.faces.iter().flatten().all(|&at| at < corners),
                     "{model:?}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn styles_of_a_form_share_their_yard_and_shadow() {
+        let all = models(&Catalog::new());
+        for model in all.iter().filter(|it| !it.picture.is_first_of_form()) {
+            let first = all.iter().find(|it| {
+                it.name == model.name
+                    && it.picture.is_first_of_form()
+                    && it.style % 2 == model.style % 2
+            });
+            let first = first.expect("each form has a first style");
+            assert_eq!(first.picture.lot(), model.picture.lot());
+            assert_eq!(first.picture.shadow(), model.picture.shadow());
+            let (one, other) = (first.build(), model.build());
+            assert_eq!(one.parts.len(), other.parts.len(), "{model:?}");
+            for (part, same) in one.parts.iter().zip(&other.parts) {
+                assert_eq!(part.corners, same.corners, "{model:?}");
             }
         }
     }

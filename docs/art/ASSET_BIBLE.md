@@ -145,12 +145,11 @@ Source contracts live in:
 
 - `assets/source/terrain.svg`
 - `assets/source/roads.svg`
-- `assets/source/buildings.svg`
-- `assets/source/construction.svg`
-- `assets/source/civic.svg`
-- `assets/source/utilities.svg`
-- `assets/source/vegetation.svg` (built, but no longer shown; see Rendered sheets)
+- `assets/source/utilities.svg` (only signals, stops and crashes are shown)
 - `assets/source/vehicles.svg`
+
+Rendered sheets took the place of `buildings.svg`, `construction.svg`, `civic.svg`
+and `vegetation.svg`. Their contracts are still checked, but builds leave them out.
 
 The checked-in SVG files define sheet dimensions/contracts. Original vector geometry is generated deterministically by `tools/isometric_art.py`. `tools/render_isometric_atlases.py` validates the contracts and uses Playwright/Chromium to rasterize exact-size PNG atlases into:
 
@@ -166,29 +165,39 @@ At runtime, `validateAssetManifest` checks finite integral sheet dimensions, loc
 
 Negative regressions are covered in `tests/isometric-assets.test.ts` and `tests/asset_policy.test.ts`; `npm run verify:fast` runs those tests, and `npm run assets:check` validates every generated sheet on the actual source set. Generated PNG atlases remain excluded from source control.
 
-
 Runtime atlas images are generated build outputs and are not authoritative source art.
 
 To rasterize with a specific Chromium binary (for example a preinstalled browser in CI or a cloud container), set `CIVIC_FOUNDRY_CHROMIUM` to its path before running `npm run assets:build` or `npm run build`.
 
 ### Rendered sheets
 
-Low-density homes and shops, local and collector streets, grass, forest, plants,
-street furniture, places to play and private cars come from Blender. Their sheets
+All buildings, construction sites, services, utilities and depots, local and
+collector streets, grass, forest, plants, street furniture, places to play and
+private cars come from Blender. Their sheets
 are in `assets/rendered/`, which is the only place in the repository for images,
 and the build copies them. Models, colors and layouts are Rust code in
 `engine/prism/art`; `engine/prism/art/blender.py` only hands them to Blender.
 
-| Sheet | Slot size | Anchor | Scale at zoom 1 |
-|---|---|---|---|
-| Ground, streets, lots | 198×102 | 99,51 | 1/3 |
-| Homes, shops | 192×192 | 96,138 | 1/3 |
-| Flora | 144×192 | 72,156 | 1/3 |
-| Cars | 120×96 | 60,64 | 1/3 |
-| Shadows | 144×72 | 51,45 | 2/3 |
+| Sheet                      | Slot size | Anchor | Scale at zoom 1 |
+| -------------------------- | --------- | ------ | --------------- |
+| Ground, streets, lots      | 198×102   | 99,51  | 1/3             |
+| Homes, shops               | 192×192   | 96,138 | 1/3             |
+| Midrise, workshops, public | 192×228   | 96,174 | 1/3             |
+| Factories                  | 192×276   | 96,222 | 1/3             |
+| Towers, offices, sites     | 192×336   | 96,282 | 1/3             |
+| Yards                      | 198×102   | 99,51  | 1/3             |
+| Flora                      | 144×192   | 72,156 | 1/3             |
+| Cars                       | 120×96    | 60,64  | 1/3             |
+| Shadows                    | 144×72    | 51,45  | 2/3             |
+| Shades                     | 222×84    | 51,54  | 2/3             |
 
 - Buildings have four pictures from true angles and face the street beside them.
 - Gardens and shadows are separate and lie under everything that stands.
+- Homes and shops have ten styles, other buildings and sites five, and public
+  facilities two. Even and odd styles of a large building have different forms.
+  Those of the same form share its yard and shadow (Yards, Shades).
+- Construction sites have one picture for all sides, so that the hoist that the
+  game draws hangs on the jib.
 - The sun is at the left. Level ground keeps the color it was given, so painted
   streets and rendered gardens meet without a seam.
 - `Sheet` in `engine/prism/game/src/scene/art.rs` and `RENDERED_SHEETS` in
@@ -204,13 +213,13 @@ cargo run --release -p prism-art -- --python <path to that Python>
 
 ### Sprite cells
 
-| Family | Slot size | Anchor (cell-diamond centre) |
-|---|---|---|
-| Terrain / road tiles | 128×64 | 64,32 |
-| Buildings, construction, civic, utilities | 128×192 | 64,160 |
-| Vehicles | 80×64 | 40,43 |
+| Family                  | Slot size | Anchor (cell-diamond centre) |
+| ----------------------- | --------- | ---------------------------- |
+| Terrain / road tiles    | 128×64    | 64,32                        |
+| Signals, stops, crashes | 128×192   | 64,160                       |
+| Vehicles                | 80×64     | 40,43                        |
 
-Construction, civic and utility sprites share the building cell so their lots sit exactly on the gameplay diamond. Every sprite is clipped to its slot so cast shadows never bleed into a neighbouring atlas region.
+Every sprite is clipped to its slot so cast shadows never bleed into a neighbouring atlas region.
 
 ### Generator toolkit
 
@@ -319,7 +328,8 @@ Pass A vehicle families include private cars/SUVs, delivery/box/freight trucks, 
 
 ## Performance rules
 
-- Load each atlas once per registry preload cycle.
+- Load each atlas once, when the map first needs a picture of it.
+- Redraw only the layers that wait for a new atlas, and once for all that load together.
 - Never construct images per frame.
 - Cache manifest indexes and queries.
 - Use atlas regions instead of one network request per sprite.
@@ -335,7 +345,7 @@ Asset failure must not crash the city loop.
 - Missing entry: diagnostic fallback.
 - Invalid manifest entry: diagnostic fallback.
 - Failed atlas: diagnostic fallback.
-- Normal asynchronous atlas loading: temporary fallback is allowed but is **not** recorded as a persistent error.
+- Normal asynchronous atlas loading: what was there stays until the picture is ready, and new objects appear with it. It is **not** recorded as an error.
 - Missing asymmetric orientation: fallback unless the asset is explicitly symmetric.
 
 Fallback primitives are resilience/debugging only and are not acceptable substitutes for required Tier 1 production coverage.

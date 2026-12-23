@@ -224,7 +224,7 @@ export function objectCommands(
     const entry = selectStableVariantEntry(
       facility.id,
       assets.query({ category: "civic", subcategory: facility.type }),
-      turn,
+      visibleSide(core, facility.x, facility.y, turn),
     );
     commands.push({
       key: `civic:${facility.id}`,
@@ -242,7 +242,7 @@ export function objectCommands(
     const entry = selectStableVariantEntry(
       facility.id,
       assets.query({ category: "utility", subcategory: facility.type }),
-      turn,
+      visibleSide(core, facility.x, facility.y, turn),
     );
     commands.push({
       key: `utility:${facility.id}`,
@@ -260,7 +260,7 @@ export function objectCommands(
     const entry = selectStableVariantEntry(
       depot.id,
       assets.query({ category: "civic", subcategory: depot.type }),
-      turn,
+      visibleSide(core, depot.x, depot.y, turn),
     );
     commands.push({
       key: `depot:${depot.id}`,

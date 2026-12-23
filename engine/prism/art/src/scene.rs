@@ -90,6 +90,8 @@ fn middle((a, b): Span) -> f64 {
 #[derive(Clone, Debug, Default)]
 pub struct Scene {
     pub parts: Vec<Part>,
+    /// How many times something was paved. Later ones lie on earlier ones.
+    pavings: usize,
 }
 
 impl Scene {
@@ -212,7 +214,9 @@ impl Scene {
 
     /// Paving, with joints that far apart.
     pub fn paved(&mut self, xs: Span, ys: Span, color: Rgb, joints: Option<f64>) {
-        self.paved_up_to(0.004, xs, ys, color, joints);
+        let z = 0.004 + 0.0007 * self.pavings as f64;
+        self.pavings += 1;
+        self.paved_up_to(z, xs, ys, color, joints);
     }
 
     pub fn paved_up_to(&mut self, z: f64, xs: Span, ys: Span, color: Rgb, joints: Option<f64>) {

@@ -8,7 +8,10 @@ from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DIST = ROOT / "dist"
-ATLAS_NAMES = ("terrain", "roads", "buildings", "construction", "civic", "utilities", "vegetation", "vehicles")
+ATLAS_NAMES = (
+    "terrain", "roads", "utilities", "vehicles", "ground", "streets", "homes", "shops", "flora", "cars", "lots", "shadows",
+    "midrise", "workshops", "factories", "towers", "offices", "public", "sites", "yards", "shades",
+)
 
 
 def route_asset(route, request):

@@ -13,6 +13,8 @@ from isometric_art import ATLAS_LAYOUT, DIMS as SHEETS, STYLE_COUNT, build_svg_s
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'assets' / 'source'
 OUTPUT = ROOT / 'dist' / 'assets' / 'atlases'
+# Rendered sheets in assets/rendered took their place in the game, so builds leave them out.
+RETIRED = frozenset({'buildings', 'construction', 'civic', 'vegetation'})
 SVG_NS = 'http://www.w3.org/2000/svg'
 ElementTree.register_namespace('', SVG_NS)
 
@@ -168,6 +170,8 @@ def render(output: Path = OUTPUT) -> None:
         try:
             page = browser.new_page()
             for name, (width, height) in SHEETS.items():
+                if name in RETIRED:
+                    continue
                 columns, _, tile_height, frames = ATLAS_LAYOUT[name]
                 root = ElementTree.fromstring(build_svg_sheet(name))
                 defs, *sprites = root
@@ -206,7 +210,7 @@ def main() -> int:
         print(f'validated {len(SHEETS)} isometric atlas contracts and procedural source sheets')
         return 0
     render(args.output_dir)
-    print(f'rendered {len(SHEETS)} PNG atlases to {args.output_dir}')
+    print(f'rendered {len(SHEETS) - len(RETIRED)} PNG atlases to {args.output_dir}')
     return 0
 
 

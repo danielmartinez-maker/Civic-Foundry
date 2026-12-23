@@ -23,19 +23,6 @@ export const PASS_A_STYLE_COUNT = 10;
 const layout = {
   terrain: { columns: 8, width: 128, height: 64, anchor: { x: 64, y: 32 } },
   roads: { columns: 16, width: 128, height: 64, anchor: { x: 64, y: 32 } },
-  buildings: {
-    columns: 32,
-    width: 128,
-    height: 192,
-    anchor: { x: 64, y: 160 },
-  },
-  construction: {
-    columns: 16,
-    width: 128,
-    height: 192,
-    anchor: { x: 64, y: 160 },
-  },
-  civic: { columns: 16, width: 128, height: 192, anchor: { x: 64, y: 160 } },
   utilities: { columns: 8, width: 128, height: 192, anchor: { x: 64, y: 160 } },
   vehicles: { columns: 48, width: 80, height: 64, anchor: { x: 40, y: 43 } },
   // Rendered by engine/prism/art, from the same table in engine/prism/game/src/scene/art.rs.
@@ -95,8 +82,84 @@ const layout = {
     anchor: { x: 51, y: 45 },
     pixelsPerUnit: 1.5,
   },
+  midrise: {
+    columns: 20,
+    width: 192,
+    height: 228,
+    anchor: { x: 96, y: 174 },
+    pixelsPerUnit: 3,
+  },
+  workshops: {
+    columns: 20,
+    width: 192,
+    height: 228,
+    anchor: { x: 96, y: 174 },
+    pixelsPerUnit: 3,
+  },
+  factories: {
+    columns: 20,
+    width: 192,
+    height: 276,
+    anchor: { x: 96, y: 222 },
+    pixelsPerUnit: 3,
+  },
+  towers: {
+    columns: 20,
+    width: 192,
+    height: 336,
+    anchor: { x: 96, y: 282 },
+    pixelsPerUnit: 3,
+  },
+  offices: {
+    columns: 20,
+    width: 192,
+    height: 336,
+    anchor: { x: 96, y: 282 },
+    pixelsPerUnit: 3,
+  },
+  public: {
+    columns: 20,
+    width: 192,
+    height: 228,
+    anchor: { x: 96, y: 174 },
+    pixelsPerUnit: 3,
+  },
+  sites: {
+    columns: 20,
+    width: 192,
+    height: 336,
+    anchor: { x: 96, y: 282 },
+    pixelsPerUnit: 3,
+  },
+  yards: {
+    columns: 20,
+    width: 198,
+    height: 102,
+    anchor: { x: 99, y: 51 },
+    pixelsPerUnit: 3,
+  },
+  shades: {
+    columns: 18,
+    width: 222,
+    height: 84,
+    anchor: { x: 51, y: 54 },
+    pixelsPerUnit: 1.5,
+  },
 } as const;
 type AtlasId = keyof typeof layout;
+
+/** Sheets of large buildings, whose styles take turns between two forms. */
+const LARGE_SHEETS = [
+  "midrise",
+  "workshops",
+  "factories",
+  "towers",
+  "offices",
+  "public",
+  "sites",
+] as const satisfies AtlasId[];
+const LARGE_STYLE_COUNT = 5;
+const PUBLIC_STYLE_COUNT = 2;
 
 /** Sheets that are kept in assets/rendered instead of being drawn during the build. */
 export const RENDERED_SHEETS: readonly string[] = Object.freeze([
@@ -108,6 +171,9 @@ export const RENDERED_SHEETS: readonly string[] = Object.freeze([
   "cars",
   "lots",
   "shadows",
+  ...LARGE_SHEETS,
+  "yards",
+  "shades",
 ] satisfies AtlasId[]);
 const SIDES = [0, 1, 2, 3] as const;
 
@@ -115,8 +181,17 @@ export function artVariantKey(base: string, style: number): string {
   return style === 0 ? base : `${base}_v${String(style + 1).padStart(2, "0")}`;
 }
 
-function variants<T>(items: readonly T[]) {
-  return Array.from({ length: PASS_A_STYLE_COUNT }, (_, style) =>
+/** The names of the lot and the shadow that all styles of a form share. */
+function belowLarge(key: string, style: number, orientation: number) {
+  const assetId = `${artVariantKey(key, style % 2)}_o${orientation}`;
+  return {
+    lotAssetId: `lot_${assetId}`,
+    shadowAssetId: `shadow_${assetId}`,
+  };
+}
+
+function variants<T>(items: readonly T[], styles = PASS_A_STYLE_COUNT) {
+  return Array.from({ length: styles }, (_, style) =>
     items.map((item, index) => ({
       item,
       style,
@@ -232,48 +307,41 @@ export const PASS_A_BUILDING_VARIANTS = Object.freeze([
   ["ind_high_manufacturing_01", "industrial", "high"],
 ] as const);
 
+const largeBuildings = {
+  residential: { low: "homes", medium: "midrise", high: "towers" },
+  commercial: { low: "shops", medium: "midrise", high: "offices" },
+  industrial: { low: "workshops", medium: "workshops", high: "factories" },
+} as const;
+
 const buildingEntries: AssetManifestEntry[] = variants(
   PASS_A_BUILDING_VARIANTS,
-).flatMap(
-  ({ item: [key, zone, intensity], style, slot }): AssetManifestEntry[] => {
-    const variantKey = artVariantKey(key, style);
-    if (intensity === "low" && zone !== "industrial") {
-      const atlasId = zone === "residential" ? "homes" : "shops";
-      const design = PASS_A_BUILDING_VARIANTS.filter(
-        (it) => it[1] === zone,
-      ).findIndex((it) => it[0] === key);
-      return SIDES.map((orientation) => {
-        const assetId = `${variantKey}_o${orientation}`;
-        return {
-          assetId,
-          variantKey,
-          ...frame(atlasId, (style * 3 + design) * 4 + orientation),
-          category: "building",
-          zone,
-          intensity,
-          orientation,
-          weight: 1,
-          tags: ["north-american", "blender-rendered"],
-          lotAssetId: `lot_${assetId}`,
-          shadowAssetId: `shadow_${assetId}`,
-        };
-      });
-    }
-    return [
-      {
-        assetId: `${variantKey}_o0`,
-        variantKey,
-        ...frame("buildings", slot),
-        category: "building",
-        zone,
-        intensity,
-        orientation: 0,
-        weight: 1,
-        tags: ["symmetric", "north-american"],
-      },
-    ];
-  },
-);
+).flatMap(({ item: [key, zone, intensity], style }): AssetManifestEntry[] => {
+  const atlasId = largeBuildings[zone][intensity];
+  const isSmall = atlasId === "homes" || atlasId === "shops";
+  if (!isSmall && style >= LARGE_STYLE_COUNT) return [];
+  const alike = PASS_A_BUILDING_VARIANTS.filter(
+    (it) => largeBuildings[it[1]][it[2]] === atlasId,
+  );
+  const design = alike.findIndex((it) => it[0] === key);
+  const variantKey = artVariantKey(key, style);
+  return SIDES.map((orientation) => {
+    const assetId = `${variantKey}_o${orientation}`;
+    return {
+      assetId,
+      variantKey,
+      ...frame(atlasId, (style * alike.length + design) * 4 + orientation),
+      category: "building",
+      zone,
+      intensity,
+      orientation,
+      weight: 1,
+      tags: ["north-american", "blender-rendered"],
+      ...(isSmall
+        ? { lotAssetId: `lot_${assetId}`, shadowAssetId: `shadow_${assetId}` }
+        : belowLarge(key, style, orientation)),
+    };
+  });
+});
 
 const constructionStages = [
   "site",
@@ -287,18 +355,21 @@ const constructionTypes = intensities.flatMap((intensity) =>
 );
 const constructionEntries: AssetManifestEntry[] = variants(
   constructionTypes,
+  LARGE_STYLE_COUNT,
 ).map(({ item: { intensity, stage }, style, slot }) => {
-  const variantKey = artVariantKey(`construction_${intensity}_${stage}`, style);
+  const key = `construction_${intensity}_${stage}`;
+  const variantKey = artVariantKey(key, style);
   return {
     assetId: `${variantKey}_o0`,
     variantKey,
-    ...frame("construction", slot),
+    ...frame("sites", slot),
     category: "construction",
     intensity,
     constructionStage: stage,
     orientation: 0,
     weight: 1,
-    tags: ["symmetric", "north-american"],
+    tags: ["symmetric", "north-american", "blender-rendered"],
+    ...belowLarge(key, style, 0),
   };
 });
 
@@ -320,37 +391,50 @@ export const TRANSPORT_MARKER_TYPES = [
   "crash_minor",
   "crash_severe",
 ] as const;
-const utilitiesAndProps = [
+const publicTypes = [
+  ...civicTypes.map((type) => ({ type, category: "civic" })),
   ...utilityTypes.map((type) => ({ type, category: "utility" })),
-  ...TRANSPORT_MARKER_TYPES.map((type) => ({ type, category: "transport" })),
 ];
-
-function facilityEntry(
-  atlasId: AtlasId,
-  category: string,
-  type: string,
-  style: number,
-  slot: number,
-): AssetManifestEntry {
-  const variantKey = artVariantKey(`${category}_${type}_01`, style);
-  return {
-    assetId: `${variantKey}_o0`,
-    variantKey,
-    ...frame(atlasId, slot),
-    category,
-    subcategory: type,
-    orientation: 0,
-    weight: 1,
-    tags: ["symmetric", "north-american"],
-  };
-}
-const civicEntries = variants(civicTypes).map(({ item, style, slot }) =>
-  facilityEntry("civic", "civic", item, style, slot),
+const publicEntries: AssetManifestEntry[] = variants(
+  publicTypes,
+  PUBLIC_STYLE_COUNT,
+).flatMap(({ item: { type, category }, style, slot }) =>
+  SIDES.map((orientation) => {
+    const key = `${category}_${type}_01`;
+    const variantKey = artVariantKey(key, style);
+    return {
+      assetId: `${variantKey}_o${orientation}`,
+      variantKey,
+      ...frame("public", slot * 4 + orientation),
+      category,
+      subcategory: type,
+      orientation,
+      weight: 1,
+      tags: ["north-american", "blender-rendered"],
+      ...belowLarge(key, style, orientation),
+    };
+  }),
 );
-const utilityEntries = variants(utilitiesAndProps).map(
-  ({ item, style, slot }) =>
-    facilityEntry("utilities", item.category, item.type, style, slot),
-);
+// Older drawings of the utilities come before them in each style.
+const markerEntries: AssetManifestEntry[] = variants([
+  ...utilityTypes,
+  ...TRANSPORT_MARKER_TYPES,
+]).flatMap(({ item: type, style, slot }) => {
+  if (slot % 7 < utilityTypes.length) return [];
+  const variantKey = artVariantKey(`transport_${type}_01`, style);
+  return [
+    {
+      assetId: `${variantKey}_o0`,
+      variantKey,
+      ...frame("utilities", slot),
+      category: "transport",
+      subcategory: type,
+      orientation: 0,
+      weight: 1,
+      tags: ["symmetric", "north-american"],
+    },
+  ];
+});
 
 const vegetationVariants = [
   ["tree_street_young_01", "young"],
@@ -518,18 +602,29 @@ const renderedBuildings = ["homes", "shops"].flatMap((atlasId) =>
   buildingEntries.filter((entry) => entry.atlasId === atlasId),
 );
 
+const modeled = [...buildingEntries, ...constructionEntries, ...publicEntries];
+const largeForms = LARGE_SHEETS.flatMap((atlasId) =>
+  modeled.filter(
+    (entry) =>
+      entry.atlasId === atlasId &&
+      entry.shadowAssetId === `shadow_${entry.assetId}`,
+  ),
+);
+
 const entries: readonly AssetManifestEntry[] = Object.freeze([
   ...terrainEntries,
   ...roadEntries,
   ...buildingEntries,
   ...constructionEntries,
-  ...civicEntries,
-  ...utilityEntries,
+  ...publicEntries,
+  ...markerEntries,
   ...floraEntries,
   ...vehicleEntries,
   ...streetEntries,
   ...belowEntries("lot", "lots", renderedBuildings),
   ...belowEntries("shadow", "shadows", [...renderedBuildings, ...floraEntries]),
+  ...belowEntries("lot", "yards", largeForms),
+  ...belowEntries("shadow", "shades", largeForms),
 ]);
 
 export const PASS_A_ASSET_MANIFEST: AssetManifest = Object.freeze({

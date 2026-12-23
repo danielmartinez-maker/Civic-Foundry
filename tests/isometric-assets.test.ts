@@ -74,10 +74,10 @@ test("manifest validation reports duplicate IDs and invalid geometry", () => {
   assert.match(errors, /weight must be positive/);
 });
 
-test("expanded atlas contains at least ten visual families per original family and unique slots", () => {
+test("every picture of the catalog has a slot of its own", () => {
   const { entries } = PASS_A_ASSET_MANIFEST;
-  assert.equal(entries.length, 2970);
-  assert.equal(new Set(entries.map((entry) => entry.variantKey)).size, 1890);
+  assert.equal(entries.length, 3672);
+  assert.equal(new Set(entries.map((entry) => entry.variantKey)).size, 1809);
   const slots = entries.map(
     ({ atlasId, sourceRect: { x, y } }) => `${atlasId}:${x}:${y}`,
   );
@@ -91,13 +91,6 @@ test("Pass A manifest validates and contains complete Tier 1 coverage", () => {
   const baseCounts = {
     terrain: 8,
     road: 64,
-    // Six of them were rendered from four sides.
-    building: 27 + 6 * 3,
-    lot: 6 * 4,
-    shadow: 6 * 4 + 16,
-    construction: 12,
-    civic: 9,
-    utility: 3,
     transport: 4,
     vegetation: 9,
     "street-furniture": 3,
@@ -107,6 +100,24 @@ test("Pass A manifest validates and contains complete Tier 1 coverage", () => {
     assert.equal(
       entries.filter((entry) => entry.category === category).length,
       baseFrames * PASS_A_STYLE_COUNT,
+      category,
+    );
+  }
+  // Two forms of 21 buildings and 12 facilities from four sides, and of 12 sites.
+  const below = 2 * (21 + 12) * 4 + 2 * 12;
+  const counts = {
+    // Six small ones in ten styles, the others in five.
+    building: (6 * 10 + 21 * 5) * 4,
+    construction: 12 * 5,
+    civic: 9 * 2 * 4,
+    utility: 3 * 2 * 4,
+    lot: 6 * 4 * 10 + below,
+    shadow: (6 * 4 + 16) * 10 + below,
+  };
+  for (const [category, count] of Object.entries(counts)) {
+    assert.equal(
+      entries.filter((entry) => entry.category === category).length,
+      count,
       category,
     );
   }
@@ -134,7 +145,7 @@ test("rendered sheets have the size, frames and scale that the game expects", as
     assert.ok(width <= 4096 && height <= 4096, atlasId);
     for (const entry of PASS_A_ASSET_MANIFEST.entries)
       if (entry.atlasId === atlasId)
-        assert.equal(entry.pixelsPerUnit, atlasId === "shadows" ? 1.5 : 3);
+        assert.equal(entry.pixelsPerUnit, /^sha/.test(atlasId) ? 1.5 : 3);
   }
 });
 
@@ -161,6 +172,32 @@ test("rendered buildings have four sides, each with its own lot and shadow", () 
   }
   assert.equal(lots.size, 240);
   assert.equal(shadows.size, 240);
+});
+
+test("styles of a large building share the yard and shadow of their form", () => {
+  const entries = new Map(
+    PASS_A_ASSET_MANIFEST.entries.map((entry) => [entry.assetId, entry]),
+  );
+  const used = new Set<string>();
+  const large = [...entries.values()].filter(
+    ({ atlasId, category }) =>
+      atlasId !== "homes" &&
+      atlasId !== "shops" &&
+      ["building", "construction", "civic", "utility"].includes(category),
+  );
+  assert.equal(large.length, 21 * 5 * 4 + 12 * 5 + 12 * 2 * 4);
+  for (const entry of large) {
+    const style = Number(/_v(\d+)_o/.exec(entry.assetId)?.[1] ?? 1) - 1;
+    const base = entry.variantKey.replace(/_v\d+$/, "");
+    const form = `${artVariantKey(base, style % 2)}_o${entry.orientation}`;
+    assert.equal(entry.lotAssetId, `lot_${form}`);
+    assert.equal(entry.shadowAssetId, `shadow_${form}`);
+    assert.equal(entries.get(`lot_${form}`)?.atlasId, "yards");
+    assert.equal(entries.get(`shadow_${form}`)?.atlasId, "shades");
+    used.add(form);
+  }
+  const lots = [...entries.values()].filter((it) => it.atlasId === "yards");
+  assert.equal(lots.length, used.size);
 });
 
 test("a manifest entry cannot name a missing lot or shadow or a scale of zero", () => {
@@ -196,7 +233,7 @@ test("pocket recreation variants stay on the end of the flora sheet", () => {
   }
 });
 
-test("each zone and intensity has 30 building variant families", () => {
+test("each zone and intensity has at least 15 building variant families", () => {
   for (const zone of ["residential", "commercial", "industrial"] as const) {
     for (const intensity of ["low", "medium", "high"] as const) {
       const keys = new Set(
@@ -209,7 +246,8 @@ test("each zone and intensity has 30 building variant families", () => {
           )
           .map((e) => e.variantKey),
       );
-      assert.equal(keys.size, 30, `${zone}/${intensity}`);
+      const isSmall = intensity === "low" && zone !== "industrial";
+      assert.equal(keys.size, isSmall ? 30 : 15, `${zone}/${intensity}`);
     }
   }
 });

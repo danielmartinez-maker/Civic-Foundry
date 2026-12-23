@@ -56,6 +56,7 @@ impl Handle {
             "turn": app.show.camera.turn(),
             "frames": app.frames,
             "sheets": app.painter.sheet_count(),
+            "isLoading": app.show.is_waiting(),
             "isBroken": app.is_broken,
         });
         Ok(state.to_string())
