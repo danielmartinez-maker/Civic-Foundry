@@ -1,4 +1,4 @@
-//! Vehicles that answer calls, from `ServiceVehicleSystem.ts`.
+//! Vehicles that answer calls.
 
 use std::collections::HashSet;
 

@@ -1,5 +1,5 @@
-//! Finding the best journey by transit, from `MultimodalRoutingGraph.ts` and
-//! `JourneyPlanner.ts`. People walk to a stop, ride, maybe change, and walk on.
+//! Finding the best journey by transit. People walk to a stop, ride, maybe change, and walk
+//! on.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BinaryHeap, HashSet};

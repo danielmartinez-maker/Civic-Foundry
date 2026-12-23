@@ -1,10 +1,10 @@
-//! Parking in the city, from `SimulationCoreBase.ts`.
+//! Parking in the city.
 
 use prism_domain::buildings::LotBuildingStatus;
 use prism_domain::parking::{CurbRule, SavedParking};
 
 use super::City;
-use crate::parking::{CurbRefusal, Destination, Ended, InvalidMeterRate, Parking, Supply};
+use crate::parking::{CurbRefusal, Destination, Ended, InvalidMeterRate, Parking};
 use crate::roads::RoadKind;
 
 impl City {
@@ -51,16 +51,6 @@ impl City {
     /// See `Parking::supply`.
     pub fn parking(&self) -> &Parking {
         &self.parking
-    }
-
-    pub fn parking_supply(&self, cell: usize) -> Option<Supply> {
-        self.parking.supply(cell, self.width())
-    }
-
-    /// See `Parking::reserve`.
-    pub fn reserve_parking(&mut self, cell: usize, trip: &str) -> bool {
-        let width = self.width();
-        self.parking.reserve(cell, width, trip)
     }
 
     /// As a save has it.

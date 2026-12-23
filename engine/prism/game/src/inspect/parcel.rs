@@ -1,4 +1,4 @@
-//! A parcel, its rules and its history, from `ParcelInspector.ts`.
+//! A parcel, its rules and its history.
 
 use std::collections::BTreeSet;
 

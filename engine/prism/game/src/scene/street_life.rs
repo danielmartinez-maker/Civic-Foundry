@@ -1,4 +1,4 @@
-//! People on foot and on bicycles, from `VehicleVisuals.ts`.
+//! People on foot and on bicycles.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 

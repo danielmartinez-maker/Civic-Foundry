@@ -26,7 +26,7 @@ The claim protocol in [the master specification](docs/MASTER_SPEC_AND_ROADMAP.md
 2. **Commit config first.** Worktree workers branch from the parent's last commit, so `AGENTS.md`, `opencode.json` and `.opencode/skills/` must be committed before you dispatch.
 3. **Dispatch.** One `delegate_task` per task with `isolation: "worktree"` for anything that edits code. Run independent tasks in parallel; run dependent ones in sequence (simulation → save → UI → docs). Never let two workers edit the same file at once.
 4. **Brief like a peer.** Use the brief template below. The worker has no conversation history: give paths, the invariant, the tests to write, and what is out of scope.
-5. **Check.** For each result: read the diff, run the named test file and `npm run verify:fast` in that worktree yourself. Do not trust the worker's report alone.
+5. **Check.** For each result: read the diff, run the named test file and `npm run verify` in that worktree yourself. Do not trust the worker's report alone.
 6. **Review.** For non-trivial diffs, dispatch the reviewer (different model) with the base branch and the diff. Fix small findings yourself; send larger ones back to the worker as a new task with the findings.
 7. **Integrate.** Merge worker branches into one focused branch, run `npm run verify` (and `verify:full` when Chromium is available), then open the PR with the repository template.
 
@@ -41,7 +41,7 @@ Do:
   1. <failing test(s) to write first, in which file>
   2. <minimal implementation steps>
 Do not: <files and systems out of scope; no new dependencies>
-Done when: <test file> passes and `npm run verify:fast` passes.
+Done when: <test file> passes and `npm run verify` passes.
 Commit: one commit on the branch with a message in the AGENTS.md style.
 Report: use the STATUS / CHANGED / TESTS / VERIFY / NOTES format in AGENTS.md.
 ```

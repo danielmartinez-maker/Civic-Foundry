@@ -1,5 +1,4 @@
-//! Transit vehicles on their runs, from `TransitVehicleSystem.ts`. A run goes to the
-//! end of the line and back.
+//! Transit vehicles on their runs. A run goes to the end of the line and back.
 
 use std::collections::{HashMap, HashSet};
 

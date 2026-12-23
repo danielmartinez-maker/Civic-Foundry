@@ -40,7 +40,7 @@ fn games() -> Vec<Game> {
     let mut games = vec![
         game("starter", City::starter().ok(), 600, None),
         game("living", City::living().ok(), 600, None),
-        game("living, played", City::living().ok(), 1_200, Some(3)),
+        game("living, played", City::living().ok(), 3_000, Some(3)),
     ];
     for (code, seed) in (0..).zip(20..) {
         let Some(preset) = Preset::from_code(code) else {
@@ -54,7 +54,7 @@ fn games() -> Vec<Game> {
         games.push(Game {
             name,
             save,
-            ticks: if number % 4 == 0 { 1_300 } else { 600 },
+            ticks: if number % 4 == 0 { 3_000 } else { 1_500 },
             seed: (number % 5 != 1).then_some(number),
         });
     }

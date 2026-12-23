@@ -1,5 +1,4 @@
-//! What buildings need from services and how likely they are to burn, from
-//! `ServiceDemandSystem.ts`.
+//! What buildings need.
 
 use prism_domain::compat::city_save::SavedNeeds;
 use prism_world::js_math::clamp01;

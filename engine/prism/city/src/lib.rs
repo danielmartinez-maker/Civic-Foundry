@@ -1,8 +1,5 @@
-//! A whole city: its world, and the systems that run on it, ported from
-//! `src/simulation/`. TypeScript remains authoritative, and results must match
-//! it bit for bit.
+//! A whole city: its world, and the systems that run on it.
 
-mod abi;
 pub mod best_use;
 pub mod budget;
 pub mod building_types;

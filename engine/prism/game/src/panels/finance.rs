@@ -1,5 +1,4 @@
-//! Loans, builders, permits and large owners, from `RealEstateFinancePanel` in
-//! `LandHousingPanel.ts`.
+//! Loans, builders, permits and large owners.
 
 use std::collections::BTreeMap;
 

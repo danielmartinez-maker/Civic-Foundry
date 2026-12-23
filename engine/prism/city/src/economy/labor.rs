@@ -1,5 +1,4 @@
-//! Who works where, from `LaborMarketSystem.ts`. People take jobs that need their
-//! skills or less, near home first.
+//! Who works where. People take jobs that need their skills or less, near home first.
 
 use std::collections::BTreeMap;
 

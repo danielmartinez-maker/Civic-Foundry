@@ -1,5 +1,3 @@
-//! From cells to pixels and back, from `IsometricProjection.ts` and `IsometricCamera.ts`.
-//!
 //! *Logical* points depend on which way the camera is turned, but neither on zoom nor on
 //! where the map was moved.
 
@@ -174,10 +172,6 @@ impl Camera {
     /// Where the logical origin is on the screen.
     pub fn pan(&self) -> Point {
         self.pan
-    }
-
-    pub fn is_focusing(&self) -> bool {
-        self.focus.is_some()
     }
 
     pub fn lay(&self, width: usize, height: usize) -> Lay {

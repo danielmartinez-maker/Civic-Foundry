@@ -1,4 +1,4 @@
-//! Homes and those who live in them, from `LandHousingOverlayLayer.ts`.
+//! Homes and those who live in them.
 
 use std::collections::HashMap;
 

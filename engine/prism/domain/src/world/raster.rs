@@ -1,5 +1,4 @@
-//! Elevation maps that players import, from `parseTerrainRaster` in
-//! `ScenarioWorldDefinition.ts`.
+//! Elevation maps that players import.
 
 use serde_json::{Map, Value};
 

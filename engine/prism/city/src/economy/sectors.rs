@@ -1,4 +1,4 @@
-//! Lines of business, from `economy.ts`.
+//! Lines of business.
 
 use prism_domain::economy::{FirmKind, Sector};
 use serde::Serialize;

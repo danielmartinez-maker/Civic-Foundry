@@ -1,4 +1,4 @@
-//! Controls for what the city asks of builders, from `DevelopmentPolicyPanel.ts`.
+//! Controls for what the city asks of builders.
 
 use prism_city::policy::Policy;
 

@@ -1,4 +1,4 @@
-//! The households of a city, from `HouseholdsPeoplePanel` in `LandHousingPanel.ts`.
+//! The households of a city.
 
 use prism_city::city::City;
 use prism_city::homes::{Band, Tenure};

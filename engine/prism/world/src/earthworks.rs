@@ -1,8 +1,7 @@
-//! Raising, lowering and leveling the ground, from `quoteTerrainSculpt` and
-//! `sculptTerrain` in `WorldFoundation.ts`.
+//! Raising, lowering and leveling the ground.
 //!
-//! These are the rules of the ground alone. Whether a road or building is in the
-//! way, and whether the city can pay, is for the caller to check.
+//! These are the rules of the ground alone. Whether a road or building is in the way, and
+//! whether the city can pay, is for the caller to check.
 
 use prism_domain::math;
 use std::collections::BTreeMap;
@@ -25,8 +24,6 @@ const CUT_CENTS_PER_M3: f64 = 200.0;
 
 /// Most cells one job can change: a 7 by 7 square.
 pub const MAX_EDITS: usize = 49;
-/// Those cells and the four sides of the square.
-pub const MAX_IMPACTS: usize = MAX_EDITS + 4 * 7;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Operation {

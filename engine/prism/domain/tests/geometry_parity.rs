@@ -72,7 +72,7 @@ fn native_geometry_matches_centimeter_normalization_fixture() {
 }
 
 #[test]
-fn native_geometry_matches_typescript_boolean_fixture() {
+fn native_geometry_matches_boolean_fixture() {
     for case in fixture().booleans {
         let actual = match case.operation.as_str() {
             "intersection" => polygon_intersection(

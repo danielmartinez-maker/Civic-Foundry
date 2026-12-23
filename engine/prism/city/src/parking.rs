@@ -1,5 +1,4 @@
-//! Where cars park and trucks unload, from `ParkingAuthoritySystem` in
-//! `TransportNetworkStore.ts`.
+//! Where cars park and trucks unload.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 

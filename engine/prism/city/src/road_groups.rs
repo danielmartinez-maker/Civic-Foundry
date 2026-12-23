@@ -1,5 +1,4 @@
-//! Which roads are connected, from `buildRoadComponentIndex` in
-//! `UtilitySystem.ts`. Power and water follow the roads.
+//! Which roads are connected. Power and water follow the roads.
 
 use prism_world::drainage::Grid;
 

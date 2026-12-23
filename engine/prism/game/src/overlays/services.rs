@@ -1,4 +1,4 @@
-//! How well services reach buildings, from `ServiceOverlayLayer.ts`.
+//! How well services reach buildings.
 
 use prism_city::city::City;
 use prism_city::service_reports::LandfillReadiness;

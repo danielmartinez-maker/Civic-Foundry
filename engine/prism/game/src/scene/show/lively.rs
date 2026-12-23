@@ -1,5 +1,5 @@
-//! What the map shows on top of what the TypeScript reference does: vehicles and people that
-//! move without steps, and buildings that grow, vanish and change.
+//! What brings the map to life: vehicles and people that move without steps, and buildings
+//! that grow, vanish and change.
 
 use std::collections::{HashMap, HashSet};
 

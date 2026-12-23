@@ -1,5 +1,4 @@
-//! What it would cost and earn to build something, from
-//! `DevelopmentFeasibilitySystem.ts`.
+//! What it would cost and earn to build something.
 
 use prism_domain::buildings::Use;
 use prism_world::js_math::{clamp, clamp01};

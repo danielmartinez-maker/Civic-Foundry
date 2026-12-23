@@ -1,5 +1,4 @@
-//! Water supply, from `WaterSupplySystem` in `UtilitySystem.ts`. Water is
-//! counted in whole units, and none appears or gets lost.
+//! Water supply. Water is counted in whole units, and none appears or gets lost.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 

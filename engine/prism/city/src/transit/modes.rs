@@ -1,4 +1,4 @@
-//! What vehicles, stops and depots are like, from `src/data/transit.ts`.
+//! What vehicles, stops and depots are like.
 
 use prism_domain::transit::{DepotKind, StopKind, TransitMode};
 

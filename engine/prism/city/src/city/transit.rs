@@ -1,6 +1,6 @@
-//! Public transport in the city, from `SimulationCoreBase.ts` and `MobilityScheduler.ts`.
+//! Public transport in the city.
 
-use prism_domain::transit::{DepotKind, SavedCohort, SavedTransit, StopKind};
+use prism_domain::transit::{DepotKind, SavedTransit, StopKind};
 
 use super::{City, PlaceRefusal};
 use crate::economy::names::Number;
@@ -101,13 +101,6 @@ impl City {
     /// Sends a line by these stops. Vehicles and passengers follow.
     pub fn set_line_stops(&mut self, line: Number, stops: &[Number]) -> Result<(), StopsRefusal> {
         self.transit.set_stops(line, stops, self.tick)
-    }
-
-    /// Lets people wait for a line. Returns false if they, or what they refer to, do
-    /// not exist.
-    pub fn queue_passengers(&mut self, cohort: SavedCohort) -> bool {
-        let cohort = self.transit.read_cohort(cohort, &self.network);
-        cohort.is_some_and(|cohort| self.transit.queue(cohort))
     }
 
     /// Moves the clock to a tick, then runs all lines.
