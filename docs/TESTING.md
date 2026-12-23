@@ -719,6 +719,10 @@ same-build regression audit, not a cross-version golden, a general player
 command-log importer, or proof of every possible failure. It does not read or
 write player saves.
 
+## Route planning (TRN-06)
+
+`tests/traffic-routing.test.ts` checks that cars spread over equal ways before a street is full, that a withdrawn plan leaves nothing behind, that sirens do not queue, that closed streets are avoided, that a car takes another way when its street is demolished and only fails without one, and when signals let a queue through. The tests in `planner.rs`, `signals.rs`, `traffic.rs` and `travel/` of `engine/prism/city/src/` check the same in Rust, and that a loaded city goes on in the same way. `npm run prism:test` compares both on whole towns.
+
 ## Crossing priority
 
 The V30 crossing test in `tests/save-v9.test.ts` creates a walking trip and a conflicting car. It checks the inspector, delay, clearance, demolition, migration, invalid records, round trip and deterministic continuation. `tests/isometric-render-order.test.ts` checks that an approaching private car respects priority while a service vehicle remains a conflict.

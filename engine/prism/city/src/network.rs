@@ -459,6 +459,16 @@ impl Network {
     }
 
     /// The position of the turn from one carriageway into another.
+    /// What carriageways that follow each other cost, with the turns between them.
+    pub(crate) fn cost_along(&self, ways: &[usize], costs: &[f64]) -> f64 {
+        let mut before = None;
+        ways.iter().fold(0.0, |cost, &way| {
+            let turn = before.and_then(|before| self.turn_between(before, way));
+            before = Some(way);
+            cost + (costs[way] + turn.map_or(0.0, |turn| self.turns[turn].kind.penalty_ticks()))
+        })
+    }
+
     pub(crate) fn turn_between(&self, from: usize, to: usize) -> Option<usize> {
         let mut turns = self.turn_numbers_after(from);
         turns.find(|&turn| self.turns[turn].to == to)

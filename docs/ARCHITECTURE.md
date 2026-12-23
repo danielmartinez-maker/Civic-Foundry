@@ -486,6 +486,18 @@ order and equal-cost ties are deterministic. The response gives distance and
 modeled ticks; it does not certify safety, establish protected bike lanes,
 spawn riders, allocate demand, or add fields to the save.
 
+## Route planning
+
+`RoutePlanner` (`src/simulation/traffic/PathfindingSystem.ts`, `engine/prism/city/src/planner.rs`) finds ways with the time in mind. `Transportation3RRuntime.createRoutePlanner` makes one from the live network, signals and incidents, and the other systems tell it what is on the streets. It owns no state: plans follow from positions that are already saved, so there is no save field, and a loaded city comes to the same plans.
+
+- **Cars** know where the cars that are on their way will be, in slots of ten ticks up to 400 ticks ahead, how long queues at stops and signals will be when they arrive, and when lights turn green. Trips that start in the same round take each other into account, so they spread over streets before these are full.
+- **On the way**, cars, trucks and service vehicles look around every 20 ticks, ten ticks after new trips start. They only leave their way if they are held up and another way saves at least a fifth of the time that is left, and more than ten ticks. Vehicles in a queue stay there.
+- **After road changes**, a car whose way is gone looks for another one from where it is. It only fails if there is none.
+- **Sirens** let emergency vehicles skip queues and most of the delay on full streets.
+- **People on foot and bicycles** prefer calm, flat streets and crossings where they do not wait long.
+
+Planned times decide where people go, not whether or how. The cost that mode choice and the access score use is still the time on the streets of the way, without queues, so growth does not depend on how routes are planned. Transit keeps its lines. Trucks still get their first way from `findLegacyRoute` at dispatch.
+
 ## Crossing priority
 
 MobilityScheduler owns the crossing schedule. Each routed walking or cycling choice reserves intermediate junctions using the controls at departure, with a three-tick stop wait or the next parallel through phase. Identical windows coalesce. TrafficSystem reads the active nodes before moving private cars and charges one delay tick for each step held at the cell boundary. Cars already inside can clear. Travel delays affect actual completion and edge loads. Signals edited after departure affect new reservations. Removing a junction prunes its windows. A kernel invariant checks junction references and expiry. The authoritative checkpoint restores the schedule on rollback.

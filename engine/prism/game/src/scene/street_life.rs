@@ -444,16 +444,31 @@ impl Streets<'_> {
     }
 }
 
+/// Those who go on a trip in the same way. Some can walk while others cycle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Party {
+    pub trip: u64,
+    pub is_cycling: bool,
+}
+
+impl Party {
+    pub fn of(journey: &StreetJourney) -> Self {
+        Self {
+            trip: journey.trip,
+            is_cycling: journey.is_cycling,
+        }
+    }
+}
+
 /// The people on journeys, who remember when they went onto a junction.
 #[derive(Clone, Debug, Default)]
 pub struct Walks {
-    /// By trip.
-    admissions: HashMap<u64, Admissions>,
+    admissions: HashMap<Party, Admissions>,
 }
 
 impl Walks {
-    /// Everyone who is on the map now, with the number of the trip.
-    pub fn now(&mut self, city: &City, vehicles: &[Sprite], turn: usize) -> Vec<(u64, Traveler)> {
+    /// Everyone who is on the map now.
+    pub fn now(&mut self, city: &City, vehicles: &[Sprite], turn: usize) -> Vec<(Party, Traveler)> {
         let width = city.world.terrain().grid.width;
         let crashes = city.crash_markers();
         let blocked: HashSet<_> = crashes.iter().map(|it| it.y * width + it.x).collect();
@@ -472,11 +487,11 @@ impl Walks {
         let mut before = std::mem::take(&mut self.admissions);
         let journeys = city.travel().journeys().iter();
         let travelers = journeys.filter_map(|journey| {
-            let trip = journey.trip;
-            let mut admissions = before.remove(&trip).unwrap_or_default();
+            let party = Party::of(journey);
+            let mut admissions = before.remove(&party).unwrap_or_default();
             let traveler = streets.find(journey, &mut admissions);
-            self.admissions.insert(trip, admissions);
-            Some((trip, traveler?))
+            self.admissions.insert(party, admissions);
+            Some((party, traveler?))
         });
         travelers.collect()
     }

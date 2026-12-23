@@ -9,7 +9,7 @@ use prism_city::travel::StreetJourney;
 use prism_domain::compat::city_save::{SavedDuty, SavedResponderKind};
 
 use crate::numbers::{fixed, plain};
-use crate::scene::street_life::Traveler;
+use crate::scene::street_life::{Party, Traveler};
 
 /// Column and row.
 pub type Cell = (usize, usize);
@@ -100,11 +100,11 @@ fn junction_near(car: &OnStreet, width: usize) -> Cell {
 /// The journeys of those who are on the map now.
 fn journeys<'a>(
     city: &'a City,
-    travelers: &'a [(u64, Traveler)],
+    travelers: &'a [(Party, Traveler)],
 ) -> impl Iterator<Item = (&'a StreetJourney, &'a Traveler)> {
     let known = city.street_journeys();
-    travelers.iter().filter_map(move |(trip, traveler)| {
-        let journey = known.iter().find(|it| it.trip == *trip)?;
+    travelers.iter().filter_map(move |(party, traveler)| {
+        let journey = known.iter().find(|it| Party::of(it) == *party)?;
         Some((journey, traveler))
     })
 }
@@ -145,7 +145,7 @@ fn duty_name(duty: SavedDuty) -> &'static str {
 }
 
 /// All of a kind that are on their way. `travelers` are those that the map shows.
-pub fn targets(city: &City, travelers: &[(u64, Traveler)], kind: Kind) -> Vec<Target> {
+pub fn targets(city: &City, travelers: &[(Party, Traveler)], kind: Kind) -> Vec<Target> {
     let width = city.world.terrain().grid.width;
     if let Kind::Walk | Kind::Cycle = kind {
         let own = journeys(city, travelers);
@@ -219,7 +219,7 @@ impl Passerby {
 }
 
 /// Everyone whose way leads through a road cell.
-pub fn passersby(city: &City, travelers: &[(u64, Traveler)], cell: usize) -> Vec<Passerby> {
+pub fn passersby(city: &City, travelers: &[(Party, Traveler)], cell: usize) -> Vec<Passerby> {
     let all = journeys(city, travelers).filter(|(journey, _)| journey.cells.contains(&cell));
     let passerby = |(journey, traveler): (&StreetJourney, &Traveler)| {
         let mode = if journey.is_cycling { "Bike" } else { "Walk" };
@@ -244,8 +244,37 @@ pub fn passersby(city: &City, travelers: &[(u64, Traveler)], cell: usize) -> Vec
     all.map(passerby).collect()
 }
 
-/// The trip in a key of `Passerby::key`.
-pub fn trip_of(key: &str) -> Option<u64> {
-    let (trip, _) = key.strip_prefix("person-trip:")?.split_once('/')?;
-    trip.parse().ok()
+/// Who has a key of `Passerby::key`.
+pub fn party_of(key: &str) -> Option<Party> {
+    let (trip, mode) = key.strip_prefix("person-trip:")?.split_once('/')?;
+    Some(Party {
+        trip: trip.parse().ok()?,
+        is_cycling: mode == "cycle",
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn those_who_walk_and_cycle_on_the_same_trip_are_told_apart() {
+        let parties = [false, true].map(|is_cycling| {
+            let passerby = Passerby {
+                trip: 7,
+                is_cycling,
+                label: String::new(),
+                detail: String::new(),
+            };
+            party_of(&passerby.key())
+        });
+        let party = |is_cycling| {
+            Some(Party {
+                trip: 7,
+                is_cycling,
+            })
+        };
+        assert_eq!(parties, [party(false), party(true)]);
+        assert_eq!(party_of("trip:7/walk"), None);
+    }
 }

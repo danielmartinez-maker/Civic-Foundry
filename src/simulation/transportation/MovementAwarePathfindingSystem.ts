@@ -421,6 +421,20 @@ export class DynamicRoutingSystem {
     return this.epoch;
   }
 
+  /** How long a carriageway takes now, with traffic and what is in the way. */
+  carriagewayTicks(id: CarriagewayId, freeFlowTicks: number): number {
+    const {
+      travelTimeTicksByCarriageway: travel,
+      congestionPenaltyTicksByCarriageway: congestion,
+      incidentPenaltyTicksByCarriageway: incident,
+    } = this.currentState;
+    return (
+      (travel[id] ?? freeFlowTicks) +
+      (congestion[id] ?? 0) +
+      (incident[id] ?? 0)
+    );
+  }
+
   findRoute(
     topology: RoutingTopology,
     startJunctionId: JunctionId,

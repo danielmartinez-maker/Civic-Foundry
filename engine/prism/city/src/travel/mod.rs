@@ -223,8 +223,8 @@ struct Stroll {
     cells: f64,
     /// The cells of the best way, which may be a little longer.
     way: Vec<usize>,
-    /// Its time, with waits, and what else there is to dislike.
-    cost: f64,
+    /// How long it takes without waits. These decide where people go, but not whether.
+    ticks: f64,
 }
 
 /// All ways for a trip.
@@ -674,18 +674,18 @@ impl Travel {
         let width = scene.streets.grid.width;
         let supply = scene.parking.supply(trip.destination, width);
         let walk = |segment: &Segment| {
-            let Stroll { cells, cost, .. } = *ways.walk.as_ref()?;
+            let Stroll { cells, ticks, .. } = *ways.walk.as_ref()?;
             let longest = if segment.is_reduced {
                 LONGEST_SHORT_WALK
             } else {
                 LONGEST_WALK
             };
-            (cells <= longest).then_some((Way::Walk, cost, 0.0))
+            (cells <= longest).then_some((Way::Walk, ticks, 0.0))
         };
         let cycle = |segment: &Segment| {
-            let Stroll { cells, cost, .. } = *ways.cycle.as_ref()?;
+            let Stroll { cells, ticks, .. } = *ways.cycle.as_ref()?;
             let can_cycle = !segment.is_reduced && cells <= LONGEST_RIDE as f64;
-            can_cycle.then_some((Way::Cycle, cost + CYCLE_EFFORT, 0.0))
+            can_cycle.then_some((Way::Cycle, ticks + CYCLE_EFFORT, 0.0))
         };
         let transit = |segment: &Segment| {
             let at = if segment.is_reduced { ways.gentle? } else { 0 };
@@ -800,7 +800,7 @@ fn find_ways(
             let ends = ends.map(|&way| network.carriageways()[way].to);
             Route {
                 junctions: std::iter::once(start).chain(ends).collect(),
-                cost: scene.planner.follow(from, &carriageways, mover).cost,
+                cost: network.cost_along(&carriageways, scene.car_costs),
                 carriageways,
             }
         })
@@ -904,13 +904,13 @@ fn stroll(
         Some((at + wait + ticks, dislike(way, at)))
     };
     // The first carriageway only takes half as long.
-    let (ways, cost) = search(network, Start::Junction(start), end, 0.0, step)?;
+    let (ways, _) = search(network, Start::Junction(start), end, 0.0, step)?;
     let ends = ways.iter().map(|&way| network.ends_of(way)[1]);
     let first = network.junctions()[start].cell;
     Some(Stroll {
         cells,
+        ticks: ways.len() as f64 * ticks,
         way: std::iter::once(first).chain(ends).collect(),
-        cost: cost + ticks / 2.0,
     })
 }
 

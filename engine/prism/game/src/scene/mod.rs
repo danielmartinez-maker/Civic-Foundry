@@ -57,9 +57,9 @@ pub fn text(city: &City, art: &Catalog, walks: &mut Walks, turn: usize, ms: f64)
             seed,
         ));
     }
-    for (trip, traveler) in walks.now(city, &vehicles, turn) {
+    for (party, traveler) in walks.now(city, &vehicles, turn) {
         let more = format!("{}\t{}", traveler.step, traveler.doing.name());
-        lines.push(pose("journey", trip.to_string(), traveler.pose, more));
+        lines.push(pose("journey", party.trip.to_string(), traveler.pose, more));
     }
     lines.join("\n")
 }

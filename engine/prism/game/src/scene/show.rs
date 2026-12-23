@@ -22,7 +22,7 @@ use super::motion::{Beacon, Pace, passed};
 use super::rides::Ride;
 use super::sprites::{Rig, Sprite, Stand, StandIn};
 use super::street_life::{
-    Doing, JunctionControl, Lamps, Pose, Stroll, Traveler, Walks, controls, strolls,
+    Doing, JunctionControl, Lamps, Party, Pose, Stroll, Traveler, Walks, controls, strolls,
 };
 use super::view::Bounds;
 use super::works::{Happening, Renovation, Scenery};
@@ -202,11 +202,11 @@ pub struct Show {
     motion_started: f64,
     motion_ms: f64,
     walks: Walks,
-    travelers: Vec<(u64, Traveler)>,
+    travelers: Vec<(Party, Traveler)>,
     /// Cells where people cross, so that cars wait.
     crossed: HashSet<usize>,
     /// The journey that the player follows.
-    tracked: Option<u64>,
+    tracked: Option<Party>,
     motion_time: f64,
     chart: (Option<View>, Drawing),
     counts: Counts,
@@ -222,7 +222,7 @@ pub struct Show {
     /// On each of the roads.
     wear: Vec<Drawing>,
     /// Where people on journeys were a tick ago, by trip.
-    came_from: HashMap<u64, Point>,
+    came_from: HashMap<Party, Point>,
     renovations: HashMap<String, Renovation>,
     happenings: Vec<Happening>,
     /// How far building sites are, which goes on in ticks for who wants less movement.
@@ -365,14 +365,14 @@ impl Show {
         self.counts
     }
 
-    /// Everyone who is on the map now, with the number of the trip.
-    pub fn travelers(&self) -> &[(u64, Traveler)] {
+    /// Everyone who is on the map now.
+    pub fn travelers(&self) -> &[(Party, Traveler)] {
         &self.travelers
     }
 
-    /// Shows the way of a journey, by the number of its trip.
-    pub fn track(&mut self, trip: Option<u64>) {
-        self.tracked = trip;
+    /// Shows the way of a journey.
+    pub fn track(&mut self, party: Option<Party>) {
+        self.tracked = party;
         self.version += 1;
     }
 
@@ -728,9 +728,9 @@ impl Show {
         let travelers = self.walks.now(city, &vehicles, self.camera.turn());
         let crossings = city.travel().crossings(city.tick);
         let journeys = city.travel().journeys();
-        let crossing = travelers.iter().filter_map(|&(trip, traveler)| {
+        let crossing = travelers.iter().filter_map(|&(party, traveler)| {
             let is_crossing = traveler.doing == Doing::Crossing;
-            let journey = journeys.iter().find(|it| it.trip == trip);
+            let journey = journeys.iter().find(|it| Party::of(it) == party);
             Some(journey.filter(|_| is_crossing)?.cells[traveler.step])
         });
         let crossed = crossings.chain(crossing).collect();
@@ -905,12 +905,12 @@ impl Show {
         let journeys = city.travel().journeys().iter();
         let journey = self
             .tracked
-            .and_then(|trip| journeys.rev().find(|it| it.trip == trip));
+            .and_then(|party| journeys.rev().find(|it| Party::of(it) == party));
         let traveler = self
             .travelers
             .iter()
-            .find(|(trip, _)| Some(*trip) == self.tracked);
-        let (Some(journey), Some(&(trip, traveler))) = (journey, traveler) else {
+            .find(|(party, _)| Some(*party) == self.tracked);
+        let (Some(journey), Some(&(party, traveler))) = (journey, traveler) else {
             return drawing;
         };
         let points = journey.cells.iter().map(|&cell| {
@@ -919,7 +919,7 @@ impl Show {
         });
         let way = Outline::Lines(vec![points.collect()]);
         drawing.trace(way, stroke(see_through(0x23_e5ef, 0.85), 2.0));
-        let at = self.on_the_way(trip, traveler.pose);
+        let at = self.on_the_way(party, traveler.pose);
         let at = self.lay.logical(at) - Point::new(0.0, 4.0);
         drawing.trace(Outline::circle(at, 8.0), stroke(solid(0xff_e16c), 1.6));
         drawing

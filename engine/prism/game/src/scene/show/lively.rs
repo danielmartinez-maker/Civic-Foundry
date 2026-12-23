@@ -12,7 +12,7 @@ use super::super::extras::{PERSON, passerby};
 use super::super::look::Shown;
 use super::super::rides::{self, Ride, Spot};
 use super::super::sprites::{Rig, Sprite, Stand};
-use super::super::street_life::Pose;
+use super::super::street_life::{Party, Pose};
 use super::super::works::{Change, Clock, Happening, Scenery};
 use super::{Car, DETAIL_ZOOM, LIGHT_REACH, Pace, Part, Placed, Show, TICK_MS, Wish};
 
@@ -217,7 +217,7 @@ impl Show {
         self.moving = moving;
         self.came_from = if is_smooth {
             let travelers = self.travelers.iter();
-            let places = travelers.map(|&(trip, traveler)| (trip, traveler.pose.at));
+            let places = travelers.map(|&(party, traveler)| (party, traveler.pose.at));
             places.collect()
         } else {
             HashMap::new()
@@ -231,8 +231,8 @@ impl Show {
     }
 
     /// Where someone on a journey is now, between two ticks.
-    pub(super) fn on_the_way(&self, trip: u64, pose: Pose) -> Point {
-        let Some(&from) = self.came_from.get(&trip) else {
+    pub(super) fn on_the_way(&self, party: Party, pose: Pose) -> Point {
+        let Some(&from) = self.came_from.get(&party) else {
             return pose.at;
         };
         let way = pose.at - from;
@@ -258,9 +258,9 @@ impl Show {
             }
         };
         let travelers = self.travelers.iter().filter(|_| !wish.is_still);
-        let travelers = travelers.map(|&(trip, traveler)| {
-            let at = self.on_the_way(trip, traveler.pose);
-            shown(format!("trip:{trip}"), at, traveler.pose)
+        let travelers = travelers.map(|&(party, traveler)| {
+            let at = self.on_the_way(party, traveler.pose);
+            shown(format!("trip:{}", party.trip), at, traveler.pose)
         });
         let strolls = self.strolls.iter().filter(|(_, it)| it.touches(view));
         let strolls = strolls.map(|(stroll, _)| {
