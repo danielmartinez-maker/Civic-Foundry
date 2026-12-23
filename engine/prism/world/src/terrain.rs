@@ -1,9 +1,9 @@
 //! Physical ground, from `TerrainField.ts` and `TerrainTypes.ts`.
 
+use prism_domain::math;
 use prism_domain::world::types::SurfaceWaterClass;
 
 use crate::drainage::Grid;
-use crate::host;
 use crate::js_math::{max, min};
 use crate::soil::SoilClass;
 
@@ -167,7 +167,7 @@ impl Terrain {
             at(x, (y + 1).min(height - 1)),
             y == 0 || y == height - 1,
         );
-        (host::hypot(east, south), host::atan2(south, east))
+        (math::hypot(east, south), math::atan2(south, east))
     }
 }
 

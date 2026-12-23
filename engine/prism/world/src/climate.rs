@@ -1,8 +1,8 @@
 //! Seasons, local heat and warming scenarios, from `WorldFoundation.ts`.
 
+use prism_domain::math;
 use std::f64::consts::PI;
 
-use crate::host;
 use crate::js_math::{is_safe_integer, max, min, round};
 use crate::terrain::{SurfaceWater, Vegetation};
 use crate::terrain_generator::Preset;
@@ -77,7 +77,7 @@ impl Climate {
             _ => Season::Autumn,
         };
         let angle = 2.0 * PI * (phase - TICKS_PER_SEASON / 2.0) / TICKS_PER_YEAR;
-        let seasonal = 18.0 - 12.0 * host::cos(angle);
+        let seasonal = 18.0 - 12.0 * math::cos(angle);
         let regional = self.preset.temperature_offset() + (f64::from(self.seed % 9) - 4.0) * 0.25;
         Some(Weather {
             season,

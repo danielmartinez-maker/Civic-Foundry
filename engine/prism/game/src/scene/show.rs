@@ -9,6 +9,7 @@ use prism_city::city::City;
 use prism_city::obstructions::CrashMarker;
 use prism_city::roads::RoadKind;
 use prism_city::zones::ZoneKind;
+use prism_domain::math::hypot;
 
 use super::art::{Catalog, Picture, SCALE, Sheet, Stage};
 use super::camera::{Camera, Lay, Point, TILE_HEIGHT, TILE_WIDTH};
@@ -600,7 +601,7 @@ impl Show {
             let from = from.filter(|_| is_smooth && self.has(sprite.picture.sheet));
             let from = from.map(|car| car.at(phase)).filter(|&from| {
                 let way = at - from;
-                let distance = way.x.hypot(way.y);
+                let distance = hypot(way.x, way.y);
                 distance > 0.01 && distance <= TILE_WIDTH * 1.5
             });
             let motion = from.map(|from| {

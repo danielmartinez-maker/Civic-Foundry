@@ -1,0 +1,225 @@
+//! What becomes of cities that are played for a while.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::thread;
+
+use prism_city::city::City;
+use prism_game::panels::housing::Sample;
+use prism_world::random::SeededRandom;
+use prism_world::terrain_generator::Preset;
+use prism_world::world::World;
+
+use crate::{player, readings, saves};
+
+/// How often the marks are taken.
+const READING_TICKS: u64 = 60;
+
+struct Game {
+    name: String,
+    save: String,
+    ticks: u64,
+    /// None if nobody plays, so that the city lives on its own.
+    seed: Option<u32>,
+}
+
+struct Played {
+    marks: Vec<String>,
+    done: BTreeSet<&'static str>,
+    /// What was refused, and why.
+    refused: BTreeSet<(&'static str, String)>,
+}
+
+fn games() -> Vec<Game> {
+    let game = |name: &str, city: Option<City>, ticks, seed| Game {
+        name: name.to_owned(),
+        save: readings::save(&city.expect(name)),
+        ticks,
+        seed,
+    };
+    let mut games = vec![
+        game("starter", City::starter().ok(), 600, None),
+        game("living", City::living().ok(), 600, None),
+        game("living, played", City::living().ok(), 1_200, Some(3)),
+    ];
+    for (code, seed) in (0..).zip(20..) {
+        let Some(preset) = Preset::from_code(code) else {
+            break;
+        };
+        let world = World::generate(seed, 48, 36, 30.0, preset);
+        let city = world.ok().and_then(|it| City::found(&it, 2e6).ok());
+        games.push(game(&format!("new land {code}"), city, 600, Some(seed)));
+    }
+    for (number, (name, save)) in (1..).zip(saves::read("towns.jsonl")) {
+        games.push(Game {
+            name,
+            save,
+            ticks: if number % 4 == 0 { 1_300 } else { 600 },
+            seed: (number % 5 != 1).then_some(number),
+        });
+    }
+    games
+}
+
+/// FNV-1a, with 64 bits.
+fn mark(text: &str) -> String {
+    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{hash:016x}")
+}
+
+fn write_texts(folder: &Path, name: &str, texts: &[(&str, String)]) {
+    let folder = folder.join(name.replace([' ', ','], "-"));
+    std::fs::create_dir_all(&folder).expect("a folder");
+    for (part, text) in texts {
+        std::fs::write(folder.join(part), text).expect("a file");
+    }
+}
+
+fn play(game: &Game, texts_in: Option<&Path>) -> Played {
+    let Game {
+        name,
+        save,
+        ticks,
+        seed,
+    } = game;
+    let open = |save: &str| City::load(save.as_bytes()).expect(name);
+    let mut city = open(save);
+    let mut start = Sample::of(&city);
+    let mut random = SeededRandom::new(seed.unwrap_or(1));
+    // What is looked at must not change what is done.
+    let mut looks = SeededRandom::new(seed.unwrap_or(1) + 1_000);
+    let mut show = readings::show();
+    let mut edits = 0;
+    let mut played = Played {
+        marks: Vec::new(),
+        done: BTreeSet::new(),
+        refused: BTreeSet::new(),
+    };
+    if seed.is_some() {
+        player::found_utilities(&mut city, &mut random);
+    }
+    for tick in 1..=*ticks {
+        let outcomes = match seed {
+            None => Vec::new(),
+            Some(_) if tick == 1 => player::play_all(&mut city, &mut random),
+            Some(_) if random.next_below(8) == 0 => vec![player::play(&mut city, &mut random)],
+            Some(_) => Vec::new(),
+        };
+        edits += outcomes.len() as u64;
+        for (what, outcome) in outcomes {
+            match outcome {
+                Ok(()) => played.done.insert(what),
+                Err(why) => played.refused.insert((what, why)),
+            };
+        }
+        city.step().expect(name);
+        // Half-way, the player goes on from a save.
+        if tick == ticks / 2 / READING_TICKS * READING_TICKS + 7 {
+            city = open(&readings::save(&city));
+            start = Sample::of(&city);
+            show.close();
+        }
+        if tick % READING_TICKS == 0 {
+            let texts = [
+                ("save", readings::save(&city)),
+                ("panels", readings::panels(&mut city, &start)),
+                ("cells", readings::cells(&mut city, &mut looks)),
+                ("overlays", readings::overlays(&city)),
+                (
+                    "picture",
+                    readings::picture(&city, &mut show, &mut looks, edits),
+                ),
+            ];
+            let marks = texts.each_ref().map(|(_, text)| mark(text));
+            played.marks.push(format!("{tick} {}", marks.join(" ")));
+            if let Some(folder) = texts_in {
+                write_texts(&folder.join(name), &tick.to_string(), &texts);
+            }
+        }
+    }
+    played
+}
+
+fn record() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/futures.txt")
+}
+
+/// The marks by game, from lines under its name.
+fn read_marks(text: &str) -> BTreeMap<&str, Vec<&str>> {
+    let mut marks = BTreeMap::new();
+    let mut name = "";
+    for line in text.lines().filter(|it| !it.starts_with('#')) {
+        match line.strip_prefix("  ") {
+            Some(mark) => marks.entry(name).or_insert_with(Vec::new).push(mark),
+            None => name = line,
+        }
+    }
+    marks
+}
+
+#[test]
+fn cities_have_the_futures_that_they_had() {
+    let texts_in = std::env::var_os("PRISM_TEXTS").map(PathBuf::from);
+    let texts_in = texts_in.as_deref();
+    let games = games();
+    let threads = thread::available_parallelism().map_or(1, usize::from);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut played: Vec<(usize, Played)> = thread::scope(|scope| {
+        let work = || {
+            let mut mine = Vec::new();
+            loop {
+                let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                match games.get(at) {
+                    Some(game) => mine.push((at, play(game, texts_in))),
+                    None => return mine,
+                }
+            }
+        };
+        let workers: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
+        let done = workers
+            .into_iter()
+            .flat_map(|it| it.join().expect("a city"));
+        done.collect()
+    });
+    played.sort_by_key(|it| it.0);
+
+    if std::env::var_os("PRISM_RECORD").is_some() {
+        let mut text =
+            "# Tick, save, panels, cells, overlays, picture. See played/main.rs.\n".to_owned();
+        for (at, played) in &played {
+            text += &format!("{}\n", games[*at].name);
+            for mark in &played.marks {
+                text += &format!("  {mark}\n");
+            }
+        }
+        std::fs::write(record(), text).expect("a record");
+    }
+    let text = std::fs::read_to_string(record()).expect("a record");
+    let marks = read_marks(&text);
+    let mut changed = Vec::new();
+    for (at, played) in &played {
+        let name = games[*at].name.as_str();
+        let before = marks.get(name).cloned().unwrap_or_default();
+        let is_other = |(at, mark): &(usize, &String)| before.get(*at) != Some(&mark.as_str());
+        if let Some((at, mark)) = played.marks.iter().enumerate().find(is_other) {
+            let was = before.get(at).unwrap_or(&"nothing");
+            changed.push(format!("{name}\n  was {was}\n  is  {mark}"));
+        }
+    }
+    assert!(
+        changed.is_empty(),
+        "{} of {} cities have another future. See played/main.rs.\n{}",
+        changed.len(),
+        games.len(),
+        changed.join("\n")
+    );
+    let done: BTreeSet<_> = played.iter().flat_map(|it| &it.1.done).copied().collect();
+    let refused: BTreeSet<_> = played.iter().flat_map(|it| &it.1.refused).collect();
+    for what in player::names() {
+        let why: Vec<_> = refused.iter().filter(|it| it.0 == what).collect();
+        assert!(done.contains(what), "{what} never worked: {why:?}");
+    }
+    assert!(refused.len() > 40, "too little was refused");
+}

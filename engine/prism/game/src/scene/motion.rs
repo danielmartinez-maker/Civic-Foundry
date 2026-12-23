@@ -6,6 +6,7 @@ use std::f64::consts::PI;
 
 use prism_city::building_types::Intensity;
 use prism_domain::compat::city_save::{SavedDuty, SavedResponderKind};
+use prism_domain::math::sin;
 
 use super::art::Stage;
 use super::camera::Point;
@@ -157,7 +158,7 @@ impl Beacon {
         let level = |offset: u32| {
             frame.map_or(0.55, |frame| {
                 let share = f64::from((frame + offset) % BEACON_CYCLE) / f64::from(BEACON_CYCLE);
-                0.15 + 0.68 * (0.5 + 0.5 * (share * 2.0 * PI).sin())
+                0.15 + 0.68 * (0.5 + 0.5 * sin(share * 2.0 * PI))
             })
         };
         let lobe = |x, color, offset| Lobe {

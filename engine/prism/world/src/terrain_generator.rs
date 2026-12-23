@@ -1,11 +1,11 @@
 //! New ground from a seed, from `TerrainGenerator.ts` and `WorldGenerator.ts`.
 //! Scenario overrides and imported elevation maps are not supported.
 
+use prism_domain::math;
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
 use prism_domain::world::raster::TerrainRaster;
 
-use crate::host;
 use crate::js_math::{max, min};
 use crate::js_number::to_fixed;
 use crate::random::SeededRandom;
@@ -183,7 +183,7 @@ impl Relief {
         let octaves =
             [(1.0, 0.0), (2.0, 1.0), (4.0, 2.0), (8.0, 3.0)].map(|(frequency, step)| Octave {
                 frequency,
-                amplitude: 1.0 / host::pow(1.9, step),
+                amplitude: 1.0 / math::pow(1.9, step),
                 phase_x: phase(),
                 phase_y: phase(),
                 phase_diagonal: phase(),
@@ -201,9 +201,9 @@ impl Relief {
         let mut weight = 0.0;
         for octave in &self.octaves {
             let f = octave.frequency * PI * 2.0;
-            let component = host::sin(nx * f + octave.phase_x) * 0.48
-                + host::cos(ny * f + octave.phase_y) * 0.37
-                + host::sin((nx + ny) * f * 0.67 + octave.phase_diagonal) * 0.15;
+            let component = math::sin(nx * f + octave.phase_x) * 0.48
+                + math::cos(ny * f + octave.phase_y) * 0.37
+                + math::sin((nx + ny) * f * 0.67 + octave.phase_diagonal) * 0.15;
             value += component * octave.amplitude;
             weight += octave.amplitude;
         }
@@ -213,14 +213,14 @@ impl Relief {
     fn elevation(&self, nx: f64, ny: f64) -> f64 {
         let noise = self.noise(nx, ny);
         let (dx, dy) = (nx - 0.5, ny - 0.5);
-        let radial = min(1.0, host::hypot(dx, dy) / FRAC_1_SQRT_2);
+        let radial = min(1.0, math::hypot(dx, dy) / FRAC_1_SQRT_2);
         match self.preset {
             Preset::Plain => 95.0 + noise * 8.0,
             Preset::RiverValley => {
-                let river_x = 0.5 + host::sin(ny * PI * 2.0 + self.river_phase) * 0.08;
+                let river_x = 0.5 + math::sin(ny * PI * 2.0 + self.river_phase) * 0.08;
                 let distance = (nx - river_x).abs();
                 135.0 + noise * 18.0 + (0.5 - ny) * 12.0
-                    - host::exp(-(distance * distance) / 0.012) * 58.0
+                    - math::exp(-(distance * distance) / 0.012) * 58.0
             }
             Preset::Basin => 78.0 + radial * 62.0 + noise * 16.0,
             Preset::RollingUplands => 118.0 + noise * 34.0 + radial * 8.0,

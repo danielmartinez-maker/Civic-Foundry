@@ -4,10 +4,10 @@
 use crate::drainage::{
     DrainageError, Grid, build_receivers, downstream_order, receiver_index, resolve_depressions,
 };
-use crate::host;
 use crate::js_math::{clamp01, max, min};
 use crate::js_number::to_fixed;
 use crate::terrain::Terrain;
+use prism_domain::math;
 
 /// Marks a watershed without a channel.
 pub const NO_CHANNEL: i32 = -1;
@@ -176,13 +176,13 @@ fn susceptibility(conditioned: &[f64], accumulation: &[f64], proximity: &[u8]) -
     let lowest = conditioned.iter().copied().fold(f64::INFINITY, min);
     let highest = conditioned.iter().copied().fold(f64::NEG_INFINITY, max);
     let range = max(1e-9, highest - lowest);
-    let most_cells = host::log1p(accumulation.iter().copied().fold(1.0, max));
+    let most_cells = math::log1p(accumulation.iter().copied().fold(1.0, max));
     conditioned
         .iter()
         .zip(accumulation)
         .zip(proximity)
         .map(|((&elevation, &cells), &proximity)| {
-            let accumulation_factor = host::log1p(cells) / most_cells;
+            let accumulation_factor = math::log1p(cells) / most_cells;
             let lowland_factor = 1.0 - (elevation - lowest) / range;
             let channel_factor = match proximity {
                 3 => 1.0,

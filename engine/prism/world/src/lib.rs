@@ -11,7 +11,6 @@ pub mod flood;
 pub mod geography;
 pub mod geometry;
 pub mod green;
-pub mod host;
 pub mod hydrology;
 pub mod js_math;
 pub mod js_number;
