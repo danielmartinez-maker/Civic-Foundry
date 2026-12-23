@@ -35,6 +35,14 @@ Run each new test and watch it fail for the reason you expect.
 - Add capture and restore of the new state to `captureAuthoritativeTransactionCheckpoint` and `restoreAuthoritativeTransactionCheckpoint` in `src/simulation/core/AuthoritativeTransactionCheckpoint.ts`.
 - Stable ordering everywhere: sort by ID before iterating; use kernel RNG streams; no `Math.random`, no `Date.now`.
 
+## 2b. The same change in Rust
+
+Players run the game in `engine/prism`; the TypeScript game is what it is compared with. Until the TypeScript game is removed, make every change of behavior in both.
+
+- Port the rule to the crate that owns it. `docs/PRISM_RUST.md` lists the crates and what is meant to differ.
+- Port panels, texts and saved fields too. `engine/prism/web/` holds the page.
+- Run `npm run prism:test`. It plays the same cities in both games and fails at the first difference. If the new behavior never comes up in those cities, add a case to `scripts/prism/parity.mjs`.
+
 ## 3. Persistence
 
 Skip this if the slice saves nothing. By default, add an optional field: leave it out of the save at its default, document what a missing field means, and validate it before restoring. Do not touch the save format or `package.json`.

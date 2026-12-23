@@ -2,42 +2,14 @@ import {
   installClimateScenarioPreview,
   installStormSurfacePreview,
 } from "./ui/Hud.ts";
-import type { EconomySnapshot } from "./simulation/economy/EconomySystem.ts";
 import { GameApp } from "./app/GameApp.ts";
 import { LandHousingUiController } from "./ui/LandHousingUiController.ts";
 import { UrbanFabricUiController } from "./ui/UrbanFabricUiController.ts";
 
 const root = document.getElementById("app");
 if (!root) throw new Error("Missing #app root");
-async function loadOperatingGrade() {
-  const payload = document.getElementById("prism-wasm");
-  if (!payload?.textContent) return undefined;
-  const binary = atob(payload.textContent);
-  payload.remove();
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  const { pow, hypot, cos, sin, log1p, exp, atan2 } = Math;
-  const { instance } = await WebAssembly.instantiate(bytes, {
-    Math: { pow, hypot, cos, sin, log1p, exp, atan2 },
-  });
-  const grade = instance.exports.prism_operating_grade;
-  if (typeof grade !== "function")
-    throw new Error("Missing Prism credit query");
-  return (s: EconomySnapshot): number =>
-    Number(
-      grade(
-        s.facilityOperatingCost,
-        s.unpaidOperatingCost,
-        s.netRecurringBalance,
-        s.cashBalance,
-        s.paidOperatingCost,
-        s.taxRevenue,
-        s.transitFareRevenue,
-      ),
-    );
-}
 
-const app = new GameApp(root, await loadOperatingGrade());
+const app = new GameApp(root);
 installClimateScenarioPreview(root, () => app.core);
 installStormSurfacePreview(
   root,

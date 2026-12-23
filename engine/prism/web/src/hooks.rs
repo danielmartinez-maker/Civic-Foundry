@@ -1,0 +1,159 @@
+//! What tests and the desktop app reach the game through, as `window.__civicApp`.
+
+use std::cell::RefMut;
+
+use prism_city::city::City;
+use prism_game::scene::art::Catalog;
+use prism_game::scene::camera::Point;
+use prism_game::tools::{self, TOOLS};
+use prism_world::terrain_generator::Preset;
+use prism_world::world::World;
+use serde_json::json;
+use wasm_bindgen::JsValue;
+use wasm_bindgen::prelude::wasm_bindgen;
+
+use crate::app::{App, Shared};
+use crate::page;
+
+const METERS_PER_CELL: f64 = 30.0;
+
+#[wasm_bindgen]
+pub struct Handle(Shared);
+
+/// Makes the game reachable for tests.
+pub fn expose(app: &Shared) -> Result<(), JsValue> {
+    let handle = JsValue::from(Handle(app.clone()));
+    js_sys::Reflect::set(&page::window(), &"__civicApp".into(), &handle)?;
+    Ok(())
+}
+
+fn text(error: impl std::fmt::Debug) -> JsValue {
+    js_sys::Error::new(&format!("{error:?}")).into()
+}
+
+impl Handle {
+    fn app(&self) -> Result<RefMut<'_, App>, JsValue> {
+        self.0.try_borrow_mut().map_err(text)
+    }
+}
+
+#[wasm_bindgen]
+impl Handle {
+    /// What the page is showing, as JSON.
+    pub fn state(&self) -> Result<String, JsValue> {
+        let app = self.app()?;
+        let grid = &app.city.world.terrain().grid;
+        let state = json!({
+            "tick": app.city.tick,
+            "speed": app.city.speed(),
+            "funds": app.city.treasury.balance(),
+            "width": grid.width,
+            "height": grid.height,
+            "tool": app.tool.id,
+            "selected": app.selected.map(|(x, y)| json!({ "x": x, "y": y })),
+            "parcel": app.parcel,
+            "zoom": app.show.camera.zoom(),
+            "turn": app.show.camera.turn(),
+            "frames": app.frames,
+            "sheets": app.painter.sheet_count(),
+            "isBroken": app.is_broken,
+        });
+        Ok(state.to_string())
+    }
+
+    /// All pictures and where they are on their sheets, as JSON.
+    pub fn pictures(&self) -> String {
+        let catalog = Catalog::new();
+        let pictures = catalog.entries().iter().map(|it| {
+            let sheet = it.picture.sheet;
+            let (layout, (x, y)) = (sheet.layout(), it.picture.corner());
+            json!({
+                "name": it.name,
+                "sheet": sheet.name(),
+                "x": x,
+                "y": y,
+                "width": layout.width,
+                "height": layout.height,
+            })
+        });
+        json!(pictures.collect::<Vec<_>>()).to_string()
+    }
+
+    /// Runs the city at once, also when it is paused.
+    pub fn step(&self, ticks: u32) -> Result<(), JsValue> {
+        let mut app = self.app()?;
+        for _ in 0..ticks {
+            app.city.step().map_err(text)?;
+        }
+        app.needs_frame = true;
+        Ok(())
+    }
+
+    #[wasm_bindgen(js_name = setSpeed)]
+    pub fn set_speed(&self, speed: f64) -> Result<(), JsValue> {
+        self.app()?.set_speed(speed);
+        Ok(())
+    }
+
+    pub fn save(&self) -> Result<String, JsValue> {
+        serde_json::to_string(&self.app()?.city.saved()).map_err(text)
+    }
+
+    pub fn load(&self, save: &str) -> Result<(), JsValue> {
+        let city = City::load(save.as_bytes()).map_err(text)?;
+        self.app()?.open_city(city);
+        Ok(())
+    }
+
+    /// Opens an empty city on a plain, paused.
+    #[wasm_bindgen(js_name = openPlain)]
+    pub fn open_plain(
+        &self,
+        width: usize,
+        height: usize,
+        seed: u32,
+        funds: f64,
+    ) -> Result<(), JsValue> {
+        let world = World::generate(seed, width, height, METERS_PER_CELL, Preset::Plain);
+        let mut city = City::found(&world.map_err(text)?, funds).map_err(text)?;
+        city.set_speed(0.0);
+        self.app()?.open_city(city);
+        Ok(())
+    }
+
+    /// Drags a tool from one cell to another, without the pointer.
+    #[wasm_bindgen(js_name = useTool)]
+    pub fn use_tool(&self, id: &str, from: &[usize], to: &[usize]) -> Result<String, JsValue> {
+        let spec = TOOLS.iter().find(|it| it.id == id).ok_or("no such tool")?;
+        let mut app = self.app()?;
+        let grid = &app.city.world.terrain().grid;
+        let (width, height) = (grid.width, grid.height);
+        let index = |cell: &[usize]| match *cell {
+            [x, y] if x < width && y < height => Ok(y * width + x),
+            _ => Err("no such cell"),
+        };
+        let result = tools::drag(&mut app.city, spec, [index(from)?, index(to)?]);
+        app.edited();
+        Ok(result?)
+    }
+
+    /// Shows a cell in the Inspector.
+    pub fn inspect(&self, x: usize, y: usize) -> Result<(), JsValue> {
+        self.app()?.inspect((x, y));
+        Ok(())
+    }
+
+    #[wasm_bindgen(js_name = lookAt)]
+    pub fn look_at(&self, x: usize, y: usize) -> Result<(), JsValue> {
+        self.app()?.look_at((x, y), false);
+        Ok(())
+    }
+
+    /// The middle of a cell, in pixels from the corner of the map.
+    pub fn point(&self, x: usize, y: usize) -> Result<Vec<f64>, JsValue> {
+        let app = self.app()?;
+        let cell = Point::new(x as f64, y as f64);
+        let Point { x, y } = app.show.camera.on_screen(cell, app.lay());
+        Ok(vec![x, y])
+    }
+}

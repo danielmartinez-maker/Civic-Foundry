@@ -5,8 +5,8 @@ copyright: Copyright © Civic Foundry contributors
 directories:
   output: release
   buildResources: build-resources
-# The app is the self-contained static build plus the Electron host; runtime
-# dependencies (PixiJS, Clipper2) are already vendored into dist/vendor.
+# The app is the self-contained static build plus the Electron host; the game
+# in dist/ needs nothing else.
 files:
   - desktop/**
   - dist/**

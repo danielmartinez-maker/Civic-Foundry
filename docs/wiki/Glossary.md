@@ -136,7 +136,7 @@
 
 **IsometricCamera** — projection/input contract for world/canvas conversion, pan, zoom, rotation, and picking.
 
-**Prism Engine** — the programme to move simulation out of TypeScript one domain at a time. Not an authoritative runtime object today: the C++ mirror only re-encodes and hashes snapshots, and Rust is the chosen direction for new work.
+**Prism Engine** — the game in Rust, in `engine/prism/`. Players run it; the TypeScript simulation is the reference that it is compared with. The C++ mirror only re-encodes and hashes snapshots.
 
 **Implemented** — accepted current behavior backed by code and verification.
 

@@ -1,0 +1,282 @@
+//! Sends what players do on the page to the game. The page changes all the time, so its
+//! root listens for all of it.
+
+use js_sys::Uint8Array;
+use js_sys::futures::{JsFuture, spawn_local};
+use wasm_bindgen::closure::Closure;
+use wasm_bindgen::convert::FromWasmAbi;
+use wasm_bindgen::{JsCast, JsValue};
+use web_sys::{
+    AddEventListenerOptions, Element, Event, EventTarget, HtmlDetailsElement, HtmlInputElement,
+    HtmlSelectElement, KeyboardEvent, MouseEvent, WheelEvent,
+};
+
+use crate::app::{App, Shared};
+use crate::layers;
+use crate::menu;
+use crate::page;
+use crate::storage;
+
+const INSPECTOR: &str = "#inspector-content";
+/// The largest file with ground that the game reads.
+const LARGEST_RASTER: f64 = 1_048_576.0;
+
+fn listen<E: FromWasmAbi + 'static>(
+    target: &EventTarget,
+    name: &str,
+    options: &AddEventListenerOptions,
+    act: impl Fn(E) + 'static,
+) -> Result<(), JsValue> {
+    let act = Closure::<dyn Fn(E)>::new(act).into_js_value();
+    target.add_event_listener_with_callback_and_add_event_listener_options(
+        name,
+        act.unchecked_ref(),
+        options,
+    )
+}
+
+/// Calls `act` with the game and the event.
+fn on<E: JsCast + 'static>(
+    app: &Shared,
+    target: &EventTarget,
+    name: &str,
+    act: impl Fn(&mut App, &E) + 'static,
+) -> Result<(), JsValue> {
+    let app = app.clone();
+    let options = AddEventListenerOptions::new();
+    options.set_passive(false);
+    // Toggles and changes of the focus reach the root only this way.
+    options.set_capture(name == "toggle");
+    listen(target, name, &options, move |event: Event| {
+        // Browsers and extensions also send plain events with these names. Reading a key
+        // from one would fail while the game is borrowed, and nothing could use it again.
+        let Some(event) = event.dyn_ref::<E>() else {
+            return;
+        };
+        // The game itself moves the focus and clicks while it works.
+        if let Ok(mut app) = app.try_borrow_mut() {
+            act(&mut app, event);
+        }
+    })
+}
+
+fn element_of(event: &Event) -> Option<Element> {
+    event.target()?.dyn_into().ok()
+}
+
+pub fn wire(app: &Shared) -> Result<(), JsValue> {
+    let canvas = app.borrow().canvas.clone();
+    on(app, &canvas, "pointerdown", App::pointer_down)?;
+    on(app, &canvas, "pointermove", App::pointer_move)?;
+    on(app, &canvas, "pointerup", App::pointer_up)?;
+    on(app, &canvas, "pointercancel", App::pointer_lost)?;
+    on(app, &canvas, "lostpointercapture", App::pointer_lost)?;
+    on(
+        app,
+        &canvas,
+        "wheel",
+        |app: &mut App, event: &WheelEvent| {
+            app.wheel(event);
+        },
+    )?;
+    on(app, &canvas, "contextmenu", |_: &mut App, event: &Event| {
+        event.prevent_default();
+    })?;
+    let keys = |app: &mut App, event: &KeyboardEvent| {
+        let target = element_of(event);
+        let menu = target
+            .as_ref()
+            .and_then(|it| page::closest::<Element>(it, "#city-menu"));
+        if menu.is_none() {
+            app.key_down(event, target.as_ref());
+        }
+    };
+    on(app, &page::window(), "keydown", keys)?;
+
+    let root: Element = page::find("#app").ok_or("no place for the game")?;
+    let clicked = app.clone();
+    let options = AddEventListenerOptions::new();
+    listen(&root, "click", &options, move |event: MouseEvent| {
+        click(&clicked, &event);
+    })?;
+    on(app, &root, "change", |app: &mut App, event: &Event| {
+        if let Some(control) = element_of(event) {
+            change(app, &control);
+        }
+    })?;
+    let picked = app.clone();
+    listen(&root, "change", &options, move |event: Event| {
+        if let Some(field) = element_of(&event).filter(|it| it.id() == "local-terrain-raster") {
+            read_ground(&picked, &field);
+        }
+    })?;
+    on(app, &root, "input", |app: &mut App, event: &Event| {
+        if let Some(field) = element_of(event) {
+            input(app, &field);
+        }
+    })?;
+    on(app, &root, "submit", |app: &mut App, event: &Event| {
+        event.prevent_default();
+        let Some(form) = element_of(event) else {
+            return;
+        };
+        if form.has_attribute("data-tax-scenario-form") {
+            app.taxes_submitted();
+        } else if !app.weather_submit(&form) {
+            app.inspector_submit(&form);
+        }
+    })?;
+    on(app, &root, "toggle", |app: &mut App, event: &Event| {
+        let details = element_of(event).and_then(|it| it.dyn_into().ok());
+        let Some(details): Option<HtmlDetailsElement> = details.filter(HtmlDetailsElement::open)
+        else {
+            return;
+        };
+        if details.has_attribute("data-tax-scenario") {
+            if !std::mem::take(&mut app.has_opened_taxes) {
+                app.taxes_opened();
+            }
+        } else {
+            app.inspector_opened(&details);
+        }
+    })
+}
+
+fn click(app: &Shared, event: &MouseEvent) {
+    const BUTTONS: &str = "button, a[href]";
+    let target = element_of(event);
+    let button = target.and_then(|it| page::closest::<Element>(&it, BUTTONS));
+    let Some(button) = button else { return };
+    let action = button.get_attribute("data-action").unwrap_or_default();
+    match action.as_str() {
+        "save" => return storage::save(app),
+        "load" => return storage::load(app),
+        "download-terrain-example" => {
+            if let Err(error) = menu::download_example() {
+                web_sys::console::error_1(&error);
+            }
+            return;
+        }
+        _ => {}
+    }
+    if button.get_attribute("data-do").as_deref() == Some("load-saved") {
+        if let Ok(state) = app.try_borrow() {
+            state.leave_menu();
+        }
+        return storage::load(app);
+    }
+    if let Ok(mut state) = app.try_borrow_mut() {
+        press(&mut state, &button, &action, event.detail() == 0);
+    }
+}
+
+/// `is_key` if the player used the keyboard.
+fn press(app: &mut App, button: &Element, action: &str, is_key: bool) {
+    let get = |name| button.get_attribute(name);
+    if let Some(name) = get("data-do") {
+        app.do_action(&name);
+    } else if button.class_list().contains("disclosure") {
+        layers::toggle(button);
+    } else if let Some(name) = get("data-filter") {
+        app.filter_tools(&name);
+    } else if let Some(name) = get("data-dock-tab") {
+        app.leave_coach_for(&name);
+        let is_open = app.panel.as_deref() == Some(&*name);
+        app.open_panel((!is_open).then_some(&*name));
+    } else if let Some(name) = get("data-tool") {
+        app.pick_tool(&name);
+        if is_key && name.starts_with("zone-") {
+            app.tool_button = button.clone().dyn_into().ok();
+            page::focus_quietly(&app.canvas);
+        }
+    } else if let Some(speed) = get("data-speed") {
+        app.set_speed(speed.parse().unwrap_or(0.0));
+    } else if let Some(kind) = get("data-find") {
+        app.find_traveler(&kind);
+    } else if button.has_attribute("data-use-selection") {
+        app.use_selection();
+    } else if page::closest::<Element>(button, INSPECTOR).is_some() {
+        app.inspector_click(button);
+    } else if page::closest::<Element>(button, "[data-road-access-audit]").is_some() {
+        let cell = [get("data-x"), get("data-y")].map(|it| it?.parse().ok());
+        if let [Some(x), Some(y)] = cell {
+            app.look_at((x, y), true);
+        }
+    } else if action == "rotate-left" || action == "rotate-right" {
+        app.turn_map(action == "rotate-right");
+    } else if action == "outside-road" {
+        app.look_at_connection();
+    } else {
+        let name = get("data-testid").unwrap_or_default();
+        let _ = app.transit_click(action)
+            || app.budget_click(action)
+            || app.city_click(action)
+            || app.housing_click(&name, action);
+    }
+}
+
+fn change(app: &mut App, control: &Element) {
+    if page::closest::<Element>(control, INSPECTOR).is_some() {
+        app.inspector_change(control);
+        return;
+    }
+    if let Some(list) = control.dyn_ref::<HtmlSelectElement>() {
+        if app.layer_change(list) {
+            return;
+        }
+        if list.has_attribute("data-transit-line") {
+            app.show_line();
+            return;
+        }
+    }
+    app.budget_change(control);
+}
+
+fn input(app: &mut App, field: &Element) {
+    let Some(form) = page::closest::<Element>(field, "form") else {
+        return;
+    };
+    if form.has_attribute("data-tax-scenario-form") {
+        app.taxes_typed();
+    } else if form.has_attribute("data-terrain-sculpt-form") {
+        app.quote_dig(&form);
+    } else {
+        app.weather_typed(&form);
+    }
+}
+
+/// Reads the file with ground that the player chose.
+fn read_ground(app: &Shared, field: &Element) {
+    let Ok(mut state) = app.try_borrow_mut() else {
+        return;
+    };
+    state.imports += 1;
+    let own = state.imports;
+    let files = field
+        .dyn_ref::<HtmlInputElement>()
+        .and_then(HtmlInputElement::files);
+    let Some(file) = files.and_then(|it| it.item(0)) else {
+        state.set_raster(None, "");
+        return;
+    };
+    if file.size() > LARGEST_RASTER {
+        state.set_raster(None, "Terrain raster exceeds the 1 MiB size limit.");
+        return;
+    }
+    state.set_raster(None, "Checking the local raster…");
+    drop(state);
+    let app = app.clone();
+    spawn_local(async move {
+        let bytes = JsFuture::from(file.array_buffer()).await;
+        let Ok(mut state) = app.try_borrow_mut() else {
+            return;
+        };
+        if own != state.imports {
+            return;
+        }
+        match bytes {
+            Ok(bytes) => state.read_raster(&Uint8Array::new(&bytes).to_vec()),
+            Err(_) => state.set_raster(None, "Could not read the terrain raster."),
+        }
+    });
+}

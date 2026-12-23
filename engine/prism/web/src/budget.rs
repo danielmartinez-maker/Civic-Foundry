@@ -1,0 +1,217 @@
+//! The panel for the city's money, and what parking costs.
+
+use prism_city::services::Department;
+use prism_domain::compat::city_save::ByZone;
+use prism_domain::js_math::round;
+use prism_game::numbers::plain;
+use prism_game::panels::budget;
+use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
+
+use crate::app::App;
+use crate::hud::Mood;
+use crate::page;
+
+const ZONES: [&str; 3] = ["residential", "commercial", "industrial"];
+const COMPARISON: &str = "[data-tax-scenario]";
+const STATUS: &str = "[data-tax-scenario-status]";
+const SUMMARY: &str = "[data-tax-scenario-summary]";
+const APPLY: &str = r#"[data-action="apply-tax-scenario"]"#;
+
+fn department(name: &str) -> Option<Department> {
+    match name {
+        "fire" => Some(Department::Fire),
+        "police" => Some(Department::Police),
+        "healthcare" => Some(Department::Healthcare),
+        "education" => Some(Department::Education),
+        "garbage" => Some(Department::Garbage),
+        _ => None,
+    }
+}
+
+fn rates_by_name(rates: &ByZone) -> [(&'static str, f64); 3] {
+    let [homes, shops, industry] = ZONES;
+    [
+        (homes, rates.residential),
+        (shops, rates.commercial),
+        (industry, rates.industrial),
+    ]
+}
+
+fn is_comparing() -> bool {
+    page::find::<HtmlDetailsElement>(COMPARISON).is_some_and(|it| it.open())
+}
+
+/// The rates that the player typed. Missing ones are not numbers.
+fn draft() -> ByZone {
+    let rate = |zone: &str| page::number(&format!(r#"[data-draft-tax="{zone}"]"#)) / 100.0;
+    let [residential, commercial, industrial] = ZONES.map(rate);
+    ByZone {
+        residential,
+        commercial,
+        industrial,
+    }
+}
+
+/// `String(rate * 100)`, but without the noise of some fractions.
+fn percent(rate: f64) -> String {
+    plain(round(rate * 1e8) / 1e6)
+}
+
+impl App {
+    /// Sets the fields to what the city has.
+    pub fn show_rates(&self) {
+        page::set_value("[data-parking-rate]", &plain(self.city.meter_rate()));
+        for (zone, rate) in rates_by_name(self.city.taxes().rates()) {
+            page::set_value(&format!(r#"[data-tax="{zone}"]"#), &percent(rate));
+        }
+        for input in page::all::<HtmlInputElement>("[data-service-budget]") {
+            let name = input.get_attribute("data-service-budget");
+            if let Some(department) = name.and_then(|it| department(&it)) {
+                input.set_value(&plain(self.city.services().funding(department)));
+            }
+        }
+        self.show_speed();
+    }
+
+    /// Reads the books of the city anew.
+    pub fn show_books(&self) {
+        self.show_reserve();
+        page::write_html("[data-cash-audit-result]", &budget::cash_audit(&self.city));
+        let statement = budget::cash_statement(&self.city);
+        page::write_html("[data-municipal-cash-statement]", &statement);
+    }
+
+    pub fn show_reserve(&self) {
+        page::write("[data-depot-reserve]", &budget::depot_reserve(&self.city));
+    }
+
+    /// Starts the comparison of taxes over with the rates of now.
+    pub fn reset_taxes(&mut self, message: &str) {
+        let rates = self.city.taxes().rates();
+        for (zone, rate) in rates_by_name(rates) {
+            page::set_value(&format!(r#"[data-draft-tax="{zone}"]"#), &percent(rate));
+        }
+        self.compare_taxes(None, message);
+    }
+
+    fn compare_taxes(&mut self, draft: Option<ByZone>, message: &str) {
+        let is_draft = draft.is_some();
+        let html = budget::taxes(&self.city, draft);
+        page::set_disabled(APPLY, html.is_none() || !is_draft);
+        let status = match &html {
+            None => "Enter all three rates between 0% and 25%.",
+            Some(_) if !message.is_empty() => message,
+            Some(_) if is_draft => "Compared. Apply all rates to make them active.",
+            Some(_) => "",
+        };
+        page::write(STATUS, status);
+        page::write_html(SUMMARY, &html.unwrap_or_default());
+        self.show_coach();
+    }
+
+    /// When the player types into the comparison.
+    pub fn taxes_typed(&mut self) {
+        page::set_disabled(APPLY, true);
+        page::write(STATUS, "Draft changed. Compare before applying.");
+        page::write_html(SUMMARY, "");
+        self.show_coach();
+    }
+
+    pub fn taxes_submitted(&mut self) {
+        self.compare_taxes(Some(draft()), "");
+    }
+
+    pub fn taxes_opened(&mut self) {
+        if is_comparing() {
+            self.reset_taxes("");
+        }
+    }
+
+    pub fn budget_click(&mut self, action: &str) -> bool {
+        match action {
+            "refresh-depot-reserve" => self.show_reserve(),
+            "refresh-cash-audit" => self.show_books(),
+            "reset-tax-scenario" => self.reset_taxes(""),
+            "apply-tax-scenario" => {
+                if self.city.set_taxes(draft()).is_ok() {
+                    self.edited();
+                    self.show_rates();
+                    self.reset_taxes(
+                        "Rates applied. Tax collections reflect these rates at the next settlement.",
+                    );
+                    page::focus(r#"[data-tax-scenario-form] [type="submit"]"#);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Whether a field was one of the budget.
+    pub fn budget_change(&mut self, field: &Element) -> bool {
+        if let Some(zone) = field.get_attribute("data-tax") {
+            self.set_tax(&zone, field);
+        } else if let Some(name) = field.get_attribute("data-service-budget") {
+            self.fund(&name, field);
+        } else if field.has_attribute("data-parking-rate") {
+            self.set_parking(field);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    fn set_tax(&mut self, zone: &str, field: &Element) {
+        let mut rates = *self.city.taxes().rates();
+        let rate = match zone {
+            "residential" => &mut rates.residential,
+            "commercial" => &mut rates.commercial,
+            _ => &mut rates.industrial,
+        };
+        let typed = page::number_of(field);
+        if typed.is_finite() {
+            *rate = (typed / 100.0).clamp(0.0, 0.25);
+        }
+        let text = percent(*rate);
+        if self.city.set_taxes(rates).is_ok() {
+            self.edited();
+        }
+        page::set_value_of(field, &text);
+        if is_comparing() {
+            self.reset_taxes("");
+        }
+    }
+
+    fn fund(&mut self, name: &str, field: &Element) {
+        let Some(department) = department(name) else {
+            return;
+        };
+        let typed = page::number_of(field);
+        if !typed.is_finite() {
+            let funding = self.city.services().funding(department);
+            page::set_value_of(field, &plain(funding));
+            return;
+        }
+        let funding = plain(self.city.set_funding(department, typed));
+        self.edited();
+        page::set_value_of(field, &funding);
+        if self.panel.as_deref() == Some("budget") {
+            self.show_reserve();
+        }
+        self.say(&format!("{name} funding set to {funding}%."), Mood::Good);
+    }
+
+    fn set_parking(&mut self, field: &Element) {
+        let text = page::value_of(field);
+        let Ok(rate) = text.parse::<f64>() else {
+            return;
+        };
+        let result = match self.city.set_meter_rate(rate) {
+            Err(_) => Err("Parking rate rejected"),
+            Ok(()) if rate == 0.0 => Ok("Parking is now free citywide.".to_owned()),
+            Ok(()) => Ok(format!("Parking meters set to {text}× the standard rate.")),
+        };
+        self.edited();
+        self.tell(result);
+    }
+}

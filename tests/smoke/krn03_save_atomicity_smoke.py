@@ -27,7 +27,7 @@ def serve_asset(route):
 
 def main() -> None:
     if not (DIST / "src/main.js").exists():
-        raise RuntimeError("Run npm run build first")
+        raise RuntimeError("Run npm run build:typescript first")
     executable = os.environ.get("CIVIC_FOUNDRY_CHROMIUM")
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(

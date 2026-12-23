@@ -160,6 +160,17 @@ pub enum CityError {
     /// Crashes, road works or worn streets with impossible numbers or the same name, or
     /// calls for crashes that did not happen.
     Obstructions = 22,
+    /// From a later version of the game.
+    Newer = 23,
+}
+
+impl From<P2AError> for CityError {
+    fn from(error: P2AError) -> Self {
+        match error {
+            P2AError::UnsupportedSaveFormat { .. } => Self::Newer,
+            _ => Self::Save,
+        }
+    }
 }
 
 impl From<InvalidObstructions> for CityError {
@@ -560,7 +571,7 @@ impl City {
     /// Reads a save file. Its drainage is kept as saved, not worked out again,
     /// because that is what the game does.
     pub fn load(save: &[u8]) -> Result<Self, CityError> {
-        let saved = import_city_save_json(save).map_err(|_| CityError::Save)?;
+        let saved = import_city_save_json(save)?;
         let world = load_world(saved.land.mirror.world.snapshot(), saved.land.earthworks)?;
         let roads = Roads::load(&saved.roads, &world)?;
         let mut network = Network::build(&roads, world.terrain().grid.width);

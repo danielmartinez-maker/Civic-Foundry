@@ -4,13 +4,14 @@ Instructions for every coding agent working in this repository (OpenCode, Codex,
 
 ## What this project is
 
-Civic Foundry is a systems-heavy city, metropolitan and regional simulation. It is written in strict TypeScript, with a PixiJS 8/WebGL renderer, an Electron Windows host, Python smoke tests, and a transitional C++ "native engine" mirror under `cpp/`. The simulation is **deterministic**: the same input must always produce the same future.
+Civic Foundry is a systems-heavy city, metropolitan and regional simulation. The game that players run is written in Rust, in `engine/prism/`, as WebAssembly in a browser page and an Electron Windows host. The strict TypeScript simulation under `src/`, with a PixiJS 8 renderer, is the reference that it is compared with. There are Python smoke tests and a transitional C++ mirror under `cpp/`. The simulation is **deterministic**: the same input must always produce the same future.
 
 ## Layout
 
 | Path                       | What lives there                                                                       |
 | -------------------------- | -------------------------------------------------------------------------------------- |
-| `src/simulation/`          | Authoritative simulation systems; `core/SimulationCore.ts` composes them               |
+| `engine/prism/`            | The game in Rust: `domain`, `world`, `city`, `game` and `web`. [What is where](docs/PRISM_RUST.md) |
+| `src/simulation/`          | Reference simulation systems; `core/SimulationCore.ts` composes them               |
 | `src/world/`               | Physical world: terrain, hydrology, geography                                          |
 | `src/save/`                | Save envelopes and migrations (`save.ts` chains every version; `saveV9.ts` holds V10+) |
 | `src/data/`                | Static data and tuning tables                                                          |
@@ -21,12 +22,12 @@ Civic Foundry is a systems-heavy city, metropolitan and regional simulation. It 
 | `scripts/`                 | Build, policy and verification scripts                                                 |
 | `docs/`                    | Canonical docs; master specification holds the roadmap and claim register                            |
 | `docs/superpowers/`        | Historical specs and plans (never treat them as proof of what is implemented)          |
-| `cpp/`, `scripts/cpp/`     | Native engine shadow; TypeScript stays authoritative                                   |
+| `cpp/`, `scripts/cpp/`     | C++ mirror that the game does not load                                                 |
 | `.opencode/skills/`        | Workflow skills for agents (see "Skills" below)                                        |
 
 ## Commands
 
-Node 22+ and Python 3. Run `npm ci` once per checkout or worktree.
+Node 22+, Python 3 and Rust ([rustup](https://rustup.rs) fetches the right version). Run `npm ci` once per checkout or worktree.
 
 | Command                                         | Use                                                                    |
 | ----------------------------------------------- | ---------------------------------------------------------------------- |
@@ -37,9 +38,13 @@ Node 22+ and Python 3. Run `npm ci` once per checkout or worktree.
 | `npm run format`                                | Format the files your branch changed. **Only on a feature branch**: on `main` it reformats the whole previous PR |
 | `npm run verify:fast`                           | **Required gate before you report a task as done**                     |
 | `npm run verify`                                | `verify:fast` + asset check + production build                         |
+| `npm run prism:test`                            | Rust checks, and Rust against the TypeScript reference (over 20 minutes) |
+| `npm run build:typescript`                      | Puts the TypeScript reference in `dist/`, for the older smokes         |
 | `npm run verify:full`                           | Adds the browser smokes; needs Chromium (see `docs/TEST_MATRIX.md`)    |
 
 ## Rules you must not break
+
+Players get the Rust game. A gameplay change goes into `engine/prism/` **and** into the TypeScript reference, and `npm run prism:test` must show that both agree. A change in only one of them fails CI. The rules below hold for both.
 
 1. **Determinism.** Iterate in a stable, defined order (sorted IDs, never `Object.keys` order on data that came from user input, never `Math.random`, never wall-clock time). Use the kernel's seeded RNG streams.
 2. **One authority per piece of state.** `docs/ARCHITECTURE.md` names the system that owns each kind of state. Never create a second source of truth. Never write to another system's internal stores; go through its typed API.

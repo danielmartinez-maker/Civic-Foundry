@@ -75,7 +75,7 @@ The current authoritative map is intentionally explicit:
 - `PlanningPipeline` and `DevelopmentFinanceBook` gate live-core development awards (permit before underwriting), and `RedevelopmentSafeguards` screens and settles displacement for residential redevelopment;
 - `HouseholdRegistry` owns the live-core household cohorts derived from the housing system's placements, settled as household income, living, and housing costs;
 - `GpuWorldRenderer` is presentation-only;
-- Prism remains a target/mirror program until a reviewed migration transfers authority. New Prism work targets Rust.
+- players run the Rust game in `engine/prism/`; the TypeScript simulation is its reference, and a gameplay change goes into both until TypeScript is removed.
 
 Simulation changes must preserve deterministic ordering and explicit authority. Presentation code reads simulation state; it does not create authoritative outcomes. Save-format changes require dedicated migration, round-trip, corruption, and continuation tests. Never repurpose an existing save version for a different ownership model.
 

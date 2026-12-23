@@ -1,0 +1,729 @@
+//! What players read about a place, and the forms with which they change it there.
+
+use prism_city::city::streets::ResurfaceRefusal;
+use prism_city::obstructions::WorkSite;
+use prism_city::property::mortgages::LoanOffer;
+use prism_city::services::ServiceKind;
+use prism_city::upkeep::{Asset, RenewalQuote};
+use prism_domain::parking::CurbRule;
+use prism_domain::transit::StopKind;
+use prism_game::inspect::editors::{self, EarthworksDraft, SIGNAL_FIELDS};
+use prism_game::inspect::{self, Inspection, controls, journey, parcel, property};
+use prism_game::panels::escape;
+use prism_game::panels::transit::transfers;
+use prism_game::streets;
+use web_sys::{
+    Element, HtmlButtonElement, HtmlDetailsElement, HtmlElement, HtmlInputElement,
+    HtmlSelectElement,
+};
+
+use crate::app::App;
+use crate::hud::Mood;
+use crate::map::Cell;
+use crate::page;
+use crate::transit::numbered;
+
+const INSPECTOR: &str = "#inspector-content";
+const STREET: &str = "#inspector-content > [data-street]";
+const STREET_DETAIL: &str = "#inspector-content > [data-street-detail]";
+const WORKS: &str = r#"[data-testid="road-work-zones"]"#;
+const DISTRICTS: &str = r#"[data-testid="service-districts"]"#;
+const LOANS: &str = r#"[data-testid="mortgage-refinance"]"#;
+const AUCTION: &str = r#"[data-testid="development-auction"]"#;
+const FEEDER: &str = r#"[data-testid="alternate-feeder-toggle"]"#;
+
+/// What the Inspector offered. If the city has changed since, the player reads the new
+/// terms first.
+#[derive(Default)]
+pub struct Offers {
+    renewals: Vec<RenewalQuote>,
+    resurfacing: Option<u32>,
+    works: Vec<WorkSite>,
+    /// When the next road works end that it shows.
+    works_end: Option<u64>,
+    loans: Vec<LoanOffer>,
+    loan_page: usize,
+    /// Services that most need renewal, and their cells.
+    wanted: Vec<(String, usize)>,
+    /// What the player typed for earthworks, and where.
+    dig: Option<(Cell, [String; 3])>,
+    /// Those on the street, by the keys in the list.
+    passersby: Option<Vec<String>>,
+}
+
+fn paragraphs(lines: &[String]) -> String {
+    let line = |it: &String| format!("<p>{}</p>", escape(it));
+    lines.iter().map(line).collect()
+}
+
+fn html_of(inspection: &Inspection) -> String {
+    let title = escape(&inspection.title);
+    format!("<h3>{title}</h3>{}", paragraphs(&inspection.lines))
+}
+
+fn closed(name: &str, title: &str) -> String {
+    format!(r#"<details data-testid="{name}"><summary>{title}</summary></details>"#)
+}
+
+fn testid(element: &Element) -> String {
+    element.get_attribute("data-testid").unwrap_or_default()
+}
+
+/// Puts new content below the summary, and the focus where it was.
+fn refill(details: &Element, html: &str) {
+    const CONTROLS: &str = "summary, select, input, button";
+    let controls = || page::all_in::<HtmlElement>(details, CONTROLS);
+    let active = page::document().active_element();
+    let focused = controls()
+        .iter()
+        .position(|it| active.as_ref() == Some(it.as_ref()));
+    let new = page::document().create_element("div");
+    let Ok(new) = new else { return };
+    new.set_inner_html(html);
+    let Some(new) = new.first_element_child() else {
+        return;
+    };
+    while details.child_element_count() > 1
+        && let Some(last) = details.last_element_child()
+    {
+        last.remove();
+    }
+    if let Some(summary) = new.first_element_child() {
+        summary.remove();
+    }
+    while let Some(first) = new.first_element_child() {
+        // Only fails if it had no place to go.
+        let _ = details.append_child(&first);
+    }
+    if let Some(at) = focused.filter(|&at| at > 0)
+        && let Some(control) = controls().get(at)
+    {
+        page::focus_on(control);
+    }
+}
+
+/// The first that can have the focus gets it.
+fn focus_first(selectors: &[&str]) {
+    let is_usable = |it: &HtmlElement| !it.has_attribute("disabled");
+    let mut found = selectors.iter().filter_map(|it| page::find(it));
+    if let Some(element) = found.find(is_usable) {
+        page::focus_on(&element);
+    }
+}
+
+fn focus_inspector() {
+    if let Some(inspector) = page::find::<HtmlElement>(INSPECTOR) {
+        inspector.set_tab_index(-1);
+        page::focus_on(&inspector);
+    }
+}
+
+fn curb_rule(name: &str) -> Option<CurbRule> {
+    match name {
+        "none" => Some(CurbRule::None),
+        "metered" => Some(CurbRule::Metered),
+        "permit" => Some(CurbRule::Permit),
+        "no-parking" => Some(CurbRule::NoParking),
+        "time-limited" => Some(CurbRule::TimeLimited),
+        "loading" => Some(CurbRule::Loading),
+        _ => None,
+    }
+}
+
+impl App {
+    fn selected_index(&self) -> Option<usize> {
+        self.selected.map(|cell| self.index(cell))
+    }
+
+    /// Shows something that has no place on the map.
+    pub fn show_inspection(&mut self, inspection: &Inspection) {
+        self.offers.passersby = None;
+        self.show.track(None);
+        page::write_html(INSPECTOR, &html_of(inspection));
+    }
+
+    pub fn show_inspector(&mut self) {
+        self.show.track(None);
+        let dig = self.offers.dig.take();
+        self.offers = Offers {
+            dig: dig.filter(|it| Some(it.0) == self.selected),
+            ..Offers::default()
+        };
+        let Some(at) = self.selected_index() else {
+            page::write_html(INSPECTOR, "Pick Inspect (I), then click a cell.");
+            return;
+        };
+        let inspection = inspect::cell(&mut self.city, at);
+        let mut html = String::new();
+        if self.city.roads().cells()[at].is_some() {
+            html += r#"<select data-street aria-label="Track walking or cycling journey"><option value="">Track a journey</option></select><p data-street-detail></p>"#;
+            self.offers.passersby = Some(Vec::new());
+        }
+        html += &html_of(&inspection);
+        let own = self.city.parcel_at(at).map(|it| it.id.clone());
+        html += &controls::parcel_journey(&self.city, at);
+        if let Some(own) = &own {
+            let own = escape(own);
+            html += &format!(r#"<section data-parcel-inspection="{own}" hidden></section>"#);
+        }
+        if own.is_some() || inspection.kind == "building" {
+            html += &closed("development-auction", "Developer competition");
+        }
+        html += &controls::stop_journey(&self.city, at);
+        html += &controls::renewals(&self.city, at);
+        let services = self.city.services();
+        if let Some(service) = services.at(at).map(|it| &services.list()[it]) {
+            let quotes = [Asset::Building, Asset::Fleet].map(|asset| service.renewal(asset));
+            self.offers.renewals = quotes.into_iter().flatten().collect();
+        }
+        html += &controls::landfill(&self.city, at);
+        if self.city.field_services().district_at(at).is_some() {
+            html += &closed("service-districts", "Service district comparison");
+        }
+        html += &controls::resurfacing(&self.city, at);
+        self.offers.resurfacing = self.city.resurfacing(at).map(|it| it.cost);
+        html += &self.works_html(at);
+        html += &editors::signals(&self.city, at);
+        html += &editors::curb(&self.city, at);
+        html += &controls::left_turns(&self.city, at);
+        if inspection.kind == "utility" {
+            html += &controls::feeder(&self.city, at);
+        }
+        if inspection.kind == "terrain" {
+            let draft = self.offers.dig.as_ref().map(|it| &it.1);
+            let draft = draft.map_or(["raise", "1", "0"], |it| [&it[0], &it[1], &it[2]]);
+            html += &editors::earthworks(&self.city, at, dig_draft(draft));
+        }
+        if inspection.kind == "building" && self.city.loan_offers_at(at, 0).count > 0 {
+            html += &closed("mortgage-refinance", "Mortgage refinance");
+        }
+        page::write_html(INSPECTOR, &html);
+        self.show_parcel();
+        self.show_passersby();
+    }
+
+    /// The parcel, while the map shows how land is divided.
+    pub fn show_parcel(&self) {
+        let Some(host) = page::find::<HtmlElement>("[data-parcel-inspection]") else {
+            return;
+        };
+        let cell = self.selected_index().filter(|_| self.fabric.is_some());
+        let html = cell.and_then(|cell| parcel::html(&self.city, cell));
+        host.set_hidden(html.is_none());
+        host.set_inner_html(&html.unwrap_or_default());
+    }
+
+    fn works_html(&mut self, at: usize) -> String {
+        self.offers.works = self.city.work_sites(at);
+        let html = controls::road_works(&self.city, at);
+        let is_working = self.offers.works.iter().any(|it| it.end_tick.is_some());
+        let is_short = html.contains("Supply shock");
+        self.offers.works_end = if is_working || is_short {
+            self.city.next_works_end()
+        } else {
+            None
+        };
+        html
+    }
+
+    /// Shows the road works anew, and leaves the rest of the Inspector alone.
+    fn show_works(&mut self) {
+        let Some(at) = self.selected_index() else {
+            return;
+        };
+        let old = page::find::<Element>(WORKS);
+        let html = self.works_html(at);
+        let Some(old) = old else { return };
+        let duration = page::value(&format!("{WORKS} select"));
+        let active = page::document().active_element();
+        let street = active.filter(|it| old.contains(Some(it)));
+        let street = street.and_then(|it| it.get_attribute("data-work-zone-segment"));
+        old.set_outer_html(&html);
+        page::set_value(&format!("{WORKS} select"), &duration);
+        for button in page::all::<HtmlElement>("[data-work-zone-segment]") {
+            if street.is_some() && button.get_attribute("data-work-zone-segment") == street {
+                page::focus_on(&button);
+            }
+        }
+    }
+
+    pub fn follow_works(&mut self) {
+        if self.offers.works_end.is_some_and(|it| self.city.tick >= it) {
+            self.show_works();
+        }
+    }
+
+    /// Those who walk or cycle along the street that the player looks at.
+    pub fn show_passersby(&mut self) {
+        let Some(at) = self.selected_index() else {
+            return;
+        };
+        let Some(known) = &mut self.offers.passersby else {
+            return;
+        };
+        let Some(list) = page::find::<HtmlSelectElement>(STREET) else {
+            return;
+        };
+        let found = streets::passersby(&self.city, self.show.travelers(), at);
+        let keys: Vec<_> = found.iter().map(streets::Passerby::key).collect();
+        let current = list.value();
+        if *known != keys {
+            let option = |it: &streets::Passerby| {
+                let (key, label) = (escape(&it.key()), escape(&it.label));
+                format!(r#"<option value="{key}">{label}</option>"#)
+            };
+            let options: String = found.iter().map(option).collect();
+            list.set_inner_html(&format!(
+                r#"<option value="">Track a journey</option>{options}"#
+            ));
+            let is_there = keys.contains(&current);
+            list.set_value(if is_there { &current } else { "" });
+            if !is_there && !current.is_empty() {
+                self.show.track(None);
+            }
+            *known = keys;
+        }
+        if list.disabled() != found.is_empty() {
+            list.set_disabled(found.is_empty());
+        }
+        let chosen = list.value();
+        let detail = match found.iter().find(|it| it.key() == chosen) {
+            Some(passerby) => passerby.detail.clone(),
+            None if found.is_empty() => "No live walking or cycling trips here.".to_owned(),
+            None => format!("{} live journeys use this street.", found.len()),
+        };
+        page::write(STREET_DETAIL, &detail);
+    }
+
+    /// Follows someone on the map.
+    pub fn follow(&mut self, key: &str) {
+        page::set_value(STREET, key);
+        self.show.track(streets::trip_of(key));
+        self.show_passersby();
+    }
+
+    fn after_edit(&mut self, result: Result<String, String>, focus: &[&str]) {
+        self.edited();
+        self.tell(result);
+        self.show_inspector();
+        focus_first(focus);
+    }
+
+    /// Whether a click in the Inspector was for something that is done here.
+    pub fn inspector_click(&mut self, button: &Element) {
+        let Some(at) = self.selected_index() else {
+            return;
+        };
+        let action = button.get_attribute("data-action").unwrap_or_default();
+        let name = testid(button);
+        if name.starts_with("service-renewal-") {
+            self.renew(&name);
+        } else if name == "decommission-landfill" {
+            self.close_landfill(at);
+        } else if name == "resurface-road" {
+            self.resurface(at);
+        } else if name == "alternate-feeder-toggle" {
+            self.switch_feeder(at);
+        } else if action == "apply-signal-timing" {
+            let fields = SIGNAL_FIELDS
+                .map(|(field, _)| page::value(&format!(r#"[data-signal-timing-field="{field}"]"#)));
+            let result = editors::signal_timing(&fields).and_then(|timing| {
+                let set = self.city.set_signal_timing(at, Some(timing));
+                set.map_err(|it| editors::signal_refusal(it).to_owned())
+            });
+            self.after_edit(result.map(|()| "Signal timing applied.".to_owned()), &[]);
+        } else if action == "reset-signal-timing" {
+            let set = self.city.set_signal_timing(at, None);
+            let set = set.map_err(|it| editors::signal_refusal(it).to_owned());
+            let done = |()| "Signal timing reset to default.".to_owned();
+            self.after_edit(set.map(done), &[]);
+        } else if action == "apply-curb-regulation" {
+            let rule = page::value(r#"[data-curb-regulation-field="regulation"]"#);
+            self.set_curb(at, curb_rule(&rule), "Curb regulation applied.");
+        } else if action == "reset-curb-regulation" {
+            self.set_curb(at, None, "Curb regulation reset to default.");
+        } else if let Some(works) = page::closest::<Element>(button, WORKS) {
+            self.works_click(at, &works, button);
+        } else if let Some(districts) = page::closest::<HtmlDetailsElement>(button, DISTRICTS) {
+            self.districts_click(&districts, button);
+        } else if page::closest::<Element>(button, LOANS).is_some() {
+            self.loans_click(at, button);
+        } else if page::closest::<Element>(button, "form").is_some()
+            && button.get_attribute("type").as_deref() == Some("button")
+        {
+            let stops = self.city.transit().stops();
+            let own = stops.iter().find(|(_, stop)| stop.cell == at);
+            if let Some((&own, _)) = own {
+                let lines = paragraphs(&transfers(&self.city, own));
+                page::write_html(r#"[data-testid="intermodal-transfer-result"]"#, &lines);
+            }
+        }
+    }
+
+    fn renew(&mut self, name: &str) {
+        let asset = if name.ends_with("building") {
+            Asset::Building
+        } else {
+            Asset::Fleet
+        };
+        let quote = self.offers.renewals.iter().find(|it| it.asset == asset);
+        let Some(quote) = quote else { return };
+        let result = controls::renewed(asset, self.city.renew_service(quote));
+        let button = format!(r#"[data-testid="{name}"]"#);
+        self.after_edit(result, &[&button, "#facility-renewal-heading"]);
+    }
+
+    fn close_landfill(&mut self, at: usize) {
+        let services = self.city.services();
+        let site = services.at(at).map(|it| &services.list()[it]);
+        let landfill = ServiceKind::Landfill.definition();
+        let Some(site) = site.filter(|it| it.definition == landfill) else {
+            return;
+        };
+        let name = site.id.clone();
+        let result = self.city.close_landfill(&name);
+        let result = result.map_err(|it| controls::closing_refusal(it).to_owned());
+        let done = |()| "Empty landfill decommissioned.".to_owned();
+        self.after_edit(result.map(done), &[]);
+        focus_inspector();
+    }
+
+    fn resurface(&mut self, at: usize) {
+        let cost = self.city.resurfacing(at).map(|it| it.cost);
+        if cost != self.offers.resurfacing {
+            let text = "Road maintenance price changed. Review the new quote.";
+            self.after_edit(Err(text.to_owned()), &[]);
+            return;
+        }
+        let refusal = |it: ResurfaceRefusal| controls::resurfacing_refusal(it).to_owned();
+        let result = self.city.resurface(at).map_err(refusal);
+        let done = |cost: u32| {
+            let cost = controls::short_dollars(cost.into());
+            format!("Pavement resurfaced for {cost}.")
+        };
+        self.after_edit(result.map(done), &[]);
+    }
+
+    fn switch_feeder(&mut self, at: usize) {
+        let Some((is_isolated, _)) = self.city.feeder(at) else {
+            return;
+        };
+        if self.city.isolate_station(at, !is_isolated).is_err() {
+            self.say("Feeder switch rejected.", Mood::Bad);
+            return;
+        }
+        let text = "Feeder setting changed. Supply updates on the next utility pass.";
+        self.after_edit(Ok(text.to_owned()), &[FEEDER]);
+    }
+
+    fn set_curb(&mut self, at: usize, rule: Option<CurbRule>, done: &str) {
+        let result = self.city.set_curb_rule(at, rule);
+        let result = result.map_err(|it| controls::curb_refusal(it).to_owned());
+        self.after_edit(result.map(|()| done.to_owned()), &[]);
+    }
+
+    fn works_click(&mut self, at: usize, works: &Element, button: &Element) {
+        let row = button.parent_element();
+        let rows = page::all_in::<Element>(works, "div");
+        let position = rows.iter().position(|it| Some(it) == row.as_ref());
+        let Some(site) = position.and_then(|it| self.offers.works.get(it)) else {
+            return;
+        };
+        let cells = [at, self.index((site.x, site.y))];
+        if !button.has_attribute("data-work-zone-segment") {
+            let status = row.and_then(|it| page::find_in::<Element>(&it, r#"[role="status"]"#));
+            if let Some(status) = status {
+                page::write_to(&status, &controls::closure(&self.city, cells));
+            }
+            return;
+        }
+        let is_start = site.end_tick.is_none();
+        let duration = page::value(&format!("{WORKS} select"));
+        let duration = duration.parse().ok().filter(|_| is_start);
+        let result = self.city.set_road_works(cells, duration);
+        let done = if is_start {
+            "Temporary work zone started."
+        } else {
+            "Temporary work zone cleared."
+        };
+        self.edited();
+        self.tell(
+            result
+                .map(|()| done.to_owned())
+                .map_err(controls::works_refusal),
+        );
+        self.show_works();
+    }
+
+    /// Fills a part of the Inspector that the player just opened.
+    pub fn inspector_opened(&mut self, details: &HtmlDetailsElement) {
+        let Some(at) = self.selected_index() else {
+            return;
+        };
+        if details.matches(AUCTION) == Ok(true) {
+            let own = self.city.parcel_at(at).map(|it| it.id.as_str());
+            refill(details, &property::auction(&self.city, at, own));
+        } else if details.matches(LOANS) == Ok(true) {
+            self.show_loans(at, details, self.offers.loan_page);
+        } else if details.matches(DISTRICTS) == Ok(true) {
+            self.show_districts(details);
+        }
+    }
+
+    fn show_loans(&mut self, at: usize, details: &Element, page: usize) {
+        let loans = self.city.loan_offers_at(at, page);
+        self.offers.loan_page = loans.page;
+        self.offers.loans = loans.offers;
+        let html = property::loans(&self.city, at, page);
+        if html.is_empty() {
+            let text = "No active loans remain at this property.";
+            refill(
+                details,
+                &format!("<details><summary></summary><p>{text}</p></details>"),
+            );
+        } else {
+            refill(details, &html);
+        }
+    }
+
+    fn loans_click(&mut self, at: usize, button: &Element) {
+        let Some(details) = page::find::<HtmlDetailsElement>(LOANS) else {
+            return;
+        };
+        let label = button.text_content().unwrap_or_default();
+        let turn = match label.as_str() {
+            "Previous loans" => self.offers.loan_page.checked_sub(1),
+            "Next loans" => Some(self.offers.loan_page + 1),
+            _ => None,
+        };
+        if let Some(page) = turn {
+            self.show_loans(at, &details, page);
+            if let Some(status) = page::find_in::<HtmlElement>(&details, r#"[role="status"]"#) {
+                status.set_tab_index(-1);
+                page::focus_on(&status);
+            }
+            return;
+        }
+        let number = label
+            .rsplit(':')
+            .next()
+            .and_then(|it| it.parse::<i64>().ok());
+        let offer = self
+            .offers
+            .loans
+            .iter()
+            .find(|it| Some(it.number) == number);
+        let Some(offer) = offer else { return };
+        let result = self.city.accept_loan(at, offer);
+        let result = result.map_err(|it| property::loan_refusal(it).to_owned());
+        let done = |()| "Mortgage refinanced. No cash out.".to_owned();
+        self.after_edit(result.map(done), &[]);
+        if let Some(details) = page::find::<HtmlDetailsElement>(LOANS) {
+            // The browser then calls `inspector_opened`.
+            details.set_open(true);
+            focus_first(&[&format!("{LOANS} summary")]);
+        }
+    }
+
+    fn show_districts(&mut self, details: &Element) {
+        let Some(at) = self.selected_index() else {
+            return;
+        };
+        let list = page::find_in::<HtmlSelectElement>(details, "select");
+        let shown = list.and_then(|it| usize::try_from(it.selected_index()).ok());
+        let box_ = page::find_in::<HtmlInputElement>(details, r#"input[type="checkbox"]"#);
+        let is_citywide = box_.is_some_and(|it| it.checked());
+        refill(
+            details,
+            &controls::districts(&self.city, at, shown, is_citywide),
+        );
+        let reports = self.city.district_reports();
+        let list = page::find_in::<HtmlSelectElement>(details, "select");
+        let district = list.map(|it| it.value()).filter(|_| !is_citywide);
+        let mut known = reports.iter().map(|it| it.district_id.as_str());
+        let district = known.find(|&it| Some(it) == district.as_deref());
+        let services = self.city.services();
+        let wanted = self.city.renewals(district).items.into_iter();
+        let wanted = wanted.filter_map(|it| {
+            let service = &services.list()[services.find(&it.quote.facility_id)?];
+            Some((it.quote.facility_id, service.cell))
+        });
+        self.offers.wanted = wanted.collect();
+    }
+
+    fn districts_click(&mut self, details: &HtmlDetailsElement, button: &Element) {
+        let row = page::closest::<Element>(button, "li");
+        let Some(row) = row else {
+            self.show_districts(details);
+            return;
+        };
+        let rows = page::all_in::<Element>(details, "li");
+        let position = rows.iter().position(|it| *it == row);
+        let Some((name, cell)) = position.and_then(|it| self.offers.wanted.get(it)) else {
+            return;
+        };
+        let services = self.city.services();
+        let there = services.at(*cell).map(|it| &services.list()[it].id);
+        if there != Some(name) {
+            return;
+        }
+        let width = self.city.world.terrain().grid.width;
+        let cell = (cell % width, cell / width);
+        self.pick_tool("inspect");
+        self.selected = Some(cell);
+        self.look_at(cell, true);
+        self.show_inspector();
+        focus_inspector();
+    }
+
+    /// When the player chose something in the Inspector.
+    pub fn inspector_change(&mut self, control: &Element) {
+        let Some(at) = self.selected_index() else {
+            return;
+        };
+        if control.has_attribute("data-street") {
+            let key = page::value_of(control);
+            self.follow(&key);
+        } else if let Some(name) = control.get_attribute("data-turn-id") {
+            self.set_turn(at, &name, control);
+        } else if let Some(districts) = page::closest::<Element>(control, DISTRICTS) {
+            self.show_districts(&districts);
+        } else if let Some(form) = page::closest::<Element>(control, "form")
+            && form.get_attribute("aria-label").as_deref() == Some("Transit journey estimate")
+        {
+            let to = page::value(r#"[data-testid="stop-journey-destination"]"#);
+            if let Some(button) = page::find_in::<HtmlButtonElement>(&form, r#"[type="submit"]"#) {
+                button.set_disabled(to.is_empty());
+            }
+            page::write_html(r#"[data-testid="stop-journey-result"]"#, "");
+        }
+    }
+
+    fn set_turn(&mut self, at: usize, name: &str, control: &Element) {
+        let turns = self.city.left_turns(at);
+        let turn = turns.iter().find(|it| it.name == name);
+        let is_banned = page::is_checked(control);
+        let is_done = turn.is_some_and(|it| self.city.set_turn_ban(it.turn, is_banned));
+        let result = match (is_done, is_banned) {
+            (false, _) => Err("Choose an existing left turn at this junction.".to_owned()),
+            (true, true) => Ok("Left turn restricted.".to_owned()),
+            (true, false) => Ok("Left turn restored.".to_owned()),
+        };
+        self.after_edit(result, &[]);
+        for input in page::all::<HtmlElement>("input[data-turn-id]") {
+            if input.get_attribute("data-turn-id").as_deref() == Some(name) {
+                page::focus_on(&input);
+            }
+        }
+    }
+
+    /// Whether a form in the Inspector was for this.
+    pub fn inspector_submit(&mut self, form: &Element) {
+        let Some(at) = self.selected_index() else {
+            return;
+        };
+        if form.has_attribute("data-terrain-sculpt-form") {
+            self.dig(form);
+            return;
+        }
+        match form.get_attribute("aria-label").as_deref() {
+            Some("Parcel journey estimate") => {
+                let number = |axis| {
+                    let field = format!(r#"[data-testid="parcel-journey-{axis}"]"#);
+                    page::number(&field)
+                };
+                let (x, y) = (number("x"), number("y"));
+                let to = self.city.world.terrain().grid.cell_at(x, y);
+                let to = to.and_then(|it| self.city.parcel_at(it));
+                let from = self.city.parcel_at(at);
+                let lines = match (from, to) {
+                    (Some(from), Some(to)) => {
+                        journey::between_parcels(&self.city, [&from.id, &to.id])
+                    }
+                    _ => vec!["No parcel at the destination cell.".to_owned()],
+                };
+                let result = r#"[data-testid="parcel-journey-result"]"#;
+                page::write_html(result, &paragraphs(&lines));
+            }
+            Some("Transit journey estimate") => {
+                let to = page::value(r#"[data-testid="stop-journey-destination"]"#);
+                let stops = self.city.transit().stops();
+                let from = stops.iter().find(|(_, stop)| stop.cell == at);
+                let (Some((&from, _)), Some(to)) = (from, numbered(&to)) else {
+                    return;
+                };
+                let box_ = page::find_in::<Element>(form, r#"input[type="checkbox"]"#);
+                let is_gentle = box_.is_some_and(|it| page::is_checked(&it));
+                let lines = journey::between_stops(&self.city, [from, to], is_gentle);
+                let result = r#"[data-testid="stop-journey-result"]"#;
+                page::write_html(result, &paragraphs(&lines));
+            }
+            _ => {}
+        }
+    }
+
+    /// Shows what earthworks cost, while the player types.
+    pub fn quote_dig(&mut self, form: &Element) {
+        let Some(cell) = self.selected else { return };
+        let draft = typed_dig(form);
+        let parts = [&*draft[0], &*draft[1], &*draft[2]];
+        let quote = editors::earthworks_quote(&self.city, cell.0, cell.1, dig_draft(parts));
+        page::write("[data-terrain-quote]", &quote.0);
+        page::set_disabled(r#"[data-action="apply-terrain-sculpt"]"#, quote.1.is_none());
+        if let Some(step) = page::find::<HtmlInputElement>(r#"[data-terrain-field="amountMeters"]"#)
+        {
+            let is_level = draft[0] == "level";
+            step.set_disabled(is_level);
+            step.set_required(!is_level);
+        }
+        self.offers.dig = Some((cell, draft));
+    }
+
+    fn dig(&mut self, form: &Element) {
+        let Some(cell) = self.selected else { return };
+        let typed = typed_dig(form);
+        let known = self.offers.dig.as_ref().map(|it| it.1.clone());
+        let known = known.unwrap_or(["raise", "1", "0"].map(str::to_owned));
+        let shown = page::find::<Element>("[data-terrain-quote]").and_then(|it| it.text_content());
+        let parts = [&*typed[0], &*typed[1], &*typed[2]];
+        let draft = dig_draft(parts);
+        let (text, quote) = editors::earthworks_quote(&self.city, cell.0, cell.1, draft);
+        if known != typed || shown.as_deref() != Some(&*text) {
+            self.quote_dig(form);
+            self.say("Review the updated earthworks quote.", Mood::Bad);
+            return;
+        }
+        let Some(work) = draft.at(cell.0, cell.1).filter(|_| quote.is_some()) else {
+            return;
+        };
+        let result = self.city.sculpt(work);
+        let result = result.map_err(|it| editors::earthworks_refusal(it).to_owned());
+        let result = result.map(|quote| {
+            let cost = prism_game::numbers::fixed(quote.cost, 2);
+            format!("Earthworks applied for ${cost}.")
+        });
+        let button = r#"[data-action="apply-terrain-sculpt"]"#;
+        self.after_edit(result, &[button, "#terrain-sculpt-heading"]);
+    }
+
+    /// The kinds of stops that count for a bus line.
+    pub fn surface_stops(&self) -> usize {
+        let stops = self.city.transit().stops().values();
+        stops.filter(|it| it.kind == StopKind::SurfaceStop).count()
+    }
+}
+
+fn typed_dig(form: &Element) -> [String; 3] {
+    ["operation", "amountMeters", "radius"].map(|name| {
+        let field = page::find_in::<Element>(form, &format!(r#"[data-terrain-field="{name}"]"#));
+        field.as_ref().map(page::value_of).unwrap_or_default()
+    })
+}
+
+fn dig_draft(parts: [&str; 3]) -> EarthworksDraft<'_> {
+    EarthworksDraft {
+        operation: parts[0],
+        meters: parts[1],
+        radius: parts[2],
+    }
+}

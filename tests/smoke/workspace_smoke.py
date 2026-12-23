@@ -1,4 +1,4 @@
-"""Run after npm run build with the existing browser smoke dependencies."""
+"""Run after npm run build:typescript with the existing browser smoke dependencies."""
 import os
 import tempfile
 from pathlib import Path

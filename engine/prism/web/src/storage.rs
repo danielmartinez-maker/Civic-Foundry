@@ -1,0 +1,222 @@
+//! Keeps cities in the browser.
+
+use js_sys::futures::{JsFuture, spawn_local};
+use js_sys::{Array, Function, JsString, Reflect, Uint8Array};
+use prism_city::city::{City, CityError};
+use wasm_bindgen::{JsCast, JsValue};
+use web_sys::Storage as BrowserStorage;
+
+use crate::app::Shared;
+use crate::hud::Mood;
+use crate::page;
+
+/// The names under which the game has always kept cities.
+const PLAIN: &str = "civic-foundry-save-v7";
+const OLD: &str = "civic-foundry-save-v6";
+const PACKED: &str = "civic-foundry-save-compressed";
+const PREFIX: &str = "civic-gzip:";
+/// Shorter saves are kept as they are.
+const LEAST_TO_PACK: usize = 900_000;
+/// How many bytes become text at once.
+const CHUNK: usize = 16_384;
+
+const NOT_KEPT: &str = "Browser storage could not save the city. This copy is available until you close or reload the game.";
+
+/// What this session knows about saves.
+#[derive(Default)]
+pub struct Storage {
+    /// The last save, in case the browser keeps none.
+    last: Option<String>,
+    /// Whether the last save is only here.
+    is_only_here: bool,
+    /// Counts, so that an earlier one that takes longer changes nothing.
+    saves: u32,
+    loads: u32,
+}
+
+impl Storage {
+    /// A city that is being loaded will not replace another one any more.
+    pub fn forget_loads(&mut self) {
+        self.loads += 1;
+    }
+
+    pub fn has_city(&self) -> bool {
+        self.last.is_some() || [PACKED, PLAIN, OLD].iter().any(|it| kept(it).is_some())
+    }
+}
+
+fn browser() -> Option<BrowserStorage> {
+    page::window().local_storage().ok().flatten()
+}
+
+fn kept(name: &str) -> Option<String> {
+    browser()?.get_item(name).ok().flatten()
+}
+
+/// Sends bytes through a `CompressionStream` or `DecompressionStream`.
+async fn through(bytes: &[u8], stream: &str) -> Result<Vec<u8>, JsValue> {
+    let global = js_sys::global();
+    let maker: Function = Reflect::get(&global, &stream.into())?.dyn_into()?;
+    let stream = Reflect::construct(&maker, &Array::of1(&"gzip".into()))?;
+    let source = web_sys::Response::new_with_opt_u8_array(Some(&mut bytes.to_vec()))?;
+    let body = source.body().ok_or("no bytes")?;
+    let pipe: Function = Reflect::get(&body, &"pipeThrough".into())?.dyn_into()?;
+    let out = pipe.call1(&body, &stream)?;
+    let response = web_sys::Response::new_with_opt_readable_stream(Some(&out.dyn_into()?))?;
+    let buffer = JsFuture::from(response.array_buffer()?).await?;
+    Ok(Uint8Array::new(&buffer).to_vec())
+}
+
+async fn pack(json: &str) -> Result<String, JsValue> {
+    let bytes = through(json.as_bytes(), "CompressionStream").await?;
+    let mut binary = String::new();
+    for chunk in bytes.chunks(CHUNK) {
+        // Each byte becomes the character with its number.
+        binary.extend(chunk.iter().map(|&it| char::from(it)));
+    }
+    Ok(PREFIX.to_owned() + &page::window().btoa(&binary)?)
+}
+
+async fn unpack(text: String) -> Result<String, JsValue> {
+    let Some(packed) = text.strip_prefix(PREFIX) else {
+        return Ok(text);
+    };
+    let binary = page::window().atob(packed)?;
+    let bytes: Vec<_> = binary.chars().map(|it| it as u8).collect();
+    let json = through(&bytes, "DecompressionStream").await?;
+    String::from_utf8(json).map_err(|_| "This save is damaged.".into())
+}
+
+fn keep(text: &str) -> Result<(), JsValue> {
+    let browser = browser().ok_or("no storage")?;
+    if text.starts_with(PREFIX) {
+        // Leaves a save that older games can read.
+        browser.set_item(PACKED, text)
+    } else {
+        browser.set_item(PLAIN, text)?;
+        browser.remove_item(PACKED)
+    }
+}
+
+pub fn save(app: &Shared) {
+    let Ok(mut state) = app.try_borrow_mut() else {
+        return;
+    };
+    if state.is_broken {
+        state.say(
+            "Save was kept unchanged. Use Load to recover from the simulation error.",
+            Mood::Bad,
+        );
+        return;
+    }
+    let Ok(json) = serde_json::to_string(&state.city.saved()) else {
+        state.say("The city could not be saved.", Mood::Bad);
+        return;
+    };
+    let tick = state.city.tick;
+    state.storage.saves += 1;
+    let own = state.storage.saves;
+    state.storage.last = Some(json.clone());
+    state.storage.is_only_here = true;
+    drop(state);
+    let app = app.clone();
+    spawn_local(async move {
+        let packed = if json.encode_utf16().count() < LEAST_TO_PACK {
+            None
+        } else {
+            pack(&json).await.ok()
+        };
+        let Ok(mut state) = app.try_borrow_mut() else {
+            return;
+        };
+        if own != state.storage.saves {
+            return;
+        }
+        let packed = packed.filter(|it| it.len() < json.len());
+        if keep(packed.as_ref().unwrap_or(&json)).is_ok() {
+            state.storage.is_only_here = false;
+            state.say(&format!("City saved at tick {tick}."), Mood::Good);
+        } else {
+            state.say(NOT_KEPT, Mood::Bad);
+        }
+    });
+}
+
+fn load_error(error: &CityError) -> String {
+    match error {
+        CityError::Newer => "This city was saved by a newer version of Civic Foundry.".to_owned(),
+        CityError::Save => "This save cannot be opened.".to_owned(),
+        _ => format!("This save is damaged: {error:?}."),
+    }
+}
+
+pub fn load(app: &Shared) {
+    let Ok(mut state) = app.try_borrow_mut() else {
+        return;
+    };
+    state.forget_weather();
+    state.storage.loads += 1;
+    let (own, saves) = (state.storage.loads, state.storage.saves);
+    let mut text = state.storage.last.clone();
+    let mut is_old = false;
+    if !state.storage.is_only_here {
+        if let Some(current) = kept(PACKED).or_else(|| kept(PLAIN)) {
+            text = Some(current);
+        } else if let Some(old) = kept(OLD) {
+            (text, is_old) = (Some(old), true);
+        }
+    }
+    let Some(text) = text else {
+        state.say("No save exists", Mood::Bad);
+        return;
+    };
+    drop(state);
+    let app = app.clone();
+    spawn_local(async move {
+        let json = unpack(text).await;
+        let Ok(mut state) = app.try_borrow_mut() else {
+            return;
+        };
+        if (own, saves) != (state.storage.loads, state.storage.saves) {
+            return;
+        }
+        let json = json.map_err(|error| {
+            let text = error.dyn_ref::<js_sys::Error>().map(js_sys::Error::message);
+            text.or_else(|| error.dyn_ref::<JsString>().cloned())
+                .map_or_else(|| "Load failed".to_owned(), String::from)
+        });
+        let city = json.and_then(|it| City::load(it.as_bytes()).map_err(|it| load_error(&it)));
+        match city {
+            Err(text) => state.say(&text, Mood::Bad),
+            Ok(city) => {
+                state.open_city(city);
+                if is_old && let Ok(json) = serde_json::to_string(&state.city.saved()) {
+                    // The old one stays, so nothing is lost if the browser has no room.
+                    let _ = keep(&json);
+                    state.storage.last = Some(json);
+                }
+                let tick = state.city.tick;
+                state.say(&format!("City loaded at tick {tick}."), Mood::Good);
+            }
+        }
+    });
+}
+
+/// A small map with a coast, as players can bring their own.
+pub fn example_ground() -> String {
+    const SIDE: usize = 8;
+    let cells = || (0..SIDE * SIDE).map(|cell| cell % SIDE);
+    let elevation: Vec<_> = cells().map(|x| x as i32 - 3).collect();
+    let is_coast = |x| if x == SIDE - 1 { "coast" } else { "none" };
+    let water: Vec<_> = cells().map(is_coast).collect();
+    let ground = serde_json::json!({
+        "format": "civic-foundry-terrain-v1",
+        "width": SIDE,
+        "height": SIDE,
+        "metersPerCell": 30,
+        "seed": 57,
+        "elevationMeters": elevation,
+        "waterClass": water,
+    });
+    format!("{ground:#}\n")
+}

@@ -18,7 +18,7 @@ Verification:
 - `node --experimental-strip-types --test tests/isometric-projection.test.ts`
   checks elapsed interpolation, exact centering and picking, retargeting,
   reduced motion and manual overrides.
-- `npm run build && python tests/smoke/gfx04_camera_focus_smoke.py` checks real
+- `npm run build:typescript && python tests/smoke/gfx04_camera_focus_smoke.py` checks real
   Chromium/WebGL at 1600×1000 and 1024×650, including viewport resize, unchanged
   retained rebuild counters, idle frame counts, and byte-identical save output.
   Optionally point `CIVIC_FOUNDRY_CHROMIUM` at a local Chromium executable.

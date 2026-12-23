@@ -10,9 +10,15 @@ import {
 // Application identity used by Windows for taskbar grouping, notifications and the installer.
 const APP_ID = "com.civicfoundry.desktop";
 const SMOKE = process.env.CIVIC_FOUNDRY_SMOKE === "1";
+const SPRITE_SHEETS = 8;
 const SMOKE_TIMEOUT_MS = 30_000;
 
 const root = fileURLToPath(new URL("..", import.meta.url));
+
+/** Whether the game has all its pictures and has drawn the map with them. */
+function isReady({ canvas, controls, sheets, frames }) {
+  return canvas && controls > 0 && sheets === SPRITE_SHEETS && frames > 0;
+}
 
 /**
  * Packaged-app smoke check: waits for the game shell and world canvas, reports
@@ -26,8 +32,8 @@ function runSmoke(window) {
   const emptyState = {
     canvas: false,
     controls: 0,
-    assetsReady: false,
-    assetDiagnostics: [],
+    sheets: 0,
+    frames: 0,
   };
   let finished = false;
   let timer;
@@ -35,13 +41,7 @@ function runSmoke(window) {
     if (finished) return;
     finished = true;
     clearTimeout(timer);
-    const ok =
-      state.canvas &&
-      state.controls > 0 &&
-      state.assetsReady &&
-      errors.length === 0 &&
-      state.assetDiagnostics.length === 0 &&
-      (state.assetStats?.terrainSprites ?? 0) > 0;
+    const ok = isReady(state) && errors.length === 0;
     console.log(
       `CIVIC_FOUNDRY_DESKTOP_SMOKE_${ok ? "PASS" : "FAIL"} ${JSON.stringify({
         version: app.getVersion(),
@@ -58,31 +58,25 @@ function runSmoke(window) {
     if (finished) return;
     let state = emptyState;
     try {
-      // Atlas preload is asynchronous; the renderer exposes its diagnostics once loading settles.
-      state = await window.webContents.executeJavaScript(`(async () => {
-        const renderer = window.__civicApp?.renderer;
-        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-        if (renderer?.preloadAssets) await Promise.race([renderer.preloadAssets(), wait(15000)]);
-        // Give the render loop a few frames to build the sprite scene from the loaded atlases.
-        let stats = renderer?.debugSceneStats ? renderer.debugSceneStats() : null;
-        for (let i = 0; i < 40 && stats && stats.terrainSprites === 0; i += 1) {
-          await wait(250);
-          stats = renderer.debugSceneStats();
-        }
+      state = await window.webContents.executeJavaScript(`(() => {
+        const game = window.__civicApp;
+        const { sheets = 0, frames = 0 } = game ? JSON.parse(game.state()) : {};
         return {
           canvas: !!document.querySelector('canvas'),
           controls: document.querySelectorAll('[data-testid]').length,
-          assetsReady: !!renderer && !!stats && stats.atlasGeneration > 0,
-          assetStats: stats,
-          assetDiagnostics: renderer?.assetDiagnostics ? [...renderer.assetDiagnostics()] : [],
+          sheets,
+          frames,
         };
       })()`);
     } catch (error) {
       errors.push(String(error));
     }
     if (finished) return;
-    const ready = state.canvas && state.controls > 0 && state.assetsReady;
-    if (ready || errors.length > 0 || Date.now() - started > SMOKE_TIMEOUT_MS) {
+    if (
+      isReady(state) ||
+      errors.length > 0 ||
+      Date.now() - started > SMOKE_TIMEOUT_MS
+    ) {
       finish(state);
       return;
     }

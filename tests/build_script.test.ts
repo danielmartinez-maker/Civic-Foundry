@@ -13,19 +13,63 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 
-import { build } from "../scripts/build.mjs";
+import {
+  build,
+  compileRustGame,
+  compileTypeScriptGame,
+} from "../scripts/build.mjs";
 
-test("Prism builds embed the selected offline WebAssembly module", async (t) => {
+const skip = process.platform === "win32" && "the stand-in is a shell script";
+
+test("the game that players get is the one in Rust", { skip }, async (t) => {
   const root = await fixture(t, { previous: false, failure: null });
-  const wasm = join(root, "credit.wasm");
-  await writeFile(wasm, Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
-  await writeFile(join(root, "index.html"), "<body></body>");
-  await build(root, wasm);
-  const html = await readFile(join(root, "dist", "index.html"), "utf8");
-  assert.match(
-    html,
-    /<script id="prism-wasm" type="application\/wasm">AGFzbQEAAAA=<\/script>/,
+  const files = {
+    "engine/prism/web/index.html": "Rust page",
+    "engine/prism/web/math.js": "fixture math",
+    "engine/prism/web/start.js": "fixture start",
+    // Stands for Rust, and notes what it is asked to do.
+    "bin/cargo": `#!/bin/sh
+echo "$1 $PWD $*" >> "${root}/cargo.log"
+case "$1" in run) for last; do :; done; echo module > "$last/prism_web.js";; esac
+`,
+  };
+  for (const [relative, contents] of Object.entries(files)) {
+    const path = join(root, relative);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, contents, { mode: 0o755 });
+  }
+  const { PATH } = process.env;
+  t.after(() => {
+    process.env.PATH = PATH;
+  });
+  process.env.PATH = `${join(root, "bin")}:${PATH}`;
+  await build(root);
+  const made = (path: string) => readFile(join(root, "dist", path), "utf8");
+  assert.equal(await made("index.html"), "Rust page");
+  assert.equal(await made("game/start.js"), "fixture start");
+  assert.equal(await made("game/math.js"), "fixture math");
+  assert.equal(await made("game/prism_web.js"), "module\n");
+  assert.equal(await made("styles.css"), "next css");
+  assert.equal(await made("assets/atlases/fixture.png"), "fixture atlas");
+  const steps = await readFile(join(root, "cargo.log"), "utf8");
+  assert.match(steps, /^build .*engine\/prism .*\nrun .*engine\/prism .*\n$/);
+  // The bundler must read what this build wrote, whatever folder Cargo is set to use.
+  const [, folder] = /--target-dir (\S+)/.exec(steps) ?? [];
+  assert.equal(folder, join(root, "engine/prism/target"));
+  assert.ok(
+    steps.includes(`${folder}/wasm32-unknown-unknown/release/prism_web.wasm`),
   );
+});
+
+test("says what is missing without Rust", async (t) => {
+  const root = await fixture(t, { previous: false, failure: null });
+  await mkdir(join(root, "engine/prism"), { recursive: true });
+  const { PATH } = process.env;
+  t.after(() => {
+    process.env.PATH = PATH;
+  });
+  process.env.PATH = root;
+  await assert.rejects(compileRustGame(root, root), /requires Rust/);
 });
 
 async function fixture(
@@ -82,7 +126,7 @@ for (const failure of ["compiler", "atlas"] as const) {
       const root = await fixture(t, { previous, failure });
       const before = (await readdir(root)).sort();
       await assert.rejects(
-        build(root),
+        build(root, compileTypeScriptGame),
         failure === "compiler"
           ? /TypeScript compilation failed/
           : /Atlas generation failed/,
@@ -119,7 +163,7 @@ test("puts the rendered sheets next to the generated ones", async (t) => {
 for (const previous of [true, false]) {
   test(`promotes all outputs on a successful ${previous ? "update" : "clean build"}`, async (t) => {
     const root = await fixture(t, { previous, failure: null });
-    await build(root);
+    await build(root, compileTypeScriptGame);
     const dist = join(root, "dist");
     assert.equal(
       await readFile(join(dist, "index.html"), "utf8"),
@@ -309,7 +353,7 @@ export class BrowserWindow extends EventEmitter{
     super();
     Object.assign(this.webContents,{
       setWindowOpenHandler:()=>{},isLoadingMainFrame:()=>false,
-      executeJavaScript:async()=>({canvas:true,controls:1,assetsReady:true,assetStats:{terrainSprites:1},assetDiagnostics:[]})
+      executeJavaScript:async()=>({canvas:true,controls:1,sheets:8,frames:1})
     });
   }
   show(){state.shown++}

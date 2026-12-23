@@ -1,0 +1,214 @@
+"""The first city, help with tools, keys, businesses and saves."""
+
+from __future__ import annotations
+
+import json
+import re
+
+from playwright.sync_api import expect
+
+from rust_game import ROOT, open_game
+
+ROAD = '[data-testid="tool-road-local"]'
+SAVE_KEY = "civic-foundry-save-v7"
+
+
+def style(page, name: str, part: str | None = None) -> str:
+    return page.evaluate(
+        "([tool, part, name]) => getComputedStyle(document.querySelector(tool), part)[name]",
+        [ROAD, part, name],
+    )
+
+
+def check_starter(game) -> None:
+    page = game.page
+    state = game.state()
+    assert (state["width"], state["height"]) == (120, 72), state
+    assert len(game.save()["roads"]["cells"]) == 145
+    for y in (0, 71):
+        page.get_by_test_id("outside-road").click()
+        assert game.state()["selected"] == {"x": 56, "y": y}
+        expect(page.locator("#inspector-content")).to_contain_text("regional freight gateway")
+
+
+def check_help(game) -> None:
+    page = game.page
+    tool = page.locator(ROAD)
+    assert tool.inner_text().strip() == "R"
+    assert page.get_by_test_id("tab-city").inner_text().strip() == "City"
+    assert page.get_by_test_id("speed-0").inner_text().strip() == ""
+    assert tool.get_attribute("aria-describedby") == "tool-help-road-local"
+    assert "Drag across the map" in tool.get_attribute("data-tooltip")
+    assert "Drag across the map" in page.locator("#tool-help-road-local").text_content()
+    tool.hover()
+    assert style(page, "visibility", "::after") == "visible"
+    tool.focus()
+    assert style(page, "visibility", "::after") == "visible"
+
+    game.call("setSpeed", 0)
+    page.keyboard.press("Space")
+    assert game.state()["speed"] == 0, "Space on a button must not start the city"
+    page.evaluate("() => document.activeElement.blur()")
+    page.keyboard.press("Space")
+    assert game.state()["speed"] == 1, "Space elsewhere must start the city"
+    game.call("setSpeed", 0)
+
+    page.emulate_media(reduced_motion="reduce")
+    tool.hover()
+    assert style(page, "transform") == "none"
+    durations = [float(it.strip().removesuffix("s")) for it in style(page, "transitionDuration").split(",")]
+    assert durations and all(0 <= it <= 0.00002 for it in durations), durations
+    page.emulate_media(reduced_motion="no-preference")
+
+    assert page.locator("h1").inner_text().upper() == "CIVIC FOUNDRY"
+    assert page.locator(".eyebrow").inner_text() == "Mobility & Transit"
+    panel = page.get_by_test_id("economy-panel")
+    expect(panel).to_be_hidden()
+    page.get_by_test_id("tab-economy").click()
+    expect(panel).to_be_visible()
+    page.get_by_test_id("tab-economy").click()
+    expect(panel).to_be_hidden()
+
+
+def businesses(save: dict) -> tuple[list[dict], list[dict]]:
+    economy = save["economyDomain"]
+    firms = [it for it in economy["firms"]["firms"] if it["status"] in ("operating", "distressed")]
+    return firms, economy["freightVehicles"]["vehicles"]
+
+
+def grow_town(game) -> dict:
+    game.open_plain(40, 24, seed=6060, funds=2_000_000)
+    game.use("road-collector", (0, 12), (39, 12))
+    game.use("zone-residential", (4, 11), (14, 11))
+    game.use("zone-commercial", (20, 11), (27, 11))
+    game.use("zone-industrial", (28, 11), (36, 11))
+    for tool, places in {"power": (6, 10, 14), "water": (18, 22, 26), "landfill": (30, 33, 36)}.items():
+        for x in places:
+            game.use(tool, (x, 13))
+    for _ in range(140):
+        game.step(25)
+        save = game.save()
+        if all(businesses(save)):
+            return save
+    raise AssertionError("no business with goods on the way")
+
+
+def check_businesses(game, save: dict) -> None:
+    page = game.page
+    firm = businesses(save)[0][0]
+    building = next(it for it in save["buildings"]["items"] if it["id"] == firm["buildingId"])
+    game.call("inspect", building["x"], building["y"])
+    inspector = page.locator("#inspector-content")
+    for text in (firm["id"], "Firm jobs:", "Cash health:", "Inventory"):
+        expect(inspector).to_contain_text(text)
+
+    page.get_by_test_id("tab-economy").click()
+    panel = page.get_by_test_id("economy-panel")
+    expect(panel).to_contain_text("Active firms")
+    expect(panel).to_contain_text("Freight in transit")
+    page.get_by_test_id("economy-overlay").select_option("freight-routes")
+    expect(page.locator("#overlay-legend")).to_contain_text("Freight routes")
+
+    page.get_by_test_id("tab-housing").click()
+    housing = page.get_by_test_id("land-housing-panel")
+    expect(housing).to_be_visible()
+    expect(housing).to_contain_text(re.compile(r"Housing units\s*\d+ units"))
+    expect(housing).to_contain_text("Property transfers")
+
+
+def check_saves(game) -> None:
+    page = game.page
+    notice = page.locator("#notification")
+    page.get_by_test_id("save").click()
+    expect(notice).to_contain_text("City saved at tick")
+    raw = page.evaluate("key => localStorage.getItem(key)", SAVE_KEY)
+    save = json.loads(raw)
+    assert save["saveFormat"] == 1
+    assert save["savedWith"] == json.loads((ROOT / "package.json").read_text())["version"]
+
+    game.use("bulldoze", (0, 12))
+    game.step(150)
+    changed = game.save()
+    assert len(changed["roads"]["cells"]) == len(save["roads"]["cells"]) - 1
+    assert changed["clock"]["tick"] == save["clock"]["tick"] + 150
+
+    page.get_by_test_id("load").click()
+    expect(notice).to_contain_text("City loaded at tick")
+    assert game.call("save") == raw, "a loaded city must be the same as the saved one"
+
+    unreadable = [
+        (json.dumps({**save, "saveFormat": 2}), "saved by a newer version of Civic Foundry"),
+        (raw[:5000], "This save cannot be opened"),
+    ]
+    for text, reason in unreadable:
+        page.evaluate("([key, text]) => localStorage.setItem(key, text)", [SAVE_KEY, text])
+        page.get_by_test_id("load").click()
+        expect(notice).to_contain_text(reason)
+        assert game.call("save") == raw, "a save that cannot be opened must leave the city alone"
+
+
+def check_odd_keys(game) -> None:
+    """Browsers send a `keydown` without a key when a player picks a suggested text."""
+    game.page.evaluate(
+        "() => document.querySelector('[data-transit-name]')"
+        ".dispatchEvent(new Event('keydown', { bubbles: true }))",
+    )
+    tick = game.state()["tick"]
+    game.step(1)
+    assert game.state()["tick"] == tick + 1, "the game must go on"
+
+
+def check_road_alerts(game) -> None:
+    """Going to a home without a road must not change the tool or the selection."""
+    page = game.page
+    game.open_plain(40, 24, seed=6060, funds=2_000_000)
+    game.use("road-collector", (0, 12), (39, 12))
+    game.use("zone-residential", (4, 11), (14, 11))
+    for tool, places in {"power": (20, 24), "water": (28, 32)}.items():
+        for x in places:
+            game.use(tool, (x, 13))
+    while not any(it["status"] == "occupied" for it in game.save()["buildings"]["items"]):
+        game.step(25)
+        assert game.state()["tick"] < 3_000, "no home came"
+    for x in (1, 38):
+        game.use("bulldoze", (x, 12))
+    page.get_by_test_id("tab-city").click()
+    page.locator('[data-action="road-access-audit"]').click()
+    page.get_by_test_id("tool-road-local").click()
+    before = game.state()
+    page.locator("[data-road-access-audit] button").first.click()
+    after = game.state()
+    for name in ("tool", "selected"):
+        assert after[name] == before[name], (name, before[name], after[name])
+
+
+def check_stop() -> None:
+    """If the game itself fails, the player must read what to do."""
+    with open_game(may_fail=True) as game:
+        page = game.page
+        expect(page.locator("#stopped")).to_have_count(0)
+        page.evaluate("""() => {
+          const event = new KeyboardEvent('keydown', { bubbles: true });
+          Object.defineProperty(event, 'key', { get() { throw new Error('planned'); } });
+          document.body.dispatchEvent(event);
+        }""")
+        expect(page.locator("#stopped")).to_be_visible()
+        expect(page.locator("#stopped")).to_contain_text("Reload")
+        expect(page.locator("#stopped")).to_have_count(1)
+
+
+def main() -> None:
+    with open_game() as game:
+        check_starter(game)
+        check_help(game)
+        check_odd_keys(game)
+        save = grow_town(game)
+        check_businesses(game, save)
+        check_saves(game)
+        check_road_alerts(game)
+    check_stop()
+    print("RUST_PLAY_SMOKE_PASS", {"tick": save["clock"]["tick"]})
+
+
+if __name__ == "__main__":
+    main()

@@ -2,9 +2,9 @@
 
 ## Status
 
-**Transitional / shadow.** TypeScript remains authoritative for all gameplay domains. The native engine owns only deterministic migration infrastructure and a normalized copy of Save V9 when explicitly loaded. It also re-encodes and hashes snapshots of 11 domains (world, cadastre, buildings, transportation, population, households, real estate, property markets, economy, services and utilities). It calculates no gameplay, and the game does not load it.
+**Transitional / shadow.** The game that players run is the one in Rust ([ADR 0004](../adr/0004-rust-game.md)); the TypeScript game is its reference and the source of this mirror. The native engine owns only deterministic migration infrastructure and a normalized copy of Save V9 when explicitly loaded. It also re-encodes and hashes snapshots of 11 domains (world, cadastre, buildings, transportation, population, households, real estate, property markets, economy, services and utilities). It calculates no gameplay, and the game does not load it.
 
-Rust is the chosen direction for new Prism work ([flood trial design](../superpowers/specs/2026-12-22-prism-rust-flood-trial-design.md)). This C++ mirror and its CI gates stay in place until that trial is accepted; do not extend it to new domains.
+This C++ mirror and its CI gates stay in place for now. Do not extend it to new domains.
 
 ## Toolchain
 
