@@ -218,6 +218,8 @@ streets follow that, and all else follows them.
 | Asphalt of a street | 0.55 and 0.68 wide  | 9 and 11  |
 | Container           | 0.19 × 0.09 × 0.086 | 3 long    |
 | Tree                | 0.26 to 0.74 high   | 4 to 12   |
+| Stop sign           | 0.19 high           | 3         |
+| Traffic light       | 0.28 high           | 4.5       |
 
 - People are a little too large, or nobody would find them. Floors, trucks and containers
   are a little too small, so that towers and yards fit their cell.
