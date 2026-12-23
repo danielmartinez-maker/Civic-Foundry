@@ -414,7 +414,7 @@ impl Happening {
                     ..shown
                 }));
                 ring(seed, ms / BOUNCE_MS, &mut scenery.top);
-                let height = now_there.map_or(20.0, |(_, height)| height);
+                let height = around(now_there.map_or(0.0, |(_, height)| height));
                 stars(seed, ms / BOUNCE_MS, height, &mut scenery.top);
             }
             Change::TornDown { before, height } => {

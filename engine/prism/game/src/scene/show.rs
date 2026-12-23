@@ -219,7 +219,8 @@ pub struct Show {
     rigs: Vec<Drawing>,
     crowd: Vec<(Pose, Point)>,
     /// All below is only for what the reference does not have.
-    wear: Drawing,
+    /// On each of the roads.
+    wear: Vec<Drawing>,
     /// Where people on journeys were a tick ago, by trip.
     came_from: HashMap<u64, Point>,
     renovations: HashMap<String, Renovation>,
@@ -279,7 +280,7 @@ impl Default for Show {
             selection: Drawing::default(),
             rigs: Vec::new(),
             crowd: Vec::new(),
-            wear: Drawing::default(),
+            wear: Vec::new(),
             came_from: HashMap::new(),
             renovations: HashMap::new(),
             happenings: Vec::new(),
@@ -533,7 +534,8 @@ impl Show {
             self.plain_roads = marks::plain_roads(&roads, self.lay, |it| self.expects(it));
             self.need(roads.iter().map(|it| it.picture));
             if art.is_rich() {
-                self.wear = marks::wear(&roads, self.lay);
+                let lay = self.lay;
+                self.wear = roads.iter().map(|it| marks::wear(it, lay)).collect();
             }
             self.roads = self.place(roads, false);
         }
@@ -864,10 +866,11 @@ impl Show {
             }
         }
         self.lights = lights;
-        let mut sprites: Vec<_> = self.vehicles.iter().map(|it| it.sprite.clone()).collect();
+        let sprites = self.vehicles.iter().map(|it| &it.sprite);
+        // Brake lights say who waits, so only those without pictures need more.
+        let sprites = sprites.filter(|it| !is_rich || !self.expects(it.picture.sheet));
+        let sprites: Vec<_> = sprites.cloned().collect();
         if is_rich {
-            // Their brake lights say that they wait.
-            sprites.retain(|it| !self.expects(it.picture.sheet));
             self.enliven(city, wish);
         }
         self.dots = marks::vehicle_dots(&sprites, lay, zoom, |it| self.expects(it));
@@ -947,7 +950,9 @@ impl Show {
         parts.extend(roads.map(|it| self.lay_out(it, false)));
         parts.push(whole(&self.plain_roads));
         if has_waves {
-            parts.push(whole(&self.wear));
+            let worn = self.roads.iter().zip(&self.wear);
+            let worn = worn.filter(|(road, _)| road.is_visible);
+            parts.extend(worn.map(|(_, wear)| whole(wear)));
         }
         let lots = self.lots.iter().filter(is_visible);
         parts.extend(lots.map(|it| self.lay_out(it, false)));

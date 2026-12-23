@@ -43,8 +43,9 @@ def check_sheets(game) -> None:
             seen = Image.new("RGBA", tile.size, "#778766")
             seen.alpha_composite(tile)
             look = hashlib.sha256(seen.tobytes()).digest()
-            # Two landfills may lie on the same earth: what stands on it tells them apart.
-            assert sheet == "yards" or look not in looks, (it["name"], "looks like", looks[look])
+            # Two landfills may lie on the same earth, and two shops on the same pavement:
+            # what stands on it tells them apart.
+            assert sheet in ("yards", "morelots") or look not in looks, (it["name"], "looks like", looks[look])
             looks[look] = it["name"]
 
 

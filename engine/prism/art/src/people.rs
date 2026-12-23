@@ -430,10 +430,13 @@ pub fn worker(scene: &mut Scene, does: Work, pose: usize) {
             figure.lean = 0.35 - 0.2 * up;
         }
         Work::Drilling => {
-            figure.arms = [(0.75, 1.1), (0.75, 1.1)];
+            // The drill shakes from picture to picture, and whoever holds it sways slowly.
+            let shake = if pose.is_multiple_of(2) { 1.0 } else { -1.0 };
+            let elbow = 1.1 + shake * 0.07;
+            figure.arms = [(0.75, elbow), (0.75, elbow)];
             figure.legs = [(0.25, 0.1), (-0.25, -0.1)];
-            figure.lift = (phase * 4.0).sin() * 0.003;
-            figure.lean = 0.2;
+            figure.lift = shake * 0.004;
+            figure.lean = 0.2 + (phase + 0.4).sin() * 0.07;
         }
     }
     let (hands, head) = figure.build(scene);

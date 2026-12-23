@@ -281,10 +281,8 @@ impl Ground {
                 base.fill_and_trace(Outline::Polygon(diamond.to_vec()), color, edge);
             }
             if stand.art.is_rich() && stand.city.biome(cell) == Biome::Forest {
-                for share in [1.0, 0.8, 0.6, 0.4] {
-                    let shade = Outline::Ellipse(at, 22.0 * share, 11.0 * share);
-                    chunk.surface.fill(shade, see_through(0x1d_4a1c, 0.09));
-                }
+                let shade = Outline::Haze(at, 30.0, 15.0);
+                chunk.surface.fill(shade, see_through(0x1d_4a1c, 0.42));
             }
             let is_buildable = stand.city.world.terrain().buildable[cell] != 0;
             if !is_buildable && !is_water {

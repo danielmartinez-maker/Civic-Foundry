@@ -141,6 +141,10 @@ impl Mesh {
 
     fn drawing(&mut self, drawing: &Drawing, place: Place) {
         for shape in &drawing.0 {
+            if let (&Outline::Haze(at, x, y), Some(paint)) = (&shape.outline, shape.fill) {
+                self.haze(at, Point::new(x, y), paint, place);
+                continue;
+            }
             let is_line = matches!(shape.outline, Outline::Lines(_));
             for points in lines_of(&shape.outline) {
                 if let Some(paint) = shape.fill.filter(|_| !is_line) {
@@ -165,6 +169,21 @@ impl Mesh {
                 dyes: [0; 4],
             }
         }));
+    }
+
+    fn haze(&mut self, middle: Point, reach: Point, paint: Paint, place: Place) {
+        const STEPS: usize = 6;
+        let around = |step: usize| {
+            let (sin, cos) = (step as f64 * TAU / STEPS as f64).sin_cos();
+            middle + Point::new(cos * reach.x, sin * reach.y)
+        };
+        for step in 0..STEPS {
+            let first = self.0.len();
+            self.triangle([middle, around(step), around(step + 1)], paint, place);
+            for corner in &mut self.0[first + 1..] {
+                corner.color[3] = 0;
+            }
+        }
     }
 
     /// Only for shapes without dents.
@@ -249,6 +268,7 @@ fn lines_of(outline: &Outline) -> Vec<Vec<Point>> {
     match outline {
         Outline::Lines(lines) => lines.clone(),
         Outline::Polygon(corners) => vec![corners.clone()],
+        Outline::Haze(..) => Vec::new(),
         Outline::Ellipse(at, x, y) => {
             let steps = 4 * (2.3 * (x + y).sqrt()).ceil().max(2.0) as usize;
             let around = |step: usize| {

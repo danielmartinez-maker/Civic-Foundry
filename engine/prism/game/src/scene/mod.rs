@@ -153,6 +153,9 @@ fn shape_text(place: &str, shape: &Shape) -> Vec<String> {
         Outline::Ellipse(at, x, y) => {
             format!("ellipse {} {} {}", points(&[*at]), plain(*x), plain(*y))
         }
+        Outline::Haze(at, x, y) => {
+            format!("haze {} {} {}", points(&[*at]), plain(*x), plain(*y))
+        }
         Outline::Rectangle(at, width, height) => {
             format!(
                 "rect {} {} {}",
