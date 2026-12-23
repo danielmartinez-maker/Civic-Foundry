@@ -344,6 +344,10 @@ Curbs, sidewalks and markings must not imply a connection that does not exist in
 
 The Rust game also knows what kind of road is on each side. Its `avenues` sheet, painted by `prism-art`, has arterials with two lanes each way, a planted median, stop lines and crossings. Arterials and collectors narrow where a smaller road joins them. Median trees and the choice of lane are presentation only; the reference shows neither.
 
+## Water and rock
+
+The `nature` sheet of the Rust game, painted by `prism-art`, has water and rock for all 47 ways in which the eight cells around one can differ, in four styles each. Beaches, foam and shallows lie inside the water cell, and rock ends inside its own cell, both on top of a grass tile. Waves and swell meet at the edges of cells, so these tiles are never mirrored. They do not show which cells are buildable or how deep the water is.
+
 ## Building families
 
 Pass A provides at least three materially distinct variants for each current zone × intensity combination:

@@ -299,7 +299,8 @@ impl Show {
             // Everything has its place already.
             Supply::Expected => {
                 self.version += 1;
-                self.is_ground_old |= matches!(sheet, Sheet::Terrain | Sheet::Ground);
+                self.is_ground_old |=
+                    matches!(sheet, Sheet::Terrain | Sheet::Ground | Sheet::Nature);
             }
             _ => self.basis = None,
         }
@@ -933,8 +934,19 @@ impl Show {
             Part::Drawing(drawing, Point::new(0.0, 0.0), 1.0)
         }
         let mut parts = vec![whole(&self.ground.base)];
-        for chunk in &self.ground.chunks {
-            if chunk.bounds.touches(view) {
+        let chunks = self.ground.chunks.iter();
+        let chunks: Vec<_> = chunks.filter(|it| it.bounds.touches(view)).collect();
+        if self.art.is_rich() {
+            parts.extend(chunks.iter().map(|it| Part::Tiles(&it.tiles)));
+            for chunk in &chunks {
+                parts.push(Part::Tiles(&chunk.patches));
+                parts.push(whole(&chunk.surface));
+                if has_waves {
+                    parts.push(whole(&chunk.waves));
+                }
+            }
+        } else {
+            for chunk in chunks {
                 parts.push(Part::Tiles(&chunk.tiles));
                 parts.push(whole(&chunk.surface));
                 if has_waves {

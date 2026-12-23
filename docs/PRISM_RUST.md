@@ -113,7 +113,7 @@ count exactly.
 The game draws more than its reference. `Show::rich()` has more designs of buildings, colors
 that differ from house to house, vehicles that keep to their lane and turn in 16 directions,
 avenues with two lanes each way, plants and trees between them, and streets that narrow where
-a smaller one joins, people with real steps, building sites that grow without steps, scaffolds, and short scenes
+a smaller one joins, beaches and water that gets deeper, rock that ends in grass, people with real steps, building sites that grow without steps, scaffolds, and short scenes
 when a building is finished, torn down or replaced. None of this changes the city: it only
 reads it, and what it shows at a tick depends on that tick and on names, never on chance.
 

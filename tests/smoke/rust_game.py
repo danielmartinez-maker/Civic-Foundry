@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # Where `npm run build` puts the game.
 GAME = Path(os.environ.get("CIVIC_FOUNDRY_GAME", ROOT / "dist")).resolve()
 ORIGIN = "http://civic.test"
-SHEETS = 34
+SHEETS = 35
 STANDS_STILL = (
     "() => window.__civicApp && !JSON.parse(window.__civicApp.state()).isChanging"
 )
