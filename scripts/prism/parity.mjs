@@ -73,6 +73,7 @@ import {
 } from "../../src/rendering/passes/GroundRenderPass.ts";
 import { objectCommands } from "../../src/rendering/passes/ObjectRenderPass.ts";
 import { GpuWorldRenderer } from "../../src/rendering/gpu/GpuWorldRenderer.ts";
+import { isRetainedDrawableVisible } from "../../src/rendering/isometric/IsometricCulling.ts";
 import { vehicleCommands } from "../../src/rendering/VehicleRenderer.ts";
 import { GameApp } from "../../src/app/GameApp.ts";
 import { TransitPanelController } from "../../src/ui/TransitPanel.ts";
@@ -9294,15 +9295,33 @@ class GameMap {
       this.frames > before,
     ];
     const lines = [head.join(" ")];
+    const outside = this.#outside();
     for (const child of application.stage.children)
-      drawnParts(child, child === world ? "map" : "screen", lines);
+      drawnParts(child, child === world ? "map" : "screen", lines, outside);
     return lines;
+  }
+
+  /** What the game keeps ready just outside the screen, where nobody sees it. */
+  #outside() {
+    const renderer = this.#renderer;
+    const { roadSprites, lotSprites, shadowSprites, objectSprites } = renderer;
+    const outside = new Set();
+    for (const layer of [roadSprites, lotSprites, shadowSprites, objectSprites])
+      for (const [key, { node, part, drawable }] of layer.items) {
+        const { bounds, decorative } = drawable;
+        const { zoom } = renderer.camera;
+        const { view } = renderer;
+        if (isRetainedDrawableVisible(bounds, view, zoom, decorative))
+          assert.ok(node.visible, `${key} is on the screen`);
+        else outside.add(node).add(part);
+      }
+    return outside;
   }
 }
 
 /** Adds what is in a part of the game's scene to the lines. */
-function drawnParts(node, space, lines) {
-  if (!node.visible) return;
+function drawnParts(node, space, lines, outside) {
+  if (!node.visible || outside.has(node)) return;
   if (node instanceof Graphics) {
     const { x, y } = node.position;
     const place = [space];
@@ -9325,7 +9344,7 @@ function drawnParts(node, space, lines) {
     const place = [node.x, node.y, node.alpha].map(numberText).join(" ");
     lines.push(`picture ${node.texture.label} ${place}`);
   }
-  for (const child of node.children) drawnParts(child, space, lines);
+  for (const child of node.children) drawnParts(child, space, lines, outside);
 }
 
 /** Lines count as one outline, everything else on its own. */

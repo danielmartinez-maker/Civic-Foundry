@@ -451,7 +451,7 @@ impl Show {
                     (Bounds::of_picture(sprite.picture, at), Drawing::default())
                 }
                 StandIn::Block(block, height) => {
-                    let base = self.lay.diamond(sprite.at);
+                    let base = self.lay.diamond(sprite.at).map(|it| it - at);
                     let reach = Point::new(TILE_WIDTH / 2.0 + 1.0, TILE_HEIGHT / 2.0 + 1.0);
                     let up = Point::new(0.0, height);
                     let bounds = Bounds {
@@ -762,7 +762,7 @@ impl Show {
                 parts.push(Part::Picture(placed.sprite.picture, placed.at, 1.0));
                 parts.push(Part::Drawing(&self.rigs[position], placed.at, SCALE));
             } else {
-                parts.push(whole(&placed.block));
+                parts.push(Part::Drawing(&placed.block, placed.at, 1.0));
             }
         }
         parts.extend(people.remove(&None).unwrap_or_default());
