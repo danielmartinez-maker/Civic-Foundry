@@ -461,36 +461,34 @@ fn retrace(start: usize, end: usize, previous: &[Option<usize>]) -> Option<Vec<u
 /// The greatest candidate is the one to look at first. Costs are kept as bits: these are
 /// in the order of the numbers, as none is negative, and comparing them is faster.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Candidate {
-    expected: u64,
-    cost: u64,
-    place: usize,
+pub(crate) struct Candidate {
+    /// What the whole way is expected to cost, and after that what it costs until here.
+    key: u128,
+    pub place: usize,
 }
 
 impl Candidate {
-    fn new(place: usize, cost: f64, expected: f64) -> Self {
+    pub fn new(place: usize, cost: f64, expected: f64) -> Self {
+        let [expected, cost] = [expected, cost].map(|it| u128::from(it.to_bits()));
         Self {
-            expected: expected.to_bits(),
-            cost: cost.to_bits(),
+            key: expected << 64 | cost,
             place,
         }
     }
 
-    fn expected(&self) -> f64 {
-        f64::from_bits(self.expected)
+    pub fn expected(&self) -> f64 {
+        f64::from_bits((self.key >> 64) as u64)
     }
 
-    fn cost(&self) -> f64 {
-        f64::from_bits(self.cost)
+    pub fn cost(&self) -> f64 {
+        f64::from_bits(self.key as u64)
     }
 }
 
 impl Ord for Candidate {
     fn cmp(&self, other: &Self) -> Ordering {
-        let by_expected = other.expected.cmp(&self.expected);
-        by_expected
-            .then_with(|| other.cost.cmp(&self.cost))
-            .then_with(|| other.place.cmp(&self.place))
+        let by_cost = other.key.cmp(&self.key);
+        by_cost.then_with(|| other.place.cmp(&self.place))
     }
 }
 

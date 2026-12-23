@@ -27,7 +27,9 @@ use crate::economy::firms::{
     Climate, FIRM, FailureReason, Firm, OPENING_SCORE, Premises, is_manufacturer, kind_for,
     opening_score, opportunity, zone_of,
 };
-use crate::economy::labor::{Clearing, Hiring, LaborReport, Pool, Unemployment, Workforce, clear};
+use crate::economy::labor::{
+    Clearing, Hiring, LaborReport, Pool, Unemployment, Workers, Workforce, clear, idle,
+};
 use crate::economy::names::{Number, Partner, Place};
 use crate::economy::orders::{Offer, Order, Orders, Supplier, save_partner};
 use crate::economy::stocks::{COMMODITIES, Conditions, price};
@@ -441,7 +443,7 @@ impl Economy {
             let due = self.firms.values();
             let due = due.filter(|firm| firm.is_open() && firm.formation_tick < tick);
             let due = due.map(|firm| firm.number).collect();
-            self.open_firms(tick, input, around);
+            self.open_firms(input, around);
             self.settle_firms(due, tick, input.tax_rate);
         }
         if is_shift {
@@ -616,7 +618,7 @@ impl Economy {
     }
 
     /// Founders open where goods can come from outside, and chances are good.
-    fn open_firms(&mut self, tick: u64, input: &EconomyInput, around: &Surroundings) {
+    fn open_firms(&mut self, input: &EconomyInput, around: &Surroundings) {
         let gateways = self.gateways.iter();
         let connected: HashSet<_> = gateways
             .filter_map(|place| around.groups.at(place.cell(self.grid.width)))
@@ -635,20 +637,26 @@ impl Economy {
         let founders = founders.filter(|firm| firm.status == FirmStatus::Forming);
         let founders: Vec<_> = founders.map(|firm| firm.number).collect();
         // Who is without work, until another firm opens.
-        let mut idle = None;
+        let mut without_work = None;
+        let mut workers = None;
         for number in founders {
             let firm = &self.firms[&number];
             let groups = around.groups.beside(firm.cell);
             if !groups.iter().any(|group| connected.contains(group)) {
                 continue;
             }
-            let idle_now = idle.get_or_insert_with(|| self.clear(tick, input, around).idle);
+            let idle_now = without_work.get_or_insert_with(|| {
+                let workers = workers.get_or_insert_with(|| workers_of(input, around));
+                idle(self.firms.values(), workers, |firm| {
+                    self.place_of(firm, around)
+                })
+            });
             let firms = self.firms.values();
             let (sector, chance) = opportunity(firm, firms, idle_now, around.population);
             if opening_score(&climate, chance) < OPENING_SCORE {
                 continue;
             }
-            idle = None;
+            without_work = None;
             let Some(firm) = self.firms.get_mut(&number) else {
                 continue;
             };
@@ -716,29 +724,21 @@ impl Economy {
         self.totals.closures += u64::from(was_open);
     }
 
-    fn clear(&self, tick: u64, input: &EconomyInput, around: &Surroundings) -> Clearing {
+    /// The column and row of a firm that still has its building.
+    fn place_of(&self, firm: &Firm, around: &Surroundings) -> Option<(usize, usize)> {
         let width = self.grid.width;
-        let place = |firm: &Firm| {
-            let is_there = around.buildings.on_lots().contains_key(&firm.cell);
-            is_there.then_some((firm.cell % width, firm.cell / width))
-        };
-        let availability =
-            input.person_accessibility.clamp(0.0, 1.0) * input.utility_ratio.clamp(0.0, 1.0);
-        let workforce = Workforce {
-            availability,
-            ..civic(around)
-        };
-        clear(
-            self.firms.values(),
-            &(around.pools)(),
-            place,
-            workforce,
-            tick,
-        )
+        let is_there = around.buildings.on_lots().contains_key(&firm.cell);
+        is_there.then_some((firm.cell % width, firm.cell / width))
     }
 
     fn fill_jobs(&mut self, tick: u64, input: &EconomyInput, around: &Surroundings) {
-        let clearing = self.clear(tick, input, around);
+        let clearing = clear(
+            self.firms.values(),
+            &mut workers_of(input, around),
+            |firm| self.place_of(firm, around),
+            workforce_of(input, around),
+            tick,
+        );
         for (number, hiring) in &clearing.firms {
             if let Some(firm) = self.firms.get_mut(number) {
                 let filled = hiring.filled;
@@ -1058,6 +1058,20 @@ impl Drives {
         let times = around.network.exact_costs(&reach, cost);
         Self { reach, times }
     }
+}
+
+/// The workforce that can get to work today.
+fn workforce_of(input: &EconomyInput, around: &Surroundings) -> Workforce {
+    let availability =
+        input.person_accessibility.clamp(0.0, 1.0) * input.utility_ratio.clamp(0.0, 1.0);
+    Workforce {
+        availability,
+        ..civic(around)
+    }
+}
+
+fn workers_of(input: &EconomyInput, around: &Surroundings) -> Workers {
+    Workers::new(&(around.pools)(), workforce_of(input, around))
 }
 
 /// The workforce and those of it who work for the city.

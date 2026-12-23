@@ -1,6 +1,6 @@
 //! Who works where. People take jobs that need their skills or less, near home first.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use prism_domain::economy::{Employment, SavedUnemployment};
 use prism_domain::js_math::MAX_SAFE_INTEGER;
@@ -103,101 +103,159 @@ struct Search<'a> {
     filled: [u64; SKILLS],
     overqualified: u64,
     commute: u64,
-    /// Pools by position, and how far they are. Nearest first.
-    near: Vec<(usize, u64)>,
+    place: Option<Place>,
+}
+
+/// Column and row.
+type Place = (usize, usize);
+
+/// Everyone who looks for work, by where they live. It lets the market be cleared for other
+/// firms without looking for the way to work again.
+pub struct Workers {
+    /// None is near everything.
+    homes: Vec<Option<Place>>,
+    /// Of each home, by skill.
+    counts: Vec<[u64; SKILLS]>,
+    /// The homes from which people come to work at a place, and how far they are. Nearest
+    /// first.
+    near: HashMap<Option<Place>, Vec<(usize, u64)>>,
+}
+
+impl Workers {
+    /// `pools` must be in the order of their names.
+    pub fn new(pools: &[Pool], workforce: Workforce) -> Self {
+        let willing = (workforce.all as f64 * workforce.availability).floor() as u64;
+        let available = willing.min(workforce.all - workforce.civic);
+        let is_inhabited = |pool: &&Pool| pool.residents.iter().fold(0.0, |sum, it| sum + it) > 0.0;
+        let mut pools: Vec<_> = pools.iter().filter(is_inhabited).copied().collect();
+        if pools.is_empty() {
+            pools.push(Pool {
+                at: None,
+                residents: USUAL_SKILLS,
+            });
+        }
+        let shares: Vec<_> = pools.iter().flat_map(|pool| pool.residents).collect();
+        let counts = apportion(available, &shares);
+        Self {
+            homes: pools.iter().map(|pool| pool.at).collect(),
+            counts: counts.as_chunks::<SKILLS>().0.to_vec(),
+            near: HashMap::new(),
+        }
+    }
+}
+
+fn near(homes: &[Option<Place>], place: Option<Place>) -> Vec<(usize, u64)> {
+    let distance = |home: &Option<Place>| match (place, *home) {
+        (Some(a), Some(b)) => (a.0.abs_diff(b.0) + a.1.abs_diff(b.1)) as u64,
+        _ => 0,
+    };
+    let mut near: Vec<_> = homes.iter().map(distance).enumerate().collect();
+    near.retain(|&(_, distance)| distance <= LONGEST_COMMUTE);
+    near.sort_by_key(|&(_, distance)| distance);
+    near
+}
+
+/// Those who are still without work.
+struct Idle {
+    /// Of each home, by skill.
+    counts: Vec<[u64; SKILLS]>,
+    all: [u64; SKILLS],
 }
 
 impl Search<'_> {
-    fn hire(&mut self, job: usize, worker: usize, workers: &mut [[u64; SKILLS]]) {
-        for &(pool, distance) in &self.near {
-            let open = self.jobs[job] - self.filled[job];
-            if open == 0 {
-                return;
-            }
-            let idle = &mut workers[pool][worker];
-            let taken = open.min(*idle);
-            *idle -= taken;
+    fn hire(&mut self, job: usize, worker: usize, idle: &mut Idle, workers: &mut Workers) {
+        let mut open = self.jobs[job] - self.filled[job];
+        if open == 0 || idle.all[worker] == 0 {
+            return;
+        }
+        let Workers {
+            homes, near: known, ..
+        } = workers;
+        let near = known
+            .entry(self.place)
+            .or_insert_with(|| near(homes, self.place));
+        for &(home, distance) in &*near {
+            let here = &mut idle.counts[home][worker];
+            let taken = open.min(*here);
+            *here -= taken;
+            idle.all[worker] -= taken;
+            open -= taken;
             self.filled[job] += taken;
             self.commute += taken * distance;
             if worker != job {
                 self.overqualified += taken;
             }
+            if open == 0 {
+                return;
+            }
         }
     }
 }
 
-/// Fills the jobs of open firms, healthy ones first. `pools` must be in the order of
-/// their names, and `place` gives the column and row of a firm.
-pub fn clear<'a>(
+/// Fills the jobs of open firms, healthy ones first. `place` gives the column and row of a
+/// firm. Returns the firms with whom they hired, and who is left.
+fn hire<'a>(
     firms: impl Iterator<Item = &'a Firm>,
-    pools: &[Pool],
-    place: impl Fn(&Firm) -> Option<(usize, usize)>,
-    workforce: Workforce,
-    tick: u64,
-) -> Clearing {
+    workers: &mut Workers,
+    place: impl Fn(&Firm) -> Option<Place>,
+) -> (Vec<Search<'a>>, Idle) {
     let mut firms: Vec<_> = firms.filter(|firm| firm.is_open()).collect();
     firms.sort_by(|a, b| b.health.total_cmp(&a.health));
-    let jobs: u64 = firms.iter().map(|firm| u64::from(firm.job_capacity)).sum();
-    let willing = (workforce.all as f64 * workforce.availability).floor() as u64;
-    let available = willing.min(workforce.all - workforce.civic);
-
-    let pools: Vec<_> = pools
-        .iter()
-        .filter(|pool| pool.residents.iter().fold(0.0, |sum, it| sum + it) > 0.0)
-        .copied()
-        .collect();
-    let pools = if pools.is_empty() {
-        vec![Pool {
-            at: None,
-            residents: USUAL_SKILLS,
-        }]
-    } else {
-        pools
+    let mut idle = Idle {
+        counts: workers.counts.clone(),
+        all: by_skill(&workers.counts),
     };
-    let shares: Vec<_> = pools.iter().flat_map(|pool| pool.residents).collect();
-    let workers = apportion(available, &shares);
-    let (mut workers, _) = {
-        let (pools, rest) = workers.as_chunks::<SKILLS>();
-        (pools.to_vec(), rest)
-    };
-    let supply = by_skill(&workers);
-
-    let mut searches: Vec<_> = firms
-        .into_iter()
-        .map(|firm| {
-            let split = apportion(u64::from(firm.job_capacity), &firm.profile().skills);
-            let place = place(firm);
-            let distance = |pool: &Pool| match (place, pool.at) {
-                (Some(a), Some(b)) => (a.0.abs_diff(b.0) + a.1.abs_diff(b.1)) as u64,
-                _ => 0,
-            };
-            let mut near: Vec<_> = pools.iter().map(distance).enumerate().collect();
-            near.retain(|&(_, distance)| distance <= LONGEST_COMMUTE);
-            near.sort_by_key(|&(_, distance)| distance);
-            Search {
-                firm,
-                jobs: [split[0], split[1], split[2]],
-                filled: [0; SKILLS],
-                overqualified: 0,
-                commute: 0,
-                near,
-            }
-        })
-        .collect();
+    let searches = firms.into_iter().map(|firm| {
+        let split = apportion(u64::from(firm.job_capacity), &firm.profile().skills);
+        Search {
+            firm,
+            jobs: [split[0], split[1], split[2]],
+            filled: [0; SKILLS],
+            overqualified: 0,
+            commute: 0,
+            place: place(firm),
+        }
+    });
+    let mut searches: Vec<_> = searches.collect();
     for search in &mut searches {
         for skill in 0..SKILLS {
-            search.hire(skill, skill, &mut workers);
+            search.hire(skill, skill, &mut idle, workers);
         }
     }
     for search in &mut searches {
         for skill in 0..SKILLS {
             for better in skill + 1..SKILLS {
-                search.hire(skill, better, &mut workers);
+                search.hire(skill, better, &mut idle, workers);
             }
         }
     }
+    (searches, idle)
+}
 
-    let idle = by_skill(&workers);
+/// How many would find no work, by skill. See `clear`.
+pub fn idle<'a>(
+    firms: impl Iterator<Item = &'a Firm>,
+    workers: &mut Workers,
+    place: impl Fn(&Firm) -> Option<Place>,
+) -> [u64; SKILLS] {
+    hire(firms, workers, place).1.all
+}
+
+/// Fills all jobs that can be filled, and reports on it. `place` gives the column and row of
+/// a firm.
+pub fn clear<'a>(
+    firms: impl Iterator<Item = &'a Firm>,
+    workers: &mut Workers,
+    place: impl Fn(&Firm) -> Option<Place>,
+    workforce: Workforce,
+    tick: u64,
+) -> Clearing {
+    let supply = by_skill(&workers.counts);
+    let (searches, Idle { all: idle, .. }) = hire(firms, workers, place);
+    let jobs = searches
+        .iter()
+        .map(|search| u64::from(search.firm.job_capacity));
+    let jobs: u64 = jobs.sum();
     let mut missing = [0; SKILLS];
     let mut out_of_reach = 0;
     let mut by_occupation = Occupations::default();
@@ -369,12 +427,26 @@ mod tests {
         }
     }
 
-    fn everyone(all: u64) -> Workforce {
-        Workforce {
-            all,
+    fn market(
+        firms: &[Firm],
+        pools: &[Pool],
+        place: impl Fn(&Firm) -> Option<Place>,
+        people: u64,
+    ) -> Clearing {
+        let everyone = Workforce {
+            all: people,
             civic: 0,
             availability: 1.0,
-        }
+        };
+        let mut workers = Workers::new(pools, everyone);
+        let clearing = clear(firms.iter(), &mut workers, &place, everyone, 9);
+        assert_eq!(idle(firms.iter(), &mut workers, &place), clearing.idle);
+        // Nothing is left over from one time to the next.
+        assert_eq!(
+            clear(firms.iter(), &mut workers, &place, everyone, 9),
+            clearing
+        );
+        clearing
     }
 
     fn pool(x: usize, residents: [f64; 3]) -> Pool {
@@ -388,7 +460,7 @@ mod tests {
     fn healthy_firms_hire_first() {
         let firms = [shop(1, 0.5), shop(2, 0.9)];
         let pools = [pool(3, [1.0, 0.0, 0.0])];
-        let clearing = clear(firms.iter(), &pools, |_| Some((0, 0)), everyone(8), 9);
+        let clearing = market(&firms, &pools, |_| Some((0, 0)), 8);
         let [second, first] = [1, 2].map(|number| clearing.firms[&Number(number)]);
         assert!(first.filled.low > 0 && second.filled.low > 0);
         assert_eq!(first.filled.low, first.jobs.low);
@@ -402,11 +474,11 @@ mod tests {
     fn some_jobs_are_too_far() {
         let firms = [shop(1, 0.5)];
         let pools = [pool(41, [0.0, 0.0, 1.0])];
-        let clearing = clear(firms.iter(), &pools, |_| Some((0, 0)), everyone(9), 9);
+        let clearing = market(&firms, &pools, |_| Some((0, 0)), 9);
         assert_eq!(clearing.report.out_of_reach_vacancies, 8);
         assert_eq!(clearing.idle, [0, 0, 9]);
         // Nobody knows where the firm is, so everyone gets there.
-        let clearing = clear(firms.iter(), &pools, |_| None, everyone(9), 9);
+        let clearing = market(&firms, &pools, |_| None, 9);
         assert_eq!(clearing.employment.employed, 8);
     }
 
