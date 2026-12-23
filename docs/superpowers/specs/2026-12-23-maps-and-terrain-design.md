@@ -6,7 +6,8 @@ Status: awaiting owner approval. Nothing here is built.
 
 The owner asked for "highly detailed and realistic terrain", then: "I envision what Cities
 Skylines does, lots of maps with different resources and terrains", then: designed maps,
-"but make it more ambitious". Players should pick a place, see at once that it is a real
+"but make it more ambitious", and then: "Make it more ambitious, and upgrade the engine and
+renderer so the XL maps become feasible". Players should pick a place, see at once that it is a real
 landscape, and play differently because of it.
 
 Everything not quoted above is a proposal by the author of this document.
@@ -22,37 +23,92 @@ Everything not quoted above is a proposal by the author of this document.
   use the inverse of that flat projection.
 - Slopes trouble pedestrians and cyclists. They do not affect cars or what roads cost.
 - There are no natural resources. Factories consume one good, `IndustrialInputs`.
-- An empty 256 × 256 map opens in 0.4 s and 50 ticks take a few ms, but its save is 32.5 MB of
-  JSON (4.3 MB at 120 × 72). Saves go to `localStorage`, which holds only a few MB.
+- Drawing builds all triangles again and sends them to the graphics card in every frame.
+- The simulation runs on the thread of the page, so a slow tick freezes the picture.
+
+What limits larger maps, measured in headless Chromium on 4 cores. Runs of one kind ran at the same
+time, so these are rough. The cities were new squares of streets with zones in them, over 40 or
+60 ticks, and the largest was zoned only in part. Full cities will cost more.
+
+| Empty map   | Opens in | Save as JSON |
+| ----------- | -------- | ------------ |
+| 120 × 72    | 0.07 s   | 4.3 MB       |
+| 256 × 256   | 0.4 s    | 32.5 MB      |
+| 512 × 512   | 1.7 s    | 130 MB       |
+| 1024 × 1024 | 6.4 s    | 519 MB       |
+
+| City on a 512 × 512 map | Mean tick | Worst tick |
+| ----------------------- | --------- | ---------- |
+| 48 × 48 cells           | 7 ms      | 47 ms      |
+| 96 × 96 cells           | 20 ms     | 108 ms     |
+| 192 × 192 cells         | 83 ms     | 372 ms     |
+| 320 × 320 cells         | 169 ms    | 715 ms     |
+
+A 96 × 96 city takes as long on a 120-wide map, so a tick depends on the city and hardly on the
+map. At normal speed a tick has 100 ms. So saves break first (`localStorage` holds a few MB), then
+large cities, then drawing. The land itself is not the obstacle.
 
 ## The whole program
 
-Five stages. Each is playable and merged on its own, and gets its own design and approval
-before it is built. Only stage 1 is specified here in full.
+Seven stages. Each is playable and merged on its own, and gets its own design and approval before
+it is built. Only stage 1 is specified here in full.
 
-1. **Land that looks real.** Relief, blended ground, living water. Every city, also saved ones.
-   And the first designed map, Mountain Valley, at today's size, to show it.
-2. **Twelve large maps and a picker.** 256 × 256 cells (7.7 km a side, 7.6 times today's area).
-   Landforms made by rules and then shaped by erosion, so that rivers cut valleys and coasts
-   wind. Four climates: temperate, boreal, arid, tropical. A picker with a preview, a
-   description and ratings for building space, water, resources and difficulty.
-   Saves move to storage that holds large cities, and old saves still open.
-3. **Land that matters.** Slopes change road costs and driving speed; bridges cross water and
-   valleys; tunnels pass through ridges.
-4. **Natural resources.** Ore, oil, fertile soil, timber, shown on a map layer. Mines, wells,
-   farms and forestry supply factories in place of imports. Ore and oil run out. Soil and
-   timber renew, unless overused or polluted.
-5. **Make your own.** A random map with a seed to share, then an editor for maps.
+1. **A new renderer, and land that looks real.** Built for XL maps from the start. Relief, blended
+   ground, living water and sunlight, in every city, also saved ones. And the first designed
+   map, Mountain Valley, at today's size, to show it.
+2. **The XL engine.** Maps of up to 1024 × 1024 cells: 31 km a side, 121 times today's area. See
+   below.
+3. **Twenty maps and a picker**, in three sizes: 256, 512 and 1024 cells a side. Landforms made by
+   rules and shaped by erosion, so that rivers cut valleys and coasts wind. Five climates:
+   temperate, boreal, arid, tropical and alpine, each with its own ground and plants. A picker
+   with a preview, a description, and ratings for building space, water, resources and
+   difficulty.
+4. **Land that matters.** Slopes change road costs and driving speed. Bridges, tunnels, cuttings,
+   embankments and retaining walls.
+5. **Natural resources.** Ore, coal, oil, gas, stone, fertile soil, timber and fish, on a map layer.
+   Mines, wells, quarries, farms, forestry and harbors supply distinct chains of factories in
+   place of imports. Some run out. Others renew, unless overused or polluted.
+6. **A living world.** Day and night, seasons, snow, rain, fog, and floods that are seen where the
+   simulation has them.
+7. **Make your own.** Random maps with a seed to share, an editor, and maps as files.
 
-The twelve maps: River Delta, Mountain Valley, Island Chain, Fjord, Dry Mesa, Lake Country,
-Great Plains, Volcanic Coast, Canyon River, Highland Moor, Jungle Bay, Twin Rivers.
+The twenty maps: River Delta, Mountain Valley, Island Chain, Fjord, Dry Mesa, Lake Country, Great
+Plains, Volcanic Coast, Canyon River, Highland Moor, Jungle Bay, Twin Rivers, Glacier Pass, Salt
+Flats, Barrier Islands, Karst Hills, Crater Lake, Northern Archipelago, Oasis and Grand Estuary.
+
+### What stage 2 must reach
+
+Its own design settles how. These are its aims, not measurements.
+
+- **Saves.** A 1024 × 1024 map with a 320 × 320 city saves into at most 60 MB, in the browser's
+  database instead of `localStorage`. What can be worked out again from the land is left out, and
+  cells are stored as packed numbers. This changes the meaning of saved fields, so rule 1 of
+  [the save format](../../SAVE_FORMAT.md#when-the-save-format-may-go-up) requires a new one. All
+  older saves still open.
+- **Simulation.** A 320 × 320 city has a mean tick of at most 30 ms, by working out only what
+  changed. Results stay the same, tick for tick, which tests check against today's.
+- **No freezes.** The city runs in a thread of its own. The page keeps the picture, the camera and
+  the controls, sends orders to the city and gets back what changed. No tick delays a frame.
+- **Opening.** A 1024 × 1024 map opens in at most 5 s, with progress shown.
+- **Memory.** At most 1.5 GB for the largest map with a 320 × 320 city.
+
+If the aims for 1024 cannot be met, 512 × 512 (15 km a side) ships as the largest size and the
+owner is told why.
 
 ## Approaches
 
 - **A. Designed maps (picked by the owner).** Rules and a fixed seed per map, tuned by hand.
   Fixed in number, but each is fair and has a character.
-- **B. Random maps.** Endless, but often bland or unfair. Comes back in stage 5 on A's rules.
+- **B. Random maps.** Endless, but often bland or unfair. Comes back in stage 7 on A's rules.
 - **C. Real height data.** Real, but often awkward to play, and needs sourcing and licenses.
+
+For the renderer:
+
+- **Rebuild it on WebGL 2 (chosen by the author).** Runs on all machines that run the game now.
+  What limits it today is how it is used, not WebGL.
+- **Move to WebGPU.** Newer and faster at some things, but not on every machine, so the game would
+  need two renderers. The new one keeps the graphics calls in one place, so this stays possible.
+- **An existing 3D engine.** A large dependency that fits neither the pictures nor the code.
 
 For drawing relief in stage 1:
 
@@ -70,10 +126,12 @@ For drawing relief in stage 1:
 - No visible grid of squares on open ground at any zoom.
 - The sea and shore look natural and move.
 - Clicks, tools, layers and saves work as before.
+- Drawing is ready for 1024 × 1024 cells, though such maps come with stage 2.
 
 ### Not in stage 1
 
-Other new maps, the picker, larger maps, resources, slope rules, snow and other climates, bridges. No change to the
+Other new maps, the picker, larger maps for players, resources, slope rules, bridges, climates,
+weather, and day and night. No change to the
 simulation, to the save format or to dependencies.
 
 ### The first map: Mountain Valley
@@ -87,11 +145,24 @@ cliffs. It stays as it is, and a second choice in the menu shows what the new la
 - It is a terrain raster that ships with the game and opens as imported maps do today, so it
   needs no new generator preset or save format. It is made by a committed script or Rust tool
   with a fixed seed. It starts empty but for one road from the edge, with the starter funds.
-- In stage 2 it is remade at full size. Cities begun on this one keep their land.
+- In stage 3 it is remade at full size. Cities begun on this one keep their land.
 
 ### What would make it a failure
 
 Pretty land that hides the city, a wrong cell under the pointer, or a game that stutters.
+
+### The renderer
+
+- Land and water are chunks that stay on the graphics card and are sent again only when they
+  change. Heights and materials are textures that the shader reads.
+- Everything that stands or moves is one instance of a few numbers instead of six corners, kept per
+  chunk. Only what moves is sent in each frame.
+- Only chunks in view are drawn. Far away, chunks have fewer triangles, without gaps between them.
+- Players can zoom out until the whole map fits. Below zoom 0.3, trees become canopies painted on
+  the land and small things vanish. Below 0.12, buildings become simple blocks in their colors.
+  Changes from one to the other fade.
+- A small map in a corner shows the land, streets and view, and a click on it goes there.
+- If the graphics card loses its memory, all of it is sent again, as now.
 
 ### Relief
 
@@ -133,7 +204,8 @@ Pretty land that hides the city, a wrong cell under the pointer, or a game that 
 - Cliff appears from a slope of 35 % and is complete at 60 %.
 - Built cells show lawn, and a worn edge within a third of a cell of streets.
 - Light comes from the left, like that of the rendered buildings, and is smooth over the land.
-  Hills cast no long shadows in this stage.
+  Hills cast soft shadows on land, worked out when the land changes. Objects in such a shadow are
+  darker. Slow shadows of clouds pass over land, but not for players who want less motion.
 - Materials are painted by `engine/prism/art`, like the present grass, and need no new tools.
 - From zoom 1.2, stones, tufts, flowers, reeds and driftwood appear where they belong, and fade
   in over 0.3 of zoom. They depend on the cell alone, never on chance or time.
@@ -144,16 +216,21 @@ Pretty land that hides the city, a wrong cell under the pointer, or a game that 
   water or land as far as rules and clicks go. Beside streets, zones and buildings it bends
   only toward the water.
 - Beach where land is gentle, and rock where it is steep.
-- Color goes from shallow to deep over 6 cells from the shore. Ripples and foam move slowly.
+- Color goes from shallow to deep over 6 cells from the shore. The ground shows through shallows.
+- Ripples glitter in the sun, waves run up the beach, and rivers flow downhill, with white water
+  where they are steep.
 - Players who ask their system for less motion, and a paused game, see still water.
 
 ### Speed
 
-- Land is sent to the graphics card when it changes, not in each frame.
-- On the 120 × 72 populated city, the median time to build and send a frame may rise by no more
-  than 2 ms over the commit before, measured in the same browser on the same machine.
-- A 256 × 256 plain map must open and turn in under 1.5 s, in preparation for stage 2.
-- Shaping land redraws only the parts it touches.
+- On the 120 × 72 populated city, the median time to build and send a frame is at most half of that
+  on the commit before, in the same browser on the same machine.
+- On a 1024 × 1024 test map with 100,000 trees and 20,000 buildings, building and sending a frame
+  takes at most 4 ms at any zoom, and turning the map at most 0.5 s.
+- At most 400 MB of graphics memory on that map.
+- 60 frames per second on a laptop with integrated graphics. The author has only a machine without
+  a graphics card, so the owner is asked to check this one.
+- Shaping land updates only the chunks it touches, within one frame.
 
 ### Proof
 
@@ -170,15 +247,17 @@ Pretty land that hides the city, a wrong cell under the pointer, or a game that 
 
 Each step ends with pictures for the owner.
 
-1. Heights in the projection, and picking.
-2. Raised ground, hiding, and draped streets, zones and layers.
-3. Pads, banks and everything that stands or moves.
-4. Materials and light.
-5. Water and shores.
-6. Mountain Valley and its place in the menu.
-7. Details up close, speed, documentation.
+1. The new renderer with today's look, so that any difference is a mistake.
+2. Heights in the projection, and picking.
+3. Raised ground, hiding, and draped streets, zones and layers.
+4. Pads, sides and everything that stands or moves.
+5. Materials, light and shadows.
+6. Water and shores.
+7. Mountain Valley and its place in the menu.
+8. Far zoom, the small map, details up close, the 1024 test map, documentation.
 
-Roadmap items: `ART-03` for terrain, `GFX-05` for water and `MOD-01` for the map. All need an accepted claim before
+Roadmap items: `ART-03` for terrain, `GFX-05` for water, `MOD-01` for the map, and
+`GFX-01` and `GFX-02` for the renderer. All need an accepted claim before
 work begins. `GFX-08` is held by someone else, so its screenshot baselines are not touched.
 
 ## Left to the builder
