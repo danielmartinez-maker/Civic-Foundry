@@ -157,8 +157,8 @@ pub fn headlights(spot: Spot, picture: Picture, lay: Lay) -> [Glow; 2] {
         }
     };
     [
-        glow(rear + 0.3, 0.42, 0.2, 0xff_efc8, 0.62),
-        glow(-rear - 0.03, 0.13, 0.13, 0xff_3020, 0.45),
+        glow(rear + 0.3, 0.42, 0.2, 0xff_e2b0, 0.4),
+        glow(-rear - 0.03, 0.13, 0.13, 0xff_3020, 0.35),
     ]
 }
 

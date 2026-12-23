@@ -506,6 +506,7 @@ fn is_outer(sprite: &Sprite) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::daylight::{Daylight, hour};
     use super::super::super::works::Work;
     use super::*;
 
@@ -593,6 +594,40 @@ mod tests {
         assert!(driven > 20, "{driven}");
         assert!(turned > 0);
         assert!(walked > 0);
+    }
+
+    #[test]
+    fn lamps_shine_only_at_night() {
+        let mut city = living();
+        let mut show = rich(&city);
+        // The camera sees all of the town.
+        let screen = wish(0.0, 0.0).screen;
+        let middle = Point::new(show.lay.width as f64, show.lay.height as f64) * 0.5;
+        show.camera.focus_on(middle, show.lay, screen * 0.5, None);
+        let glows = |show: &Show| {
+            let parts = show.frame().into_iter();
+            let glows = parts.filter_map(|it| match it {
+                Part::Glows(glows) => Some(glows.len()),
+                _ => None,
+            });
+            glows.sum::<usize>()
+        };
+        assert!(!show.street_lamps.is_empty());
+        show.has_nights = true;
+        show.update(&city, &wish(1.0, 0.0));
+        assert_eq!(show.daylight().ambient, [1.0; 3]);
+        assert_eq!(glows(&show), 0);
+        while hour(city.tick) < 22.0 {
+            assert!(city.step().is_ok());
+        }
+        show.update(&city, &wish(2.0, 0.0));
+        assert_eq!(show.daylight().lamps, 1.0);
+        assert!(glows(&show) > 10, "{}", glows(&show));
+        // With a layer on top, or if the player wants it.
+        show.has_nights = false;
+        assert!(show.update(&city, &wish(3.0, 0.0)));
+        assert_eq!(show.daylight(), Daylight::NOON);
+        assert_eq!(glows(&show), 0);
     }
 
     /// The position of a house and its key.

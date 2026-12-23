@@ -69,8 +69,9 @@ out vec4 result;
 void main() {
     if (night > 1.5) {
         float near = max(0.0, 1.0 - dot(point, point));
-        // Without opacity, it adds to what is there.
-        result = vec4(tint.rgb * near * near * lamps, 0.0);
+        vec3 light = tint.rgb * near * near * lamps;
+        // It adds to what is there, but less where it is light already, as in a queue of cars.
+        result = vec4(light, max(light.r, max(light.g, light.b)) * 1.25);
         return;
     }
     highp vec2 place = point / vec2(textureSize(sheet, 0));

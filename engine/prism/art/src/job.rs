@@ -662,6 +662,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn some_windows_are_lit_at_night() {
+        for sheet in [Sheet::Homes, Sheet::Towers, Sheet::Offices] {
+            let all = models(&Catalog::rich());
+            let mut has_dark = false;
+            for model in all.iter().filter(|it| it.picture.sheet == sheet) {
+                let scene = model.build();
+                let shines = scene.parts.iter().filter_map(|part| match part.skin {
+                    Skin::Plain(paint) if paint.finish == Finish::Glass => {
+                        Some((paint, shine(part, paint, sheet, 0)))
+                    }
+                    _ => None,
+                });
+                let (lit, dark): (Vec<_>, Vec<_>) = shines.partition(|it| it.1 != Shine::None);
+                assert!(!lit.is_empty(), "{model:?}");
+                assert!(lit.iter().all(|it| !UNLIT.contains(&it.0.color)));
+                has_dark |= !dark.is_empty();
+            }
+            assert!(has_dark, "{sheet:?}");
+        }
+    }
+
     /// How long, wide and high all parts together are.
     fn size(parts: &[crate::scene::Part]) -> [f64; 3] {
         let corners = || parts.iter().flat_map(|it| &it.corners);
