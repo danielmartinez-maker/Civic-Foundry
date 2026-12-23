@@ -1,5 +1,43 @@
 /** A saved city held in Rust. Free it through the engine when done. */
 
+/** What the map can show on top of the city, as `kind mode` of the game's overlays. */
+export const OVERLAYS = [
+  "traffic congestion",
+  "traffic speed",
+  "traffic volume",
+  "traffic bottlenecks",
+  "service quality",
+  "service fire",
+  "service police",
+  "service healthcare",
+  "service education",
+  "service garbage",
+  "service landfill-readiness",
+  "transit none",
+  "transit routes",
+  "transit access",
+  "transit ridership",
+  "transit crowding",
+  "transit wait",
+  "transit reliability",
+  "transit mode-share",
+  "transit accessibility",
+  "economy firm-health",
+  "economy jobs",
+  "economy production",
+  "economy shortages",
+  "economy freight-volume",
+  "economy freight-routes",
+  "economy logistics-delay",
+  "economy gateways",
+  "economy trade-flow",
+  "housing affordability",
+  "housing occupancy",
+  "housing tenure",
+  "housing relocation-pressure",
+  "housing redevelopment-pressure",
+];
+
 // Order matches RoadKind in engine/prism/city/src/roads.rs. Zero is no road.
 export const ROAD_KINDS = [null, "local", "collector", "arterial"];
 // Order matches ZoneKind in engine/prism/city/src/zones.rs. Zero is no zone.
@@ -134,6 +172,61 @@ export const CONTROL_REFUSALS = [
 // The code for parcels that cannot be made, where the game throws.
 const SURVEY_FAILED = ROAD_REFUSALS.length + 1;
 
+// Order matches `prism_game_panel` in engine/prism/game/src/abi.rs.
+export const PANELS = [
+  "economy",
+  "policy",
+  "transit operations",
+  "fares",
+  "housing",
+  "people",
+  "finance",
+  "hud",
+  "depot reserve",
+  "cash audit",
+  "cash statement",
+  "road access",
+];
+
+// Order matches `TOOLS` in engine/prism/game/src/tools.rs.
+export const TOOLS = [
+  "inspect",
+  "road-local",
+  "road-collector",
+  "road-arterial",
+  "traffic-signal",
+  "zone-residential",
+  "zone-commercial",
+  "zone-industrial",
+  "power",
+  "water",
+  "landfill",
+  "service-fire",
+  "service-police",
+  "service-clinic",
+  "service-hospital",
+  "service-school",
+  "service-landfill",
+  "service-recycling",
+  "transit-stop",
+  "transit-metro-station",
+  "transit-bus-depot",
+  "transit-rail-yard",
+  "bulldoze",
+];
+
+// Order matches `prism_game_control` in engine/prism/game/src/abi.rs.
+export const CONTROLS = [
+  "renewals",
+  "landfill",
+  "resurfacing",
+  "road works",
+  "left turns",
+  "feeder",
+  "stop journey",
+  "parcel journey",
+];
+
 export class City {
   #exports;
 
@@ -212,8 +305,13 @@ export class City {
     return { definitions, typologies };
   }
 
-  /** Reads the JSON that a call hands over, and frees it. */
+  /** Reads the JSON that a call hands over. */
   #text(call) {
+    return JSON.parse(this.#plainText(call));
+  }
+
+  /** Reads the text that a call hands over, and frees it. */
+  #plainText(call) {
     const { memory, prism_city_text_free } = this.#exports;
     return this.#buffer(1, (out, view) => {
       const text = call(out);
@@ -221,7 +319,7 @@ export class City {
       const [length] = view(Uint32Array, 1);
       try {
         const bytes = new Uint8Array(memory.buffer, text, length);
-        return JSON.parse(new TextDecoder().decode(bytes));
+        return new TextDecoder().decode(bytes);
       } finally {
         prism_city_text_free(text, length);
       }
@@ -852,6 +950,337 @@ export class City {
     if (!prism_city_run_life_cycle(this.at, tick, schooling))
       throw new Error("Prism city: invalid tick");
     this.tick = tick;
+  }
+
+  /** One of the `PANELS`, as HTML or text. */
+  panel(name) {
+    const { prism_game_panel } = this.#exports;
+    const panel = PANELS.indexOf(name);
+    return this.#plainText((out) => prism_game_panel(this.at, panel, out));
+  }
+
+  /** What the Inspector says about a cell: the kind, the title and the lines. */
+  inspectCell(cell) {
+    const { prism_game_inspect_cell } = this.#exports;
+    return this.#plainText((out) =>
+      prism_game_inspect_cell(this.at, cell, out),
+    );
+  }
+
+  /** The parcel in the middle of a cell as HTML, or null. */
+  inspectParcel(cell) {
+    const { prism_game_inspect_parcel } = this.#exports;
+    const html = this.#plainText((out) =>
+      prism_game_inspect_parcel(this.at, cell, out),
+    );
+    return html || null;
+  }
+
+  /** The same as `inspectCell` for a transit line or vehicle by its name. */
+  inspectTransit(name) {
+    const { prism_game_inspect_transit } = this.#exports;
+    const [kind, number] = name.split(":");
+    const isVehicle = kind === "transit-vehicle" ? 1 : 0;
+    return this.#plainText((out) =>
+      prism_game_inspect_transit(this.at, Number(number), isVehicle, out),
+    );
+  }
+
+  /** The forms for earthworks, signals and parking at a cell. Empty where there is none. */
+  editors(cell, draft) {
+    const { prism_game_editors } = this.#exports;
+    return this.#withDraft(draft, (text, length) =>
+      this.#plainText((out) =>
+        prism_game_editors(this.at, cell, text, length, out),
+      ),
+    ).split("\n");
+  }
+
+  /** As the game's `sculptTerrain`, for what the player typed. */
+  sculpt(x, y, draft) {
+    const { prism_game_sculpt } = this.#exports;
+    const reason = this.#withDraft(draft, (text, length) =>
+      this.#plainText((out) =>
+        prism_game_sculpt(this.at, x, y, text, length, out),
+      ),
+    );
+    return reason ? { ok: false, reason } : { ok: true };
+  }
+
+  #withDraft({ operation, amountMeters, radius }, use) {
+    return this.#withText([operation, amountMeters, radius].join("\n"), use);
+  }
+
+  /** How each district is served, six lines each. */
+  districts() {
+    const { prism_game_districts } = this.#exports;
+    const text = this.#plainText((out) => prism_game_districts(this.at, out));
+    return text ? text.split("\n") : [];
+  }
+
+  /** What a journey between two stops would take now, by line. */
+  stopJourney(from, to, isGentle) {
+    const { prism_game_stop_journey } = this.#exports;
+    const [start, end] = [from, to].map((stop) => Number(stop.split(":")[1]));
+    const text = this.#plainText((out) =>
+      prism_game_stop_journey(this.at, start, end, isGentle ? 1 : 0, out),
+    );
+    return text.split("\n");
+  }
+
+  /** What a journey between two parcels would take now, by line. */
+  parcelJourney(from, to) {
+    const { prism_game_parcel_journey } = this.#exports;
+    const text = this.#withText(`${from}\n${to}`, (names, length) =>
+      this.#plainText((out) =>
+        prism_game_parcel_journey(this.at, names, length, out),
+      ),
+    );
+    return text.split("\n");
+  }
+
+  /** Where people can change to another mode from a stop, by line. */
+  transfers(stop) {
+    const { prism_game_transfers } = this.#exports;
+    const number = Number(stop.split(":")[1]);
+    return this.#plainText((out) =>
+      prism_game_transfers(this.at, number, out),
+    ).split("\n");
+  }
+
+  /** What `years` of warming would do to a cell, by line. */
+  warming(x, y, years, scenario) {
+    const { prism_game_warming } = this.#exports;
+    const code = ["baseline", "moderate", "high"].indexOf(scenario);
+    return this.#plainText((out) =>
+      prism_game_warming(this.at, x, y, years, code, out),
+    ).split("\n");
+  }
+
+  /** What a storm would do to a cell with more or less of it sealed, by line. */
+  storm(x, y, { rain, hours, cover }) {
+    const { prism_game_storm } = this.#exports;
+    return this.#plainText((out) =>
+      prism_game_storm(this.at, x, y, rain, hours, cover, out),
+    ).split("\n");
+  }
+
+  /** What a view from `OVERLAYS` shows on the map: the legend, and a mark by line. */
+  overlay(view) {
+    const { prism_game_overlay } = this.#exports;
+    return this.#plainText((out) =>
+      prism_game_overlay(this.at, OVERLAYS.indexOf(view), out),
+    ).split("\n");
+  }
+
+  /**
+   * What buildings pay, or would pay with other rates by zone, as HTML. Null if a rate is
+   * invalid.
+   */
+  taxPreview(draft) {
+    const { prism_game_taxes } = this.#exports;
+    const read = (rates) =>
+      this.#plainText((out) => prism_game_taxes(this.at, rates, out));
+    if (!draft) return read(0);
+    const { residential, commercial, industrial } = draft;
+    const rates = [residential, commercial, industrial];
+    if (!rates.every((rate) => rate >= 0 && rate <= 0.25)) return null;
+    return this.#buffer(rates.length, (at, view) => {
+      view(Float64Array, rates.length).set(rates);
+      return read(at);
+    });
+  }
+
+  /** What developers offered for the place in a cell as HTML. `parcel` can be null. */
+  auction(cell, parcel) {
+    const { prism_game_auction } = this.#exports;
+    return this.#withText(parcel ?? "", (name, length) =>
+      this.#plainText((out) =>
+        prism_game_auction(this.at, cell, name, length, out),
+      ),
+    );
+  }
+
+  /** A page of the loans of those who own homes in a cell, as HTML. */
+  loans(cell, page) {
+    const { prism_game_loans } = this.#exports;
+    return this.#plainText((out) => prism_game_loans(this.at, cell, page, out));
+  }
+
+  /** Accepts the offer at a position on such a page. Returns why not, or an empty text. */
+  replaceLoan(cell, page, position) {
+    const { prism_game_replace_loan } = this.#exports;
+    return this.#plainText((out) =>
+      prism_game_replace_loan(this.at, cell, page, position, out),
+    );
+  }
+
+  /**
+   * All trouble that players should know about, as names and texts, and the last bad crash
+   * after a tick, as the tick and the text.
+   */
+  alerts(crashTick) {
+    const { prism_game_alerts } = this.#exports;
+    const text = this.#plainText((out) =>
+      prism_game_alerts(this.at, crashTick, out),
+    );
+    const lines = text.split("\n").map((line) => line.split("\t"));
+    const [tick, crash] = lines.pop();
+    return { alerts: lines, crash: crash ? [Number(tick), crash] : null };
+  }
+
+  /** Uses a tool of `TOOLS` from one cell to another, or on the last one. */
+  useTool(tool, from, to) {
+    const { prism_game_use_tool } = this.#exports;
+    const position = TOOLS.indexOf(tool);
+    const text = this.#plainText((out) =>
+      prism_game_use_tool(this.at, position, from, to, out),
+    );
+    return { ok: text.startsWith("+"), message: text.slice(1) };
+  }
+
+  /** How many cells between two corners a zone would go on, and how many others. */
+  zoneArea(tool, from, to) {
+    const { prism_game_zone_area } = this.#exports;
+    const position = TOOLS.indexOf(tool);
+    return this.#plainText((out) =>
+      prism_game_zone_area(this.at, position, from, to, out),
+    )
+      .split(" ")
+      .map(Number);
+  }
+
+  /** What the page shows of a line by its number, which may be 0 for none. */
+  lineForm(line) {
+    const { prism_game_line_form } = this.#exports;
+    return this.#plainText((out) => prism_game_line_form(this.at, line, out));
+  }
+
+  /** Adds a stop to a line, or takes it out. Returns why not, or nothing. */
+  changeLineStop(line, stop, isKept) {
+    const { prism_game_line_stop } = this.#exports;
+    return this.#plainText((out) =>
+      prism_game_line_stop(this.at, line, stop, isKept, out),
+    );
+  }
+
+  /** Changes all settings of a line. Returns why not, or nothing. */
+  configureLine(line, { headwayTicks, fare, fleetLimit, enabled }) {
+    const { prism_game_set_line } = this.#exports;
+    return this.#plainText((out) =>
+      prism_game_set_line(
+        this.at,
+        line,
+        headwayTicks,
+        fare,
+        fleetLimit,
+        enabled,
+        out,
+      ),
+    );
+  }
+
+  /** What players can change about a cell as HTML, by a name from `CONTROLS`. */
+  control(name, cell) {
+    const { prism_game_control } = this.#exports;
+    return this.#plainText((out) =>
+      prism_game_control(this.at, cell, CONTROLS.indexOf(name), out),
+    );
+  }
+
+  /** How the district at a position is served and what to renew there, as HTML. */
+  districtPage(cell, shown = -1, isCitywide = false) {
+    const { prism_game_district_page } = this.#exports;
+    return this.#plainText((out) =>
+      prism_game_district_page(this.at, cell, shown, isCitywide, out),
+    );
+  }
+
+  /** What is on the map, as arrays of texts. `show` comes from `openSights`. */
+  scene(show, turn, ms) {
+    const { prism_game_scene } = this.#exports;
+    const text = this.#plainText((out) =>
+      prism_game_scene(show, this.at, turn, ms, out),
+    );
+    return text.split("\n").map((line) => line.split("\t"));
+  }
+
+  /** Remembers who crosses which street on the map. */
+  openSights() {
+    const { prism_game_sights, prism_game_sights_free } = this.#exports;
+    const at = prism_game_sights();
+    return { at, free: () => prism_game_sights_free(at) };
+  }
+
+  /** The map as players see it. `frame` returns what is drawn, by line. */
+  openMap() {
+    const {
+      prism_game_show,
+      prism_game_show_free,
+      prism_game_look,
+      prism_game_frame,
+    } = this.#exports;
+    const at = prism_game_show();
+    const look = (action, x, y, by) =>
+      prism_game_look(at, action, x, y, by ?? 0);
+    return {
+      loadSheet: (sheet) => look(4, sheet, 0),
+      move: (x, y) => look(0, x, y),
+      zoom: (x, y, factor) => look(1, x, y, factor),
+      rotate: (x, y, isClockwise) => look(2, x, y, isClockwise ? 1 : -1),
+      frame: (wish) => {
+        const numbers = [
+          OVERLAYS.indexOf(wish.overlay),
+          wish.parcel ?? -1,
+          wish.selected ?? -1,
+          wish.speed,
+          wish.tickShare,
+          wish.now,
+          wish.isStill ? 1 : 0,
+          wish.width,
+          wish.height,
+          wish.edits,
+          ...wish.path,
+        ];
+        const text = this.#withText(numbers.join(" "), (wish, length) =>
+          this.#plainText((out) =>
+            prism_game_frame(at, this.at, wish, length, out),
+          ),
+        );
+        return text.split("\n");
+      },
+      free: () => prism_game_show_free(at),
+    };
+  }
+
+  /** The names, sheets and places of all pictures. */
+  pictures(show) {
+    const { prism_game_pictures } = this.#exports;
+    const text = this.#plainText((out) => prism_game_pictures(show, out));
+    return text.split("\n").map((line) => line.split("\t"));
+  }
+
+  /** What closing the street between two cells would mean. */
+  closure(from, to) {
+    const { prism_game_closure } = this.#exports;
+    return this.#plainText((out) => prism_game_closure(this.at, from, to, out));
+  }
+
+  /** Remembers who has a home now, and returns what changed since then as HTML. */
+  pinHousing() {
+    const {
+      prism_game_housing,
+      prism_game_housing_changes,
+      prism_game_housing_free,
+    } = this.#exports;
+    const before = prism_game_housing(this.at);
+    return {
+      changes: () =>
+        this.#plainText((out) =>
+          prism_game_housing_changes(before, this.at, out),
+        ),
+      free: () => prism_game_housing_free(before),
+    };
   }
 
   /** The whole city as a save that the game can load. */

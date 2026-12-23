@@ -37,6 +37,11 @@ impl OldWaste {
         Ok(Self { waiting })
     }
 
+    /// What waits at a building.
+    pub fn at(&self, cell: usize) -> f64 {
+        self.waiting.get(&cell).copied().unwrap_or(0.0)
+    }
+
     /// In the order of the names.
     pub fn saved(&self, map_width: usize) -> Vec<(String, f64)> {
         let name = |cell| format!("building:{}", lot_id(cell, map_width));

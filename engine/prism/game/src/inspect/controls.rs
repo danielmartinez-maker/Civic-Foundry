@@ -1,0 +1,411 @@
+//! What players can change about a place, as HTML, from the `bind…` methods of
+//! `GameApp.ts`. Everything is empty where it does not apply.
+
+use prism_city::city::City;
+use prism_city::economy::names::Number;
+use prism_city::obstructions::{Detour, WORKS_DELAY, WORKS_OPEN_SHARE};
+use prism_city::service_reports::{ClosingRefusal, Renewal, Renewals};
+use prism_city::services::ServiceKind;
+use prism_city::upkeep::{Asset, RenewalQuote};
+use prism_domain::transit::StopKind;
+
+use super::{district, transit::stop_name};
+use crate::numbers::{dollars, fixed, grouped, plain, whole};
+use crate::panels::escape;
+
+/// How long road works can take, in ticks.
+const WORK_TICKS: [u32; 4] = [10, 30, 60, 120];
+/// What is chosen at first.
+const USUAL_WORK_TICKS: u32 = 30;
+
+fn paragraph(text: impl AsRef<str>) -> String {
+    format!("<p>{}</p>", escape(text.as_ref()))
+}
+
+fn off(is_off: bool) -> &'static str {
+    if is_off { r#" disabled="""# } else { "" }
+}
+
+fn option(value: &str, label: &str, is_chosen: bool) -> String {
+    let chosen = if is_chosen { r#" selected="""# } else { "" };
+    let (value, label) = (escape(value), escape(label));
+    format!(r#"<option value="{value}"{chosen}>{label}</option>"#)
+}
+
+fn position(city: &City, cell: usize) -> (usize, usize) {
+    let width = city.world.terrain().grid.width;
+    (cell % width, cell / width)
+}
+
+/// Making a service building or its vehicles as good as new.
+pub fn renewals(city: &City, cell: usize) -> String {
+    let services = city.services();
+    let Some(at) = services.at(cell) else {
+        return String::new();
+    };
+    let service = &services.list()[at];
+    let quotes = [Asset::Building, Asset::Fleet].map(|asset| service.renewal(asset));
+    let quotes = quotes.iter().flatten();
+    let rows: String = quotes.map(|quote| renewal(city, quote)).collect();
+    if rows.is_empty() {
+        return rows;
+    }
+    format!(
+        r#"<section class="facility-renewal-editor" aria-labelledby="facility-renewal-heading"><h4 id="facility-renewal-heading" tabindex="-1">Capital renewal</h4>{rows}</section>"#
+    )
+}
+
+fn renewal(city: &City, quote: &RenewalQuote) -> String {
+    let (id, action) = match quote.asset {
+        Asset::Building => ("service-renewal-building", "Overhaul building"),
+        Asset::Fleet => ("service-renewal-fleet", "Replace fleet"),
+    };
+    if !quote.eligible {
+        let threshold = plain(quote.threshold);
+        return format!(
+            r#"<p id="{id}-detail">{action}: available at {threshold}% condition or below.</p>"#
+        );
+    }
+    let (before, after) = (&quote.before, &quote.after);
+    let effect = match quote.asset {
+        Asset::Building => format!(
+            "Effective capacity {} → {}.",
+            fixed(before.effective_capacity, 1),
+            fixed(after.effective_capacity, 1)
+        ),
+        Asset::Fleet => format!(
+            "Crewed vehicles {} → {}.",
+            before.vehicles_in_service, after.vehicles_in_service
+        ),
+    };
+    let recovery = if before.recovery_ticks == after.recovery_ticks {
+        String::new()
+    } else {
+        format!(
+            " Future restocking: {} → {} ticks.",
+            plain(before.recovery_ticks),
+            plain(after.recovery_ticks)
+        )
+    };
+    let is_affordable = is_affordable(city, quote);
+    let warning = if is_affordable {
+        ""
+    } else {
+        " Insufficient funds."
+    };
+    format!(
+        r#"<p id="{id}-detail">{effect}{recovery}{warning}</p><button type="button" class="plate-btn" data-testid="{id}" aria-describedby="{id}-detail"{}>{action} for {}</button>"#,
+        off(!is_affordable),
+        short_dollars(quote.cost)
+    )
+}
+
+fn is_affordable(city: &City, quote: &RenewalQuote) -> bool {
+    city.treasury.balance() >= quote.cost
+}
+
+/// Without cents if there are none.
+fn short_dollars(value: f64) -> String {
+    let least = if value.fract() == 0.0 { 0 } else { 2 };
+    format!("${}", grouped(value, least, 2))
+}
+
+/// Closing an empty landfill.
+pub fn landfill(city: &City, cell: usize) -> String {
+    let services = city.services();
+    let landfill = ServiceKind::Landfill.definition();
+    let site = services.at(cell).map(|at| &services.list()[at]);
+    let Some(site) = site.filter(|it| it.definition == landfill) else {
+        return String::new();
+    };
+    let refusal = city.closing_refusal(&site.id);
+    let detail = refusal.map_or(
+        "Empty site. Another reachable staffed landfill can replace its throughput.",
+        closing_refusal,
+    );
+    format!(
+        r#"<section aria-label="Landfill decommission"><p id="landfill-decommission-status">{detail}</p><button type="button" class="action-btn" data-testid="decommission-landfill"{} aria-describedby="landfill-decommission-status">Decommission empty landfill</button></section>"#,
+        off(refusal.is_some())
+    )
+}
+
+pub fn closing_refusal(refusal: ClosingRefusal) -> &'static str {
+    match refusal {
+        ClosingRefusal::Unavailable => "Landfill unavailable.",
+        ClosingRefusal::HoldsWaste => "Queued or buried waste must remain on site.",
+        ClosingRefusal::TruckIsOut => "A landfill vehicle has not returned to idle service.",
+        ClosingRefusal::NamedByCall => {
+            "A current or retained service job still references this landfill."
+        }
+        ClosingRefusal::NoReplacement => {
+            "Reachable staffed replacement landfill throughput is insufficient."
+        }
+    }
+}
+
+/// How the districts are served, and what to renew there. `shown` is the position of the
+/// district that the player chose, or that of the cell if there is none.
+pub fn districts(city: &City, cell: usize, shown: Option<usize>, is_citywide: bool) -> String {
+    let Some(own) = city.field_services().district_at(cell) else {
+        return String::new();
+    };
+    let reports = city.district_reports();
+    let own_at = reports.iter().position(|it| it.district_id == own);
+    let shown = shown.filter(|&at| at < reports.len()).or(own_at);
+    let options = reports.iter().enumerate().map(|(at, report)| {
+        let here = if Some(at) == own_at {
+            " (selected tile)"
+        } else {
+            ""
+        };
+        let label = format!("District {}{here}", at + 1);
+        option(&report.district_id, &label, Some(at) == shown)
+    });
+    let options: String = options.collect();
+    let report = shown.map(|at| {
+        let lines: String = district::lines(&reports[at])
+            .iter()
+            .map(paragraph)
+            .collect();
+        let tick = grouped(city.tick as f64, 0, 0);
+        format!("<h4>District {} · tick {tick}</h4>{lines}", at + 1)
+    });
+    let district = shown.map(|at| reports[at].district_id.as_str());
+    let renewals = city.renewals(district.filter(|_| !is_citywide));
+    let checked = if is_citywide { r#" checked="""# } else { "" };
+    format!(
+        r#"<details data-testid="service-districts"><summary>Service district comparison</summary><label class="field-row">Reported district<select data-testid="service-district-select">{options}</select></label><button type="button" class="action-btn">Refresh district report</button><div data-testid="service-district-report" role="status" aria-atomic="true">{}</div><section data-testid="service-procurement" aria-label="Capital procurement planning"><h4>Capital procurement planning</h4><label><input type="checkbox"{checked}> Include all districts</label><div>{}</div></section></details>"#,
+        report.as_deref().unwrap_or("No district report available."),
+        procurement(city, &renewals)
+    )
+}
+
+/// What most needs renewal.
+fn procurement(city: &City, renewals: &Renewals) -> String {
+    let Renewals { total, items } = renewals;
+    let status = if *total == 0 {
+        "No assets currently eligible for renewal.".to_owned()
+    } else {
+        format!(
+            "Showing {} of {total} eligible assets · Tick {}. Quotes are individual; no funds are reserved.",
+            items.len(),
+            city.tick
+        )
+    };
+    let rows: String = items.iter().map(|item| wanted(city, item)).collect();
+    format!(r#"<p role="status">{status}</p><ul>{rows}</ul>"#)
+}
+
+fn wanted(city: &City, item: &Renewal) -> String {
+    let quote = &item.quote;
+    let (before, after) = (&quote.before, &quote.after);
+    let benefit = if item.operational_benefit {
+        let turnaround = if after.vehicles_in_service > 0 {
+            format!(
+                "; turnaround {} → {} ticks",
+                plain(before.recovery_ticks),
+                plain(after.recovery_ticks)
+            )
+        } else {
+            String::new()
+        };
+        format!(
+            "Modeled capacity {} → {}; crewed vehicles {} → {}{turnaround}.",
+            fixed(before.effective_capacity, 1),
+            fixed(after.effective_capacity, 1),
+            before.vehicles_in_service,
+            after.vehicles_in_service
+        )
+    } else {
+        "No immediate modeled operating gain at current staffing and condition.".to_owned()
+    };
+    let kind = match quote.asset {
+        Asset::Building => "building overhaul",
+        Asset::Fleet => "fleet replacement",
+    };
+    let funds = if is_affordable(city, quote) {
+        "Affordable individually"
+    } else {
+        "Insufficient current funds"
+    };
+    let services = city.services();
+    let at = services.find(&quote.facility_id);
+    let service = &services.list()[at.expect("the quote is for a service of the city")];
+    let (x, y) = position(city, service.cell);
+    format!(
+        r#"<li><p>{kind} · {}% condition · {} · {funds}. {benefit}</p><button type="button" class="action-btn">Inspect {} ({x}, {y})</button></li>"#,
+        fixed(quote.condition, 1),
+        dollars(quote.cost, 2),
+        service.definition.label
+    )
+}
+
+/// Making the streets at a cell as new.
+pub fn resurfacing(city: &City, cell: usize) -> String {
+    match city.resurfacing(cell) {
+        Some(quote) if quote.cost > 0 => format!(
+            r#"<button type="button" class="plate-btn" data-testid="resurface-road">Resurface for ${}</button>"#,
+            grouped(f64::from(quote.cost), 0, 0)
+        ),
+        _ => String::new(),
+    }
+}
+
+/// Road works on the streets at a cell.
+pub fn road_works(city: &City, cell: usize) -> String {
+    let sites = city.work_sites(cell);
+    if sites.is_empty() {
+        return String::new();
+    }
+    let durations = WORK_TICKS.map(|ticks| {
+        let label = format!("{ticks} simulation ticks");
+        option(&ticks.to_string(), &label, ticks == USUAL_WORK_TICKS)
+    });
+    let capacity = city.economy().gateway_capacity(cell);
+    let limit = capacity.and_then(|capacity| city.import_limit(cell, capacity));
+    let shock = limit.map(|limit| {
+        paragraph(format!(
+            "Supply shock: road works limit new imports to {} units per booking pass. Existing deliveries are unchanged.",
+            plain(limit)
+        ))
+    });
+    let rows = sites.iter().map(|site| {
+        let to = format!("toward ({}, {})", site.x, site.y);
+        let (status, action) = match site.end_tick {
+            None => ("no work zone".to_owned(), "Start"),
+            Some(tick) => (format!("active until tick {tick}"), "Clear"),
+        };
+        format!(
+            r#"<div><p>Toward ({}, {}): {status}</p><button type="button" class="plate-btn" data-work-zone-segment="{}">{action} work {to}</button><button type="button" class="plate-btn">Preview closure {to}</button><p role="status"></p></div>"#,
+            site.x,
+            site.y,
+            escape(&site.segment_id)
+        )
+    });
+    let rows: String = rows.collect();
+    format!(
+        r#"<section data-testid="road-work-zones" aria-label="Temporary road works"><h4>Temporary road works</h4><p>Keeps {}% of approach capacity and adds {} ticks to the link cost. Roads remain open. No charge.</p><label>Work zone duration<select>{}</select></label>{}{rows}</section>"#,
+        whole(WORKS_OPEN_SHARE * 100.0),
+        plain(WORKS_DELAY),
+        durations.concat(),
+        shock.unwrap_or_default()
+    )
+}
+
+/// What closing the street between two cells would mean.
+pub fn closure(city: &City, cells: [usize; 2]) -> String {
+    let Some(detours) = city.detours(cells) else {
+        return "This road link is no longer available.".to_owned();
+    };
+    let [out, back] = detours.map(|detour| match detour {
+        Detour::Alternate(streets) => format!("{streets} road links by alternate path"),
+        Detour::NoAlternate => "no alternate road path".to_owned(),
+        Detour::AlreadyBlocked => "direct road direction already unavailable".to_owned(),
+        Detour::Incomplete => "unknown (search limit reached)".to_owned(),
+    });
+    format!(
+        "Road topology at tick {}, excluding turn rules and travel time. Outbound: {out}. Inbound: {back}.",
+        city.tick
+    )
+}
+
+/// Where private cars can turn left.
+pub fn left_turns(city: &City, cell: usize) -> String {
+    let rows = city.left_turns(cell).into_iter().map(|turn| {
+        let [from, to] = [turn.from, turn.to].map(|(x, y)| match (x, y) {
+            (..0, _) => "west",
+            (1.., _) => "east",
+            (0, ..0) => "north",
+            (0, 0..) => "south",
+        });
+        let checked = if turn.is_banned { r#" checked="""# } else { "" };
+        format!(
+            r#"<label class="field-row"><input type="checkbox"{checked} data-turn-id="{}"> Ban left from {from} to {to}</label>"#,
+            escape(&turn.name)
+        )
+    });
+    let rows: String = rows.collect();
+    if rows.is_empty() {
+        return rows;
+    }
+    format!(
+        r#"<section aria-label="Private-car left turns" data-testid="private-car-left-turn-controls"><h4>Private-car left turns</h4><p>Restrictions apply to newly planned car trips. Vehicles already en route and other modes are unchanged.</p>{rows}</section>"#
+    )
+}
+
+/// Whether a power station helps out the other groups of roads beside it.
+pub fn feeder(city: &City, cell: usize) -> String {
+    let Some((is_isolated, others)) = city.feeder(cell) else {
+        return String::new();
+    };
+    let (status, action) = if is_isolated {
+        (
+            "Alternate export isolated. Primary generation is unchanged.",
+            Some("Reconnect"),
+        )
+    } else if others > 0 {
+        (
+            "Alternate export enabled. Isolating it may interrupt service on independent feeders at the next utility pass.",
+            Some("Isolate"),
+        )
+    } else {
+        ("No alternate feeder frontage.", None)
+    };
+    let button = action.map(|action| {
+        format!(
+            r#"<button type="button" class="action-btn" data-testid="alternate-feeder-toggle">{action} alternate export</button>"#
+        )
+    });
+    format!(
+        r#"<section aria-label="Alternate power feeder"><p>{status}</p>{}</section>"#,
+        button.unwrap_or_default()
+    )
+}
+
+/// The form for a journey from the stop in a cell to another one.
+pub fn stop_journey(city: &City, cell: usize) -> String {
+    let stops = city.transit().stops();
+    let Some((&own, _)) = stops.iter().find(|(_, it)| it.cell == cell) else {
+        return String::new();
+    };
+    let others = stops.iter().filter(|&(&number, _)| number != own);
+    let options = others.map(|(&number, stop): (&Number, _)| {
+        let kind = match stop.kind {
+            StopKind::MetroStation => "Metro",
+            StopKind::SurfaceStop => "Stop",
+        };
+        let (x, y) = position(city, stop.cell);
+        option(&stop_name(number), &format!("{kind} ({x}, {y})"), false)
+    });
+    let options: String = options.collect();
+    let form = if options.is_empty() {
+        paragraph("Place another stop to estimate a journey.")
+    } else {
+        let first = option("", "Choose a destination", false);
+        format!(
+            r#"<label class="field-row">Destination<select data-testid="stop-journey-destination">{first}{options}</select></label><label class="field-row">Low-gradient stop approaches only<input type="checkbox"></label><button type="submit" class="action-btn" disabled="">Estimate journey</button><div role="status" aria-atomic="true" data-testid="stop-journey-result"></div>"#
+        )
+    };
+    format!(
+        r#"<form aria-label="Transit journey estimate"><h4>Plan a transit journey</h4>{form}<button type="button" class="action-btn ghost">Check intermodal transfers</button><div role="status" data-testid="intermodal-transfer-result"></div></form>"#
+    )
+}
+
+/// The form for a journey from the parcel in a cell to another one.
+pub fn parcel_journey(city: &City, cell: usize) -> String {
+    if city.parcel_at(cell).is_none() {
+        return String::new();
+    }
+    let grid = &city.world.terrain().grid;
+    let field = |name: &str, axis: &str, cells: usize| {
+        format!(
+            r#"<label class="field-row">Destination {name}<input type="number" required="" min="0" step="1" max="{}" data-testid="parcel-journey-{axis}"></label>"#,
+            cells - 1
+        )
+    };
+    format!(
+        r#"<form aria-label="Parcel journey estimate"><h4>Estimate a parcel journey</h4>{}{}<button type="submit" class="action-btn">Estimate journey</button><div role="status" aria-atomic="true" data-testid="parcel-journey-result"></div></form>"#,
+        field("X", "x", grid.width),
+        field("Y", "y", grid.height)
+    )
+}

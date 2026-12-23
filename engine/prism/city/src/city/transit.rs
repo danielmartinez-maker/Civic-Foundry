@@ -21,6 +21,19 @@ impl From<PlaceRefusal> for PlaceDepotRefusal {
     }
 }
 
+/// What utilities and services cost in a round.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reserve {
+    pub utilities: f64,
+    pub services: f64,
+}
+
+impl Reserve {
+    pub fn required(&self) -> f64 {
+        self.utilities + self.services
+    }
+}
+
 impl City {
     pub fn transit(&self) -> &Transit {
         &self.transit
@@ -46,6 +59,14 @@ impl City {
         Ok(())
     }
 
+    /// What the city has to keep when it builds a depot.
+    pub fn reserve(&self) -> Reserve {
+        Reserve {
+            utilities: self.utilities.operating_cost(),
+            services: self.services.total_operating_cost(),
+        }
+    }
+
     /// Builds a depot at these coordinates and pays for it.
     pub fn place_depot(
         &mut self,
@@ -67,8 +88,7 @@ impl City {
         if cash < definition.cost {
             return Err(PlaceRefusal::InsufficientFunds.into());
         }
-        let reserve = self.utilities.operating_cost() + self.services.total_operating_cost();
-        if cash < definition.cost + reserve {
+        if cash < definition.cost + self.reserve().required() {
             return Err(PlaceDepotRefusal::NoReserve);
         }
         self.treasury

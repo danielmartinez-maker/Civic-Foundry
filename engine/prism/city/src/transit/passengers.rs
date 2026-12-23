@@ -143,6 +143,25 @@ impl Queues {
         boarded
     }
 
+    /// Who waits for a line at a stop, in both directions.
+    pub fn waiting_for(&self, line: Number, stop: Number) -> f64 {
+        let mut queues: Vec<_> = self.list.iter().collect();
+        queues.retain(|queue| queue.platform.line == line && queue.platform.stop == stop);
+        queues.sort_by_cached_key(|queue| queue.platform.name());
+        queues
+            .iter()
+            .fold(0.0, |sum, queue| sum + weight(&queue.cohorts))
+    }
+
+    /// Who waits at a stop, by platform in the order of the game's names.
+    pub fn at_stop(&self, stop: Number) -> Vec<&[Cohort]> {
+        let mut queues: Vec<_> = self.list.iter().collect();
+        queues.retain(|queue| queue.platform.stop == stop);
+        queues.sort_by_cached_key(|queue| queue.platform.name());
+        let queues = queues.into_iter();
+        queues.map(|queue| queue.cohorts.as_slice()).collect()
+    }
+
     pub(super) fn waiting(&self, platform: Platform) -> f64 {
         self.at(platform)
             .map_or(0.0, |at| weight(&self.list[at].cohorts))

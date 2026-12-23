@@ -72,6 +72,11 @@ marked in the table or under Evidence.
 | Who owns buildings and what they earn, permits, loans to build and to buy homes, rents and prices of single buildings, and what people get who have to leave | `city/src/property/`, `city/src/city/property.rs`, `domain/src/property.rs` | `PropertyMarketSystem.ts` in `simulation/development/`, `advanceRealEstate` and the building part of `SimulationCoreBase.ts` in `simulation/core/` |
 | How buildings age and are renovated or used for something else, what land is worth and who owns it, and which parcels are worth more together | `city/src/wear.rs`, `city/src/renovation.rs`, `city/src/best_use.rs`, `city/src/property/land.rs`, `city/src/city/renewal.rs` | `BuildingLifecycleSystem.ts`, `RenovationSystem.ts`, `HighestBestUseSystem.ts`, `SiteAssemblySystem.ts`, `PropertyMarketSystem.ts`, and `UrbanFabricLiveLoop` in `SimulationCore.ts` |
 | The city's money and its ledger | `city/src/treasury.rs` | `simulation/treasury/TreasurySystem.ts` |
+| Budget, transit, economy, homes, finance, climate and policy panels, the top bar and alerts | `game/src/panels/`, `game/src/alerts.rs` | `ui/`, and the panels in `app/GameApp.ts` and `main.ts` |
+| The Inspector and its forms, and what journeys would take | `game/src/inspect/` | `ui/Inspector.ts`, `ui/ParcelInspector.ts`, parts of `app/GameApp.ts` |
+| What tools do, cost and answer | `game/src/tools.rs` | `ui/ToolController.ts`, `app/GameApp.ts` |
+| Data views of the map and their legends | `game/src/overlays/`, `game/src/scene/charts.rs` | the overlay layers in `rendering/` |
+| The map: ground, streets, buildings, vehicles, people, lights, cranes and the camera | `game/src/scene/` | `rendering/gpu/`, `rendering/isometric/`, `rendering/assets/` and the vehicle renderers |
 | Seeded random streams | `random.rs` | `simulation/core/SeededRandom.ts`, `simulation/kernel/RandomStreamRegistry.ts` |
 
 The world is ported, except for scenario options that only tests use: custom borders,
@@ -102,21 +107,13 @@ count exactly.
 
 Not ported yet:
 
-- What utilities show in the inspector between passes, and the checks that no water got
-  lost (`validateWaterSupply` and `validateWastewater`).
+- The checks that no water got lost (`validateWaterSupply` and `validateWastewater`).
 - Deleting a stop. The game can (`removeStop`), but only takes stops off lines.
-- Single people with a name and age, whom the game makes from households to show them.
-- Which building to inspect first.
 - Joining parcels because they are worth more together. The game works out which ones, as
   Rust does, but nothing in the game joins them yet (`executeSiteAssembly`).
-- Replacing a mortgage with a cheaper one, and what the inspector shows about owners,
-  loans and permits.
-- The cash report (`auditRecentCash`).
-- Showing in the inspector how someone would get from one place to another.
-- Which roads people can reach and how loud traffic is (`collectRoadAccessAudit` and
-  `roadNoiseExposureAt`).
-- The lanes of streets, for the map.
-- The rest of the simulation, saves, rendering and the interface.
+- Starting a new city.
+- Drawing the map on the graphics card. Rust lists what to draw and turns it into triangles.
+- The page around it all: buttons, keyboard, mouse, menus, files and messages about them.
 
 ## Evidence, 2026-12-22
 
@@ -236,6 +233,15 @@ Not ported yet:
   from the save that Rust wrote. There are two differences on purpose. Rust also saves that a
   new line of public transport has never run, which the game leaves out until it does. And in
   a save from before V10, Rust notes the current tick for crashes at once.
+- After each of those 28,000 ticks, the panels, the Inspector, alerts, and what journeys,
+  loans, road works and other choices would bring showed the same text in both. Tools
+  answered and cost the same, also when they refused. Three sets of 40 towns were compared,
+  84,000 ticks in all. There was one mistake to correct. The game picks between suppliers
+  that cost nearly the same by adding up the way again, and Rust did not, so in one town a
+  truck went elsewhere.
+- 8,400 pictures of the map in each set had the same ground, streets, buildings, vehicles,
+  people, lights and data views in the same places, with the camera moved, zoomed and
+  turned. The comparison is of what to draw, before the graphics card draws it.
 - Eleven deliberate mistakes in terrain editing, 18 in climate and surveys, 10 in imports,
   14 in roads and money, 15 in streets and routes, 26 in changes of the land, 41 in lots
   and buildings, 37 in utilities, 43 in services, 42 in junctions, 49 in cars and 54 in how
@@ -271,6 +277,9 @@ Not ported yet:
   noticed. Most of those are exact ties, checks on broken saves, and rules that the game
   never reaches: nobody spends more on upkeep than a building needs, so no upkeep ever
   makes one better.
+- Of 19 in saving and junctions that a comparison of freshly loaded saves missed, whole ticks
+  notice 10. Of 9 in calls, vehicles and streets that were tried again the same way, they
+  notice 2. The rest are still not noticed.
 - Of 107 in public transport, 93 make the comparison fail and 14 are not noticed. Most of
   those are exact ties and checks on broken saves. One is a gap in the comparison: it always
   sets how often a new line runs, so what a line does before that is not tested.

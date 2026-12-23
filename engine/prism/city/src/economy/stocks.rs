@@ -126,6 +126,13 @@ impl Firm {
         }
     }
 
+    /// What it makes or sells in a cycle if nothing is missing.
+    pub fn rated_units(&self) -> f64 {
+        let trade = self.trade();
+        let size = f64::from(self.job_capacity) / f64::from(trade.jobs);
+        trade.produces.unwrap_or(trade.consumes).units * (self.productivity * size)
+    }
+
     /// Makes or sells goods for a cycle.
     pub fn work(&mut self, conditions: &Conditions) -> Output {
         let trade = self.trade();

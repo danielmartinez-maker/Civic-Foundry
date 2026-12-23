@@ -79,6 +79,12 @@ pub struct FieldServices {
 }
 
 impl FieldServices {
+    /// The name of the district that a cell is in.
+    pub fn district_at(&self, cell: usize) -> Option<&str> {
+        let district = self.districts.by_cell[cell]?;
+        Some(&self.districts.names[district])
+    }
+
     pub(crate) fn load(
         saved: SavedFieldServices,
         places: &Places,

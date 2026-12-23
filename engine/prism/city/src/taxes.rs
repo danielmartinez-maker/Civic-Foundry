@@ -11,6 +11,22 @@ pub const HIGHEST_RATE: f64 = 0.25;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidRate;
 
+/// What can be taxed in a zone.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Base {
+    pub buildings: usize,
+    pub value: f64,
+}
+
+/// What buildings pay with one set of rates and another.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Comparison {
+    /// Homes, shops and industry.
+    pub bases: [Base; 3],
+    pub now: SavedRevenue,
+    pub then: SavedRevenue,
+}
+
 /// Shares of the tax base of buildings.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Taxes {
@@ -27,6 +43,26 @@ impl Taxes {
 
     pub fn rates(&self) -> &ByZone {
         &self.rates
+    }
+
+    /// What these buildings would pay now and with other rates. `None` if a rate is invalid.
+    pub fn compare<'a>(
+        &self,
+        buildings: impl Iterator<Item = &'a Definition> + Clone,
+        draft: ByZone,
+    ) -> Option<Comparison> {
+        let draft = Self::new(draft).ok()?;
+        let mut bases = [Base::default(); 3];
+        for building in buildings.clone() {
+            let base = &mut bases[building.zone as usize - 1];
+            base.buildings += 1;
+            base.value += building.tax_base;
+        }
+        Some(Comparison {
+            bases,
+            now: self.revenue(buildings.clone()),
+            then: draft.revenue(buildings),
+        })
     }
 
     /// `buildings` are those in use, row by row.
@@ -84,5 +120,33 @@ mod tests {
         assert_eq!(revenue.commercial, one_each[1].tax_base / 4.0);
         assert_eq!(revenue.industrial, 0.0);
         assert_eq!(revenue.total, revenue.residential + revenue.commercial);
+    }
+
+    #[test]
+    fn rates_can_be_tried_without_changing_them() {
+        let rates = |residential| ByZone {
+            residential,
+            commercial: 0.0,
+            industrial: 0.0,
+        };
+        let taxes = Taxes::new(rates(0.125)).unwrap();
+        let is_home = |it: &&Definition| it.zone == ZoneKind::Residential;
+        let homes: Vec<_> = crate::building_types::DEFINITIONS
+            .iter()
+            .filter(is_home)
+            .take(2)
+            .collect();
+        let value: f64 = homes.iter().map(|it| it.tax_base).sum();
+        let with = |rate| taxes.compare(homes.iter().copied(), rates(rate));
+
+        let comparison = with(0.25).unwrap();
+        let base = Base {
+            buildings: 2,
+            value,
+        };
+        assert_eq!(comparison.bases, [base, Base::default(), Base::default()]);
+        assert_eq!(comparison.now.total * 2.0, comparison.then.total);
+        assert_eq!(with(0.3), None);
+        assert_eq!(taxes.rates().residential, 0.125);
     }
 }

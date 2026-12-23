@@ -128,7 +128,21 @@ impl Permits {
         }
     }
 
+    /// The permit of an award, until the developer has the money back.
+    pub fn approval(&self, award: &str) -> Option<&SavedApproval> {
+        self.approvals.get(award)
+    }
+
     /// Drops permits that nobody used in time.
+    /// How many requests are at each stage, in the order of `Stage`.
+    pub fn by_stage(&self, tick: i64) -> [i64; 6] {
+        let mut counts = [0; 6];
+        for permit in self.requests.values() {
+            counts[stage(permit, tick) as usize] += 1;
+        }
+        counts
+    }
+
     pub fn expire(&mut self, tick: i64) {
         let before = self.requests.len();
         self.requests.retain(|_, permit| tick < permit.expires_tick);

@@ -1,0 +1,828 @@
+//! The map as players see it from one frame to the next, from `GpuWorldRenderer.ts`.
+//!
+//! [`Show::update`] looks at the city and finds out whether there is anything new to see.
+//! [`Show::frame`] then lists what to draw, from back to front.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use prism_city::city::City;
+use prism_city::obstructions::CrashMarker;
+use prism_city::roads::RoadKind;
+use prism_city::zones::ZoneKind;
+
+use super::art::{Catalog, Picture, SCALE, Sheet, Stage};
+use super::camera::{Camera, Lay, Point, TILE_HEIGHT, TILE_WIDTH};
+use super::drawing::{Drawing, Outline, see_through, solid, stroke};
+use super::ground::{Ground, Tile};
+use super::motion::{Beacon, Pace, passed};
+use super::sprites::{Rig, Sprite, Stand, StandIn};
+use super::street_life::{
+    Doing, JunctionControl, Lamps, Pose, Stroll, Traveler, Walks, controls, strolls,
+};
+use super::view::Bounds;
+use super::{charts, marks};
+use crate::overlays::View;
+
+/// Below this zoom, small things are not drawn.
+const DETAIL_ZOOM: f64 = 0.7;
+/// Below this zoom, trees are not drawn.
+const TREE_ZOOM: f64 = 0.65;
+/// The most people that are drawn at once.
+const CROWD: usize = 96;
+/// How far off the screen vehicles still have their lights.
+const LIGHT_REACH: f64 = 20.0;
+/// How long a tick takes at normal speed.
+const TICK_MS: f64 = 100.0;
+
+/// What players do with the map, and when.
+#[derive(Clone, Copy, Debug)]
+pub struct Wish<'a> {
+    pub overlay: Option<View>,
+    /// The name of the parcel to show the edge of.
+    pub parcel: Option<&'a str>,
+    pub selected: Option<(usize, usize)>,
+    /// The cells that a tool goes over.
+    pub path: &'a [(usize, usize)],
+    /// 0 while the game is paused.
+    pub speed: f64,
+    /// How much of the next tick has passed.
+    pub tick_share: f64,
+    pub now_ms: f64,
+    /// Whether the player wants less movement.
+    pub is_still: bool,
+    /// The size of the map on the page.
+    pub screen: Point,
+    /// Changes whenever the player changed the city.
+    pub edits: u64,
+}
+
+/// What tests can ask for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub ground_rebuilds: usize,
+    pub static_rebuilds: usize,
+    pub zone_rebuilds: usize,
+    pub object_rebuilds: usize,
+    pub frames: usize,
+}
+
+/// A part of a frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Part<'a> {
+    Tiles(&'a [Tile]),
+    /// A picture and how much of what is below it shows through.
+    Picture(Picture, Point, f64),
+    /// Moved to a point after it was scaled.
+    Drawing(&'a Drawing, Point, f64),
+    /// Lies on the screen instead of the map.
+    Fixed(&'a Drawing),
+}
+
+/// Something on the map that stays where it is.
+#[derive(Clone, Debug)]
+struct Placed {
+    sprite: Sprite,
+    at: Point,
+    bounds: Bounds,
+    /// Drawn while there is no picture. Empty if nothing is.
+    block: Drawing,
+    /// People that are farther back than this and not farther than the last such row are
+    /// drawn before it.
+    row: Option<f64>,
+    is_visible: bool,
+}
+
+#[derive(Clone, Debug)]
+struct Car {
+    sprite: Sprite,
+    at: Point,
+    /// Where it comes from, while it moves.
+    motion: Option<(Point, Pace)>,
+}
+
+impl Car {
+    fn at(&self, phase: f64) -> Point {
+        match self.motion {
+            Some((from, pace)) if phase < 1.0 => from + (self.at - from) * pace.way(phase),
+            _ => self.at,
+        }
+    }
+}
+
+/// All of the city that decides how things that stand still look.
+#[derive(Clone, Debug, PartialEq)]
+struct Basis {
+    elevation: Vec<f64>,
+    surface_water: Vec<u8>,
+    buildable: Vec<u8>,
+    roads: Vec<Option<RoadKind>>,
+    zones: Vec<Option<ZoneKind>>,
+    /// With what is built there and how far it is.
+    buildings: Vec<(usize, &'static str, Option<Stage>)>,
+    /// The names and cells of services, utilities and depots.
+    facilities: Vec<(String, usize)>,
+    crashes: Vec<CrashMarker>,
+    controls: BTreeMap<usize, JunctionControl>,
+}
+
+/// What of the frame changes by itself.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Moment {
+    version: u64,
+    camera: Option<Camera>,
+    screen: Point,
+    phase: f64,
+    strolls: Option<u64>,
+    cranes: Option<u32>,
+    beacons: Option<Option<u32>>,
+    /// Of the signals on the screen, in the order of the objects.
+    lamps: Vec<Option<Lamps>>,
+    selected: Option<(usize, usize)>,
+    path: Vec<(usize, usize)>,
+}
+
+pub struct Show {
+    pub art: Catalog,
+    /// Which sheets of pictures are there.
+    sheets: [bool; Sheet::ALL.len()],
+    pub camera: Camera,
+    lay: Lay,
+    basis: Option<Basis>,
+    /// Counts all changes that need a new frame.
+    version: u64,
+    seen: Option<(u64, u64, usize)>,
+    moment: Moment,
+    ground: Ground,
+    zones: Drawing,
+    roads: Vec<Placed>,
+    plain_roads: Drawing,
+    shadows: Drawing,
+    objects: Vec<Placed>,
+    strolls: Vec<(Stroll, Bounds)>,
+    controls: BTreeMap<usize, JunctionControl>,
+    lamps: HashMap<usize, Lamps>,
+    vehicles: Vec<Car>,
+    vehicle_tick: u64,
+    /// Those that moved in the last tick.
+    moving: HashSet<String>,
+    motion_started: f64,
+    motion_ms: f64,
+    walks: Walks,
+    travelers: Vec<(u64, Traveler)>,
+    /// Cells where people cross, so that cars wait.
+    crossed: HashSet<usize>,
+    /// The journey that the player follows.
+    tracked: Option<u64>,
+    motion_time: f64,
+    chart: (Option<View>, Drawing),
+    counts: Counts,
+    /// What is drawn anew for each frame.
+    lights: Drawing,
+    dots: Drawing,
+    way: Drawing,
+    edge: Drawing,
+    selection: Drawing,
+    rigs: Vec<Drawing>,
+    crowd: Vec<(Pose, Point)>,
+}
+
+impl Default for Show {
+    fn default() -> Self {
+        Self {
+            art: Catalog::new(),
+            sheets: [false; Sheet::ALL.len()],
+            camera: Camera::default(),
+            lay: Lay {
+                width: 0,
+                height: 0,
+                turn: 0,
+            },
+            basis: None,
+            version: 0,
+            seen: None,
+            moment: Moment::default(),
+            ground: Ground::default(),
+            zones: Drawing::default(),
+            roads: Vec::new(),
+            plain_roads: Drawing::default(),
+            shadows: Drawing::default(),
+            objects: Vec::new(),
+            strolls: Vec::new(),
+            controls: BTreeMap::new(),
+            lamps: HashMap::new(),
+            vehicles: Vec::new(),
+            vehicle_tick: 0,
+            moving: HashSet::new(),
+            motion_started: 0.0,
+            motion_ms: TICK_MS,
+            walks: Walks::default(),
+            travelers: Vec::new(),
+            crossed: HashSet::new(),
+            tracked: None,
+            motion_time: 0.0,
+            chart: (None, Drawing::default()),
+            counts: Counts::default(),
+            lights: Drawing::default(),
+            dots: Drawing::default(),
+            way: Drawing::default(),
+            edge: Drawing::default(),
+            selection: Drawing::default(),
+            rigs: Vec::new(),
+            crowd: Vec::new(),
+        }
+    }
+}
+
+impl Show {
+    /// Says that the pictures of a sheet can be drawn now.
+    pub fn add_sheet(&mut self, sheet: Sheet) {
+        self.sheets[sheet as usize] = true;
+        self.basis = None;
+    }
+
+    /// Forgets the city, before another one is shown.
+    pub fn close(&mut self) {
+        let (art, sheets, mut camera) = (std::mem::take(&mut self.art), self.sheets, self.camera);
+        camera.cancel_focus();
+        let (version, counts) = (self.version, self.counts);
+        *self = Self {
+            art,
+            sheets,
+            camera,
+            version,
+            counts,
+            ..Self::default()
+        };
+    }
+
+    /// Turns the map by a quarter around a point on the screen.
+    pub fn rotate(&mut self, is_clockwise: bool, anchor: Point) {
+        let lay = self.camera.lay(self.lay.width, self.lay.height);
+        self.camera.rotate(is_clockwise, lay, anchor);
+    }
+
+    pub fn counts(&self) -> Counts {
+        self.counts
+    }
+
+    /// Everyone who is on the map now, with the number of the trip.
+    pub fn travelers(&self) -> &[(u64, Traveler)] {
+        &self.travelers
+    }
+
+    /// Shows the way of a journey, by the number of its trip.
+    pub fn track(&mut self, trip: Option<u64>) {
+        self.tracked = trip;
+        self.version += 1;
+    }
+
+    fn has(&self, sheet: Sheet) -> bool {
+        self.sheets[sheet as usize]
+    }
+
+    /// The part of the map that is on the screen.
+    fn view(&self, screen: Point) -> Bounds {
+        Bounds {
+            from: self.camera.logical_at(Point::default()),
+            to: self.camera.logical_at(screen),
+        }
+    }
+
+    /// Whether there is anything new to draw.
+    pub fn update(&mut self, city: &City, wish: &Wish) -> bool {
+        let grid = &city.world.terrain().grid;
+        let (width, height) = (grid.width, grid.height);
+        let is_new = self.basis.is_none() && self.seen.is_none();
+        let middle = wish.screen * 0.5;
+        let lay = self.camera.lay(width, height);
+        self.camera
+            .advance_focus(wish.now_ms, lay, middle, wish.is_still);
+        self.lay = lay;
+        let now = (city.tick, wish.edits, self.camera.turn());
+        let is_later = self.seen != Some(now);
+        if is_later || self.basis.is_none() {
+            let has_new_ground = self.stand(city);
+            self.drive(city, wish, has_new_ground);
+            self.signal(city);
+        }
+        if is_later || self.chart.0 != wish.overlay {
+            let drawing = wish.overlay.map(|view| charts::chart(city, lay, view));
+            let chart = (wish.overlay, drawing.unwrap_or_default());
+            if chart != self.chart {
+                self.version += 1;
+                self.chart = chart;
+            }
+        }
+        let has_moved =
+            self.moment.camera != Some(self.camera) || self.moment.screen != wish.screen;
+        if is_later || has_moved {
+            self.walk(city);
+        }
+        self.seen = Some(now);
+        if !wish.is_still || is_new {
+            self.motion_time = (city.tick as f64 + wish.tick_share) * TICK_MS;
+        }
+        let edge = self.parcel_edge(city, wish);
+        if edge != self.edge {
+            self.version += 1;
+            self.edge = edge;
+        }
+        let moment = self.moment(wish);
+        if moment == self.moment {
+            return false;
+        }
+        self.moment = moment;
+        self.compose(city, wish);
+        self.counts.frames += 1;
+        true
+    }
+
+    fn parcel_edge(&self, city: &City, wish: &Wish) -> Drawing {
+        let parcel = wish.parcel.and_then(|name| city.parcels().get_parcel(name));
+        parcel.map_or_else(Drawing::default, |parcel| {
+            charts::parcel(city, parcel, &self.camera, self.lay)
+        })
+    }
+
+    /// Builds again what stands still, as far as it has changed. Returns whether that
+    /// includes the ground, as after a turn of the map.
+    fn stand(&mut self, city: &City) -> bool {
+        let turn = self.camera.turn();
+        let art = std::mem::take(&mut self.art);
+        let stand = Stand {
+            city,
+            art: &art,
+            turn,
+        };
+        let basis = Basis::of(stand);
+        let is_turned = self.seen.is_none_or(|(.., seen)| seen != turn);
+        let before = self.basis.take().filter(|_| !is_turned);
+        let has_same = |is_same: fn(&Basis, &Basis) -> bool| {
+            before
+                .as_ref()
+                .is_some_and(|before| is_same(before, &basis))
+        };
+        let same_land = has_same(|a, b| {
+            a.elevation == b.elevation
+                && a.surface_water == b.surface_water
+                && a.buildable == b.buildable
+        });
+        let same_roads = same_land && has_same(|a, b| a.roads == b.roads);
+        let same_zones = same_land && has_same(|a, b| a.zones == b.zones);
+        let same_objects = same_roads
+            && same_zones
+            && has_same(|a, b| {
+                a.buildings == b.buildings
+                    && a.facilities == b.facilities
+                    && a.crashes == b.crashes
+                    && a.controls == b.controls
+            });
+        if !same_land {
+            self.counts.ground_rebuilds += 1;
+            self.ground = Ground::of(stand, self.has(Sheet::Terrain));
+        }
+        if !same_zones {
+            self.counts.zone_rebuilds += 1;
+            self.zones = self.zoned(city);
+        }
+        if !same_roads {
+            let roads = stand.roads();
+            self.plain_roads = if self.has(Sheet::Roads) {
+                Drawing::default()
+            } else {
+                marks::plain_roads(&roads, self.lay)
+            };
+            self.roads = self.place(roads, false);
+        }
+        let mut has_changed = !same_roads || !same_zones;
+        if !same_objects {
+            self.controls = basis.controls.clone();
+            let strolls = strolls(city).into_iter();
+            let lay = self.lay;
+            let strolls = strolls.map(|stroll| (stroll, stroll_bounds(&stroll, lay)));
+            self.strolls = strolls.collect();
+            let objects = stand.objects();
+            let is_same =
+                same_roads && (self.objects.iter().map(|it| &it.sprite)).eq(objects.iter());
+            if !is_same {
+                has_changed = true;
+                self.counts.object_rebuilds += 1;
+                self.shadows = marks::shadows(&objects, lay);
+                self.objects = self.place(objects, !self.strolls.is_empty());
+            }
+        }
+        if has_changed {
+            self.counts.static_rebuilds += 1;
+            self.version += 1;
+        }
+        self.basis = Some(basis);
+        self.art = art;
+        !same_land
+    }
+
+    fn zoned(&self, city: &City) -> Drawing {
+        let mut drawing = Drawing::default();
+        for (cell, zone) in city.zones().cells().iter().enumerate() {
+            if let Some(zone) = *zone {
+                let (x, y) = (cell % self.lay.width, cell / self.lay.width);
+                let at = Point::new(x as f64, y as f64);
+                drawing.polygon(&self.lay.diamond(at), marks::zone_paint(zone));
+            }
+        }
+        drawing
+    }
+
+    fn place(&self, sprites: Vec<Sprite>, has_people: bool) -> Vec<Placed> {
+        let mut last = f64::NEG_INFINITY;
+        let place = |sprite: Sprite| {
+            let at = self.lay.logical(sprite.at);
+            let row = (has_people && at.y > last).then_some(at.y);
+            last = row.unwrap_or(last);
+            let (bounds, block) = match sprite.stand_in {
+                _ if self.has(sprite.picture.sheet) => {
+                    (Bounds::of_picture(sprite.picture, at), Drawing::default())
+                }
+                StandIn::Block(block, height) => {
+                    let base = self.lay.diamond(sprite.at);
+                    let reach = Point::new(TILE_WIDTH / 2.0 + 1.0, TILE_HEIGHT / 2.0 + 1.0);
+                    let up = Point::new(0.0, height);
+                    let bounds = Bounds {
+                        from: at - reach - up,
+                        to: at + reach,
+                    };
+                    (bounds, marks::block(block, height, base))
+                }
+                _ => (Bounds::NONE, Drawing::default()),
+            };
+            Placed {
+                sprite,
+                at,
+                bounds,
+                block,
+                row,
+                is_visible: false,
+            }
+        };
+        sprites.into_iter().map(place).collect()
+    }
+
+    /// Lets vehicles go on from where they are drawn now, unless the ground is new.
+    fn drive(&mut self, city: &City, wish: &Wish, has_new_ground: bool) {
+        let stand = Stand {
+            city,
+            art: &self.art,
+            turn: self.camera.turn(),
+        };
+        let sprites = stand.vehicles();
+        let is_next = !has_new_ground && city.tick == self.vehicle_tick + 1;
+        let is_smooth = is_next && wish.speed > 0.0 && !wish.is_still && self.has(Sheet::Vehicles);
+        // As they were last drawn.
+        let phase = self.moment.phase;
+        let before: HashMap<_, _> = self
+            .vehicles
+            .iter()
+            .map(|it| (&it.sprite.key, it))
+            .collect();
+        let mut moving = HashSet::new();
+        let mut drive = |sprite: Sprite| {
+            let at = self.lay.logical(sprite.at);
+            let from = before.get(&sprite.key).filter(|_| is_smooth);
+            let from = from.map(|car| car.at(phase)).filter(|&from| {
+                let way = at - from;
+                let distance = way.x.hypot(way.y);
+                distance > 0.01 && distance <= TILE_WIDTH * 1.5
+            });
+            let motion = from.map(|from| {
+                let has_to_wait = |cell| self.crossed.contains(&cell);
+                let is_stopping =
+                    sprite.is_queued || sprite.ahead.is_some_and(|it| has_to_wait(it.cell));
+                let pace = if is_stopping {
+                    Pace::Braking
+                } else if self.moving.contains(&sprite.key) {
+                    Pace::Steady
+                } else {
+                    Pace::PullingAway
+                };
+                if !is_stopping {
+                    moving.insert(sprite.key.clone());
+                }
+                (from, pace)
+            });
+            Car { sprite, at, motion }
+        };
+        let vehicles: Vec<_> = sprites.into_iter().map(&mut drive).collect();
+        if !vehicles.is_empty() || !self.vehicles.is_empty() {
+            self.version += 1;
+        }
+        self.vehicles = vehicles;
+        self.moving = moving;
+        self.vehicle_tick = city.tick;
+        self.motion_started = wish.now_ms;
+        self.motion_ms = TICK_MS / f64::max(1.0, wish.speed);
+    }
+
+    /// How far vehicles are on their way, from 0 to 1.
+    fn phase(&self, wish: &Wish) -> f64 {
+        let is_still = wish.speed == 0.0 || wish.is_still;
+        passed(wish.now_ms - self.motion_started, self.motion_ms, is_still)
+    }
+
+    fn signal(&mut self, city: &City) {
+        let turn = self.camera.turn();
+        let signals = self.controls.iter().filter_map(|(&cell, control)| {
+            let JunctionControl::Signal(timing) = *control else {
+                return None;
+            };
+            Some((cell, Lamps::at(timing, city.tick, turn)))
+        });
+        self.lamps = signals.collect();
+    }
+
+    fn walk(&mut self, city: &City) {
+        let vehicles: Vec<_> = self.vehicles.iter().map(|it| it.sprite.clone()).collect();
+        let travelers = self.walks.now(city, &vehicles, self.camera.turn());
+        let crossings = city.travel().crossings(city.tick);
+        let journeys = city.travel().journeys();
+        let crossing = travelers.iter().filter_map(|&(trip, traveler)| {
+            let is_crossing = traveler.doing == Doing::Crossing;
+            let journey = journeys.iter().find(|it| it.trip == trip);
+            Some(journey.filter(|_| is_crossing)?.cells[traveler.step])
+        });
+        let crossed = crossings.chain(crossing).collect();
+        if travelers != self.travelers || crossed != self.crossed {
+            self.version += 1;
+        }
+        self.travelers = travelers;
+        self.crossed = crossed;
+    }
+
+    /// Everyone that is on the screen: first those on journeys, and then the others.
+    fn people(&self, wish: &Wish, frame: u64) -> Vec<(Pose, Point)> {
+        if self.camera.zoom() < DETAIL_ZOOM {
+            return Vec::new();
+        }
+        let view = self.view(wish.screen);
+        // People stand on their point, so they are seen from farther below.
+        let near = Bounds {
+            from: view.from - Point::new(6.0, 5.0),
+            to: view.to + Point::new(6.0, 12.0),
+        };
+        let place = |pose: Pose| (pose, self.lay.logical(pose.at));
+        let travelers = self.travelers.iter().filter(|_| !wish.is_still);
+        let travelers = travelers.map(|&(_, traveler)| place(traveler.pose));
+        let travelers = travelers.filter(|&(_, at)| near.contains(at));
+        let ms = frame as f64 * 1000.0 / 30.0;
+        let strolls = self.strolls.iter().filter(|(_, it)| it.touches(view));
+        let strolls = strolls.map(|(stroll, _)| place(stroll.pose(ms, self.camera.turn())));
+        travelers.chain(strolls).take(CROWD).collect()
+    }
+
+    fn moment(&self, wish: &Wish) -> Moment {
+        let view = self.view(wish.screen);
+        let has_details = self.camera.zoom() >= DETAIL_ZOOM;
+        let is_seen = |(_, bounds): &(Stroll, Bounds)| bounds.touches(view);
+        let has_strolls =
+            has_details && self.has(Sheet::Vehicles) && self.strolls.iter().any(is_seen);
+        let phase = if self.vehicles.iter().any(|it| it.motion.is_some()) {
+            self.phase(wish)
+        } else {
+            1.0
+        };
+        let near = view.grown(LIGHT_REACH);
+        let is_lit =
+            |car: &Car| matches!(car.sprite.rig, Rig::Beacon(_)) && near.contains(car.at(phase));
+        let has_beacons = has_details && self.vehicles.iter().any(is_lit);
+        let is_crane = |it: &Placed| {
+            matches!(it.sprite.rig, Rig::Crane(_))
+                && self.has(it.sprite.picture.sheet)
+                && it.bounds.touches(view)
+        };
+        let signals = self.objects.iter().filter(|it| {
+            matches!(it.sprite.rig, Rig::Lamps)
+                && self.has(it.sprite.picture.sheet)
+                && it.bounds.touches(view)
+        });
+        let lamps = signals.map(|it| self.lamps_at(it.sprite.at)).collect();
+        let is_running = wish.speed > 0.0 && !wish.is_still;
+        Moment {
+            version: self.version,
+            camera: Some(self.camera),
+            screen: wish.screen,
+            phase,
+            strolls: has_strolls.then(|| self.street_frame()),
+            cranes: (self.objects.iter().any(is_crane)).then(|| self.crane_frame()),
+            lamps,
+            beacons: has_beacons.then(|| is_running.then(|| Beacon::frame(wish.now_ms))),
+            selected: wish.selected,
+            path: wish.path.to_vec(),
+        }
+    }
+
+    fn lamps_at(&self, Point { x, y }: Point) -> Option<Lamps> {
+        let cell = y as usize * self.lay.width + x as usize;
+        self.lamps.get(&cell).copied()
+    }
+
+    fn street_frame(&self) -> u64 {
+        (self.motion_time * 0.03).floor() as u64
+    }
+
+    fn crane_frame(&self) -> u32 {
+        ((self.motion_time % 10_000.0) * 0.024).floor() as u32
+    }
+
+    /// Draws what differs from frame to frame.
+    fn compose(&mut self, city: &City, wish: &Wish) {
+        let (view, zoom, lay) = (self.view(wish.screen), self.camera.zoom(), self.lay);
+        for placed in self.roads.iter_mut().chain(&mut self.objects) {
+            let is_near = zoom >= TREE_ZOOM || !placed.sprite.key.starts_with("tree:");
+            placed.is_visible = is_near && placed.bounds.touches(view);
+        }
+        let phase = self.moment.phase;
+        let mut lights = Drawing::default();
+        if zoom >= DETAIL_ZOOM {
+            for car in &self.vehicles {
+                let ahead = car.sprite.ahead.filter(|_| self.has(Sheet::Vehicles));
+                if ahead.is_some_and(|it| self.crossed.contains(&it.cell)) {
+                    marks::brake_lights(car.sprite.side, car.at(phase), &mut lights);
+                }
+            }
+            let near = view.grown(LIGHT_REACH);
+            for car in &self.vehicles {
+                let at = car.at(phase);
+                if let (Rig::Beacon(beacon), true) = (car.sprite.rig, near.contains(at)) {
+                    marks::beacon(beacon, self.moment.beacons.flatten(), at, &mut lights);
+                }
+            }
+        }
+        self.lights = lights;
+        let sprites: Vec<_> = self.vehicles.iter().map(|it| it.sprite.clone()).collect();
+        self.dots = marks::vehicle_dots(&sprites, lay, zoom, self.has(Sheet::Vehicles));
+        self.crowd = if self.has(Sheet::Vehicles) {
+            self.people(wish, self.moment.strolls.unwrap_or(0))
+        } else {
+            Vec::new()
+        };
+        self.way = self.tracked_way(city);
+        self.selection = charts::selection(wish.path, wish.selected, &self.camera, lay);
+        let frame = self.moment.cranes.unwrap_or(0);
+        let rig = |placed: &Placed| {
+            if !placed.is_visible || !self.has(placed.sprite.picture.sheet) {
+                return Drawing::default();
+            }
+            match placed.sprite.rig {
+                Rig::Crane(height) => marks::crane(&placed.sprite.key, height, frame),
+                Rig::Lamps => {
+                    let style = self.art.style(placed.sprite.picture);
+                    let lamps = self.lamps_at(placed.sprite.at);
+                    lamps.map_or_else(Drawing::default, |it| marks::lamps(it, style))
+                }
+                _ => Drawing::default(),
+            }
+        };
+        self.rigs = self.objects.iter().map(rig).collect();
+    }
+
+    /// The way of the journey that the player follows, and who is on it.
+    fn tracked_way(&self, city: &City) -> Drawing {
+        let mut drawing = Drawing::default();
+        let journeys = city.travel().journeys().iter();
+        let journey = self
+            .tracked
+            .and_then(|trip| journeys.rev().find(|it| it.trip == trip));
+        let traveler = self
+            .travelers
+            .iter()
+            .find(|(trip, _)| Some(*trip) == self.tracked);
+        let (Some(journey), Some((_, traveler))) = (journey, traveler) else {
+            return drawing;
+        };
+        let points = journey.cells.iter().map(|&cell| {
+            let (x, y) = (cell % self.lay.width, cell / self.lay.width);
+            self.lay.logical(Point::new(x as f64, y as f64))
+        });
+        let way = Outline::Lines(vec![points.collect()]);
+        drawing.trace(way, stroke(see_through(0x23_e5ef, 0.85), 2.0));
+        let at = self.lay.logical(traveler.pose.at) - Point::new(0.0, 4.0);
+        drawing.trace(Outline::circle(at, 8.0), stroke(solid(0xff_e16c), 1.6));
+        drawing
+    }
+
+    /// Everything to draw, from back to front.
+    pub fn frame(&self) -> Vec<Part<'_>> {
+        let view = self.view(self.moment.screen);
+        let has_waves = self.camera.zoom() >= DETAIL_ZOOM;
+        fn whole(drawing: &Drawing) -> Part<'_> {
+            Part::Drawing(drawing, Point::new(0.0, 0.0), 1.0)
+        }
+        let mut parts = vec![whole(&self.ground.base)];
+        for chunk in &self.ground.chunks {
+            if chunk.bounds.touches(view) {
+                parts.push(Part::Tiles(&chunk.tiles));
+                parts.push(whole(&chunk.surface));
+                if has_waves {
+                    parts.push(whole(&chunk.waves));
+                }
+            }
+        }
+        parts.push(whole(&self.zones));
+        let is_visible = |placed: &&Placed| placed.is_visible;
+        for road in self.roads.iter().filter(is_visible) {
+            parts.push(Part::Picture(road.sprite.picture, road.at, 1.0));
+        }
+        parts.push(whole(&self.plain_roads));
+        parts.push(whole(&self.shadows));
+        let mut people = self.people_by_row();
+        for (position, placed) in self.objects.iter().enumerate() {
+            parts.extend(people.remove(&Some(position)).unwrap_or_default());
+            if !placed.is_visible {
+                continue;
+            }
+            if self.has(placed.sprite.picture.sheet) {
+                parts.push(Part::Picture(placed.sprite.picture, placed.at, 1.0));
+                parts.push(Part::Drawing(&self.rigs[position], placed.at, SCALE));
+            } else {
+                parts.push(whole(&placed.block));
+            }
+        }
+        parts.extend(people.remove(&None).unwrap_or_default());
+        if self.has(Sheet::Vehicles) {
+            for car in &self.vehicles {
+                let at = car.at(self.moment.phase);
+                parts.push(Part::Picture(car.sprite.picture, at, 1.0));
+            }
+        }
+        for drawing in [&self.dots, &self.lights, &self.way, &self.chart.1] {
+            parts.push(whole(drawing));
+        }
+        parts.push(Part::Fixed(&self.edge));
+        parts.push(Part::Fixed(&self.selection));
+        parts.retain(|part| match part {
+            Part::Tiles(tiles) => !tiles.is_empty(),
+            Part::Drawing(drawing, ..) | Part::Fixed(drawing) => !drawing.0.is_empty(),
+            Part::Picture(..) => true,
+        });
+        parts
+    }
+
+    /// People by the position of the object that they are right behind, or `None` for those
+    /// in front of all.
+    fn people_by_row(&self) -> HashMap<Option<usize>, Vec<Part<'_>>> {
+        let rows = self.objects.iter().enumerate();
+        let rows: Vec<_> = rows.filter_map(|(at, it)| Some((it.row?, at))).collect();
+        let mut people: HashMap<_, Vec<_>> = HashMap::new();
+        for &(pose, at) in &self.crowd {
+            let row = rows.partition_point(|&(row, _)| row <= at.y);
+            let object = rows.get(row).map(|&(_, object)| object);
+            let part = Part::Picture(pose.picture, at, pose.opacity);
+            people.entry(object).or_default().push(part);
+        }
+        people
+    }
+}
+
+fn stroll_bounds(stroll: &Stroll, lay: Lay) -> Bounds {
+    let (dx, dy) = stroll.step;
+    let to = stroll.from + Point::new(dx, dy) * stroll.length;
+    let mut bounds = Bounds::NONE;
+    for at in [stroll.from, to] {
+        let at = lay.logical(at);
+        bounds.include(Bounds {
+            from: at - Point::new(6.0, 12.0),
+            to: at + Point::new(6.0, 5.0),
+        });
+    }
+    bounds
+}
+
+impl Basis {
+    fn of(stand: Stand) -> Self {
+        let city = stand.city;
+        let terrain = city.world.terrain();
+        let buildings = city.buildings().on_lots().iter();
+        let buildings = buildings.map(|(&cell, it)| (cell, it.definition.id, stand.stage(cell)));
+        let services = city
+            .services()
+            .list()
+            .iter()
+            .map(|it| (it.id.clone(), it.cell));
+        let utilities = city
+            .utilities()
+            .list()
+            .iter()
+            .map(|it| (it.id.clone(), it.cell));
+        let depots = city.transit().fleet().depots().iter();
+        let depots = depots.map(|(number, it)| (number.to_string(), it.cell));
+        Self {
+            elevation: terrain.elevation.clone(),
+            surface_water: terrain.surface_water.clone(),
+            buildable: terrain.buildable.clone(),
+            roads: city.roads().cells().to_vec(),
+            zones: city.zones().cells().to_vec(),
+            buildings: buildings.collect(),
+            facilities: services.chain(utilities).chain(depots).collect(),
+            crashes: city.crash_markers(),
+            controls: controls(city),
+        }
+    }
+}

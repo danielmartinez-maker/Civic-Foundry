@@ -1,0 +1,138 @@
+//! How well services reach buildings, from `ServiceOverlayLayer.ts`.
+
+use prism_city::city::City;
+use prism_city::service_reports::LandfillReadiness;
+use prism_city::waste_sites::LANDFILL_VOLUME;
+
+use super::{Mark, Overlay, Place};
+use crate::numbers::{fixed, plain};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServiceView {
+    Quality,
+    Fire,
+    Police,
+    Healthcare,
+    Education,
+    Garbage,
+    /// Whether waste depots could close.
+    Landfills,
+}
+
+/// How many waste depots the legend describes.
+const DEPOTS_SHOWN: usize = 3;
+
+pub fn overlay(city: &City, view: ServiceView) -> Overlay {
+    let legend = match view {
+        ServiceView::Quality => "Combined service quality: 0% unserved → 100% well served.",
+        ServiceView::Fire => "Fire safety: 0% poor response/access → 100% strong protection.",
+        ServiceView::Police => "Police safety: 0% poor response/access → 100% strong protection.",
+        ServiceView::Healthcare => {
+            "Healthcare access: 0% unreachable/saturated → 100% strong access."
+        }
+        ServiceView::Education => {
+            "Education access: 0% unreachable/overcrowded → 100% strong access."
+        }
+        ServiceView::Garbage => {
+            "Garbage cleanliness: 0% severe collection failure → 100% reliable collection."
+        }
+        ServiceView::Landfills => return landfills(city),
+    };
+    let sites = city.sites();
+    let marks = sites.iter().map(|site| {
+        let quality = city.quality_at(site.cell);
+        let quality = quality.map_or(0.0, |it| match view {
+            ServiceView::Fire => it.fire_safety,
+            ServiceView::Police => it.police_safety,
+            ServiceView::Healthcare => it.healthcare_access,
+            ServiceView::Education => it.education_access,
+            ServiceView::Garbage => it.garbage_cleanliness,
+            ServiceView::Quality | ServiceView::Landfills => it.combined,
+        });
+        Mark::share(site.cell, quality)
+    });
+    Overlay {
+        legend: legend.to_owned(),
+        marks: marks.collect(),
+    }
+}
+
+/// Waste with up to two digits after the point.
+fn units(waste: f64) -> String {
+    if waste > 0.0 && waste < 0.01 {
+        return "<0.01".to_owned();
+    }
+    let text = fixed(waste, 2);
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    text.to_owned()
+}
+
+fn landfill_mark(depot: &LandfillReadiness) -> Mark {
+    let (value, label) = if depot.queued > 0.0 || depot.buried > 0.0 {
+        (0.0, "Waste on site")
+    } else if depot.lacks_replacement() {
+        (0.5, "No spare")
+    } else {
+        (1.0, "Review")
+    };
+    Mark {
+        place: Place::Cell(depot.cell),
+        value,
+        label: label.to_owned(),
+    }
+}
+
+fn blockers(depot: &LandfillReadiness) -> Vec<&'static str> {
+    let blockers = [
+        (depot.queued > 0.0, "queued waste to divert"),
+        (depot.buried > 0.0, "buried waste remains"),
+        (depot.lacks_replacement(), "no spare room after diversion"),
+    ];
+    let blockers = blockers.into_iter().filter(|&(is_there, _)| is_there);
+    blockers.map(|(_, name)| name).collect()
+}
+
+fn landfills(city: &City) -> Overlay {
+    let depots = city.landfill_readiness();
+    if depots.is_empty() {
+        return Overlay {
+            legend:
+                "No civic waste depots. Place a Waste depot to assess modeled closure readiness."
+                    .to_owned(),
+            marks: Vec::new(),
+        };
+    }
+    let marks = depots.iter().map(landfill_mark).collect();
+
+    // Those with the most trouble first.
+    let mut worst: Vec<_> = depots.iter().map(|it| (it, blockers(it))).collect();
+    worst.sort_by_key(|(_, blockers)| std::cmp::Reverse(blockers.len()));
+    let width = city.world.terrain().grid.width;
+    let described = worst.iter().take(DEPOTS_SHOWN).map(|(depot, blockers)| {
+        format!(
+            "({}, {}) {} queued · {}/{} deposited · {} spare elsewhere. {}.",
+            depot.cell % width,
+            depot.cell / width,
+            units(depot.queued),
+            units(depot.buried),
+            plain(LANDFILL_VOLUME),
+            units(depot.room_elsewhere),
+            if blockers.is_empty() {
+                "No modeled storage blocker".to_owned()
+            } else {
+                blockers.join(", ")
+            }
+        )
+    });
+    let mut described: Vec<_> = described.collect();
+    if depots.len() > DEPOTS_SHOWN {
+        described.push(format!("+{} other depots.", depots.len() - DEPOTS_SHOWN));
+    }
+    Overlay {
+        legend: format!(
+            "Waste units. {} Storage estimate, not a closure approval. Haul access and staffing are not assessed.",
+            described.join(" ")
+        ),
+        marks,
+    }
+}

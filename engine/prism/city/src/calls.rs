@@ -227,6 +227,14 @@ impl Calls {
         self.0.open_by_name()
     }
 
+    /// The next patient to get an ambulance.
+    pub fn next_patient(&self, tick: u64) -> Option<&Call> {
+        let patients = self.open().into_iter().filter(|call| {
+            call.kind == CallKind::Medical && call.status == SavedCallStatus::Waiting
+        });
+        patients.min_by(|a, b| a.order(b, tick))
+    }
+
     pub(crate) fn all(&self) -> Vec<&Call> {
         self.0.all_by_name()
     }

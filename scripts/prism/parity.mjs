@@ -1,4 +1,5 @@
 /** Checks that Rust and TypeScript worlds and floods agree on every bit. */
+import { Graphics, ParticleContainer, Sprite, Texture } from "pixi.js";
 import assert from "node:assert/strict";
 import { checkOperatingCredit } from "./credit-test.mjs";
 
@@ -53,6 +54,66 @@ import {
 } from "../../src/world/generation/ScenarioWorldDefinition.ts";
 import { FloodModel } from "../../src/world/hydrology/FloodModel.ts";
 import { HydrologyModel } from "../../src/world/hydrology/HydrologyModel.ts";
+import { mapEconomyOverlay } from "../../src/rendering/EconomyOverlayLayer.ts";
+import { mapLandHousingOverlay } from "../../src/rendering/LandHousingOverlayLayer.ts";
+import { mapServiceOverlay } from "../../src/rendering/ServiceOverlayLayer.ts";
+import { mapTrafficOverlay } from "../../src/rendering/TrafficOverlayLayer.ts";
+import { mapTransitOverlay } from "../../src/rendering/TransitOverlayLayer.ts";
+import { AssetRegistry } from "../../src/rendering/assets/AssetRegistry.ts";
+import { PASS_A_ASSET_MANIFEST } from "../../src/rendering/assets/PassAAssetManifest.ts";
+import {
+  crossingTraffic,
+  journeyPose,
+  streetPose,
+  streetRoutes,
+} from "../../src/rendering/assets/VehicleVisuals.ts";
+import {
+  roadCommands,
+  terrainCommands,
+} from "../../src/rendering/passes/GroundRenderPass.ts";
+import { objectCommands } from "../../src/rendering/passes/ObjectRenderPass.ts";
+import { GpuWorldRenderer } from "../../src/rendering/gpu/GpuWorldRenderer.ts";
+import { vehicleCommands } from "../../src/rendering/VehicleRenderer.ts";
+import { GameApp } from "../../src/app/GameApp.ts";
+import { TransitPanelController } from "../../src/ui/TransitPanel.ts";
+import { ToolController } from "../../src/ui/ToolController.ts";
+import { escapeHtml } from "../../src/ui/escapeHtml.ts";
+import { DevelopmentPolicyPanel } from "../../src/ui/DevelopmentPolicyPanel.ts";
+import { EconomyPanel } from "../../src/ui/EconomyPanel.ts";
+import {
+  HouseholdsPeoplePanel,
+  LandHousingPanel,
+  RealEstateFinancePanel,
+  captureHousingComparison,
+  collectHouseholdsPeople,
+  collectRealEstateFinance,
+  renderHousingComparison,
+} from "../../src/ui/LandHousingPanel.ts";
+import {
+  inspectCell,
+  inspectParcelAt,
+  describeServiceDistrict,
+  parseTerrainSculptRequest,
+  renderCurbRegulationEditor,
+  renderSignalTimingEditor,
+  renderTerrainSculptEditor,
+  inspectParcelJourney,
+  inspectStopJourney,
+  inspectTransitLine,
+  inspectTransitVehicle,
+} from "../../src/ui/Inspector.ts";
+import {
+  HudView,
+  collectHudMetrics,
+  installClimateScenarioPreview,
+  installStormSurfacePreview,
+} from "../../src/ui/Hud.ts";
+import {
+  collectTransitOperations,
+  intermodalTransferText,
+  transitFareSettlementText,
+  TransitOperationsPanel,
+} from "../../src/ui/TransitPanel.ts";
 import { TerrainGrid } from "../../src/world/terrain/TerrainGrid.ts";
 import {
   generatedWorld,
@@ -63,7 +124,9 @@ import {
 } from "./cases.mjs";
 import {
   CLOSING_REFUSALS,
+  CONTROLS,
   DEPARTMENTS,
+  OVERLAYS,
   RENEWAL_REFUSALS,
   ROAD_REFUSALS,
   CONTROL_REFUSALS,
@@ -71,6 +134,7 @@ import {
   CURB_REFUSALS,
   RESURFACE_REFUSALS,
   WORKS_REFUSALS,
+  TOOLS,
   TRANSIT_MODES,
   UTILITY_REFUSALS,
 } from "./city.mjs";
@@ -4806,7 +4870,12 @@ function congestion(core, carriageways) {
     recentOutcomes,
     activeVehicles.length,
   );
-  const worstBottlenecks = report.worstBottlenecks.map(wayOf);
+  const worstBottlenecks = report.worstBottlenecks.map((edge) =>
+    Array.from(
+      edge.matchAll(/(\d+),(\d+)/g),
+      ([, x, y]) => Number(y) * core.terrain.width + Number(x),
+    ),
+  );
   return { streets, report: { ...report, worstBottlenecks } };
 }
 
@@ -6095,12 +6164,21 @@ function compareBroken(save, breaks, oddities) {
 const COVERAGE_TOWNS = 80;
 const COVERAGE_STEPS = 15;
 
-/** A town with all kinds of buildings and services along several streets. */
-function townWithServices(random, town, hasServices = true, preset = "plain") {
+/**
+ * A town with all kinds of buildings and services along several streets, and with rows
+ * of open land at its edge if there is `room`.
+ */
+function townWithServices(
+  random,
+  town,
+  hasServices = true,
+  preset = "plain",
+  room = 0,
+) {
   const pick = (items) => items[random.nextInt(items.length)];
   const [width, height] = [8 + random.nextInt(9), 8 + random.nextInt(7)];
   const core = new SimulationCore({
-    worldConfig: { width, height, preset },
+    worldConfig: { width, height: height + room, preset },
     seed: 9_300 + town,
     startingFunds: 1e8,
   });
@@ -7896,6 +7974,872 @@ function compareImports() {
   return `${texts.length - count} imported maps (${count} refused by both)`;
 }
 
+/** What the game shows in the panels that Rust can show too. */
+const PANEL_TEXTS = {
+  economy: (core) =>
+    new EconomyPanel().render(
+      core.economyDomain.snapshot(core.clock.tick, {
+        includeStockSpoilage: true,
+      }),
+      core.firmAccounts,
+      core.skilledLabor.latest(),
+      core.economyDomain.firms.list(),
+      core.unemploymentDuration.snapshot(),
+    ),
+  policy: (core) =>
+    new DevelopmentPolicyPanel().render(core.developmentPolicySnapshot),
+  "transit operations": (core) =>
+    new TransitOperationsPanel().render(collectTransitOperations(core)),
+  fares: transitFareSettlementText,
+  housing: housingText,
+  people: (core) =>
+    new HouseholdsPeoplePanel().render(collectHouseholdsPeople(core)),
+  finance: (core) =>
+    new RealEstateFinancePanel().render(collectRealEstateFinance(core)),
+  hud: hudText,
+};
+
+const HUD_METERS = ["power", "water", "garbage"];
+const HUD_DEMAND = ["residential", "commercial", "industrial"];
+
+/** What `HudView` writes on its page, as the lines that Rust gives. */
+function hudText(core) {
+  const lines = [];
+  const element = (dataset) => ({
+    dataset,
+    set textContent(text) {
+      lines.push(`${dataset.hud}\t${text}`);
+    },
+    style: {
+      getPropertyValue: () => "",
+      setProperty: (_, level) =>
+        lines.push(`${dataset.meter ?? dataset.demand}\t${level}`),
+    },
+    toggleAttribute() {},
+    setAttribute: (_, sign) => lines.push(`trend\t${sign}`),
+  });
+  const stats = { innerHTML: "" };
+  const trend = element({});
+  const page = {
+    querySelectorAll: (which) =>
+      which === "[data-hud]"
+        ? [
+            "tick",
+            ...[...stats.innerHTML.matchAll(/data-hud="([^"]+)"/g)].map(
+              ([, hud]) => hud,
+            ),
+          ].map((hud) => element({ hud }))
+        : which === "[data-meter]"
+          ? HUD_METERS.map((meter) => element({ meter }))
+          : HUD_DEMAND.map((demand) => element({ demand })),
+    querySelector: () => trend,
+  };
+  new HudView(page, stats).update(collectHudMetrics(core));
+  return lines.sort().join("\n");
+}
+
+// As in `LandHousingUiController`.
+function housingText(core) {
+  const { tick } = core.clock;
+  return new LandHousingPanel().render(
+    core.landHousingMarketSnapshot,
+    core.housingChoiceSnapshot,
+    core.housingTenureSnapshot,
+    core.housingRelocationSnapshot,
+    core.redevelopmentPressureSnapshot,
+    core.redevelopmentExecutionSnapshot,
+    {
+      ...core.realEstate.summary(),
+      units: core.residentialUnitStock(),
+      owners: core.realEstate.kindCounts(),
+      markets: core.propertyMarkets.summary(),
+      mortgages: core.mortgages.summary(),
+      development: core.developmentFinance.summary(tick),
+      planning: core.planning.summary(tick),
+      redevelopment: core.redevelopmentSafeguards.summary(),
+    },
+    core.peopleSummary(),
+  );
+}
+
+function comparePanels(name, core, city) {
+  // By row, so that a failure shows the one that differs.
+  const rows = (html) => html.split(/(?<=<\/div>)/);
+  for (const [panel, text] of Object.entries(PANEL_TEXTS)) {
+    const inRust = city.panel(panel);
+    const shown =
+      panel === "hud" ? inRust.split("\n").sort().join("\n") : inRust;
+    assertSame(`${name} ${panel}`, rows(text(core)), rows(shown));
+  }
+}
+
+const INSPECTED = new Set([
+  "building",
+  "road",
+  "terrain",
+  "transit-stop",
+  "transit-depot",
+  "service",
+  "utility",
+]);
+
+/** Whether the game has measured all traffic that leaves a cell. */
+function isMeasured(core, x, y) {
+  const graph = core.transportationGraph;
+  const node = graph.findNodeAt(x, y);
+  const edges = node ? graph.outgoingEdges(node.id) : [];
+  const { edgeMetrics } = core.traffic;
+  return edges.every(({ id }) => edgeMetrics.some((it) => it.edgeId === id));
+}
+
+/** What a player might type about earthworks. */
+function earthworksDraft(random) {
+  const pick = (list) => list[random.nextInt(list.length)];
+  return {
+    operation: pick(["raise", "raise", "lower", "lower", "level", "dig"]),
+    amountMeters: pick(["1", "0.25", "2.5", "10", "11", "0.0001", "", "<a>"]),
+    radius: pick(["0", "0", "1", "3", "4", "0.5", " ", '"']),
+  };
+}
+
+/** Clicks on cells, `step` apart. */
+function compareInspector(name, core, city, step = 1) {
+  const { width, height } = core.terrain;
+  const random = new SeededRandom(core.clock.tick);
+  for (let cell = core.clock.tick % step; cell < width * height; cell += step) {
+    const [x, y] = [cell % width, Math.floor(cell / width)];
+    // The game remembers how old someone was when a player first looked at a building.
+    core.personPlanCache = null;
+    const { kind, title, lines } = inspectCell(core, x, y);
+    if (random.nextInt(8) === 0)
+      assertSame(
+        `${name} parcel at ${x}, ${y}`,
+        inspectParcelAt(core, x, y),
+        city.inspectParcel(cell),
+      );
+    if (random.nextInt(8) === 0 || core.intersectionControlAt(x, y)) {
+      const draft = earthworksDraft(random);
+      assertSame(
+        `${name} editors at ${x}, ${y}`,
+        [
+          renderTerrainSculptEditor(core, x, y, draft),
+          renderSignalTimingEditor(core, x, y),
+          renderCurbRegulationEditor(core, x, y),
+        ],
+        city.editors(cell, draft),
+      );
+    }
+    if (!INSPECTED.has(kind)) continue;
+    let shown = [kind, title, ...lines];
+    let inRust = city.inspectCell(cell).split("\n");
+    if (kind === "road" && !isMeasured(core, x, y)) {
+      // Until the next tick, the game says that traffic stands still on new streets.
+      const isFlow = (line) =>
+        /^(Traffic volume|Congestion|Average speed): /.test(line);
+      shown = shown.filter((line) => !isFlow(line));
+      inRust = inRust.filter((line) => !isFlow(line));
+    }
+    if (
+      lines.some((line) =>
+        /^Relative road noise: waiting|^Traffic snapshot covers/.test(line),
+      )
+    ) {
+      // The game does not hear new streets until the next tick either.
+      const isNoise = (line) =>
+        /^(Relative road noise|Strongest nearby road segment): |^Traffic snapshot covers/.test(
+          line,
+        );
+      shown = shown.filter((line) => !isNoise(line));
+      inRust = inRust.filter((line) => !isNoise(line));
+    }
+    assertSame(`${name} inspector at ${x}, ${y}`, shown, inRust);
+  }
+  assertSame(
+    `${name} districts`,
+    core.serviceDistrictReports().flatMap(describeServiceDistrict),
+    city.districts(),
+  );
+  const transit = [
+    ...core.transit.listLines().map(({ id }) => inspectTransitLine(core, id)),
+    ...core.mobility.vehicles
+      .listVehicles()
+      .map(({ id }) => inspectTransitVehicle(core, id)),
+  ];
+  for (const { kind, title, lines } of transit) {
+    const id = lines[0].slice("ID: ".length);
+    assertSame(
+      `${name} inspector of ${id}`,
+      [kind, title, ...lines],
+      city.inspectTransit(id).split("\n"),
+    );
+  }
+}
+
+/** A page element that turns into HTML the way that Rust writes it. */
+class Drawn {
+  #attributes = new Map();
+  children = [];
+  listeners = {};
+  dataset = new Proxy(
+    {},
+    {
+      set: (_, name, value) => {
+        const dashed = name.replace(/[A-Z]/g, (it) => `-${it.toLowerCase()}`);
+        this.#attributes.set(`data-${dashed}`, value);
+        return true;
+      },
+    },
+  );
+
+  constructor(tag) {
+    this.tag = tag;
+    for (const [property, attribute] of Object.entries({
+      className: "class",
+      type: "type",
+      disabled: "disabled",
+      reversed: "reversed",
+      start: "start",
+      id: "id",
+      tabIndex: "tabindex",
+      required: "required",
+      min: "min",
+      max: "max",
+      step: "step",
+      checked: "checked",
+    }))
+      Object.defineProperty(this, property, {
+        get: () => {
+          const value = this.#attributes.get(attribute) ?? false;
+          return value === "" || value;
+        },
+        set: (value) => {
+          if (value === false) this.#attributes.delete(attribute);
+          else
+            this.#attributes.set(attribute, value === true ? "" : `${value}`);
+        },
+      });
+  }
+
+  setAttribute(name, value) {
+    this.#attributes.set(name, value);
+  }
+
+  set textContent(text) {
+    this.children = text === "" ? [] : [text];
+  }
+
+  get textContent() {
+    return this.children.map((it) => it.textContent ?? it).join("");
+  }
+
+  append(...children) {
+    this.children.push(...children);
+  }
+
+  add(child) {
+    this.append(child);
+  }
+
+  remove() {}
+
+  replaceChildren(...children) {
+    this.children = children;
+  }
+
+  addEventListener(type, listener) {
+    this.listeners[type] = listener;
+  }
+
+  /** Everything inside, outermost first. */
+  *all() {
+    for (const child of this.children)
+      if (child instanceof Drawn) {
+        yield child;
+        yield* child.all();
+      }
+  }
+
+  buttons() {
+    return [...this.all()].filter(({ tag }) => tag === "button");
+  }
+
+  get inner() {
+    return this.children.map((it) => it.html ?? escapeHtml(it)).join("");
+  }
+
+  get html() {
+    const attributes = [...this.#attributes].map(
+      ([name, value]) => ` ${name}="${escapeHtml(value)}"`,
+    );
+    if (this.isChosen) attributes.push(' selected=""');
+    const start = `<${this.tag}${attributes.join("")}>`;
+    if (this.tag === "input") return start;
+    return `${start}${this.inner}</${this.tag}>`;
+  }
+}
+
+class DrawnSelect extends Drawn {
+  #value = "";
+
+  set value(value) {
+    this.#value = value;
+    for (const option of this.children)
+      option.isChosen = option.value === value;
+  }
+
+  get value() {
+    return this.#value;
+  }
+}
+
+class DrawnOption extends Drawn {
+  constructor(label, value) {
+    super("option");
+    this.value = value;
+    this.setAttribute("value", value);
+    this.textContent = label;
+  }
+}
+
+/** Runs `use` with the game's own window around a city, without a browser. */
+function withApp(core, use) {
+  const parts = {};
+  const app = Object.create(GameApp.prototype);
+  Object.assign(app, {
+    core,
+    operatingGrade: (settlement) => engine.operatingGrade(settlement),
+    inspector: new Drawn("div"),
+    required: (name) => (parts[name] ??= new Drawn("div")),
+    renderInspector() {},
+    flash: (message, kind) => {
+      app.message = message;
+      app.isRefused = kind === "error";
+    },
+    focusMapCell: (x, y) => (app.focus = [x, y]),
+  });
+  const names = ["document", "Option", "HTMLButtonElement"];
+  const before = names.map((name) => globalThis[name]);
+  globalThis.document = {
+    createElement: (tag) => new (tag === "select" ? DrawnSelect : Drawn)(tag),
+    createTextNode: (text) => text,
+  };
+  globalThis.Option = DrawnOption;
+  globalThis.HTMLButtonElement = Drawn;
+  try {
+    return use(app, parts);
+  } finally {
+    names.forEach((name, index) => (globalThis[name] = before[index]));
+  }
+}
+
+/** By element, so that a failure shows the one that differs. */
+const elements = (html) => html.split(/(?<=<\/\w+>)/);
+
+/** The budget page, with other tax rates now and then. */
+function compareBudget(name, core, city, random) {
+  const same = (what, shown, inRust) =>
+    assertSame(`${name} ${what}`, elements(shown), elements(inRust));
+  withApp(core, (app, parts) => {
+    app.renderDepotOperatingReserve();
+    app.renderRecentCashAudit();
+    app.renderRoadAccessAudit();
+    const { textContent } = parts["[data-depot-reserve]"];
+    assertSame(`${name} reserve`, textContent, city.panel("depot reserve"));
+    for (const [part, panel] of [
+      ["[data-cash-audit-result]", "cash audit"],
+      ["[data-municipal-cash-statement]", "cash statement"],
+    ])
+      same(panel, parts[part].inner, city.panel(panel));
+    const roads = parts["[data-road-access-audit]"];
+    const places = [];
+    const access = city
+      .panel("road access")
+      .replace(/ data-x="(\d+)" data-y="(\d+)"/g, (_, x, y) => {
+        places.push([Number(x), Number(y)]);
+        return "";
+      });
+    same("road access", roads.inner, access);
+    const focus = roads.buttons().map((button) => {
+      button.listeners.click();
+      return app.focus;
+    });
+    assertSame(`${name} places without a way out`, focus, places);
+
+    const rate = () => (random.nextInt(9) ? random.nextInt(26) / 100 : 0.26);
+    for (const draft of [
+      null,
+      { residential: rate(), commercial: rate(), industrial: rate() },
+    ]) {
+      const rates = draft ?? core.taxes.getRates();
+      app.renderTaxScenario(rates, draft !== null);
+      const { inner } = parts["[data-tax-scenario-summary]"];
+      same("taxes", inner, city.taxPreview(draft) ?? "");
+    }
+  });
+}
+
+/** What the game tells by itself, and what the page shows of some lines. */
+function compareStatus(name, core, city, random) {
+  withApp(core, (app, parts) => {
+    app.activeAlertKeys = new Set();
+    app.notification = { classList: { contains: () => false } };
+    const alerts = [];
+    while (app.message !== null) {
+      app.message = null;
+      app.renderServiceAlerts();
+      if (app.message) alerts.push(app.message);
+    }
+    const keys = [...app.activeAlertKeys];
+    const since = Math.max(0, core.clock.tick - random.nextInt(400));
+    app.lastAnnouncedCrashTick = since;
+    app.announceCrashes();
+    const crash = app.message && [app.lastAnnouncedCrashTick, app.message];
+    assertSame(
+      `${name} alerts`,
+      { alerts: alerts.map((text, index) => [keys[index], text]), crash },
+      city.alerts(since),
+    );
+
+    app.root = { querySelector: app.required };
+    const ids = core.transit.listLines().map(({ id }) => id);
+    for (const id of ["", ...ids].filter((id) => !id || !random.nextInt(3))) {
+      app.required("[data-transit-line]").value = id;
+      app.renderTransitPanel();
+      const part = (what) => parts[`[data-transit-${what}]`];
+      const isOn = (it) => String(it !== false);
+      const shown = [
+        part("summary").innerHTML,
+        part("line").innerHTML,
+        part("vehicle").innerHTML,
+        part("origin").innerHTML,
+        part("origin").value,
+        part("destination").value,
+        part("append-stop").innerHTML,
+        String(part("append-stop").disabled === false),
+        part("remove-stop").innerHTML,
+        String(part("origin").disabled === false),
+        parts["#transit-route-help"].textContent,
+        part("headway").value,
+        part("fare").value,
+        part("fleet").value,
+        isOn(part("enabled").checked),
+      ];
+      const inRust = city.lineForm(Number(id.split(":")[1] ?? 0));
+      assertSame(`${name} line ${id}`, shown, inRust.split("\n"));
+    }
+  });
+}
+
+/** Uses a tool from a cell in the game and in Rust. */
+function useTool(name, core, city, random, x, y) {
+  const { width, height } = core.terrain;
+  const tool = TOOLS[random.nextInt(TOOLS.length)];
+  const end = {
+    x: Math.min(width - 1, Math.max(0, x + random.nextInt(9) - 4)),
+    y: Math.min(height - 1, Math.max(0, y + random.nextInt(9) - 4)),
+  };
+  const start = { x, y };
+  const cells = [start, end].map((at) => at.y * width + at.x);
+  return withApp(core, (app, parts) => {
+    app.message = "";
+    app.isRefused = false;
+    app.tools = new ToolController();
+    app.tools.setTool(tool);
+    app.renderTransitPanel = () => {};
+    app.renderer = { canvas: { hasPointerCapture: () => false } };
+    if (tool.startsWith("zone-")) {
+      app.zoneDrag = { start, end, pointer: null };
+      app.previewZone(end);
+      const [painted, skipped] = city.zoneArea(tool, ...cells);
+      assert.equal(
+        parts["[data-tool-hint]"].textContent,
+        `${painted} to zone, ${skipped} skipped. Enter to apply, Esc to cancel.`,
+        name,
+      );
+      app.commitZone(end);
+    } else if (tool.startsWith("road-")) {
+      const path = [];
+      for (let at = x; at !== end.x; at += Math.sign(end.x - x))
+        path.push({ x: at, y });
+      for (let at = y; at !== end.y; at += Math.sign(end.y - y))
+        path.push({ x: end.x, y: at });
+      path.push(end);
+      const { ok, reason } = app.tools.applyPath(core, path);
+      app.isRefused = !ok;
+      app.message = ok ? `Built ${path.length} road cells.` : reason;
+    } else app.applyCell(end);
+    const inRust = city.useTool(tool, ...cells);
+    assertSame(
+      `${name} ${tool}`,
+      { ok: !app.isRefused, message: app.message },
+      inRust,
+    );
+    return { tool, ok: inRust.ok };
+  });
+}
+
+/** Changes a line in the game and in Rust, sometimes in ways that are refused. */
+function changeLine(name, core, city, random) {
+  const pick = (list) => list[random.nextInt(list.length)];
+  const panel = new TransitPanelController(core);
+  const lines = core.transit.listLines().map(({ id }) => id);
+  const stops = core.transit.listStops().map(({ id }) => id);
+  const line = pick([...lines, ...lines, "transit-line:999"]);
+  const stop = pick([...stops, ...stops, "transit-stop:999"]);
+  const number = (id) => Number(id.split(":")[1]);
+  const what = pick(["append", "remove", "settings", "settings"]);
+  let inGame, inRust;
+  if (what === "settings") {
+    const settings = {
+      headwayTicks: pick([20, 45, 80, 600, 19, 601, 45.5, NaN]),
+      fare: pick([0, 1.1, 2.29, 20, 20.01, -1, 2.505, NaN]),
+      fleetLimit: pick([0, 1, 3, 50, 51, -1, 1.5]),
+      enabled: random.nextInt(3) > 0,
+    };
+    inGame = panel.applyLineConfig(line, settings);
+    inRust = city.configureLine(number(line), settings);
+  } else {
+    const isKept = what === "append";
+    inGame = isKept
+      ? panel.appendStop(line, stop)
+      : panel.removeStop(line, stop);
+    inRust = city.changeLineStop(number(line), number(stop), isKept);
+  }
+  assert.equal(inRust, inGame.reason ?? "", `${name} line ${what}`);
+  return { what, ok: inGame.ok };
+}
+
+/** What players can change about some cells. Returns how often there was something. */
+function compareControls(name, core, city, random) {
+  const { width, height } = core.terrain;
+  const found = {};
+  const pick = (list) => list[random.nextInt(list.length)];
+  const cells = [
+    ...core.services.listFacilities(),
+    ...core.utilities.listFacilities(),
+    ...core.transit.listStops(),
+    ...core.economyDomain.trade.listGateways(),
+  ].filter(() => random.nextInt(3) === 0);
+  const roads = core.roads.list();
+  for (let look = 0; look < 5; look++) {
+    if (roads.length) cells.push(pick(roads));
+    cells.push({ x: random.nextInt(width), y: random.nextInt(height) });
+  }
+  for (const { x, y } of cells) {
+    const cell = y * width + x;
+    const where = `${name} at ${x}, ${y}`;
+    withApp(core, (app) => {
+      app.tools = new ToolController();
+      app.selected = { x, y };
+      const quotes = inspectCell(core, x, y).renewals;
+      const stop = core.transit.getStopAt(x, y);
+      const parcel = app.tools.parcelIdAt(core, x, y);
+      const binds = {
+        renewals: () => quotes?.length && app.bindFacilityRenewals(quotes),
+        landfill: () => app.bindLandfillDecommission(x, y),
+        resurfacing: () => app.bindRoadMaintenance(),
+        "road works": () => app.bindRoadWorksControls(),
+        "left turns": () => app.bindPrivateCarTurnControls(),
+        feeder: () => app.bindAlternatePowerIsolation(),
+        "stop journey": () => stop && app.bindStopJourney(stop.id),
+        "parcel journey": () => parcel && app.bindParcelJourney(parcel),
+      };
+      for (const control of CONTROLS) {
+        app.inspector = new Drawn("div");
+        binds[control]();
+        const { inner } = app.inspector;
+        if (inner) found[control] = (found[control] ?? 0) + 1;
+        assertSame(
+          `${where}, ${control}`,
+          elements(inner),
+          elements(city.control(control, cell)),
+        );
+        if (control !== "road works") continue;
+        for (const row of app.inspector.children[0]?.children ?? []) {
+          if (row.tag !== "div") continue;
+          const [, , preview, outcome] = row.children;
+          preview.listeners.click();
+          const [, toX, toY] = /\((\d+), (\d+)\)/.exec(preview.textContent);
+          assertSame(
+            `${where}, closure to ${toX}, ${toY}`,
+            outcome.textContent,
+            city.closure(cell, Number(toY) * width + Number(toX)),
+          );
+        }
+      }
+
+      app.inspector = new Drawn("div");
+      app.bindServiceDistricts({ x, y });
+      const [page] = app.inspector.children;
+      if (!page) {
+        assertSame(`${where}, districts`, "", city.districtPage(cell));
+        return;
+      }
+      page.open = true;
+      page.listeners.toggle();
+      const same = (what, ...shown) =>
+        assertSame(
+          `${where}, ${what}`,
+          elements(page.html),
+          elements(city.districtPage(cell, ...shown)),
+        );
+      same("districts");
+      const inside = [...page.all()];
+      const select = inside.find(({ tag }) => tag === "select");
+      const shown = random.nextInt(select.children.length);
+      select.value = select.children[shown].value;
+      select.listeners.change();
+      const citywide = inside.find(({ tag }) => tag === "input");
+      citywide.checked = random.nextInt(2) === 1;
+      citywide.listeners.change();
+      same("another district", shown, citywide.checked !== false);
+      if (page.html.includes("<li>"))
+        found.procurement = (found.procurement ?? 0) + 1;
+    });
+  }
+  return found;
+}
+
+/**
+ * Who wants to build in some cells, and the loans of those who live there. Accepts some
+ * cheaper loans. Returns how many of each there were.
+ */
+function compareProperties(name, core, city, random) {
+  const { width, height } = core.terrain;
+  const found = { bids: 0, offers: 0, loans: 0 };
+  const buildings = core.buildings.list();
+  const cells = [];
+  for (let look = 0; look < 8; look++) {
+    cells.push(random.nextInt(width * height));
+    if (!buildings.length) continue;
+    const { x, y } = buildings[random.nextInt(buildings.length)];
+    cells.push(y * width + x);
+  }
+  const tools = new ToolController();
+  for (const cell of cells) {
+    const at = { x: cell % width, y: Math.floor(cell / width) };
+    const where = `${name} at ${at.x}, ${at.y}`;
+    withApp(core, (app) => {
+      const parcel = tools.parcelIdAt(core, at.x, at.y);
+      app.bindDevelopmentAuction(at, parcel ?? undefined);
+      const [auction] = app.inspector.children;
+      auction.open = true;
+      auction.listeners.toggle();
+      // The game forgets its last auction when it takes back an edit.
+      const isKnown = core.developerMarket.auctionTick !== null;
+      const inRust = city.auction(cell, parcel);
+      if (isKnown || !inRust.includes("Last auction")) {
+        if (auction.html.includes("<li>")) found.bids += 1;
+        assertSame(
+          `${where}, auction`,
+          elements(auction.html),
+          elements(inRust),
+        );
+      }
+
+      app.inspector = new Drawn("div");
+      app.bindMortgageRefinancing(at);
+      const [loans] = app.inspector.children;
+      if (!loans) {
+        assertSame(`${where}, loans`, "", city.loans(cell, 0));
+        return;
+      }
+      loans.open = true;
+      loans.listeners.toggle();
+      const pages = Number(/Page 1 of (\d+)/.exec(loans.html)[1]);
+      for (let page = 0; page < pages; page++) {
+        if (page) loans.buttons().at(-1).listeners.click();
+        assertSame(
+          `${where}, loans, page ${page}`,
+          elements(loans.html),
+          elements(city.loans(cell, page)),
+        );
+        found.loans += 1;
+      }
+      const { quotes } = core.mortgageRefinancePageAt(at.x, at.y, 0, true);
+      const offers = quotes.flatMap((it, index) => (it.eligible ? index : []));
+      if (offers.length === 0 || random.nextInt(3)) return;
+      const position = offers[random.nextInt(offers.length)];
+      const { ok } = core.refinanceMortgageAt(at.x, at.y, quotes[position]);
+      assert.ok(ok, `${where}, the offer stands`);
+      assert.equal(city.replaceLoan(cell, 0, position), "", where);
+      found.offers += 1;
+    });
+  }
+  return found;
+}
+
+/** Just enough of a page to use the game's own forms without a browser. */
+function openForm(install, core) {
+  const made = [];
+  const element = () => {
+    const parts = {};
+    const it = {
+      childNodes: [],
+      listeners: {},
+      addEventListener: (type, listener) => (it.listeners[type] = listener),
+      after() {},
+      hasChildNodes: () => it.childNodes.length > 0,
+      querySelector: (name) => (parts[name] ??= element()),
+      replaceChildren: (...children) => (it.childNodes = children),
+    };
+    return it;
+  };
+  const page = element();
+  page.querySelector('[data-testid="climate-scenario-toggle"]').parentElement =
+    element();
+  const { document: hadDocument, FormData: hadFormData } = globalThis;
+  globalThis.document = {
+    createElement() {
+      made.push(element());
+      return made.at(-1);
+    },
+  };
+  install(
+    page,
+    () => core,
+    () => null,
+  );
+  const [section] = made;
+  return {
+    /** The lines that a player sees after they send this. */
+    send(values, result) {
+      globalThis.FormData = class {
+        get = (name) => String(values[name]);
+      };
+      const { submit } = section.querySelector("form").listeners;
+      submit({ preventDefault() {} });
+      const { childNodes } = section.querySelector(`[data-testid="${result}"]`);
+      return childNodes.map(({ textContent }) => textContent);
+    },
+    close() {
+      globalThis.document = hadDocument;
+      globalThis.FormData = hadFormData;
+    },
+  };
+}
+
+/** What a view shows, the way that Rust writes it. */
+function gameOverlay(core, view) {
+  const [kind, mode] = view.split(" ");
+  const at = ({ x, y }) => `${x},${y}`;
+  const along = (edges) =>
+    [...edges.slice(0, 1).map((id) => id.split(">")[0]), ...edges]
+      .map((id, index) => (index ? id.split(">")[1] : id))
+      .map((node) => node.match(/\d+,\d+$/)[0])
+      .join(" ");
+  const { legend, ...marks } = {
+    traffic: () =>
+      mapTrafficOverlay(
+        core.transportationGraph,
+        core.traffic.edgeMetrics,
+        core.trafficSnapshot,
+        mode,
+      ),
+    service: () => mapServiceOverlay(core, mode),
+    transit: () => mapTransitOverlay(core, mode),
+    economy: () => mapEconomyOverlay(core, mode),
+    housing: () => mapLandHousingOverlay(core, mode),
+  }[kind]();
+  const row = (place, { value, label }) => `${place}\t${value}\t${label}`;
+  const rows = [
+    ...(marks.edges ?? []).map((it) => row(along([it.edgeId]), it)),
+    ...(marks.cells ?? []).map((it) => row(at(it), it)),
+    ...(marks.routes ?? []).map((it) =>
+      row(it.edgeIds ? along(it.edgeIds) : it.lineId, it),
+    ),
+    ...(marks.gateways ?? []).map((it) => row(at(it), it)),
+    ...(marks.stops ?? []).map((it) => {
+      const roads = it.accessNodes;
+      return row(roads ? `${at(it)} / ${roads.map(at).join(" ")}` : at(it), it);
+    }),
+  ];
+  return [legend, ...rows].join("\n").split("\n");
+}
+
+/** What maps show, what warming and storms would do, and changes between lines. */
+function compareForecasts(name, core, city, random) {
+  const pick = (list) => list[random.nextInt(list.length)];
+  const { width, height } = core.terrain;
+  const buildings = core.buildings.list();
+  const place = () =>
+    buildings.length && random.nextInt(2)
+      ? pick(buildings)
+      : { x: random.nextInt(width + 1), y: random.nextInt(height + 1) };
+  const climate = openForm(installClimateScenarioPreview, core);
+  for (let time = 0; time < 3; time++) {
+    const { x, y } = place();
+    const horizon = pick([0, 10, 25, 50]);
+    const scenario = pick(["baseline", "moderate", "high"]);
+    assertSame(
+      `${name} warming at ${x}, ${y}`,
+      climate.send({ x, y, horizon, scenario }, "climate-scenario-result"),
+      city.warming(x, y, horizon, scenario),
+    );
+  }
+  climate.close();
+  for (const view of OVERLAYS)
+    assertSame(`${name} ${view}`, gameOverlay(core, view), city.overlay(view));
+  const storm = openForm(installStormSurfacePreview, core);
+  for (let time = 0; time < 2; time++) {
+    const { x, y } = place();
+    const test = {
+      rain: pick([0, 50, 120, 300, 301]),
+      hours: pick([1, 2, 24, 0.5]),
+      cover: pick([0, 35, 100]),
+    };
+    assertSame(
+      `${name} storm at ${x}, ${y}`,
+      storm.send({ x, y, ...test }, "storm-surface-result"),
+      city.storm(x, y, test),
+    );
+  }
+  storm.close();
+  for (const { id } of core.transit.listStops())
+    assertSame(
+      `${name} transfers at ${id}`,
+      intermodalTransferText(core, id),
+      city.transfers(id),
+    );
+}
+
+/** Journeys between some stops and between some parcels. */
+function compareJourneys(name, core, city, random) {
+  const pick = (list) => list[random.nextInt(list.length)];
+  // The game may keep a map of all journeys after streets were closed.
+  core.mobility.previewGraph.sourceRoadRevision = -1;
+  core.mobility.parcelPreviewGraph.sourceRoadRevision = -1;
+  const stops = core.transit.listStops().map(({ id }) => id);
+  const parcels = core.cadastre.listParcels().map(({ id }) => id);
+  const kinds = new Set();
+  for (let journey = 0; journey < 6; journey++) {
+    if (stops.length) {
+      const [from, to] = [pick(stops), pick(stops)];
+      for (const isGentle of [false, true]) {
+        const shown = inspectStopJourney(core, from, to, isGentle);
+        kinds.add(shown[0].split(":")[0]);
+        assertSame(
+          `${name} journey ${from} to ${to}, ${isGentle}`,
+          shown,
+          city.stopJourney(from, to, isGentle),
+        );
+      }
+    }
+    if (parcels.length) {
+      const [from, to] = [pick(parcels), pick(parcels)];
+      const shown = inspectParcelJourney(core, from, to);
+      kinds.add(shown[0].split(":")[0]);
+      if (shown.some((line) => line.startsWith("Board"))) kinds.add("ride");
+      assertSame(
+        `${name} journey ${from} to ${to}`,
+        shown,
+        city.parcelJourney(from, to),
+      );
+    }
+  }
+  return kinds;
+}
+
 const SAVED_TOWNS = 60;
 
 /** The save of a city, with the lines that never ran, as Rust writes it. */
@@ -7988,8 +8932,25 @@ function compareWrittenSaves() {
       // Before V10, the game only counts from the next tick.
       expected.transportation3R.incidents.currentTick = core.clock.tick;
       assertSame(name, expected, written);
+      const loaded = hydrateCore(JSON.parse(text));
+      comparePanels(name, loaded, city);
+      compareInspector(name, loaded, city);
+      const routes = new SeededRandom(saves + 1);
+      compareForecasts(name, loaded, city, routes);
+      for (const kind of compareJourneys(name, loaded, city, routes))
+        count(`journey ${kind}`);
       const again = hydrateCore(structuredClone(written));
       assertSame(`${name} again`, wholeSave(again), written);
+      compareBudget(name, loaded, city, routes);
+      compareStatus(name, loaded, city, routes);
+      const found = {
+        ...compareControls(name, loaded, city, routes),
+        ...compareProperties(name, loaded, city, routes),
+      };
+      for (const [what, times] of Object.entries(found)) count(what, times);
+      const changed = wholeSave(loaded);
+      changed.transportation3R.incidents.currentTick = core.clock.tick;
+      assertSame(`${name} with new loans`, changed, city.save());
       engine.freeCity(city);
       saves += 1;
     }
@@ -8002,6 +8963,478 @@ function compareWrittenSaves() {
   ])
     assert.ok(happened.get(what) > 20, `${what} are covered`);
   return `${saves} saves written`;
+}
+
+/**
+ * What the game measures again when it takes back an edit: congestion, and the market for
+ * homes. It also forgets the journeys on its map. Rust leaves all of them alone.
+ */
+function measured(core) {
+  const { trafficSnapshot, traffic, mobility } = core;
+  const { edgeMetrics } = traffic;
+  const { traces } = mobility;
+  const markets = [
+    core.landHousingMarket,
+    core.housingChoice,
+    core.housingTenure,
+    core.housingRelocation,
+    core.redevelopmentPressure,
+    core.redevelopmentExecution,
+  ];
+  const kept = markets.map(({ latest, latestCycle, state }) => ({
+    latest,
+    latestCycle,
+    state,
+  }));
+  const { utilities, waterSupply, wastewater } = core;
+  const { maintenanceTopology, latestPowerTopology } = utilities;
+  const { meterTopology, lastPassValue: water } = waterSupply;
+  const { lastPassValue: sewage } = wastewater;
+  const layout = utilities.powerTopologyKey();
+  return {
+    restore() {
+      core.trafficSnapshot = trafficSnapshot;
+      mobility.traces = traces;
+      traffic.edgeMetrics = edgeMetrics;
+      const now = utilities.powerTopologyKey();
+      const as = (then) => (then === layout ? now : null);
+      utilities.maintenanceTopology = as(maintenanceTopology);
+      utilities.latestPowerTopology = as(latestPowerTopology);
+      waterSupply.lastPassValue = water;
+      waterSupply.meterTopology = as(meterTopology);
+      wastewater.lastPassValue = sewage;
+      markets.forEach((market, at) => {
+        for (const [part, value] of Object.entries(kept[at]))
+          if (value !== undefined) market[part] = value;
+      });
+    },
+  };
+}
+
+const PASS_A_ASSETS = new AssetRegistry(PASS_A_ASSET_MANIFEST);
+
+/** What the game draws of a sprite, as `scene::text` of Rust has it. */
+function spriteText(layer, command, width) {
+  const { kind, ...how } = command.fallback;
+  const name =
+    kind === "road" ? "roadType" : kind === "terrain" ? "biome" : "style";
+  const { [name]: which = how.color, height, radius } = how;
+  const parts = [kind, which, height ?? radius];
+  const { approach } = command;
+  let ahead = "";
+  if (approach) {
+    const [x, y] = approach.node.slice(2).split(",").map(Number);
+    ahead = `${y * width + x} ${approach.ticks} ${approach.heading}`;
+  }
+  return [
+    layer,
+    command.key,
+    command.assetId,
+    numberText(command.x),
+    numberText(command.y),
+    parts.filter((part) => part !== undefined).join(" "),
+    command.queued ? "queued" : "",
+    ahead,
+  ];
+}
+
+const numberText = (value) => (Object.is(value, -0) ? "-0" : String(value));
+
+/** The people that Rust knows of on a map that stays open. */
+class Show {
+  #admissions = new WeakMap();
+  #seen;
+
+  constructor(city) {
+    this.#seen = city.openSights();
+  }
+
+  free() {
+    this.#seen.free();
+  }
+
+  /** Compares all that is on the map, and returns what people do there. */
+  compare(name, core, city, turn, ms) {
+    const { width } = core.terrain;
+    const assets = PASS_A_ASSETS;
+    const vehicles = vehicleCommands(core, assets, turn);
+    const layers = {
+      ground: terrainCommands(core, assets, turn),
+      road: roadCommands(core, turn),
+      object: objectCommands(core, assets, turn),
+      vehicle: vehicles,
+    };
+    const game = Object.entries(layers).flatMap(([layer, commands]) =>
+      commands.map((command) => spriteText(layer, command, width)),
+    );
+    const { crashes, junctions } = core.transportation3R.transportMarkers();
+    const pose = (what, id, { assetId, x, y, alpha = 1 }, ...more) =>
+      game.push([
+        what,
+        `${id}`,
+        assetId,
+        ...[x, y, alpha].map(numberText),
+        ...more.map(String),
+      ]);
+    const roads = core.roads.list();
+    streetRoutes(roads, core.buildings.list(), crashes).forEach(
+      (route, index) =>
+        pose("stroll", index, streetPose(route, ms, turn), route.seed),
+    );
+    const { tick } = core.clock;
+    const occupied = crossingTraffic(
+      junctions.length ? vehicles : [],
+      core.mobility.crossingNodes(tick),
+    );
+    const done = [];
+    for (const trace of core.mobility.streetJourneys()) {
+      let admissions = this.#admissions.get(trace);
+      if (!admissions) this.#admissions.set(trace, (admissions = new Map()));
+      const found = journeyPose(
+        trace,
+        tick,
+        turn,
+        (x, y) =>
+          core.roads.has(x, y) &&
+          !crashes.some((crash) => crash.x === x && crash.y === y),
+        (x, y) => {
+          const marker = junctions.find((it) => it.x === x && it.y === y);
+          return marker?.control === "stop" ? "stop" : (marker?.timing ?? null);
+        },
+        admissions,
+        occupied,
+      );
+      if (!found) continue;
+      const { index, status } = found;
+      pose("journey", trace.id.split(":")[1], found, index, status);
+      done.push(`person ${status}`);
+    }
+    const rust = city.scene(this.#seen.at, turn, ms);
+    assertSame(`${name} map turned ${turn}`, game, rust);
+    return done;
+  }
+}
+
+/** Pretends to be a browser as far as the renderer of the game needs one. */
+function withPage(now, isStill, use) {
+  const { window } = globalThis;
+  const clock = performance.now;
+  globalThis.window = { matchMedia: () => ({ matches: isStill }) };
+  performance.now = () => now;
+  try {
+    return use();
+  } finally {
+    globalThis.window = window;
+    performance.now = clock;
+  }
+}
+
+/** The renderer of the game, which lists what it draws instead of drawing it. */
+class GameMap {
+  #renderer;
+  #look = { matches: false };
+  #screen = { width: 900, height: 600 };
+  frames = 0;
+
+  constructor(sheets) {
+    const canvas = {
+      addEventListener: () => {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, ...this.#screen }),
+    };
+    const { initialize } = GpuWorldRenderer.prototype;
+    GpuWorldRenderer.prototype.initialize = async () => {};
+    const renderer = withPage(0, false, () => new GpuWorldRenderer(canvas));
+    GpuWorldRenderer.prototype.initialize = initialize;
+    this.#renderer = renderer;
+    renderer.reduceMotion = this.#look;
+    const { application, atlases } = renderer;
+    Object.defineProperty(application, "renderer", {
+      value: { screen: this.#screen, render: () => this.frames++ },
+    });
+    // As in `initialize`, which cannot be waited for here.
+    renderer.world.addChild(
+      renderer.terrainBase,
+      renderer.terrainLayer,
+      renderer.zoningLayer,
+      renderer.roadSprites.container,
+      renderer.roadLayer,
+      renderer.shadowLayer,
+      renderer.objectSprites.container,
+      renderer.frontStreetLayer,
+      renderer.vehicleSprites.container,
+      renderer.vehicleLayer,
+      renderer.brakeLayer,
+      renderer.serviceLightLayer,
+      renderer.journeyLayer,
+      renderer.analyticsLayer,
+      renderer.stopAccessLayer,
+    );
+    const { world, parcelOutline, selectionLayer } = renderer;
+    application.stage.addChild(world, parcelOutline, selectionLayer);
+    renderer.initialized = true;
+    for (const entry of PASS_A_ASSET_MANIFEST.entries) {
+      if (!sheets.has(entry.atlasId)) continue;
+      const texture = new Texture();
+      texture.label = entry.assetId;
+      const { width, height } = entry.sourceRect;
+      const { x, y } = entry.anchor;
+      const anchor = { x: x / width, y: y / height };
+      atlases.textures.set(entry.assetId, { entry, texture, anchor });
+    }
+  }
+
+  move(x, y) {
+    this.#renderer.pan(x, y);
+  }
+
+  zoom(x, y, factor) {
+    this.#renderer.zoomBy(factor, x, y);
+  }
+
+  rotate(isClockwise) {
+    this.#renderer.rotate(isClockwise ? 1 : -1);
+  }
+
+  get canvas() {
+    return this.#screen;
+  }
+
+  /** What is drawn next, as `frame_text` of Rust has it. */
+  frame(core, wish) {
+    const { width } = core.terrain;
+    const at = (cell) => ({ x: cell % width, y: Math.floor(cell / width) });
+    const [layer, mode] = wish.overlay?.split(" ") ?? [];
+    const of = (it) => (it === layer ? mode : "none");
+    const parcels = core.cadastre.listParcels();
+    this.#look.matches = wish.isStill;
+    const before = this.frames;
+    withPage(wish.now, wish.isStill, () =>
+      this.#renderer.draw(
+        core,
+        of("traffic"),
+        wish.selected === undefined ? null : at(wish.selected),
+        wish.path.map(at),
+        of("service"),
+        of("transit"),
+        of("economy"),
+        wish.parcel === undefined ? "none" : "cadastre",
+        parcels[wish.parcel]?.id ?? null,
+        wish.tickShare,
+      ),
+    );
+    const { world, camera, application } = this.#renderer;
+    const { x, y } = camera.panOffset;
+    const head = [
+      ...[x, y, camera.zoom].map(numberText),
+      camera.quarterTurns,
+      this.frames > before,
+    ];
+    const lines = [head.join(" ")];
+    for (const child of application.stage.children)
+      drawnParts(child, child === world ? "map" : "screen", lines);
+    return lines;
+  }
+}
+
+/** Adds what is in a part of the game's scene to the lines. */
+function drawnParts(node, space, lines) {
+  if (!node.visible) return;
+  if (node instanceof Graphics) {
+    const { x, y } = node.position;
+    const place = [space];
+    if (space === "map") place.push(...[x, y, node.scale.x].map(numberText));
+    for (const { action, data } of node.context.instructions)
+      for (const outline of outlines(data.path)) {
+        const { color, alpha, width, cap } = data.style;
+        const hex = color.toString(16).padStart(6, "0");
+        const paint = [action, hex, numberText(alpha)];
+        if (action === "stroke") paint.push(numberText(width), cap);
+        lines.push([...place, ...paint, outline].join(" "));
+      }
+  } else if (node instanceof ParticleContainer) {
+    for (const { texture, x, y, tint } of node.particleChildren) {
+      const place = [x, y].map(numberText).join(" ");
+      const hex = tint.toString(16).padStart(6, "0");
+      lines.push(`tile ${texture.label} ${place} ${hex}`);
+    }
+  } else if (node instanceof Sprite) {
+    const place = [node.x, node.y, node.alpha].map(numberText).join(" ");
+    lines.push(`picture ${node.texture.label} ${place}`);
+  }
+  for (const child of node.children) drawnParts(child, space, lines);
+}
+
+/** Lines count as one outline, everything else on its own. */
+function outlines(path) {
+  const lines = [];
+  const others = [];
+  for (const { action, data } of path.instructions) {
+    if (action === "moveTo") lines.push([data[0], data[1]]);
+    else if (action === "lineTo") lines.at(-1).push(data[0], data[1]);
+    else if (action === "poly") {
+      const [x, y] = data[0];
+      const isClosed = data[0].at(-2) === x && data[0].at(-1) === y;
+      others.push(["poly", ...(isClosed ? data[0].slice(0, -2) : data[0])]);
+    } else if (action === "circle")
+      others.push(["ellipse", ...data.slice(0, 3), data[2]]);
+    else if (action === "ellipse")
+      others.push(["ellipse", ...data.slice(0, 4)]);
+    else if (action === "rect") others.push(["rect", ...data.slice(0, 4)]);
+    else throw new Error(`unknown outline: ${action}`);
+  }
+  const drawn = lines.filter((line) => line.length > 2);
+  if (drawn.length) others.unshift(drawn.flatMap((line) => ["line", ...line]));
+  return others.map((outline) => outline.map(outlineText).join(" "));
+}
+
+const outlineText = (it) => (typeof it === "string" ? it : numberText(it));
+
+/** Rounds numbers, as the last digits depend on the order of additions. */
+const roundLine = (line) =>
+  line.replace(/-?\d+\.\d+(e-\d+)?|-0\b/g, (it) =>
+    String(Number(Number(it).toFixed(6)) + 0),
+  );
+
+/** People in the same row are drawn in the order in which they got there in the game. */
+function sortPeople(lines) {
+  const isPerson = (line) => line?.startsWith("picture street_");
+  const sorted = [];
+  for (let start = 0; start < lines.length;) {
+    let end = start + 1;
+    if (isPerson(lines[start])) while (isPerson(lines[end])) end++;
+    sorted.push(...lines.slice(start, end).sort());
+    start = end;
+  }
+  return sorted;
+}
+
+/** What the map can show, or nothing. Homes are drawn elsewhere. */
+const MAP_VIEWS = [
+  undefined,
+  ...OVERLAYS.filter(
+    (view) => view !== "transit none" && !view.startsWith("housing"),
+  ),
+];
+
+/** The map as players see it, in the game and in Rust, while they look around. */
+class MapPair {
+  #game;
+  #rust;
+  #random;
+  #now = 0;
+  #wish = {};
+  #count;
+  edits = 0;
+
+  constructor(city, random, count) {
+    this.#count = count;
+    // Now and then, some pictures cannot be loaded.
+    const isMissing = random.nextInt(4) === 0;
+    const sheets = PASS_A_ASSET_MANIFEST.atlases.map((it) => it.atlasId);
+    const loaded = sheets.map(() => !isMissing || random.nextInt(2) === 0);
+    this.#game = new GameMap(new Set(sheets.filter((_, at) => loaded[at])));
+    this.#rust = city.openMap();
+    loaded.forEach((it, at) => it && this.#rust.loadSheet(at));
+    this.#random = random;
+  }
+
+  free() {
+    this.#rust.free();
+  }
+
+  #lookAround() {
+    const random = this.#random;
+    const { width, height } = this.#game.canvas;
+    const [x, y] = [random.nextInt(width), random.nextInt(height)];
+    const action = random.nextInt(8);
+    if (action === 0) {
+      const by = [random.nextInt(601) - 300, random.nextInt(601) - 300];
+      this.#game.move(...by);
+      this.#rust.move(...by);
+    } else if (action === 1) {
+      const factor = [0.8, 1.25, 1.6, 0.5][random.nextInt(4)];
+      this.#game.zoom(x, y, factor);
+      this.#rust.zoom(x, y, factor);
+    } else if (action === 2) {
+      const isClockwise = random.nextInt(2) === 0;
+      this.#game.rotate(isClockwise);
+      this.#rust.rotate(width / 2, height / 2, isClockwise);
+    }
+  }
+
+  #change(core) {
+    const random = this.#random;
+    const cell = () => random.nextInt(core.terrain.width * core.terrain.height);
+    const parcels = core.cadastre.listParcels().length;
+    this.#wish = {
+      overlay: MAP_VIEWS[random.nextInt(MAP_VIEWS.length)],
+      parcel:
+        random.nextInt(3) || !parcels ? undefined : random.nextInt(parcels),
+      selected: random.nextInt(2) ? cell() : undefined,
+      path: Array.from({ length: random.nextInt(3) }, cell),
+      isStill: random.nextInt(8) === 0,
+    };
+  }
+
+  /** Compares two frames, some milliseconds apart. */
+  compare(name, core, city) {
+    const random = this.#random;
+    if (this.#wish.path) this.#lookAround();
+    if (random.nextInt(4) === 0 || !this.#wish.path) this.#change(core);
+    for (const part of ["first", "second"]) {
+      this.#now += random.nextInt(60);
+      const wish = {
+        ...this.#wish,
+        ...this.#game.canvas,
+        speed: core.clock.speed,
+        tickShare: random.nextInt(100) / 100,
+        now: this.#now,
+        edits: this.edits,
+      };
+      const [game, rust] = [
+        this.#game.frame(core, wish),
+        this.#rust.frame(wish),
+      ];
+      // The game sometimes draws the same again, and Rust only what is new.
+      const wasDrawn = (lines) => {
+        const head = lines[0].split(" ");
+        const [isNew] = head.splice(4, 1);
+        lines[0] = head.join(" ");
+        return isNew;
+      };
+      const [gameDrew, rustDrew] = [wasDrawn(game), wasDrawn(rust)];
+      if (gameDrew === "false")
+        assertSame(`${name} ${part} frame is new`, gameDrew, rustDrew);
+      this.#count("frame");
+      this.#count(`map of ${wish.overlay}`);
+      for (const kind of ["walk", "cycle", "vehicle", "crane"])
+        if (game.some((line) => line.includes(kind)))
+          this.#count(`map: ${kind}`);
+      const inGame = sortPeople(game.map(roundLine));
+      const inRust = sortPeople(rust.map(roundLine));
+      // Thousands of lines are only easy to compare from the first one that differs.
+      const at = inGame.findIndex((line, index) => line !== inRust[index]);
+      if (at >= 0 || inGame.length !== inRust.length)
+        assertSame(
+          `${name} ${part} frame, from line ${at}`,
+          inGame.slice(at).slice(0, 4),
+          inRust.slice(at).slice(0, 4),
+        );
+    }
+  }
+}
+
+/** All pictures are where the game takes them from. */
+function comparePictures(city) {
+  const show = city.openSights();
+  const game = PASS_A_ASSET_MANIFEST.entries.map((entry) => [
+    entry.assetId,
+    entry.atlasId,
+    `${entry.sourceRect.x}`,
+    `${entry.sourceRect.y}`,
+  ]);
+  assertSame("pictures", game, city.pictures(show.at));
+  show.free();
 }
 
 const WHOLE_TOWNS = 40;
@@ -8021,17 +9454,28 @@ function compareWholeTicks() {
         ? townWithLines(random, town)
         : town % 4 === 2
           ? townWithBusinesses(random, town)
-          : townWithServices(random, town, town % 3 > 0, preset);
+          : townWithServices(random, town, town % 3 > 0, preset, 4);
     const { width, height } = core.terrain;
     let city;
-    // The game forgets the journeys on its map when it takes back an edit.
-    let remembered = 1;
+    // Who has a home is also compared with right after the last load.
+    let pinned;
+    const housingNow = () =>
+      captureHousingComparison(core.clock.tick, core.housingRelocationSnapshot);
+    let show;
+    let map;
     const load = () => {
       // Both go on from what Rust saved, where there is any.
       const text = JSON.stringify(city ? city.save() : serializeCore(core));
       core = hydrateCore(JSON.parse(text));
       if (city) engine.freeCity(city);
       city = engine.loadCity(text);
+      show?.free();
+      show = new Show(city);
+      map?.free();
+      map = new MapPair(city, new SeededRandom(town + 1), count);
+      if (town === 0) comparePictures(city);
+      pinned?.homes.free();
+      pinned = { sample: housingNow(), homes: city.pinHousing() };
     };
     const compare = (name) => {
       core.pathfinding.cache.clear();
@@ -8045,11 +9489,7 @@ function compareWholeTicks() {
       assertSame(`${name} services`, savedServices(core), city.services());
       assertSame(`${name} calls`, fieldServices(core), city.fieldServices());
       assertSame(`${name} economy`, economyReport(core), city.economyReport());
-      const travel = city.travel();
-      travel.journeys = travel.journeys.filter(
-        ({ trip }) => trip >= remembered,
-      );
-      assertSame(`${name} travel`, travelReport(core), travel);
+      assertSame(`${name} travel`, travelReport(core), city.travel());
       assertSame(`${name} transit`, savedTransit(core), city.transit());
       assertSame(`${name} cars`, core.traffic.snapshotState(), city.traffic());
       const { parking } = core.transportation3R;
@@ -8080,6 +9520,27 @@ function compareWholeTicks() {
       assertSame(`${name} renewal`, core.urbanFabricLive, renewal);
       compareProperty(name, save, city);
       assertSame(`${name} save`, wholeSave(core), city.save());
+      comparePanels(name, core, city);
+      compareInspector(name, core, city, 7);
+      const routes = new SeededRandom(core.clock.tick);
+      compareForecasts(name, core, city, routes);
+      for (const kind of compareJourneys(name, core, city, routes))
+        count(`journey ${kind}`);
+      compareBudget(name, core, city, routes);
+      compareStatus(name, core, city, routes);
+      const { tick } = core.clock;
+      for (const what of show.compare(name, core, city, tick % 4, tick * 617))
+        count(what);
+      const found = {
+        ...compareControls(name, core, city, routes),
+        ...compareProperties(name, core, city, routes),
+      };
+      for (const [what, times] of Object.entries(found)) count(what, times);
+      assert.equal(
+        pinned.homes.changes(),
+        renderHousingComparison(pinned.sample, housingNow()),
+        `${name} housing since the load`,
+      );
     };
     const isKept = () => town % 5 === 0 || random.nextInt(3);
     core.buildings.restore(core.buildings.list().filter(isKept));
@@ -8132,6 +9593,16 @@ function compareWholeTicks() {
       return ok;
     };
     const edits = {
+      tool: (name, x, y) => {
+        const { tool, ok } = useTool(name, core, city, random, x, y);
+        count(ok ? `tool ${tool}` : "tool refused");
+        return ok;
+      },
+      line: (name) => {
+        const { what, ok } = changeLine(name, core, city, random);
+        count(ok ? `line ${what}` : "line refused");
+        return ok;
+      },
       build: (name, x, y) => {
         const path = random.nextInt(3)
           ? [{ x, y }]
@@ -8211,6 +9682,28 @@ function compareWholeTicks() {
           city.setRoadWorks({ x, y }, link, ticks),
         );
       },
+      dig: (name) => {
+        // Most odd drafts are refused, so half of them are ones that a town can pay for.
+        const draft = random.nextInt(2)
+          ? earthworksDraft(random)
+          : {
+              operation: pick(["raise", "raise", "lower", "level"]),
+              amountMeters: pick(["1", "0.25", "0.05"]),
+              radius: pick(["0", "1"]),
+            };
+        // Towns are full, so it takes a few tries to find room.
+        let [x, y, request, quote] = [];
+        for (let tries = 0; tries < 60 && !quote?.affordable; tries++) {
+          [x, y] = [random.nextInt(width), random.nextInt(height)];
+          request = parseTerrainSculptRequest(x, y, draft);
+          if (!request) return true;
+          quote = core.quoteTerrainSculpt(request);
+        }
+        const dug = core.sculptTerrain(request, quote);
+        const inRust = city.sculpt(x, y, draft);
+        assertSame(`${name} dig`, dug.reason, inRust.reason);
+        return both(name, "earthworks", dug, inRust);
+      },
       load: (name) => {
         load();
         return both(name, "load", {}, {});
@@ -8226,17 +9719,16 @@ function compareWholeTicks() {
       core.pathfinding.cache.clear();
       if (!isQuiet && random.nextInt(12) === 0) {
         const edit = pick(Object.keys(edits));
-        const { trafficSnapshot } = core;
+        const before = measured(core);
         const ok = edits[edit](name, ...spot());
-        // The game measures congestion again when it takes back an edit.
-        if (!ok) core.trafficSnapshot = trafficSnapshot;
-        if (!core.mobility.streetJourneys().length)
-          remembered = core.tripGeneration.getNextTripId();
+        map.edits++;
+        if (!ok) before.restore();
         if (ok) compare(`${name} ${edit}`);
         core.pathfinding.cache.clear();
       }
       core.step(1);
       city.step();
+      if (tick % 20 < 3) map.compare(name, core, city);
       if (tick % 50 === 0 || random.nextInt(25) === 0) compare(name);
     }
     const { homesSold, leasesSigned } = serializeCore(core).propertyMarkets;
@@ -8248,7 +9740,10 @@ function compareWholeTicks() {
     count("crashes", streetsReport(core).incidents.incidents.length);
     count("renovated", live.renovationsCompleted);
     count("grew", core.population.population > start ? 1 : 0);
+    pinned.homes.free();
     engine.freeCity(city);
+    show.free();
+    map.free();
   }
   for (const what of [
     "road",
@@ -8263,6 +9758,7 @@ function compareWholeTicks() {
     "policy",
     "funding",
     "works",
+    "earthworks",
     "load",
     "crashes",
     "homes sold",
@@ -8271,7 +9767,12 @@ function compareWholeTicks() {
     "grew",
   ])
     assert.ok(happened.get(what) > 5, `${what} is covered`);
-  return `${ticks} whole ticks in ${WHOLE_TOWNS} towns`;
+  for (const what of [...CONTROLS, "procurement", "bids", "loans", "offers"])
+    assert.ok(happened.get(what) > 0, `${what} are covered`);
+  const maps = MAP_VIEWS.map((view) => `map of ${view}`);
+  for (const what of [...maps, "map: walk", "map: cycle", "map: vehicle"])
+    assert.ok(happened.get(what) > 20, `${what} is covered`);
+  return `${happened.get("frame")} pictures of the map, ${ticks} whole ticks in ${WHOLE_TOWNS} towns`;
 }
 
 const cities = compareSavedCities();

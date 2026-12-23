@@ -113,6 +113,16 @@ impl Patients {
         }
     }
 
+    /// Patients anywhere who wait for a bed.
+    pub fn waiting(&self) -> u64 {
+        self.waiting.iter().map(|group| group.patients).sum()
+    }
+
+    /// The average over the last admissions, in ticks.
+    pub fn recent_wait(&self) -> f64 {
+        self.recent_wait
+    }
+
     /// Patients who have a bed at a facility, and who wait for one.
     pub fn at(&self, facility: usize) -> (u64, u64) {
         let stays = self.stays.iter().filter(|stay| stay.facility == facility);

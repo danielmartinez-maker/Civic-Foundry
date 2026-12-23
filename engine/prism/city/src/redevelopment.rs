@@ -75,7 +75,7 @@ pub struct HousingStock {
     pub homeless: f64,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Redevelopment {
     /// By the pressure on them.

@@ -231,6 +231,11 @@ impl Parking {
 
     /// Sets the rule for the kerb along a road, or goes back to that of the buildings.
     /// `survey` has to follow.
+    /// What the player chose for the kerb of a road cell.
+    pub fn chosen_rule(&self, cell: usize, width: usize) -> Option<CurbRule> {
+        self.curb_rules.get(&Place::of(cell, width)).copied()
+    }
+
     pub fn set_curb_rule(
         &mut self,
         roads: &[Option<RoadKind>],
@@ -280,6 +285,18 @@ impl Parking {
                 let trip = vehicle.strip_prefix(CAR);
                 reservation.release_tick.is_none() && trip.is_some_and(|it| !on_road.contains(it))
             });
+        }
+    }
+
+    /// The share of all places that are taken. Places that are gone do not count.
+    pub fn occupancy(&self) -> f64 {
+        let legal = || self.facilities.values().filter(|it| it.is_legal);
+        let places: u64 = legal().map(|it| it.capacity).sum();
+        let taken: u64 = legal().map(|it| it.occupied).sum();
+        if places == 0 {
+            0.0
+        } else {
+            taken as f64 / places as f64
         }
     }
 

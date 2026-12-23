@@ -109,6 +109,16 @@ impl Buildings {
         near
     }
 
+    /// The first building that stands in a cell.
+    pub fn standing_at(&self, cell: usize, map_width: usize) -> Option<&Building> {
+        let ground = ground(cell, map_width);
+        let mut standing = self.standing.iter();
+        standing.find(|it| {
+            cells_near(&it.footprint, map_width).any(|near| near == cell)
+                && is_on(&it.footprint, &ground)
+        })
+    }
+
     /// Positions in `standing` of the first building on each map cell that has a building
     /// on its lot.
     pub fn by_cell(&self, map_width: usize) -> BTreeMap<usize, usize> {

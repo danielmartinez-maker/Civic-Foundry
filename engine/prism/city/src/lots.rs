@@ -16,7 +16,7 @@ use prism_world::drainage::Grid;
 
 use crate::zones::ZoneKind;
 
-pub(crate) const CELL_METERS: f64 = 20.0;
+pub const CELL_METERS: f64 = 20.0;
 const TOLERANCE: f64 = 1e-6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,7 +112,7 @@ fn grid_line(meters: f64) -> Option<f64> {
     ((scaled - line).abs() <= TOLERANCE).then_some(line)
 }
 
-fn parse_cell(name: &str) -> Option<(f64, f64)> {
+pub(crate) fn parse_cell(name: &str) -> Option<(f64, f64)> {
     let (x, y) = name.split_once(',')?;
     let number = |text: &str| Some(f64::from(text.parse::<i32>().ok()?));
     Some((number(x)?, number(y)?))

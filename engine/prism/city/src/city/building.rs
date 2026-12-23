@@ -3,6 +3,7 @@
 //! `SimulationCoreBase.ts`.
 
 use std::collections::HashMap;
+use std::mem;
 
 use prism_domain::buildings::LotBuildingStatus;
 use prism_domain::cadastre::id_order::id_key;
@@ -24,7 +25,7 @@ use crate::property::construction::{Refusal, Request};
 use crate::property::displacement::{Block, Eviction};
 use crate::property::permits::Stage;
 use crate::redevelopment::{self, Home, HousingStock, Redevelopment};
-use crate::residents::Moves;
+use crate::residents::{Affordability, Moves};
 use crate::zones::ZoneKind;
 use crate::zoning_rules::{District, Envelope};
 
@@ -34,6 +35,9 @@ const LEAST_DEMAND: f64 = 0.05;
 /// How the last auction went.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Auction {
+    /// `None` until there was one since the city was loaded.
+    #[serde(skip)]
+    pub tick: Option<u64>,
     /// Also those that nobody would build.
     pub opportunities: Vec<Opportunity>,
     /// The best first.
@@ -72,8 +76,8 @@ impl City {
         self.price_homes(person_accessibility);
         self.settle_residents(Moves::IfNeeded);
         let mut opportunities = self.vacant_places(person_accessibility)?;
-        let plan = self.redevelopment(person_accessibility);
-        let replaced = plan.projects.into_iter();
+        self.review_homes(person_accessibility);
+        let replaced = mem::take(&mut self.outlook.redevelopment.projects).into_iter();
         opportunities.extend(replaced.map(|(cell, place, project)| Opportunity {
             cell,
             place,
@@ -106,8 +110,11 @@ impl City {
         }
         if !admitted.is_empty() {
             self.price_homes(person_accessibility);
+            self.residents.recount(self.population, &self.market);
+            self.review_homes(person_accessibility);
         }
         self.auction = Auction {
+            tick: Some(tick),
             opportunities,
             bids,
             awards,
@@ -304,9 +311,18 @@ impl City {
 
     /// Which homes could make way for larger ones, at the prices of `price_homes`.
     pub fn redevelopment(&self, person_accessibility: f64) -> Redevelopment {
-        let width = self.world.terrain().grid.width;
-        let prices = self.land_prices(person_accessibility);
         let affordability = self.residents.affordability(self.population, &self.market);
+        let prices = self.land_prices(person_accessibility);
+        self.redevelopment_at(&prices, &affordability, person_accessibility)
+    }
+
+    pub(super) fn redevelopment_at(
+        &self,
+        prices: &LandPrices,
+        affordability: &Affordability,
+        person_accessibility: f64,
+    ) -> Redevelopment {
+        let width = self.world.terrain().grid.width;
         let lots = self.lots();
         let in_use = affordability.by_building.iter();
         let homes = in_use.filter_map(|state| {
@@ -314,7 +330,7 @@ impl City {
             let at = lots
                 .binary_search_by_key(&state.cell, |lot| lot.cell)
                 .ok()?;
-            let plot = self.plot(&lots[at], &prices, person_accessibility);
+            let plot = self.plot(&lots[at], prices, person_accessibility);
             let now = building.definition;
             let is_larger = |kind: &&Definition| {
                 kind.zone == ZoneKind::Residential && kind.intensity > now.intensity

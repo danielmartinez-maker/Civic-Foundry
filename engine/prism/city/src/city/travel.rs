@@ -48,7 +48,7 @@ impl City {
             car_costs: &car_costs,
             terrain,
             junctions: &self.junctions,
-            congestion: self.congestion,
+            congestion: self.traffic_report.congestion_index,
             reliability: self.travel_report.reliability,
             traffic: &mut self.traffic,
             transit: &mut self.transit,
@@ -61,6 +61,15 @@ impl City {
     /// What transit cost and earned since this was last asked.
     pub fn settle_transit(&mut self) -> [f64; 2] {
         self.travel.settle_transit(&self.transit)
+    }
+
+    /// Fares that the treasury got so far.
+    pub fn fares_credited(&self) -> f64 {
+        self.travel.fares_credited()
+    }
+
+    pub fn travel(&self) -> &Travel {
+        &self.travel
     }
 
     /// How people got around when that was last worked out.

@@ -1,0 +1,604 @@
+//! What players can find out about a building, from `Inspector.ts` and
+//! `TrafficAnalytics.ts`. Nothing here changes the city.
+
+use std::collections::BTreeSet;
+
+use prism_domain::buildings::{Building, BuildingStatus, LotBuildingStatus};
+use prism_domain::cadastre::geometry::point_in_ring;
+use prism_domain::cadastre::id_order::{compare_ids, id_key};
+use prism_domain::cadastre::types::{Parcel, WorldPoint};
+use prism_domain::compat::city_save::{Quality, SavedCallStatus};
+use prism_domain::property::{SavedApproval, SavedDisplacement, SavedOwner};
+use prism_world::js_math::{clamp, clamp01};
+
+use super::building::Decision;
+use super::{City, cooling_demand};
+use crate::building_types::Definition;
+use crate::calls::CallKind;
+use crate::coverage::Access;
+use crate::developers::{Award, Bid};
+use crate::economy::names::Number;
+use crate::homes::Address;
+use crate::lots::{CELL_METERS, lot_cell, lot_id, parse_cell};
+use crate::network::{BICYCLE, TurnKind};
+use crate::property::construction::FinancedProject;
+use crate::property::home_market::Asking;
+use crate::property::land::LandMarket;
+use crate::property::mortgages::{HomeLoans, LoanOffer, LoanOffers, LoanRefusal};
+use crate::redevelopment::{Pressure, Verdict};
+use crate::roads::RoadKind;
+use crate::routes::Route;
+use crate::service_demand::FireRisk;
+use crate::service_reports::{
+    ClosingRefusal, LandfillReadiness, closable_landfill, landfill_readiness,
+};
+use crate::travel::TransitMap;
+use crate::travel::journeys::{Journey, Transfer, is_gentle};
+use crate::utilities::{Utility, UtilityKind};
+use crate::zones::ZoneKind;
+use crate::zoning_rules::District;
+
+/// Streets whose middle is at most this far away can be heard, in cells.
+const HEARING_CELLS: f64 = 3.0;
+/// More vehicles than this are not louder.
+const LOUDEST_VEHICLES: f64 = 10_000.0;
+const FULL_SPEED: f64 = 4.0;
+/// So many vehicles nearby are half as loud as can be.
+const HALF_LOUD: f64 = 8.0;
+
+/// Streets have half the length of the land beside them.
+const CYCLING_METERS: f64 = 10.0;
+/// How many ticks a meter takes at 1 km/h.
+const TICKS_PER_KPH_METER: f64 = 36.0;
+
+/// How loud the streets around a cell are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Noise {
+    /// From 0 to 100.
+    pub index: f64,
+    /// The cells of the loudest street. `None` if nobody drives.
+    pub loudest: Option<[usize; 2]>,
+}
+
+/// What is known about a new building and those who had to leave for it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Works<'a> {
+    pub approval: Option<&'a SavedApproval>,
+    pub displacement: Option<&'a SavedDisplacement>,
+    pub project: Option<FinancedProject<'a>>,
+}
+
+impl City {
+    fn address(&self, cell: usize) -> Address {
+        Address::new(cell, self.world.terrain().grid.width)
+    }
+
+    /// The building in a cell as it stands on its parcels.
+    pub fn standing_at(&self, cell: usize) -> Option<&Building> {
+        self.buildings
+            .standing_at(cell, self.world.terrain().grid.width)
+    }
+
+    /// The shares of the power and water it needs that a building gets.
+    pub fn supplied(&self, cell: usize) -> (f64, f64) {
+        let supplied = self.supply.buildings.get(&cell);
+        supplied.map_or((0.0, 0.0), |it| (it.power, it.water))
+    }
+
+    /// The power that a building needs to stay cool right now.
+    pub fn cooling_at(&self, cell: usize) -> f64 {
+        let building = self.buildings.on_lots().get(&cell);
+        building.map_or(0.0, |it| {
+            cooling_demand(it.definition, self.heat(cell).local.air_temperature)
+        })
+    }
+
+    pub fn access_at(&self, cell: usize) -> Option<&Access> {
+        self.access.get(&cell)
+    }
+
+    pub fn quality_at(&self, cell: usize) -> Option<&Quality> {
+        self.quality.get(&cell)
+    }
+
+    /// `None` for buildings that are not in use.
+    pub fn fire_risk_at(&self, cell: usize) -> Option<FireRisk> {
+        let unresolved = self.field_services.emergencies.unresolved();
+        let fire = |cell: usize| unresolved.get(&cell).map_or(0.0, |it| it.fire);
+        let risks = self.fire_risks(self.population, self.tick, fire);
+        let risk = risks.into_iter().find(|(at, _)| *at == cell);
+        risk.map(|(_, risk)| risk)
+    }
+
+    /// Whether firefighters from another district are on their way to a building or there.
+    pub fn has_fire_help(&self, cell: usize) -> bool {
+        let district_at = |cell: usize| self.field_services.districts.by_cell[cell];
+        let Some(district) = district_at(cell) else {
+            return false;
+        };
+        let services = self.services.list();
+        self.field_services.calls.open().iter().any(|call| {
+            let from = call.response.facility.map(|at| services[at].cell);
+            call.kind == CallKind::Fire
+                && call.building == cell
+                && call.status != SavedCallStatus::Returning
+                && from
+                    .and_then(district_at)
+                    .is_some_and(|from| from != district)
+        })
+    }
+
+    /// `None` if there are no streets around.
+    pub fn noise_at(&self, cell: usize) -> Option<Noise> {
+        let width = self.world.terrain().grid.width;
+        let place = |cell: usize| ((cell % width) as f64, (cell / width) as f64);
+        let (x, y) = place(cell);
+        let streets = self.traffic.streets().iter().enumerate();
+        let near = streets.filter_map(|(way, traffic)| {
+            let ends = self.network.ends_of(way);
+            let [(west, north), (east, south)] = ends.map(place);
+            let (across, down) = ((west + east) / 2.0 - x, (north + south) / 2.0 - y);
+            let distance = across * across + down * down;
+            let loudness = f64::min(LOUDEST_VEHICLES, traffic.weighted_vehicles)
+                * (0.5 + clamp01(traffic.cells_per_second / FULL_SPEED))
+                * (1.0 / (1.0 + distance));
+            (distance <= HEARING_CELLS * HEARING_CELLS).then_some((ends, loudness))
+        });
+        let mut near: Vec<_> = near.collect();
+        if near.is_empty() {
+            return None;
+        }
+        // The order matters for the sum, and for which of equally loud ones counts.
+        near.sort_by_cached_key(|&(ends, _)| id_key(&self.network.edge_name(ends)));
+        let mut total = 0.0;
+        let mut highest = 0.0;
+        let mut loudest = None;
+        for ([from, to], loudness) in near {
+            total += loudness;
+            if loudness > highest {
+                highest = loudness;
+                loudest = Some([from.min(to), from.max(to)]);
+            }
+        }
+        Some(Noise {
+            index: 100.0 * total / (total + HALF_LOUD),
+            loudest,
+        })
+    }
+
+    pub fn works_at(&self, cell: usize) -> Works<'_> {
+        let Some(award) = self.developers.award_at(cell) else {
+            return Works::default();
+        };
+        let cases = &self.property.displacements.saved().cases;
+        Works {
+            approval: self.property.permits.approval(award),
+            displacement: cases.iter().find(|case| case.award_id == award),
+            project: self.property.construction.project(award),
+        }
+    }
+
+    /// The account of who owns the ground under a building.
+    pub fn owner_at(&self, cell: usize) -> Option<SavedOwner> {
+        let parcel = self.standing_at(cell)?.parcel_ids.first()?;
+        let id = self.property.land.owner_of(parcel)?;
+        self.property.ledger.account_of(id)
+    }
+
+    /// What sellers ask for a home that should cost `worth`, and how homes there did.
+    pub fn asking_at(&self, cell: usize, worth: f64) -> Option<Asking> {
+        self.property.home_market.asking(self.address(cell), worth)
+    }
+
+    /// The homes in a building whose owners can change their loan, and what one is worth.
+    fn owned_homes_at(&self, cell: usize) -> Option<(Address, f64)> {
+        let residents = &self.residents.report().by_building;
+        let residents = residents.iter().find(|it| it.cell == cell)?;
+        let is_open = self.standing_at(cell).is_none_or(|it| {
+            matches!(it.status, BuildingStatus::Occupied | BuildingStatus::Vacant)
+        });
+        let building = self.buildings.on_lots().get(&cell)?;
+        let is_used = building.status == LotBuildingStatus::Occupied;
+        let address = self.address(cell);
+        let (_, worth) = self.market.prices_at(address)?;
+        (residents.owner_residents > 0.0 && is_open && is_used).then_some((address, worth))
+    }
+
+    /// One page of the loans in a building, with what a new one would be like.
+    pub fn loan_offers_at(&self, cell: usize, page: usize) -> LoanOffers {
+        self.owned_homes_at(cell)
+            .map(|(address, worth)| {
+                let rate = self.market.interest_rate;
+                self.property.mortgages.offers(address, worth, rate, page)
+            })
+            .unwrap_or_default()
+    }
+
+    /// Replaces a loan with a cheaper one, if this still is the offer for it.
+    pub fn accept_loan(&mut self, cell: usize, offer: &LoanOffer) -> Result<(), LoanRefusal> {
+        let (address, worth) = self.owned_homes_at(cell).ok_or(LoanRefusal::Property)?;
+        let rate = self.market.interest_rate;
+        let tick = self.tick as i64;
+        let mortgages = &mut self.property.mortgages;
+        mortgages.accept(address, offer, worth, rate, tick)
+    }
+
+    pub fn home_loans_at(&self, cell: usize) -> HomeLoans {
+        self.property.mortgages.at(self.address(cell))
+    }
+
+    /// The pressure on a building to make way, and whether it will.
+    pub fn prospects(&self, cell: usize) -> (Option<&Pressure>, Option<Verdict>) {
+        let lot = lot_id(cell, self.world.terrain().grid.width);
+        let plan = &self.outlook.redevelopment;
+        let decision = plan.decisions.iter().find(|(id, _)| *id == lot);
+        (
+            plan.parcels.iter().find(|it| it.lot_id == lot),
+            decision.map(|&(_, verdict)| verdict),
+        )
+    }
+}
+
+impl City {
+    /// The pressure on each building to make way, by cell in the order of their names.
+    pub fn pressures(&self) -> Vec<(usize, &Pressure)> {
+        let grid = &self.world.terrain().grid;
+        let parcels = self.outlook.redevelopment.parcels.iter();
+        let pressures = parcels.filter_map(|it| Some((lot_cell(&it.lot_id, grid)?, it)));
+        let mut pressures: Vec<_> = pressures.collect();
+        pressures.sort_by_cached_key(|(_, it)| id_key(&it.lot_id));
+        pressures
+    }
+
+    /// How far each landfill is from closing.
+    pub fn landfill_readiness(&self) -> Vec<LandfillReadiness> {
+        landfill_readiness(&self.services)
+    }
+}
+
+/// Whether the street that a side of a parcel faces is there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Frontage {
+    Street,
+    Gone,
+    Unknown,
+}
+
+impl City {
+    /// The parcel in the middle of a cell. At a border, the one whose name comes first.
+    pub fn parcel_at(&self, cell: usize) -> Option<&Parcel> {
+        let width = self.world.terrain().grid.width;
+        let middle = |at: usize| (at as f64 + 0.5) * CELL_METERS;
+        let point = WorldPoint {
+            x: middle(cell % width),
+            y: middle(cell / width),
+        };
+        let near = self
+            .parcels
+            .parcel_ids_in_aabb(point.x, point.y, point.x, point.y);
+        let is_here = |id: &String| {
+            let ring = self.parcels.parcel_polygon(id);
+            ring.is_ok_and(|ring| point_in_ring(point, &ring).unwrap_or(false))
+        };
+        let here = near.ok()?.into_iter().filter(is_here);
+        let first = here.min_by(|a, b| compare_ids(a, b))?;
+        self.parcels.get_parcel(&first)
+    }
+
+    /// The rules for a parcel. `None` if it has none that are known.
+    pub fn district_of(&self, parcel: &Parcel) -> Option<&'static District> {
+        if let Some(rules) = self.parcel_rules.get(&parcel.id) {
+            return District::by_id(&rules.district_id);
+        }
+        District::by_id(&parcel.zoning_district_id).or_else(|| {
+            let mut zones = [
+                ZoneKind::Residential,
+                ZoneKind::Commercial,
+                ZoneKind::Industrial,
+            ]
+            .into_iter();
+            let zone = zones.find(|zone| zone.name() == parcel.zoning_district_id)?;
+            Some(District::of(zone))
+        })
+    }
+
+    /// The buildings on a parcel by name.
+    pub fn standing_on(&self, parcel: &str) -> Vec<&Building> {
+        let standing = self.buildings.standing().iter();
+        let here = standing.filter(|it| it.parcel_ids.iter().any(|id| id == parcel));
+        let mut here: Vec<_> = here.collect();
+        here.sort_by_cached_key(|it| id_key(&it.id));
+        here
+    }
+
+    /// Who owns land and what it was sold for.
+    pub fn land(&self) -> &LandMarket {
+        &self.property.land
+    }
+
+    /// The streets that a parcel is known to face.
+    pub fn frontages(&self, parcel: &Parcel) -> Vec<Frontage> {
+        let sides = parcel.frontage_edge_ids.iter();
+        let frontage = |id: &String| match self.road_beside(id) {
+            Some(Some(_)) => Frontage::Street,
+            Some(None) => Frontage::Gone,
+            None => Frontage::Unknown,
+        };
+        sides.map(frontage).collect()
+    }
+}
+
+/// How the ground under the buildings in use is connected to other cities.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RoadAccess {
+    /// Roads that lead out of the region.
+    pub ways_out: usize,
+    pub connected: usize,
+    /// How many are on roads that lead nowhere.
+    pub cut_off: usize,
+    /// How many have no road.
+    pub without_road: usize,
+    /// How many have a road, while no road leads out.
+    pub unknown: usize,
+    /// Parcels that buildings mention but that do not exist.
+    pub missing_parcels: usize,
+    /// The first of those that are cut off or without a road: their name, the cell in the
+    /// middle, and whether there is a road.
+    pub alerts: Vec<(String, usize, bool)>,
+}
+
+/// How many parcels `RoadAccess` lists.
+const ALERTS: usize = 12;
+
+impl City {
+    pub fn road_access(&self) -> RoadAccess {
+        let grid = &self.world.terrain().grid;
+        let ways_out: Vec<_> = self
+            .economy
+            .gateways()
+            .filter_map(|(place, _)| self.road_groups.at(place.cell(grid.width)))
+            .collect();
+        let mut report = RoadAccess {
+            ways_out: ways_out.len(),
+            ..RoadAccess::default()
+        };
+        let buildings = self.buildings.standing().iter();
+        let used: BTreeSet<_> = buildings
+            .filter(|it| it.status == BuildingStatus::Occupied)
+            .flat_map(|it| &it.parcel_ids)
+            .collect();
+        for id in used {
+            let Some(parcel) = self.parcels.get_parcel(id) else {
+                report.missing_parcels += 1;
+                continue;
+            };
+            let sides = parcel.frontage_edge_ids.iter();
+            let roads = sides.filter_map(|side| self.road_beside(side)?);
+            let groups: Vec<_> = roads.filter_map(|road| self.road_groups.at(road)).collect();
+            let has_road = !groups.is_empty();
+            if has_road && ways_out.is_empty() {
+                report.unknown += 1;
+                continue;
+            }
+            if groups.iter().any(|group| ways_out.contains(group)) {
+                report.connected += 1;
+                continue;
+            }
+            if has_road {
+                report.cut_off += 1;
+            } else {
+                report.without_road += 1;
+            }
+            if report.alerts.len() < ALERTS {
+                let at = |meters: f64, cells: usize| {
+                    clamp((meters / CELL_METERS).floor(), 0.0, cells as f64 - 1.0) as usize
+                };
+                let WorldPoint { x, y } = parcel.centroid;
+                let cell = at(y, grid.height) * grid.width + at(x, grid.width);
+                report.alerts.push((id.clone(), cell, has_road));
+            }
+        }
+        report
+    }
+}
+
+/// A left turn that private cars can be banned from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LeftTurn {
+    /// The one that saves use.
+    pub name: String,
+    /// Its position in `Network::turns`.
+    pub turn: usize,
+    /// Where it comes from and leads to, in columns and rows from the junction.
+    pub from: (i64, i64),
+    pub to: (i64, i64),
+    pub is_banned: bool,
+}
+
+impl City {
+    /// The left turns at a cell in the order of their names.
+    pub fn left_turns(&self, cell: usize) -> Vec<LeftTurn> {
+        let network = &self.network;
+        let Some(junction) = network.junction_at(cell) else {
+            return Vec::new();
+        };
+        let turns = network.turns().iter().enumerate();
+        let here = turns.filter(|(_, turn)| {
+            turn.kind == TurnKind::Left && network.carriageways()[turn.from].to == junction
+        });
+        let turns = here.map(|(at, turn)| {
+            let (x, y) = network.heading(turn.from);
+            LeftTurn {
+                name: network.turn_name(turn),
+                turn: at,
+                from: (-x, -y),
+                to: network.heading(turn.to),
+                is_banned: turn.closed_to_private_cars,
+            }
+        });
+        let mut turns: Vec<_> = turns.collect();
+        turns.sort_by_cached_key(|turn| id_key(&turn.name));
+        turns
+    }
+
+    /// Whether the power station at a cell keeps its spare power, and how many other groups
+    /// of roads could get it.
+    pub fn feeder(&self, cell: usize) -> Option<(bool, usize)> {
+        let mut stations = self.utilities.list().iter();
+        let is_it = |it: &&Utility| it.kind == UtilityKind::Power && it.cell == cell;
+        let station = stations.find(is_it)?;
+        let groups = self.road_groups.beside(cell).len();
+        Some((station.is_isolated, groups.saturating_sub(1)))
+    }
+
+    /// Why a landfill cannot close.
+    pub fn closing_refusal(&self, name: &str) -> Option<ClosingRefusal> {
+        closable_landfill(name, &self.services, &self.field_services, self.streets()).err()
+    }
+}
+
+/// What developers offered for a place.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Contest<'a> {
+    /// Who has money in it, and for which building.
+    pub stake: Option<(&'a str, &'static Definition)>,
+    /// The best first.
+    pub bids: Vec<&'a Bid>,
+    pub award: Option<(&'a Award, &'a Decision)>,
+}
+
+impl City {
+    /// The last auction of the place in a cell. `parcel` is one that the player looks at.
+    pub fn contest_at(&self, cell: usize, parcel: Option<&str>) -> Option<Contest<'_>> {
+        let standing = self.standing_at(cell);
+        let is_lot = self.buildings.on_lots().contains_key(&cell)
+            || self.lots().iter().any(|lot| lot.cell == cell);
+        let lot = is_lot.then(|| lot_id(cell, self.world.terrain().grid.width));
+        let parcels = standing.into_iter().flat_map(|it| &it.parcel_ids);
+        let places = parcels.map(String::as_str).chain(parcel);
+        let mut contests = places.chain(lot.as_deref()).map(|it| self.contest(it));
+        let first = contests.next()?;
+        let has_news =
+            |it: &Contest| it.stake.is_some() || it.award.is_some() || !it.bids.is_empty();
+        if has_news(&first) {
+            return Some(first);
+        }
+        Some(contests.find(has_news).unwrap_or(first))
+    }
+
+    fn contest(&self, place: &str) -> Contest<'_> {
+        let auction = &self.auction;
+        let is_here = |bid: &&Bid| auction.opportunities[bid.opportunity].place == place;
+        let mut awards = auction.awards.iter().zip(&auction.decisions);
+        Contest {
+            stake: self.developers.stake_in(place),
+            bids: auction.bids.iter().filter(is_here).collect(),
+            award: awards.find(|(award, _)| award.place == place),
+        }
+    }
+
+    /// The building that a bid is for.
+    pub fn bid_for(&self, bid: &Bid) -> &'static Definition {
+        self.auction.opportunities[bid.opportunity]
+            .project
+            .definition
+    }
+}
+
+/// A way by bicycle that keeps off arterials.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cycling {
+    pub meters: f64,
+    pub ticks: f64,
+}
+
+impl City {
+    /// The road cell that a side of a parcel follows, if there still is a road. `None` if
+    /// nothing is known about it.
+    fn road_beside(&self, side: &str) -> Option<Option<usize>> {
+        let grid = &self.world.terrain().grid;
+        let road = self.parcels.get_edge(side)?.road_ref.as_deref()?;
+        let (x, y) = parse_cell(road)?;
+        let is_inside = x >= 0.0 && y >= 0.0 && x < grid.width as f64 && y < grid.height as f64;
+        let cell = is_inside.then(|| y as usize * grid.width + x as usize);
+        Some(cell.filter(|&cell| self.roads.cells()[cell].is_some()))
+    }
+
+    /// The junctions in front of a parcel in the order of the network.
+    pub fn doorsteps(&self, parcel: &Parcel) -> Vec<usize> {
+        let sides = parcel.frontage_edge_ids.iter();
+        let roads = sides.filter_map(|side| self.road_beside(side)?);
+        let doors = roads.filter_map(|road| self.network.junction_at(road));
+        let mut doors: Vec<_> = doors.collect();
+        doors.sort_unstable();
+        doors.dedup();
+        doors
+    }
+
+    /// Whether everyone can get to a stop from at least one road beside it.
+    pub fn has_gentle_way(&self, stop: usize) -> bool {
+        let terrain = self.world.terrain();
+        let roads = self.network.junctions();
+        let mut doors = self.streets().doors(stop).into_iter();
+        doors.any(|door| is_gentle(terrain, stop, roads[door].cell))
+    }
+
+    /// The best journey between two stops that exist.
+    pub fn journey_between_stops(
+        &self,
+        stops: [Number; 2],
+        avoids_slopes: bool,
+    ) -> Option<Journey> {
+        let map = TransitMap::of(&self.transit, &self.streets(), self.world.terrain());
+        map.plan_between_stops(&self.transit, stops, avoids_slopes)
+    }
+
+    /// See `TransitMap::transfers_at`. The stop must exist.
+    pub fn transfers_at(&self, stop: Number) -> Vec<Transfer> {
+        let map = TransitMap::of(&self.transit, &self.streets(), self.world.terrain());
+        map.transfers_at(&self.transit, stop)
+    }
+
+    /// The best journey on foot and by transit from any of these junctions to any of those.
+    pub fn journey_between(&self, starts: &[usize], ends: &[usize]) -> Option<Journey> {
+        let streets = self.streets();
+        let map = TransitMap::of(&self.transit, &streets, self.world.terrain());
+        let map = map.with_strolls(&streets);
+        map.search(&self.transit, starts, ends, false)
+    }
+
+    /// The quickest way by bicycle from any of these junctions to any of those.
+    pub fn cycling_between(&self, starts: &[usize], ends: &[usize]) -> Option<Cycling> {
+        let network = &self.network;
+        let kind = |junction: usize| network.junctions()[junction].kind;
+        let is_calm = |&junction: &usize| kind(junction) != RoadKind::Arterial;
+        let effects = self.obstructions.effects(network, self.tick);
+        let cost = |way: usize| {
+            let (ends, effect) = (network.carriageways()[way], &effects[way]);
+            let is_open = !effect.is_closed() && !effect.has_no_lanes;
+            if !is_open || !is_calm(&ends.from) || !is_calm(&ends.to) {
+                return f64::INFINITY;
+            }
+            let kph = if network.road_kind(way) == RoadKind::Collector {
+                12.0
+            } else {
+                15.0
+            };
+            CYCLING_METERS * TICKS_PER_KPH_METER / kph + effect.delay
+        };
+        let mut best: Option<Route> = None;
+        for &start in starts.iter().filter(|it| is_calm(it)) {
+            for &end in ends.iter().filter(|it| is_calm(it)) {
+                let route = network.cheapest_route_with_turns(start, end, BICYCLE, cost);
+                let is_better = |it: &Route| best.as_ref().is_none_or(|best| it.cost < best.cost);
+                if let Some(route) = route.filter(is_better) {
+                    best = Some(route);
+                }
+            }
+        }
+        best.map(|route| Cycling {
+            meters: route.carriageways.len() as f64 * CYCLING_METERS,
+            ticks: route.cost,
+        })
+    }
+}

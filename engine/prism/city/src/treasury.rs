@@ -10,6 +10,58 @@ pub struct Posting {
     pub balance_after: f64,
 }
 
+/// How many postings an audit looks at.
+const AUDITED: usize = 128;
+
+/// A posting whose balance was added up again.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Audited<'a> {
+    pub posting: &'a Posting,
+    /// What the balance should be. `None` for the very first posting.
+    pub expected: Option<f64>,
+}
+
+impl Audited<'_> {
+    pub fn is_wrong(&self) -> bool {
+        let actual = self.posting.balance_after;
+        self.expected.is_some_and(|expected| expected != actual)
+    }
+}
+
+/// The last postings, added up again.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CashAudit<'a> {
+    /// How many postings there are, also those before.
+    pub total: usize,
+    /// Oldest first.
+    pub postings: Vec<Audited<'a>>,
+    /// The balance before them.
+    pub opening: f64,
+    /// Whether that follows from the first posting, since there is none before.
+    pub is_inferred: bool,
+    pub credits: f64,
+    /// Above zero.
+    pub debits: f64,
+    pub net: f64,
+    pub balance: f64,
+}
+
+impl CashAudit<'_> {
+    /// The balance after the last posting.
+    pub fn closing(&self) -> Option<f64> {
+        self.postings.last().map(|it| it.posting.balance_after)
+    }
+
+    /// Whether the last posting leads to what the city has now.
+    pub fn is_current(&self) -> bool {
+        self.closing() == Some(self.balance)
+    }
+
+    pub fn mistakes(&self) -> usize {
+        self.postings.iter().filter(|it| it.is_wrong()).count()
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InsufficientFunds;
 
@@ -46,6 +98,35 @@ impl Treasury {
     /// Every payment so far, oldest first.
     pub fn postings(&self) -> &[Posting] {
         &self.postings
+    }
+
+    pub fn audit(&self) -> CashAudit<'_> {
+        let from = self.postings.len().saturating_sub(AUDITED);
+        let (before, recent) = self.postings.split_at(from);
+        let mut balance = before.last().map(|it| it.balance_after);
+        let first = recent.first().map(|it| it.balance_after - it.amount);
+        let mut audit = CashAudit {
+            total: self.postings.len(),
+            postings: Vec::with_capacity(recent.len()),
+            opening: balance.or(first).unwrap_or(self.balance),
+            is_inferred: balance.is_none(),
+            credits: 0.0,
+            debits: 0.0,
+            net: 0.0,
+            balance: self.balance,
+        };
+        for posting in recent {
+            let expected = balance.map(|balance| balance + posting.amount);
+            audit.postings.push(Audited { posting, expected });
+            balance = Some(posting.balance_after);
+            if posting.amount >= 0.0 {
+                audit.credits += posting.amount;
+            } else {
+                audit.debits -= posting.amount;
+            }
+            audit.net += posting.amount;
+        }
+        audit
     }
 
     fn post(&mut self, amount: f64, reason: String) {
@@ -107,5 +188,46 @@ mod tests {
             .map(|posting| (posting.amount, posting.balance_after))
             .collect();
         assert_eq!(ledger, [(-100.0, 0.0), (5.5, 5.5)]);
+    }
+
+    #[test]
+    fn an_audit_adds_up_the_last_payments_again() {
+        let mut treasury = Treasury::from(SavedTreasury {
+            balance: 100.0,
+            transactions: Vec::new(),
+        });
+        let empty = treasury.audit();
+        assert_eq!((empty.opening, empty.closing()), (100.0, None));
+
+        treasury.credit(20.0, "Taxes".into());
+        treasury.try_debit(50.0, "Road".into()).unwrap();
+        let audit = treasury.audit();
+        assert_eq!((audit.opening, audit.is_inferred), (100.0, true));
+        assert_eq!(
+            (audit.credits, audit.debits, audit.net),
+            (20.0, 50.0, -30.0)
+        );
+        assert!(audit.is_current());
+        assert_eq!(audit.mistakes(), 0);
+
+        treasury.postings[1].balance_after = 60.0;
+        let audit = treasury.audit();
+        assert!(!audit.is_current());
+        assert_eq!(audit.mistakes(), 1);
+        assert_eq!(audit.postings[1].expected, Some(70.0));
+    }
+
+    #[test]
+    fn an_audit_starts_from_the_balance_before_it() {
+        let mut treasury = Treasury::from(SavedTreasury {
+            balance: 0.0,
+            transactions: Vec::new(),
+        });
+        for _ in 0..=AUDITED {
+            treasury.credit(1.0, "Fare".into());
+        }
+        let audit = treasury.audit();
+        assert_eq!((audit.total, audit.postings.len()), (AUDITED + 1, AUDITED));
+        assert_eq!((audit.opening, audit.is_inferred), (1.0, false));
     }
 }

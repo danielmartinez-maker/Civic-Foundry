@@ -26,7 +26,7 @@ pub struct MarketInput {
 }
 
 /// Averages for the buildings of a zone.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ZonePrices {
     pub market_pressure: f64,
@@ -35,7 +35,7 @@ pub struct ZonePrices {
     pub land_value_index: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 pub struct LandPrices {
     pub residential: ZonePrices,
     pub commercial: ZonePrices,

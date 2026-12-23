@@ -22,7 +22,7 @@ use crate::coverage::Streets;
 use crate::economy::names::Number;
 use crate::network::Network;
 
-pub use fleet::{Depot, Fleet, Unit, UnitState};
+pub use fleet::{Depot, Fleet, FleetReport, Unit, UnitState};
 pub use passengers::{Cohort, Leg, Platform, Queue, Queues};
 pub use vehicles::{Duty, Vehicle};
 
@@ -265,6 +265,12 @@ impl Transit {
         }
         self.charge_vehicles();
         self.drive(streets, tick);
+    }
+
+    /// How many vehicles are on a line.
+    pub fn vehicles_on(&self, line: Number) -> usize {
+        let vehicles = self.vehicles.values();
+        vehicles.filter(|vehicle| vehicle.line == line).count()
     }
 
     /// How much vehicles add to the traffic on each carriageway.

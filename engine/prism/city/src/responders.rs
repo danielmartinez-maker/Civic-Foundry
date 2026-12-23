@@ -127,8 +127,36 @@ impl Responder {
         }
     }
 
-    fn is_driving(&self) -> bool {
+    pub(crate) fn is_driving(&self) -> bool {
         matches!(self.duty, SavedDuty::Outbound | SavedDuty::Returning)
+    }
+
+    /// Whether it drives or works at a scene.
+    pub(crate) fn is_out(&self) -> bool {
+        self.is_driving() || self.duty == SavedDuty::Servicing
+    }
+
+    /// The cells of the street it is on, or that it came along to the scene.
+    pub(crate) fn street(&self) -> Option<[usize; 2]> {
+        if self.duty == SavedDuty::Servicing {
+            self.way_out.last_chunk().copied()
+        } else {
+            self.step()
+        }
+    }
+
+    /// The last cell of the road that it reached.
+    pub(crate) fn place(&self) -> Option<usize> {
+        self.place
+    }
+
+    /// Ticks on its street.
+    pub(crate) fn progress(&self) -> f64 {
+        self.progress
+    }
+
+    pub(crate) fn kind(&self) -> Option<SavedResponderKind> {
+        kind_of(self.department)
     }
 
     /// The way it is on.

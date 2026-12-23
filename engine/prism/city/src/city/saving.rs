@@ -54,6 +54,12 @@ pub(super) struct MapOrigin {
 }
 
 impl MapOrigin {
+    /// What covered the ground in cities from before the current maps.
+    pub fn old_biome(&self, cell: usize) -> Option<Biome> {
+        let legacy = self.legacy.as_ref()?;
+        legacy.cells.get(cell).map(|it| it.biome)
+    }
+
     pub fn of(saved: &WorldFoundationSnapshot) -> Self {
         Self {
             mode: saved.mode,
@@ -68,6 +74,16 @@ impl MapOrigin {
 }
 
 impl City {
+    /// How high each cell is, from 0 for the lowest to 1 for the highest.
+    pub fn heights(&self) -> Vec<f64> {
+        if let Some(legacy) = &self.papers.map.legacy {
+            return legacy.cells.iter().map(|cell| cell.elevation).collect();
+        }
+        let meters = &self.world.terrain().elevation;
+        let height = relative_heights(meters.iter().copied());
+        meters.iter().map(|&meters| height(meters)).collect()
+    }
+
     /// The city as a save.
     pub fn saved(&self) -> SaveFile {
         SaveFile {
@@ -467,7 +483,6 @@ fn saved_terrain(terrain: &Terrain) -> TerrainFieldSnapshot {
 /// The names are those that the game gives.
 fn saved_hydrology(hydrology: &Hydrology, terrain: &Terrain) -> HydrologySnapshot {
     let channel_name = |cell: usize| format!("channel:{cell:06}");
-    let watershed_name = |position: usize| format!("watershed:{position:04}");
     let Hydrology {
         receiver,
         accumulation,
@@ -512,17 +527,27 @@ fn saved_hydrology(hydrology: &Hydrology, terrain: &Terrain) -> HydrologySnapsho
     }
 }
 
+pub fn watershed_name(position: usize) -> String {
+    format!("watershed:{position:04}")
+}
+
 /// The ground in the shape of the first saves, from `generatedLegacyTerrain` in
 /// `LegacyTerrainAdapter.ts`.
-fn legacy_terrain(terrain: &TerrainFieldSnapshot) -> LegacyTerrainSnapshot {
-    let elevations = || terrain.samples.iter().map(|sample| sample.elevation_meters);
-    let lowest = elevations().fold(f64::INFINITY, f64::min);
-    let highest = elevations().fold(f64::NEG_INFINITY, f64::max);
+/// How high places are, from 0 for the lowest to 1 for the highest.
+fn relative_heights(meters: impl Iterator<Item = f64> + Clone) -> impl Fn(f64) -> f64 {
+    let lowest = meters.clone().fold(f64::INFINITY, f64::min);
+    let highest = meters.fold(f64::NEG_INFINITY, f64::max);
     let range = f64::max(1e-9, highest - lowest);
+    move |meters| to_fixed((meters - lowest) / range, 6)
+}
+
+fn legacy_terrain(terrain: &TerrainFieldSnapshot) -> LegacyTerrainSnapshot {
+    let meters = terrain.samples.iter().map(|sample| sample.elevation_meters);
+    let height = relative_heights(meters);
     let cell = |sample: &TerrainPhysicalSample| {
         let water = sample.surface_water != SurfaceWaterClass::None;
         TerrainCell {
-            elevation: to_fixed((sample.elevation_meters - lowest) / range, 6),
+            elevation: height(sample.elevation_meters),
             water,
             buildable: sample.buildable,
             biome: if water {

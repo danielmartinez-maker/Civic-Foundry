@@ -1,0 +1,299 @@
+//! A parcel, its rules and its history, from `ParcelInspector.ts`.
+
+use std::collections::BTreeSet;
+
+use prism_city::city::City;
+use prism_city::city::insight::Frontage;
+use prism_city::uses::ByUse;
+use prism_city::zoning_rules::{
+    Envelope, Rule, frontage_length, provided_parking, required_parking_by_use,
+};
+use prism_domain::buildings::{Building, Use};
+use prism_domain::cadastre::geometry::polygon_area;
+use prism_domain::cadastre::types::{Parcel, ParcelLineageEvent, ParcelLineageKind};
+
+use crate::numbers::{fixed, plain};
+use crate::panels::escape;
+
+/// Worse buildings are a reason to build again.
+const GOOD_CONDITION: f64 = 70.0;
+
+fn row(label: &str, value: impl AsRef<str>) -> String {
+    let (label, value) = (escape(label), escape(value.as_ref()));
+    format!("<dt>{label}</dt><dd>{value}</dd>")
+}
+
+fn dollars(value: f64) -> String {
+    format!("${}", fixed(value, 2))
+}
+
+fn spaces(count: f64) -> String {
+    format!("{} spaces", plain(count))
+}
+
+fn use_name(kind: Use) -> &'static str {
+    match kind {
+        Use::Civic => "civic",
+        Use::HeavyIndustrial => "heavy-industrial",
+        Use::Hospitality => "hospitality",
+        Use::LightIndustrial => "light-industrial",
+        Use::Logistics => "logistics",
+        Use::Office => "office",
+        Use::Residential => "residential",
+        Use::Retail => "retail",
+    }
+}
+
+fn rule_name(rule: Rule) -> &'static str {
+    match rule {
+        Rule::MinimumArea => "minimum-area",
+        Rule::MinimumFrontage => "minimum-frontage",
+        Rule::DisconnectedEnvelope => "disconnected-envelope",
+        Rule::FrontSetback => "front-setback",
+        Rule::RearSetback => "rear-setback",
+        Rule::SideSetback => "side-setback",
+        Rule::Coverage => "coverage",
+        Rule::Parking => "parking",
+        Rule::Far => "far",
+        Rule::Height => "height",
+    }
+}
+
+/// The parcel in the middle of a cell. `None` if there is none.
+pub fn html(city: &City, cell: usize) -> Option<String> {
+    let parcel = city.parcel_at(cell)?;
+    let district = city.district_of(parcel);
+    let envelope = district.and_then(|it| Envelope::of(parcel, city.parcels(), it).ok());
+    let envelope = envelope.as_ref();
+    let buildings = city.standing_on(&parcel.id);
+    let frontage = envelope.map_or_else(
+        || frontage_length(parcel, city.parcels()),
+        |it| it.frontage_meters,
+    );
+    let district = district.map_or(parcel.zoning_district_id.as_str(), |it| it.id);
+    let of_envelope = |text: fn(&Envelope) -> String| envelope.map_or("n/a".to_owned(), text);
+
+    let mut rows = vec![
+        row("Area", format!("{} m²", fixed(parcel.area_m2, 1))),
+        row("Frontage", format!("{} m", fixed(frontage, 1))),
+        row("Road frontage status", frontage_status(city, parcel)),
+        row("District", district),
+        row("Allowed FAR", of_envelope(|it| fixed(it.allowed_far, 2))),
+        row(
+            "Effective FAR",
+            of_envelope(|it| fixed(it.effective_far, 2)),
+        ),
+        row(
+            "Height",
+            of_envelope(|it| format!("{} m", fixed(it.max_height_meters, 1))),
+        ),
+        row(
+            "Coverage",
+            of_envelope(|it| format!("{}%", fixed(it.effective_coverage_ratio * 100.0, 0))),
+        ),
+    ];
+    if let Some(envelope) = envelope {
+        rows.extend(largest_parking(envelope));
+        rows.extend(parking(&buildings, envelope));
+    }
+    rows.extend(built(&buildings));
+    rows.extend(ownership(city, parcel, &buildings));
+    let drivers = drivers(&buildings, envelope);
+    let rules = envelope.map_or(&[][..], |it| &it.limiting_rules);
+    let rules: Vec<_> = rules.iter().map(|&rule| rule_name(rule)).collect();
+    let or_none = |parts: String| {
+        if parts.is_empty() {
+            "none".to_owned()
+        } else {
+            parts
+        }
+    };
+    rows.extend([
+        row("Redevelopment pressure", "not evaluated"),
+        row("Positive drivers", or_none(drivers.join("; "))),
+        row("Constraints", or_none(rules.join(", "))),
+        row("Lineage", history(city, &parcel.id)),
+    ]);
+    Some(format!(
+        r#"<section class="parcel-inspector"><h3>Parcel {}</h3><dl>{}</dl></section>"#,
+        escape(&parcel.id),
+        rows.concat()
+    ))
+}
+
+fn frontage_status(city: &City, parcel: &Parcel) -> String {
+    let frontages = city.frontages(parcel);
+    if frontages.is_empty() {
+        return "No recorded road frontage; this does not rule out other access. Review the parcel boundary and access easements.".to_owned();
+    }
+    let mut parts = Vec::new();
+    for (frontage, before, after) in [
+        (Frontage::Street, "Referenced road present", ""),
+        (
+            Frontage::Gone,
+            "Referenced road missing",
+            "; inspect or restore the road",
+        ),
+        (
+            Frontage::Unknown,
+            "Road reference unrecognized",
+            "; inspect cadastral data",
+        ),
+    ] {
+        let count = frontages.iter().filter(|&&it| it == frontage).count();
+        if count > 0 {
+            parts.push(format!("{before}: {count} frontage edge(s){after}"));
+        }
+    }
+    parts.push("Based on current road cells and recorded frontage; this does not establish route connectivity or legal access.".to_owned());
+    parts.join(". ")
+}
+
+fn largest_parking(envelope: &Envelope) -> [String; 4] {
+    let required = envelope.required_parking_spaces;
+    let provided = envelope.provided_parking_spaces_at_max_footprint;
+    // Without open ground, only the street is left.
+    let street = provided_parking(0.0, 0.0, envelope.frontage_meters);
+    [
+        row("Parking required (max envelope)", spaces(required)),
+        row("Parking provided (max footprint)", spaces(provided)),
+        row("Parking provided (curb frontage)", spaces(street)),
+        row(
+            "Parking shortfall (max envelope)",
+            spaces(f64::max(0.0, required - provided)),
+        ),
+    ]
+}
+
+/// For the buildings that are there.
+fn parking(buildings: &[&Building], envelope: &Envelope) -> Vec<String> {
+    if buildings.is_empty() {
+        return Vec::new();
+    }
+    let mut area_by_use = ByUse::default();
+    let mut footprint = 0.0;
+    for building in buildings {
+        footprint += polygon_area(&building.footprint).expect("footprints were measured before");
+        let usable = building.usable_floor_area_m2;
+        let scale = if usable > 0.0 {
+            building.gross_floor_area_m2 / usable
+        } else {
+            0.0
+        };
+        for part in building.floors.iter().flat_map(|floor| &floor.uses) {
+            let area = area_by_use.get(part.kind) + part.floor_area_m2 * scale;
+            area_by_use.set(part.kind, area);
+        }
+    }
+    let required = required_parking_by_use(&area_by_use, &envelope.parking_per_100_m2);
+    let provided = provided_parking(envelope.parcel_area_m2, footprint, envelope.frontage_meters);
+    vec![
+        row("Parking required (existing buildings)", spaces(required)),
+        row("Parking provided (existing footprint)", spaces(provided)),
+        row(
+            "Parking shortfall (existing buildings)",
+            spaces(f64::max(0.0, required - provided)),
+        ),
+    ]
+}
+
+fn far_of(buildings: &[&Building]) -> f64 {
+    buildings.iter().fold(0.0, |sum, it| sum + it.far)
+}
+
+/// `None` without buildings.
+fn average(buildings: &[&Building], of: fn(&Building) -> f64) -> Option<f64> {
+    let sum = buildings.iter().fold(0.0, |sum, it| sum + of(it));
+    (!buildings.is_empty()).then(|| sum / buildings.len() as f64)
+}
+
+fn built(buildings: &[&Building]) -> [String; 4] {
+    let floors = buildings.iter().flat_map(|it| &it.floors);
+    let uses = floors.flat_map(|it| &it.uses).map(|it| it.kind);
+    let uses: BTreeSet<_> = uses.collect();
+    let uses: Vec<_> = uses.into_iter().map(use_name).collect();
+    let uses = if buildings.is_empty() {
+        "none".to_owned()
+    } else {
+        uses.join(", ")
+    };
+    let condition = average(buildings, |it| it.lifecycle.condition);
+    let age = average(buildings, |it| it.lifecycle.effective_age);
+    [
+        row("Building uses", uses),
+        row("Realized FAR", fixed(far_of(buildings), 2)),
+        row(
+            "Condition",
+            condition.map_or("vacant".to_owned(), |it| format!("{}/100", fixed(it, 0))),
+        ),
+        row(
+            "Effective age",
+            age.map_or("n/a".to_owned(), |it| fixed(it, 1)),
+        ),
+    ]
+}
+
+fn ownership(city: &City, parcel: &Parcel, buildings: &[&Building]) -> [String; 3] {
+    let land = city.land();
+    let building = buildings.first();
+    let owner = land.owner_of(&parcel.id);
+    let owner = owner.or_else(|| building?.owner_id.as_deref());
+    let deal = land.last_deal(&parcel.id);
+    let ground = deal.map(|it| it.land_value);
+    let ground = ground.or_else(|| land.value_of(&parcel.id));
+    let improvement = deal.map(|it| it.improvement_value);
+    let improvement = improvement.or_else(|| building.map(|it| it.project_cost));
+    let value = |value: Option<f64>| value.map_or("n/a".to_owned(), dollars);
+    [
+        row("Owner", owner.unwrap_or("unassigned")),
+        row("Land value", value(ground)),
+        row("Improvement value", value(improvement)),
+    ]
+}
+
+/// What speaks for building something new.
+fn drivers(buildings: &[&Building], envelope: Option<&Envelope>) -> Vec<String> {
+    let mut drivers = Vec::new();
+    if buildings.is_empty() {
+        drivers.push("vacant parcel".to_owned());
+    }
+    let unused = envelope.map(|it| it.effective_far - far_of(buildings));
+    if let Some(unused) = unused.filter(|&unused| unused > 0.05) {
+        drivers.push(format!("{} unused FAR", fixed(unused, 2)));
+    }
+    let condition = average(buildings, |it| it.lifecycle.condition);
+    if condition.is_some_and(|it| it < GOOD_CONDITION) {
+        drivers.push("physical condition".to_owned());
+    }
+    drivers
+}
+
+fn history(city: &City, parcel: &str) -> String {
+    let has = |ids: &[String]| ids.iter().any(|id| id == parcel);
+    let event = |event: &ParcelLineageEvent| {
+        let (sources, results) = (&event.source_parcel_ids, &event.resulting_parcel_ids);
+        let kind = match event.kind {
+            ParcelLineageKind::Split => "split",
+            ParcelLineageKind::Assembly => "assembly",
+            ParcelLineageKind::BoundaryAdjustment => "boundary-adjustment",
+            ParcelLineageKind::RightOfWay => "right-of-way",
+            ParcelLineageKind::Easement => "easement",
+        };
+        if has(results) {
+            Some(format!("{kind} from {}", sources.join(", ")))
+        } else {
+            has(sources).then(|| format!("{kind} to {}", results.join(", ")))
+        }
+    };
+    let events: Vec<_> = city
+        .parcels()
+        .list_lineage()
+        .iter()
+        .filter_map(event)
+        .collect();
+    if events.is_empty() {
+        "original parcel".to_owned()
+    } else {
+        events.join("; ")
+    }
+}

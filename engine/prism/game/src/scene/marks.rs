@@ -1,0 +1,201 @@
+//! Small things that are drawn rather than pictures, from `GpuWorldRenderer.ts`: shadows,
+//! blocks in place of buildings, cranes, and the lamps of junctions and vehicles.
+
+use super::art::visual_hash;
+use super::camera::{Lay, Point};
+use super::drawing::{Drawing, Outline, Paint, see_through, solid, stroke};
+use super::motion::{Beacon, Hoist};
+use super::sprites::{Block, Sprite, StandIn};
+use super::street_life::Lamps;
+use prism_city::zones::ZoneKind;
+
+/// What buildings throw on the ground.
+pub fn shadows(objects: &[Sprite], lay: Lay) -> Drawing {
+    let mut drawing = Drawing::default();
+    for object in objects {
+        let StandIn::Block(_, height) = object.stand_in else {
+            continue;
+        };
+        let at = lay.logical(object.at);
+        let reach = height * 0.82;
+        let corners = [
+            (-22.0, 4.0),
+            (-3.0, -10.0),
+            (reach + 18.0, 3.0),
+            (reach, 13.0),
+            (2.0, 15.0),
+        ];
+        let corners = corners.map(|(x, y)| at + Point::new(x, y));
+        drawing.polygon(&corners, see_through(0x19_2e3a, 0.24));
+        let foot = Outline::Ellipse(at + Point::new(4.0, 4.0), 23.0, 8.0);
+        drawing.fill(foot, see_through(0x19_2e3a, 0.26));
+    }
+    drawing
+}
+
+/// The top, the left and the right side, and the edges.
+fn block_colors(block: Block) -> [u32; 4] {
+    const EDGES: u32 = 0x28_3033;
+    match block {
+        Block::Zone(ZoneKind::Residential) => [0xd8_dcc9, 0xa8_ad9b, 0xbd_c2ae, EDGES],
+        Block::Zone(ZoneKind::Commercial) => [0xc9_d7e1, 0x8f_a8b8, 0xa9_bdc9, EDGES],
+        Block::Zone(ZoneKind::Industrial) => [0xd7_c6ac, 0xa9_9172, 0xbe_a785, EDGES],
+        Block::Construction => [0xd3_b67c, 0x9e_8152, 0xb8_9a62, EDGES],
+        Block::Civic => [0xd9_edf0, 0x79_a8af, 0x96_bdc2, 0x24_4248],
+        Block::Utility => [0xe6_d6a7, 0x9e_8950, 0xbb_a66b, 0x40_3a27],
+    }
+}
+
+/// A block on a cell with these corners.
+pub fn block(block: Block, height: f64, base: [Point; 4]) -> Drawing {
+    let [top, left, right, edges] = block_colors(block);
+    let up = base.map(|it| Point::new(it.x, it.y - height));
+    let mut drawing = Drawing::default();
+    let mut side = |corners: [Point; 4], color, opacity| {
+        let outline = Outline::Polygon(corners.to_vec());
+        let edge = stroke(see_through(edges, opacity), 1.0);
+        drawing.fill_and_trace(outline, solid(color), edge);
+    };
+    side([base[2], base[3], up[3], up[2]], left, 0.5);
+    side([base[1], base[2], up[2], up[1]], right, 0.5);
+    side(up, top, 0.72);
+    drawing
+}
+
+/// The moving part of a crane, in pixels of the picture.
+pub fn crane(name: &str, height: f64, frame: u32) -> Drawing {
+    let Hoist { trolley, drop } = Hoist::at(height, frame + visual_hash(name) % Hoist::FRAMES);
+    let hook = trolley + Point::new(0.0, drop);
+    let from_trolley = |x, y| trolley + Point::new(x, y);
+    let from_hook = |x, y| hook + Point::new(x, y);
+    let mut drawing = Drawing::default();
+    let mut bar = |at, width, height, color| {
+        drawing.fill(Outline::Rectangle(at, width, height), solid(color));
+    };
+    bar(from_trolley(-3.0, -2.0), 6.0, 4.0, 0x33_4454);
+    let slings = vec![from_hook(-6.0, 5.0), hook, from_hook(6.0, 5.0)];
+    let cables = Outline::Lines(vec![vec![trolley, hook], slings]);
+    drawing.trace(cables, stroke(solid(0x28_3944), 1.4));
+    drawing.fill(Outline::circle(hook, 2.0), solid(0xff_ac22));
+    let mut bar = |at, width, height, color| {
+        drawing.fill(Outline::Rectangle(at, width, height), solid(color));
+    };
+    bar(from_hook(-8.0, 5.0), 16.0, 5.0, 0x80_3f25);
+    bar(from_hook(-8.0, 5.0), 16.0, 2.0, 0xf6_bd77);
+    bar(from_hook(-5.0, 5.0), 2.0, 5.0, 0x36_434c);
+    bar(from_hook(3.0, 5.0), 2.0, 5.0, 0x36_434c);
+    drawing
+}
+
+/// The lamps of a junction, in pixels of the picture. Signals of other styles than the first
+/// have other sizes.
+pub fn lamps(lamps: Lamps, style: usize) -> Drawing {
+    let scale = if style == 0 {
+        1.0
+    } else {
+        0.8 + 0.035 * (style % 6) as f64
+    };
+    let mut drawing = Drawing::default();
+    let posts = [
+        (-0.22, -0.44, Lamps::Horizontal),
+        (0.22, 0.44, Lamps::Horizontal),
+        (0.44, -0.22, Lamps::Vertical),
+    ];
+    for (x, y, street) in posts {
+        let foot = Point::new((x - y) * 64.0, (x + y + 0.052) * 32.0);
+        let red = Point::new(foot.x, foot.y - 25.5 * scale);
+        let green = Point::new(foot.x, foot.y - 17.5 * scale);
+        let mut housing = stroke(solid(0x18_262e), 5.0);
+        housing.has_round_ends = true;
+        drawing.trace(Outline::line(red, green), housing);
+        let (lamp, color) = if lamps == street {
+            (green, 0x43_ffae)
+        } else {
+            (red, 0xff_493c)
+        };
+        drawing.fill(Outline::circle(lamp, 4.0), see_through(color, 0.28));
+        drawing.fill(Outline::circle(lamp, 2.3), solid(color));
+    }
+    drawing
+}
+
+/// The lights on the roof of a vehicle.
+pub fn beacon(beacon: Beacon, frame: Option<u32>, at: Point, drawing: &mut Drawing) {
+    for lobe in beacon.lobes(frame) {
+        let paint = see_through(lobe.color, lobe.opacity);
+        drawing.fill(Outline::circle(at + lobe.at, 1.12), paint);
+    }
+}
+
+/// The brake lights of a vehicle that shows some side.
+pub fn brake_lights(side: usize, at: Point, drawing: &mut Drawing) {
+    let dx = if side == 0 || side == 3 { 1.0 } else { -1.0 };
+    let dy = if side < 2 { 1.0 } else { -1.0 };
+    for end in [-1.0, 1.0] {
+        let light = Point::new(
+            at.x - dx * 4.0 + end * dy * 1.7,
+            at.y - 2.0 - dy * 2.0 - end * dx * 0.85,
+        );
+        drawing.fill(Outline::circle(light, 1.5), see_through(0xff_321e, 0.45));
+        drawing.fill(Outline::circle(light, 0.8), solid(0xff_5b42));
+    }
+}
+
+/// Dots over vehicles that wait and in place of missing pictures.
+pub fn vehicle_dots(vehicles: &[Sprite], lay: Lay, zoom: f64, has_pictures: bool) -> Drawing {
+    let mut drawing = Drawing::default();
+    for vehicle in vehicles {
+        let at = lay.logical(vehicle.at);
+        match vehicle.stand_in {
+            StandIn::Dot(color, radius) if !has_pictures => {
+                let middle = Point::new(at.x, at.y - 2.0);
+                let dot = Outline::circle(middle, f64::max(1.5 / zoom, radius));
+                let edge = stroke(see_through(0x1d_2528, 0.75), 1.0);
+                drawing.fill_and_trace(dot, see_through(color, 0.96), edge);
+            }
+            _ if vehicle.is_queued && zoom >= 0.8 => {
+                let dot = Outline::circle(Point::new(at.x, at.y - 7.0), 2.0);
+                drawing.fill(dot, solid(0xff_d166));
+            }
+            _ => {}
+        }
+    }
+    drawing
+}
+
+/// Roads without pictures.
+pub fn plain_roads(roads: &[Sprite], lay: Lay) -> Drawing {
+    let mut drawing = Drawing::default();
+    for road in roads {
+        let StandIn::Road(kind) = road.stand_in else {
+            continue;
+        };
+        let edge = stroke(see_through(0xc5_b7a7, 0.12), 1.0);
+        let diamond = Outline::Polygon(lay.diamond(road.at).to_vec());
+        drawing.fill_and_trace(diamond, solid(road_color(kind)), edge);
+        let at = lay.logical(road.at);
+        let half = Point::new(7.7, 0.0);
+        let line = stroke(see_through(0xd8_d1c8, 0.2), 1.0);
+        drawing.trace(Outline::line(at - half, at + half), line);
+    }
+    drawing
+}
+
+fn road_color(kind: prism_city::roads::RoadKind) -> u32 {
+    use prism_city::roads::RoadKind;
+    match kind {
+        RoadKind::Local => 0x66_584f,
+        RoadKind::Collector => 0x75_6054,
+        RoadKind::Arterial => 0x8b_6754,
+    }
+}
+
+/// The color of zoned land.
+pub fn zone_paint(zone: ZoneKind) -> Paint {
+    let color = match zone {
+        ZoneKind::Residential => 0x53_b566,
+        ZoneKind::Commercial => 0x49_87d7,
+        ZoneKind::Industrial => 0xcc_9946,
+    };
+    see_through(color, 0.28)
+}

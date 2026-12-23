@@ -29,6 +29,19 @@ impl SoilClass {
         })
     }
 
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Rock => "rock",
+            Self::Gravel => "gravel",
+            Self::Sand => "sand",
+            Self::Loam => "loam",
+            Self::Clay => "clay",
+            Self::Alluvium => "alluvium",
+            Self::Peat => "peat",
+            Self::FillDisturbed => "fill disturbed",
+        }
+    }
+
     pub fn infiltration_mm_per_hour(self) -> f64 {
         match self {
             Self::Rock => 4.0,
