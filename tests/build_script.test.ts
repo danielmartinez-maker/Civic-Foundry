@@ -153,7 +153,7 @@ test("puts the rendered sheets next to the generated ones", async (t) => {
   await mkdir(rendered, { recursive: true });
   await writeFile(join(rendered, "homes.png"), "rendered homes");
   await writeFile(join(rendered, "notes.txt"), "not for the game");
-  await build(root);
+  await build(root, compileTypeScriptGame);
   assert.deepEqual((await readdir(join(root, "dist/assets/atlases"))).sort(), [
     "fixture.png",
     "homes.png",
