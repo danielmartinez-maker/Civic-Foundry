@@ -317,6 +317,7 @@ impl App {
         self.show_undo();
         self.has_done("city-changed");
         self.next_connection = 0;
+        self.restart_autosave();
         self.selected = None;
         self.imports += 1;
         page::set_value("#local-terrain-raster", "");

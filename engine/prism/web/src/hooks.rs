@@ -98,6 +98,13 @@ impl Handle {
         Ok(())
     }
 
+    /// The next picture brings an autosave, if anything happened to the city.
+    #[wasm_bindgen(js_name = hurryAutosave)]
+    pub fn hurry_autosave(&self) -> Result<(), JsValue> {
+        self.app()?.hurry_autosave();
+        Ok(())
+    }
+
     #[wasm_bindgen(js_name = setSpeed)]
     pub fn set_speed(&self, speed: f64) -> Result<(), JsValue> {
         self.app()?.set_speed(speed);

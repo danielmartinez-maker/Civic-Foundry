@@ -308,6 +308,26 @@
 .guide-label { font: 800 13px/1.4 var(--text); color: var(--cobalt-deep); }
 .menu-actions { display: grid; gap: 10px; margin: 22px 0 16px; }
 #city-menu small { display: block; line-height: 1.4; }
+.slots { margin-top: 14px; font: 500 14px/1.4 var(--text); }
+.slots summary { padding: 6px 0; font: 750 16px/1.25 var(--text); cursor: pointer; }
+.slots summary:focus-visible { outline: 3px solid #0075ac; outline-offset: 2px; }
+.slots ul { margin: 6px 0; padding: 0; list-style: none; }
+.slots li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 8px 0; border-top: 1px solid #9bc4da; }
+.slots li time { text-align: right; }
+.slots li span, .slots li div { grid-column: 1 / -1; }
+.slots li div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.slots li em { font-style: normal; font-weight: 750; }
+.slots li button {
+  padding: 5px 10px;
+  color: var(--ink);
+  background: #e2f1fa;
+  border: 1px solid #9bc4da;
+  border-radius: 8px;
+  font: 750 14px/1.25 var(--text);
+}
+.slots li button:hover { background: var(--yellow); }
+.slots [data-slots-note]:empty { display: none; }
+.slots [data-slots-note] { font-weight: 750; }
 .menu-actions button, .guide-actions button {
   background: #e2f1fa;
   border: 1px solid #9bc4da;

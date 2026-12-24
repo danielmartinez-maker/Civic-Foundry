@@ -27,6 +27,7 @@ use crate::map::{Cell, Gesture};
 use crate::menu::{self, Guide};
 use crate::page;
 use crate::preview::Note;
+use crate::slots::{self, Slots};
 use crate::solid::Solid;
 use crate::storage::{self, Storage};
 
@@ -76,6 +77,7 @@ pub struct App {
     pub note: Note,
     pub offers: Offers,
     pub undo: Undo,
+    pub slots: Slots,
 
     /// The city in 3D, after the player asked for it once.
     pub solid: Option<Solid>,
@@ -140,6 +142,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         note: Note::default(),
         offers: Offers::default(),
         undo: Undo::default(),
+        slots: Slots::default(),
         solid: None,
         is_solid_starting: false,
         wants_solid: false,
@@ -163,6 +166,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
     events::wire(&app)?;
     watch_context(&app)?;
     crate::hooks::expose(&app)?;
+    slots::refresh(&app);
     run(app)
 }
 
@@ -185,6 +189,7 @@ fn run(app: Shared) -> Result<(), JsValue> {
         if let Err(error) = load_sheets(&app) {
             web_sys::console::error_1(&error);
         }
+        slots::autosave(&app);
     };
     let step = next
         .borrow_mut()
@@ -274,6 +279,8 @@ impl App {
         if self.is_always_day {
             page::set_value("#daylight", storage::ALWAYS_DAY);
         }
+        // Otherwise a menu that stays open replaces the last one with an untouched city.
+        self.restart_autosave();
         self.open_menu(true);
     }
 

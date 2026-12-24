@@ -61,7 +61,7 @@ const LESSONS: [Lesson; 6] = [
     Lesson {
         goal: "finish",
         title: "Plan your next block",
-        text: "Use Zones to add shops and jobs near roads. R, C and I show demand for homes, commerce and industry. Save before leaving. Saving replaces the previous city on this device.",
+        text: "Use Zones to add shops and jobs near roads. R, C and I show demand for homes, commerce and industry. Save before leaving. Save replaces the city that you saved with it before. The menu has slots for more cities.",
         button: "Select Inspect",
     },
 ];
@@ -119,6 +119,7 @@ fn focus_map() {
 
 impl App {
     pub fn open_menu(&mut self, is_first: bool) {
+        self.reset_slots();
         let has_city = self.storage.has_city();
         let load = r#"#city-menu [data-do="load-saved"]"#;
         page::set_disabled(load, !has_city);
@@ -136,9 +137,9 @@ impl App {
         };
         page::write("#city-menu [data-intro]", intro);
         let note = if has_city {
-            "Loading replaces unsaved progress. Save replaces the previous city."
+            "Loading replaces unsaved progress. Save replaces the previous city. The slots below keep more."
         } else {
-            "No saved city found. Use Save in the top bar to keep your progress."
+            "Save in the top bar keeps your progress, and so do the slots below."
         };
         page::write("#city-menu small", note);
         let play = r#"#city-menu [data-do="play"]"#;
