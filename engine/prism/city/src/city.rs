@@ -553,7 +553,7 @@ impl From<SurveyRefusal> for ClearRefusal {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct City {
     pub tick: u64,
     pub world: World,

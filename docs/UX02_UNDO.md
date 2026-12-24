@@ -12,4 +12,4 @@ Players can take back what they did with a tool on the map: with the Undo button
 
 **Who owns it.** `Undo` in `engine/prism/game/src/undo.rs`. It keeps cities from before and changes none: every rule stays with the city. Nothing of it is saved.
 
-**Not there yet.** Redo, steps of their own for policies, taxes, loans and transit lines, and a preview of what an edit does and costs.
+**Not there yet.** Redo, steps of their own for policies, taxes, loans and transit lines. What an edit does and costs is shown before it is made, see [Previews of edits](UX02_PREVIEWS.md).

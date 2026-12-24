@@ -6,6 +6,7 @@ pub mod news;
 pub mod numbers;
 pub mod overlays;
 pub mod panels;
+pub mod preview;
 pub mod scene;
 pub mod streets;
 pub mod tools;

@@ -219,6 +219,52 @@ def check_undo(game) -> None:
     page.keyboard.press("i")
 
 
+def check_preview(game) -> None:
+    """The note beside the pointer says the price or what is in the way, and builds nothing."""
+    page = game.page
+    note = page.get_by_test_id("edit-preview")
+    page.evaluate("() => document.activeElement.blur()")
+    game.call("lookAt", 8, 13)
+    game.settle()
+    before = game.save()
+
+    page.keyboard.press("k")
+    page.mouse.move(*game.on_page(8, 13))
+    expect(note).to_have_text(re.compile(r"^Pocket park: \$[\d,]+$"))
+    price = int(re.sub(r"\D", "", note.text_content()))
+    road = next(it for it in before["roads"]["cells"] if abs(it["x"] - 8) + abs(it["y"] - 13) < 3)
+    page.mouse.move(*game.on_page(road["x"], road["y"]))
+    expect(note).to_have_text("Road occupies cell")
+    expect(note).to_have_class(re.compile("refused"))
+
+    # Also in the middle of a drag, which can still be given up.
+    page.keyboard.press("1")
+    page.mouse.move(*game.on_page(8, 13))
+    page.mouse.down()
+    page.mouse.move(*game.on_page(9, 13))
+    expect(note).to_have_text(re.compile(r"^Residential zone, \d cells?.*: free$"))
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    assert game.save() == before, "a preview changed the city"
+
+    # What was just built is not in its own way.
+    page.keyboard.press("k")
+    page.mouse.move(*game.on_page(8, 13))
+    expect(note).to_be_visible()
+    page.mouse.click(*game.on_page(8, 13))
+    expect(note).to_be_hidden()
+    page.wait_for_timeout(400)
+    expect(note).to_be_hidden()
+    after = game.save()
+    assert before["treasury"]["balance"] - after["treasury"]["balance"] == price
+    page.get_by_test_id("undo").click()
+    assert game.save() == before
+    page.keyboard.press("i")
+    page.mouse.move(*game.on_page(8, 13))
+    page.wait_for_timeout(400)
+    expect(note).to_be_hidden()
+
+
 def check_tolls(game) -> None:
     """A toll point between homes and work brings in money, and is saved."""
     page = game.page
@@ -628,6 +674,7 @@ def main() -> None:
         check_businesses(game, save)
         check_parks(game)
         check_undo(game)
+        check_preview(game)
         check_tolls(game)
         check_opinion(game)
         check_bonds(game)

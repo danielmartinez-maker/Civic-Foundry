@@ -26,6 +26,7 @@ use crate::layers::{Drawn, Fabric};
 use crate::map::{Cell, Gesture};
 use crate::menu::{self, Guide};
 use crate::page;
+use crate::preview::Note;
 use crate::solid::Solid;
 use crate::storage::{self, Storage};
 
@@ -72,6 +73,7 @@ pub struct App {
     pub selected: Option<Cell>,
     /// Where the pointer is on the map, for the view in 3D, which marks that cell.
     pub pointed: Option<Point>,
+    pub note: Note,
     pub offers: Offers,
     pub undo: Undo,
 
@@ -135,6 +137,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         path: Vec::new(),
         selected: None,
         pointed: None,
+        note: Note::default(),
         offers: Offers::default(),
         undo: Undo::default(),
         solid: None,
@@ -319,6 +322,7 @@ impl App {
         self.tell_of_trouble();
         self.show_news();
         self.show_undo();
+        self.show_preview(time);
     }
 
     /// Whether all went well.

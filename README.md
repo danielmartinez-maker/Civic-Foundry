@@ -179,6 +179,10 @@ For keyboard zoning, select a starting tile with Inspect or use the map center. 
 
 Undo, or Ctrl+Z, takes the city back to just before the last edit on the map, one edit after another. Time that has passed since goes back too. See [Undo](docs/UX02_UNDO.md).
 
+### Previews of edits
+
+Let the pointer rest on the map with a tool, also in the middle of a drag, and a note says what it would do and cost there, or why it cannot be done. See [Previews of edits](docs/UX02_PREVIEWS.md).
+
 ## Toolchain
 
 The repository baseline uses:
