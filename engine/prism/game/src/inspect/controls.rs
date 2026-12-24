@@ -601,10 +601,45 @@ mod tests {
                 assert_eq!(view.wanted, expected_targets);
                 assert_eq!(view.html, districts(&city, selected, shown, citywide));
                 assert_eq!(view.html.matches("<li>").count(), expected.items.len());
+                let chosen = &reports[district].district_id;
+                let chosen_label = format!(
+                    "District {}{}",
+                    district + 1,
+                    if district == own_at {
+                        " (selected tile)"
+                    } else {
+                        ""
+                    }
+                );
+                assert!(view.html.contains(&option(chosen, &chosen_label, true)));
+                for line in district::lines(&reports[district]) {
+                    assert!(view.html.contains(&paragraph(line)));
+                }
+                let expected_buttons: Vec<_> = expected_targets
+                    .iter()
+                    .map(|(name, cell)| {
+                        let (x, y) = position(&city, *cell);
+                        let service =
+                            &city.services().list()[city.services().find(name).expect("target")];
+                        format!("Inspect {} ({x}, {y})</button>", service.definition.label)
+                    })
+                    .collect();
+                let rows = view.html.split("<li>").skip(1);
+                assert!(
+                    rows.zip(&expected_buttons)
+                        .all(|(row, button)| row.contains(button))
+                );
                 assert!(view.html.contains(&procurement(&city, &expected).html));
             }
         }
         assert!(!district_view(&city, selected, None, true).wanted.is_empty());
+        if let Some(outside) = (0..city.world.terrain().grid.len())
+            .find(|&cell| city.field_services().district_at(cell).is_none())
+        {
+            let outside_view = district_view(&city, outside, None, true);
+            assert!(outside_view.html.is_empty());
+            assert!(outside_view.wanted.is_empty());
+        }
         assert_eq!(
             serde_json::to_vec(&city.saved()).expect("city save"),
             before
