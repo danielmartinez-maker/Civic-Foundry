@@ -15,6 +15,7 @@ use crate::app::{App, Shared};
 use crate::layers;
 use crate::menu;
 use crate::page;
+use crate::slots;
 use crate::solid;
 use crate::storage;
 
@@ -168,6 +169,12 @@ fn click(app: &Shared, event: &MouseEvent) {
             page::focus("#world");
         }
         return;
+    }
+    if let Some((slot, deed)) = slots::target(&button) {
+        return slots::press(app, &slot, &deed);
+    }
+    if button.get_attribute("data-do").as_deref() == Some("menu") {
+        slots::refresh(app);
     }
     if button.get_attribute("data-do").as_deref() == Some("recover-saved") {
         if let Ok(state) = app.try_borrow() {

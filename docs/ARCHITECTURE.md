@@ -561,6 +561,10 @@ Nothing stores droughts. `Drought` in `engine/prism/city/src/droughts.rs` works 
 
 `Undo` in `engine/prism/game/src/undo.rs` keeps the save of the city from before each edit with a tool, for a year of the game. Taking an edit back loads that save, and the page replaces its city with the result, as it does for a save that a player opens. It never changes part of a city, so no system has to know how to reverse an edit. The steps are not saved. See [Undo](UX02_UNDO.md).
 
+## Save slots
+
+`engine/prism/web/src/slots.rs` is the only code that touches the database `civic-foundry` of the browser. It keeps saves as `City::save_file` writes them and opens them with `City::load`. `engine/prism/game/src/slots.rs` decides what a click does and has no access to the city other than to read its numbers for the list. The regular save stays with `web/src/storage.rs`. See [Save slots](GAM01_SAVE_SLOTS.md).
+
 ## Previews of edits
 
 `preview::of` in `engine/prism/game/src/preview.rs` uses a tool on a clone of the city and reads the outcome and the cost from that. It gets the city read-only, has no rules or prices of its own, and drops the clone. The page decides when to ask and shows the text. See [Previews of edits](UX02_PREVIEWS.md).

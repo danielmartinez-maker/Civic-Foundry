@@ -358,6 +358,105 @@ def check_heat_wave() -> None:
         assert game.save()["coolingCenters"]["owed"] > 0
 
 
+def check_slots() -> None:
+    """Several cities stay in the browser, and none is lost without a question."""
+    with open_game() as game:
+        page = game.page
+        note = page.locator("[data-slots-note]")
+        row = lambda slot: page.locator(f'[data-slot-row="{slot}"]')
+        press = lambda slot, deed: page.locator(
+            f'[data-slot="{slot}"][data-slot-do="{deed}"]').click()
+
+        def open_slots() -> None:
+            page.locator('[data-do="menu"]').click()
+            summary = page.get_by_test_id("slots")
+            if not page.locator("details.slots").evaluate("it => it.open"):
+                summary.click()
+
+        game.call("setSpeed", 0)
+        first = game.save()
+        open_slots()
+        expect(page.get_by_test_id("slots")).to_have_text("Saved cities (0)")
+        expect(row("autosave")).to_contain_text("No autosave yet")
+        press(1, "save")
+        expect(note).to_have_text("City saved in slot 1.")
+        expect(row(1)).to_contain_text(f"tick {game.state()['tick']:,}")
+        page.locator('[data-do="play"]').click()
+
+        game.step(70)
+        second = game.save()
+        open_slots()
+        press(2, "save")
+        expect(note).to_have_text("City saved in slot 2.")
+        # The first city stays unless the player says otherwise.
+        press(1, "save")
+        expect(row(1)).to_contain_text("Replace this city?")
+        press(1, "keep")
+        press(1, "load")
+        expect(page.locator("#city-menu")).to_be_hidden()
+        expect(page.locator("#notification")).to_contain_text("Slot 1 loaded")
+        assert game.save() == first
+        open_slots()
+        press(2, "load")
+        expect(page.locator("#notification")).to_contain_text("Slot 2 loaded")
+        assert game.save() == second
+
+        # The game saves by itself, but only if something happened.
+        game.call("hurryAutosave")
+        page.wait_for_timeout(1_500)
+        open_slots()
+        expect(row("autosave")).to_contain_text("No autosave yet")
+        page.locator('[data-do="play"]').click()
+        game.step(5)
+        third = game.state()["tick"]
+        game.call("hurryAutosave")
+        page.wait_for_timeout(1_500)
+        assert page.evaluate("() => Object.keys(localStorage)") == []
+
+        # All of it is there after the game was closed.
+        page.reload()
+        page.wait_for_function("() => window.__civicApp")
+        expect(page.get_by_test_id("slots")).to_have_text("Saved cities (3)")
+        page.get_by_test_id("slots").click()
+        press("autosave", "load")
+        expect(page.locator("#notification")).to_contain_text("Autosave loaded")
+        game.call("setSpeed", 0)
+        assert game.state()["tick"] >= third > 0
+
+        open_slots()
+        press(1, "save")
+        press(1, "replace")
+        expect(note).to_have_text("City saved in slot 1.")
+        press(2, "empty")
+        expect(row(2)).to_contain_text("Delete this city?")
+        press(2, "remove")
+        expect(note).to_have_text("Slot 2 is empty.")
+        expect(row(2)).to_contain_text("Empty")
+
+        # A damaged city changes nothing.
+        live = game.save()
+        page.evaluate("""() => new Promise(done => {
+          const open = indexedDB.open("civic-foundry", 1);
+          open.onsuccess = () => {
+            const work = open.result.transaction("cities", "readwrite");
+            work.objectStore("cities").put(new Uint8Array([123, 34]), "1");
+            work.oncomplete = () => { open.result.close(); done(); };
+          };
+        })""")
+        press(1, "load")
+        expect(note).to_contain_text("This save")
+        assert game.save() == live
+
+        # Without a database the game goes on, and says so.
+        page.evaluate("() => Object.defineProperty(window, 'indexedDB', { value: undefined })")
+        page.locator('[data-do="play"]').click()
+        game.step(1)
+        game.call("hurryAutosave")
+        expect(page.locator("#notification")).to_contain_text("could not keep an autosave")
+        open_slots()
+        expect(note).to_contain_text("keeps no save slots")
+
+
 def check_drought() -> None:
     """A drought is announced, water plants make less in it, and saving water helps."""
     with open_game(start="play-living") as game:
@@ -686,6 +785,7 @@ def main() -> None:
     check_elections()
     check_heat_wave()
     check_drought()
+    check_slots()
     check_flu()
     check_news()
     check_goals()

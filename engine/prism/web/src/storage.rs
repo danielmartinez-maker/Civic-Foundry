@@ -102,7 +102,7 @@ pub fn keep_daylight(is_always_day: bool) {
 }
 
 /// Sends bytes through a `CompressionStream` or `DecompressionStream`.
-async fn through(bytes: &[u8], stream: &str) -> Result<Vec<u8>, JsValue> {
+pub async fn through(bytes: &[u8], stream: &str) -> Result<Vec<u8>, JsValue> {
     let global = js_sys::global();
     let maker: Function = Reflect::get(&global, &stream.into())?.dyn_into()?;
     let stream = Reflect::construct(&maker, &Array::of1(&"gzip".into()))?;
@@ -191,7 +191,7 @@ pub fn save(app: &Shared) {
     });
 }
 
-fn load_error(error: &CityError) -> String {
+pub fn load_error(error: &CityError) -> String {
     match error {
         CityError::Newer => "This city was saved by a newer version of Civic Foundry.".to_owned(),
         CityError::Save => "This save cannot be opened.".to_owned(),
