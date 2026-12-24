@@ -4,8 +4,9 @@
 cd engine/prism && cargo run --release -p prism-game --example pace
 ```
 
-This builds a town, a city and a metropolis, each on a new map, lets them grow and times ticks,
-pictures, saving and loading. A number at the end times only that many of the three. Every tenth
+This builds a town, a city and a metropolis, each on a new map, puts a building on every lot, lets
+2,000, 10,000 and 40,000 people move in, runs them for a while and times ticks, pictures, saving
+and loading. A number at the end times only that many of the three. Every tenth
 tick is a round, and every fiftieth a month. They do more work than other ticks, and the player
 waits for them.
 
@@ -20,6 +21,13 @@ Milliseconds, median and largest, as a native program on a shared four-core clou
 
 | City | Tick | Round | Month | Picture | Saving | Loading |
 | --- | --- | --- | --- | --- | --- | --- |
-| 33 × 33 cells | 1.50 / 11.99 | 7.34 / 18.35 | 12.50 / 26.83 | 0.82 / 2.59 | 7.02 | 14.56 |
-| 81 × 81 cells | 9.89 / 24.21 | 105.39 / 161.59 | 157.33 / 259.10 | 0.88 / 2.32 | 31.23 | 76.73 |
-| 161 × 161 cells | 63.91 / 150.65 | 1095.04 / 1370.67 | 1522.08 / 2234.79 | 1.57 / 4.86 | 116.52 | 372.92 |
+| 33 × 33 cells, 2,000 people | 0.88 / 9.20 | 5.12 / 5.72 | 39.44 / 46.64 | 2.57 / 3.98 | 19.65 | 35.49 |
+| 81 × 81 cells, 10,000 people | 11.14 / 364.80 | 71.42 / 77.72 | 712.73 / 957.12 | 3.08 / 27.49 | 228.03 | 346.88 |
+
+Before the work of that day, the same cities took 3.33, 29.83 and 89.32 ms, and 33.87, 2,148.43 and
+3,622.09 ms for the median tick, round and month. A single tick in which developers bought land took
+up to a minute in the larger one. The largest tick there is now one in which some of the drivers look
+for a better way.
+
+The metropolis has no row: with 40,000 people it takes too long to measure in passing. Older results
+were for cities without people, so they cannot be compared.

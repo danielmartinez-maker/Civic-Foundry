@@ -298,12 +298,11 @@ impl FieldServices {
             crash.is_some_and(|crash| crash.segment_id == site.segment)
                 && streets.network.segment_way(&site.segment).is_some()
         };
-        let open = self.calls.open().into_iter();
-        let is_cut_off = open.filter(|call| {
+        let cut_off = self.calls.open_if(|call| {
             let site = call.crash.as_ref();
             call.status != SavedCallStatus::Returning && site.is_some_and(|site| !is_there(site))
         });
-        let cut_off: Vec<_> = is_cut_off.map(|call| call.name.clone()).collect();
+        let cut_off: Vec<_> = cut_off.iter().map(|call| call.name.clone()).collect();
         for call in &cut_off {
             self.call_off(call, streets, junctions, tick);
         }

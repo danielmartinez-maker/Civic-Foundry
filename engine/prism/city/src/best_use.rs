@@ -223,6 +223,9 @@ pub struct Assembler<'a> {
     land: &'a LandMarket,
     /// What tearing down the buildings of each parcel costs, by position.
     demolitions: HashMap<&'a str, Vec<(usize, f64)>>,
+    /// Each block alone. Only parcels of the same block can be joined, and to try that in
+    /// the whole city takes seconds.
+    blocks: HashMap<String, CadastralGraph>,
     neighbors: HashMap<String, Vec<String>>,
     /// The most floor area for parcels, alone or joined.
     room: HashMap<Vec<String>, f64>,
@@ -247,6 +250,7 @@ impl<'a> Assembler<'a> {
             parcels,
             land,
             demolitions,
+            blocks: HashMap::new(),
             neighbors: HashMap::new(),
             room: HashMap::new(),
         }
@@ -278,11 +282,17 @@ impl<'a> Assembler<'a> {
         }
         let district = District::of(zone);
 
+        if !self.blocks.contains_key(&parcel.block_id) {
+            let block = parcels.block(&parcel.block_id)?;
+            self.blocks.insert(parcel.block_id.clone(), block);
+        }
         let mut best: Option<(f64, Vec<String>)> = None;
-        for ids in self.connected(seed) {
+        for ids in self.connected(&parcel.block_id, seed) {
             let mut alone = Vec::with_capacity(ids.len());
             for id in &ids {
-                alone.push(self.room_on(std::slice::from_ref(id), district)? * margin);
+                alone.push(
+                    self.room_on(&parcel.block_id, std::slice::from_ref(id), district)? * margin,
+                );
             }
             let apart = alone.iter().fold(0.0, |sum, value| sum + value);
             let (mut premiums, mut sales, mut holding) = (0.0, 0.0, 0.0);
@@ -304,7 +314,7 @@ impl<'a> Assembler<'a> {
             if most * margin * (1.0 + 1e-9) - apart <= costs {
                 continue;
             }
-            let gain = self.room_on(&ids, district)? * margin - apart;
+            let gain = self.room_on(&parcel.block_id, &ids, district)? * margin - apart;
             if gain <= costs {
                 continue;
             }
@@ -339,12 +349,12 @@ impl<'a> Assembler<'a> {
 
     /// All groups of parcels beside each other with this one, in the same block and zone,
     /// that have owners.
-    fn connected(&mut self, seed: &str) -> BTreeSet<Vec<String>> {
+    fn connected(&mut self, block: &str, seed: &str) -> BTreeSet<Vec<String>> {
         let mut found = BTreeSet::new();
         let mut open = vec![vec![seed.to_owned()]];
         while let Some(ids) = open.pop() {
             for id in &ids {
-                for neighbor in self.neighbors_of(id) {
+                for neighbor in self.neighbors_of(block, id) {
                     if ids.contains(neighbor) {
                         continue;
                     }
@@ -361,13 +371,14 @@ impl<'a> Assembler<'a> {
         found
     }
 
-    fn neighbors_of(&mut self, id: &str) -> &[String] {
+    fn neighbors_of(&mut self, block: &str, id: &str) -> &[String] {
         let Self {
-            parcels,
+            blocks,
             land,
             neighbors,
             ..
         } = self;
+        let parcels = &blocks[block];
         neighbors.entry(id.to_owned()).or_insert_with(|| {
             let here = parcels.get_parcel(id);
             let mut others = parcels.adjacent_parcel_ids(id);
@@ -376,8 +387,7 @@ impl<'a> Assembler<'a> {
                     && here
                         .zip(parcels.get_parcel(other))
                         .is_some_and(|(here, other)| {
-                            here.block_id == other.block_id
-                                && here.zoning_district_id == other.zoning_district_id
+                            here.zoning_district_id == other.zoning_district_id
                         })
             });
             others
@@ -386,14 +396,19 @@ impl<'a> Assembler<'a> {
 
     /// The most floor area that fits on parcels if they are joined. None fits if they
     /// cannot be.
-    fn room_on(&mut self, ids: &[String], district: &'static District) -> Result<f64, P2AError> {
+    fn room_on(
+        &mut self,
+        block: &str,
+        ids: &[String],
+        district: &'static District,
+    ) -> Result<f64, P2AError> {
         if let Some(&room) = self.room.get(ids) {
             return Ok(room);
         }
         let room = if let [id] = ids {
             most_floor_area(self.parcels, id, district)?
         } else {
-            let mut joined = self.parcels.clone();
+            let mut joined = self.blocks[block].clone();
             let result = joined.assemble_parcels(ids);
             match result.resulting_parcel_ids.first() {
                 Some(id) => most_floor_area(&joined, id, district)?,
@@ -420,5 +435,79 @@ pub fn share(value: f64) -> f64 {
         clamp01(value)
     } else {
         0.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use prism_world::terrain_generator::Preset;
+    use prism_world::world::World;
+
+    use super::*;
+    use crate::city::City;
+    use crate::roads::RoadKind;
+
+    /// Trying to join parcels in their block alone must say the same as in the whole city.
+    #[test]
+    fn parcels_join_in_their_block_as_in_the_city() {
+        let world = World::generate(5, 20, 20, 30.0, Preset::Plain)
+            .ok()
+            .unwrap();
+        let mut city = City::found(&world, 1e8).ok().unwrap();
+        let line = |at: f64| (0..16).map(move |along| (at, f64::from(along)));
+        for (at, kind) in [(1.0, RoadKind::Local), (5.0, RoadKind::Arterial)] {
+            let road: Vec<_> = line(at).collect();
+            city.build_road(&road, kind).ok().unwrap();
+        }
+        for at in [0.0, 4.0, 9.0] {
+            let road: Vec<_> = line(at).map(|(x, y)| (y, x)).collect();
+            for cell in road {
+                // Crossings are there already.
+                let _ = city.build_road(&[cell], RoadKind::Local);
+            }
+        }
+        for (x, kind) in [(2, ZoneKind::Residential), (6, ZoneKind::Commercial)] {
+            let cells = (x..x + 3).flat_map(|x| (1..9).map(move |y| (f64::from(x), f64::from(y))));
+            let cells: Vec<_> = cells.collect();
+            assert!(city.paint_zone(&cells, kind).is_ok_and(|count| count > 0));
+        }
+
+        // Only land with an owner can be joined, and it gets one with its first building.
+        assert!(city.settle(10.0).is_ok());
+        for _ in 0..250 {
+            city.step().ok().unwrap();
+        }
+
+        let whole = city.parcels();
+        let mut assembler = Assembler::new(whole, &city.property().land, &[]);
+        let (mut joined, mut refused) = (0, 0);
+        for parcel in whole.list_parcels() {
+            let zone = ZoneKind::from_name(&parcel.zoning_district_id).unwrap();
+            let district = District::of(zone);
+            let block = whole.block(&parcel.block_id).ok().unwrap();
+            assert_eq!(
+                block.adjacent_parcel_ids(&parcel.id),
+                whole.adjacent_parcel_ids(&parcel.id)
+            );
+            assembler.blocks.insert(parcel.block_id.clone(), block);
+            for ids in assembler.connected(&parcel.block_id, &parcel.id) {
+                let mut city = whole.clone();
+                let result = city.assemble_parcels(&ids);
+                let expected = result.resulting_parcel_ids.first();
+                let expected =
+                    expected.map(|id| most_floor_area(&city, id, district).ok().unwrap());
+                let room = assembler
+                    .room_on(&parcel.block_id, &ids, district)
+                    .ok()
+                    .unwrap();
+                assert_eq!(room, expected.unwrap_or(0.0), "{ids:?}");
+                joined += usize::from(expected.is_some());
+                refused += usize::from(expected.is_none());
+            }
+        }
+        assert!(
+            joined > 5 && refused > 0,
+            "{joined} joined, {refused} refused"
+        );
     }
 }

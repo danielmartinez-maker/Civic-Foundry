@@ -2,7 +2,7 @@
 //! on.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BinaryHeap, HashSet};
+use std::collections::{BTreeMap, BinaryHeap};
 
 use prism_domain::transit::Direction;
 use prism_world::terrain::Terrain;
@@ -427,7 +427,8 @@ impl Network {
     pub(super) fn connect(&self, starts: &[usize], ends: &[usize]) -> Option<[usize; 2]> {
         let nothing = [*starts.first()?, *ends.first()?];
         let connected = starts.iter().find_map(|&start| {
-            let mut seen = HashSet::from([start]);
+            let mut seen = vec![false; self.junctions().len()];
+            seen[start] = true;
             let mut queue = vec![start];
             let mut next = 0;
             if ends.contains(&start) {
@@ -437,7 +438,7 @@ impl Network {
                 next += 1;
                 for &way in self.leaving(junction) {
                     let to = self.carriageways()[way].to;
-                    if seen.insert(to) {
+                    if !std::mem::replace(&mut seen[to], true) {
                         if ends.contains(&to) {
                             return Some([start, to]);
                         }

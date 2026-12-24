@@ -1,7 +1,6 @@
 //! How well services reach buildings.
 
-use std::cmp::Ordering;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 use prism_domain::compat::city_save::{SavedAccess, Schooling};
 use prism_world::drainage::Grid;
@@ -9,7 +8,7 @@ use prism_world::js_math::clamp01;
 use serde::Serialize;
 
 use crate::network::Network;
-use crate::routes::Route;
+use crate::routes::{Ends, Reach};
 use crate::service_demand::{Needs, Site, homes};
 use crate::services::{DEPARTMENTS, Department, Services};
 
@@ -96,47 +95,27 @@ impl Streets<'_> {
         doors
     }
 
-    /// The cheapest routes from here to all targets at once. Kept, so that asking
-    /// again costs nothing.
-    fn routes_to(self, targets: HashSet<usize>) -> impl FnMut(&[usize], &[usize]) -> Option<f64> {
-        let mut from: HashMap<usize, HashMap<usize, Route>> = HashMap::new();
+    /// The cost of the cheapest route between two groups of junctions, of which the second
+    /// are among the targets. Kept, so that asking again costs nothing.
+    fn routes_to(self, targets: Ends) -> impl FnMut(&[usize], &[usize]) -> Option<f64> {
+        let mut from: HashMap<usize, Reach> = HashMap::new();
         move |starts, ends| {
             for &start in starts {
                 from.entry(start).or_insert_with(|| {
                     let cost = |way: usize| self.costs[way];
-                    self.network.cheapest_routes(start, &targets, cost)
+                    self.network.reach(start, &targets, cost)
                 });
             }
-            let routes = starts
-                .iter()
-                .flat_map(|start| ends.iter().filter_map(|end| from[start].get(end)));
-            let mut best: Option<&Route> = None;
-            for route in routes {
-                let is_better = best.is_none_or(|best| {
-                    is_less(route.cost, best.cost, || self.compare_names(route, best))
-                });
-                if is_better {
-                    best = Some(route);
-                }
-            }
-            best.map(|route| route.cost)
+            least(starts.iter().map(|start| &from[start]), ends)
         }
-    }
-
-    /// The order of the names of routes, which are those of their streets.
-    fn compare_names(&self, a: &Route, b: &Route) -> Ordering {
-        let ends = |&way: &usize| {
-            let way = self.network.carriageways()[way];
-            (way.from, way.to)
-        };
-        let [a, b] = [a, b].map(|route| route.carriageways.iter().map(ends));
-        a.cmp(b)
     }
 }
 
-/// Whether a cost is lower. Those that are the same go by name.
-fn is_less(cost: f64, best: f64, by_name: impl FnOnce() -> Ordering) -> bool {
-    cost < best - TOLERANCE || (cost - best).abs() <= TOLERANCE && by_name().is_lt()
+/// The least that it costs to get to any of these ends.
+fn least<'a>(ways: impl IntoIterator<Item = &'a Reach>, ends: &[usize]) -> Option<f64> {
+    let ways = ways.into_iter();
+    let costs = ways.flat_map(|reach| ends.iter().filter_map(|&end| reach.cost_to(end)));
+    costs.min_by(f64::total_cmp)
 }
 
 impl Department {
@@ -162,7 +141,7 @@ pub fn access(
     busy: &[f64],
 ) -> Vec<Access> {
     let doors: Vec<_> = sites.iter().map(|site| streets.doors(site.cell)).collect();
-    let mut routes = streets.routes_to(doors.iter().flatten().copied().collect());
+    let mut routes = streets.routes_to(streets.network.ends(doors.iter().flatten().copied()));
     let departments = DEPARTMENTS.map(|department| {
         let effectiveness = services.effectiveness(department);
         let facilities: Vec<_> = services
@@ -202,9 +181,8 @@ pub fn access(
                     continue;
                 };
                 let cost = travel + facility.preparation;
-                // Facilities come in the order of their names.
-                let keep_first = || Ordering::Greater;
-                if best.is_none_or(|(best, _)| is_less(cost, best, keep_first)) {
+                // The first of equal ones is kept. They come in the order of their names.
+                if best.is_none_or(|(best, _)| cost < best - TOLERANCE) {
                     let nearness = clamp01(1.0 - travel / department.longest_ticks());
                     let share = if need <= 0.0 {
                         1.0
@@ -268,18 +246,31 @@ pub fn schooling(
         .collect();
     let mut free = seats.clone();
     let mut in_reach = BTreeSet::new();
-    let targets = schools.iter().flat_map(|(_, doors)| doors).copied();
-    let mut routes = streets.routes_to(targets.collect());
+    let pupils_at = sites.iter().zip(needs);
+    let pupils_at = pupils_at.filter(|(_, needs)| needs.pupils > 0.0);
+    let starts = pupils_at.flat_map(|(site, _)| streets.doors(site.cell));
+    let starts = streets.network.ends(starts);
+    // There are fewer schools than homes, so ways are looked for from the schools.
+    let ways: Vec<Vec<_>> = schools
+        .iter()
+        .map(|(_, doors)| {
+            let back = |&door| {
+                let cost = |way: usize| streets.costs[way];
+                streets.network.reach_back(door, &starts, cost)
+            };
+            doors.iter().map(back).collect()
+        })
+        .collect();
     let mut travel = 0.0;
     for (site, needs) in sites.iter().zip(needs) {
         if needs.pupils <= 0.0 {
             continue;
         }
         let doors = streets.doors(site.cell);
-        let mut choices: Vec<_> = schools
+        let mut choices: Vec<_> = ways
             .iter()
             .enumerate()
-            .filter_map(|(at, (_, school))| Some((routes(&doors, school)?, at)))
+            .filter_map(|(at, ways)| Some((least(ways, &doors)?, at)))
             .collect();
         in_reach.extend(choices.iter().map(|&(_, at)| at));
         // Equal ones stay in the order of their names.

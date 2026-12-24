@@ -3,16 +3,18 @@
 //! The market builds on lots, one map cell each. A parcel can hold several.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
+use std::ops::Range;
 
 use prism_domain::cadastre::geometry::point_in_ring;
 use prism_domain::cadastre::graph::CadastralGraph;
-use prism_domain::cadastre::id_order::compare_ids;
-use prism_domain::cadastre::types::{Parcel, PolygonRing, WorldPoint};
+use prism_domain::cadastre::id_order::{compare_ids, id_key};
+use prism_domain::cadastre::types::WorldPoint;
 use prism_domain::error::P2AError;
 use prism_domain::js_math::round;
 use prism_world::drainage::Grid;
 
+use crate::economy::names::Place;
 use crate::zones::ZoneKind;
 
 pub const CELL_METERS: f64 = 20.0;
@@ -38,7 +40,7 @@ pub(crate) fn lot_cell(name: &str, grid: &Grid) -> Option<usize> {
 }
 
 /// The lots of all parcels, by cell.
-pub fn lots(parcels: &CadastralGraph, grid: &Grid) -> Vec<Lot> {
+fn lots(parcels: &CadastralGraph, grid: &Grid) -> Vec<Lot> {
     let mut lots: BTreeMap<usize, (u8, &str, Lot)> = BTreeMap::new();
     for parcel in parcels.list_parcels() {
         let Some(zone) = ZoneKind::from_name(&parcel.zoning_district_id) else {
@@ -117,56 +119,87 @@ pub(crate) fn parse_cell(name: &str) -> Option<(f64, f64)> {
     Some((number(x)?, number(y)?))
 }
 
-/// Finds the parcels at the middle of a map cell.
-pub(crate) struct ParcelMap<'a> {
-    /// In the order they were given.
-    parcels: Vec<(&'a Parcel, PolygonRing)>,
-    /// Parcels that might reach a cell.
-    near: HashMap<(i64, i64), Vec<usize>>,
+/// What follows from the parcels alone. It has to be made anew whenever they change.
+#[derive(Debug)]
+pub(crate) struct Plots {
+    /// By map cell.
+    lots: Vec<Lot>,
+    /// Positions of the parcels in their list, in order of their identifiers.
+    in_order: Vec<usize>,
+    /// The lots of each parcel, by its position, in order of their identifiers.
+    lots_of: Vec<Vec<Lot>>,
+    /// The parcels at the middle of each map cell, in order of their identifiers. The
+    /// middle can be on the line between two.
+    at: Vec<Vec<usize>>,
 }
 
-impl<'a> ParcelMap<'a> {
-    pub fn new(parcels: Vec<&'a Parcel>, graph: &CadastralGraph) -> Result<Self, P2AError> {
-        let mut near: HashMap<_, Vec<_>> = HashMap::new();
-        let mut outlines = Vec::with_capacity(parcels.len());
-        for (index, parcel) in parcels.into_iter().enumerate() {
-            let ring = graph.parcel_polygon(&parcel.id)?;
-            let (columns, rows) = (cells(&ring, |p| p.x), cells(&ring, |p| p.y));
-            for y in rows {
+impl Plots {
+    pub fn new(parcels: &CadastralGraph, grid: &Grid) -> Result<Self, P2AError> {
+        let list = parcels.list_parcels();
+        let mut in_order: Vec<_> = (0..list.len()).collect();
+        in_order.sort_by_cached_key(|&position| id_key(&list[position].id));
+
+        let mut at = vec![Vec::new(); grid.len()];
+        for &position in &in_order {
+            let ring = parcels.parcel_polygon(&list[position].id)?;
+            let columns = cells(&ring, |point| point.x, grid.width);
+            for y in cells(&ring, |point| point.y, grid.height) {
                 for x in columns.clone() {
-                    near.entry((x, y)).or_default().push(index);
+                    let middle = WorldPoint {
+                        x: (x as f64 + 0.5) * CELL_METERS,
+                        y: (y as f64 + 0.5) * CELL_METERS,
+                    };
+                    if point_in_ring(middle, &ring)? {
+                        at[x + y * grid.width].push(position);
+                    }
                 }
             }
-            outlines.push((parcel, ring));
+        }
+
+        let lots = lots(parcels, grid);
+        let mut named: Vec<_> = lots.iter().collect();
+        named.sort_unstable_by_key(|lot| Place::of(lot.cell, grid.width));
+        let mut lots_of = vec![Vec::new(); list.len()];
+        for lot in named {
+            for &position in &at[lot.cell] {
+                lots_of[position].push(*lot);
+            }
         }
         Ok(Self {
-            parcels: outlines,
-            near,
+            lots,
+            in_order,
+            lots_of,
+            at,
         })
     }
 
-    /// The parcels at the middle of a cell, in order. The middle can be on the
-    /// line between two.
-    pub fn at(&self, cell: usize, map_width: usize) -> Result<Vec<&'a Parcel>, P2AError> {
-        let (x, y) = (cell % map_width, cell / map_width);
-        let middle = WorldPoint {
-            x: (x as f64 + 0.5) * CELL_METERS,
-            y: (y as f64 + 0.5) * CELL_METERS,
-        };
-        let mut found = Vec::new();
-        for &index in self.near.get(&(x as i64, y as i64)).into_iter().flatten() {
-            let (parcel, ring) = &self.parcels[index];
-            if point_in_ring(middle, ring)? {
-                found.push(*parcel);
-            }
-        }
-        Ok(found)
+    pub fn lots(&self) -> &[Lot] {
+        &self.lots
+    }
+
+    pub fn lot_at(&self, cell: usize) -> Option<&Lot> {
+        let at = self.lots.binary_search_by_key(&cell, |lot| lot.cell).ok()?;
+        Some(&self.lots[at])
+    }
+
+    pub fn in_order(&self) -> &[usize] {
+        &self.in_order
+    }
+
+    pub fn lots_of(&self, parcel: usize) -> &[Lot] {
+        &self.lots_of[parcel]
+    }
+
+    pub fn at(&self, cell: usize) -> &[usize] {
+        &self.at[cell]
     }
 }
 
-fn cells(ring: &[WorldPoint], along: fn(&WorldPoint) -> f64) -> std::ops::RangeInclusive<i64> {
+/// The columns or rows of the map that an outline could touch.
+fn cells(ring: &[WorldPoint], along: fn(&WorldPoint) -> f64, count: usize) -> Range<usize> {
     let values = || ring.iter().map(along);
-    let cell = |meters: f64| (meters / CELL_METERS).floor() as i64;
+    let cell = |meters: f64| (meters / CELL_METERS).floor().max(0.0) as usize;
     let first = cell(values().fold(f64::INFINITY, f64::min));
-    first..=cell(values().fold(f64::NEG_INFINITY, f64::max))
+    let last = cell(values().fold(f64::NEG_INFINITY, f64::max));
+    first.min(count)..(last + 1).min(count)
 }

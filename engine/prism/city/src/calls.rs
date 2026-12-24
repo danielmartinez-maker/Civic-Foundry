@@ -226,11 +226,22 @@ impl Calls {
         self.0.open_by_name()
     }
 
+    /// Those that are not over and for which this holds, in the order of their names.
+    pub(crate) fn open_if(&self, holds: impl FnMut(&Call) -> bool) -> Vec<&Call> {
+        self.0.open_if(holds)
+    }
+
+    /// Those that nobody answers yet, in no order that means anything.
+    pub(crate) fn waiting(&self) -> Vec<&Call> {
+        let open = self.0.open();
+        open.filter(|call| call.status == SavedCallStatus::Waiting)
+            .collect()
+    }
+
     /// The next patient to get an ambulance.
     pub fn next_patient(&self, tick: u64) -> Option<&Call> {
-        let patients = self.open().into_iter().filter(|call| {
-            call.kind == CallKind::Medical && call.status == SavedCallStatus::Waiting
-        });
+        let waiting = self.waiting().into_iter();
+        let patients = waiting.filter(|call| call.kind == CallKind::Medical);
         patients.min_by(|a, b| a.order(b, tick))
     }
 

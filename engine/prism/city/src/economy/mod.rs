@@ -27,7 +27,9 @@ use crate::economy::firms::{
     Climate, FIRM, FailureReason, Firm, OPENING_SCORE, Premises, is_manufacturer, kind_for,
     opening_score, opportunity, zone_of,
 };
-use crate::economy::labor::{Clearing, Hiring, LaborReport, Pool, Unemployment, Workforce, clear};
+use crate::economy::labor::{
+    Clearing, Hiring, LaborReport, Pool, Unemployment, Workers, Workforce, clear, idle,
+};
 use crate::economy::names::{Number, Partner, Place};
 use crate::economy::orders::{Offer, Order, Orders, Supplier, save_partner};
 use crate::economy::stocks::{COMMODITIES, Conditions, price};
@@ -36,7 +38,7 @@ use crate::homes::Address;
 use crate::network::Network;
 use crate::planner::Planner;
 use crate::road_groups::RoadGroups;
-use crate::routes::Route;
+use crate::routes::{Ends, Reach, Route};
 use crate::service_demand::Site;
 use crate::zones::ZoneKind;
 
@@ -441,7 +443,7 @@ impl Economy {
             let due = self.firms.values();
             let due = due.filter(|firm| firm.is_open() && firm.formation_tick < tick);
             let due = due.map(|firm| firm.number).collect();
-            self.open_firms(tick, input, around);
+            self.open_firms(input, around);
             self.settle_firms(due, tick, input.tax_rate);
         }
         if is_shift {
@@ -616,7 +618,7 @@ impl Economy {
     }
 
     /// Founders open where goods can come from outside, and chances are good.
-    fn open_firms(&mut self, tick: u64, input: &EconomyInput, around: &Surroundings) {
+    fn open_firms(&mut self, input: &EconomyInput, around: &Surroundings) {
         let gateways = self.gateways.iter();
         let connected: HashSet<_> = gateways
             .filter_map(|place| around.groups.at(place.cell(self.grid.width)))
@@ -635,20 +637,26 @@ impl Economy {
         let founders = founders.filter(|firm| firm.status == FirmStatus::Forming);
         let founders: Vec<_> = founders.map(|firm| firm.number).collect();
         // Who is without work, until another firm opens.
-        let mut idle = None;
+        let mut without_work = None;
+        let mut workers = None;
         for number in founders {
             let firm = &self.firms[&number];
             let groups = around.groups.beside(firm.cell);
             if !groups.iter().any(|group| connected.contains(group)) {
                 continue;
             }
-            let idle_now = idle.get_or_insert_with(|| self.clear(tick, input, around).idle);
+            let idle_now = without_work.get_or_insert_with(|| {
+                let workers = workers.get_or_insert_with(|| workers_of(input, around));
+                idle(self.firms.values(), workers, |firm| {
+                    self.place_of(firm, around)
+                })
+            });
             let firms = self.firms.values();
             let (sector, chance) = opportunity(firm, firms, idle_now, around.population);
             if opening_score(&climate, chance) < OPENING_SCORE {
                 continue;
             }
-            idle = None;
+            without_work = None;
             let Some(firm) = self.firms.get_mut(&number) else {
                 continue;
             };
@@ -716,29 +724,21 @@ impl Economy {
         self.totals.closures += u64::from(was_open);
     }
 
-    fn clear(&self, tick: u64, input: &EconomyInput, around: &Surroundings) -> Clearing {
+    /// The column and row of a firm that still has its building.
+    fn place_of(&self, firm: &Firm, around: &Surroundings) -> Option<(usize, usize)> {
         let width = self.grid.width;
-        let place = |firm: &Firm| {
-            let is_there = around.buildings.on_lots().contains_key(&firm.cell);
-            is_there.then_some((firm.cell % width, firm.cell / width))
-        };
-        let availability =
-            input.person_accessibility.clamp(0.0, 1.0) * input.utility_ratio.clamp(0.0, 1.0);
-        let workforce = Workforce {
-            availability,
-            ..civic(around)
-        };
-        clear(
-            self.firms.values(),
-            &(around.pools)(),
-            place,
-            workforce,
-            tick,
-        )
+        let is_there = around.buildings.on_lots().contains_key(&firm.cell);
+        is_there.then_some((firm.cell % width, firm.cell / width))
     }
 
     fn fill_jobs(&mut self, tick: u64, input: &EconomyInput, around: &Surroundings) {
-        let clearing = self.clear(tick, input, around);
+        let clearing = clear(
+            self.firms.values(),
+            &mut workers_of(input, around),
+            |firm| self.place_of(firm, around),
+            workforce_of(input, around),
+            tick,
+        );
         for (number, hiring) in &clearing.firms {
             if let Some(firm) = self.firms.get_mut(number) {
                 let filled = hiring.filled;
@@ -805,7 +805,7 @@ impl Economy {
             .collect();
         let ends = self.gateways.iter();
         let ends = ends.filter_map(|gate| around.network.junction_at(gate.cell(self.grid.width)));
-        let ends: HashSet<_> = ends.collect();
+        let ends = around.network.ends(ends);
         let commodity = Commodity::ManufacturedGoods;
         for firm in self.firms.values() {
             let stock = firm.stocks.get(commodity);
@@ -817,17 +817,15 @@ impl Economy {
             if !is_exporting {
                 continue;
             }
-            let routes: Vec<_> = self
+            let drives: Vec<_> = self
                 .doors(firm.cell, around.network)
                 .into_iter()
-                .map(|start| cheapest_routes(around, start, &ends))
+                .map(|start| Drives::from(start, &ends, around))
                 .collect();
             let mut best: Option<(Place, f64)> = None;
             for &gateway in &self.gateways {
                 let end = around.network.junction_at(gateway.cell(self.grid.width));
-                let costs = routes
-                    .iter()
-                    .filter_map(|routes| Some(travel_time(routes.get(&end?)?, around)));
+                let costs = drives.iter().filter_map(|drives| drives.times[end?]);
                 for cost in costs {
                     let is_better = best.is_none_or(|(known, least)| {
                         cost < least - TOLERANCE
@@ -883,9 +881,10 @@ impl Economy {
             .iter()
             .map(|order| self.doors_of(order.destination, network))
             .collect();
-        let ends = doors.iter().flatten().copied().collect();
-        // The cheapest routes from each junction, once someone needs them.
-        let mut routes: HashMap<usize, HashMap<usize, Route>> = HashMap::new();
+        let ends = network.ends(doors.iter().flatten().copied());
+        // From each junction, once someone needs it.
+        let mut drives: Vec<Option<Drives>> = Vec::new();
+        drives.resize_with(network.junctions().len(), || None);
         let gateways = self.gateways.iter();
         let mut limits: HashMap<_, _> = gateways
             .filter_map(|gateway| {
@@ -904,24 +903,23 @@ impl Economy {
             for offer in self.offers(order, &limits) {
                 let starts = self.doors_of(offer.from, network);
                 for &start in &starts {
-                    routes
-                        .entry(start)
-                        .or_insert_with(|| cheapest_routes(around, start, &ends));
+                    drives[start].get_or_insert_with(|| Drives::from(start, &ends, around));
                 }
-                let Some(way) = self.best_way(&starts, doors, &routes, network) else {
+                let Some(way) = self.best_way(&starts, doors, &drives, network) else {
                     continue;
                 };
-                let [start, end] = way.junctions;
-                let travel = travel_time(&routes[&start][&end], around);
-                let cost = offer.delivered_cost(order, travel);
+                let cost = offer.delivered_cost(order, way.time);
                 if best.as_ref().is_none_or(|(_, _, least)| cost < *least) {
                     best = Some((offer, way, cost));
                 }
             }
             if let Some((offer, way, _)) = best {
                 let [start, end] = way.junctions;
-                let route = &routes[&start][&end];
-                self.send(order, &offer, route, around, tick);
+                let reach = drives[start].as_ref().map(|drives| &drives.reach);
+                let Some(route) = reach.and_then(|reach| network.route_within(reach, end)) else {
+                    continue;
+                };
+                self.send(order, &offer, &route, way.time, network, tick);
                 if let Partner::Gateway(place) = offer.from
                     && let Some(left) = limits.get_mut(&place.cell(self.grid.width))
                 {
@@ -959,7 +957,7 @@ impl Economy {
         &self,
         starts: &[usize],
         ends: &[usize],
-        routes: &HashMap<usize, HashMap<usize, Route>>,
+        drives: &[Option<Drives>],
         network: &Network,
     ) -> Option<Way> {
         let names = |junctions: [usize; 2]| {
@@ -967,20 +965,24 @@ impl Economy {
         };
         let mut best: Option<Way> = None;
         for &start in starts {
+            let Some(drives) = &drives[start] else {
+                continue;
+            };
             for &end in ends {
-                let Some(route) = routes[&start].get(&end) else {
+                let Some((cost, time)) = drives.reach.cost_to(end).zip(drives.times[end]) else {
                     continue;
                 };
                 let junctions = [start, end];
                 let is_better = best.as_ref().is_none_or(|best| {
-                    route.cost < best.cost - TOLERANCE
-                        || ((route.cost - best.cost).abs() <= TOLERANCE
+                    cost < best.cost - TOLERANCE
+                        || ((cost - best.cost).abs() <= TOLERANCE
                             && names(junctions) < names(best.junctions))
                 });
                 if is_better {
                     best = Some(Way {
                         junctions,
-                        cost: route.cost,
+                        cost,
+                        time,
                     });
                 }
             }
@@ -993,11 +995,10 @@ impl Economy {
         order: &Order,
         offer: &Offer,
         route: &Route,
-        around: &Surroundings,
+        travel: f64,
+        network: &Network,
         tick: u64,
     ) {
-        let network = around.network;
-        let travel = travel_time(route, around);
         let cells = route.junctions.iter();
         let mut cells: Vec<_> = cells.map(|&at| network.junctions()[at].cell).collect();
         let ends = [cells[0], cells[cells.len() - 1]];
@@ -1038,24 +1039,39 @@ impl Economy {
 /// A way between two junctions.
 struct Way {
     junctions: [usize; 2],
+    /// As the search for ways adds it up. See `Network::exact_costs`.
     cost: f64,
+    time: f64,
 }
 
-fn cheapest_routes(
-    around: &Surroundings,
-    start: usize,
-    ends: &HashSet<usize>,
-) -> HashMap<usize, Route> {
-    around
-        .network
-        .cheapest_routes(start, ends, |way| around.costs[way])
+/// How far trucks drive from a junction.
+struct Drives {
+    reach: Reach,
+    /// How long they take to each end. The exact time can decide between two suppliers.
+    times: Vec<Option<f64>>,
 }
 
-/// Adds up the time of a route once more. The search may leave out a difference below its
-/// tolerance, and that can decide between two suppliers.
-fn travel_time(route: &Route, around: &Surroundings) -> f64 {
-    let ways = route.carriageways.iter();
-    ways.fold(0.0, |sum, &way| sum + around.costs[way])
+impl Drives {
+    fn from(start: usize, ends: &Ends, around: &Surroundings) -> Self {
+        let cost = |way: usize| around.costs[way];
+        let reach = around.network.reach(start, ends, cost);
+        let times = around.network.exact_costs(&reach, cost);
+        Self { reach, times }
+    }
+}
+
+/// The workforce that can get to work today.
+fn workforce_of(input: &EconomyInput, around: &Surroundings) -> Workforce {
+    let availability =
+        input.person_accessibility.clamp(0.0, 1.0) * input.utility_ratio.clamp(0.0, 1.0);
+    Workforce {
+        availability,
+        ..civic(around)
+    }
+}
+
+fn workers_of(input: &EconomyInput, around: &Surroundings) -> Workers {
+    Workers::new(&(around.pools)(), workforce_of(input, around))
 }
 
 /// The workforce and those of it who work for the city.

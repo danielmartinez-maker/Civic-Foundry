@@ -13,10 +13,10 @@ use crate::pavement::Resurfacing;
 use crate::planner::Planner;
 use crate::routing::StreetTime;
 
-/// How often those who drive look for a better way, and when. They do so between two rounds
-/// of travelers.
+/// How often some of those who drive look for a better way, and when. They do so between two
+/// rounds of travelers, and not in a tick in which much else happens.
 const TICKS_PER_LOOK: u64 = 20;
-const LOOK_AT: u64 = 10;
+const LOOK_AT: u64 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResurfaceRefusal {
@@ -59,6 +59,9 @@ impl City {
             &mut self.junctions,
             tick,
         );
+        if crashes.is_empty() {
+            return;
+        }
         let sites = self.sites();
         let grid = &self.world.terrain().grid;
         for crash in crashes {
@@ -75,7 +78,8 @@ impl City {
         let others = self.other_loads();
         let network = &self.network;
         let mut planner = Planner::new(network, &self.junctions, &effects, others, tick);
-        self.traffic.divert(&mut planner, network);
+        self.traffic
+            .divert(&mut planner, network, tick / TICKS_PER_LOOK);
         self.economy.divert_trucks(&planner, network);
         self.field_services.responders.divert(&planner, network);
     }
