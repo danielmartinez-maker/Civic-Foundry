@@ -1342,6 +1342,10 @@ kbd {
   --tile: #2fd6c3;
 }
 
+.tool-tile[data-group="parks"] {
+  --tile: #6fd06a;
+}
+
 .tool-tile[data-group="transit"] {
   --tile: var(--violet);
   --tile-ink: var(--cream);

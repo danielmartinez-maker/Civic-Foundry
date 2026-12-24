@@ -49,6 +49,7 @@ use crate::network::{InvalidTurnBan, Network};
 use crate::obstructions::{InvalidObstructions, Obstructions};
 use crate::old_waste::{self, InvalidWaste, OldWaste};
 use crate::parking::{InvalidParking, Parking};
+use crate::parks::{MisplacedPark, ParkAccess, ParkKind, Parks};
 use crate::pavement::{InvalidPavement, Pavement};
 use crate::policy::{InvalidPolicy, Policy};
 use crate::power::{BuildingRating, Rating, rate};
@@ -165,6 +166,8 @@ pub enum CityError {
     Newer = 23,
     /// Toll points without a road, or impossible amounts.
     Tolls = 24,
+    /// Parks where none can be.
+    Parks = 25,
 }
 
 impl From<P2AError> for CityError {
@@ -179,6 +182,12 @@ impl From<P2AError> for CityError {
 impl From<InvalidObstructions> for CityError {
     fn from(_: InvalidObstructions) -> Self {
         Self::Obstructions
+    }
+}
+
+impl From<MisplacedPark> for CityError {
+    fn from(_: MisplacedPark) -> Self {
+        Self::Parks
     }
 }
 
@@ -462,6 +471,7 @@ pub enum Cleared {
     /// What it was used for.
     Building(ZoneKind),
     Zone(ZoneKind),
+    Park(ParkKind),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -493,6 +503,7 @@ pub struct City {
     buildings: Buildings,
     utilities: Utilities,
     services: Services,
+    parks: Parks,
     transit: Transit,
     parking: Parking,
     tolls: Tolls,
@@ -617,6 +628,12 @@ impl City {
                 },
             },
         )?;
+        let parks = Parks::load(&saved.parks, &world, &roads, &zones, |cell| {
+            buildings.on_lots().contains_key(&cell)
+                || services.at(cell).is_some()
+                || utilities.is_at(cell)
+                || transit.is_at(cell)
+        })?;
         let travel = Travel::load(saved.travel, &network, saved.land.tick)?;
         let travel_report = travel.report(&transit, |line| with_ledgers.contains(&line));
         let parking = Parking::load(saved.parking, grid, roads.cells())?;
@@ -722,6 +739,7 @@ impl City {
             buildings,
             utilities,
             services,
+            parks,
             transit,
             parking,
             tolls,
@@ -813,7 +831,7 @@ impl City {
             && !self.is_occupied(cell)
     }
 
-    /// Bulldozes the road, building or zone at a cell of the map, whichever it
+    /// Bulldozes the road, building, park or zone at a cell of the map, whichever it
     /// has first.
     pub fn clear(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
         if self.roads.cells()[cell].is_some() && self.is_required_frontage(cell) {
@@ -821,6 +839,9 @@ impl City {
         }
         if self.roads.cells()[cell].is_none() && self.buildings.on_lots().contains_key(&cell) {
             return self.clear_building(cell);
+        }
+        if let Some(kind) = self.parks.remove(cell) {
+            return Ok(Cleared::Park(kind));
         }
         self.edit_land(|city| {
             if let Some(kind) = city.roads.remove(cell) {
@@ -872,6 +893,7 @@ impl City {
         if cell.is_some_and(|cell| {
             self.transit.is_at(cell)
                 || self.services.at(cell).is_some()
+                || self.parks.at(cell).is_some()
                 || self.buildings.on_lots().contains_key(&cell)
         }) {
             return Err(PlaceUtilityRefusal::Occupied);
@@ -1015,6 +1037,20 @@ impl City {
             .map_err(|_| PlaceRefusal::InsufficientFunds)?;
         self.services.add(definition, cell);
         self.field_services.responders.sync(&self.services);
+        Ok(())
+    }
+
+    /// Builds a park at these coordinates and pays for it.
+    pub fn place_park(&mut self, kind: ParkKind, x: f64, y: f64) -> Result<(), PlaceRefusal> {
+        let cell = self.free_cell(x, y)?;
+        let definition = kind.definition();
+        self.treasury
+            .try_debit(
+                definition.construction_cost,
+                format!("Build {}", definition.label),
+            )
+            .map_err(|_| PlaceRefusal::InsufficientFunds)?;
+        self.parks.add(kind, cell);
         Ok(())
     }
 
@@ -1380,7 +1416,32 @@ impl City {
         f64::from(rooms.sum::<u32>())
     }
 
-    pub fn lot_conditions(&self, lot: &Lot, person_accessibility: f64) -> LotConditions {
+    /// Who can walk to which parks now.
+    pub fn park_access(&self) -> ParkAccess {
+        let mut residents: BTreeMap<usize, f64> = BTreeMap::new();
+        for (home, count) in self.residents.housed() {
+            *residents.entry(home.address.cell).or_default() += count;
+        }
+        let residents: Vec<_> = residents.into_iter().collect();
+        let upkeep = self.services.payment_ratio();
+        ParkAccess::of(&self.parks, self.streets(), &residents, upkeep)
+    }
+
+    /// What parks nearby are worth to people who live in a cell, from 0 to 1.
+    fn park_worth(&self, lot: &Lot, parks: &ParkAccess) -> f64 {
+        if lot.zone == ZoneKind::Residential {
+            parks.worth_at(self.streets(), lot.cell)
+        } else {
+            0.0
+        }
+    }
+
+    pub fn lot_conditions(
+        &self,
+        lot: &Lot,
+        person_accessibility: f64,
+        parks: &ParkAccess,
+    ) -> LotConditions {
         let has = |kind| self.utilities.list().iter().any(|it| it.kind == kind);
         let has_utilities = has(UtilityKind::Power) && has(UtilityKind::Water);
         LotConditions::of(
@@ -1396,6 +1457,7 @@ impl City {
             },
             &self.policy,
         )
+        .with_parks(self.park_worth(lot, parks))
     }
 
     /// Works out what land and homes cost now.
@@ -1411,8 +1473,10 @@ impl City {
         let rent_factor = self.policy.rent_factor();
         let width = self.world.terrain().grid.width;
         let sites = self.sites();
+        let parks = self.park_access();
         let quotes = homes(&sites).filter_map(|site| {
-            let lot = self.lot_conditions(self.plots.lot_at(site.cell)?, person_accessibility);
+            let lot =
+                self.lot_conditions(self.plots.lot_at(site.cell)?, person_accessibility, &parks);
             let rent = prices
                 .at(ZoneKind::Residential, &lot)
                 .market_rent_multiplier;
@@ -1477,6 +1541,7 @@ impl City {
             utilities: self.utilities.operating_cost(),
             services: self.services.total_operating_cost(),
             transit: input.transit_cost,
+            parks: self.parks.operating_cost(),
         };
         let settlement = settle(&mut self.treasury, &bill);
         self.conditions.settlement = settlement;
@@ -1495,6 +1560,7 @@ impl City {
             paid_share,
             service_quality: self.service_quality(ZoneKind::Residential),
             affordability: affordability.affordability_index,
+            parks: self.park_access().share(),
         };
         self.grow(appeal.attractiveness());
         self.price_homes(input.person_accessibility);
@@ -1585,6 +1651,7 @@ impl City {
             || self.services.at(cell).is_some()
             || self.buildings.on_lots().contains_key(&cell)
             || self.utilities.is_at(cell)
+            || self.parks.at(cell).is_some()
     }
 
     /// Whether something next to a road has no other road beside it.
@@ -1659,7 +1726,7 @@ impl City {
         result
     }
 
-    fn streets(&self) -> Streets<'_> {
+    pub fn streets(&self) -> Streets<'_> {
         Streets {
             network: &self.network,
             grid: self.world.terrain().grid,
@@ -1764,6 +1831,10 @@ impl City {
 
     pub fn services(&self) -> &Services {
         &self.services
+    }
+
+    pub fn parks(&self) -> &Parks {
+        &self.parks
     }
 
     pub fn parcels(&self) -> &CadastralGraph {

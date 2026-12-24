@@ -68,7 +68,10 @@ fn parts<'a>(scenery: &'a Scenery, at: Point, show: &'a Show) -> impl Iterator<I
 /// Whether something was built, and not planted.
 fn is_built(key: &str) -> bool {
     let prefix = key.split(':').next();
-    matches!(prefix, Some("building" | "civic" | "utility" | "depot"))
+    matches!(
+        prefix,
+        Some("building" | "civic" | "utility" | "depot" | "park")
+    )
 }
 
 impl Show {

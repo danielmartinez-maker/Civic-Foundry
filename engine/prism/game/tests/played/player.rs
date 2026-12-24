@@ -2,6 +2,7 @@
 
 use prism_city::city::City;
 use prism_city::economy::names::Number;
+use prism_city::parks::PARKS;
 use prism_city::services::DEPARTMENTS;
 use prism_city::utilities::UtilityKind;
 use prism_domain::compat::city_save::{ByZone, SavedPolicy};
@@ -17,10 +18,11 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 19] = [
+const EDITS: [(&str, Edit); 20] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
+    ("park", build_park),
     ("line", add_line),
     ("line stop", change_line),
     ("line service", serve_line),
@@ -100,6 +102,24 @@ fn use_tool(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome 
     let to = Some(cell + across + down).filter(|&to| to < count);
     tools::drag(city, spec, [cell, to.unwrap_or(cell)])?;
     Ok(())
+}
+
+/// Where there is room, or none for the wrong places that players try.
+fn build_park(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
+    let kind = pick(random, &PARKS).ok_or("no kind")?;
+    let is_free = |it: usize| {
+        let mut sides = city.world.terrain().grid.sides(it);
+        let is_road = |it: usize| city.roads().cells()[it].is_some();
+        city.can_be_zoned(it) && city.zones().cells()[it].is_none() && sides.any(is_road)
+    };
+    let at = if random.next_below(4) == 0 {
+        cell
+    } else {
+        next(city, cell, is_free)?
+    };
+    let width = city.world.terrain().grid.width;
+    let (x, y) = ((at % width) as f64, (at / width) as f64);
+    city.place_park(kind, x, y).map_err(refusal)
 }
 
 fn sculpt(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {

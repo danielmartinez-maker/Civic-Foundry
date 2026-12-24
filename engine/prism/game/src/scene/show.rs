@@ -148,7 +148,7 @@ struct Basis {
     zones: Vec<Option<ZoneKind>>,
     /// With what is built there and how far it is.
     buildings: Vec<(usize, &'static str, Option<Stage>)>,
-    /// The names and cells of services, utilities and depots.
+    /// The names and cells of services, utilities, depots and parks.
     facilities: Vec<(String, usize)>,
     crashes: Vec<CrashMarker>,
     controls: BTreeMap<usize, JunctionControl>,
@@ -1117,6 +1117,8 @@ impl Basis {
             .map(|it| (it.id.clone(), it.cell));
         let depots = city.transit().fleet().depots().iter();
         let depots = depots.map(|(number, it)| (number.to_string(), it.cell));
+        let parks = city.parks().list();
+        let parks = parks.map(|(cell, kind)| (format!("{kind:?}"), cell));
         Self {
             elevation: terrain.elevation.clone(),
             surface_water: terrain.surface_water.clone(),
@@ -1124,7 +1126,11 @@ impl Basis {
             roads: city.roads().cells().to_vec(),
             zones: city.zones().cells().to_vec(),
             buildings: buildings.collect(),
-            facilities: services.chain(utilities).chain(depots).collect(),
+            facilities: services
+                .chain(utilities)
+                .chain(depots)
+                .chain(parks)
+                .collect(),
             crashes: city.crash_markers(),
             controls: controls(city),
             tolls: city.tolls().points().collect(),
@@ -1134,6 +1140,8 @@ impl Basis {
 
 #[cfg(test)]
 mod tests {
+    use prism_city::parks::ParkKind;
+
     use super::*;
 
     fn wish(now_ms: f64) -> Wish<'static> {
@@ -1189,6 +1197,33 @@ mod tests {
         assert_eq!(after.object_rebuilds, counts.object_rebuilds);
         assert_eq!(after.ground_rebuilds, counts.ground_rebuilds + 1);
         assert!(!show.update(&city, &wish(2.0)));
+    }
+
+    #[test]
+    fn a_park_shows_as_soon_as_it_is_built_and_until_it_is_cleared() {
+        let mut city = City::living().ok().expect("a city");
+        let mut show = Show::rich();
+        show.update(&city, &wish(0.0));
+        let edited = |edits| Wish {
+            edits,
+            ..wish(edits as f64)
+        };
+        let count = |show: &Show| {
+            let keys = show.objects.iter().map(|it| &it.sprite.key);
+            keys.filter(|it| it.starts_with("park:")).count()
+        };
+        assert_eq!(count(&show), 0);
+        let grid = city.world.terrain().grid;
+        let cell = (0..grid.len()).find(|&cell| {
+            let (x, y) = ((cell % grid.width) as f64, (cell / grid.width) as f64);
+            city.place_park(ParkKind::Playground, x, y).is_ok()
+        });
+        show.update(&city, &edited(1));
+        assert_eq!(count(&show), 1);
+        city.tear_down(cell.expect("room for a park"))
+            .expect("a park");
+        show.update(&city, &edited(2));
+        assert_eq!(count(&show), 0);
     }
 
     #[test]

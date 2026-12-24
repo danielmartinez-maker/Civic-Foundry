@@ -3,9 +3,10 @@
 use prism_city::city::City;
 use prism_city::service_reports::LandfillReadiness;
 use prism_city::waste_sites::LANDFILL_VOLUME;
+use prism_city::zones::ZoneKind;
 
-use super::{Mark, Overlay, Place};
-use crate::numbers::{fixed, plain};
+use super::{Mark, Overlay, Place, known_share};
+use crate::numbers::{fixed, plain, whole};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServiceView {
@@ -17,6 +18,8 @@ pub enum ServiceView {
     Garbage,
     /// Whether waste depots could close.
     Landfills,
+    /// What parks nearby are worth to homes.
+    Parks,
 }
 
 /// How many waste depots the legend describes.
@@ -37,6 +40,7 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
             "Garbage cleanliness: 0% severe collection failure → 100% reliable collection."
         }
         ServiceView::Landfills => return landfills(city),
+        ServiceView::Parks => return parks(city),
     };
     let sites = city.sites();
     let marks = sites.iter().map(|site| {
@@ -47,13 +51,45 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
             ServiceView::Healthcare => it.healthcare_access,
             ServiceView::Education => it.education_access,
             ServiceView::Garbage => it.garbage_cleanliness,
-            ServiceView::Quality | ServiceView::Landfills => it.combined,
+            ServiceView::Quality | ServiceView::Landfills | ServiceView::Parks => it.combined,
         });
         Mark::share(site.cell, quality)
     });
     Overlay {
         legend: legend.to_owned(),
         marks: marks.collect(),
+    }
+}
+
+/// Homes by what the parks nearby are worth to them, and parks by the room that is left.
+fn parks(city: &City) -> Overlay {
+    let access = city.park_access();
+    if access.list().is_empty() {
+        return Overlay {
+            legend: "No parks. Build one beside a road near homes.".to_owned(),
+            marks: Vec::new(),
+        };
+    }
+    let sites = city.sites();
+    let homes = sites
+        .iter()
+        .filter(|it| it.definition.zone == ZoneKind::Residential);
+    let homes = homes.map(|it| Mark::share(it.cell, access.worth_at(city.streets(), it.cell)));
+    let parks = access.list().iter().map(|park| {
+        let room = park.kind.definition().capacity;
+        Mark {
+            place: Place::Cell(park.cell),
+            value: known_share(1.0 - park.visitors / room),
+            label: format!("{}/{}", whole(park.visitors), plain(room)),
+        }
+    });
+    Overlay {
+        legend: format!(
+            "Parks within a walk: 0% none → 100% plenty. On parks: visitors/room. {} of {} residents can walk to one.",
+            whole(access.served()),
+            whole(city.population())
+        ),
+        marks: homes.chain(parks).collect(),
     }
 }
 

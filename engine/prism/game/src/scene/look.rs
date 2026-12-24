@@ -298,9 +298,10 @@ pub fn kit_size(kind: Kind, number: usize) -> f64 {
     match kind {
         // A planter, a bin and a bollard.
         Kind::Furniture => [0.5, 0.45, 0.42][number % 3],
-        // A playground, a picnic table, a court, bars, bicycles, a trailhead, a park and a dog
-        // run.
-        _ => [0.65, 0.5, 0.72, 0.6, 0.52, 0.58, 0.65, 0.75][number % 8],
+        // They fill their cell, as other things do that players build.
+        Kind::Park(_) => 1.35,
+        // A picnic table, bars, bicycles, a trailhead and a dog run.
+        _ => [0.5, 0.6, 0.52, 0.58, 0.75][number % 5],
     }
 }
 
@@ -411,6 +412,8 @@ pub fn vehicle_of(picture: Picture) -> usize {
 mod tests {
     use std::collections::HashSet;
 
+    use prism_city::parks::PARKS;
+
     use prism_city::building_types::Intensity::{High, Low, Medium};
     use prism_city::zones::ZoneKind::{Commercial, Industrial, Residential};
 
@@ -440,7 +443,10 @@ mod tests {
             .collect();
         assert_eq!(cars.len(), count_cars());
         assert!(cars.len() >= 15 * 20);
-        for kind in [Kind::Furniture, Kind::Recreation] {
+        for kind in [Kind::Furniture, Kind::Recreation]
+            .into_iter()
+            .chain(PARKS.map(Kind::Park))
+        {
             let looks = names
                 .iter()
                 .map(|it| (rich.pick(kind, it).slot, of_kit(it)[2]));
