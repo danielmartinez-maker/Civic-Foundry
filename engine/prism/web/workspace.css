@@ -342,3 +342,23 @@
 .street-finder { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .street-finder button { margin: 0; white-space: normal; overflow-wrap: anywhere; }
 .street-finder button:disabled { opacity: .65; cursor: default; }
+
+.rail-tab { position: relative; }
+.rail-count {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 20px;
+  padding: 3px 5px;
+  border: 1px solid white;
+  border-radius: 10px;
+  background: #b3261e;
+  color: white;
+  font: 700 12px/1 var(--text);
+  text-align: center;
+}
+.rail-count[hidden] { display: none; }
+.news { margin: 0; padding: 0; list-style: none; }
+.news li { padding: 10px 0; border-bottom: 1px solid #caefff55; }
+.news p { margin: 0 0 4px; font-size: 14px; line-height: 1.4; }
+.news.past p { font-size: 13px; }

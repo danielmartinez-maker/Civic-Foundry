@@ -94,9 +94,15 @@
       <span id="tab-help-housing" class="sr-only">Open the Housing panel. Activate again to close it.</span>
       <button class="rail-tab" data-dock-tab="budget" data-testid="tab-budget" aria-controls="dock-budget" aria-expanded="false" aria-describedby="tab-help-budget" data-tooltip="Open the Budget panel. Activate again to close it." data-tooltip-placement="right"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2.2"/><circle cx="15" cy="12" r="2.2"/><circle cx="7" cy="18" r="2.2"/></svg><span>Budget</span></button>
       <span id="tab-help-budget" class="sr-only">Open the Budget panel. Activate again to close it.</span>
+      <button class="rail-tab" data-dock-tab="news" data-testid="tab-news" aria-controls="dock-news" aria-expanded="false" aria-describedby="tab-help-news" data-tooltip="Open the News panel with all problems there are now. Activate again to close it." data-tooltip-placement="right"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 16V10.5a6 6 0 00-12 0V16l-2 2.5h16z"/><path d="M10 21.5h4"/></svg><span>News</span><strong class="rail-count" data-news-count data-testid="news-count" hidden></strong></button>
+      <span id="tab-help-news" class="sr-only">Open the News panel with all problems there are now. Activate again to close it.</span>
     </nav>
     <aside class="drawer plate" data-drawer hidden>
       <button type="button" class="panel-close" data-do="close-panel" aria-label="Close panel">Close</button>
+      <section class="dock-page" id="dock-news" data-dock="news" hidden>
+        <h2>News</h2>
+        <div data-news-list data-testid="news"></div>
+      </section>
       <section class="dock-page" id="dock-city" data-dock="city" hidden>
         <h2>City</h2>
         <section class="economy-summary" aria-label="Public opinion"><h3>Public opinion</h3><div data-opinion data-testid="public-opinion"></div></section>

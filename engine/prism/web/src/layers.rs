@@ -129,6 +129,15 @@ impl App {
         true
     }
 
+    /// Shows a layer as if the player had chosen it in its list.
+    pub fn choose_layer(&mut self, layer: Layer, name: &str) {
+        let own = LISTS.iter().find(|it| it.1 == Some(layer));
+        if let Some(list) = own.and_then(|it| page::find::<HtmlSelectElement>(it.0)) {
+            list.set_value(name);
+            self.layer_change(&list);
+        }
+    }
+
     fn active_list() -> Option<HtmlSelectElement> {
         let lists = LISTS.iter().filter_map(|it| page::find(it.0));
         lists

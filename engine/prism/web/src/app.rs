@@ -313,6 +313,7 @@ impl App {
         page::write("[data-toll-status]", &alerts::tolls(&self.city));
         self.show_bonds();
         self.tell_of_trouble();
+        self.show_news();
     }
 
     /// Whether all went well.

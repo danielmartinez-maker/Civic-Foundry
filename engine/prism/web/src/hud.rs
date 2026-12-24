@@ -3,6 +3,8 @@
 use std::collections::HashSet;
 
 use prism_game::alerts;
+use prism_game::alerts::Remedy;
+use prism_game::news::News;
 use prism_game::panels::hud::Hud;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
@@ -15,6 +17,7 @@ use crate::page;
 const MESSAGE_MS: i32 = 2_800;
 /// Below this, a bar warns.
 const LOW: f64 = 0.5;
+const NEWS_COUNT: &str = "[data-news-count]";
 pub const BROKEN: &str = "Simulation paused after an error. Use Load to restore your last save.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,6 +34,9 @@ pub struct Messages {
     /// The names of troubles that the player knows of.
     known: HashSet<&'static str>,
     last_crash: Option<u64>,
+    news: News,
+    /// What the list of news shows.
+    listed: Option<Vec<(String, Option<u64>)>>,
 }
 
 pub fn show_message(text: &str, mood: Mood) {
@@ -139,7 +145,67 @@ impl App {
         }
     }
 
+    pub fn show_news(&mut self) {
+        self.messages.news.update(&self.city);
+        let count = self.messages.news.now().len();
+        page::write(NEWS_COUNT, &count.to_string());
+        page::set_hidden(NEWS_COUNT, count == 0);
+        if self.panel.as_deref() != Some("news") {
+            return;
+        }
+        let news = &self.messages.news;
+        let outline = Some(news.outline());
+        if self.messages.listed == outline {
+            // The buttons stay, so that they can be pressed and keep the focus.
+            let texts = page::all::<Element>("[data-news-text]");
+            for (text, item) in texts.iter().zip(news.now()) {
+                page::write_to(text, &item.text);
+            }
+            return;
+        }
+        let focused = page::document().active_element();
+        let focused = focused.and_then(|it| it.get_attribute("data-news"));
+        page::write_html("[data-news-list]", &news.html());
+        self.messages.listed = outline;
+        let Some(name) = focused else { return };
+        let buttons = page::all::<HtmlElement>("[data-news]");
+        let same = |it: &&HtmlElement| it.get_attribute("data-news").as_ref() == Some(&name);
+        if let Some(button) = buttons.iter().find(same).or_else(|| buttons.first()) {
+            page::focus_quietly(button);
+        } else {
+            page::focus(r#"[data-dock-tab="news"]"#);
+        }
+    }
+
+    /// Goes where something can be done about a piece of news.
+    pub fn follow_news(&mut self, name: &str) {
+        let mut news = self.messages.news.now().iter();
+        let Some(item) = news.find(|it| it.name == name) else {
+            return;
+        };
+        match item.remedy {
+            Remedy::Panel(panel, part) => {
+                self.leave_coach_for(panel);
+                self.open_panel(Some(panel));
+                page::focus(&format!(r#"[data-dock-tab="{panel}"]"#));
+                let part = part.and_then(|it| page::find::<Element>(&format!("[data-{it}]")));
+                if let Some(part) = part {
+                    part.scroll_into_view();
+                }
+            }
+            Remedy::Layer(layer, view) => self.choose_layer(layer, view),
+            Remedy::Place(cell) => {
+                let width = self.city.world.terrain().grid.width;
+                let cell = (cell % width, cell / width);
+                self.selected = Some(cell);
+                self.look_at(cell, true);
+                self.show_inspector();
+            }
+        }
+    }
+
     pub fn forget_messages(&mut self) {
+        self.messages.news = News::default();
         self.messages.known.clear();
         self.messages.last_crash = Some(self.city.tick);
     }

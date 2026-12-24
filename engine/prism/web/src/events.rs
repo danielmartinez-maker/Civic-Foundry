@@ -199,6 +199,8 @@ fn press(app: &mut App, button: &Element, action: &str, is_key: bool) {
         app.leave_coach_for(&name);
         let is_open = app.panel.as_deref() == Some(&*name);
         app.open_panel((!is_open).then_some(&*name));
+    } else if let Some(name) = get("data-news") {
+        app.follow_news(&name);
     } else if let Some(name) = get("data-tool") {
         app.pick_tool(&name);
         if is_key && name.starts_with("zone-") {

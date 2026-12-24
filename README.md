@@ -68,6 +68,10 @@ Some summers have a heat wave. The game warns before it starts. Cooling then tak
 
 In some winters, the flu spreads between homes, workplaces and schools. The sick need care and cannot work. Clinics and hospitals can vaccinate people. See [Flu](docs/HLT03_FLU.md).
 
+## City news
+
+The News panel lists all problems there are now, since when, and takes players to where they can do something about them. See [City news](docs/UX04_CITY_NEWS.md).
+
 ## Crossing priority
 
 Private cars now yield at junctions reserved by walking and cycling trips. Inspect an intersection to see when priority is active. Save V30 keeps scheduled crossings through reloads. Older cities start with an empty schedule.
