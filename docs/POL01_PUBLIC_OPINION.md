@@ -21,6 +21,6 @@ Residents judge the city by ten things, and approve of it if it gives them what 
 
 **Districts** are the service districts of the map, with the numbers that the district report uses. A home outside of any district counts for the city only. So does someone without a home.
 
-**Who owns it.** Nobody: `engine/prism/city/src/city/opinion.rs` works it out from what other systems own, whenever someone asks. Opinion does not change the city, and nothing is saved.
+**Who owns it.** Nobody: `engine/prism/city/src/city/opinion.rs` works it out from what other systems own, whenever someone asks. Opinion itself changes nothing and is not saved. Residents vote by it in [elections](POL02_ELECTIONS.md).
 
-**Not there yet.** There are no elections, parties, campaigns or petitions. People do not remember what a city was like before, or hear what others think.
+**Not there yet.** There are no parties, campaigns or petitions. People do not remember what a city was like before, or hear what others think.

@@ -15,6 +15,7 @@ pub mod demand;
 pub mod developers;
 pub mod dispatch;
 pub mod economy;
+pub mod elections;
 pub mod emergencies;
 pub mod field_services;
 pub mod homes;

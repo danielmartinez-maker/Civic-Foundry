@@ -62,6 +62,8 @@ pub enum BondRefusal {
     /// The city did not pay all it had to in the last settlement.
     MissedPayments,
     TooMany,
+    /// The council allows none after a defeat in an election.
+    Council,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

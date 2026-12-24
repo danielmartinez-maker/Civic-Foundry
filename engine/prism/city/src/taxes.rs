@@ -11,6 +11,21 @@ pub const HIGHEST_RATE: f64 = 0.25;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidRate;
 
+/// Why the city cannot have these tax rates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaxRefusal {
+    /// Not a number, below zero or too high for any city.
+    Rate,
+    /// The council allows none above those of the day when the mayor was defeated.
+    Council,
+}
+
+impl From<InvalidRate> for TaxRefusal {
+    fn from(_: InvalidRate) -> Self {
+        Self::Rate
+    }
+}
+
 /// What can be taxed in a zone.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Base {

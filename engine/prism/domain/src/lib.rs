@@ -7,6 +7,7 @@ pub mod chrono;
 mod clipper;
 pub mod compat;
 pub mod economy;
+pub mod elections;
 pub mod error;
 pub mod households;
 pub mod js_math;

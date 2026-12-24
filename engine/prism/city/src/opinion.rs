@@ -4,6 +4,7 @@
 use prism_domain::households::{Band, HouseholdKind};
 use prism_world::js_math::clamp01;
 
+use crate::elections::{HOMELESS_TURNOUT, turnout};
 use crate::taxes::HIGHEST_RATE;
 
 /// What people judge a city by.
@@ -114,6 +115,9 @@ pub struct Opinion {
     pub adults: f64,
     /// The share of them who approve.
     pub approval: f64,
+    /// How many would vote for the mayor today, and against.
+    pub votes_for: f64,
+    pub votes_against: f64,
     /// In the order of `CONCERNS`.
     pub judgments: [Judgment; 10],
 }
@@ -144,6 +148,8 @@ impl Opinion {
 pub(crate) struct Tally {
     pub adults: f64,
     approving: f64,
+    votes_for: f64,
+    votes_against: f64,
     importance: [f64; 10],
     satisfied: [f64; 10],
 }
@@ -168,18 +174,25 @@ impl Tally {
             self.satisfied[at] += adults * importance * satisfaction;
         }
         self.adults += adults;
-        self.approving += adults * approval(overall);
+        let approval = approval(overall);
+        self.approving += adults * approval;
+        let votes = adults * turnout(who.0, who.1, approval);
+        self.votes_for += votes * approval;
+        self.votes_against += votes * (1.0 - approval);
     }
 
     /// Adds people without a home. They think of nothing else and do not approve.
     pub fn add_homeless(&mut self, adults: f64) {
         self.adults += adults;
+        self.votes_against += adults * HOMELESS_TURNOUT;
         self.importance[Concern::Homes as usize] += adults;
     }
 
     pub fn include(&mut self, other: &Self) {
         self.adults += other.adults;
         self.approving += other.approving;
+        self.votes_for += other.votes_for;
+        self.votes_against += other.votes_against;
         for at in 0..CONCERNS.len() {
             self.importance[at] += other.importance[at];
             self.satisfied[at] += other.satisfied[at];
@@ -205,6 +218,8 @@ impl Tally {
         Some(Opinion {
             adults: self.adults,
             approval: self.approving / self.adults,
+            votes_for: self.votes_for,
+            votes_against: self.votes_against,
             judgments,
         })
     }

@@ -527,7 +527,11 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 ## Public opinion
 
-Nothing owns public opinion, because nothing stores it. `City::public_opinion` in `engine/prism/city/src/city/opinion.rs` works it out from the owners of what people judge: households, the housing market, services, utilities, travel, parks, taxes and water charges. The rules are in `city/src/opinion.rs`. It only reads, and no rule of the simulation asks for it, so it cannot change how a city develops. The panel, the layer and the Inspector show the same answer.
+Nothing owns public opinion, because nothing stores it. `City::public_opinion` in `engine/prism/city/src/city/opinion.rs` works it out from the owners of what people judge: households, the housing market, services, utilities, travel, parks, taxes and water charges. The rules are in `city/src/opinion.rs`. It only reads. Of the simulation, only elections ask for it. The panel, the layer and the Inspector show the same answer.
+
+## Elections
+
+`Elections` in `engine/prism/city/src/elections.rs` owns the results of past elections, and with the last one whether the council watches the money. `City::hold_election` runs at the end of every 24th month, after households settled, and counts the votes that public opinion works out. After a defeat, `City::set_taxes` and `City::bond_offer` ask `Elections::tax_limit` and refuse what the council does not allow. `Taxes` still owns the rates, and `Bonds` the debt. The limit ends by itself on the next election day.
 
 ## Breakdowns
 

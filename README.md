@@ -58,6 +58,8 @@ Power stations and water plants wear down and can break down. Click one to see i
 
 The City panel shows how many residents approve of the city, in each district and overall, and what bothers them most. The map has a layer for it under Housing. See [Public opinion](docs/POL01_PUBLIC_OPINION.md).
 
+Every 24 months, adults vote for or against the mayor. After a defeat, the council allows no higher taxes and no new bonds until the next election. See [Elections](docs/POL02_ELECTIONS.md).
+
 ## Crossing priority
 
 Private cars now yield at junctions reserved by walking and cycling trips. Inspect an intersection to see when priority is active. Save V30 keeps scheduled crossings through reloads. Older cities start with an empty schedule.
