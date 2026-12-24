@@ -184,8 +184,8 @@ enum Group {
 }
 
 impl City {
-    /// Everyone who lives in a building, in the order of their numbers.
-    pub fn people_in(&self, building: usize) -> Vec<Person> {
+    /// Everyone who lives in a home, with that home, in the order of their numbers.
+    pub fn named_people(&self) -> Vec<(usize, Person)> {
         let housed = self.residents.housed();
         let mut groups: Vec<_> = housed
             .iter()
@@ -209,12 +209,11 @@ impl City {
         homes.retain(|((_, home, _), _)| home.is_some());
         homes.sort_by_key(|((_, home, _), _)| *home);
         let mut number = 1;
-        let mut persons = Vec::new();
+        let mut named = Vec::new();
         let seed = self.papers.seed as u32;
         let employment = self.employment_rate();
         for ((_, home, _), people) in homes {
-            let Some(home) = home.filter(|it| it.address.cell == building) else {
-                number += people;
+            let Some(home) = home.as_ref().copied() else {
                 continue;
             };
             let mut households: Vec<_> = self.households.living_in(home).collect();
@@ -223,12 +222,22 @@ impl City {
             let shares = whole_shares(&shares.collect::<Vec<_>>(), people);
             for ((kind, count), people) in households.into_iter().zip(shares) {
                 settle(kind, count, people, |age| {
-                    persons.push(Person::new(seed, number, age, employment));
+                    let person = Person::new(seed, number, age, employment);
+                    named.push((home.address.cell, person));
                     number += 1;
                 });
             }
         }
-        persons
+        named
+    }
+
+    /// Everyone who lives in a building, in the order of their numbers.
+    pub fn people_in(&self, building: usize) -> Vec<Person> {
+        let people = self.named_people().into_iter();
+        people
+            .filter(|(cell, _)| *cell == building)
+            .map(|(_, person)| person)
+            .collect()
     }
 }
 
@@ -263,5 +272,23 @@ mod tests {
     #[test]
     fn couples_live_together() {
         assert_eq!(ages(HouseholdKind::SeniorCouple, 1.5, 3), [Age::Senior; 3]);
+    }
+
+    #[test]
+    fn named_people_are_who_the_homes_list() {
+        let city = City::living().ok().unwrap();
+        let named = city.named_people();
+        assert!(!named.is_empty());
+        let mut cells: Vec<_> = named.iter().map(|(cell, _)| *cell).collect();
+        cells.sort_unstable();
+        cells.dedup();
+        for cell in cells {
+            let here: Vec<_> = named
+                .iter()
+                .filter(|(it, _)| *it == cell)
+                .map(|(_, person)| *person)
+                .collect();
+            assert_eq!(city.people_in(cell), here);
+        }
     }
 }

@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use prism_city::economy::names::Number;
 use prism_game::alerts;
 use prism_game::alerts::Remedy;
 use prism_game::news::{CRASH, Muted, News};
@@ -241,18 +242,35 @@ impl App {
                 }
             }
             Remedy::Layer(layer, view) => self.choose_layer(layer, view),
-            Remedy::Place(cell) => {
-                let grid = &self.city.world.terrain().grid;
-                if cell >= grid.len() {
-                    return;
+            Remedy::Place(cell) => self.go_to_cell(cell),
+            Remedy::Line(number) => {
+                self.leave_coach_for("transit");
+                self.open_panel(Some("transit"));
+                page::focus(r#"[data-dock-tab="transit"]"#);
+                let number = Number(number);
+                let line = self.city.transit().lines().get(&number);
+                let stop = line.and_then(|line| line.stops.first());
+                let cell = stop.and_then(|stop| self.city.transit().stops().get(stop));
+                let cell = cell.map(|stop| stop.cell);
+                self.show_lines(Some(number));
+                if let Some(cell) = cell {
+                    self.go_to_cell(cell);
                 }
-                let width = grid.width;
-                let cell = (cell % width, cell / width);
-                self.selected = Some(cell);
-                self.look_at(cell, true);
-                self.show_inspector();
             }
         }
+    }
+
+    /// Centers the map on a cell and opens the Inspector.
+    fn go_to_cell(&mut self, cell: usize) {
+        let grid = &self.city.world.terrain().grid;
+        if cell >= grid.len() {
+            return;
+        }
+        let width = grid.width;
+        let cell = (cell % width, cell / width);
+        self.selected = Some(cell);
+        self.look_at(cell, true);
+        self.show_inspector();
     }
 
     pub fn forget_messages(&mut self) {

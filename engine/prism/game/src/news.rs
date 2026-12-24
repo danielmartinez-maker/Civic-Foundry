@@ -185,7 +185,7 @@ fn now_html((at, item): (usize, &Item)) -> String {
     let button = match item.remedy {
         Remedy::Panel(..) => "Open the panel",
         Remedy::Layer(..) => "Show on the map",
-        Remedy::Place(_) => "Go there",
+        Remedy::Place(_) | Remedy::Line(_) => "Go there",
     };
     let kind = kind(&item.name);
     let mute = title(kind).map(|title| {
@@ -339,7 +339,7 @@ mod tests {
                 match it.remedy {
                     Remedy::Layer(layer, name) => assert!(View::named(layer, name).is_some()),
                     Remedy::Place(cell) => assert!(cell < city.world.terrain().grid.len()),
-                    Remedy::Panel(..) => {}
+                    Remedy::Panel(..) | Remedy::Line(_) => {}
                 }
                 assert!(it.since <= city.tick);
                 assert!(title(kind(&it.name)).is_some(), "{}", it.name);

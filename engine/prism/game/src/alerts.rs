@@ -27,6 +27,8 @@ pub enum Remedy {
     Panel(&'static str, Option<&'static str>),
     Layer(Layer, &'static str),
     Place(usize),
+    /// A transit line, by the number in its name.
+    Line(u64),
 }
 
 fn percent(share: f64) -> String {

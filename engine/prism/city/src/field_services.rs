@@ -84,6 +84,12 @@ impl FieldServices {
         Some(&self.districts.names[district])
     }
 
+    /// The district players see, from 1, and the name the map uses.
+    pub fn district_named(&self, cell: usize) -> Option<(usize, &str)> {
+        let district = self.districts.by_cell[cell]?;
+        Some((district + 1, &self.districts.names[district]))
+    }
+
     pub(crate) fn load(
         saved: SavedFieldServices,
         places: &Places,
