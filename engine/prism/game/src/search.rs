@@ -1,14 +1,18 @@
-//! Finds tools, panels, map layers, and what is on the map now.
+//! Finds tools, panels, map layers, problems, places, homes, streets, districts, lines and people.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use prism_city::city::City;
+use prism_city::zones::ZoneKind;
+use prism_domain::buildings::LotBuildingStatus;
 
 use crate::alerts::Remedy;
 use crate::news::News;
 use crate::overlays::Layer;
 use crate::panels::economy::sector_name;
 use crate::panels::escape;
+use crate::panels::rows::capitalized;
+use crate::panels::transit::mode_name;
 use crate::tools::{TOOLS, Tool};
 
 /// How many the list shows at most.
@@ -377,6 +381,11 @@ fn places(city: &City) -> BTreeMap<&'static str, BTreeSet<usize>> {
     places
 }
 
+fn position(city: &City, cell: usize) -> String {
+    let width = city.world.terrain().grid.width;
+    format!("({}, {})", cell % width, cell / width)
+}
+
 /// What goes with all words that are typed. Each may be only the start of a word.
 pub fn search(city: &City, news: &News, typed: &str) -> Results {
     let typed = words(typed);
@@ -428,6 +437,51 @@ pub fn search(city: &City, news: &News, typed: &str) -> Results {
             let target = Target::Go(Remedy::Place(cell));
             offer(ON_THE_MAP, &name, tool_words(title), target);
         }
+    }
+    for (number, line) in city.transit().lines() {
+        let other = format!("{} transit line", mode_name(line.mode));
+        let target = Target::Go(Remedy::Line(number.0));
+        offer("Transit line", &line.name, &other, target);
+    }
+    let cells = city.world.terrain().grid.len();
+    let mut districts = BTreeMap::<usize, (usize, String)>::new();
+    for cell in 0..cells {
+        if let Some((number, name)) = city.field_services().district_named(cell) {
+            districts.entry(number).or_insert((cell, name.to_owned()));
+        }
+    }
+    for (number, (cell, name)) in districts {
+        let title = format!("District {number}");
+        let target = Target::Go(Remedy::Place(cell));
+        offer("District", &title, &name, target);
+    }
+    for (&cell, building) in city.buildings().on_lots() {
+        let is_home = building.definition.zone == ZoneKind::Residential;
+        let is_open = building.status == LotBuildingStatus::Occupied;
+        if is_home && is_open {
+            let title = format!("Home {}", position(city, cell));
+            let target = Target::Go(Remedy::Place(cell));
+            offer("Home", &title, "house residential building", target);
+        }
+    }
+    for (cell, road) in city.roads().cells().iter().enumerate() {
+        let Some(road) = road else {
+            continue;
+        };
+        let title = format!("{} road {}", capitalized(road.name()), position(city, cell));
+        let target = Target::Go(Remedy::Place(cell));
+        offer("Street", &title, "street", target);
+    }
+    for (cell, person) in city.named_people() {
+        let title = format!(
+            "{} {}, {} {}",
+            person.first_name,
+            person.last_name,
+            person.years,
+            position(city, cell)
+        );
+        let target = Target::Go(Remedy::Place(cell));
+        offer("Person", &title, "resident people", target);
     }
     found.sort_by_key(|it| it.0);
     let more = found.len().saturating_sub(MOST);
@@ -569,6 +623,47 @@ mod tests {
         let stops: Vec<_> = stops.iter().filter(|it| it.kind == ON_THE_MAP).collect();
         assert_eq!(stops.len(), 4);
         assert_eq!(stops[0].title, "Transit stop 1 of 4");
+    }
+
+    #[test]
+    fn homes_streets_districts_lines_and_people_can_be_found() {
+        use prism_city::roads::RoadKind;
+
+        let (city, news) = living();
+        let found = search(&city, &news, "Market Street").shown;
+        assert_eq!(found[0].kind, "Transit line");
+        assert!(matches!(found[0].target, Target::Go(Remedy::Line(_))));
+
+        let homes = search(&city, &news, "home").shown;
+        assert!(homes.iter().any(|it| it.kind == "Home"));
+        assert!(homes.iter().all(|it| it.kind == "Home"));
+
+        let roads = city.roads().cells();
+        let cell = roads.iter().position(|it| *it == Some(RoadKind::Arterial));
+        let cell = cell.expect("an arterial road");
+        let width = city.world.terrain().grid.width;
+        let query = format!("arterial road {} {}", cell % width, cell / width);
+        let found = search(&city, &news, &query).shown;
+        let place = Target::Go(Remedy::Place(cell));
+        assert!(
+            found
+                .iter()
+                .any(|it| it.kind == "Street" && it.target == place)
+        );
+
+        let (home, person) = city.named_people().into_iter().next().expect("a resident");
+        let query = format!("{} {}", person.first_name, person.last_name);
+        let found = search(&city, &news, &query).shown;
+        let place = Target::Go(Remedy::Place(home));
+        assert!(
+            found
+                .iter()
+                .any(|it| it.kind == "Person" && it.target == place)
+        );
+
+        let found = search(&city, &news, "district 1").shown;
+        assert_eq!(found[0].kind, "District");
+        assert!(matches!(found[0].target, Target::Go(Remedy::Place(_))));
     }
 
     #[test]
