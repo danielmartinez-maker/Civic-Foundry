@@ -441,4 +441,25 @@ mod tests {
             assert!(view.land.top(place) > view.land.height(place) + 0.05);
         }
     }
+
+    #[test]
+    fn parks_stand_on_level_ground_and_are_found() {
+        for kind in prism_city::parks::PARKS {
+            let mut city = City::starter().map_err(|it| it.0).expect("a city");
+            let mut view = View::new(&city);
+            let (width, height) = view.land.size();
+            let mut cells = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+            let place =
+                |&(x, y): &(usize, usize)| city.place_park(kind, x as f64, y as f64).is_ok();
+            let (x, y) = cells.find(place).expect("a place beside a road");
+            assert!(view.show(&city, Marks::default()).land);
+            assert_eq!(view.land.covers()[y * width + x], crate::land::Cover::Lot);
+            let things = view.standing.things();
+            let middle = on_ground(x as f64, y as f64);
+            let is_here = |it: &&Thing| {
+                !view.shelf.is_plant(it.model) && (it.at.truncate() - middle).length() < 0.5
+            };
+            assert!(things.iter().any(|it| is_here(&it)), "{kind:?}");
+        }
+    }
 }
