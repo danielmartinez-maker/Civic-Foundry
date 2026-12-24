@@ -50,6 +50,12 @@ OFF_SCREEN = """
     }
     return (shown = { device: it.how.device, texture: it.texture }).texture;
   };
+  // A canvas on the page makes it wait for the card. Without one, pictures would pile up.
+  const next = window.requestAnimationFrame.bind(window);
+  window.requestAnimationFrame = draw => next(async () => {
+    await shown?.device.queue.onSubmittedWorkDone().catch(() => {});
+    draw(performance.now());
+  });
   window.__stopCard = () => shown.device.destroy();
   window.__drawn = async () => {
     const { device, texture } = shown;
