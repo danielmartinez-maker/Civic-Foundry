@@ -125,7 +125,9 @@ async function open(what) {
     else {
       const save = what === "kept" ? await kept() : await what.text();
       if (!save) {
-        say("There is no saved city in this browser. Save one in the game first.");
+        say(
+          "There is no saved city in this browser. Save one in the game first.",
+        );
         return;
       }
       city.open_save(save);
@@ -195,7 +197,9 @@ function listen() {
 
 try {
   if (!navigator.gpu) throw new Error(NO_CARD);
-  await load({ module_or_path: new URL("./prism_view_bg.wasm", import.meta.url) });
+  await load({
+    module_or_path: new URL("./prism_view_bg.wasm", import.meta.url),
+  });
   [canvas.width, canvas.height] = size();
   try {
     city = await CityView.start(canvas);

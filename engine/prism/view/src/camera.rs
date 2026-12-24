@@ -12,6 +12,8 @@ pub const LOWEST: f32 = 12.0 * TAU / 360.0;
 const NEAREST: f32 = 0.35;
 /// How far the eye stays above the ground, which is 2 meters.
 const CLEAR: f32 = 2.0 / 30.0;
+/// The same as a share of the distance, so that no slope fills a picture of the whole map.
+const CLEAR_SHARE: f32 = 0.05;
 /// Half of what it sees from the top to the bottom.
 const HALF_ANGLE: f32 = 23.0 * TAU / 360.0;
 
@@ -91,7 +93,8 @@ impl Camera {
         let ((sin, cos), (high, level)) = (self.turn.sin_cos(), self.tilt.sin_cos());
         let focus = self.focus.extend(land.height(self.focus));
         let mut at = focus + Vec3::new(sin * level, -cos * level, high) * self.distance;
-        at.z = at.z.max(land.height(at.truncate()) + CLEAR);
+        let clear = CLEAR.max(self.distance * CLEAR_SHARE);
+        at.z = at.z.max(land.height(at.truncate()) + clear);
         let forward = (focus - at).normalize();
         let right = Vec3::new(cos, sin, 0.0);
         let half = HALF_ANGLE.tan();
@@ -150,9 +153,10 @@ impl Eye {
         (self.forward + aside).normalize()
     }
 
-    /// The nearest that is drawn.
+    /// The nearest that is drawn. Depths are exact enough far away without a larger one, which
+    /// would cut mountains open.
     pub fn near(&self) -> f32 {
-        (self.distance * 0.02).clamp(0.01, 1.0)
+        0.01
     }
 
     /// From places on the map to those in the picture. Near is 1, and infinitely far is 0.
@@ -300,6 +304,29 @@ mod tests {
                     let is_hidden = (hit - eye.at).length() < (at - eye.at).length() - 0.1;
                     let cell = land.cell_at(hit.truncate());
                     assert!(is_hidden || cell == Some((x, y)), "{x} {y} {cell:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mountains_are_never_cut_open() {
+        let city =
+            prism_city::city::City::mountain_valley().unwrap_or_else(|it| panic!("{}", it.0));
+        let land = Land::of(&city, 1.5);
+        for (column, row) in [(60.0, 36.0), (20.0, 12.0), (100.0, 60.0)] {
+            for distance in [0.5, 3.0, 12.0, 40.0, 90.0] {
+                let mut camera = Camera::over(on_ground(column, row), distance);
+                camera.tilt_by(-1.0);
+                for _ in 0..24 {
+                    camera.turn_by(TAU / 24.0);
+                    let eye = camera.eye(&land, ASPECT);
+                    for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                        let aside = eye.right * (x * eye.reach.x) + eye.up * (y * eye.reach.y);
+                        let corner = eye.at + (eye.forward + aside) * eye.near();
+                        let ground = land.height(corner.truncate());
+                        assert!(corner.z > ground, "{camera:?} {corner} {ground}");
+                    }
                 }
             }
         }
