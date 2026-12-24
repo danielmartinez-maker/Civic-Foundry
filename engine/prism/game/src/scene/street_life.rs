@@ -58,9 +58,12 @@ pub fn strolls(city: &City) -> Vec<Stroll> {
     };
     let road = |x, y| city.roads().cells()[cell(x, y)?];
     let crashes = city.crash_markers();
+    let trees = city.fallen_trees().into_iter();
+    let trees = trees.map(|it| (it.cell as isize % width, it.cell as isize / width));
     let blocked: HashSet<_> = crashes
         .iter()
         .map(|it| (it.x as isize, it.y as isize))
+        .chain(trees)
         .collect();
     let is_used = |x, y| {
         let building = cell(x, y).and_then(|cell| city.buildings().on_lots().get(&cell));
@@ -473,7 +476,9 @@ impl Walks {
     pub fn now(&mut self, city: &City, vehicles: &[Sprite], turn: usize) -> Vec<(Party, Traveler)> {
         let width = city.world.terrain().grid.width;
         let crashes = city.crash_markers();
-        let blocked: HashSet<_> = crashes.iter().map(|it| it.y * width + it.x).collect();
+        let crashes = crashes.iter().map(|it| it.y * width + it.x);
+        let trees = city.fallen_trees().into_iter().map(|it| it.cell);
+        let blocked: HashSet<_> = crashes.chain(trees).collect();
         let crossed = city.travel().crossings(city.tick).collect();
         let controls = controls(city);
         // Without junctions, nobody has to look out.

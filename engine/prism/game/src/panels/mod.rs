@@ -16,6 +16,7 @@ pub mod opinion;
 pub mod people;
 pub mod policy;
 pub mod rows;
+pub mod storms;
 pub mod transit;
 pub mod water;
 pub mod weather;

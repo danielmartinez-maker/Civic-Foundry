@@ -3,13 +3,14 @@
 use prism_city::breakdowns::SAFE_CONDITION;
 use prism_city::city::City;
 use prism_city::power::StationStatus;
+use prism_city::storms;
 use prism_city::utilities::{POWER_CAPACITY, SEWAGE_QUEUE, Utility, UtilityKind, WATER_STORAGE};
 use prism_city::water::SourceKind;
 
 use super::Inspection;
 use crate::numbers::{fixed, plain};
 use crate::panels::drought;
-use crate::panels::rows::capitalized;
+use crate::panels::rows::{capitalized, percent};
 
 pub fn facility(city: &City, utility: &Utility) -> Inspection {
     let mut lines = vec![
@@ -17,6 +18,7 @@ pub fn facility(city: &City, utility: &Utility) -> Inspection {
         "Operating cost is included in recurring city expenses.".to_owned(),
     ];
     lines.extend(health(city, utility));
+    lines.extend(exposure(city, utility));
     match utility.kind {
         UtilityKind::Power => lines.extend(station(city, &utility.id)),
         UtilityKind::Water => lines.extend(plant(city, &utility.id)),
@@ -37,9 +39,23 @@ fn health(city: &City, utility: &Utility) -> Option<String> {
         None if care.health.condition < SAFE_CONDITION => {
             "It can break down, and more often the more it is worn.".to_owned()
         }
+        None if care.health.condition < 100.0 => "Only a storm can break it.".to_owned(),
         None => "It is too sound to break down.".to_owned(),
     };
     Some(format!("Condition: {condition}%. {state}"))
+}
+
+/// What a storm could do to it. `None` if it is broken or as good as new.
+fn exposure(city: &City, utility: &Utility) -> Option<String> {
+    let health = city.utility_care(utility.cell)?.health;
+    let risk = storms::risk(health.condition);
+    let is_exposed = !health.is_broken() && risk > 0.0;
+    is_exposed.then(|| {
+        format!(
+            "The worst storm breaks it with a chance of {}.",
+            percent(risk)
+        )
+    })
 }
 
 fn station(city: &City, name: &str) -> Vec<String> {

@@ -17,6 +17,8 @@ use crate::page;
 const SAVING: &str = "saving";
 /// The choice that opens cooling centers.
 const OPEN: &str = "open";
+/// The choice that has crews stand by.
+const ON_CALL: &str = "on-call";
 /// The choice that vaccinates people.
 const OFFERED: &str = "offered";
 const ZONES: [&str; 3] = ["residential", "commercial", "industrial"];
@@ -93,6 +95,11 @@ impl App {
             } else {
                 "none"
             },
+        );
+        let is_on_call = self.city.storm_crews().is_on_call();
+        page::set_value(
+            "[data-storm-crews]",
+            if is_on_call { ON_CALL } else { "none" },
         );
         let is_offered = self.city.flu().is_vaccinating();
         page::set_value(
@@ -254,6 +261,8 @@ impl App {
             self.set_cooling_centers(field);
         } else if field.has_attribute("data-water-saving") {
             self.set_water_saving(field);
+        } else if field.has_attribute("data-storm-crews") {
+            self.set_storm_crews(field);
         } else if field.has_attribute("data-vaccinations") {
             self.set_vaccinations(field);
         } else {
@@ -342,6 +351,19 @@ impl App {
             "Everyone has to save water now."
         } else {
             "Nobody has to save water."
+        };
+        self.say(text, Mood::Good);
+    }
+
+    fn set_storm_crews(&mut self, field: &Element) {
+        let on_call = page::value_of(field) == ON_CALL;
+        self.city.put_crews_on_call(on_call);
+        self.edited();
+        self.show_mood();
+        let text = if on_call {
+            "Crews stand by in storms from now on."
+        } else {
+            "No crews stand by in storms."
         };
         self.say(text, Mood::Good);
     }
