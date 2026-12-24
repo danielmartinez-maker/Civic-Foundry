@@ -357,6 +357,10 @@ The live core registers the `civic-institutions-consistent` kernel invariant in 
 
 `WorldFoundation` remains the authority on district geometry. The live core supplies cell-centre district lookups to `deriveServiceDistrictReports` in `ServiceAccessibilitySystem.ts`. It combines current civic facility staffing and capacity, the latest per-building service pass, and only active dispatch jobs. The read model walks occupied buildings and facilities in stable ID order and never creates a second service ledger. Local and cross-district counts use actual facility assignments; measuring demand and access does not dispatch a job or reserve a capacity slot. The scorecard runs only on opening or refreshing the Inspector disclosure and stores no new authoritative or saved state. See [Service district planning](CIV02_SERVICE_DISTRICTS.md).
 
+## Municipal bonds (GOV-02)
+
+`Bonds` in `engine/prism/city/src/bonds.rs` is the only authority on what the city owes. The monthly settlement in `budget.rs` lets it charge the lenders' part, and `Treasury` moves the cash. The limit and the rate of a new bond are worked out from the last settlement and are not stored. See [Municipal bonds](GOV02_BONDS.md).
+
 ## Parks (PUB-01)
 
 `Parks` in `engine/prism/city/src/parks.rs` is the only authority on where parks are. Who walks to them and what they are worth is derived each time from the parks, the streets, the residents and the share of the bills that is paid. Land prices, homes and the monthly settlement read that; nothing else writes to it. See [Parks](PUB01_PARKS.md).

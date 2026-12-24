@@ -195,6 +195,9 @@ pub struct SavedCity {
     /// Absent if there are no parks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parks: Option<Vec<SavedPark>>,
+    /// Absent if the city owes nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bonds: Option<Vec<SavedBond>>,
     #[serde(default)]
     pub water_supply: Option<Levels<StoredWater>>,
     #[serde(default)]
@@ -654,6 +657,18 @@ pub struct SavedRevenue {
     pub total: f64,
 }
 
+/// The numbers are not checked here.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedBond {
+    pub number: u32,
+    pub principal: f64,
+    pub balance: f64,
+    pub rate: f64,
+    pub months: u32,
+    pub months_left: u32,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub struct SavedPark {
     pub x: f64,
@@ -667,10 +682,6 @@ pub enum SavedParkKind {
     PocketPark,
     Playground,
     SportsCourt,
-}
-
-fn is_zero(amount: &f64) -> bool {
-    *amount == 0.0
 }
 
 /// What the city earned and paid in a round.
@@ -688,10 +699,16 @@ pub struct Settlement {
     pub park_operating_cost: f64,
     pub transit_fare_revenue: f64,
     /// Absent if there was none.
-    #[serde(default, skip_serializing_if = "is_zero")]
+    #[serde(default, skip_serializing_if = "is_nothing")]
     pub toll_revenue: f64,
     pub paid_operating_cost: f64,
     pub unpaid_operating_cost: f64,
+    /// What was due on bonds. Absent if it was nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub debt_service_cost: f64,
+    /// Absent if it is nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub unpaid_debt_service: f64,
     pub net_recurring_balance: f64,
     pub cash_balance: f64,
 }
@@ -1304,6 +1321,7 @@ pub struct ImportedCity {
     pub buildings: Vec<Building>,
     pub utilities: SavedUtilities,
     pub parks: Vec<SavedPark>,
+    pub bonds: Vec<SavedBond>,
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
     /// Both by building, from when they were last measured.
@@ -1579,6 +1597,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         buildings: save.buildings_v2,
         utilities,
         parks: save.parks.unwrap_or_default(),
+        bonds: save.bonds.unwrap_or_default(),
         services,
         needs: save.service_cached.demand.per_building,
         access: save.service_cached.access_by_building,

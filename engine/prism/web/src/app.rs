@@ -56,6 +56,8 @@ pub struct App {
     pub messages: Messages,
     /// The panel that is open.
     pub panel: Option<String>,
+    /// What the list of bonds shows.
+    pub bond_list: String,
 
     pub tool: &'static ToolSpec,
     /// The button that gets the focus back after a tool was used with the keyboard.
@@ -111,6 +113,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         storage: Storage::default(),
         messages: Messages::default(),
         panel: None,
+        bond_list: String::new(),
         tool: &TOOLS[0],
         tool_button: None,
         gesture: None,
@@ -289,6 +292,7 @@ impl App {
         self.refresh_legend();
         page::write(r#"[data-debug="traffic"]"#, &alerts::traffic(&self.city));
         page::write("[data-toll-status]", &alerts::tolls(&self.city));
+        self.show_bonds();
         self.tell_of_trouble();
     }
 

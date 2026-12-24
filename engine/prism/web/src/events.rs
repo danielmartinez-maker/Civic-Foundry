@@ -209,6 +209,7 @@ fn press(app: &mut App, button: &Element, action: &str, is_key: bool) {
     } else {
         let name = get("data-testid").unwrap_or_default();
         let _ = app.transit_click(action)
+            || app.bond_click(button, action)
             || app.budget_click(action)
             || app.city_click(action)
             || app.housing_click(&name, action);

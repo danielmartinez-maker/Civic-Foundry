@@ -25,6 +25,9 @@ use prism_world::terrain_generator::Preset;
 use prism_world::world::{GroundHistory, Origin, World, WorldError};
 use serde::{Deserialize, Serialize};
 
+use crate::bonds::{
+    BOND_ISSUE, BondRefusal, Bonds, EARLY_REPAYMENT, InvalidBonds, Offer, RepayRefusal,
+};
 use crate::budget::{Appeal, Bill, interest_rate, paid_share, settle};
 use crate::building_types::Definition;
 use crate::buildings::{Buildings, InvalidBuilding, LotBuilding};
@@ -168,6 +171,8 @@ pub enum CityError {
     Tolls = 24,
     /// Parks where none can be.
     Parks = 25,
+    /// Debts that no city can have.
+    Bonds = 26,
 }
 
 impl From<P2AError> for CityError {
@@ -305,6 +310,12 @@ impl From<InvalidPolicy> for CityError {
 impl From<InvalidWaste> for CityError {
     fn from(_: InvalidWaste) -> Self {
         Self::Finances
+    }
+}
+
+impl From<InvalidBonds> for CityError {
+    fn from(_: InvalidBonds) -> Self {
+        Self::Bonds
     }
 }
 
@@ -507,6 +518,7 @@ pub struct City {
     transit: Transit,
     parking: Parking,
     tolls: Tolls,
+    bonds: Bonds,
     /// Zoning rules that parcels have of their own, by parcel.
     parcel_rules: BTreeMap<String, SavedParcelRules>,
     /// Always built from `roads`, as are the groups.
@@ -637,6 +649,7 @@ impl City {
         let travel = Travel::load(saved.travel, &network, saved.land.tick)?;
         let travel_report = travel.report(&transit, |line| with_ledgers.contains(&line));
         let parking = Parking::load(saved.parking, grid, roads.cells())?;
+        let bonds = Bonds::load(&saved.bonds)?;
         let tolls = Tolls::load(saved.tolls, grid, roads.cells())?;
         let places = Places {
             grid,
@@ -743,6 +756,7 @@ impl City {
             transit,
             parking,
             tolls,
+            bonds,
             parcel_rules,
             junctions,
             traffic,
@@ -1543,7 +1557,7 @@ impl City {
             transit: input.transit_cost,
             parks: self.parks.operating_cost(),
         };
-        let settlement = settle(&mut self.treasury, &bill);
+        let settlement = settle(&mut self.treasury, &bill, &mut self.bonds);
         self.conditions.settlement = settlement;
         self.papers.last_settlement = settlement;
         let paid_share = paid_share(&settlement);
@@ -1886,6 +1900,34 @@ impl City {
         self.conditions.freight_accessibility = report.job_accessibility;
         self.traffic_report = report;
         self.measure_streets();
+    }
+
+    pub fn bonds(&self) -> &Bonds {
+        &self.bonds
+    }
+
+    /// What lenders ask for a new bond now.
+    pub fn bond_offer(&self, amount: f64, months: u32) -> Result<Offer, BondRefusal> {
+        let settlement = &self.conditions.settlement;
+        self.bonds.offer(amount, months, settlement)
+    }
+
+    /// Borrows money, or changes nothing.
+    pub fn issue_bond(&mut self, amount: f64, months: u32) -> Result<Offer, BondRefusal> {
+        let offer = self.bond_offer(amount, months)?;
+        self.bonds.add(&offer);
+        self.treasury.credit(amount, BOND_ISSUE.into());
+        Ok(offer)
+    }
+
+    /// Pays all that the city owes on a bond, or changes nothing. Returns how much that was.
+    pub fn repay_bond(&mut self, number: u32) -> Result<f64, RepayRefusal> {
+        let bond = self.bonds.list().iter().find(|it| it.number == number);
+        let owed = bond.ok_or(RepayRefusal::NoBond)?.balance;
+        let paid = self.treasury.try_debit(owed, EARLY_REPAYMENT.into());
+        paid.map_err(|_| RepayRefusal::InsufficientFunds)?;
+        self.bonds.remove(number);
+        Ok(owed)
     }
 
     pub fn tolls(&self) -> &Tolls {

@@ -175,6 +175,38 @@ def check_tolls(game) -> None:
     expect(status).to_be_hidden()
 
 
+def check_bonds(game) -> None:
+    """The city borrows, pays each month and repays early."""
+    page = game.page
+    game.call("setSpeed", 0)
+    page.get_by_test_id("tab-budget").click()
+    status = page.get_by_test_id("bond-status")
+    offer = page.get_by_test_id("bond-offer")
+    borrow = page.get_by_role("button", name="Borrow", exact=True)
+    expect(status).to_contain_text("No debt.")
+    page.get_by_test_id("bond-amount").select_option("1000000")
+    expect(offer).to_contain_text("more at most")
+    expect(borrow).to_be_disabled()
+    page.get_by_test_id("bond-amount").select_option("25000")
+    page.get_by_test_id("bond-months").select_option("24")
+    expect(offer).to_contain_text("each month for 2 years")
+    cash = game.save()["treasury"]["balance"]
+    borrow.click()
+    expect(page.locator("#notification")).to_contain_text("Borrowed $25,000.")
+    save = game.save()
+    assert save["treasury"]["balance"] == cash + 25_000
+    assert (save["bonds"][0]["balance"], save["bonds"][0]["months"]) == (25_000, 24)
+    game.step(50)
+    save = game.save()
+    assert save["economy"]["lastSettlement"]["debtServiceCost"] > 0
+    assert save["bonds"][0]["monthsLeft"] == 23
+    expect(status).to_contain_text("Due next month")
+    page.get_by_test_id("bond-list").get_by_role("button").click()
+    expect(status).to_contain_text("No debt.")
+    assert "bonds" not in game.save()
+    page.get_by_test_id("tab-budget").click()
+
+
 def check_saves(game) -> None:
     page = game.page
     notice = page.locator("#notification")
@@ -265,6 +297,7 @@ def main() -> None:
         check_businesses(game, save)
         check_parks(game)
         check_tolls(game)
+        check_bonds(game)
         check_saves(game)
         check_road_alerts(game)
     check_stop()
