@@ -186,7 +186,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | ANA-06 | AVAILABLE | - | - | - | - | reproducible exports; performance diagnostics | - |
 | MOD-01 | AVAILABLE | - | - | - | - | Remaining: the map and scenario editor, terrain and import tools, and more designed maps. The first designed map, Mountain Valley, is playable. | [#702](https://github.com/danielmartinez-maker/Civic-Foundry/pull/702); see completed claims. |
 | MOD-02 | AVAILABLE | - | - | - | - | scripted objectives; historical starts | - |
-| MOD-03 | CLAIMED | 38163 | Zonko-Sol-RustReplay | 2026-12-24T07:00:36Z | feature/mod-03-38163-rust-replay-audit | Restore bounded native Rust replay audit: compare exact saved continuation at checkpoints using uninterrupted and restored copies; machine-readable deterministic evidence and first divergence, no runtime or save changes. Own engine/prism/game/examples/replay_audit.rs and docs/MOD03_RUST_REPLAY_AUDIT.md only. | - |
+| MOD-03 | IN_PROGRESS | 38163 | Zonko-Sol-RustReplay | 2026-12-24T07:00:36Z | feature/mod-03-38163-rust-replay-audit | Restore bounded native Rust replay audit: compare exact saved continuation at checkpoints using uninterrupted and restored copies; machine-readable deterministic evidence and first divergence, no runtime or save changes. Own engine/prism/game/examples/replay_audit.rs and docs/MOD03_RUST_REPLAY_AUDIT.md only. | - |
 | MOD-04 | AVAILABLE | - | - | - | - | data-driven assets; validated mod manifests | - |
 | MOD-05 | AVAILABLE | - | - | - | - | compatibility and dependency resolution; safe scripting | - |
 | MOD-06 | AVAILABLE | - | - | - | - | localization | - |
