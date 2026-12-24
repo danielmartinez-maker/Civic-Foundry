@@ -95,6 +95,7 @@ pub mod earthworks;
 pub mod founding;
 pub mod insight;
 pub mod on_street;
+mod opinion;
 mod outlook;
 mod parking;
 mod passes;

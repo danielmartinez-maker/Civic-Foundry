@@ -11,7 +11,8 @@ use prism_game::overlays::{Overlay, View};
 use prism_game::panels::housing::Sample;
 use prism_game::panels::hud::Hud;
 use prism_game::panels::{
-    bonds, budget, climate, economy, finance, housing, lines, people, policy, transit, water,
+    bonds, budget, climate, economy, finance, housing, lines, opinion, people, policy, transit,
+    water,
 };
 use prism_game::scene;
 use prism_game::scene::art::Sheet;
@@ -33,6 +34,7 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         transit::fare_settlement(city),
         housing::html(city),
         people::html(city),
+        opinion::html(city),
         finance::html(city),
         Hud::of(city).lines(),
         budget::depot_reserve(city),

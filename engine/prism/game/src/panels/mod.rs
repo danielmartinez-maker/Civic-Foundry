@@ -8,6 +8,7 @@ pub mod finance;
 pub mod housing;
 pub mod hud;
 pub mod lines;
+pub mod opinion;
 pub mod people;
 pub mod policy;
 pub mod rows;

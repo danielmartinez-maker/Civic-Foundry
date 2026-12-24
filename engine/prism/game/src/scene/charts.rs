@@ -105,7 +105,7 @@ fn tints(view: View, marks: &[Mark]) -> Vec<(usize, Paint)> {
 pub fn home_look(view: HousingView, value: f64) -> (f64, f64) {
     let value = value.clamp(0.0, 1.0);
     let hue = match view {
-        HousingView::Affordability => value * 120.0,
+        HousingView::Affordability | HousingView::Approval => value * 120.0,
         HousingView::Occupancy => 210.0 - value * 170.0,
         HousingView::Tenure => 215.0 + value * 65.0,
         HousingView::Relocation | HousingView::Redevelopment => 45.0 - value * 45.0,

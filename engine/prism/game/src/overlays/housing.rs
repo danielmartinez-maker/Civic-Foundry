@@ -8,6 +8,7 @@ use prism_world::js_math::max;
 
 use super::{Mark, Overlay, Place, known_share};
 use crate::numbers::fixed;
+use crate::panels::opinion::verdict;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HousingView {
@@ -16,6 +17,8 @@ pub enum HousingView {
     Tenure,
     Relocation,
     Redevelopment,
+    /// Whether those who live there approve of the city.
+    Approval,
 }
 
 /// The most pressure there can be on a building to make way.
@@ -35,6 +38,7 @@ pub fn overlay(city: &City, view: HousingView) -> Overlay {
         HousingView::Relocation => {
             "Relocation pressure: 0% stable → 100% maximum modeled movement, displacement, and cost-burden pressure."
         }
+        HousingView::Approval => return approval(city),
         HousingView::Redevelopment => {
             "Redevelopment pressure: 0.00 none → 1.25 maximum modeled pressure; labels show raw pressure."
         }
@@ -66,7 +70,7 @@ fn homes(city: &City, view: HousingView) -> Vec<Mark> {
             HousingView::Occupancy => offer.occupancy_rate,
             HousingView::Tenure if residents > 0.0 => people.owner_residents / residents,
             HousingView::Tenure => 0.0,
-            HousingView::Relocation | HousingView::Redevelopment => {
+            HousingView::Relocation | HousingView::Redevelopment | HousingView::Approval => {
                 let left = people.moved_out_residents_this_cycle;
                 let troubled =
                     left + people.displaced_residents_this_cycle + people.cost_burdened_residents;
@@ -76,6 +80,26 @@ fn homes(city: &City, view: HousingView) -> Vec<Mark> {
         Some(Mark::share(site.cell, share))
     });
     marks.collect()
+}
+
+fn approval(city: &City) -> Overlay {
+    let opinion = city.public_opinion();
+    let Some(all) = opinion.city else {
+        return Overlay {
+            legend: "Approval of the city: nobody lives here yet.".to_owned(),
+            marks: Vec::new(),
+        };
+    };
+    let homes = opinion.homes.iter();
+    Overlay {
+        legend: format!(
+            "Approval of the city at home: 0% nobody → 100% everyone. All together: {}",
+            verdict(&all)
+        ),
+        marks: homes
+            .map(|(cell, it)| Mark::share(*cell, it.approval))
+            .collect(),
+    }
 }
 
 fn redevelopment(city: &City) -> Vec<Mark> {
