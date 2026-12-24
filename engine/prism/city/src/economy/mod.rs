@@ -886,12 +886,33 @@ impl Economy {
 
     /// Finds a sender for every order that waits, the most urgent first.
     fn send_trucks(&mut self, tick: u64, around: &Surroundings) {
-        let network = around.network;
         let mut waiting: Vec<_> = self.orders.waiting().copied().collect();
+        if waiting.is_empty() || !self.trucks.can_send() {
+            return;
+        }
         waiting.sort_by(|a, b| b.priority.total_cmp(&a.priority));
+        let mut suppliers = SupplierIndex::new(&self.firms, &waiting);
+        self.send_waiting(tick, around, &waiting, &mut suppliers);
+    }
+
+    fn send_waiting(
+        &mut self,
+        tick: u64,
+        around: &Surroundings,
+        waiting: &[Order],
+        suppliers: &mut SupplierIndex,
+    ) {
+        let network = around.network;
+        // A partner's frontage cannot change during this dispatch round.
+        let mut frontages = HashMap::new();
         let doors: Vec<_> = waiting
             .iter()
-            .map(|order| self.doors_of(order.destination, network))
+            .map(|order| {
+                frontages
+                    .entry(order.destination)
+                    .or_insert_with(|| self.doors_of(order.destination, network))
+                    .clone()
+            })
             .collect();
         let ends = network.ends(doors.iter().flatten().copied());
         // From each junction, once someone needs it.
@@ -912,12 +933,14 @@ impl Economy {
                 continue;
             }
             let mut best: Option<(Offer, Way, f64)> = None;
-            for offer in self.offers(order, &limits) {
-                let starts = self.doors_of(offer.from, network);
-                for &start in &starts {
+            for offer in self.offers(order, &limits, suppliers) {
+                let starts = frontages
+                    .entry(offer.from)
+                    .or_insert_with(|| self.doors_of(offer.from, network));
+                for &start in starts.iter() {
                     drives[start].get_or_insert_with(|| Drives::from(start, &ends, around));
                 }
-                let Some(way) = self.best_way(&starts, doors, &drives, network) else {
+                let Some(way) = self.best_way(starts, doors, &drives, network) else {
                     continue;
                 };
                 let cost = offer.delivered_cost(order, way.time);
@@ -932,6 +955,9 @@ impl Economy {
                     continue;
                 };
                 self.send(order, &offer, &route, way.time, network, tick);
+                if let Some(seller) = offer.from.firm() {
+                    suppliers.refresh(&self.firms[&seller], order.commodity);
+                }
                 if let Partner::Gateway(place) = offer.from
                     && let Some(left) = limits.get_mut(&place.cell(self.grid.width))
                 {
@@ -942,18 +968,18 @@ impl Economy {
     }
 
     /// Those who have enough for an order, in the order of their names.
-    fn offers(&self, order: &Order, limits: &HashMap<usize, f64>) -> Vec<Offer> {
+    fn offers(
+        &self,
+        order: &Order,
+        limits: &HashMap<usize, f64>,
+        suppliers: &SupplierIndex,
+    ) -> Vec<Offer> {
         let mut offers = Vec::new();
         if let Some(exporter) = order.exporter {
             offers.push(Offer::by_firm(&self.firms[&exporter], order.commodity));
         } else {
             if order.commodity != Commodity::IndustrialInputs {
-                let sellers = self.firms.values().filter(|firm| {
-                    firm.is_open() && Partner::Firm(firm.number) != order.destination
-                });
-                let sellers = sellers
-                    .filter(|firm| firm.stocks.get(order.commodity).on_hand >= order.quantity);
-                offers.extend(sellers.map(|firm| Offer::by_firm(firm, order.commodity)));
+                offers = suppliers.offers(&self.firms, order);
             }
             offers.extend(self.gateways.iter().map(|&gateway| {
                 let limit = limits.get(&gateway.cell(self.grid.width));
@@ -1044,6 +1070,83 @@ impl Economy {
             if order.exporter.is_none() {
                 firm.supplier = Some(Supplier::of(order, offer, travel, tick));
             }
+        }
+    }
+}
+
+/// Per-round shortlist of local sellers. Dispatch only depletes existing stock:
+/// a firm below the smallest requested quantity cannot become eligible until
+/// the next round. Copies of offers are transient, derived from the firms.
+/// Dispatch only changes the sender's stock for this commodity, and books
+/// logistics on the payer (which changes neither profile nor operating status).
+/// Refresh the sender from authority after every successful dispatch, including
+/// exports. Failed routes and imports change no local seller stock. Keep dense
+/// or one-off searches sequential.
+struct SupplierIndex {
+    sparse: [Option<Vec<Offer>>; 3],
+}
+
+impl SupplierIndex {
+    fn new(firms: &BTreeMap<Number, Firm>, waiting: &[Order]) -> Self {
+        let mut smallest = [f64::INFINITY; 3];
+        let mut count = [0; 3];
+        for order in waiting.iter().filter(|order| {
+            order.exporter.is_none() && order.commodity != Commodity::IndustrialInputs
+        }) {
+            let at = order.commodity as usize;
+            smallest[at] = smallest[at].min(order.quantity);
+            count[at] += 1;
+        }
+        let sparse = COMMODITIES.map(|commodity| {
+            let at = commodity as usize;
+            if count[at] < 2 {
+                return None;
+            }
+            let limit = firms.len() / 4;
+            let mut sellers = Vec::new();
+            for firm in firms.values() {
+                if firm.is_open() && firm.stocks.get(commodity).on_hand >= smallest[at] {
+                    if sellers.len() == limit {
+                        return None;
+                    }
+                    sellers.push(firm.number);
+                }
+            }
+            Some(
+                sellers
+                    .into_iter()
+                    .map(|number| Offer::by_firm(&firms[&number], commodity))
+                    .collect(),
+            )
+        });
+        Self { sparse }
+    }
+
+    fn refresh(&mut self, firm: &Firm, commodity: Commodity) {
+        if let Some(sellers) = &mut self.sparse[commodity as usize]
+            && let Ok(at) =
+                sellers.binary_search_by_key(&Partner::Firm(firm.number), |offer| offer.from)
+        {
+            sellers[at] = Offer::by_firm(firm, commodity);
+        }
+    }
+
+    fn offers(&self, firms: &BTreeMap<Number, Firm>, order: &Order) -> Vec<Offer> {
+        let eligible = |firm: &&Firm| {
+            firm.is_open()
+                && Partner::Firm(firm.number) != order.destination
+                && firm.stocks.get(order.commodity).on_hand >= order.quantity
+        };
+        let offer = |firm: &Firm| Offer::by_firm(firm, order.commodity);
+        match &self.sparse[order.commodity as usize] {
+            Some(sellers) => sellers
+                .iter()
+                .copied()
+                .filter(|offer| {
+                    offer.from != order.destination && offer.available >= order.quantity
+                })
+                .collect(),
+            None => firms.values().filter(eligible).map(offer).collect(),
         }
     }
 }
@@ -1439,5 +1542,280 @@ impl Economy {
             hiring: clearing.and_then(|clearing| clearing.firms.get(&firm.number).copied()),
             supplier,
         }
+    }
+}
+
+#[cfg(test)]
+mod supplier_index_tests {
+    use super::*;
+    use prism_domain::economy::{FirmKind, OrderStatus};
+
+    fn firms(count: u64) -> BTreeMap<Number, Firm> {
+        (1..=count)
+            .map(|n| {
+                let mut firm = Firm::forming(Number(n), 0, FirmKind::RetailLocal, 0);
+                firm.status = if n % 7 == 0 {
+                    FirmStatus::Closed
+                } else {
+                    FirmStatus::Operating
+                };
+                if n % 20 == 1 {
+                    firm.stocks.put(Commodity::ConsumerGoods, 20.0);
+                }
+                if n % 31 == 2 {
+                    firm.stocks.put(Commodity::ManufacturedGoods, 3.0);
+                }
+                (firm.number, firm)
+            })
+            .collect()
+    }
+
+    fn order(commodity: Commodity, quantity: f64, destination: Number) -> Order {
+        Order {
+            number: Number(1),
+            commodity,
+            quantity,
+            destination: Partner::Firm(destination),
+            created_tick: 0,
+            priority: 1.0,
+            status: OrderStatus::Waiting,
+            shipment: None,
+            exporter: None,
+        }
+    }
+
+    fn scan(firms: &BTreeMap<Number, Firm>, order: &Order) -> Vec<Offer> {
+        firms
+            .values()
+            .filter(|f| {
+                f.is_open()
+                    && Partner::Firm(f.number) != order.destination
+                    && f.stocks.get(order.commodity).on_hand >= order.quantity
+            })
+            .map(|f| Offer::by_firm(f, order.commodity))
+            .collect()
+    }
+
+    fn values(offers: Vec<Offer>, order: &Order) -> Vec<(Partner, u64, u64)> {
+        offers
+            .into_iter()
+            .map(|o| {
+                (
+                    o.from,
+                    o.available.to_bits(),
+                    o.delivered_cost(order, 8.25).to_bits(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn freight_shortlist_retains_exact_live_offers() {
+        let mut firms = firms(700);
+        let orders = [
+            order(Commodity::ConsumerGoods, 2.0, Number(1)),
+            order(Commodity::ConsumerGoods, 20.0, Number(41)),
+            order(Commodity::ManufacturedGoods, 2.0, Number(2)),
+            order(Commodity::ManufacturedGoods, 3.0, Number(33)),
+        ];
+        let mut index = SupplierIndex::new(&firms, &orders);
+        for order in &orders {
+            assert_eq!(
+                values(index.offers(&firms, order), order),
+                values(scan(&firms, order), order)
+            );
+            // A successful dispatch may remove stock during the same round.
+            for firm in firms.values_mut() {
+                let available = firm.stocks.get(order.commodity).on_hand;
+                firm.stocks.take(order.commodity, available.min(2.0));
+                index.refresh(firm, order.commodity);
+            }
+        }
+        let zero = order(Commodity::ConsumerGoods, 0.0, Number(11));
+        let index = SupplierIndex::new(&firms, &[zero, zero]);
+        assert_eq!(
+            values(index.offers(&firms, &zero), &zero),
+            values(scan(&firms, &zero), &zero)
+        );
+        let one = order(Commodity::ConsumerGoods, 2.0, Number(1));
+        let index = SupplierIndex::new(&firms, &[one]);
+        assert_eq!(
+            values(index.offers(&firms, &one), &one),
+            values(scan(&firms, &one), &one)
+        );
+    }
+
+    #[test]
+    fn freight_index_dispatch_matches_full_scan_with_depletion_and_tie() {
+        use crate::roads::{RoadKind, Roads};
+        use prism_domain::economy::{SavedOrders, SavedTrucks};
+
+        let grid = Grid {
+            width: 12,
+            height: 5,
+        };
+        let mut cells = vec![None; grid.len()];
+        cells[24..36].fill(Some(RoadKind::Local));
+        let roads = Roads::from_cells(cells);
+        let network = Network::build(&roads, grid.width);
+        let groups = RoadGroups::build(&roads, grid);
+        let buildings = Buildings::default();
+        let costs = vec![1.0; network.carriageways().len()];
+        let around = Surroundings {
+            network: &network,
+            groups: &groups,
+            road_revision: 0,
+            costs: &costs,
+            sites: &[],
+            buildings: &buildings,
+            population: 0.0,
+            pools: &Vec::new,
+            civic_staff: 0,
+            import_limits: &|_, _| None,
+        };
+        let mut firms: BTreeMap<_, _> = (1..=40)
+            .map(|n| {
+                let mut firm = Firm::forming(Number(n), 0, FirmKind::RetailLocal, 0);
+                firm.status = FirmStatus::Operating;
+                (firm.number, firm)
+            })
+            .collect();
+        let sector = firms[&Number(1)].sector();
+        for (n, cell) in [(1, 14), (11, 38)] {
+            let firm = firms.get_mut(&Number(n)).unwrap();
+            firm.cell = cell;
+            firm.account = Some(Account::open(sector));
+            firm.stocks.put(Commodity::ConsumerGoods, 5.0);
+        }
+        firms.get_mut(&Number(2)).unwrap().cell = 20;
+        let mut orders = Orders::load(
+            SavedOrders {
+                orders: vec![],
+                next_order_id: 1,
+            },
+            &grid,
+        )
+        .unwrap();
+        for _ in 0..3 {
+            orders.add(
+                Commodity::ConsumerGoods,
+                5.0,
+                Partner::Firm(Number(2)),
+                None,
+                1,
+            );
+        }
+        let mut indexed = Economy {
+            grid,
+            seed: 1.0,
+            firms,
+            next_firm: 41,
+            gateways: BTreeSet::new(),
+            road_revision: 0,
+            orders,
+            trucks: Trucks::load(
+                SavedTrucks {
+                    next_vehicle_id: 1,
+                    dispatch_capacity: 5,
+                    vehicles: vec![],
+                },
+                &grid,
+                &network,
+            )
+            .unwrap(),
+            next_shipment: 1,
+            totals: Totals::default(),
+            employment: Employment::default(),
+            ledger: Ledger::default(),
+            unemployment: Unemployment::default(),
+            premises: [14, 20, 38]
+                .into_iter()
+                .map(|cell| {
+                    (
+                        cell,
+                        Premises {
+                            zone: ZoneKind::Commercial,
+                            completion_tick: 0,
+                        },
+                    )
+                })
+                .collect(),
+            civic_staff: 0,
+            clearing: None,
+        };
+        let mut original = indexed.clone();
+        let waiting: Vec<_> = original.orders.waiting().copied().collect();
+        let mut scan = SupplierIndex {
+            sparse: std::array::from_fn(|_| None),
+        };
+        original.send_waiting(10, &around, &waiting, &mut scan);
+        indexed.send_trucks(10, &around);
+        assert_eq!(indexed, original);
+        assert_eq!(indexed.saved(&network), original.saved(&network));
+        let senders: Vec<_> = indexed
+            .trucks
+            .list()
+            .iter()
+            .map(|truck| truck.shipment.from)
+            .collect();
+        assert_eq!(
+            senders,
+            vec![Partner::Firm(Number(1)), Partner::Firm(Number(11))]
+        );
+        assert_eq!(indexed.orders.waiting().count(), 1);
+        assert_eq!(
+            indexed.firms[&Number(1)]
+                .stocks
+                .get(Commodity::ConsumerGoods)
+                .on_hand,
+            0.0
+        );
+        assert_eq!(
+            indexed.firms[&Number(11)]
+                .stocks
+                .get(Commodity::ConsumerGoods)
+                .on_hand,
+            0.0
+        );
+    }
+
+    #[test]
+    #[ignore = "release-mode supplier lookup benchmark"]
+    fn freight_supplier_index_benchmark() {
+        use std::{hint::black_box, time::Instant};
+        let firms = firms(5000);
+        let orders: Vec<_> = (1..=500)
+            .map(|n| order(Commodity::ConsumerGoods, 2.0, Number(n)))
+            .collect();
+        for order in &orders {
+            assert_eq!(
+                values(
+                    SupplierIndex::new(&firms, &orders).offers(&firms, order),
+                    order
+                ),
+                values(scan(&firms, order), order)
+            );
+        }
+        let mut baseline = Vec::new();
+        let mut indexed = Vec::new();
+        for _ in 0..7 {
+            let start = Instant::now();
+            for order in &orders {
+                black_box(scan(black_box(&firms), order));
+            }
+            baseline.push(start.elapsed().as_micros());
+            let start = Instant::now();
+            let index = SupplierIndex::new(black_box(&firms), &orders);
+            for order in &orders {
+                black_box(index.offers(&firms, order));
+            }
+            indexed.push(start.elapsed().as_micros());
+        }
+        baseline.sort_unstable();
+        indexed.sort_unstable();
+        println!(
+            "ECO-06 5000 firms x 500 orders median seven rounds, scan={} us,index={} us",
+            baseline[3], indexed[3]
+        );
     }
 }
