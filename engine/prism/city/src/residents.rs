@@ -531,50 +531,86 @@ impl Residents {
         moved
     }
 
-    /// Residents of a band in homes that cost them more than is fair.
-    fn burdened<'a>(market: &Market, homes: impl Iterator<Item = (&'a Home, &'a f64)>) -> f64 {
-        homes.fold(0.0, |sum, (home, residents)| {
-            let offer = market.offer(home.address, home.tenure);
-            let is_burdened =
-                offer.is_some_and(|it| BandProfile::of(home.band).is_burdened(it.monthly_cost));
-            if is_burdened { sum + residents } else { sum }
+    /// A building's cohorts in the same band/tenure order used for reports.
+    fn homes_at(&self, address: Address) -> impl Iterator<Item = (&Home, &f64)> {
+        let first = Home {
+            address,
+            band: Band::Lower,
+            tenure: Tenure::Renter,
+        };
+        let last = Home {
+            address,
+            band: Band::Upper,
+            tenure: Tenure::Owner,
+        };
+        self.housed.range(first..=last)
+    }
+
+    /// All homes with their offers, including homes whose offer no longer exists.
+    /// Both stores are sorted by address: the market advances at most once per building.
+    fn homes_and_offers<'a>(
+        &'a self,
+        market: &'a Market,
+    ) -> impl Iterator<Item = (&'a Home, &'a f64, Option<&'a Offer>)> {
+        let mut buildings = market.buildings().peekable();
+        self.housed.iter().map(move |(home, amount)| {
+            while buildings
+                .peek()
+                .is_some_and(|(rent, ..)| rent.address < home.address)
+            {
+                buildings.next();
+            }
+            let offer = buildings.peek().and_then(|&(rent, own, _)| {
+                (rent.address == home.address).then_some([rent, own][home.tenure as usize])
+            });
+            (home, amount, offer)
         })
     }
 
     fn new_report(&self, population: f64, market: &Market) -> HousingReport {
         let round = &self.latest;
+        // Each sum observes the same subsequence of the original ordered cohorts;
+        // do not reconstruct the city totals from band sums (floating-point order).
+        let mut by_tenure = [0.0; 2];
+        let mut housed = [[0.0; 2]; 3];
+        let mut burdened = [0.0; 3];
+        for (home, amount, offer) in self.homes_and_offers(market) {
+            let (band, tenure) = (home.band as usize, home.tenure as usize);
+            housed[band][tenure] += amount;
+            by_tenure[tenure] += amount;
+            if offer.is_some_and(|it| BandProfile::of(home.band).is_burdened(it.monthly_cost)) {
+                burdened[band] += amount;
+            }
+        }
+        let mut unplaced = [0.0; 3];
+        for (who, amount) in &self.searching {
+            unplaced[who.band as usize] += amount;
+        }
         let by_band = BANDS.map(|band| {
-            let homes = || self.housed.iter().filter(|(home, _)| home.band == band);
-            let living = |tenure| {
-                let homes = homes().filter(|(home, _)| home.tenure == tenure);
-                sum(homes.map(|(_, residents)| residents))
-            };
-            let searching = self.searching.iter();
-            let [renter_residents, owner_residents] = TENURES.map(living);
+            let at = band as usize;
+            let [renter_residents, owner_residents] = housed[at];
             BandReport {
                 band,
                 housed_residents: renter_residents + owner_residents,
-                unplaced_residents: sum(searching
-                    .filter(|(who, _)| who.band == band)
-                    .map(|(_, it)| it)),
+                unplaced_residents: unplaced[at],
                 renter_residents,
                 owner_residents,
-                cost_burdened_residents: Self::burdened(market, homes()),
+                cost_burdened_residents: burdened[at],
             }
         });
         let by_building = market.buildings().map(|(rental, owned, _)| {
             let address = rental.address;
-            let homes = BANDS.iter().flat_map(|&band| {
-                TENURES.iter().filter_map(move |&tenure| {
-                    self.housed.get_key_value(&Home {
-                        address,
-                        band,
-                        tenure,
-                    })
-                })
-            });
-            let [renter_residents, owner_residents] =
-                TENURES.map(|tenure| self.residents_of(address, tenure));
+            let mut living = [0.0; 2];
+            let mut cost_burdened_residents = 0.0;
+            for (home, amount) in self.homes_at(address) {
+                let tenure = home.tenure as usize;
+                living[tenure] += amount;
+                let offer = [rental, owned][tenure];
+                if BandProfile::of(home.band).is_burdened(offer.monthly_cost) {
+                    cost_burdened_residents += amount;
+                }
+            }
+            let [renter_residents, owner_residents] = living;
             let of = |amounts: &BTreeMap<_, f64>| amounts.get(&address).copied().unwrap_or(0.0);
             BuildingReport {
                 cell: address.cell,
@@ -583,18 +619,14 @@ impl Residents {
                 owner_residents,
                 rental_occupancy_rate: occupancy(renter_residents, rental.capacity),
                 ownership_occupancy_rate: occupancy(owner_residents, owned.capacity),
-                cost_burdened_residents: Self::burdened(market, homes),
+                cost_burdened_residents,
                 moved_in_residents_this_cycle: of(&round.moved_in),
                 moved_out_residents_this_cycle: of(&round.moved_out),
                 displaced_residents_this_cycle: of(&round.displaced_from),
             }
         });
 
-        let living = |tenure| {
-            let homes = self.housed.iter().filter(|(home, _)| home.tenure == tenure);
-            sum(homes.map(|(_, residents)| residents))
-        };
-        let [renter_residents, owner_residents] = TENURES.map(living);
+        let [renter_residents, owner_residents] = by_tenure;
         let housed_residents = renter_residents + owner_residents;
         let share = |residents: f64| {
             if housed_residents > 0.0 {
@@ -655,52 +687,38 @@ impl Residents {
         let effective = f64::min(physical, f64::max(0.0, effective));
 
         let targets = shares_of(population);
-        let spend = |homes: &mut dyn Iterator<Item = (&Home, &f64)>| {
-            let (mut assigned, mut burden, mut burdened) = (0.0, 0.0, 0.0);
-            for (home, residents) in homes {
-                assigned += residents;
-                let Some(offer) = market.offer(home.address, home.tenure) else {
-                    continue;
-                };
-                burden += BandProfile::of(home.band).burden(offer.monthly_cost) * residents;
-                if BandProfile::of(home.band).is_burdened(offer.monthly_cost) {
-                    burdened += residents;
-                }
-            }
-            let average = if assigned > 0.0 {
-                burden / assigned
-            } else {
-                0.0
-            };
-            (assigned, average, burdened)
-        };
+        // The city-wide band totals still include residents of homes without offers.
+        let mut spending = [Spending::default(); 3];
+        for (home, amount, offer) in self.homes_and_offers(market) {
+            spending[home.band as usize].note(home, *amount, offer);
+        }
+        let mut unplaced = [0.0; 3];
+        for (who, amount) in &self.searching {
+            unplaced[who.band as usize] += amount;
+        }
         let by_band = BANDS.map(|band| {
-            let mut homes = self.housed.iter().filter(|(home, _)| home.band == band);
+            let at = band as usize;
             let (assigned_residents, average_rent_burden, cost_burdened_residents) =
-                spend(&mut homes);
-            let searching = self.searching.iter().filter(|(who, _)| who.band == band);
+                spending[at].report();
             BandAffordability {
                 band,
-                target_residents: targets[band as usize],
+                target_residents: targets[at],
                 assigned_residents,
-                unplaced_residents: sum(searching.map(|(_, residents)| residents)),
+                unplaced_residents: unplaced[at],
                 average_rent_burden,
                 cost_burdened_residents,
             }
         });
         let by_building = pairs().map(|offers| {
             let address = offers[0].address;
-            let mut homes = BANDS.iter().flat_map(|&band| {
-                TENURES.iter().filter_map(move |&tenure| {
-                    self.housed.get_key_value(&Home {
-                        address,
-                        band,
-                        tenure,
-                    })
-                })
-            });
+            let mut spending = Spending::default();
+            for (home, amount) in self.homes_at(address) {
+                // In pairs(), owners precede renters. Cohorts remain in their original order.
+                let offer = offers[1 - home.tenure as usize];
+                spending.note(home, *amount, Some(offer));
+            }
             let (assigned_residents, average_rent_burden, cost_burdened_residents) =
-                spend(&mut homes);
+                spending.report();
             let capacity = offers[0].capacity + offers[1].capacity;
             let is_home = capacity > 0.0;
             BuildingAffordability {
@@ -741,6 +759,35 @@ impl Residents {
             by_band: by_band.to_vec(),
             by_building: by_building.collect(),
         }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Spending {
+    assigned: f64,
+    burden: f64,
+    burdened: f64,
+}
+
+impl Spending {
+    fn note(&mut self, home: &Home, residents: f64, offer: Option<&Offer>) {
+        self.assigned += residents;
+        if let Some(offer) = offer {
+            let profile = BandProfile::of(home.band);
+            self.burden += profile.burden(offer.monthly_cost) * residents;
+            if profile.is_burdened(offer.monthly_cost) {
+                self.burdened += residents;
+            }
+        }
+    }
+
+    fn report(&self) -> (f64, f64, f64) {
+        let average = if self.assigned > 0.0 {
+            self.burden / self.assigned
+        } else {
+            0.0
+        };
+        (self.assigned, average, self.burdened)
     }
 }
 
@@ -901,4 +948,200 @@ pub struct BuildingAffordability {
     pub affordability_score: f64,
     pub average_rent_burden: f64,
     pub cost_burdened_residents: f64,
+}
+
+#[cfg(test)]
+mod report_tests {
+    use super::*;
+    use crate::building_types::Definition;
+    use crate::homes::{LivingQuality, Quote};
+
+    #[test]
+    fn housing_reports_keep_missing_offers_and_empty_buildings_distinct() {
+        let mut residents = Residents::default();
+        let known = Address::new(1, 10);
+        let empty = Address::new(2, 10);
+        let missing = Address::new(3, 10);
+        let definition = Definition::by_id("residential_apartment").expect("fixture definition");
+        let quality = LivingQuality {
+            person_accessibility: 0.0,
+            service_quality: 0.0,
+            neighborhood_quality: 0.0,
+            utility_ratio: 0.0,
+        };
+        let quote = |address: Address| {
+            (
+                address,
+                definition,
+                Quote {
+                    cell: address.cell,
+                    asking_rent: 800.0,
+                    quality,
+                },
+            )
+        };
+        let market = Market::new(0.05, vec![quote(empty), quote(known)]).expect("fixture market");
+        residents.move_in(
+            Home {
+                address: known,
+                band: Band::Lower,
+                tenure: Tenure::Renter,
+            },
+            3.0,
+        );
+        residents.move_in(
+            Home {
+                address: known,
+                band: Band::Lower,
+                tenure: Tenure::Owner,
+            },
+            2.0,
+        );
+        residents.move_in(
+            Home {
+                address: missing,
+                band: Band::Lower,
+                tenure: Tenure::Renter,
+            },
+            4.0,
+        );
+        residents.move_in(
+            Home {
+                address: known,
+                band: Band::Upper,
+                tenure: Tenure::Renter,
+            },
+            1.0,
+        );
+        residents.report = residents.new_report(10.0, &market);
+        let report = &residents.report;
+        assert_eq!(
+            (
+                report.housed_residents,
+                report.renter_residents,
+                report.owner_residents
+            ),
+            (10.0, 8.0, 2.0)
+        );
+        assert_eq!(report.by_band[0].housed_residents, 9.0);
+        assert_eq!(report.by_band[2].housed_residents, 1.0);
+        assert_eq!(report.by_building.len(), 2);
+        assert_eq!(
+            (
+                report.by_building[0].cell,
+                report.by_building[0].assigned_residents
+            ),
+            (known.cell, 6.0)
+        );
+        assert_eq!(
+            (
+                report.by_building[1].cell,
+                report.by_building[1].assigned_residents
+            ),
+            (empty.cell, 0.0)
+        );
+        let lower = BandProfile::of(Band::Lower);
+        let rent = market
+            .offer(known, Tenure::Renter)
+            .expect("rent")
+            .monthly_cost;
+        let owner = market
+            .offer(known, Tenure::Owner)
+            .expect("owner")
+            .monthly_cost;
+        let lower_burdened = if lower.is_burdened(owner) { 5.0 } else { 3.0 };
+        assert!(lower.is_burdened(rent));
+        assert_eq!(report.by_band[0].cost_burdened_residents, lower_burdened);
+        let affordability = residents.affordability(10.0, &market);
+        let band = &affordability.by_band[0];
+        assert_eq!(band.assigned_residents, 9.0);
+        assert_eq!(
+            band.average_rent_burden,
+            (lower.burden(rent) * 3.0 + lower.burden(owner) * 2.0) / 9.0
+        );
+        assert_eq!(band.cost_burdened_residents, lower_burdened);
+        assert_eq!(affordability.by_building[1].assigned_residents, 0.0);
+        let no_offers = Market::new(0.05, Vec::new()).expect("empty market");
+        let empty_report = residents.new_report(10.0, &no_offers);
+        assert_eq!(empty_report.housed_residents, 10.0);
+        assert_eq!(empty_report.cost_burdened_residents, 0.0);
+        assert!(empty_report.by_building.is_empty());
+        let empty_affordability = residents.affordability(10.0, &no_offers);
+        assert_eq!(empty_affordability.physical_capacity, 0.0);
+        assert_eq!(empty_affordability.by_band[0].average_rent_burden, 0.0);
+    }
+
+    #[test]
+    fn housing_report_reference() {
+        let mut residents = Residents::default();
+        let definition = Definition::by_id("residential_apartment").expect("fixture definition");
+        let mut quotes = Vec::new();
+        for cell in 0..4096 {
+            let address = Address::new(cell, 128);
+            if cell % 7 != 0 {
+                let quality = LivingQuality {
+                    person_accessibility: 0.9,
+                    service_quality: 0.8,
+                    neighborhood_quality: 0.7,
+                    utility_ratio: 1.0,
+                };
+                quotes.push((
+                    address,
+                    definition,
+                    Quote {
+                        cell,
+                        asking_rent: ((cell % 37) * 79) as f64,
+                        quality,
+                    },
+                ));
+            }
+            if cell % 4 != 0 {
+                for band in BANDS {
+                    for tenure in TENURES {
+                        let home = Home {
+                            address,
+                            band,
+                            tenure,
+                        };
+                        let amount =
+                            ((cell % 13) + band as usize + tenure as usize + 1) as f64 / 7.0;
+                        residents.move_in(home, amount);
+                    }
+                }
+            }
+            if cell % 5 == 0 {
+                for band in BANDS {
+                    residents.search(
+                        Searching {
+                            displaced: Reverse(true),
+                            band,
+                            wanted: Tenure::Owner,
+                            from: Some(address),
+                        },
+                        (cell % 11) as f64 / 3.0,
+                    );
+                }
+            }
+        }
+        let market = Market::new(0.05, quotes).expect("fixture market");
+        let population = residents.count();
+        residents.report = residents.new_report(population, &market);
+        let before = residents.saved();
+        let affordability = residents.affordability(population, &market);
+        let bytes = serde_json::to_vec(&(&residents.report, &affordability)).expect("reports");
+        let fingerprint = bytes
+            .into_iter()
+            .fold(14695981039346656037_u64, |hash, byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(1099511628211)
+            });
+        assert_eq!(residents.saved(), before);
+        eprintln!("housing report fingerprint {fingerprint:016x}");
+        let start = std::time::Instant::now();
+        for _ in 0..30 {
+            std::hint::black_box(residents.new_report(population, &market));
+            std::hint::black_box(residents.affordability(population, &market));
+        }
+        eprintln!("housing report 30 pairs: {:?}", start.elapsed());
+        assert_eq!(fingerprint, 0x23aa6e9d0d99678c);
+    }
 }
