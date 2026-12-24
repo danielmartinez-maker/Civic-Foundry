@@ -1,0 +1,13 @@
+[package]
+name = "prism-models"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+version.workspace = true
+
+[dependencies]
+prism-art = { path = "../art" }
+prism-game = { path = "../game" }
+
+[lints]
+workspace = true

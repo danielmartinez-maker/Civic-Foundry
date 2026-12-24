@@ -1,0 +1,31 @@
+[package]
+name = "prism-view"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+glam = "0.34"
+prism-city = { path = "../city" }
+prism-domain = { path = "../domain" }
+prism-game = { path = "../game" }
+prism-models = { path = "../models" }
+prism-world = { path = "../world" }
+
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "webgpu", "wgsl"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+# Must be the version of `wasm-bindgen-cli-support` in `prism-bundle`.
+wasm-bindgen = "=0.2.130"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement", "console"] }
+
+[dev-dependencies]
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+
+[lints]
+workspace = true

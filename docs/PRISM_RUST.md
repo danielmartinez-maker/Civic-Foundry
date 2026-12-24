@@ -18,6 +18,27 @@ Each may use those below it, and never the other way.
 
 `art` makes the models for Blender, and `bundle` prepares the page's program.
 
+## The 3D view
+
+A preview of the city in real 3D, on a page of its own. The game does not open it yet
+([ADR 0006](adr/0006-real-3d-view.md)). It needs WebGPU.
+
+```bash
+npm run build && npm run build:view
+```
+
+This makes `dist/view/`. Serve `dist` from `localhost` and open `/view/`. It shows the starting city,
+Mountain Valley, the city saved in the same browser, or a file with a save.
+
+| Crate | What it holds |
+| --- | --- |
+| `models` | Turns the models of `art` into triangles, in four versions from fine to coarse |
+| `view` | Land, camera, what stands where, what is in view, light and the painter. Uses `models` and `game` |
+
+`view/src/painter.rs` and `shader.wgsl` are the only parts that need a graphics card, and `page.rs`
+the only one that needs a browser. In the view, 1 is a cell of 30 m, `x` runs east, `y` north and
+`z` up. Hills are 1.5 times as high as they would be true to scale.
+
 ## Municipal operating credit
 
 The assessment and adjacent bill use the economy snapshot published by the
