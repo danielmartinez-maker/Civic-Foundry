@@ -9,6 +9,7 @@ use prism_domain::js_math::round;
 
 use super::Inspection;
 use crate::numbers::{fixed, grouped, plain, whole};
+use crate::panels::weather;
 
 pub fn facility(city: &City, at: usize) -> Inspection {
     let services = city.services();
@@ -92,6 +93,7 @@ pub fn facility(city: &City, at: usize) -> Inspection {
         own.count(),
         more(waiting.count(), "waiting citywide")
     ));
+    lines.extend(weather::center(city, service.cell));
     let cost = round(definition.operating_cost * funding / 100.0);
     lines.push(format!("Operating cost: ${}", grouped(cost, 0, 0)));
     Inspection {

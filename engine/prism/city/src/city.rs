@@ -32,6 +32,7 @@ use crate::budget::{Appeal, Bill, interest_rate, paid_share, settle};
 use crate::building_types::Definition;
 use crate::buildings::{Buildings, InvalidBuilding, LotBuilding};
 use crate::congestion::TrafficReport;
+use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
 use crate::coverage::{Access, Classes, Streets, access, schooling};
 use crate::demand::{DemandInput, demand};
 use crate::developers::{Developers, InvalidDevelopers};
@@ -184,6 +185,8 @@ pub enum CityError {
     Bonds = 26,
     /// A price of water or money from it that cannot be.
     WaterCharges = 27,
+    /// Debts for cooling centers that cannot be.
+    CoolingCenters = 28,
 }
 
 impl From<P2AError> for CityError {
@@ -333,6 +336,12 @@ impl From<InvalidElections> for CityError {
 impl From<InvalidBonds> for CityError {
     fn from(_: InvalidBonds) -> Self {
         Self::Bonds
+    }
+}
+
+impl From<InvalidCoolingCenters> for CityError {
+    fn from(_: InvalidCoolingCenters) -> Self {
+        Self::CoolingCenters
     }
 }
 
@@ -544,6 +553,7 @@ pub struct City {
     bonds: Bonds,
     elections: Elections,
     water_charges: WaterCharges,
+    cooling_centers: CoolingCenters,
     /// Zoning rules that parcels have of their own, by parcel.
     parcel_rules: BTreeMap<String, SavedParcelRules>,
     /// Always built from `roads`, as are the groups.
@@ -676,6 +686,7 @@ impl City {
         let parking = Parking::load(saved.parking, grid, roads.cells())?;
         let bonds = Bonds::load(&saved.bonds)?;
         let water_charges = WaterCharges::load(saved.water_charges)?;
+        let cooling_centers = CoolingCenters::load(saved.cooling_centers)?;
         let tolls = Tolls::load(saved.tolls, grid, roads.cells())?;
         let places = Places {
             grid,
@@ -787,6 +798,7 @@ impl City {
             bonds,
             elections,
             water_charges,
+            cooling_centers,
             parcel_rules,
             junctions,
             traffic,
@@ -1226,6 +1238,7 @@ impl City {
         };
         self.generated_waste = generated;
 
+        self.run_cooling_centers();
         let unresolved = self.field_services.emergencies.unresolved();
         let unresolved = |cell: usize| unresolved.get(&cell).copied().unwrap_or_default();
         let share = |of: &HashMap<_, f64>, cell: usize| of.get(&cell).copied().unwrap_or(0.0);
@@ -1592,7 +1605,7 @@ impl City {
             tolls: self.tolls.settle(),
             water: self.water_charges.settle(),
             utilities: self.utilities.operating_cost(),
-            services: self.services.total_operating_cost(),
+            services: self.services.total_operating_cost() + self.cooling_centers.settle(),
             transit: input.transit_cost,
             parks: self.parks.operating_cost(),
         };

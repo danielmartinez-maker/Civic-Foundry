@@ -192,6 +192,7 @@ impl City {
             bonds: self.bonds.saved(),
             elections: self.elections.saved(),
             water_charges: self.water_charges.saved(),
+            cooling_centers: self.cooling_centers.saved(),
             utility_condition: Some(utilities.condition).filter(|it| !it.is_empty()),
             water_supply: utilities.stored_water.map(|levels| {
                 let level = |SavedLevel { facility_id, units }| StoredWater {

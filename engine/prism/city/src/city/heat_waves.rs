@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::City;
+use crate::cooling_centers::{CoolingCenters, Home, Refuge};
 use crate::heat_waves::{HeatRisk, HeatWave, MIDSUMMER, USUAL};
 use crate::households::members;
 
@@ -17,9 +18,51 @@ impl City {
         HeatWave::coming(self.world.climate().seed, self.tick)
     }
 
+    pub fn cooling_centers(&self) -> &CoolingCenters {
+        &self.cooling_centers
+    }
+
+    /// Has public buildings take people in, in this and all later heat waves.
+    pub fn open_cooling_centers(&mut self, open: bool) {
+        self.cooling_centers.set_open(open);
+    }
+
+    /// Who goes to which cooling center, or would if they were open.
+    pub fn refuge(&self) -> Refuge {
+        self.find_refuge(&self.risks_at_home())
+    }
+
+    fn find_refuge(&self, risks: &BTreeMap<usize, HeatRisk>) -> Refuge {
+        let homes: Vec<_> = risks
+            .iter()
+            .map(|(&cell, risk)| Home {
+                cell,
+                people: self.households.people_at(cell),
+                risk: risk.score,
+            })
+            .collect();
+        let services = self.services.list().iter();
+        let services = services.map(|it| (it.cell, it.definition.kind));
+        let power = self.supply.power.service_ratio;
+        Refuge::find(services, &homes, self.streets(), power)
+    }
+
     /// How much those in each home suffer in the heat wave of now, or would in one at the
     /// height of summer. By cell.
     pub fn heat_risks(&self) -> BTreeMap<usize, HeatRisk> {
+        let mut risks = self.risks_at_home();
+        if self.cooling_centers.is_open() {
+            for (cell, share) in self.find_refuge(&risks).sheltered {
+                if let Some(risk) = risks.get_mut(&cell) {
+                    risk.shelter(share);
+                }
+            }
+        }
+        risks
+    }
+
+    /// The same if nobody could go anywhere.
+    fn risks_at_home(&self) -> BTreeMap<usize, HeatRisk> {
         let mut people: BTreeMap<usize, (f64, f64)> = BTreeMap::new();
         for (home, kind, households) in self.households.groups() {
             let who = members(kind);
@@ -41,6 +84,14 @@ impl City {
 
     pub fn heat_risk_at(&self, cell: usize) -> Option<HeatRisk> {
         self.heat_risks().get(&cell).copied()
+    }
+
+    /// Opens the cooling centers for a round if there is a heat wave.
+    pub(super) fn run_cooling_centers(&mut self) {
+        if self.cooling_centers.is_open() && self.heat_wave().is_some() {
+            let cost = self.refuge().cost();
+            self.cooling_centers.run(cost);
+        }
     }
 
     /// The temperature in a cell now, or in a usual heat wave if there is none.

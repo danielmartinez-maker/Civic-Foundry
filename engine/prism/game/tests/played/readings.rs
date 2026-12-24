@@ -36,6 +36,7 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         people::html(city),
         opinion::html(city),
         weather::html(city),
+        weather::centers(city),
         finance::html(city),
         Hud::of(city).lines(),
         budget::depot_reserve(city),

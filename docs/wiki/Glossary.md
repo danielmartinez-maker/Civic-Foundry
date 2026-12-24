@@ -178,6 +178,8 @@
 
 **Approval** — the share of adults who are satisfied enough with what they care about to approve of how the city is run.
 
+**Cooling center** — a school, fire station or police station that takes in people who live nearby during a heat wave.
+
 **Council limit** — what the council imposes when the mayor loses an election: no tax rates above those of that day and no new bonds, until the next election.
 
 **Heat risk** — how much those who live in a building suffer in a heat wave, from 0% to 100%. It is higher for people of 65 or older, without power for cooling, and where little is green.

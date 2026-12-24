@@ -10,6 +10,7 @@ pub mod calls;
 pub mod city;
 pub mod collection;
 pub mod congestion;
+pub mod cooling_centers;
 pub mod coverage;
 pub mod demand;
 pub mod developers;
