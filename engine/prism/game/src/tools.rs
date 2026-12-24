@@ -6,6 +6,7 @@ use prism_city::city::{
     BuildRoadRefusal, City, ClearRefusal, PlaceDepotRefusal, PlaceRefusal, PlaceUtilityRefusal,
 };
 use prism_city::junctions::{ControlRefusal, controllable};
+use prism_city::parks::ParkKind;
 use prism_city::roads::{RoadKind, RoadRefusal};
 use prism_city::services::ServiceKind;
 use prism_city::signals::Control;
@@ -27,6 +28,7 @@ pub enum Tool {
     Zone(ZoneKind),
     Utility(UtilityKind),
     Service(ServiceKind),
+    Park(ParkKind),
     Stop(StopKind),
     Depot(DepotKind),
     Bulldoze,
@@ -51,7 +53,7 @@ const fn spec(tool: Tool, id: &'static str, label: &'static str, key: char) -> T
 }
 
 /// In the order of the toolbar.
-pub const TOOLS: [ToolSpec; 23] = [
+pub const TOOLS: [ToolSpec; 26] = [
     spec(Tool::Inspect, "inspect", "Inspect", 'I'),
     spec(Tool::Road(RoadKind::Local), "road-local", "Local road", 'R'),
     spec(
@@ -146,6 +148,24 @@ pub const TOOLS: [ToolSpec; 23] = [
         '9',
     ),
     spec(
+        Tool::Park(ParkKind::PocketPark),
+        "park-pocket",
+        "Pocket park",
+        'K',
+    ),
+    spec(
+        Tool::Park(ParkKind::Playground),
+        "park-playground",
+        "Playground",
+        'L',
+    ),
+    spec(
+        Tool::Park(ParkKind::SportsCourt),
+        "park-court",
+        "Sports court",
+        'O',
+    ),
+    spec(
         Tool::Stop(StopKind::SurfaceStop),
         "transit-stop",
         "Transit stop",
@@ -189,6 +209,9 @@ pub fn apply(city: &mut City, tool: Tool, cell: usize) -> Result<(), &'static st
         Tool::Service(kind) => city
             .place_service(kind, x, y)
             .map_err(|refusal| place_refusal(refusal, "service facility ID space exhausted")),
+        Tool::Park(kind) => city
+            .place_park(kind, x, y)
+            .map_err(|refusal| place_refusal(refusal, "no more parks")),
         Tool::Stop(kind) => city
             .place_stop(kind, x, y)
             .map_err(|refusal| place_refusal(refusal, "transit stop ID space exhausted")),

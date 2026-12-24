@@ -439,6 +439,7 @@
               <option value="education">Education</option>
               <option value="garbage">Waste</option>
               <option value="landfill-readiness">Landfill closure readiness</option>
+              <option value="parks">Parks within a walk</option>
             </select>
           </label>
           <label class="layer-row">
@@ -508,6 +509,7 @@
         <button type="button" data-filter="zones" aria-pressed="false">Zones</button>
         <button type="button" data-filter="utilities" aria-pressed="false">Utilities</button>
         <button type="button" data-filter="services" aria-pressed="false">Services</button>
+        <button type="button" data-filter="parks" aria-pressed="false">Parks</button>
         <button type="button" data-filter="transit" aria-pressed="false">Transit</button>
       </div>
       <div class="build-bar plate">
@@ -572,6 +574,17 @@
           </div>
           <span class="tool-group-label">Services</span>
         </div>
+        <div class="tool-group" data-group="parks">
+          <div class="tool-group-tiles">
+            <button class="tool-tile" data-tool="park-pocket" data-group="parks" data-testid="tool-park-pocket" aria-label="Pocket park (K)" aria-describedby="tool-help-park-pocket" data-tooltip="Pocket park (K). $4,000. A small green place beside a road for 120 residents within a short walk." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3a5.5 5.5 0 013.6 9.6A4 4 0 0112 15a4 4 0 01-3.6-2.4A5.5 5.5 0 0112 3z"/><path d="M12 9v12M5 21h14"/></svg><kbd>K</kbd><span class="tool-label">Pocket park</span></button>
+            <span id="tool-help-park-pocket" class="sr-only">$4,000. A small green place beside a road for 120 residents within a short walk.</span>
+            <button class="tool-tile" data-tool="park-playground" data-group="parks" data-testid="tool-park-playground" aria-label="Playground (L)" aria-describedby="tool-help-park-playground" data-tooltip="Playground (L). $7,000. Room for 240 residents within a walk along streets." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 21L8 4h8l4 17"/><path d="M10 4v9M14 4v9M9 13h6"/></svg><kbd>L</kbd><span class="tool-label">Playground</span></button>
+            <span id="tool-help-park-playground" class="sr-only">$7,000. Room for 240 residents within a walk along streets.</span>
+            <button class="tool-tile" data-tool="park-court" data-group="parks" data-testid="tool-park-court" aria-label="Sports court (O)" aria-describedby="tool-help-park-court" data-tooltip="Sports court (O). $11,000. Room for 420 residents, who come from farther away." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18"/><path d="M5.6 5.6a9 9 0 010 12.8M18.4 5.6a9 9 0 000 12.8"/></svg><kbd>O</kbd><span class="tool-label">Sports court</span></button>
+            <span id="tool-help-park-court" class="sr-only">$11,000. Room for 420 residents, who come from farther away.</span>
+          </div>
+          <span class="tool-group-label">Parks</span>
+        </div>
         <div class="tool-group" data-group="transit">
           <div class="tool-group-tiles">
             <button class="tool-tile" data-tool="transit-stop" data-group="transit" data-testid="tool-transit-stop" aria-label="Transit stop (T)" aria-describedby="tool-help-transit-stop" data-tooltip="Transit stop (T). Place a bus, BRT or tram stop on a vacant buildable tile next to a road." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="3" width="16" height="14" rx="3"/><path d="M4 10h16M8 17v3M16 17v3"/><circle cx="8" cy="13.5" r=".6"/><circle cx="16" cy="13.5" r=".6"/></svg><kbd>T</kbd><span class="tool-label">Transit stop</span></button>
@@ -587,8 +600,8 @@
         </div>
         <div class="tool-group" data-group="demolish">
           <div class="tool-group-tiles">
-            <button class="tool-tile" data-tool="bulldoze" data-group="demolish" data-testid="tool-bulldoze" aria-label="Bulldoze (B)" aria-describedby="tool-help-bulldoze" data-tooltip="Bulldoze (B). Click to clear a road, zone or building." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 15h9v-5H7l-2 3"/><path d="M12 12h3l5-5.5"/><path d="M17.5 4.5l4 3.5-2.5 2.6"/><rect x="2.5" y="15.5" width="11" height="4.5" rx="2.25"/></svg><kbd>B</kbd><span class="tool-label">Bulldoze</span></button>
-            <span id="tool-help-bulldoze" class="sr-only">Click to clear a road, zone or building.</span>
+            <button class="tool-tile" data-tool="bulldoze" data-group="demolish" data-testid="tool-bulldoze" aria-label="Bulldoze (B)" aria-describedby="tool-help-bulldoze" data-tooltip="Bulldoze (B). Click to clear a road, zone, building or park." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 15h9v-5H7l-2 3"/><path d="M12 12h3l5-5.5"/><path d="M17.5 4.5l4 3.5-2.5 2.6"/><rect x="2.5" y="15.5" width="11" height="4.5" rx="2.25"/></svg><kbd>B</kbd><span class="tool-label">Bulldoze</span></button>
+            <span id="tool-help-bulldoze" class="sr-only">Click to clear a road, zone, building or park.</span>
           </div>
           <span class="tool-group-label">Clear</span>
         </div>

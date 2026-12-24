@@ -38,6 +38,7 @@ pub fn lines(city: &mut City, cell: usize, definition: &Definition) -> Vec<Strin
             format!("Owner monthly cost: {}", money(owned.monthly_cost)),
         ]);
     }
+    lines.push(super::park::nearby(city, cell));
     lines.extend(households(city, cell));
     lines.extend(people(&city.people_in(cell)));
     lines.extend(stock(city, cell, definition, &units));

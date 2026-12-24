@@ -1,6 +1,7 @@
 //! The pictures of the city and where they are on the sheets.
 
 use prism_city::building_types::Intensity;
+use prism_city::parks::ParkKind;
 use prism_city::roads::RoadKind;
 use prism_city::services::ServiceKind;
 use prism_city::signals::Control;
@@ -346,7 +347,9 @@ pub enum Kind {
     Marker(Marker),
     Plant(Plant),
     Furniture,
+    /// Small things to do beside streets, which nobody built.
     Recreation,
+    Park(ParkKind),
 }
 
 /// A picture on a sheet.
@@ -583,15 +586,16 @@ const PLANTS: [(&str, Plant); 9] = [
 
 const FURNITURE: [&str; 3] = ["planter", "recycling", "bollard"];
 
-const RECREATION: [&str; 8] = [
-    "playground",
-    "picnic",
-    "court",
-    "fitness",
-    "bike-parking",
-    "trailhead",
-    "pocket-park",
-    "dog-run",
+/// Parks look like what they are, so that nothing else may look like one.
+const RECREATION: [(&str, Kind); 8] = [
+    ("playground", Kind::Park(ParkKind::Playground)),
+    ("picnic", Kind::Recreation),
+    ("court", Kind::Park(ParkKind::SportsCourt)),
+    ("fitness", Kind::Recreation),
+    ("bike-parking", Kind::Recreation),
+    ("trailhead", Kind::Recreation),
+    ("pocket-park", Kind::Park(ParkKind::PocketPark)),
+    ("dog-run", Kind::Recreation),
 ];
 const RECREATION_STYLES: usize = 5;
 
@@ -848,8 +852,8 @@ impl Catalog {
             }
         }
         for style in 0..RECREATION_STYLES {
-            for name in RECREATION {
-                plant(Kind::Recreation, &format!("recreation_{name}_01"), style);
+            for (name, kind) in RECREATION {
+                plant(kind, &format!("recreation_{name}_01"), style);
             }
         }
         let mut turning = |name: &str, picture: &dyn Fn(usize) -> Picture| {

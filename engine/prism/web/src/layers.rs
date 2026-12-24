@@ -169,10 +169,15 @@ impl App {
         page::write(LEGEND, &legend);
     }
 
-    /// The list of landfills that can close is all in the legend.
+    /// The list of landfills that can close is all in the legend, and so is how many
+    /// residents have a park.
     pub fn refresh_legend(&mut self) {
-        let is_landfills = self.view == View::named(Layer::Service, "landfill-readiness");
-        if is_landfills && self.legend_key != (self.city.tick / 10, self.edits) {
+        let changes = ["landfill-readiness", "parks"];
+        let mut changes = changes.iter().map(|it| View::named(Layer::Service, it));
+        if self.view.is_some()
+            && changes.any(|it| it == self.view)
+            && self.legend_key != (self.city.tick / 10, self.edits)
+        {
             self.show_legend();
         }
     }

@@ -27,6 +27,7 @@ pub mod network;
 pub mod obstructions;
 pub mod old_waste;
 pub mod parking;
+pub mod parks;
 pub mod patients;
 pub mod pavement;
 mod planner;

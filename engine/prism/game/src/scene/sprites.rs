@@ -33,6 +33,7 @@ pub enum Block {
     Construction,
     Civic,
     Utility,
+    Park,
 }
 
 /// What is drawn while a picture is missing.
@@ -302,6 +303,7 @@ impl Stand<'_> {
     /// Buildings, markers at junctions, trees and all else that stands on the ground.
     pub fn objects(&self) -> Vec<Sprite> {
         let built = self.buildings().chain(self.facilities());
+        let built = built.chain(self.parks());
         let all = built.chain(self.markers()).chain(self.greenery());
         in_order(all.collect(), self.lay())
     }
@@ -462,6 +464,23 @@ impl Stand<'_> {
         all
     }
 
+    fn parks(&self) -> impl Iterator<Item = Named> {
+        self.city.parks().list().map(|(cell, park)| {
+            let name = format!("park:{}", self.place(cell));
+            let kind = Kind::Park(park);
+            let picture = self.art.pick(kind, &name);
+            let stand_in = StandIn::Block(Block::Park, 4.0);
+            let mut sprite = Sprite::new(name.clone(), picture, self.point(cell), stand_in);
+            if self.art.is_rich() {
+                sprite.look = Look {
+                    size: look::kit_size(kind, 0),
+                    ..Look::dyed(look::of_kit(&name))
+                };
+            }
+            (false, name, sprite)
+        })
+    }
+
     /// Signals and signs at junctions, and crashes, which hide them.
     fn markers(&self) -> Vec<Named> {
         let network = self.city.network();
@@ -497,13 +516,14 @@ impl Stand<'_> {
         all
     }
 
-    /// Trees in forests, and along roads trees, benches and playgrounds.
+    /// Trees in forests, and along roads trees, benches and picnic tables.
     fn greenery(&self) -> Vec<Named> {
         let city = self.city;
         let mut taken: HashSet<usize> = city.buildings().on_lots().keys().copied().collect();
         taken.extend(city.services().list().iter().map(|it| it.cell));
         taken.extend(city.utilities().list().iter().map(|it| it.cell));
         taken.extend(city.transit().fleet().depots().values().map(|it| it.cell));
+        taken.extend(city.parks().list().map(|it| it.0));
         let forest = self.art.of(Kind::Plant(Plant::Large));
         let mut all = Vec::new();
         for (cell, road) in city.roads().cells().iter().enumerate() {

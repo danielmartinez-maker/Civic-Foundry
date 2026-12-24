@@ -116,6 +116,40 @@ def check_businesses(game, save: dict) -> None:
     expect(housing).to_contain_text("Property transfers")
 
 
+def check_parks(game) -> None:
+    page = game.page
+    size = page.viewport_size
+    for width in (1280, 1366, 1500, size["width"]):
+        page.set_viewport_size({"width": width, "height": size["height"]})
+        rows = page.evaluate(
+            "() => new Set([...document.querySelectorAll('.tool-group')].map(it => it.offsetTop)).size"
+        )
+        assert rows == 1, f"the tools take {rows} rows at {width} pixels"
+    inspector = page.locator("#inspector-content")
+    layer = page.get_by_test_id("service-overlay")
+    layer.select_option("parks", force=True)
+    expect(page.locator("#overlay-legend")).to_contain_text("No parks.")
+    cash = game.save()["treasury"]["balance"]
+    page.evaluate("() => document.activeElement.blur()")
+    page.keyboard.press("k")
+    game.click_cell(8, 13)
+    expect(page.locator("#notification")).to_contain_text("Pocket park placed.")
+    save = game.save()
+    assert save["parks"] == [{"x": 8, "y": 13, "kind": "pocket-park"}]
+    assert save["treasury"]["balance"] == cash - 4_000
+    game.call("inspect", 8, 13)
+    expect(inspector).to_contain_text("Pocket Park")
+    expect(inspector).to_contain_text("Upkeep: $30 each month")
+    expect(page.locator("#overlay-legend")).to_contain_text("residents can walk to one")
+    layer.select_option("none", force=True)
+
+    page.evaluate("() => document.activeElement.blur()")
+    page.keyboard.press("b")
+    game.click_cell(8, 13)
+    assert "parks" not in game.save()
+    page.keyboard.press("i")
+
+
 def check_saves(game) -> None:
     page = game.page
     notice = page.locator("#notification")
@@ -204,6 +238,7 @@ def main() -> None:
         check_odd_keys(game)
         save = grow_town(game)
         check_businesses(game, save)
+        check_parks(game)
         check_saves(game)
         check_road_alerts(game)
     check_stop()

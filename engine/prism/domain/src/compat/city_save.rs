@@ -191,6 +191,9 @@ pub struct SavedCity {
     pub zoning: Cells<SavedZonedCell>,
     pub buildings: Items<SavedLotBuilding>,
     pub utilities: SavedFacilities,
+    /// Absent if there are no parks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parks: Option<Vec<SavedPark>>,
     #[serde(default)]
     pub water_supply: Option<Levels<StoredWater>>,
     #[serde(default)]
@@ -643,16 +646,34 @@ pub struct SavedRevenue {
     pub total: f64,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SavedPark {
+    pub x: f64,
+    pub y: f64,
+    pub kind: SavedParkKind,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SavedParkKind {
+    PocketPark,
+    Playground,
+    SportsCourt,
+}
+
 /// What the city earned and paid in a round.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settlement {
     pub tax_revenue: f64,
-    /// Of utilities, services and transit together.
+    /// Of utilities, services, transit and parks together.
     pub facility_operating_cost: f64,
     pub utility_operating_cost: f64,
     pub service_operating_cost: f64,
     pub transit_operating_cost: f64,
+    /// Absent if it is nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub park_operating_cost: f64,
     pub transit_fare_revenue: f64,
     pub paid_operating_cost: f64,
     pub unpaid_operating_cost: f64,
@@ -1267,6 +1288,7 @@ pub struct ImportedCity {
     pub lot_buildings: Vec<SavedLotBuilding>,
     pub buildings: Vec<Building>,
     pub utilities: SavedUtilities,
+    pub parks: Vec<SavedPark>,
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
     /// Both by building, from when they were last measured.
@@ -1538,6 +1560,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         lot_buildings: save.buildings.items,
         buildings: save.buildings_v2,
         utilities,
+        parks: save.parks.unwrap_or_default(),
         services,
         needs: save.service_cached.demand.per_building,
         access: save.service_cached.access_by_building,
@@ -1562,6 +1585,10 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         seed: save.seed,
         speed: save.clock.speed,
     })
+}
+
+fn is_nothing(value: &f64) -> bool {
+    *value == 0.0
 }
 
 /// A field that every save must have since a numbered version, and that older

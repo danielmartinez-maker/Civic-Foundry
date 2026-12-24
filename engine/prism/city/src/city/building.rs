@@ -18,6 +18,7 @@ use crate::homes::{Address, Band, BandProfile};
 use crate::land_prices::LandPrices;
 use crate::lots::{Lot, ParcelMap, lot_id};
 use crate::massing::candidates;
+use crate::parks::ParkAccess;
 use crate::projects::{Plot, Project};
 use crate::property::construction::{Refusal, Request};
 use crate::property::displacement::{Block, Eviction};
@@ -245,6 +246,7 @@ impl City {
             }
         }
 
+        let parks = self.park_access();
         let mut places = Vec::new();
         for parcel in parcels {
             let Some(zone) = ZoneKind::from_name(&parcel.zoning_district_id) else {
@@ -260,7 +262,7 @@ impl City {
             if !is_wanted || lots.iter().any(|lot| self.is_taken(lot.cell)) {
                 continue;
             }
-            let plot = self.plot(lot, &prices, person_accessibility);
+            let plot = self.plot(lot, &prices, person_accessibility, &parks);
             let kinds = DEFINITIONS.iter().filter(|kind| kind.zone == zone);
             let projects: Vec<_> = kinds.map(|kind| plot.on_lot(kind)).collect();
             let projects: Vec<_> = projects.iter().filter(|project| project.legal).collect();
@@ -291,10 +293,17 @@ impl City {
             || self.utilities.is_at(cell)
             || self.services.at(cell).is_some()
             || self.transit.is_at(cell)
+            || self.parks.at(cell).is_some()
     }
 
-    fn plot(&self, lot: &Lot, prices: &LandPrices, person_accessibility: f64) -> Plot<'_> {
-        let conditions = self.lot_conditions(lot, person_accessibility);
+    fn plot(
+        &self,
+        lot: &Lot,
+        prices: &LandPrices,
+        person_accessibility: f64,
+        parks: &ParkAccess,
+    ) -> Plot<'_> {
+        let conditions = self.lot_conditions(lot, person_accessibility, parks);
         Plot {
             zone: lot.zone,
             conditions,
@@ -322,13 +331,14 @@ impl City {
     ) -> Redevelopment {
         let width = self.world.terrain().grid.width;
         let lots = self.lots();
+        let parks = self.park_access();
         let in_use = affordability.by_building.iter();
         let homes = in_use.filter_map(|state| {
             let building = self.buildings.on_lots().get(&state.cell)?;
             let at = lots
                 .binary_search_by_key(&state.cell, |lot| lot.cell)
                 .ok()?;
-            let plot = self.plot(&lots[at], prices, person_accessibility);
+            let plot = self.plot(&lots[at], prices, person_accessibility, &parks);
             let now = building.definition;
             let is_larger = |kind: &&Definition| {
                 kind.zone == ZoneKind::Residential && kind.intensity > now.intensity

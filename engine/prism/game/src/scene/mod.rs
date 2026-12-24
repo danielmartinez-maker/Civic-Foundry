@@ -77,6 +77,7 @@ fn sprite_text(art: &Catalog, layer: &str, sprite: &Sprite) -> String {
                 Block::Construction => "construction",
                 Block::Civic => "civic",
                 Block::Utility => "utility",
+                Block::Park => "park",
             };
             format!("block {block} {}", plain(height))
         }

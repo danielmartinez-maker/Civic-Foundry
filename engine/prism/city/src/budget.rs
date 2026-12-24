@@ -13,6 +13,7 @@ pub struct Bill {
     pub utilities: f64,
     pub services: f64,
     pub transit: f64,
+    pub parks: f64,
 }
 
 /// Collects taxes and fares, then pays as much of the bill as the city can.
@@ -21,7 +22,7 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill) -> Settlement {
     if bill.fares > 0.0 {
         treasury.credit(bill.fares, "Transit fare revenue".into());
     }
-    let cost = bill.utilities + bill.services + bill.transit;
+    let cost = bill.utilities + bill.services + bill.transit + bill.parks;
     let paid = f64::min(cost, treasury.balance());
     if paid > 0.0 {
         treasury
@@ -34,6 +35,7 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill) -> Settlement {
         utility_operating_cost: bill.utilities,
         service_operating_cost: bill.services,
         transit_operating_cost: bill.transit,
+        park_operating_cost: bill.parks,
         transit_fare_revenue: bill.fares,
         paid_operating_cost: paid,
         unpaid_operating_cost: cost - paid,
@@ -143,6 +145,8 @@ pub struct Appeal {
     pub service_quality: f64,
     /// Share of the homes that people can afford.
     pub affordability: f64,
+    /// What parks are worth to residents on average.
+    pub parks: f64,
 }
 
 impl Appeal {
@@ -154,7 +158,8 @@ impl Appeal {
             0.45 * f64::min(self.power, self.water)
                 + 0.18 * self.employment
                 + 0.12 * self.paid_share
-                + 0.25 * self.service_quality,
+                + 0.25 * self.service_quality
+                + 0.05 * self.parks,
         );
         let is_scarce = self.power < SCARCE || self.water < SCARCE;
         let score = if is_scarce {
@@ -183,6 +188,7 @@ mod tests {
             utilities: 0.0,
             services: 0.0,
             transit: 0.0,
+            parks: 0.0,
         };
         assert_eq!(
             operating_credit(&settle(&mut treasury, &bill)).grade,
@@ -225,6 +231,7 @@ mod tests {
             utilities: 60.0,
             services: 20.0,
             transit: 0.0,
+            parks: 0.0,
         };
         let settlement = settle(&mut treasury, &bill);
         assert_eq!(settlement.paid_operating_cost, 60.0);
@@ -245,9 +252,20 @@ mod tests {
             paid_share: 1.0,
             service_quality: 1.0,
             affordability: 1.0,
+            parks: 0.0,
         };
         assert_eq!(good.attractiveness(), 1.0);
         let dry = Appeal { water: 0.4, ..good };
         assert_eq!(dry.attractiveness(), 0.2);
+        // Parks do not make up for that, but they do for some of the poor services.
+        let dry = Appeal { parks: 1.0, ..dry };
+        assert_eq!(dry.attractiveness(), 0.2);
+        let poor = Appeal {
+            service_quality: 0.5,
+            ..good
+        };
+        let green = Appeal { parks: 1.0, ..poor };
+        assert!(green.attractiveness() > poor.attractiveness());
+        assert!(green.attractiveness() < good.attractiveness());
     }
 }
