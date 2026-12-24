@@ -17,6 +17,8 @@ use super::motion::{Beacon, Pace};
 const TURN: f64 = 0.3 * PI;
 /// Farther than this, vehicles are just somewhere else.
 const LONGEST: f64 = 1.5;
+/// How far those who drive through the middle of a roundabout are moved away from it.
+const DETOUR: f64 = 0.22;
 /// How many pixels something is higher up for each cell above the ground.
 pub const RISE: f64 = 39.2;
 
@@ -59,6 +61,37 @@ impl Spot {
             at: middle + Point::new(-way.1, way.0) * lane,
             way,
             facing: atan2(way.1, way.0),
+        }
+    }
+
+    /// The same around the island of a roundabout. From the edge of its cell on, vehicles
+    /// are farther from the middle the closer they would get to it.
+    pub fn around(self, middle: Point) -> Self {
+        let way = self.at - middle;
+        let distance = hypot(way.x, way.y);
+        if distance >= 0.5 {
+            return self;
+        }
+        let away = if distance > 1e-6 {
+            way * (1.0 / distance)
+        } else {
+            // To the right.
+            Point::new(-self.way.1, self.way.0)
+        };
+        let share = 1.0 - 2.0 * distance;
+        let moved = distance + DETOUR * share * share;
+        // How much longer steps get away from the middle, and across.
+        let outward = 1.0 - 4.0 * DETOUR * share;
+        let across = moved / distance.max(1e-6);
+        let ahead = Point::new(cos(self.facing), sin(self.facing));
+        let out = ahead.x * away.x + ahead.y * away.y;
+        let side = ahead.y * away.x - ahead.x * away.y;
+        let before = atan2(side, out);
+        let after = atan2(side * across, out * outward);
+        Self {
+            at: middle + away * moved,
+            facing: self.facing + turned_by(before, after),
+            ..self
         }
     }
 
@@ -262,6 +295,47 @@ mod tests {
         assert!(angles.windows(2).all(|it| it[0] <= it[1]));
         assert_eq!(angles.last(), Some(&4));
         assert_eq!(from.at, spot(2.0, 2.8, SOUTH).at);
+    }
+
+    #[test]
+    fn vehicles_go_around_the_island_of_a_roundabout() {
+        let middle = Point::new(2.0, 2.0);
+        let from = |spot: Spot| hypot(spot.at.x - 2.0, spot.at.y - 2.0);
+        let along = |step: i32| 2.0 + f64::from(step) * 0.2;
+        // Straight on, to the left and to the right.
+        let north = (0.0, -1.0);
+        for turned in [None, Some(north), Some(SOUTH)] {
+            let stop = |step: i32| match turned {
+                Some(way) if step > 0 => spot(2.0, 2.0 + way.1 * (along(step) - 2.0), way),
+                _ => spot(along(step), 2.0, EAST),
+            };
+            let mut last = stop(-4);
+            let mut shown = last.around(middle);
+            assert_eq!(shown, last);
+            for step in -3..=4 {
+                let ride = Ride::next(last, stop(step), Pace::Steady);
+                for picture in 1..=6 {
+                    last = ride.at(f64::from(picture) / 6.0);
+                    let next = last.around(middle);
+                    let way = next.at - shown.at;
+                    assert!(from(next) > 0.23, "{turned:?} {step} {}", from(next));
+                    assert!(hypot(way.x, way.y) < 0.18, "{turned:?} {step} {way:?}");
+                    let turn = turned_by(shown.facing, next.facing);
+                    assert!(turn.abs() < 0.6, "{turned:?} {step} {turn}");
+                    // Against the clock, as all drive on the right.
+                    if turned != Some(SOUTH) && from(next) < 0.4 {
+                        assert!(next.at.x + next.at.y > 3.7, "{turned:?} {:?}", next.at);
+                    }
+                    shown = next;
+                }
+            }
+            assert_eq!(shown, last);
+        }
+        let exact = Spot {
+            at: middle,
+            ..spot(2.0, 2.0, EAST)
+        };
+        assert!(from(exact.around(middle)) > 0.2);
     }
 
     #[test]

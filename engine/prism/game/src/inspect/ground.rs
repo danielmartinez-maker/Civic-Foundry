@@ -71,14 +71,12 @@ fn junction(city: &City, cell: usize) -> Vec<String> {
     let junction = city.junction(cell);
     let is_signal = junction.is_some_and(|it| it.control == Control::Signal);
     if let Some(junction) = junction {
-        let control = if is_signal {
-            "traffic signals"
-        } else {
-            "all-way stop"
+        let control = match junction.control {
+            Control::Signal => "traffic signals (Traffic signal tool toggles)",
+            Control::Stop => "all-way stop (Traffic signal tool toggles)",
+            Control::Roundabout => "roundabout (Roundabout tool removes it)",
         };
-        lines.push(format!(
-            "Intersection: {control} (Traffic signal tool toggles)"
-        ));
+        lines.push(format!("Intersection: {control}"));
         if junction.is_crossed {
             lines.push("Crossing priority active. Private cars yield.".to_owned());
         }
@@ -293,4 +291,29 @@ fn green_cover(city: &City, cell: usize) -> [String; 3] {
             )
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn players_read_how_an_intersection_works() {
+        let mut city = City::living().ok().unwrap();
+        let at = (0..).find(|&it| city.junction(it).is_some()).unwrap();
+        for (control, text) in [
+            (Control::Stop, "all-way stop (Traffic signal tool toggles)"),
+            (
+                Control::Signal,
+                "traffic signals (Traffic signal tool toggles)",
+            ),
+            (
+                Control::Roundabout,
+                "roundabout (Roundabout tool removes it)",
+            ),
+        ] {
+            city.set_junction_control(at, control).unwrap();
+            assert_eq!(junction(&city, at)[0], format!("Intersection: {text}"));
+        }
+    }
 }

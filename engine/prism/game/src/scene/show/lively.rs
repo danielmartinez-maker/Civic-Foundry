@@ -14,7 +14,7 @@ use super::super::extras::{PERSON, VEHICLE, passerby};
 use super::super::look::Shown;
 use super::super::rides::{self, Ride, Spot};
 use super::super::sprites::{Rig, Sprite, Stand};
-use super::super::street_life::{Party, Pose};
+use super::super::street_life::{JunctionControl, Party, Pose};
 use super::super::works::{Change, Clock, Happening, Scenery};
 use super::{Car, DETAIL_ZOOM, LIGHT_REACH, Pace, Part, Placed, Show, TICK_MS, Wish};
 
@@ -235,6 +235,18 @@ impl Show {
         self.start_tick(city, wish);
     }
 
+    /// Where a vehicle is drawn after a share of the tick.
+    fn spot(&self, ride: Ride, phase: f64) -> Spot {
+        let spot = ride.at(phase);
+        let (x, y) = (spot.at.x.round(), spot.at.y.round());
+        let cell = y as usize * self.lay.width + x as usize;
+        if self.controls.get(&cell) == Some(&JunctionControl::Roundabout) {
+            spot.around(Point::new(x, y))
+        } else {
+            spot
+        }
+    }
+
     fn has_to_brake(&self, sprite: &Sprite) -> bool {
         let is_crossed = |cell| self.crossed.contains(&cell);
         sprite.is_queued || sprite.ahead.is_some_and(|it| is_crossed(it.cell))
@@ -379,7 +391,7 @@ impl Show {
                 let Some(ride) = car.ride.filter(|_| self.has(car.sprite.picture.sheet)) else {
                     continue;
                 };
-                let spot = ride.at(self.moment.phase);
+                let spot = self.spot(ride, self.moment.phase);
                 if view.contains(self.lay.logical(spot.at)) {
                     all.extend(rides::headlights(spot, car.sprite.picture, self.lay));
                 }
@@ -393,7 +405,7 @@ impl Show {
         let (turn, phase) = (self.camera.turn(), self.moment.phase);
         let has_details = self.camera.zoom() >= DETAIL_ZOOM;
         let cars = self.vehicles.iter().filter_map(|car| {
-            let (sprite, spot) = (&car.sprite, car.ride?.at(phase));
+            let (sprite, spot) = (&car.sprite, self.spot(car.ride?, phase));
             let at = self.lay.logical(spot.at);
             if !view.contains(at) {
                 return None;
@@ -424,7 +436,7 @@ impl Show {
     /// Whether the lights of a vehicle flash on the screen.
     pub(super) fn is_lit(&self, car: &Car, wish: &Wish, phase: f64) -> bool {
         let near = self.view(wish.screen).grown(LIGHT_REACH);
-        let at = |ride: Ride| self.lay.logical(ride.at(phase).at);
+        let at = |ride: Ride| self.lay.logical(self.spot(ride, phase).at);
         matches!(car.sprite.rig, Rig::Beacon(_)) && car.ride.is_some_and(|it| near.contains(at(it)))
     }
 

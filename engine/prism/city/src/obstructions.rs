@@ -566,6 +566,8 @@ impl Risks<'_> {
             match self.junctions.control(network, to) {
                 Control::Signal => 0.7,
                 Control::Stop => 1.0,
+                // Slow traffic that only meets from the side.
+                Control::Roundabout => 0.45,
             }
         };
         let kph = |way| network.road_kind(way).cells_per_second() * 10.0 * 3.6;
@@ -676,6 +678,27 @@ mod tests {
         assert_eq!(around, [Detour::Alternate(7); 2]);
         let dead_end = obstructions.detours(&network, way(&network, 2, 3), 0);
         assert_eq!(dead_end, [Detour::NoAlternate; 2]);
+    }
+
+    #[test]
+    fn crashes_are_rarest_at_roundabouts() {
+        let network = block();
+        let traffic = vec![Congestion::of(RoadKind::Local, 2.0); network.carriageways().len()];
+        let risk = |control| {
+            let mut junctions = Junctions::default();
+            junctions.set_control(&network, 2, control).unwrap();
+            let risks = Risks {
+                network: &network,
+                junctions: &junctions,
+                traffic: &traffic,
+                pavement: &Pavement::default(),
+                seed: 1,
+            };
+            risks.of(way(&network, 1, 2), 0.0)
+        };
+        let round = risk(Control::Roundabout);
+        assert!(round > 0.0 && round < risk(Control::Signal));
+        assert!(risk(Control::Signal) < risk(Control::Stop));
     }
 
     #[test]

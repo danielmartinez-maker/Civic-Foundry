@@ -938,7 +938,7 @@ fn kerb_wait(
         return 0.0;
     }
     match junctions.control(network, junction) {
-        Control::Stop => LOOK_TICKS,
+        Control::Stop | Control::Roundabout => LOOK_TICKS,
         Control::Signal => junctions.timing(cell).wait_to_cross(is_horizontal, at),
     }
 }

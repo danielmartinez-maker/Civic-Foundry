@@ -16,6 +16,8 @@ use prism_city::zones::ZoneKind;
 use prism_domain::cadastre::resurvey::SurveyRefusal;
 use prism_domain::transit::{DepotKind, StopKind};
 
+use crate::inspect::editors::signal_refusal;
+
 const PROTECTED: &str = "legacy land edit would change protected canonical parcel topology";
 
 const NOTHING_ZONED: &str =
@@ -26,6 +28,7 @@ pub enum Tool {
     Inspect,
     Road(RoadKind),
     Signal,
+    Roundabout,
     Toll,
     Zone(ZoneKind),
     Utility(UtilityKind),
@@ -55,7 +58,7 @@ const fn spec(tool: Tool, id: &'static str, label: &'static str, key: char) -> T
 }
 
 /// In the order of the toolbar.
-pub const TOOLS: [ToolSpec; 27] = [
+pub const TOOLS: [ToolSpec; 28] = [
     spec(Tool::Inspect, "inspect", "Inspect", 'I'),
     spec(Tool::Road(RoadKind::Local), "road-local", "Local road", 'R'),
     spec(
@@ -71,6 +74,7 @@ pub const TOOLS: [ToolSpec; 27] = [
         'A',
     ),
     spec(Tool::Signal, "traffic-signal", "Traffic signal", 'S'),
+    spec(Tool::Roundabout, "roundabout", "Roundabout", 'U'),
     spec(Tool::Toll, "toll-point", "Toll point", 'L'),
     spec(
         Tool::Zone(ZoneKind::Residential),
@@ -203,6 +207,7 @@ pub fn apply(city: &mut City, tool: Tool, cell: usize) -> Result<(), &'static st
         Tool::Inspect => Ok(()),
         Tool::Road(_) => Err("road tools require a path"),
         Tool::Signal => switch_signal(city, cell),
+        Tool::Roundabout => switch_roundabout(city, cell).map(|_| ()),
         Tool::Toll => switch_toll(city, cell).map(|_| ()),
         Tool::Zone(kind) => match city.paint_zone(&[(x, y)], kind) {
             Ok(0) | Err(SurveyRefusal::ProtectedParcel) => Err("cell cannot be zoned"),
@@ -246,13 +251,21 @@ fn switch_signal(city: &mut City, cell: usize) -> Result<(), &'static str> {
     let next = match city.junctions().control(network, junction) {
         Control::Signal => Control::Stop,
         Control::Stop => Control::Signal,
+        // It cost money, so it does not go by accident.
+        Control::Roundabout => return Err("remove the roundabout first"),
     };
     city.set_junction_control(cell, next)
+        .map_err(signal_refusal)
+}
+
+/// Builds a roundabout or removes it. Returns whether there is one now.
+fn switch_roundabout(city: &mut City, cell: usize) -> Result<bool, &'static str> {
+    city.toggle_roundabout(cell)
         .map_err(|refusal| match refusal {
-            ControlRefusal::NoJunction => "not a road junction",
-            ControlRefusal::TooFewStreets => {
-                "only intersections of three or more roads take signals"
+            ControlRefusal::NoJunction | ControlRefusal::TooFewStreets => {
+                "pick an intersection of three or more roads"
             }
+            ControlRefusal::InsufficientFunds => "insufficient funds",
         })
 }
 
@@ -349,16 +362,18 @@ pub fn drag(city: &mut City, spec: &ToolSpec, cells: [usize; 2]) -> Result<Strin
             Ok(format!("Zoned {painted} cells. Skipped {skipped}."))
         }
         Tool::Inspect => Ok(String::new()),
-        Tool::Toll => Ok(if switch_toll(city, cells[1])? {
-            format!("{} placed.", spec.label)
-        } else {
-            format!("{} removed.", spec.label)
-        }),
+        Tool::Toll => switch_toll(city, cells[1]).map(|it| switched(spec, it)),
+        Tool::Roundabout => switch_roundabout(city, cells[1]).map(|it| switched(spec, it)),
         tool => {
             apply(city, tool, cells[1])?;
             Ok(format!("{} placed.", spec.label))
         }
     }
+}
+
+fn switched(spec: &ToolSpec, is_there: bool) -> String {
+    let what = if is_there { "placed" } else { "removed" };
+    format!("{} {what}.", spec.label)
 }
 
 fn survey_refusal(refusal: &SurveyRefusal) -> &'static str {
@@ -402,6 +417,31 @@ mod tests {
         assert_eq!(path(10, 21, 3), [21, 22, 23, 13, 3]);
         assert_eq!(path(10, 3, 21), [3, 2, 1, 11, 21]);
         assert_eq!(path(10, 5, 5), [5]);
+    }
+
+    #[test]
+    fn a_roundabout_goes_on_an_intersection_and_signals_do_not_replace_it() {
+        let mut city = City::living().ok().unwrap();
+        let find = |id| TOOLS.iter().find(|it| it.id == id).unwrap();
+        let (tool, signal) = (find("roundabout"), find("traffic-signal"));
+        let has_junction = |cell: &usize| city.junction(*cell).is_some();
+        let mut cells = 0..city.roads().cells().len();
+        let at = cells.clone().find(has_junction).unwrap();
+        let free = cells
+            .find(|&it| city.roads().cells()[it].is_none())
+            .unwrap();
+        let mut click = |tool, cell| drag(&mut city, tool, [cell, cell]);
+        let refused = Err("pick an intersection of three or more roads");
+        assert_eq!(click(tool, free), refused);
+        assert_eq!(click(tool, at).unwrap(), "Roundabout placed.");
+        assert_eq!(click(signal, at), Err("remove the roundabout first"));
+        assert_eq!(click(tool, at).unwrap(), "Roundabout removed.");
+        assert!(click(signal, at).is_ok());
+        assert_eq!(click(tool, at).unwrap(), "Roundabout placed.");
+        let cash = city.treasury.balance();
+        assert!(drag(&mut city, tool, [at, at]).is_ok());
+        city.treasury.try_debit(cash - 1.0, "Test".into()).unwrap();
+        assert_eq!(drag(&mut city, tool, [at, at]), Err("insufficient funds"));
     }
 
     #[test]

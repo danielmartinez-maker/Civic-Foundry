@@ -202,7 +202,7 @@ impl Stroll {
 fn wait_to_cross(control: Option<JunctionControl>, is_horizontal: bool, at: f64) -> f64 {
     match control {
         None => 0.0,
-        Some(JunctionControl::Stop) => 3.0,
+        Some(JunctionControl::Stop | JunctionControl::Roundabout) => 3.0,
         Some(JunctionControl::Signal(timing)) => timing.wait_to_cross(is_horizontal, at),
     }
 }
@@ -210,6 +210,7 @@ fn wait_to_cross(control: Option<JunctionControl>, is_horizontal: bool, at: f64)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JunctionControl {
     Stop,
+    Roundabout,
     Signal(SignalTiming),
 }
 
@@ -243,6 +244,7 @@ pub fn controls(city: &City) -> BTreeMap<usize, JunctionControl> {
     let control = |(at, junction): (usize, &prism_city::network::Junction)| {
         let control = match city.junctions().control(network, at) {
             Control::Stop => JunctionControl::Stop,
+            Control::Roundabout => JunctionControl::Roundabout,
             Control::Signal => JunctionControl::Signal(city.junctions().timing(junction.cell)),
         };
         (junction.cell, control)
@@ -367,7 +369,7 @@ impl Streets<'_> {
                     if admitted.is_some() || is_busy {
                         // Who is at a stop has already looked out for traffic.
                         enter = match control {
-                            Some(JunctionControl::Stop) => tick,
+                            Some(JunctionControl::Stop | JunctionControl::Roundabout) => tick,
                             _ => tick + wait_to_cross(control, is_horizontal, tick),
                         };
                         is_yielding = enter == tick && is_busy;

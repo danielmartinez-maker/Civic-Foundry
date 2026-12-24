@@ -494,6 +494,10 @@ impl Stand<'_> {
                 continue;
             }
             let control = self.city.junctions().control(network, at);
+            if control == Control::Roundabout {
+                all.push(self.island_tree(cell));
+                continue;
+            }
             let key = format!("junction:{}", self.place(cell));
             let picture = self.art.pick(Kind::Marker(Marker::Control(control)), &key);
             let mut sprite = Sprite::new(key.clone(), picture, self.point(cell), StandIn::Nothing);
@@ -565,6 +569,17 @@ impl Stand<'_> {
             all.push((false, key, sprite));
         }
         all
+    }
+
+    /// What grows on the island of a roundabout.
+    fn island_tree(&self, cell: usize) -> Named {
+        let key = format!("tree:roundabout:{}", self.place(cell));
+        let picture = self.art.pick(Kind::Plant(Plant::Shrub), &key);
+        let mut sprite = Sprite::new(key.clone(), picture, self.point(cell), StandIn::Nothing);
+        if self.art.is_rich() {
+            sprite.look = look::of_plant(&key);
+        }
+        (false, key, sprite)
     }
 
     /// A tree between the lanes of an avenue. Only this game has them.

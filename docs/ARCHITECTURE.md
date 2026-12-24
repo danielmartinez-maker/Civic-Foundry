@@ -521,6 +521,10 @@ Planned times decide where people go, not whether or how. The cost that mode cho
 
 Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-tolls).
 
+## Roundabouts
+
+`Junctions` (`engine/prism/city/src/junctions.rs`) owns how each intersection works: stop signs, signals or a roundabout. It decides who enters a roundabout, with `entry_share` for how much traffic gets in. The planner uses the same share for the waits it expects, `obstructions.rs` for the risk of crashes only the kind of control. `City` takes the price through `Treasury`. What the map shows is presentation: `game/src/scene/rides.rs` moves vehicles around the island, and the city does not know about it. See [Roundabouts](TRN03_ROUNDABOUTS.md).
+
 ## Crossing priority
 
 MobilityScheduler owns the crossing schedule. Each routed walking or cycling choice reserves intermediate junctions using the controls at departure, with a three-tick stop wait or the next parallel through phase. Identical windows coalesce. TrafficSystem reads the active nodes before moving private cars and charges one delay tick for each step held at the cell boundary. Cars already inside can clear. Travel delays affect actual completion and edge loads. Signals edited after departure affect new reservations. Removing a junction prunes its windows. A kernel invariant checks junction references and expiry. The authoritative checkpoint restores the schedule on rollback.

@@ -224,6 +224,7 @@ pub struct Show {
     lights: Drawing,
     dots: Drawing,
     toll_signs: Drawing,
+    roundabouts: Drawing,
     way: Drawing,
     edge: Drawing,
     selection: Drawing,
@@ -292,6 +293,7 @@ impl Default for Show {
             lights: Drawing::default(),
             dots: Drawing::default(),
             toll_signs: Drawing::default(),
+            roundabouts: Drawing::default(),
             way: Drawing::default(),
             edge: Drawing::default(),
             selection: Drawing::default(),
@@ -573,6 +575,12 @@ impl Show {
         let mut has_changed = !same_roads || !same_zones || !same_tolls;
         if !same_objects {
             self.controls = basis.controls.clone();
+            let places = self.controls.iter();
+            let places = places.filter(|(_, it)| **it == JunctionControl::Roundabout);
+            let width = self.lay.width;
+            let places =
+                places.map(|(cell, _)| Point::new((cell % width) as f64, (cell / width) as f64));
+            self.roundabouts = marks::roundabouts(places, self.lay);
             let strolls = strolls(city).into_iter();
             let lay = self.lay;
             let strolls = strolls.map(|stroll| (stroll, stroll_bounds(&stroll, lay)));
@@ -1013,6 +1021,7 @@ impl Show {
             let worn = worn.filter(|(road, _)| road.is_visible);
             parts.extend(worn.map(|(_, wear)| whole(wear)));
         }
+        parts.push(whole(&self.roundabouts));
         let lots = self.lots.iter().filter(is_visible);
         parts.extend(lots.map(|it| self.lay_out(it, false)));
         let shadows = self.shadows.iter().filter(is_visible);
@@ -1238,5 +1247,30 @@ mod tests {
         assert!(show.update(&city, &wish(1.0)));
         assert!(!show.is_waiting());
         assert!(show.objects.iter().any(|it| !it.block.0.is_empty()));
+    }
+
+    #[test]
+    fn a_new_roundabout_shows_at_once_and_has_no_sign() {
+        let mut city = City::living().ok().unwrap();
+        let cell = (0..).find(|&it| city.junction(it).is_some()).unwrap();
+        let width = city.world.terrain().grid.width;
+        let place = format!("{},{}", cell % width, cell / width);
+        for mut show in [Show::default(), Show::rich()] {
+            show.update(&city, &wish(0.0));
+            let has = |show: &Show, name: &str| {
+                let key = format!("{name}:{place}");
+                show.objects.iter().any(|it| it.sprite.key == key)
+            };
+            assert!(has(&show, "junction") && show.roundabouts.0.is_empty());
+            assert_eq!(city.toggle_roundabout(cell), Ok(true));
+            let after_edit = Wish {
+                edits: 1,
+                ..wish(1.0)
+            };
+            show.update(&city, &after_edit);
+            assert!(!has(&show, "junction") && has(&show, "tree:roundabout"));
+            assert!(!show.roundabouts.0.is_empty());
+            assert_eq!(city.toggle_roundabout(cell), Ok(false));
+        }
     }
 }

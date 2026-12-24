@@ -42,6 +42,10 @@ Inspect empty terrain to raise, lower or level a bounded brush. Quotes show cut,
 
 Place toll points on roads with the Toll point tool and set the rate in the City panel. Drivers pay each time they pass. Some choose another way or another mode, and the city gets the money each month.
 
+## Roundabouts
+
+Click an intersection with the Roundabout tool (U) to build one for $2,500. All streets enter at once, and crashes are rarer. See [Roundabouts](docs/TRN03_ROUNDABOUTS.md).
+
 ## Crossing priority
 
 Private cars now yield at junctions reserved by walking and cycling trips. Inspect an intersection to see when priority is active. Save V30 keeps scheduled crossings through reloads. Older cities start with an empty schedule.

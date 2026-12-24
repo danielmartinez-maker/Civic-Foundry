@@ -199,6 +199,7 @@ pub fn signal_refusal(refusal: ControlRefusal) -> &'static str {
     match refusal {
         ControlRefusal::NoJunction => "not a road junction",
         ControlRefusal::TooFewStreets => "only intersections of three or more roads take signals",
+        ControlRefusal::InsufficientFunds => "insufficient funds",
     }
 }
 

@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use prism_domain::cadastre::id_order::{compare_ids, id_key};
 use prism_domain::compat::city_save::{
-    OldApproach, OldQueued, SavedCredit, SavedJunctionControl, SavedJunctionTiming, SavedJunctions,
-    SavedPriority, SavedQueue, SavedQueued, SavedRelease, SavedReleases, SavedStep,
+    OldApproach, OldQueued, SavedControl, SavedCredit, SavedJunctionControl, SavedJunctionTiming,
+    SavedJunctions, SavedPriority, SavedQueue, SavedQueued, SavedRelease, SavedReleases, SavedStep,
 };
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 
@@ -20,11 +20,23 @@ use crate::signals::{Control, InvalidTiming, Light, SignalTiming};
 pub(crate) const TICKS_PER_MINUTE: f64 = 600.0;
 /// How much of a lane's traffic gets through where everybody stops.
 pub(crate) const STOP_SHARE: f64 = 0.5;
+/// How much of a lane's traffic gets into a roundabout if nobody comes from other ways.
+const ENTRY_SHARE: f64 = 0.8;
+/// How much less it is for each other way with traffic, which has to be let pass.
+const YIELD_SHARE: f64 = 0.15;
+/// What it costs to build a roundabout.
+pub const ROUNDABOUT_COST: f64 = 2_500.0;
 const MOST_CREDIT_TICKS: f64 = 10.0;
 /// Weights this close to nothing are.
 const TOLERANCE: f64 = 1e-9;
 /// Players control junctions from this many streets on.
 const FEWEST_STREETS: usize = 3;
+
+/// How much of a lane's traffic gets into a roundabout, by how many other ways have some.
+pub(crate) fn entry_share(others: usize) -> f64 {
+    // No more than four streets meet.
+    ENTRY_SHARE - YIELD_SHARE * others.min(3) as f64
+}
 
 /// A vehicle that waits to make a turn.
 #[derive(Clone, Debug, PartialEq)]
@@ -101,6 +113,7 @@ impl From<InvalidTiming> for InvalidJunctions {
 pub enum ControlRefusal {
     NoJunction,
     TooFewStreets,
+    InsufficientFunds,
 }
 
 /// The vehicle has no name or no weight, or came at no real time.
@@ -159,6 +172,12 @@ impl Junctions {
         for control in saved.controls {
             let cell = cell(&control.junction_id)?;
             junctions.controls.insert(cell, control.control_type.into());
+        }
+        for name in saved.roundabouts.into_iter().flatten() {
+            let old = junctions.controls.insert(cell(&name)?, Control::Roundabout);
+            if old.is_some() {
+                return Err(InvalidJunctions);
+            }
         }
         for saved in saved.signal_timings.into_iter().flatten() {
             let timing = saved.timing.try_into()?;
@@ -251,15 +270,22 @@ impl Junctions {
     /// As in a save, in the order of names.
     pub fn saved(&self, network: &Network) -> SavedJunctions {
         let mut saved = SavedJunctions::default();
-        let mut timings = Vec::new();
+        let (mut roundabouts, mut timings) = (Vec::new(), Vec::new());
         for (index, junction) in network.junctions().iter().enumerate() {
             let cell = junction.cell;
             let junction_id = || network.junction_name(index);
             if let Some(&control) = self.controls.get(&cell) {
-                saved.controls.push(SavedJunctionControl {
-                    junction_id: junction_id(),
-                    control_type: control.into(),
-                });
+                let mut keep = |control_type| {
+                    saved.controls.push(SavedJunctionControl {
+                        junction_id: junction_id(),
+                        control_type,
+                    });
+                };
+                match control {
+                    Control::Stop => keep(SavedControl::Stop),
+                    Control::Signal => keep(SavedControl::Signal),
+                    Control::Roundabout => roundabouts.push(junction_id()),
+                }
             }
             if let Some(&timing) = self.timings.get(&cell) {
                 timings.push(SavedJunctionTiming {
@@ -287,6 +313,7 @@ impl Junctions {
                 });
             }
         }
+        saved.roundabouts = (!roundabouts.is_empty()).then_some(roundabouts);
         saved.signal_timings = (!timings.is_empty()).then_some(timings);
         for turn in network.turns() {
             let cells = network.turn_cells(turn);
@@ -407,6 +434,11 @@ impl Junctions {
         controllable(network, cell)?;
         self.controls.insert(cell, control);
         Ok(())
+    }
+
+    /// Goes back to what is usual there.
+    pub(crate) fn reset_control(&mut self, cell: usize) {
+        self.controls.remove(&cell);
     }
 
     pub fn timing(&self, cell: usize) -> SignalTiming {
@@ -537,6 +569,19 @@ impl Junctions {
                 }
                 self.discharge_first(waiting.iter().map(|&(cells, _)| cells), &mut released);
             }
+            Control::Roundabout => {
+                let mut turns_of: BTreeMap<usize, u32> = BTreeMap::new();
+                for (_, turn) in &waiting {
+                    *turns_of.entry(turn.from).or_default() += 1;
+                }
+                let share = entry_share(turns_of.len() - 1);
+                for (cells, turn) in waiting {
+                    // The turns of a street share its lane.
+                    let per_tick = capacity(&turn, 1) * share / f64::from(turns_of[&turn.from]);
+                    self.add_credit(cells, per_tick, elapsed);
+                    self.discharge(cells, &mut released);
+                }
+            }
             Control::Signal => {
                 let timing = self.timing(network.junctions()[junction].cell);
                 let mut on_red = Vec::new();
@@ -638,6 +683,7 @@ fn safe(tick: u64) -> Result<u64, InvalidJunctions> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::city::City;
     use crate::roads::Roads;
 
     /// A crossing of two streets, whose middle is cell 4.
@@ -708,6 +754,99 @@ mod tests {
         assert!((40..70).contains(&tick));
     }
 
+    /// How many travelers get through the crossing in a while if each way is always busy.
+    fn through(kind: RoadKind, control: Control, ways: &[TurnCells]) -> usize {
+        let network = crossing(kind);
+        let mut junctions = Junctions::default();
+        junctions.set_control(&network, 4, control).unwrap();
+        for (at, way) in ways.iter().enumerate() {
+            for number in 0..2_000 {
+                junctions.enqueue(*way, car(&format!("{at}-{number}"), number));
+            }
+        }
+        let mut count = 0;
+        for tick in 1..=1_200 {
+            let junction = network.junction_at(4).unwrap();
+            let released = junctions.step(&network, junction, tick, |_| 1.0);
+            let released: Vec<_> = released.into_iter().map(String::from).collect();
+            count += released.len();
+            for vehicle in released {
+                junctions.remove(&vehicle);
+            }
+        }
+        count
+    }
+
+    const FROM_ALL_SIDES: [TurnCells; 4] = [[3, 4, 5], [1, 4, 7], [5, 4, 3], [7, 4, 1]];
+
+    #[test]
+    fn at_a_roundabout_all_sides_enter_in_the_same_step() {
+        let network = crossing(RoadKind::Local);
+        let mut junctions = Junctions::default();
+        let set = junctions.set_control(&network, 4, Control::Roundabout);
+        set.unwrap();
+        for (way, name) in FROM_ALL_SIDES.into_iter().zip(["a", "b", "c", "d"]) {
+            junctions.enqueue(way, car(name, 0));
+        }
+        let mut tick = 0;
+        let released = next(&mut junctions, &network, &mut tick);
+        assert_eq!(released, ["a", "b", "c", "d"]);
+    }
+
+    #[test]
+    fn roundabouts_beat_stops_and_signals_beat_them_where_it_is_busy() {
+        use Control::{Roundabout, Signal, Stop};
+        for kind in [RoadKind::Local, RoadKind::Arterial] {
+            let [stop, round, signal] =
+                [Stop, Roundabout, Signal].map(|it| through(kind, it, &FROM_ALL_SIDES));
+            assert!(stop * 2 < round, "{kind:?}: {stop} {round}");
+            assert!(round < signal, "{kind:?}: {round} {signal}");
+        }
+        // One street alone does not have to wait for a light.
+        let alone = &FROM_ALL_SIDES[..1];
+        let local = |it| through(RoadKind::Local, it, alone);
+        assert!(local(Signal) < local(Roundabout));
+    }
+
+    #[test]
+    fn those_who_go_around_hold_up_the_others() {
+        let one = through(RoadKind::Local, Control::Roundabout, &FROM_ALL_SIDES[..1]);
+        let all = through(RoadKind::Local, Control::Roundabout, &FROM_ALL_SIDES);
+        assert!(one < all && all < 4 * one, "{one} {all}");
+        // The turns of one street share its lane.
+        let turns = [[3, 4, 5], [3, 4, 1], [3, 4, 7]];
+        let shared = through(RoadKind::Local, Control::Roundabout, &turns);
+        assert!(shared.abs_diff(one) <= 3, "{shared} {one}");
+    }
+
+    #[test]
+    fn roundabouts_are_saved_apart_from_other_controls() {
+        let network = crossing(RoadKind::Local);
+        let mut junctions = Junctions::default();
+        assert_eq!(junctions.saved(&network).roundabouts, None);
+        let set = junctions.set_control(&network, 4, Control::Roundabout);
+        set.unwrap();
+        let saved = junctions.saved(&network);
+        assert!(saved.controls.is_empty());
+        let name = network.junction_name(network.junction_at(4).unwrap());
+        assert_eq!(saved.roundabouts, Some(vec![name.clone()]));
+        let loaded = Junctions::load(saved.clone(), &network).unwrap();
+        assert_eq!(loaded, junctions);
+
+        let with = |names: Vec<String>| SavedJunctions {
+            roundabouts: Some(names),
+            ..saved.clone()
+        };
+        let mut both = saved.clone();
+        both.controls.push(SavedJunctionControl {
+            junction_id: name.clone(),
+            control_type: SavedControl::Signal,
+        });
+        for wrong in [with(vec![name.clone(), name]), with(vec!["x".into()]), both] {
+            assert_eq!(Junctions::load(wrong, &network), Err(InvalidJunctions));
+        }
+    }
+
     #[test]
     fn vehicles_go_with_their_street() {
         let mut junctions = Junctions::default();
@@ -719,5 +858,65 @@ mod tests {
         let network = Network::build(&Roads::from_cells(cells), 3);
         junctions.keep_existing(&network);
         assert_eq!(junctions, Junctions::default());
+    }
+
+    #[test]
+    fn a_roundabout_is_paid_for_once_and_goes_back_to_what_is_usual() {
+        let mut city = City::living().ok().unwrap();
+        let at = city.network().junctions().iter().map(|it| it.cell);
+        let at = at.filter(|&it| controllable(city.network(), it).is_ok());
+        let cells: Vec<_> = at.take(2).collect();
+        let [first, second] = cells[..] else {
+            panic!("there are too few junctions");
+        };
+        let control = |city: &City, cell| city.junction(cell).unwrap().control;
+        let usual = control(&city, first);
+        let cash = city.treasury.balance();
+        assert_eq!(city.toggle_roundabout(first), Ok(true));
+        assert_eq!(control(&city, first), Control::Roundabout);
+        city.set_junction_control(first, Control::Roundabout)
+            .unwrap();
+        assert_eq!(city.treasury.balance(), cash - ROUNDABOUT_COST);
+        assert_eq!(city.toggle_roundabout(first), Ok(false));
+        assert_eq!(control(&city, first), usual);
+        city.set_junction_control(first, Control::Signal).unwrap();
+        assert_eq!(city.treasury.balance(), cash - ROUNDABOUT_COST);
+
+        let left = city.treasury.balance();
+        city.treasury
+            .try_debit(left - 1.0, "Test".to_owned())
+            .unwrap();
+        let before = control(&city, second);
+        let refused = Err(ControlRefusal::InsufficientFunds);
+        assert_eq!(city.toggle_roundabout(second), refused);
+        assert_eq!(control(&city, second), before);
+        let free = city.roads().cells().iter().position(Option::is_none);
+        let refused = Err(ControlRefusal::NoJunction);
+        assert_eq!(city.toggle_roundabout(free.unwrap()), refused);
+        assert_eq!(city.treasury.balance(), 1.0);
+    }
+
+    #[test]
+    fn a_loaded_city_with_roundabouts_goes_on_in_the_same_way() {
+        let mut city = City::living().ok().unwrap();
+        let cells: Vec<_> = city
+            .network()
+            .junctions()
+            .iter()
+            .map(|it| it.cell)
+            .collect();
+        let built = cells
+            .iter()
+            .filter(|&&it| city.toggle_roundabout(it).is_ok());
+        assert!(built.count() > 2);
+        let run = |city: &mut City| (0..150).for_each(|_| city.step().unwrap());
+        let save = |city: &City| serde_json::to_vec(&city.saved()).unwrap();
+        run(&mut city);
+        let text = save(&city);
+        let mut loaded = City::load(&text).ok().unwrap();
+        assert!(text == save(&loaded));
+        run(&mut city);
+        run(&mut loaded);
+        assert!(save(&city) == save(&loaded));
     }
 }

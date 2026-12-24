@@ -158,6 +158,8 @@
 
 **Replay** — reconstruction of simulation evolution using deterministic initial state and ordered inputs.
 
+**Roundabout** — an intersection where vehicles from all streets enter at once and let those who go around pass. See [Roundabouts](../TRN03_ROUNDABOUTS.md).
+
 **Earthworks** - paid terrain cut or fill, measured in cubic meters. Leveling uses the selected tile height; imported fill and hauled spoil are included in the quote.
 
 **Buildability permission** - authored permission retained separately from derived slope and permanent-water exclusions. Earthworks can recover a slope exclusion but cannot grant an authored prohibition.
