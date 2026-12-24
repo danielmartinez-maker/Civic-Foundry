@@ -25,7 +25,7 @@ use crate::layers::{Drawn, Fabric};
 use crate::map::{Cell, Gesture};
 use crate::menu::{self, Guide};
 use crate::page;
-use crate::storage::Storage;
+use crate::storage::{self, Storage};
 
 /// The longest time between two frames that the city catches up on.
 const LONGEST_FRAME_MS: f64 = 250.0;
@@ -45,6 +45,7 @@ pub struct App {
     /// Changes whenever the player changed the city.
     pub edits: u64,
     pub needs_frame: bool,
+    pub is_always_day: bool,
     /// How often the map was drawn.
     pub frames: u64,
     /// After a tick failed, until the player opens another city.
@@ -103,6 +104,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         last_frame_ms: now(),
         edits: 0,
         needs_frame: true,
+        is_always_day: storage::is_always_day(),
         frames: 0,
         is_broken: false,
         round: None,
@@ -242,6 +244,9 @@ impl App {
         self.show_policy();
         self.show_inspector();
         self.show_legend();
+        if self.is_always_day {
+            page::set_value("#daylight", storage::ALWAYS_DAY);
+        }
         self.open_menu(true);
     }
 
@@ -338,6 +343,9 @@ impl App {
             screen: Point::new(width, height),
             edits: self.edits,
         };
+        // Colors that mean something must look the same at any time.
+        let has_layer = self.view.is_some() || self.fabric.is_some();
+        self.show.has_nights = !self.is_always_day && !has_layer;
         let is_new = self.show.update(&self.city, &wish);
         self.draw_homes(self.lay(), (width, height));
         if !is_new && !self.needs_frame {
@@ -351,6 +359,8 @@ impl App {
         }
         let density = page::window().device_pixel_ratio().max(1.0);
         let camera = &self.show.camera;
-        self.painter.draw(&mesh, camera, (width, height), density);
+        let daylight = self.show.daylight();
+        self.painter
+            .draw(&mesh, camera, daylight, (width, height), density);
     }
 }

@@ -13,7 +13,7 @@ pub type Light = [f64; 3];
 const GRASS: Light = [0.475, 0.606, 0.292];
 
 /// Smooth, from -1 to 1.
-fn noise(x: f64, y: f64, frequency: f64, seed: i64) -> f64 {
+pub fn noise(x: f64, y: f64, frequency: f64, seed: i64) -> f64 {
     let (x, y) = (x * frequency + 1000.0, y * frequency + 1000.0);
     let (column, row) = (x.floor(), y.floor());
     let ease = |it: f64| it * it * (3.0 - 2.0 * it);
@@ -30,17 +30,17 @@ fn noise(x: f64, y: f64, frequency: f64, seed: i64) -> f64 {
     above * (1.0 - dy) + below * dy
 }
 
-fn blend(from: Light, to: Light, share: f64) -> Light {
+pub fn blend(from: Light, to: Light, share: f64) -> Light {
     let share = share.clamp(0.0, 1.0);
     [0, 1, 2].map(|at| from[at] * (1.0 - share) + to[at] * share)
 }
 
-fn scaled(light: Light, by: f64) -> Light {
+pub fn scaled(light: Light, by: f64) -> Light {
     light.map(|it| it * by)
 }
 
 /// 1 between two distances and 0 elsewhere, with soft edges.
-fn soft_band(distance: f64, from: f64, to: f64, soft: f64) -> f64 {
+pub fn soft_band(distance: f64, from: f64, to: f64, soft: f64) -> f64 {
     let rise = ((distance - from) / soft + 0.5).clamp(0.0, 1.0);
     rise * ((to - distance) / soft + 0.5).clamp(0.0, 1.0)
 }

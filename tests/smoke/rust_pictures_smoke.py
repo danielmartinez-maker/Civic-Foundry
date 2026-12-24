@@ -114,6 +114,45 @@ def check_renovation(game) -> None:
     assert ImageChops.difference(*looks).getbbox(), "a renovation looks like nothing"
 
 
+def check_nights(game) -> None:
+    """Runs last, as it loads the page again."""
+    page = game.page
+    light = page.get_by_test_id("daylight")
+    # An earlier check left it on, and layers are always shown by day.
+    page.get_by_test_id("service-overlay").select_option("none")
+
+    def brightness() -> float:
+        page.wait_for_timeout(200)
+        game.settle()
+        image = picture(game).crop((400, 300, 1100, 800)).resize((1, 1), Image.Resampling.BOX)
+        return sum(image.getpixel((0, 0))) / 3
+
+    save = game.save()
+    save["clock"]["tick"] = 0
+    game.load(save)
+    game.call("lookAt", 12, 10)
+    day = brightness()
+    save["clock"]["tick"] = 1500
+    game.load(save)
+    game.call("lookAt", 12, 10)
+    assert game.state()["hour"] > 21, game.state()["hour"]
+    night = brightness()
+    picture(game).save(OUTPUT / "night.png")
+    assert night < day * 0.7, (night, day)
+    layer = page.get_by_test_id("traffic-overlay")
+    layer.select_option("congestion")
+    assert brightness() > day * 0.8, "a layer is hard to read at night"
+    layer.select_option("none")
+    assert abs(brightness() - night) < 3
+    light.select_option("always-day")
+    assert abs(brightness() - day) < 5, "it is not day"
+    page.reload()
+    page.wait_for_function("() => window.__civicApp")
+    assert game.state()["isAlwaysDay"], "the choice was forgotten"
+    assert light.input_value() == "always-day"
+    assert game.save()["clock"].keys() == save["clock"].keys(), "light is not part of a city"
+
+
 def main() -> None:
     OUTPUT.mkdir(parents=True, exist_ok=True)
     with open_game(1720, 1080, start="play-living") as game:
@@ -135,6 +174,7 @@ def main() -> None:
             capture(game, layer, (site["x"], site["y"]))
             assert ImageChops.difference(plain, picture(game)).getbbox(), layer
         check_signals(game)
+        check_nights(game)
     print("RUST_PICTURES_SMOKE_PASS", {"output": str(OUTPUT)})
 
 

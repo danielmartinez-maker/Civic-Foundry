@@ -26,6 +26,10 @@ The Electron process is a local application host only. It does not own simulatio
 
 Players run the Rust game in `engine/prism/`, compiled to WebAssembly. Its crates are `domain` (saves and shared types), `world` (ground, water and climate), `city` (the simulation), `game` (texts of panels and what the map shows, without a browser) and `web` (the page and WebGL). This page uses the names that the systems had in the TypeScript game, which is [retired](adr/0005-retire-typescript.md). [Prism in Rust](PRISM_RUST.md#where-the-systems-of-the-old-game-are) says where each now is.
 
+## Maps that ship with the game
+
+`city/src/maps.rs` makes each map as a terrain raster from a fixed seed, with arithmetic and square roots only, so that all machines get the same bits. `City::mountain_valley()` founds a city on it in the way of an imported raster. A save holds the land itself and `mountain-valley` as its scenario, so later changes to the map do not reach cities that were begun on it.
+
 ## Populated sandbox
 
 `SimulationCore.createLivingCity()` builds a separate candidate from the starter road grid with 500,000 in initial funds. It establishes 40 occupied frontage sites using the building and cadastre APIs, initializes 160 residents and reconciles housing. Utilities, services and four stops go through normal paid commands. The existing scheduler runs 110 ticks before play, including the first travel demand update. No scenario-specific tick rules, trip generators, checkpoints or save fields are added.

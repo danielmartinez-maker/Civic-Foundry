@@ -8,6 +8,7 @@ use prism_domain::math::{cos, exp, sin};
 
 use super::art::{Picture, visual_hash};
 use super::camera::Point;
+use super::daylight::Glow;
 use super::drawing::{Drawing, Outline, see_through, solid, stroke};
 use super::extras::{PEOPLE_ANGLES, PERSON, Person, angle};
 use super::look::{Cut, Dyes, Shown, of_worker};
@@ -64,6 +65,10 @@ pub struct Scenery {
     pub back: Drawing,
     pub shown: Vec<Shown>,
     pub front: Drawing,
+    /// Lamps, which stay as they are at night.
+    pub lamps: Drawing,
+    /// Light from them.
+    pub glows: Vec<Glow>,
     /// People in front of everything else.
     pub people: Vec<Shown>,
     pub top: Drawing,

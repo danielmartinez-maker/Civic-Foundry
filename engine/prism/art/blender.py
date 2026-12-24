@@ -92,16 +92,38 @@ def render(path):
     tint.attribute_name = 'tint'
     join(tint.outputs['Color'], node.inputs['Base Color'])
 
-    def mark(color):
+    def mark(color, panes=None):
         material = bpy.data.materials.new('Mark')
         material.use_nodes = True
         nodes, join = material.node_tree.nodes, material.node_tree.links.new
         light = nodes.new('ShaderNodeEmission')
         light.inputs['Color'].default_value = (*color, 1)
+        if panes:
+            place, noise, tone = nodes.new('ShaderNodeTexCoord').outputs['Object'], nodes.new('ShaderNodeTexWhiteNoise'), nodes.new('ShaderNodeValToRGB')
+            for action, value in (('SUBTRACT', panes['from']), ('DIVIDE', panes['size']), ('FLOOR', None), ('ADD', (panes['seed'],) * 3)):
+                step = nodes.new('ShaderNodeVectorMath')
+                step.operation = action
+                join(place, step.inputs[0])
+                if value:
+                    step.inputs[1].default_value = value
+                place = step.outputs[0]
+            join(place, noise.inputs['Vector'])
+            join(noise.outputs['Value'], tone.inputs[0])
+            levels, stops = panes['levels'], tone.color_ramp.elements
+            tone.color_ramp.interpolation = 'CONSTANT'
+            stops.remove(stops[1])
+            for at, level in enumerate(levels):
+                stop = stops[0] if at == 0 else stops.new(at / len(levels))
+                stop.color = (level, level, level, 1)
+            most = nodes.new('ShaderNodeVectorMath')
+            most.operation = 'MAXIMUM'
+            join(tone.outputs['Color'], most.inputs[0])
+            most.inputs[1].default_value = color
+            join(most.outputs[0], light.inputs['Color'])
         join(light.outputs[0], next(it for it in nodes if it.type == 'OUTPUT_MATERIAL').inputs['Surface'])
         return material
 
-    marks = [mark(it['dye']) for it in job['paints']]
+    marks = [mark(it['dye'], it['panes']) for it in job['paints']]
     no_mark = mark((0, 0, 0))
     paints, lawns = [paint(it) for it in job['paints']], [lawn(it) for it in job['lawns']]
 

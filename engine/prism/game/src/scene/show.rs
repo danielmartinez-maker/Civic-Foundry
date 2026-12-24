@@ -16,6 +16,7 @@ use prism_domain::math::hypot;
 
 use super::art::{Catalog, Picture, SCALE, Sheet, Stage};
 use super::camera::{Camera, Lay, Point, TILE_HEIGHT, TILE_WIDTH};
+use super::daylight::{Daylight, Glow, Lamp, hour};
 use super::drawing::{Drawing, Outline, see_through, solid, stroke};
 use super::ground::{Ground, Tile};
 use super::look::Shown;
@@ -84,6 +85,9 @@ pub enum Part<'a> {
     Shown(Shown),
     /// Moved to a point after it was scaled.
     Drawing(&'a Drawing, Point, f64),
+    /// The same, but night does not make it darker.
+    Bright(&'a Drawing, Point, f64),
+    Glows(&'a [Glow]),
     /// Lies on the screen instead of the map.
     Fixed(&'a Drawing),
 }
@@ -166,6 +170,8 @@ struct Moment {
     lamps: Vec<Option<Lamps>>,
     selected: Option<(usize, usize)>,
     path: Vec<(usize, usize)>,
+    /// `None` if it is always day.
+    hour: Option<f64>,
 }
 
 pub struct Show {
@@ -231,6 +237,11 @@ pub struct Show {
     /// What to draw in place of some objects, by their position.
     scenes: HashMap<usize, Scenery>,
     loose: Vec<Loose>,
+    /// Whether days end.
+    pub has_nights: bool,
+    street_lamps: Vec<Lamp>,
+    /// Light of lamps and vehicles on the ground.
+    glows: Vec<Glow>,
 }
 
 impl Default for Show {
@@ -288,6 +299,9 @@ impl Default for Show {
             work_time: 0.0,
             scenes: HashMap::new(),
             loose: Vec::new(),
+            has_nights: false,
+            street_lamps: Vec::new(),
+            glows: Vec::new(),
         }
     }
 }
@@ -300,7 +314,8 @@ impl Show {
             // Everything has its place already.
             Supply::Expected => {
                 self.version += 1;
-                self.is_ground_old |= matches!(sheet, Sheet::Terrain | Sheet::Ground);
+                self.is_ground_old |=
+                    matches!(sheet, Sheet::Terrain | Sheet::Ground | Sheet::Nature);
             }
             _ => self.basis = None,
         }
@@ -343,7 +358,7 @@ impl Show {
         let (art, mut camera) = (self.art.clone(), self.camera);
         let (sheets, needs, asked) = (self.sheets, self.needs, self.asked);
         camera.cancel_focus();
-        let (version, counts) = (self.version, self.counts);
+        let (version, counts, has_nights) = (self.version, self.counts, self.has_nights);
         *self = Self {
             art,
             sheets,
@@ -352,6 +367,7 @@ impl Show {
             camera,
             version,
             counts,
+            has_nights,
             ..Self::default()
         };
     }
@@ -537,6 +553,7 @@ impl Show {
             if art.is_rich() {
                 let lay = self.lay;
                 self.wear = roads.iter().map(|it| marks::wear(it, lay)).collect();
+                self.street_lamps = Lamp::all(city, lay);
             }
             self.roads = self.place(roads, false);
         }
@@ -817,6 +834,7 @@ impl Show {
             beacons: has_beacons.then(|| is_running.then(|| Beacon::frame(wish.now_ms))),
             selected: wish.selected,
             path: wish.path.to_vec(),
+            hour: self.has_nights.then(|| hour(city.tick)),
         }
     }
 
@@ -926,6 +944,11 @@ impl Show {
         drawing
     }
 
+    /// How everything is lit.
+    pub fn daylight(&self) -> Daylight {
+        self.moment.hour.map_or(Daylight::NOON, Daylight::at_hour)
+    }
+
     /// Everything to draw, from back to front.
     pub fn frame(&self) -> Vec<Part<'_>> {
         let view = self.view(self.moment.screen);
@@ -934,8 +957,19 @@ impl Show {
             Part::Drawing(drawing, Point::new(0.0, 0.0), 1.0)
         }
         let mut parts = vec![whole(&self.ground.base)];
-        for chunk in &self.ground.chunks {
-            if chunk.bounds.touches(view) {
+        let chunks = self.ground.chunks.iter();
+        let chunks: Vec<_> = chunks.filter(|it| it.bounds.touches(view)).collect();
+        if self.art.is_rich() {
+            parts.extend(chunks.iter().map(|it| Part::Tiles(&it.tiles)));
+            for chunk in &chunks {
+                parts.push(Part::Tiles(&chunk.patches));
+                parts.push(whole(&chunk.surface));
+                if has_waves {
+                    parts.push(whole(&chunk.waves));
+                }
+            }
+        } else {
+            for chunk in chunks {
                 parts.push(Part::Tiles(&chunk.tiles));
                 parts.push(whole(&chunk.surface));
                 if has_waves {
@@ -960,19 +994,23 @@ impl Show {
         let shadows = self.shadows.iter().filter(is_visible);
         parts.extend(shadows.map(|it| self.lay_out(it, true)));
         parts.push(whole(&self.plain_shadows));
+        parts.push(Part::Glows(&self.glows));
         if is_rich {
             parts.extend(self.stand_out());
         } else {
             parts.extend(self.plain_objects());
         }
         for drawing in [&self.dots, &self.lights, &self.way, &self.chart.1] {
-            parts.push(whole(drawing));
+            parts.push(Part::Bright(drawing, Point::new(0.0, 0.0), 1.0));
         }
         parts.push(Part::Fixed(&self.edge));
         parts.push(Part::Fixed(&self.selection));
         parts.retain(|part| match part {
             Part::Tiles(tiles) => !tiles.is_empty(),
-            Part::Drawing(drawing, ..) | Part::Fixed(drawing) => !drawing.0.is_empty(),
+            Part::Drawing(drawing, ..) | Part::Bright(drawing, ..) | Part::Fixed(drawing) => {
+                !drawing.0.is_empty()
+            }
+            Part::Glows(glows) => !glows.is_empty(),
             Part::Shown(shown) => shown.opacity > 0.0,
             Part::Picture(..) => true,
         });
