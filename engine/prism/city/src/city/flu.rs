@@ -17,7 +17,7 @@ impl City {
 
     /// When the flu comes that people know of.
     pub fn coming_flu(&self) -> Option<u64> {
-        flu::coming(self.world.climate().seed, self.tick)
+        flu::coming(self.fate(), self.tick)
     }
 
     /// Has clinics and hospitals vaccinate people each autumn and winter from now on.
@@ -36,7 +36,7 @@ impl City {
 
     pub(super) fn spread_flu(&mut self, tick: u64) {
         let homes = self.flu_homes();
-        self.flu.advance(self.world.climate().seed, tick, &homes);
+        self.flu.advance(self.fate(), tick, &homes);
     }
 
     /// In the order of their cells.

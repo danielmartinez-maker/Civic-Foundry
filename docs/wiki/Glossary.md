@@ -184,6 +184,8 @@
 
 **City news** — the list of all problems a city has now, and of those that are over.
 
+**Difficulty** — how much money a new city has and how often trouble comes to it: easy, normal or hard. In the sandbox, money does not run out and there is no such trouble.
+
 **Drought** — months in which it hardly rains, so that lakes, rivers, streams and wells yield less water.
 
 **Flu** — an illness of some winters that spreads between homes, workplaces and schools.

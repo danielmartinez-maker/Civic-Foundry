@@ -48,17 +48,20 @@ impl Default for Health {
     }
 }
 
-/// The storm of now, and how long what breaks then takes to repair.
+/// What makes breakdowns likely now, and how long repairs take.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Gale {
-    /// From 0 for calm weather to 1 for the worst.
-    pub strength: f64,
+pub struct Perils {
+    /// How often things break down by themselves, as a multiple of the usual.
+    pub trouble: f64,
+    /// From 0 for calm weather to 1 for the worst storm.
+    pub storm: f64,
     pub repair_ticks: u64,
 }
 
-impl Gale {
-    pub const CALM: Self = Self {
-        strength: 0.0,
+impl Perils {
+    pub const USUAL: Self = Self {
+        trouble: 1.0,
+        storm: 0.0,
         repair_ticks: REPAIR_TICKS,
     };
 }
@@ -99,7 +102,7 @@ impl Health {
     /// Lets time pass until the check at `tick`. `load` is how much it is used and `unpaid`
     /// the share of its bills that the city could not pay, both from 0 to 1. `luck` is a
     /// random number from 0 to 1.
-    pub fn check(&mut self, tick: u64, load: f64, unpaid: f64, luck: f64, gale: Gale) {
+    pub fn check(&mut self, tick: u64, load: f64, unpaid: f64, luck: f64, perils: Perils) {
         if let Some(ready) = self.repaired_tick {
             if tick >= ready {
                 self.repaired_tick = None;
@@ -109,8 +112,10 @@ impl Health {
         }
         let wear = (AGE_WEAR + USE_WEAR * load) * (1.0 + unpaid);
         self.condition = f64::max(0.0, round3(self.condition - wear));
-        if luck < chance(self.condition) + storms::chance(self.condition, gale.strength) {
-            self.repaired_tick = Some(tick + gale.repair_ticks);
+        if luck
+            < perils.trouble * chance(self.condition) + storms::chance(self.condition, perils.storm)
+        {
+            self.repaired_tick = Some(tick + perils.repair_ticks);
         }
     }
 
@@ -172,6 +177,26 @@ pub fn luck(seed: u32, facility_id: &str, tick: u64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn harder_cities_have_more_breakdowns() {
+        let breaks = |trouble, luck| {
+            let mut health = Health {
+                condition: 40.0,
+                repaired_tick: None,
+            };
+            let perils = Perils {
+                trouble,
+                ..Perils::USUAL
+            };
+            health.check(10, 0.0, 0.0, luck, perils);
+            health.is_broken()
+        };
+        let usual = chance(40.0);
+        assert!(breaks(1.0, usual * 0.9) && !breaks(1.0, usual * 1.2));
+        assert!(breaks(1.4, usual * 1.2));
+        assert!(!breaks(0.5, usual * 0.9) && breaks(0.5, usual * 0.4));
+    }
     use crate::city::{City, CityError};
     use crate::power::StationStatus;
     use crate::utilities::Utility;
@@ -226,14 +251,14 @@ mod tests {
         let after = |load, unpaid| {
             let mut health = worn(100.0);
             for check in 1..=100 {
-                health.check(check * TICKS_PER_CHECK, load, unpaid, 1.0, Gale::CALM);
+                health.check(check * TICKS_PER_CHECK, load, unpaid, 1.0, Perils::USUAL);
             }
             health.condition
         };
         assert_eq!((after(0.0, 0.0), after(1.0, 0.0)), (97.0, 90.0));
         assert_eq!(after(1.0, 1.0), 80.0);
         let mut old = worn(0.05);
-        old.check(10, 1.0, 1.0, 1.0, Gale::CALM);
+        old.check(10, 1.0, 1.0, 1.0, Perils::USUAL);
         assert_eq!(old, worn(0.0));
     }
 
@@ -243,10 +268,10 @@ mod tests {
         assert!(chance(60.0) > 0.0 && chance(20.0) > chance(60.0));
         assert_eq!(chance(0.0), MOST_CHANCE);
         let mut good = worn(90.0);
-        good.check(10, 1.0, 0.0, 0.0, Gale::CALM);
+        good.check(10, 1.0, 0.0, 0.0, Perils::USUAL);
         assert!(!good.is_broken());
         let mut bad = worn(40.0);
-        bad.check(10, 1.0, 0.0, 0.0, Gale::CALM);
+        bad.check(10, 1.0, 0.0, 0.0, Perils::USUAL);
         assert_eq!(bad.repaired_tick, Some(10 + REPAIR_TICKS));
     }
 
@@ -256,9 +281,9 @@ mod tests {
             condition: 40.0,
             repaired_tick: Some(130),
         };
-        health.check(120, 1.0, 1.0, 0.0, Gale::CALM);
+        health.check(120, 1.0, 1.0, 0.0, Perils::USUAL);
         assert_eq!((health.condition, health.repaired_tick), (40.0, Some(130)));
-        health.check(130, 1.0, 1.0, 0.0, Gale::CALM);
+        health.check(130, 1.0, 1.0, 0.0, Perils::USUAL);
         assert_eq!(health, worn(40.0 + REPAIR_GAIN));
     }
 

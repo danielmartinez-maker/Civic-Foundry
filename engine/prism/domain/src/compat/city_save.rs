@@ -10,6 +10,7 @@ use crate::cadastre::types::CadastralSnapshot;
 use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
 use crate::cooling_centers::SavedCoolingCenters;
+use crate::difficulty::Difficulty;
 use crate::economy::{Employment, SavedAccounts, SavedEconomy, SavedUnemployment};
 use crate::elections::SavedElection;
 use crate::error::P2AError;
@@ -211,6 +212,9 @@ pub struct SavedCity {
     /// Absent if public buildings never opened to people in the heat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cooling_centers: Option<SavedCoolingCenters>,
+    /// Absent at the usual level.
+    #[serde(default, skip_serializing_if = "Difficulty::is_usual")]
+    pub difficulty: Difficulty,
     /// Whether everyone has to save water. Absent if not.
     #[serde(
         default,
@@ -1373,6 +1377,7 @@ pub struct ImportedCity {
     pub elections: Vec<SavedElection>,
     pub water_charges: Option<SavedWaterCharges>,
     pub cooling_centers: Option<SavedCoolingCenters>,
+    pub difficulty: Difficulty,
     pub is_saving_water: bool,
     pub storm_crews: Option<SavedStormCrews>,
     pub flu: Option<SavedFlu>,
@@ -1657,6 +1662,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         elections: save.elections.unwrap_or_default(),
         water_charges: save.water_charges,
         cooling_centers: save.cooling_centers,
+        difficulty: save.difficulty,
         is_saving_water: save.is_saving_water,
         storm_crews: save.storm_crews,
         flu: save.flu,

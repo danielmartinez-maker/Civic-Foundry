@@ -14,6 +14,7 @@ pub mod cooling_centers;
 pub mod coverage;
 pub mod demand;
 pub mod developers;
+pub mod difficulty;
 pub mod dispatch;
 pub mod droughts;
 pub mod economy;

@@ -4,7 +4,7 @@
 use crate::cooling_centers::RELIEF;
 use prism_world::js_math::{clamp01, round};
 
-use crate::weather::hash_unit;
+use crate::weather::{Fate, hash_unit};
 
 const TICKS_PER_YEAR: u64 = 600;
 /// Summer, in ticks of the year.
@@ -53,9 +53,10 @@ pub struct HeatRisk {
 
 impl HeatWave {
     /// The heat wave of a year, if there is one.
-    fn of_year(seed: u32, year: u64) -> Option<Self> {
-        let roll = |what| hash_unit(seed, year, what);
-        if roll("heat-wave") >= FREQUENCY {
+    fn of_year(fate: impl Into<Fate>, year: u64) -> Option<Self> {
+        let fate = fate.into();
+        let roll = |what| hash_unit(fate.seed, year, what);
+        if !fate.brings("heat-wave", year, FREQUENCY) {
             return None;
         }
         let pick = |what, range: u64| (roll(what) * (range + 1) as f64) as u64;
@@ -72,14 +73,14 @@ impl HeatWave {
     }
 
     /// The one that lasts now.
-    pub fn at(seed: u32, tick: u64) -> Option<Self> {
-        let wave = Self::of_year(seed, tick / TICKS_PER_YEAR)?;
+    pub fn at(fate: impl Into<Fate>, tick: u64) -> Option<Self> {
+        let wave = Self::of_year(fate, tick / TICKS_PER_YEAR)?;
         (wave.start..wave.end).contains(&tick).then_some(wave)
     }
 
     /// The one that people know will come.
-    pub fn coming(seed: u32, tick: u64) -> Option<Self> {
-        let wave = Self::of_year(seed, tick / TICKS_PER_YEAR)?;
+    pub fn coming(fate: impl Into<Fate>, tick: u64) -> Option<Self> {
+        let wave = Self::of_year(fate, tick / TICKS_PER_YEAR)?;
         let known = wave.start.saturating_sub(NOTICE)..wave.start;
         known.contains(&tick).then_some(wave)
     }

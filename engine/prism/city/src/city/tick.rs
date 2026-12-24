@@ -70,6 +70,7 @@ impl City {
             self.check_utilities(tick);
         }
         self.settle_buildings();
+        self.refill_treasury();
         Ok(())
     }
 

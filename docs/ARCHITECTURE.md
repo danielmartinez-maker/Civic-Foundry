@@ -565,6 +565,10 @@ Nothing stores storms. `Storm` in `engine/prism/city/src/storms.rs` works out fr
 
 `Undo` in `engine/prism/game/src/undo.rs` keeps the save of the city from before each edit with a tool, for a year of the game. Taking an edit back loads that save, and the page replaces its city with the result, as it does for a save that a player opens. It never changes part of a city, so no system has to know how to reverse an edit. The steps are not saved. See [Undo](UX02_UNDO.md).
 
+## Difficulty
+
+`City` owns how hard it is, as a `Difficulty`, which only `City::begin` sets. `engine/prism/city/src/difficulty.rs` has what each level means. `City::fate` joins the level with the seed of the map to a `Fate`, and heat waves, droughts, storms and the flu ask that whether they come, so none of them knows of levels. The treasury only changes with postings, also in the sandbox. See [Difficulty and sandbox](GAM01_DIFFICULTY.md).
+
 ## Save slots
 
 `engine/prism/web/src/slots.rs` is the only code that touches the database `civic-foundry` of the browser. It keeps saves as `City::save_file` writes them and opens them with `City::load`. `engine/prism/game/src/slots.rs` decides what a click does and has no access to the city other than to read its numbers for the list. The regular save stays with `web/src/storage.rs`. See [Save slots](GAM01_SAVE_SLOTS.md).

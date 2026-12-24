@@ -164,6 +164,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Goals (only this game has that) | `city/src/goals.rs`, `city/src/city/goals.rs`, `game/src/panels/goals.rs` | none |
 | Undo (only this game has that) | `game/src/undo.rs`, `web/src/city.rs` | none |
 | Save slots and autosave (only this game has that) | `game/src/slots.rs`, `web/src/slots.rs` | none |
+| Difficulty and sandbox (only this game has that) | `domain/src/difficulty.rs`, `city/src/difficulty.rs`, `city/src/city/difficulty.rs`, `game/src/panels/difficulty.rs` | none |
 | Previews of edits (only this game has that) | `game/src/preview.rs`, `web/src/preview.rs` | none |
 | Places to park, who has them, what they cost, and rules for kerbs | `city/src/parking.rs`, `city/src/city/parking.rs`, `domain/src/parking.rs` | `ParkingAuthoritySystem` and `deriveParkingFacilities` in `simulation/transportation/`, `advanceParking` in `SimulationCoreBase.ts` |
 | Who goes to work and to shops, whether they walk, cycle, take transit or drive, and where they cross streets | `city/src/travel/`, `city/src/city/travel.rs`, `domain/src/travel.rs` | `simulation/mobility/`, `TripGenerationSystem.ts`, `MultimodalRoutingGraph.ts`, `JourneyPlanner.ts`, and `generalizedTravelCost` in `SimulationCoreBase.ts` |

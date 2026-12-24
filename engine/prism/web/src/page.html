@@ -106,6 +106,7 @@
       </section>
       <section class="dock-page" id="dock-city" data-dock="city" hidden>
         <h2>City</h2>
+        <p class="legend" data-difficulty-status data-testid="difficulty-status"></p>
         <section class="economy-summary" aria-label="Public opinion"><h3>Public opinion</h3><div data-opinion data-testid="public-opinion"></div></section>
         <section class="economy-summary" aria-label="Goals"><h3>Goals</h3><div data-goals data-testid="goals"></div></section>
         <section class="economy-summary" aria-label="Weather"><h3>Weather</h3><div data-weather data-testid="weather"></div>
@@ -262,7 +263,15 @@
             <div class="hud-stat"><span>Imports / exports</span><strong data-hud="trade">—</strong></div>
           </section>
         </div>
-        <details class="panel-section"> <summary>Start from a local terrain raster</summary> <p class="legend" id="terrain-import-help">Choose a Civic Foundry terrain JSON (up to 1 MiB). Elevation and water come from your file; soils, groundwater and other layers are simulated. Starting replaces unsaved play, not your saved city.</p> <label for="local-terrain-raster">Terrain raster JSON</label> <input id="local-terrain-raster" type="file" accept=".json,application/json" aria-describedby="terrain-import-help"> <button type="button" class="action-btn" data-action="download-terrain-example">Download example terrain</button> <p data-terrain-import-status role="status"></p> <button type="button" class="action-btn" data-action="start-imported-city" disabled>Start imported city</button> </details>
+        <details class="panel-section"> <summary>Start from a local terrain raster</summary> <p class="legend" id="terrain-import-help">Choose a Civic Foundry terrain JSON (up to 1 MiB). Elevation and water come from your file; soils, groundwater and other layers are simulated. Starting replaces unsaved play, not your saved city.</p> <label for="local-terrain-raster">Terrain raster JSON</label> <input id="local-terrain-raster" type="file" accept=".json,application/json" aria-describedby="terrain-import-help"> <button type="button" class="action-btn" data-action="download-terrain-example">Download example terrain</button> <label class="field-row">
+            <span>Difficulty</span>
+            <select data-import-difficulty>
+              <option value="sandbox">Sandbox</option>
+              <option value="easy">Easy</option>
+              <option value="usual" selected>Normal</option>
+              <option value="hard">Hard</option>
+            </select>
+          </label> <p data-terrain-import-status role="status"></p> <button type="button" class="action-btn" data-action="start-imported-city" disabled>Start imported city</button> </details>
         <div class="street-policy" data-testid="street-policy">
           <h3>Street policy</h3>
           <label class="field-row">
@@ -752,6 +761,16 @@
   <p class="guide-label">City planning simulator</p>
   <h2 id="menu-title">Civic Foundry</h2>
   <p data-intro></p>
+  <div class="menu-level" data-menu-level>
+    <label for="menu-difficulty">Difficulty</label>
+    <select id="menu-difficulty" data-difficulty data-testid="difficulty" aria-describedby="difficulty-hint">
+      <option value="sandbox">Sandbox</option>
+      <option value="easy">Easy</option>
+      <option value="usual" selected>Normal</option>
+      <option value="hard">Hard</option>
+    </select>
+    <p id="difficulty-hint" data-difficulty-hint aria-live="polite"></p>
+  </div>
   <div class="menu-actions">
     <button type="button" data-do="tutorial">Start tutorial</button>
     <button type="button" data-do="play-living">Play populated city</button>

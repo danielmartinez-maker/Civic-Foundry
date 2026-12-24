@@ -36,6 +36,7 @@ use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
 use crate::coverage::{Access, Classes, Streets, access, schooling};
 use crate::demand::{DemandInput, demand};
 use crate::developers::{Developers, InvalidDevelopers};
+use crate::difficulty::Difficulty;
 use crate::dispatch::send_waiting;
 use crate::droughts::{comfort, thrifty};
 use crate::economy::labor::Pool;
@@ -97,6 +98,7 @@ use saving::{MapOrigin, Papers};
 
 mod breakdowns;
 pub mod building;
+mod difficulty;
 pub mod droughts;
 pub mod earthworks;
 mod elections;
@@ -586,6 +588,7 @@ pub struct City {
     elections: Elections,
     water_charges: WaterCharges,
     cooling_centers: CoolingCenters,
+    difficulty: Difficulty,
     is_saving_water: bool,
     storm_crews: StormCrews,
     flu: Flu,
@@ -838,6 +841,7 @@ impl City {
             elections,
             water_charges,
             cooling_centers,
+            difficulty: saved.difficulty,
             is_saving_water: saved.is_saving_water,
             storm_crews,
             flu,

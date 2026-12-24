@@ -3,11 +3,14 @@
 
 use prism_city::city::City;
 use prism_city::city::sights::StormTest;
+use prism_city::difficulty::Difficulty;
 use prism_city::maps::{VALLEY_ROAD, VALLEY_ROAD_END};
 use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
-use prism_game::panels::{budget, climate, drought, escape, flu, goals, opinion, storms, weather};
+use prism_game::panels::{
+    budget, climate, difficulty, drought, escape, flu, goals, opinion, storms, weather,
+};
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
 use prism_game::undo::Undo;
@@ -24,6 +27,10 @@ const FINDER_ZOOM: f64 = 1.25;
 const MARKET_STREET: (usize, usize) = (56, 36);
 /// Where the road into the valley ends, with the river and the ridge around it.
 const VALLEY: (usize, usize) = (VALLEY_ROAD, VALLEY_ROAD_END + 3);
+/// Where players choose how hard a new city is.
+const DIFFICULTY: &str = "[data-difficulty]";
+/// The same for maps of their own.
+const IMPORT_DIFFICULTY: &str = "[data-import-difficulty]";
 const WARMING: &str = r#"[data-testid="climate-scenario-result"]"#;
 const STORM: &str = r#"[data-testid="storm-surface-result"]"#;
 const IMPORT_STATUS: &str = "[data-terrain-import-status]";
@@ -90,9 +97,17 @@ fn has_way_out(city: &City) -> bool {
     (0..buildable.len()).any(|cell| is_edge(cell) && buildable[cell] != 0)
 }
 
+/// The level that the player chose in a field.
+fn chosen(field: &str) -> Difficulty {
+    let choice = page::find::<Element>(field).map(|it| page::value_of(&it));
+    let choice = choice.and_then(|it| difficulty::of_id(&it));
+    choice.unwrap_or_default()
+}
+
 impl App {
     /// What people think, the weather, droughts, storms and the flu.
     pub fn show_mood(&self) {
+        page::write("[data-difficulty-status]", &difficulty::status(&self.city));
         page::write_html("[data-opinion]", &opinion::html(&self.city));
         page::write_html("[data-weather]", &weather::html(&self.city));
         page::write("[data-cooling-status]", &weather::centers(&self.city));
@@ -265,7 +280,8 @@ impl App {
                 None,
                 "Terrain needs at least one buildable edge cell to add a regional road.",
             ),
-            Ok(city) => {
+            Ok(mut city) => {
+                city.begin(chosen(IMPORT_DIFFICULTY));
                 self.storage.forget_loads();
                 self.open_city(city);
                 self.set_speed(0.0);
@@ -281,11 +297,27 @@ impl App {
         }
     }
 
+    /// Says what the chosen level means.
+    pub fn show_difficulty(&self) {
+        let hint = difficulty::hint(chosen(DIFFICULTY));
+        page::write("[data-difficulty-hint]", hint);
+    }
+
+    /// Makes the starter city behind the menu as hard as chosen. Players can only choose
+    /// before anything has happened in it.
+    pub fn begin_starter(&mut self) {
+        if let Ok(mut city) = City::starter() {
+            city.begin(chosen(DIFFICULTY));
+            self.open_city(city);
+        }
+    }
+
     /// Opens a town that is already full of life. Returns whether that worked.
     pub fn start_living(&mut self) -> bool {
-        let Ok(city) = City::living() else {
+        let Ok(mut city) = City::living() else {
             return false;
         };
+        city.begin(chosen(DIFFICULTY));
         self.storage.forget_loads();
         self.open_city(city);
         self.look_at(MARKET_STREET, false);
@@ -298,9 +330,10 @@ impl App {
 
     /// Opens an empty city in Mountain Valley. Returns whether that worked.
     pub fn start_valley(&mut self) -> bool {
-        let Ok(city) = City::mountain_valley() else {
+        let Ok(mut city) = City::mountain_valley() else {
             return false;
         };
+        city.begin(chosen(DIFFICULTY));
         self.storage.forget_loads();
         self.open_city(city);
         self.set_speed(0.0);

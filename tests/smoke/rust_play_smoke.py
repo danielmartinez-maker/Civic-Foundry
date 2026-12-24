@@ -536,6 +536,53 @@ def check_storms() -> None:
         assert not trees()
 
 
+def check_difficulty() -> None:
+    """Players choose how hard a new city is, and the city stays like that."""
+    # The usual level is what is offered, and leaves nothing in the save.
+    with open_game(start="play") as game:
+        usual = game.save()
+        assert "difficulty" not in usual
+    with open_game(start=None) as game:
+        page = game.page
+        level = page.get_by_test_id("difficulty")
+        expect(level).to_have_value("usual")
+        level.select_option("hard")
+        expect(page.locator("[data-difficulty-hint]")).to_contain_text("Half the money")
+        page.get_by_test_id("start-city").click()
+        save = game.save()
+        assert save["difficulty"] == "hard"
+        assert save["treasury"]["balance"] == usual["treasury"]["balance"] / 2
+        assert save["roads"] == usual["roads"]
+        page.get_by_test_id("tab-city").click()
+        expect(page.get_by_test_id("difficulty-status")).to_contain_text("Hard.")
+        # It is not a choice for a city that is there already.
+        page.locator('[data-do="menu"]').first.click()
+        expect(level).to_be_hidden()
+        page.get_by_test_id("start-city").click()
+        assert game.save()["difficulty"] == "hard"
+        game.load(usual)
+        expect(page.get_by_test_id("difficulty-status")).to_contain_text("Normal.")
+        game.load(save)
+        expect(page.get_by_test_id("difficulty-status")).to_contain_text("Hard.")
+    with open_game(start=None) as game:
+        page = game.page
+        page.get_by_test_id("difficulty").select_option("sandbox")
+        page.locator('#city-menu [data-do="play-living"]').click()
+        save = game.save()
+        assert save["difficulty"] == "sandbox"
+        assert save["treasury"]["balance"] == 100_000_000
+        # Lessons go on with this city.
+        page.get_by_test_id("tab-budget").click()
+        page.locator('#dock-budget [data-do="coach-budget"]').click()
+        assert game.save()["buildings"] == save["buildings"]
+    with open_game(start=None) as game:
+        page = game.page
+        page.get_by_test_id("difficulty").select_option("easy")
+        page.keyboard.press("Escape")
+        expect(page.locator("#city-menu")).to_be_hidden()
+        assert game.save()["difficulty"] == "easy"
+
+
 def check_goals() -> None:
     """A town reaches its first goal, is told so, and keeps it in its save."""
     towns = (ROOT / "engine/prism/game/tests/saves/towns.jsonl").read_text("utf-8").splitlines()
@@ -829,6 +876,7 @@ def main() -> None:
     check_heat_wave()
     check_drought()
     check_storms()
+    check_difficulty()
     check_slots()
     check_flu()
     check_news()
