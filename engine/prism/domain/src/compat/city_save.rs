@@ -210,6 +210,13 @@ pub struct SavedCity {
     /// Absent if public buildings never opened to people in the heat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cooling_centers: Option<SavedCoolingCenters>,
+    /// Whether everyone has to save water. Absent if not.
+    #[serde(
+        default,
+        rename = "waterSaving",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub is_saving_water: bool,
     /// Absent if nobody is ill or immune, and nobody is vaccinated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flu: Option<SavedFlu>,
@@ -1362,6 +1369,7 @@ pub struct ImportedCity {
     pub elections: Vec<SavedElection>,
     pub water_charges: Option<SavedWaterCharges>,
     pub cooling_centers: Option<SavedCoolingCenters>,
+    pub is_saving_water: bool,
     pub flu: Option<SavedFlu>,
     pub goals: Option<SavedGoals>,
     pub services: SavedServices,
@@ -1644,6 +1652,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         elections: save.elections.unwrap_or_default(),
         water_charges: save.water_charges,
         cooling_centers: save.cooling_centers,
+        is_saving_water: save.is_saving_water,
         flu: save.flu,
         goals: save.goals,
         services,

@@ -15,6 +15,7 @@ pub mod coverage;
 pub mod demand;
 pub mod developers;
 pub mod dispatch;
+pub mod droughts;
 pub mod economy;
 pub mod elections;
 pub mod emergencies;

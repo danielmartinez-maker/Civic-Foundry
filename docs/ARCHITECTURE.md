@@ -541,6 +541,10 @@ Nothing stores heat waves. `HeatWave` in `engine/prism/city/src/heat_waves.rs` w
 
 `CoolingCenters` in `engine/prism/city/src/cooling_centers.rs` owns whether public buildings open in heat waves, and what they cost since the last settlement. `Refuge` works out who goes where, from the services, the streets, the risks at home and the power that arrives; nothing stores that. `City::heat_risks` lowers the risk of those who find a place, so that the need for healthcare falls. `Treasury` pays the bill with the services.
 
+## Droughts
+
+Nothing stores droughts. `Drought` in `engine/prism/city/src/droughts.rs` works out from the seed of the map and the year whether and when one comes, and how dry it is. `Sources` in `engine/prism/city/src/water.rs` lowers what sources yield by that, so that the water pass stays the only one that says who gets water. `City` owns whether everyone has to save water, and `Consumer` has what a building needs with that rule. See [Droughts](RSK01_DROUGHTS.md).
+
 ## Flu
 
 `Flu` in `engine/prism/city/src/flu.rs` owns the shares of the residents of each building who are ill or immune, whether the city offers vaccinations, and what those cost since the last settlement. When flu comes follows from the seed of the map and the year. `run_service_round` lets it spread, before the needs of buildings are measured; the sick add to the need for healthcare. `City::attendance` tells the economy how many workers are there. Who lives where still belongs to `Households`, and jobs to the firms.

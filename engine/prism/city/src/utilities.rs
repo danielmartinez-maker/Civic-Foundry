@@ -344,12 +344,8 @@ pub struct Consumer {
     pub definition: &'static Definition,
     /// With cooling.
     pub power_demand: f64,
-}
-
-impl Consumer {
-    pub fn water_demand(&self) -> u64 {
-        self.definition.water_demand as u64
-    }
+    /// Less if everyone has to save water.
+    pub water_demand: u64,
 }
 
 /// Puts row-by-row consumers in the order of the buildings' names.

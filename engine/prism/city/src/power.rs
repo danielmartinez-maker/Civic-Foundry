@@ -86,7 +86,7 @@ pub fn rate(
             let beside = groups.beside(consumer.cell);
             (
                 power.connect(&beside, consumer.power_demand),
-                water.connect(&beside, consumer.definition.water_demand),
+                water.connect(&beside, consumer.water_demand as f64),
             )
         })
         .collect();
@@ -108,7 +108,7 @@ pub fn rate(
                 water: water.ratio(links.1),
             };
             served[0] += consumer.power_demand * rating.power;
-            served[1] += consumer.definition.water_demand * rating.water;
+            served[1] += consumer.water_demand as f64 * rating.water;
             rating
         })
         .collect();

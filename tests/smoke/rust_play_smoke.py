@@ -312,6 +312,42 @@ def check_heat_wave() -> None:
         assert game.save()["coolingCenters"]["owed"] > 0
 
 
+def check_drought() -> None:
+    """A drought is announced, water plants make less in it, and saving water helps."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        drought = page.get_by_test_id("drought")
+        status = drought.locator('[role="status"]')
+        expect(status).to_have_text("No drought in sight.")
+        assert "waterSaving" not in game.save()
+        # An autumn and a winter lie before the next spring at least.
+        for _ in range(200):
+            game.step(50)
+            if "A drought comes in" in status.text_content():
+                break
+        expect(status).to_contain_text("and the city needs")
+        usual = drought.locator(".economy-row").first.text_content()
+        for _ in range(20):
+            game.step(10)
+            if "Drought for another" in status.text_content():
+                break
+        expect(status).to_contain_text("Drought for another")
+        dry = drought.locator(".economy-row").first.text_content()
+        numbers = [int(re.search(r"([\d,]+) /", it)[1].replace(",", "")) for it in (usual, dry)]
+        assert numbers[1] < numbers[0], (usual, dry)
+
+        page.get_by_test_id("water-saving").select_option("saving")
+        expect(page.locator("#notification")).to_contain_text("save water now")
+        expect(page.get_by_test_id("saving-status")).to_contain_text("a fifth less water")
+        assert game.save()["waterSaving"] is True
+        saving = drought.locator(".economy-row").first.text_content()
+        assert saving != dry
+        game.load(game.save())
+        expect(page.get_by_test_id("water-saving")).to_have_value("saving")
+
+
 def check_goals() -> None:
     """A town reaches its first goal, is told so, and keeps it in its save."""
     towns = (ROOT / "engine/prism/game/tests/saves/towns.jsonl").read_text("utf-8").splitlines()
@@ -602,6 +638,7 @@ def main() -> None:
         check_roundabouts(game)
     check_elections()
     check_heat_wave()
+    check_drought()
     check_flu()
     check_news()
     check_goals()

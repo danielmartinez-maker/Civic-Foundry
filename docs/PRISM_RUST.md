@@ -156,6 +156,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Public opinion (only this game has that) | `city/src/opinion.rs`, `city/src/city/opinion.rs`, `game/src/panels/opinion.rs` | none |
 | Elections (only this game has that) | `city/src/elections.rs`, `city/src/city/elections.rs`, `domain/src/elections.rs`, `game/src/panels/elections.rs` | none |
 | Heat waves (only this game has that) | `city/src/heat_waves.rs`, `city/src/city/heat_waves.rs`, `game/src/panels/weather.rs` | none |
+| Droughts (only this game has that) | `city/src/droughts.rs`, `city/src/city/droughts.rs`, `game/src/panels/drought.rs` | none |
 | Cooling centers (only this game has that) | `city/src/cooling_centers.rs`, `city/src/city/heat_waves.rs`, `game/src/panels/weather.rs` | none |
 | Flu (only this game has that) | `city/src/flu.rs`, `city/src/city/flu.rs`, `game/src/panels/flu.rs` | none |
 | City news (only this game has that) | `game/src/news.rs`, `game/src/alerts.rs`, `web/src/hud.rs` | none |

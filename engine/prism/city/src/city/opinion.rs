@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::City;
+use crate::droughts::comfort;
 use crate::homes::{BandProfile, Home};
 use crate::households::members;
 use crate::opinion::{Concern, PublicOpinion, Satisfaction, Tally, with_taxes, with_work};
@@ -82,7 +83,7 @@ impl City {
         set(Concern::Waste, quality.map(|it| it.garbage_cleanliness));
         set(
             Concern::Supply,
-            supplied.map(|it| f64::min(it.power, it.water)),
+            supplied.map(|it| f64::min(it.power, it.water * comfort(self.is_saving_water))),
         );
         set(Concern::Travel, Some(self.person_accessibility()));
         set(Concern::Parks, Some(parks.worth_at(self.streets(), cell)));

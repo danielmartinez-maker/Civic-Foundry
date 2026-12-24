@@ -198,6 +198,7 @@ impl City {
             elections: self.elections.saved(),
             water_charges: self.water_charges.saved(),
             cooling_centers: self.cooling_centers.saved(),
+            is_saving_water: self.is_saving_water,
             flu: self.flu.saved(self.world.terrain().grid.width),
             goals: self.goals.saved(),
             utility_condition: Some(utilities.condition).filter(|it| !it.is_empty()),
