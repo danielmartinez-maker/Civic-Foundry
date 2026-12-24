@@ -23,12 +23,23 @@ fn failed(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
+#[cfg(target_arch = "wasm32")]
+fn target_of(canvas: HtmlCanvasElement) -> Result<wgpu::SurfaceTarget<'static>, String> {
+    Ok(wgpu::SurfaceTarget::Canvas(canvas))
+}
+
+/// The page also compiles without a browser, for checks.
+#[cfg(not(target_arch = "wasm32"))]
+fn target_of(_: HtmlCanvasElement) -> Result<wgpu::SurfaceTarget<'static>, String> {
+    Err("Only browsers have a canvas.".into())
+}
+
 impl Screen {
     /// Fails where there is no WebGPU, and says why.
     pub async fn start(canvas: HtmlCanvasElement) -> Result<Self, String> {
         let (width, height) = (canvas.width().max(1), canvas.height().max(1));
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let target = wgpu::SurfaceTarget::Canvas(canvas);
+        let target = target_of(canvas)?;
         let surface = instance.create_surface(target).map_err(failed)?;
         let wish = wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,

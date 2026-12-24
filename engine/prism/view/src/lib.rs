@@ -9,7 +9,6 @@ pub mod lists;
 #[cfg(all(target_arch = "wasm32", feature = "page"))]
 mod page;
 pub mod painter;
-#[cfg(target_arch = "wasm32")]
 pub mod screen;
 pub mod stage;
 pub mod sun;
