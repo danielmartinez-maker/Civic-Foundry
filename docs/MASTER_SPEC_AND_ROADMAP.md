@@ -199,7 +199,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | ARC-05 | AVAILABLE | - | - | - | - | interiors as occupancy abstractions; modular asset kits | - |
 | ARC-06 | AVAILABLE | - | - | - | - | asset metadata and licensing | - |
 | INT-01 | AVAILABLE | - | - | - | - | Airports, runways, gates, airline schedules, seaports, berths, container yards, customs, intermodal rail, international passengers, tariffs, exchange-rate scenarios, external demand, trade corridors | - |
-| RSK-01 | AVAILABLE | - | - | - | - | Floods, drought, storms, heatwaves, earthquakes, wildfires, industrial incidents, epidemics, blackouts; evacuation routes | - |
+| RSK-01 | CLAIMED | 49560 | Claude | 2026-12-24T07:00:22Z | feature/rsk-01-49560-heat-waves | Heat waves in the Rust game: in some summers, by the seed of the map, it gets several degrees hotter for a while. Cooling then takes more power, and residents need more healthcare, above all the elderly and those in built-up places without green. The game warns of a heat wave before it starts, and the Inspector and a map layer show who is at risk. Worked out from the seed and the tick, so nothing is saved. Out of scope: all other hazards, evacuation and shelters. | - |
 | RSK-02 | AVAILABLE | - | - | - | - | shelters; emergency budgets | - |
 | RSK-03 | AVAILABLE | - | - | - | - | insurance and recovery; resilience standards | - |
 | RSK-04 | AVAILABLE | - | - | - | - | reconstruction | - |
