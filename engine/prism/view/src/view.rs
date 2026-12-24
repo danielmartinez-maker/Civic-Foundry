@@ -144,7 +144,12 @@ impl View {
                 sight,
                 eye: eye.at,
                 focal,
-                simpler: usize::from(at < SHADOWS),
+                // Only the nearest shadows are sharp enough to show small parts.
+                simpler: match at {
+                    0 => 1,
+                    _ if at < SHADOWS => 2,
+                    _ => 0,
+                },
             };
             pass.batches = choose(
                 &self.standing,

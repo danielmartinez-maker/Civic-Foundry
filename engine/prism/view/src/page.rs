@@ -28,7 +28,6 @@ pub struct CityView {
     painter: Painter,
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
-    card: String,
     /// Instead of the clock of the city.
     hour: Option<f32>,
     work: Work,
@@ -89,7 +88,6 @@ impl CityView {
         let view = View::new(&city);
         painter.open(&view);
         Ok(Self {
-            card: adapter.get_info().name,
             city,
             view,
             painter,
@@ -245,10 +243,6 @@ impl CityView {
     /// Whether the graphics card stopped working, as after an update of its driver.
     pub fn is_lost(&self) -> bool {
         self.is_lost.load(Ordering::Relaxed)
-    }
-
-    pub fn card(&self) -> String {
-        self.card.clone()
     }
 
     /// Things that stand, vehicles, models, thousands of triangles, draws and the tick.
