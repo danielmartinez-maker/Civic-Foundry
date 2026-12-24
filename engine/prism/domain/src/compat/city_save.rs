@@ -1137,7 +1137,15 @@ pub struct SavedOutcome {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedJunctions {
+    /// Without roundabouts.
     pub controls: Vec<SavedJunctionControl>,
+    /// The names of the junctions with a roundabout. Absent if there are none.
+    #[serde(
+        default,
+        deserialize_with = "not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub roundabouts: Option<Vec<String>>,
     /// Absent if all are as usual.
     #[serde(
         default,

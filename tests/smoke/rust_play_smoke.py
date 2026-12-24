@@ -150,6 +150,37 @@ def check_parks(game) -> None:
     page.keyboard.press("i")
 
 
+def check_roundabouts(game) -> None:
+    """A player builds a roundabout, reads about it and removes it."""
+    game.open_plain(40, 24, seed=6060, funds=100_000)
+    game.use("road-local", (6, 10), (18, 10))
+    game.use("road-local", (12, 6), (12, 14))
+    page, inspector = game.page, game.page.locator("#inspector-content")
+    message = page.locator("#notification")
+    cash = game.save()["treasury"]["balance"]
+    page.evaluate("() => document.activeElement.blur()")
+    page.keyboard.press("u")
+    game.click_cell(12, 10)
+    expect(message).to_contain_text("Roundabout placed.")
+    save = game.save()
+    crossings = save["transportation3R"]["intersections"]
+    assert len(crossings["roundabouts"]) == 1 and not crossings["controls"], crossings
+    assert save["treasury"]["balance"] == cash - 2_500
+    game.load(save)
+    assert game.save()["transportation3R"]["intersections"] == crossings
+    game.call("inspect", 12, 10)
+    expect(inspector).to_contain_text("Intersection: roundabout")
+    page.evaluate("() => document.activeElement.blur()")
+    page.keyboard.press("s")
+    game.click_cell(12, 10)
+    expect(message).to_contain_text("remove the roundabout first")
+    page.keyboard.press("u")
+    game.click_cell(12, 10)
+    expect(message).to_contain_text("Roundabout removed.")
+    assert "roundabouts" not in game.save()["transportation3R"]["intersections"]
+    page.keyboard.press("i")
+
+
 def check_tolls(game) -> None:
     """A toll point between homes and work brings in money, and is saved."""
     page = game.page
@@ -300,6 +331,7 @@ def main() -> None:
         check_bonds(game)
         check_saves(game)
         check_road_alerts(game)
+        check_roundabouts(game)
     check_stop()
     print("RUST_PLAY_SMOKE_PASS", {"tick": save["clock"]["tick"]})
 

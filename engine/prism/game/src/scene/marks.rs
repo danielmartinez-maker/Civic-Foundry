@@ -1,6 +1,8 @@
 //! Small things that are drawn rather than pictures: shadows, blocks in place of buildings,
 //! cranes, and the lamps of junctions and vehicles.
 
+use std::f64::consts::TAU;
+
 use super::art::{Sheet, visual_hash};
 use super::camera::{Lay, Point};
 use super::drawing::{Drawing, Outline, Paint, see_through, solid, stroke};
@@ -9,6 +11,7 @@ use super::sprites::{Block, Sprite, StandIn};
 use super::street_life::Lamps;
 use prism_city::roads::RoadKind;
 use prism_city::zones::ZoneKind;
+use prism_domain::math::{cos, sin};
 
 /// What buildings throw on the ground that have no picture of it.
 pub fn shadows(objects: &[Sprite], lay: Lay, has: impl Fn(Sheet) -> bool) -> Drawing {
@@ -196,6 +199,28 @@ pub fn toll_signs(places: impl Iterator<Item = Point>, lay: Lay) -> Drawing {
             Outline::line(up(0.0, 24.4), up(0.0, 19.6)),
             stroke(solid(0x5b_3a08), 1.5),
         );
+    }
+    drawing
+}
+
+/// The ring and the island of each roundabout, on top of the street.
+pub fn roundabouts(places: impl Iterator<Item = Point>, lay: Lay) -> Drawing {
+    let mut drawing = Drawing::default();
+    for place in places {
+        let ring = |radius: f64| {
+            let corner = |step: u32| {
+                let angle = f64::from(step) * TAU / 40.0;
+                lay.logical(place + Point::new(cos(angle), sin(angle)) * radius)
+            };
+            (0..=40).map(corner).collect::<Vec<_>>()
+        };
+        let line = |radius| Outline::Lines(vec![ring(radius)]);
+        drawing.polygon(&ring(0.41), solid(0x4a_4d50));
+        drawing.trace(line(0.41), stroke(solid(0xb4_b2aa), 1.0));
+        // A light kerb, the apron for long vehicles and grass.
+        drawing.polygon(&ring(0.17), solid(0xc9_c5b8));
+        drawing.polygon(&ring(0.15), solid(0x9a_6a52));
+        drawing.polygon(&ring(0.12), solid(0x5f_8f45));
     }
     drawing
 }

@@ -134,7 +134,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Junctions, carriageways, turns and banned left turns | `city/src/network.rs` | `simulation/transportation/` (adapters and `TurnMovementBuilder.ts`) |
 | Finding routes, with and without turns | `city/src/routes.rs` | `simulation/traffic/PathfindingSystem.ts`, `simulation/transportation/MovementAwarePathfindingSystem.ts` |
 | Planning ways with the time in mind, and taking another way on the road | `city/src/planner.rs`, `divert` in `traffic.rs`, `economy/trucks.rs` and `responders.rs`, `stroll` in `travel/mod.rs` | `RoutePlanner` in `simulation/traffic/PathfindingSystem.ts`, `divertVehicles` in the systems of cars, trucks and service vehicles, `strollPlanner` in `SimulationCoreBase.ts` |
-| Vehicles that wait at junctions, stops and traffic signals | `city/src/junctions.rs`, `city/src/signals.rs` | `IntersectionControlSystem` in `simulation/traffic/IntersectionSystem.ts` |
+| Vehicles that wait at junctions, stops, traffic signals and roundabouts (only this game has those) | `city/src/junctions.rs`, `city/src/signals.rs` | `IntersectionControlSystem` in `simulation/traffic/IntersectionSystem.ts` |
 | Cars on their way, and how full streets are | `city/src/traffic.rs`, `city/src/congestion.rs` | `TrafficSystem.ts` and `TrafficAnalytics.ts` in `simulation/traffic/` |
 | Public transport: stops, lines, depots, vehicles and the people who wait and ride | `city/src/transit/`, `city/src/city/transit.rs`, `domain/src/transit.rs` | `simulation/transit/`, `data/transit.ts` |
 | Road tolls (only this game has them) | `city/src/tolls.rs`, `domain/src/tolls.rs` | none |

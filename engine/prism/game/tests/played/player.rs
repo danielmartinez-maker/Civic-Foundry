@@ -19,7 +19,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 21] = [
+const EDITS: [(&str, Edit); 22] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -33,6 +33,7 @@ const EDITS: [(&str, Edit); 21] = [
     ("meters", set_meters),
     ("curb", set_curb),
     ("signals", time_signals),
+    ("roundabout", use_roundabout),
     ("turn ban", ban_turn),
     ("road works", work_on_road),
     ("resurfacing", resurface),
@@ -250,6 +251,11 @@ fn time_signals(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outc
     let timing = editors::signal_timing(&fields.map(|it| it.to_string()))?;
     let timing = (random.next_below(4) > 0).then_some(timing);
     city.set_signal_timing(at, timing).map_err(refusal)
+}
+
+fn use_roundabout(city: &mut City, _: &mut SeededRandom, cell: usize) -> Outcome {
+    let at = next(city, cell, |it| city.junction(it).is_some())?;
+    city.toggle_roundabout(at).map(|_| ()).map_err(refusal)
 }
 
 fn ban_turn(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {

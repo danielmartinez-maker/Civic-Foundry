@@ -10,6 +10,8 @@ pub enum Control {
     /// Vehicles go one after the other, whichever way they come.
     Stop,
     Signal,
+    /// Vehicles from all ways enter at once, but let those who go around pass.
+    Roundabout,
 }
 
 impl From<SavedControl> for Control {
@@ -17,15 +19,6 @@ impl From<SavedControl> for Control {
         match saved {
             SavedControl::Stop => Self::Stop,
             SavedControl::Signal => Self::Signal,
-        }
-    }
-}
-
-impl From<Control> for SavedControl {
-    fn from(control: Control) -> Self {
-        match control {
-            Control::Stop => Self::Stop,
-            Control::Signal => Self::Signal,
         }
     }
 }

@@ -43,7 +43,9 @@ use crate::emergencies::EmergencyKind;
 use crate::field_services::{FieldServices, InvalidFieldServices, Places};
 use crate::homes::{Address, LivingQuality, Market, Quote, Room};
 use crate::households::{Households, InvalidHouseholds};
-use crate::junctions::{ControlRefusal, InvalidJunctions, Junctions};
+use crate::junctions::{
+    ControlRefusal, InvalidJunctions, Junctions, ROUNDABOUT_COST, controllable,
+};
 use crate::land_prices::{LandPrices, LotConditions, MarketInput};
 use crate::lots::{Lot, Plots, lot_cell};
 use crate::massing::Drafts;
@@ -1953,13 +1955,37 @@ impl City {
         Ok(self.tolls.toggle(cell))
     }
 
-    /// See `Junctions::set_control`.
+    /// See `Junctions::set_control`. A new roundabout costs money.
     pub fn set_junction_control(
         &mut self,
         cell: usize,
         control: Control,
     ) -> Result<(), ControlRefusal> {
+        if control == Control::Roundabout {
+            controllable(&self.network, cell)?;
+            if !self.has_roundabout(cell) {
+                let reason = "Build roundabout".to_owned();
+                let paid = self.treasury.try_debit(ROUNDABOUT_COST, reason);
+                paid.map_err(|_| ControlRefusal::InsufficientFunds)?;
+            }
+        }
         self.junctions.set_control(&self.network, cell, control)
+    }
+
+    fn has_roundabout(&self, cell: usize) -> bool {
+        let junction = self.junction(cell);
+        junction.is_some_and(|it| it.control == Control::Roundabout)
+    }
+
+    /// Builds a roundabout, or removes the one that is there. Returns whether there is one
+    /// now.
+    pub fn toggle_roundabout(&mut self, cell: usize) -> Result<bool, ControlRefusal> {
+        if self.has_roundabout(cell) {
+            self.junctions.reset_control(cell);
+            return Ok(false);
+        }
+        self.set_junction_control(cell, Control::Roundabout)?;
+        Ok(true)
     }
 
     /// See `Junctions::set_timing`.

@@ -7,7 +7,7 @@
 use std::collections::BinaryHeap;
 
 use crate::congestion::Congestion;
-use crate::junctions::{Junctions, STOP_SHARE, TICKS_PER_MINUTE};
+use crate::junctions::{Junctions, STOP_SHARE, TICKS_PER_MINUTE, entry_share};
 use crate::network::{Network, PRIVATE_CAR, Turn};
 use crate::obstructions::Effect;
 use crate::responders::EMERGENCY_DELAY;
@@ -124,6 +124,12 @@ impl Queue {
         }
     }
 
+    /// Whether someone is there at a time.
+    fn is_busy(&self, at: f64) -> bool {
+        let count = self.arrivals.partition_point(|arrival| arrival.at <= at);
+        self.through[..count].last().is_some_and(|&free| free > at)
+    }
+
     /// When those who are there before a time are through, and from how many carriageways
     /// people wait then, with someone who comes from one more.
     fn wait(&self, from: usize, at: f64) -> (f64, usize) {
@@ -172,8 +178,8 @@ pub(crate) struct Planner<'a> {
     others: Vec<f64>,
     /// The cars on each carriageway, slot by slot.
     cars: Vec<f64>,
-    /// Who gets to each junction with stop signs, and after those, who gets to each turn, in
-    /// the order of time.
+    /// Who gets to each junction with stop signs, after those, who gets to each turn, and
+    /// after those, who gets to a roundabout on each carriageway, in the order of time.
     arrivals: Vec<Queue>,
 }
 
@@ -186,7 +192,7 @@ impl<'a> Planner<'a> {
         others: Vec<f64>,
         now: u64,
     ) -> Self {
-        let places = network.junctions().len() + network.turns().len();
+        let places = network.junctions().len() + network.turns().len() + others.len();
         Self {
             network,
             junctions,
@@ -253,6 +259,11 @@ impl<'a> Planner<'a> {
         }
     }
 
+    /// The place of those who get to a roundabout on a carriageway.
+    fn entry(&self, way: usize) -> usize {
+        self.network.junctions().len() + self.network.turns().len() + way
+    }
+
     /// When someone who gets to a junction at a time is through, and what that adds to the
     /// queue there. `turn` is the position of a turn.
     fn pass(&self, turn: usize, at: f64, mover: Mover) -> (f64, Option<(usize, Arrival)>) {
@@ -267,6 +278,7 @@ impl<'a> Planner<'a> {
         let control = self.junctions.control(network, junction);
         let (place, rate) = match control {
             Control::Stop => (junction, lane * STOP_SHARE),
+            Control::Roundabout => (self.entry(from), lane),
             Control::Signal => (
                 network.junctions().len() + turn,
                 f64::from(road.lanes()) * lane,
@@ -287,6 +299,14 @@ impl<'a> Planner<'a> {
             }
         }
         if control == Control::Stop {
+            return (start + arrival.work, Some((place, arrival)));
+        }
+        if control == Control::Roundabout {
+            let is_busy = |&&way: &&usize| {
+                way != from && !mover.has_siren && self.arrivals[self.entry(way)].is_busy(start)
+            };
+            let others = network.arriving(junction).iter().filter(is_busy).count();
+            arrival.work /= entry_share(others);
             return (start + arrival.work, Some((place, arrival)));
         }
         let timing = self.junctions.timing(network.junctions()[junction].cell);
@@ -617,6 +637,44 @@ mod tests {
         planner.remove(&plan, 4.0);
         assert!(planner.arrivals.iter().all(|it| it.arrivals.is_empty()));
         assert!((planner.follow(start, &way, mover).ticks - plan.ticks).abs() < 1e-6);
+    }
+
+    #[test]
+    fn cars_know_that_others_enter_a_roundabout_beside_them() {
+        let network = ladder();
+        let effects = open(&network);
+        let mover = Mover::car(4.0);
+        // From below and from the left, across the junction in the middle of the top.
+        let [middle, left, right, below] =
+            [3, 0, 6, 17].map(|cell| network.junction_at(cell).unwrap());
+        let across = |control| {
+            let mut junctions = Junctions::default();
+            junctions.set_control(&network, 3, control).unwrap();
+            let mut planner = planner(&network, &junctions, &effects);
+            let [ahead, up] = [left, below].map(|from| {
+                let start = Start::Junction(from);
+                let way = planner.best_way(start, middle, mover).unwrap();
+                let on = planner.best_way(Start::Junction(middle), right, mover);
+                (start, [way, on.unwrap()].concat())
+            });
+            let ticks = |planner: &Planner, (start, way): &(Start, Vec<usize>)| {
+                planner.follow(*start, way, mover).ticks
+            };
+            let alone = ticks(&planner, &ahead);
+            let plan = planner.follow(up.0, &up.1, mover);
+            planner.add(&plan, 4.0);
+            let beside = ticks(&planner, &ahead);
+            planner.remove(&plan, 4.0);
+            planner.add(&planner.follow(ahead.0, &ahead.1, mover), 4.0);
+            [alone, beside, ticks(&planner, &ahead)]
+        };
+        let stop = across(Control::Stop);
+        let round = across(Control::Roundabout);
+        for (round, stop) in round.iter().zip(stop) {
+            assert!(*round < stop, "{round} {stop}");
+        }
+        let [alone, beside, behind] = round;
+        assert!(alone < beside && beside < behind, "{round:?}");
     }
 
     #[test]
