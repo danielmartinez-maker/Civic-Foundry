@@ -376,6 +376,52 @@ mod tests {
         assert_ne!(square, ring(&[(0.0, 0.0), (20.0, 0.0), (20.0, 20.0)]));
     }
 
+    fn slow_rotation(ring: &[(u64, u64)]) -> Outline {
+        (0..ring.len())
+            .map(|start| [&ring[start..], &ring[..start]].concat())
+            .min()
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn minimum_rotation_matches_the_reference_even_with_repeated_keys() {
+        // Exhaust every ternary sequence through length eight, including ties
+        // in the lowest key, repeated cycles, and empty input.
+        for len in 0..=8 {
+            for mut number in 0..3usize.pow(len) {
+                let ring: Outline = (0..len)
+                    .map(|_| {
+                        let digit = number % 3;
+                        number /= 3;
+                        [(0, 1), (0, 2), (u64::MAX, 0)][digit]
+                    })
+                    .collect();
+                assert_eq!(least_rotation(&ring), slow_rotation(&ring), "{ring:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn district_index_preserves_original_parcel_order() {
+        let zones: Vec<_> = (0..12)
+            .map(|x| ZonedCell {
+                x,
+                y: 1,
+                zone: if x % 4 < 2 { "residential" } else { "commercial" }.into(),
+            })
+            .collect();
+        let roads = (0..12).map(|x| (x, 0)).collect();
+        let snapshot = generate_parcels(&zones, &roads, |_| true).unwrap();
+        let graph = CadastralGraph::try_from_snapshot(snapshot.clone()).unwrap();
+        let indexed = district_parcels(&graph);
+        assert_eq!(indexed.keys().copied().collect::<Vec<_>>(), ["commercial", "residential"]);
+        for (district, parcels) in indexed {
+           let original: Vec<_> = graph.list_parcels().iter().filter(|p| p.zoning_district_id == district).collect();
+            assert_eq!(parcels, original);
+        }
+        assert_eq!(resurvey(&graph, snapshot, &BTreeSet::new(), 7), Ok(None));
+    }
+
     #[test]
     fn unchanged_parcels_stay_and_others_are_replaced() {
         let before = city(&[0, 2], &[0, 1, 2]);
