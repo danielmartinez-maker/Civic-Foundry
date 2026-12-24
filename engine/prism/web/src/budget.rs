@@ -210,7 +210,8 @@ impl App {
             return;
         };
         let result = self.city.set_toll_rate(rate);
-        let result = result.map(|()| format!("Travelers in cars now pay ${text} at each toll point."));
+        let result =
+            result.map(|()| format!("Travelers in cars now pay ${text} at each toll point."));
         self.edited();
         self.tell(result.map_err(|_| "Toll rejected"));
     }
