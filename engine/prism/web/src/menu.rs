@@ -122,6 +122,10 @@ impl App {
         let has_city = self.storage.has_city();
         let load = r#"#city-menu [data-do="load-saved"]"#;
         page::set_disabled(load, !has_city);
+        page::set_hidden(
+            r#"#city-menu [data-do="recover-saved"]"#,
+            !self.storage.can_recover(),
+        );
         for start in ["play-living", "play-valley"] {
             page::set_hidden(&format!(r#"#city-menu [data-do="{start}"]"#), !is_first);
         }
