@@ -7,6 +7,7 @@ use prism_game::overlays::View as Layer;
 use prism_game::scene::camera::{Camera as FlatCamera, Point};
 use prism_game::scene::charts::plan;
 use prism_game::scene::daylight::hour;
+use prism_game::scene::palette::Colors;
 use prism_game::tools::Tool;
 use prism_view::camera::Camera;
 use prism_view::on_ground;
@@ -63,6 +64,7 @@ struct Flight {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct OwnLayer {
     view: Option<Layer>,
+    colors: Colors,
     /// The parcel to show the edge of.
     parcel: Option<String>,
     /// Also without a parcel, the division of land is a layer.
@@ -117,7 +119,7 @@ impl Solid {
         let plan = layer.is_on.then(|| {
             let parcel = layer.parcel.as_deref();
             let parcel = parcel.and_then(|it| city.parcels().get_parcel(it));
-            plan(city, layer.view, parcel)
+            plan(city, layer.view, parcel, layer.colors)
         });
         if self.view.lay_over(plan) {
             self.screen.painter.load_overlay(&self.view);
@@ -342,6 +344,7 @@ impl App {
         let marks = self.marks();
         let layer = OwnLayer {
             view: self.view,
+            colors: self.colors,
             parcel: self.parcel.clone(),
             is_on: self.view.is_some() || self.fabric.is_some(),
         };

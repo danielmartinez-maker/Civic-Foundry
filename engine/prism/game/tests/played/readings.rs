@@ -17,6 +17,7 @@ use prism_game::panels::{
 use prism_game::scene;
 use prism_game::scene::art::Sheet;
 use prism_game::scene::camera::Point;
+use prism_game::scene::palette::Colors;
 use prism_game::scene::show::{Show, Wish};
 use prism_world::climate::Scenario;
 use prism_world::random::SeededRandom;
@@ -195,6 +196,7 @@ pub fn picture(city: &City, show: &mut Show, random: &mut SeededRandom, edits: u
     }
     let wish = Wish {
         overlay: view,
+        colors: Colors::Usual,
         parcel: parcel.map(|it| it.id.as_str()),
         selected: Some(selected),
         path: &path,

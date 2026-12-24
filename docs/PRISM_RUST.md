@@ -163,6 +163,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | City news (only this game has that) | `game/src/news.rs`, `game/src/alerts.rs`, `web/src/hud.rs` | none |
 | Goals (only this game has that) | `city/src/goals.rs`, `city/src/city/goals.rs`, `game/src/panels/goals.rs` | none |
 | Undo and redo (only this game has that) | `game/src/undo.rs`, `web/src/city.rs` | none |
+| Clear map colors (only this game has that) | `game/src/scene/palette.rs`, `game/src/scene/charts.rs`, `web/src/layers.rs` | none |
 | Save slots and autosave (only this game has that) | `game/src/slots.rs`, `web/src/slots.rs` | none |
 | Difficulty and sandbox (only this game has that) | `domain/src/difficulty.rs`, `city/src/difficulty.rs`, `city/src/city/difficulty.rs`, `game/src/panels/difficulty.rs` | none |
 | Search (only this game has that) | `game/src/search.rs`, `web/src/search.rs` | none |

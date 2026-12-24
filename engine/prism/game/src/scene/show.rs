@@ -22,6 +22,7 @@ use super::drawing::{Drawing, Outline, see_through, solid, stroke};
 use super::ground::{Ground, Tile};
 use super::look::Shown;
 use super::motion::{Beacon, Pace, passed};
+use super::palette::Colors;
 use super::rides::Ride;
 use super::sprites::{Rig, Sprite, Stand, StandIn};
 use super::street_life::{
@@ -48,6 +49,7 @@ const TICK_MS: f64 = 100.0;
 #[derive(Clone, Copy, Debug)]
 pub struct Wish<'a> {
     pub overlay: Option<View>,
+    pub colors: Colors,
     /// The name of the parcel to show the edge of.
     pub parcel: Option<&'a str>,
     pub selected: Option<(usize, usize)>,
@@ -222,7 +224,7 @@ pub struct Show {
     /// The journey that the player follows.
     tracked: Option<Party>,
     motion_time: f64,
-    chart: (Option<View>, Drawing),
+    chart: ((Option<View>, Colors), Drawing),
     counts: Counts,
     /// What is drawn anew for each frame.
     lights: Drawing,
@@ -293,7 +295,7 @@ impl Default for Show {
             crossed: HashSet::new(),
             tracked: None,
             motion_time: 0.0,
-            chart: (None, Drawing::default()),
+            chart: Default::default(),
             counts: Counts::default(),
             lights: Drawing::default(),
             dots: Drawing::default(),
@@ -476,9 +478,11 @@ impl Show {
         } else if self.is_ground_old {
             self.renew_ground(city);
         }
-        if is_later || self.chart.0 != wish.overlay {
-            let drawing = wish.overlay.map(|view| charts::chart(city, lay, view));
-            let chart = (wish.overlay, drawing.unwrap_or_default());
+        let look = (wish.overlay, wish.colors);
+        if is_later || self.chart.0 != look {
+            let drawing = wish.overlay;
+            let drawing = drawing.map(|view| charts::chart(city, lay, view, wish.colors));
+            let chart = (look, drawing.unwrap_or_default());
             if chart != self.chart {
                 self.version += 1;
                 self.chart = chart;
@@ -1178,6 +1182,7 @@ mod tests {
     fn wish(now_ms: f64) -> Wish<'static> {
         Wish {
             overlay: None,
+            colors: Colors::Usual,
             parcel: None,
             selected: None,
             path: &[],

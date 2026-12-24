@@ -3,6 +3,7 @@
 
 use js_sys::Uint8Array;
 use js_sys::futures::{JsFuture, spawn_local};
+use prism_game::scene::palette::Colors;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::convert::FromWasmAbi;
 use wasm_bindgen::{JsCast, JsValue};
@@ -256,6 +257,15 @@ fn change(app: &mut App, control: &Element) {
         if list.id() == "daylight" {
             app.is_always_day = list.value() == storage::ALWAYS_DAY;
             storage::keep_daylight(app.is_always_day);
+            return;
+        }
+        if list.id() == "layer-colors" {
+            app.colors = match list.value().as_str() {
+                storage::CLEAR_COLORS => Colors::Clear,
+                _ => Colors::Usual,
+            };
+            storage::keep_colors(app.colors);
+            app.show_legend();
             return;
         }
         if app.layer_change(list) {

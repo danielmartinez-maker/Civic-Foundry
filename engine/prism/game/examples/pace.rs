@@ -16,6 +16,7 @@ use prism_game::panels::lines;
 use prism_game::scene::art::Sheet;
 use prism_game::scene::camera::Point;
 use prism_game::scene::mesh::Mesh;
+use prism_game::scene::palette::Colors;
 use prism_game::scene::show::{Show, Wish};
 use prism_game::tools;
 use prism_world::terrain_generator::Preset;
@@ -135,6 +136,7 @@ fn time(blocks: usize, population: f64, growth: u64) {
         let start = Instant::now();
         let wish = Wish {
             overlay: None,
+            colors: Colors::Usual,
             parcel: None,
             selected: None,
             path: &[],

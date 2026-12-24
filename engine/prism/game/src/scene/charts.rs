@@ -10,6 +10,7 @@ use prism_world::js_math::max;
 
 use super::camera::{Camera, Lay, Point};
 use super::drawing::{Drawing, Outline, Paint, hue, see_through, solid, stroke};
+use super::palette::{COVER, Colors, STRIPES, stripe};
 use crate::overlays::{
     EconomyView, HousingView, Mark, Overlay, Place, TrafficView, TransitView, View,
 };
@@ -33,29 +34,35 @@ struct Map<'a> {
     /// None for a plan.
     lay: Option<Lay>,
     width: usize,
+    colors: Colors,
 }
 
 impl Map<'_> {
     fn logical(&self, cell: usize) -> Point {
         let (x, y) = (cell % self.width, cell / self.width);
-        let at = Point::new(x as f64, y as f64);
+        self.at(Point::new(x as f64, y as f64))
+    }
+
+    /// The same for columns and rows, also between cells.
+    fn at(&self, at: Point) -> Point {
         self.lay.map_or(at * PLAN_CELL, |lay| lay.logical(at))
     }
 }
 
 /// What an overlay shows on the map. Those about homes have a layer of their own.
-pub fn chart(city: &City, lay: Lay, view: View) -> Drawing {
+pub fn chart(city: &City, lay: Lay, view: View, colors: Colors) -> Drawing {
     let map = Map {
         city,
         lay: Some(lay),
         width: lay.width,
+        colors,
     };
     let mut drawing = Drawing::default();
     if matches!(view, View::Housing(_)) {
         return drawing;
     }
     let marks = Overlay::of(city, view).marks;
-    for (cell, paint) in tints(view, &marks) {
+    for (cell, paint) in tints(view, &marks, colors) {
         let (x, y) = (cell % lay.width, cell / lay.width);
         drawing.polygon(&lay.diamond(Point::new(x as f64, y as f64)), paint);
     }
@@ -64,16 +71,17 @@ pub fn chart(city: &City, lay: Lay, view: View) -> Drawing {
 }
 
 /// The same from straight above, with homes, too, and with the edge of a parcel.
-pub fn plan(city: &City, view: Option<View>, parcel: Option<&Parcel>) -> Plan {
+pub fn plan(city: &City, view: Option<View>, parcel: Option<&Parcel>, colors: Colors) -> Plan {
     let map = Map {
         city,
         lay: None,
         width: city.world.terrain().grid.width,
+        colors,
     };
     let mut plan = Plan::default();
     if let Some(view) = view {
         let marks = Overlay::of(city, view).marks;
-        plan.cells = tints(view, &marks);
+        plan.cells = tints(view, &marks, colors);
         draw(map, view, &marks, &mut plan.shapes);
     }
     if let Some(parcel) = parcel {
@@ -84,15 +92,26 @@ pub fn plan(city: &City, view: Option<View>, parcel: Option<&Parcel>) -> Plan {
 }
 
 /// The colors of whole cells.
-fn tints(view: View, marks: &[Mark]) -> Vec<(usize, Paint)> {
+fn tints(view: View, marks: &[Mark], colors: Colors) -> Vec<(usize, Paint)> {
     let paint = |value| match view {
-        View::Service(_) => Some(see_through(hue(round(120.0 * value), 82.0, 52.0), 0.62)),
-        View::Economy(EconomyView::Gateways | EconomyView::TradeFlow) => None,
-        View::Economy(_) => Some(see_through(0xee_b149, 0.18 + part(value, 1.0) * 0.5)),
-        View::Housing(view) => {
-            let (degrees, opacity) = home_look(view, value);
-            Some(see_through(hue(degrees, 82.0, 52.0), opacity))
+        View::Service(_) => {
+            let usual = hue(round(120.0 * value), 82.0, 52.0);
+            let cover = match colors {
+                Colors::Usual => 0.62,
+                Colors::Clear => COVER,
+            };
+            Some(see_through(colors.pick(value, usual), cover))
         }
+        View::Economy(EconomyView::Gateways | EconomyView::TradeFlow) => None,
+        View::Economy(_) => {
+            let cover = match badness(view, value) {
+                Some(_) if colors == Colors::Clear => COVER,
+                _ => 0.18 + part(value, 1.0) * 0.5,
+            };
+            let good = 1.0 - badness(view, value).unwrap_or(0.0);
+            Some(see_through(colors.pick(good, 0xee_b149), cover))
+        }
+        View::Housing(view) => Some(home_look(view, value, colors)),
         View::Traffic(_) | View::Transit(_) => None,
     };
     let cells = cells(marks);
@@ -101,28 +120,59 @@ fn tints(view: View, marks: &[Mark]) -> Vec<(usize, Paint)> {
         .collect()
 }
 
-/// The hue of a value about homes, in degrees, and how much it covers.
-pub fn home_look(view: HousingView, value: f64) -> (f64, f64) {
+/// The color of a value about homes.
+pub fn home_look(view: HousingView, value: f64, colors: Colors) -> Paint {
     let value = value.clamp(0.0, 1.0);
-    let hue = match view {
-        HousingView::Affordability | HousingView::Approval => value * 120.0,
-        HousingView::Occupancy => 210.0 - value * 170.0,
-        HousingView::Tenure => 215.0 + value * 65.0,
-        HousingView::Relocation | HousingView::Redevelopment => 45.0 - value * 45.0,
+    let (degrees, good) = match view {
+        HousingView::Affordability | HousingView::Approval => (value * 120.0, value),
+        HousingView::Occupancy => (210.0 - value * 170.0, 1.0 - value),
+        HousingView::Tenure => (215.0 + value * 65.0, 1.0 - value),
+        HousingView::Relocation | HousingView::Redevelopment => (45.0 - value * 45.0, 1.0 - value),
     };
-    (hue.round(), 0.2 + value * 0.42)
+    let opacity = match colors {
+        Colors::Usual => 0.2 + value * 0.42,
+        Colors::Clear => COVER,
+    };
+    let usual = hue(round(degrees), 82.0, 52.0);
+    see_through(colors.pick(good, usual), opacity)
+}
+
+/// How bad the value of a whole cell is, up to 1, if it is about something bad.
+pub fn badness(view: View, value: f64) -> Option<f64> {
+    match view {
+        View::Service(_)
+        | View::Housing(HousingView::Affordability | HousingView::Approval)
+        | View::Economy(EconomyView::Health | EconomyView::Jobs | EconomyView::Production) => {
+            Some(1.0 - value)
+        }
+        View::Economy(EconomyView::Shortages)
+        | View::Housing(HousingView::Relocation | HousingView::Redevelopment) => Some(value),
+        _ => None,
+    }
 }
 
 /// All but the colors of whole cells.
 fn draw(map: Map, view: View, marks: &[Mark], drawing: &mut Drawing) {
+    let mut stripes = Vec::new();
+    for (cell, value) in cells(marks) {
+        if badness(view, value).is_some_and(|it| map.colors.is_striped(it)) {
+            let (x, y) = ((cell % map.width) as f64, (cell / map.width) as f64);
+            let place = |(right, down)| map.at(Point::new(x + right, y + down));
+            stripes.extend(STRIPES.map(|ends| ends.map(place).to_vec()));
+        }
+    }
     match view {
-        View::Traffic(view) => traffic(map, view, marks, drawing),
+        View::Traffic(view) => traffic(map, view, marks, drawing, &mut stripes),
         View::Service(_)
         | View::Transit(TransitView::Plain | TransitView::ModeShare | TransitView::Accessibility)
         | View::Housing(_) => {}
         View::Transit(TransitView::Access) => access(map, marks, drawing),
-        View::Transit(view) => transit(map, view, marks, drawing),
-        View::Economy(view) => economy(map, view, marks, drawing),
+        View::Transit(view) => transit(map, view, marks, drawing, &mut stripes),
+        View::Economy(view) => economy(map, view, marks, drawing, &mut stripes),
+    }
+    // Over all colors, and at once, as they rarely change.
+    if !stripes.is_empty() {
+        drawing.trace(Outline::Lines(stripes), stripe(1.5));
     }
 }
 
@@ -142,14 +192,24 @@ fn part(value: f64, highest: f64) -> f64 {
     }
 }
 
+/// Lines from their first point to their last one.
+type Stripes = Vec<Vec<Point>>;
+
+/// Marks a line that is among the worst.
+fn cross(from: Point, to: Point, aside: f64, stripes: &mut Stripes) {
+    if let Some(Outline::Lines(dashes)) = line(from, to, aside, Some((3.0, 5.0))) {
+        stripes.extend(dashes);
+    }
+}
+
 /// At least 1.
 fn highest(values: impl Iterator<Item = f64>) -> f64 {
     values.fold(1.0, max)
 }
 
-/// From green for 0 to red for 1.
-fn alarm(share: f64) -> u32 {
-    hue(round(120.0 * (1.0 - share)), 85.0, 57.0)
+/// From green for 0 to red for 1, or from blue to orange.
+fn alarm(share: f64, colors: Colors) -> u32 {
+    colors.pick(1.0 - share, hue(round(120.0 * (1.0 - share)), 85.0, 57.0))
 }
 
 /// The dash and the gap of a broken line.
@@ -173,7 +233,13 @@ fn line(from: Point, to: Point, aside: f64, dash: Dash) -> Option<Outline> {
     })
 }
 
-fn traffic(map: Map, view: TrafficView, marks: &[Mark], drawing: &mut Drawing) {
+fn traffic(
+    map: Map,
+    view: TrafficView,
+    marks: &[Mark],
+    drawing: &mut Drawing,
+    stripes: &mut Stripes,
+) {
     let network = map.city.network();
     let ways = network.ways_by_ends().iter();
     let fastest = highest(ways.map(|&way| network.road_kind(way).cells_per_second()));
@@ -183,16 +249,30 @@ fn traffic(map: Map, view: TrafficView, marks: &[Mark], drawing: &mut Drawing) {
             continue;
         };
         let share = |highest| part(mark.value, highest);
-        let (degrees, width) = match view {
+        let (degrees, width, good) = match view {
             TrafficView::Bottlenecks if mark.value <= 0.0 => continue,
-            TrafficView::Bottlenecks => (None, 4.0),
-            TrafficView::Speed => (Some(28.0 + 170.0 * share(fastest)), 2.7),
-            TrafficView::Volume => (Some(36.0 + 250.0 * share(busiest)), 2.7),
-            TrafficView::Congestion => (Some(120.0 - 120.0 * share(1.0)), 2.7),
+            TrafficView::Bottlenecks => (None, 4.0, 0.0),
+            TrafficView::Speed => {
+                let share = share(fastest);
+                (Some(28.0 + 170.0 * share), 2.7, share)
+            }
+            TrafficView::Volume => {
+                let share = share(busiest);
+                (Some(36.0 + 250.0 * share), 2.7, 1.0 - share)
+            }
+            TrafficView::Congestion => {
+                let share = share(1.0);
+                (Some(120.0 - 120.0 * share), 2.7, 1.0 - share)
+            }
         };
-        let color = degrees.map_or(0xff_5b5b, |it| hue(round(it), 85.0, 57.0));
+        let usual = degrees.map_or(0xff_5b5b, |it| hue(round(it), 85.0, 57.0));
+        let color = map.colors.pick(good, usual);
+        let (from, to) = (map.logical(from), map.logical(to));
+        if view != TrafficView::Volume && map.colors.is_striped(1.0 - good) {
+            cross(from, to, 2.4, stripes);
+        }
         // Both directions of a street are next to each other.
-        let line = line(map.logical(from), map.logical(to), 2.4, None);
+        let line = line(from, to, 2.4, None);
         if let Some(line) = line {
             drawing.trace(line, stroke(see_through(color, 0.9), width));
         }
@@ -217,7 +297,13 @@ fn line_dash(mode: TransitMode) -> Dash {
     }
 }
 
-fn transit(map: Map, view: TransitView, marks: &[Mark], drawing: &mut Drawing) {
+fn transit(
+    map: Map,
+    view: TransitView,
+    marks: &[Mark],
+    drawing: &mut Drawing,
+    stripes: &mut Stripes,
+) {
     let transit = map.city.transit();
     let is_wait = view == TransitView::Wait;
     let lines = marks.iter().filter_map(|mark| match mark.place {
@@ -228,11 +314,12 @@ fn transit(map: Map, view: TransitView, marks: &[Mark], drawing: &mut Drawing) {
     let most = highest(lines.iter().map(|&(_, value)| value));
     for (it, value) in lines {
         let share = |highest| part(value, highest);
-        let color = match view {
-            TransitView::Crowding => alarm(share(1.0)),
-            TransitView::Reliability => hue(round(120.0 * share(1.0)), 85.0, 57.0),
-            _ => line_color(it.mode),
+        let bad = match view {
+            TransitView::Crowding => Some(share(1.0)),
+            TransitView::Reliability => Some(1.0 - share(1.0)),
+            _ => None,
         };
+        let color = bad.map_or(line_color(it.mode), |it| alarm(it, map.colors));
         let width = match view {
             TransitView::Routes if it.is_enabled => 5.0,
             TransitView::Routes => 2.0,
@@ -247,6 +334,9 @@ fn transit(map: Map, view: TransitView, marks: &[Mark], drawing: &mut Drawing) {
                 continue;
             };
             let (from, to) = (map.logical(from.cell), map.logical(to.cell));
+            if bad.is_some_and(|it| map.colors.is_striped(it)) {
+                cross(from, to, 0.0, stripes);
+            }
             if let Some(line) = line(from, to, 0.0, line_dash(it.mode)) {
                 drawing.trace(line, stroke(see_through(color, opacity), width));
             }
@@ -267,7 +357,8 @@ fn transit(map: Map, view: TransitView, marks: &[Mark], drawing: &mut Drawing) {
             Outline::circle(at, radius)
         };
         let color = if is_wait {
-            hue(round(120.0 * (1.0 - share)), 85.0, 58.0)
+            let usual = hue(round(120.0 * (1.0 - share)), 85.0, 58.0);
+            map.colors.pick(1.0 - share, usual)
         } else if is_metro {
             0xc8_a6ff
         } else {
@@ -286,9 +377,9 @@ fn access(map: Map, marks: &[Mark], drawing: &mut Drawing) {
         };
         let at = map.logical(*stop);
         let color = match roads.len() {
-            0 => 0xff_7979,
-            1 => 0xf1_c36e,
-            _ => 0x59_d8c4,
+            0 => map.colors.pick(0.0, 0xff_7979),
+            1 => map.colors.pick(0.5, 0xf1_c36e),
+            _ => map.colors.pick(1.0, 0x59_d8c4),
         };
         let stroke = stroke(solid(color), 3.0);
         for &road in roads {
@@ -310,7 +401,13 @@ fn access(map: Map, marks: &[Mark], drawing: &mut Drawing) {
     }
 }
 
-fn economy(map: Map, view: EconomyView, marks: &[Mark], drawing: &mut Drawing) {
+fn economy(
+    map: Map,
+    view: EconomyView,
+    marks: &[Mark],
+    drawing: &mut Drawing,
+    stripes: &mut Stripes,
+) {
     if matches!(view, EconomyView::Gateways | EconomyView::TradeFlow) {
         let most = highest(marks.iter().map(|it| it.value));
         for (cell, value) in cells(marks) {
@@ -334,12 +431,16 @@ fn economy(map: Map, view: EconomyView, marks: &[Mark], drawing: &mut Drawing) {
         };
         let share = part(mark.value, most);
         let (color, width, dash) = match view {
-            EconomyView::LogisticsDelay => (alarm(share), 3.0, None),
+            EconomyView::LogisticsDelay => (alarm(share, map.colors), 3.0, None),
             EconomyView::FreightVolume => (0xd9_a64a, 2.0 + share * 5.0, None),
             _ => (0xd9_a64a, 3.0, Some((7.0, 4.0))),
         };
         for ends in route.windows(2) {
-            let line = line(map.logical(ends[0]), map.logical(ends[1]), 0.0, dash);
+            let (from, to) = (map.logical(ends[0]), map.logical(ends[1]));
+            if view == EconomyView::LogisticsDelay && map.colors.is_striped(share) {
+                cross(from, to, 0.0, stripes);
+            }
+            let line = line(from, to, 0.0, dash);
             if let Some(line) = line {
                 drawing.trace(line, stroke(see_through(color, 0.86), width));
             }
@@ -400,7 +501,7 @@ mod tests {
     /// Every view in every city: the same colors, widths and places.
     #[test]
     fn a_plan_shows_the_same_as_the_flat_map() {
-        let mut drawn = 0;
+        let (mut drawn, mut striped) = (0, 0);
         for line in include_str!("../../tests/saves/towns.jsonl").lines() {
             let town: serde_json::Value = serde_json::from_str(line).expect("JSON");
             let save = town["save"].to_string();
@@ -414,9 +515,15 @@ mod tests {
                 height: grid.height,
                 turn: 0,
             };
-            for view in (0..).map_while(View::from_code) {
-                let flat = chart(&city, lay, view).0;
-                let plan = plan(&city, Some(view), None);
+            let views = (0..).map_while(View::from_code);
+            let looks = [Colors::Usual, Colors::Clear];
+            for (view, colors) in views.flat_map(|it| looks.map(|colors| (it, colors))) {
+                let flat = chart(&city, lay, view, colors).0;
+                let plan = plan(&city, Some(view), None, colors);
+                let plain = super::plan(&city, Some(view), None, Colors::Usual);
+                let more = plan.shapes.0.len() - plain.shapes.0.len();
+                assert!(more <= 1 && (more == 0 || colors == Colors::Clear));
+                striped += more;
                 if matches!(view, View::Housing(_)) {
                     let marks = Overlay::of(&city, view).marks;
                     let places = marks.iter().map(|it| it.place.clone());
@@ -447,6 +554,7 @@ mod tests {
             }
         }
         assert!(drawn > 1_000, "{drawn}");
+        assert!(striped > 10, "{striped}");
     }
 
     #[test]

@@ -11,6 +11,7 @@ pub mod look;
 pub mod marks;
 pub mod mesh;
 pub mod motion;
+pub mod palette;
 pub mod rides;
 pub mod show;
 pub mod sprites;

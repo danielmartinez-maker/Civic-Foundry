@@ -224,6 +224,16 @@ def check_layers(game: Game) -> None:
     assert difference(around(game, plain, lots[0]), around(game, image, lots[0])) > 30
     assert not has_labels(game)
 
+    # Other colors, and stripes over the worst cells.
+    page.get_by_test_id("layer-colors").select_option("clear")
+    clear = shot(game, "layer-fire-clear")
+    assert camera(game)["layerCorners"] > 0, "no stripes"
+    assert difference(around(game, image, lots[0]), around(game, clear, lots[0])) > 10
+    assert "Orange with stripes is worst" in page.locator("#overlay-legend").text_content()
+    page.get_by_test_id("layer-colors").select_option("usual")
+    game.settle()
+    assert not camera(game)["layerCorners"], "the stripes stayed"
+
     choose("land-housing", "occupancy")
     page.mouse.move(*game.on_page(*lots[0]))
     for _ in range(4):

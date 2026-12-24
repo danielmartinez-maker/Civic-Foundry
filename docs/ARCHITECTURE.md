@@ -569,6 +569,10 @@ Nothing stores storms. `Storm` in `engine/prism/city/src/storms.rs` works out fr
 
 `Undo` in `engine/prism/game/src/undo.rs` keeps the save of the city from before each edit with a tool, for a year of the game. Taking an edit back loads that save, and the page replaces its city with the result, as it does for a save that a player opens. It never changes part of a city, so no system has to know how to reverse an edit. Before that it keeps the city of now in the same way, which redo loads. The steps are not saved. See [Undo](UX02_UNDO.md).
 
+## Clear map colors
+
+`Colors` in `engine/prism/game/src/scene/palette.rs` decides which colors map layers have and which values get stripes. `Overlay` still has only values and labels, so that both ways to draw show the same. The page passes the choice to the flat map and to 3D, and the browser keeps it. See [Clear map colors](UX05_CLEAR_COLORS.md).
+
 ## Difficulty
 
 `City` owns how hard it is, as a `Difficulty`, which only `City::begin` sets. `engine/prism/city/src/difficulty.rs` has what each level means. `City::fate` joins the level with the seed of the map to a `Fate`, and heat waves, droughts, storms and the flu ask that whether they come, so none of them knows of levels. The treasury only changes with postings, also in the sandbox. See [Difficulty and sandbox](GAM01_DIFFICULTY.md).
