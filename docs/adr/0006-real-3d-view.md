@@ -22,4 +22,5 @@ The map shows pictures of models, drawn from four sides. The camera cannot tilt 
 - The view needs WebGPU, which current Chrome, Edge and Electron have. Elsewhere the page and the game say so, and the game goes on with the flat map. There is no second way to draw it.
 - A new design in `prism-art` appears in 3D without more work. It must have a front, and a place that `prism-view` can work out from the city.
 - Until the view can do all that the map can, both exist. Replacing the map needs its own decision, which would supersede the parts of ADR 0002 and 0004 on WebGL.
+- The Windows app always asks for the faster graphics card of a laptop, also for the flat map, because Chromium on Windows does not choose it when only 3D asks. That takes more power.
 - CI draws with an emulated graphics card. It shows that pictures are right, not that they are fast.

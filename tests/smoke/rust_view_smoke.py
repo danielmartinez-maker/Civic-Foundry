@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 from PIL import Image, ImageChops, ImageStat
 from playwright.sync_api import expect, sync_playwright
 
-from rust_game import CARD, WITHOUT_SWIZZLE
+from rust_game import CARD, OFF_SCREEN, WITHOUT_SWIZZLE
 from rust_game import CARD_ORIGIN as ORIGIN
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -209,7 +209,7 @@ def main() -> None:
 
         def open_page(query: str):
             page = browser.new_page(viewport=SIZE)
-            page.add_init_script(WITHOUT_SWIZZLE)
+            page.add_init_script(WITHOUT_SWIZZLE + OFF_SCREEN)
             page.route("**/*", serve)
             page.on("pageerror", lambda it: errors.append(str(it)))
             page.on("console", lambda it: errors.append(it.text) if it.type == "error" else None)

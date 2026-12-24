@@ -3,7 +3,7 @@
 use glam::Vec2;
 use js_sys::futures::spawn_local;
 use prism_city::city::City;
-use prism_game::scene::camera::Point;
+use prism_game::scene::camera::{Camera as FlatCamera, Point};
 use prism_game::scene::daylight::hour;
 use prism_game::tools::Tool;
 use prism_view::camera::Camera;
@@ -31,6 +31,8 @@ const NEAR: f32 = 7.0;
 const TURN: f32 = 2.4;
 const TILT: f32 = 1.6;
 const LAYER_TEXT: &str = "Layers show on the flat map. Clear the layer to see the city in 3D.";
+const START_TEXT: &str =
+    "Drag with the middle button, or with Shift and the right button, to turn and tilt.";
 const BUTTON: &str = r#"[data-do="solid"]"#;
 
 pub struct Solid {
@@ -45,6 +47,8 @@ pub struct Solid {
     seconds: f32,
     last_ms: f64,
     drawn: Option<(Camera, f32, f32)>,
+    /// Where this camera and the one of the flat map were when 3D was left.
+    left: Option<(Camera, FlatCamera)>,
 }
 
 struct Flight {
@@ -108,6 +112,20 @@ impl Solid {
         }
     }
 
+    /// Goes on with a flight.
+    fn advance(&mut self, time: f64, is_still: bool) {
+        let Some(flight) = &self.flight else { return };
+        let share = if is_still {
+            1.0
+        } else {
+            ((time - flight.started_ms) / FLIGHT_MS) as f32
+        };
+        self.view.camera = flight.from.toward(flight.to, share);
+        if share >= 1.0 {
+            self.flight = None;
+        }
+    }
+
     fn goal(&self) -> Camera {
         self.flight.as_ref().map_or(self.view.camera, |it| it.to)
     }
@@ -157,8 +175,13 @@ pub fn toggle(app: &Shared) {
                     seconds: 0.0,
                     last_ms: 0.0,
                     drawn: None,
+                    left: None,
                 });
-                state.say("Shift and right drag turns and tilts the view.", Mood::Good);
+                if state.view.is_some() || state.fabric.is_some() {
+                    state.say(LAYER_TEXT, Mood::Good);
+                } else if state.wants_solid {
+                    state.say(START_TEXT, Mood::Good);
+                }
             }
             Err(error) => {
                 web_sys::console::warn_1(&error.into());
@@ -191,6 +214,9 @@ impl App {
     /// Changes to what the player wants to see. Layers are only on the flat map yet.
     pub fn choose_map(&mut self) {
         if self.solid.as_ref().is_some_and(|it| it.screen.is_lost()) {
+            if self.is_solid {
+                self.look_from_solid();
+            }
             self.solid = None;
             self.leave_solid();
             let text = "The graphics card stopped, as it does when its driver is updated. Press 3D to start it again.";
@@ -212,6 +238,7 @@ impl App {
             self.look_from_solid();
         }
         self.is_solid = is_solid;
+        self.followed = None;
         self.needs_frame = true;
         page::set_hidden("#solid", !is_solid);
         page::set_hidden("[data-hint=solid]", !is_solid);
@@ -229,6 +256,16 @@ impl App {
         solid.flight = None;
         let land = &solid.view.land;
         let mut to = solid.view.camera;
+        if let Some((last, flat)) = solid.left.take()
+            && flat == self.show.camera
+        {
+            // Nearer or farther than the flat map can go, too.
+            to = last;
+            to.look_at(last.focus(), land);
+            to.go_to(last.distance(), land);
+            solid.view.camera = to;
+            return;
+        }
         if let Some((x, y)) = cell {
             to.look_at(on_ground(x as f64, y as f64), land);
         }
@@ -243,38 +280,51 @@ impl App {
     fn look_from_solid(&mut self) {
         let Some(solid) = &self.solid else { return };
         let to = solid.goal();
-        let cell = solid.view.land.cell_at(to.focus());
+        let focus = to.focus();
         let (middle, at) = (self.middle(), self.show.camera);
         for _ in 0..(to.quarter() + 4 - at.turn()) % 4 {
             self.show.rotate(true, middle);
         }
         let zoom = middle.y * 2.0 / (CELL_PIXELS * f64::from(to.distance()));
         self.show.camera.zoom_by(zoom / at.zoom(), middle);
-        if let Some((x, y)) = cell {
-            let (target, lay) = (Point::new(x as f64, y as f64), self.lay());
-            self.show.camera.focus_on(target, lay, middle, None);
+        let target = Point::new(f64::from(focus.x), f64::from(-focus.y));
+        let lay = self.lay();
+        self.show.camera.focus_on(target, lay, middle, None);
+        let flat = self.show.camera;
+        if let Some(solid) = &mut self.solid {
+            solid.left = Some((to, flat));
         }
     }
 
     fn marks(&self) -> OwnMarks {
+        let builds = self.tool.tool != Tool::Inspect;
+        // The camera and the city may move under a pointer that rests.
+        let pointed = self.pointed.filter(|_| builds && self.gesture.is_none());
+        let mut path = self.path.clone();
+        if path.is_empty() {
+            path = self.show.tracked_cells(&self.city);
+        }
         OwnMarks {
-            path: self.path.clone(),
+            path,
             selected: self.selected,
-            pointed: self.pointed.filter(|_| self.gesture.is_none()),
-            has_grid: self.tool.tool != Tool::Inspect,
+            pointed: pointed.and_then(|it| self.solid_cell(it)),
+            has_grid: builds,
         }
     }
 
     /// Draws the city in 3D, if anything looks different.
     pub fn draw_solid(&mut self, time: f64, (width, height): (f64, f64)) {
+        let is_still = self.is_still();
+        if let Some(solid) = &mut self.solid {
+            solid.advance(time, is_still);
+        }
         let marks = self.marks();
         let hour = if self.is_always_day {
             ALWAYS_DAY_HOUR
         } else {
             hour(self.city.tick) as f32
         };
-        let moves = self.city.speed() > 0.0 && !self.is_still();
-        let is_still = self.is_still();
+        let moves = self.city.speed() > 0.0 && !is_still;
         let Some(solid) = &mut self.solid else { return };
         let passed = (time - solid.last_ms).clamp(0.0, 100.0);
         solid.last_ms = time;
@@ -282,17 +332,6 @@ impl App {
             solid.seconds += (passed / 1000.0) as f32;
         }
         solid.follow(&self.city, self.edits, marks);
-        if let Some(flight) = &solid.flight {
-            let share = if is_still {
-                1.0
-            } else {
-                ((time - flight.started_ms) / FLIGHT_MS) as f32
-            };
-            solid.view.camera = flight.from.toward(flight.to, share);
-            if share >= 1.0 {
-                solid.flight = None;
-            }
-        }
         let density = page::window().device_pixel_ratio().clamp(1.0, DENSEST);
         let density = density.min(f64::from(LARGEST) / width.max(height));
         let size = [width, height].map(|it| (it * density).round().max(1.0) as u32);
@@ -407,6 +446,7 @@ impl Solid {
             "distance": camera.distance(),
             "turn": camera.turn(),
             "tilt": camera.tilt(),
+            "pointed": self.marks.pointed.map(|(x, y)| [x, y]),
             "isFlying": self.flight.is_some(),
             "things": things,
             "moving": moving,

@@ -184,7 +184,7 @@ impl View {
     pub fn find(&self, column: f64, row: f64, aspect: f32) -> Option<Vec2> {
         let at = on_ground(column, row);
         let eye = self.camera.eye(&self.land, aspect);
-        eye.project(at.extend(self.land.height(at)))
+        eye.project(at.extend(self.land.top(at)))
     }
 
     /// How many things stand and how many drive.
@@ -419,5 +419,26 @@ mod tests {
             }
         }
         assert!(same > 100 && behind > 0, "{same} {behind}");
+    }
+
+    #[test]
+    fn water_is_found_where_it_is_seen() {
+        let city = City::mountain_valley().map_err(|it| it.0).expect("a map");
+        let mut view = View::new(&city);
+        view.camera.tilt_by(-0.3);
+        let covers = view.land.covers();
+        let (width, height) = view.land.size();
+        let is_water = |x: usize, y: usize| covers[y * width + x] == crate::land::Cover::Water;
+        let cells = (1..height - 1).flat_map(|y| (1..width - 1).map(move |x| (x, y)));
+        let wide: Vec<_> = cells.filter(|&(x, y)| is_water(x, y)).step_by(3).collect();
+        assert!(wide.len() > 10, "{}", wide.len());
+        for (x, y) in wide {
+            view.camera
+                .look_at(on_ground(x as f64, y as f64), &view.land);
+            let at = view.find(x as f64, y as f64, 1.6).expect("in front");
+            assert_eq!(view.ground_at(at, 1.6), Some((x, y)));
+            let place = on_ground(x as f64, y as f64);
+            assert!(view.land.top(place) > view.land.height(place) + 0.05);
+        }
     }
 }

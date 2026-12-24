@@ -22,12 +22,13 @@ Each may use those below it, and never the other way.
 
 The button "3D" in the game shows the city in real 3D ([ADR 0006](adr/0006-real-3d-view.md)). It needs
 WebGPU. All tools, the Inspector, panels and saves work as on the flat map, which stays the default.
-Layers show on the flat map, and 3D comes back when the layer is cleared.
+A tracked journey shows as its cells, without the ring around the traveler. Layers show on the flat
+map, and 3D comes back when the layer is cleared.
 
 | In 3D | What it does |
 | --- | --- |
 | Right drag | Moves the map |
-| Shift and right drag, or middle drag | Turns and tilts |
+| Middle drag, or Shift and right drag | Turns and tilts |
 | Wheel | Zooms to the pointer |
 | Q and E, Home, arrows | Turn by a quarter, go to the middle, move |
 | Page Up and Page Down | Tilt |

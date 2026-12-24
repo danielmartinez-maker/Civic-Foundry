@@ -123,7 +123,6 @@ impl App {
             return;
         };
         self.cancel_gesture();
-        self.pointed = None;
         self.tool_button = None;
         self.tool = spec;
         for button in page::all::<Element>("[data-tool]") {
@@ -299,8 +298,7 @@ impl App {
                 }
             }
             None => {
-                let is_shown = self.is_solid && self.tool.tool != Tool::Inspect;
-                self.pointed = if is_shown { self.cell_at(event) } else { None };
+                self.pointed = Some(self.on_map(event.client_x(), event.client_y()));
             }
         }
     }

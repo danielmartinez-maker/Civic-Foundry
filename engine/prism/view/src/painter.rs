@@ -101,16 +101,22 @@ fn texture(
     })
 }
 
-fn buffer(device: &wgpu::Device, contents: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
-    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+/// Not filled while it is made: that would stop the game where the memory of the card is full.
+fn buffer(
+    (device, queue): (&wgpu::Device, &wgpu::Queue),
+    contents: &[u8],
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
+    let mut contents = contents.to_vec();
+    contents.resize(contents.len().next_multiple_of(4).max(4), 0);
+    let made = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
-        contents: if contents.is_empty() {
-            &[0; 4]
-        } else {
-            contents
-        },
-        usage,
-    })
+        size: contents.len() as u64,
+        usage: usage | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    queue.write_buffer(&made, 0, &contents);
+    made
 }
 
 fn room(device: &wgpu::Device, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -395,13 +401,13 @@ impl Painter {
                 sampler(None),
             ],
             globals: room(&device, GLOBALS as u64, Use::UNIFORM),
-            dyes: buffer(&device, &bytes(colors), Use::UNIFORM),
-            vertices: buffer(&device, &[], Use::VERTEX),
-            corners: buffer(&device, &[], Use::INDEX),
+            dyes: buffer((&device, &queue), &bytes(colors), Use::UNIFORM),
+            vertices: buffer((&device, &queue), &[], Use::VERTEX),
+            corners: buffer((&device, &queue), &[], Use::INDEX),
             things: room(&device, 1 << 16, Use::VERTEX),
-            ground: buffer(&device, &[], Use::VERTEX),
-            water: buffer(&device, &[], Use::VERTEX),
-            plot: buffer(&device, &plot, Use::INDEX),
+            ground: buffer((&device, &queue), &[], Use::VERTEX),
+            water: buffer((&device, &queue), &[], Use::VERTEX),
+            plot: buffer((&device, &queue), &plot, Use::INDEX),
             group: None,
             covers: None,
             loaded: [0; 2],
@@ -451,7 +457,14 @@ impl Painter {
             (&mut self.ground, &surface.ground),
             (&mut self.water, &surface.water),
         ] {
-            swap(old, buffer(&self.device, bytes, wgpu::BufferUsages::VERTEX));
+            swap(
+                old,
+                buffer(
+                    (&self.device, &self.queue),
+                    bytes,
+                    wgpu::BufferUsages::VERTEX,
+                ),
+            );
         }
         self.load_covers(view);
     }

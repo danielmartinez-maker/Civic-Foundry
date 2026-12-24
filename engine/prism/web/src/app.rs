@@ -47,7 +47,7 @@ pub struct App {
     pub edits: u64,
     pub needs_frame: bool,
     /// The round and the edit that the flat map knows of while the city shows in 3D.
-    followed: Option<(u64, u64)>,
+    pub followed: Option<(u64, u64)>,
     pub is_always_day: bool,
     /// How often the map was drawn.
     pub frames: u64,
@@ -67,8 +67,8 @@ pub struct App {
     /// The cells that the map highlights.
     pub path: Vec<Cell>,
     pub selected: Option<Cell>,
-    /// The cell under the pointer, which only the view in 3D marks.
-    pub pointed: Option<Cell>,
+    /// Where the pointer is on the map, for the view in 3D, which marks that cell.
+    pub pointed: Option<Point>,
     pub offers: Offers,
 
     /// The city in 3D, after the player asked for it once.

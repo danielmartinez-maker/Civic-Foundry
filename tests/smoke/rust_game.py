@@ -33,6 +33,49 @@ WITHOUT_SWIZZLE = """
     return createView.call(this, rest);
   };
 """
+# The browser of CI cannot show what an emulated card draws, and then stops the card. The game draws
+# on a texture instead of the canvas, which tests read with `window.__drawn()`.
+OFF_SCREEN = """
+  const own = new WeakMap();
+  let shown;
+  GPUCanvasContext.prototype.configure = function (how) { own.set(this, { how }); };
+  GPUCanvasContext.prototype.getCurrentTexture = function () {
+    const it = own.get(this);
+    const { width, height } = this.canvas;
+    if (it.texture?.width !== width || it.texture?.height !== height) {
+      const { device, format, usage } = it.how;
+      it.texture = device.createTexture({
+        size: [width, height], format, usage: usage | GPUTextureUsage.COPY_SRC,
+      });
+    }
+    return (shown = { device: it.how.device, texture: it.texture }).texture;
+  };
+  // A canvas on the page makes it wait for the card. Without one, pictures would pile up.
+  const next = window.requestAnimationFrame.bind(window);
+  window.requestAnimationFrame = draw => next(async () => {
+    await shown?.device.queue.onSubmittedWorkDone().catch(() => {});
+    draw(performance.now());
+  });
+  window.__stopCard = () => shown.device.destroy();
+  window.__drawn = async () => {
+    const { device, texture } = shown;
+    const { width, height, format } = texture;
+    const row = Math.ceil((width * 4) / 256) * 256;
+    const usage = GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ;
+    const buffer = device.createBuffer({ size: row * height, usage });
+    const encoder = device.createCommandEncoder();
+    encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: row }, [width, height]);
+    device.queue.submit([encoder.finish()]);
+    await buffer.mapAsync(GPUMapMode.READ);
+    let text = "";
+    const bytes = new Uint8Array(buffer.getMappedRange());
+    for (let at = 0; at < bytes.length; at += 8192) {
+      text += String.fromCharCode(...bytes.subarray(at, at + 8192));
+    }
+    buffer.destroy();
+    return { width, height, row, isBlueFirst: format.startsWith("bgra"), bytes: btoa(text) };
+  };
+"""
 SHEETS = 35
 STANDS_STILL = (
     "() => window.__civicApp && !JSON.parse(window.__civicApp.state()).isChanging"
@@ -144,7 +187,7 @@ def open_game(
         )
         page = browser.new_page(viewport={"width": width, "height": height})
         if has_card:
-            page.add_init_script(WITHOUT_SWIZZLE)
+            page.add_init_script(WITHOUT_SWIZZLE + OFF_SCREEN)
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on(
             "console",

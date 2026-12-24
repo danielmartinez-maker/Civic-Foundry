@@ -5,8 +5,7 @@ The graphics card is emulated, so this says nothing about speed.
 
 from __future__ import annotations
 
-import io
-from pathlib import Path
+import base64
 
 from PIL import Image, ImageChops, ImageStat
 from playwright.sync_api import expect
@@ -20,14 +19,21 @@ STANDS = "() => !JSON.parse(window.__civicApp.state()).solid.isFlying"
 
 
 def shot(game: Game, name: str) -> Image.Image:
+    """What the card drew, as large as the map on the page."""
     game.settle()
+    it = game.page.evaluate("window.__drawn()")
+    size, order = (it["width"], it["height"]), "BGRX" if it["isBlueFirst"] else "RGBX"
+    data = base64.b64decode(it["bytes"])
+    image = Image.frombytes("RGB", size, data, "raw", order, it["row"], 1)
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    data = game.page.screenshot(path=str(Path(OUTPUT / f"{name}.png")))
-    return Image.open(io.BytesIO(data)).convert("RGB")
+    image.save(OUTPUT / f"{name}.png")
+    return image
 
 
 def around(game: Game, image: Image.Image, cell: tuple[int, int]) -> Image.Image:
+    box = game.page.get_by_test_id("world-canvas").bounding_box()
     x, y = game.on_page(*cell)
+    x, y = x - box["x"], y - box["y"]
     return image.crop((int(x) - 6, int(y) - 4, int(x) + 6, int(y) + 4))
 
 
@@ -172,17 +178,28 @@ def check_frames(game: Game) -> None:
 
 
 def check_layers(game: Game) -> None:
-    """Layers show on the flat map, and 3D comes back after them."""
+    """Layers show on the flat map, and 3D comes back after them, just as it was."""
     page = game.page
-    page.evaluate(
-        """() => { const list = document.querySelector('[data-testid="service-overlay"]');
-        list.selectedIndex = 1; list.dispatchEvent(new Event("change", { bubbles: true })); }""",
-    )
+    for _ in range(18):
+        page.mouse.wheel(0, -100)
+    game.settle()
+    before = camera(game)
+    assert before["distance"] < 5, "nearer than the flat map can go"
+    page.get_by_test_id("land-housing-overlay").select_option(index=1)
     page.wait_for_function(IS_FLAT)
     assert "Clear the layer" in game.notice(), game.notice()
     expect(page.get_by_test_id("solid-canvas")).not_to_be_visible()
     page.locator(".clear-layer").click()
     page.wait_for_function(IS_SOLID)
+    game.settle()
+    assert camera(game) == before, (before, camera(game))
+    is_empty = page.get_by_test_id("land-housing-overlay-canvas").evaluate(
+        "it => !it.width || !it.getContext('2d').getImageData(0, 0, it.width, it.height)"
+        ".data.some(Boolean)",
+    )
+    assert is_empty, "the layer still lies over the city"
+    page.keyboard.press("Home")
+    page.wait_for_function(STANDS)
 
 
 def check_saves(game: Game) -> None:
@@ -219,6 +236,57 @@ def check_return(game: Game) -> None:
     assert abs(camera(game)["focus"][0] - 20) + abs(camera(game)["focus"][1] - 8) < 1.1
 
 
+def check_edge(game: Game) -> None:
+    """Also the last cell of the map is the same place on both maps."""
+    page = game.page
+    page.evaluate("document.querySelector('#world').focus()")
+    for _ in range(40):
+        page.keyboard.press("ArrowRight")
+    focus = camera(game)["focus"]
+    page.get_by_test_id("solid").click()
+    page.wait_for_function(IS_FLAT)
+    box = page.get_by_test_id("world-canvas").bounding_box()
+    at = game.on_page(round(focus[0]), round(focus[1]))
+    middle = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    assert abs(at[0] - middle[0]) + abs(at[1] - middle[1]) < 60, (focus, at, middle)
+    open_solid(game)
+
+
+def check_resting_pointer(game: Game) -> None:
+    """What is marked is what a click would use, also after the camera moved."""
+    page = game.page
+    page.keyboard.press("Home")
+    page.wait_for_function(STANDS)
+    page.get_by_test_id("tool-road-local").click()
+    at = game.on_page(16, 12)
+    page.mouse.move(*at)
+    page.evaluate("document.querySelector('#world').focus()")
+    before = shot(game, "rest")
+    for _ in range(12):
+        page.keyboard.press("ArrowUp")
+    assert difference(before, shot(game, "rest-moved")) > 1
+    pointed = tuple(camera(game)["pointed"])
+    assert pointed != (16, 12), "the mark stayed behind"
+    page.mouse.down()
+    page.mouse.up()
+    assert pointed in {(it["x"], it["y"]) for it in game.save()["roads"]["cells"]}, pointed
+
+
+def check_lost_card(game: Game) -> None:
+    """The flat map goes on at the same place when the card stops, and 3D can start again."""
+    page = game.page
+    game.call("lookAt", 8, 6)
+    game.settle()
+    page.evaluate("window.__stopCard()")
+    page.wait_for_function(IS_FLAT)
+    assert "graphics card stopped" in game.notice(), game.notice()
+    box = page.get_by_test_id("world-canvas").bounding_box()
+    at = game.on_page(8, 6)
+    middle = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    assert abs(at[0] - middle[0]) + abs(at[1] - middle[1]) < 40, (at, middle)
+    open_solid(game)
+
+
 def check_without_card() -> None:
     """The flat map goes on where a browser has no WebGPU."""
     with open_game(1280, 800) as game:
@@ -241,6 +309,9 @@ def main() -> None:
         check_layers(game)
         check_saves(game)
         check_return(game)
+        check_edge(game)
+        check_resting_pointer(game)
+        check_lost_card(game)
     print("RUST_SOLID_SMOKE_PASS")
 
 
