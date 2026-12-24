@@ -169,6 +169,12 @@ fn click(app: &Shared, event: &MouseEvent) {
         }
         return;
     }
+    if button.get_attribute("data-do").as_deref() == Some("recover-saved") {
+        if let Ok(state) = app.try_borrow() {
+            state.leave_menu();
+        }
+        return storage::recover(app);
+    }
     if button.get_attribute("data-do").as_deref() == Some("load-saved") {
         if let Ok(state) = app.try_borrow() {
             state.leave_menu();
