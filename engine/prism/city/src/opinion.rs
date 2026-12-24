@@ -1,0 +1,376 @@
+//! What residents care about, how satisfied they are, and whether they approve of how the
+//! city is run. All of it follows from what the city measures; nothing here is saved.
+
+use prism_domain::households::{Band, HouseholdKind};
+use prism_world::js_math::clamp01;
+
+use crate::taxes::HIGHEST_RATE;
+
+/// What people judge a city by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Concern {
+    Work,
+    Homes,
+    Safety,
+    Health,
+    Schools,
+    Waste,
+    Supply,
+    Travel,
+    Parks,
+    Taxes,
+}
+
+pub const CONCERNS: [Concern; 10] = [
+    Concern::Work,
+    Concern::Homes,
+    Concern::Safety,
+    Concern::Health,
+    Concern::Schools,
+    Concern::Waste,
+    Concern::Supply,
+    Concern::Travel,
+    Concern::Parks,
+    Concern::Taxes,
+];
+
+/// Nobody approves of a city that satisfies them less than this.
+const DISMAL: f64 = 0.3;
+/// Everybody approves from here on.
+const PLEASING: f64 = 0.8;
+/// With so many of the workforce at work, people are as unhappy as they can be about it.
+const JOBLESS: f64 = 0.5;
+const FULLY_EMPLOYED: f64 = 0.95;
+/// Nobody minds taxes on homes up to this rate.
+pub const FAIR_TAX: f64 = 0.1;
+/// Things that people lose less than this over are no issue.
+const SMALLEST_ISSUE: f64 = 0.02;
+
+/// How much people of a kind care about each concern, in the order of `CONCERNS`.
+fn weights(band: Band, kind: HouseholdKind) -> [f64; 10] {
+    use HouseholdKind::{Family, SeniorCouple, SeniorSingle, SingleParent};
+    let is_senior = matches!(kind, SeniorCouple | SeniorSingle);
+    let has_children = matches!(kind, Family | SingleParent);
+    let by_band = |lower, middle, upper| match band {
+        Band::Lower => lower,
+        Band::Middle => middle,
+        Band::Upper => upper,
+    };
+    let of = |usual, seniors, parents| {
+        if is_senior {
+            seniors
+        } else if has_children {
+            parents
+        } else {
+            usual
+        }
+    };
+    [
+        of(2.0, 0.3, 2.0),
+        by_band(2.0, 1.5, 0.8),
+        of(1.2, 1.6, 1.4),
+        of(0.8, 2.0, 1.2),
+        of(0.2, 0.2, 2.0),
+        0.7,
+        1.5,
+        1.0,
+        of(0.4, 0.6, 0.8),
+        by_band(0.5, 0.8, 1.3),
+    ]
+}
+
+/// The share of people with this satisfaction who approve.
+pub fn approval(satisfaction: f64) -> f64 {
+    clamp01((satisfaction - DISMAL) / (PLEASING - DISMAL))
+}
+
+/// How satisfied people are with work if this share of the workforce has some.
+pub fn with_work(employment: f64) -> f64 {
+    clamp01((employment - JOBLESS) / (FULLY_EMPLOYED - JOBLESS))
+}
+
+/// How satisfied people are with a tax rate on homes.
+pub fn with_taxes(rate: f64) -> f64 {
+    clamp01((HIGHEST_RATE - rate) / (HIGHEST_RATE - FAIR_TAX))
+}
+
+/// How satisfied people in one place are, in the order of `CONCERNS`. `None` for what is
+/// not known yet, which then does not count.
+pub type Satisfaction = [Option<f64>; 10];
+
+/// One concern of a group of people.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Judgment {
+    /// All concerns of a group add up to 1.
+    pub importance: f64,
+    /// From 0 to 1, among those who know.
+    pub satisfaction: f64,
+}
+
+/// What a group of people thinks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Opinion {
+    /// Children do not count.
+    pub adults: f64,
+    /// The share of them who approve.
+    pub approval: f64,
+    /// In the order of `CONCERNS`.
+    pub judgments: [Judgment; 10],
+}
+
+impl Opinion {
+    /// What costs the most satisfaction. `None` if nothing is much of a problem.
+    pub fn main_issue(&self) -> Option<Concern> {
+        let losses = CONCERNS.iter().zip(&self.judgments);
+        let losses =
+            losses.map(|(&it, judged)| (it, judged.importance * (1.0 - judged.satisfaction)));
+        let worst = losses.fold((None, SMALLEST_ISSUE), |worst, (concern, loss)| {
+            if loss > worst.1 {
+                (Some(concern), loss)
+            } else {
+                worst
+            }
+        });
+        worst.0
+    }
+
+    pub fn of(&self, concern: Concern) -> Judgment {
+        self.judgments[concern as usize]
+    }
+}
+
+/// Adds up what people think.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Tally {
+    pub adults: f64,
+    approving: f64,
+    importance: [f64; 10],
+    satisfied: [f64; 10],
+}
+
+impl Tally {
+    /// Adds people of one kind in one place.
+    pub fn add(&mut self, adults: f64, who: (Band, HouseholdKind), satisfaction: &Satisfaction) {
+        let weights = weights(who.0, who.1);
+        let known = || {
+            let all = weights.iter().zip(satisfaction).enumerate();
+            all.filter_map(|(at, (&weight, it))| Some((at, weight, clamp01((*it)?))))
+        };
+        let all = known().fold(0.0, |sum, (_, weight, _)| sum + weight);
+        if all <= 0.0 {
+            return;
+        }
+        let mut overall = 0.0;
+        for (at, weight, satisfaction) in known() {
+            let importance = weight / all;
+            overall += importance * satisfaction;
+            self.importance[at] += adults * importance;
+            self.satisfied[at] += adults * importance * satisfaction;
+        }
+        self.adults += adults;
+        self.approving += adults * approval(overall);
+    }
+
+    /// Adds people without a home. They think of nothing else and do not approve.
+    pub fn add_homeless(&mut self, adults: f64) {
+        self.adults += adults;
+        self.importance[Concern::Homes as usize] += adults;
+    }
+
+    pub fn include(&mut self, other: &Self) {
+        self.adults += other.adults;
+        self.approving += other.approving;
+        for at in 0..CONCERNS.len() {
+            self.importance[at] += other.importance[at];
+            self.satisfied[at] += other.satisfied[at];
+        }
+    }
+
+    /// `None` without adults.
+    pub fn opinion(&self) -> Option<Opinion> {
+        let all = self.importance.iter().sum::<f64>();
+        if self.adults <= 0.0 || all <= 0.0 {
+            return None;
+        }
+        let mut judgments = [Judgment::default(); 10];
+        for (at, judgment) in judgments.iter_mut().enumerate() {
+            let importance = self.importance[at];
+            if importance > 0.0 {
+                *judgment = Judgment {
+                    importance: importance / all,
+                    satisfaction: self.satisfied[at] / importance,
+                };
+            }
+        }
+        Some(Opinion {
+            adults: self.adults,
+            approval: self.approving / self.adults,
+            judgments,
+        })
+    }
+}
+
+/// What the city thinks, and each of its districts.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PublicOpinion {
+    /// With those who have no home. `None` if nobody lives here.
+    pub city: Option<Opinion>,
+    pub homeless_adults: f64,
+    /// Those where adults live, by their positions in `City::district_reports`.
+    pub districts: Vec<(usize, Opinion)>,
+    /// By the cell of the homes, in order.
+    pub homes: Vec<(usize, Opinion)>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::city::City;
+    use crate::parks::ParkKind;
+    use prism_domain::compat::city_save::ByZone;
+
+    fn living() -> City {
+        let Ok(city) = City::living() else {
+            panic!("no city");
+        };
+        city
+    }
+
+    fn tally(who: (Band, HouseholdKind), satisfaction: &Satisfaction) -> Opinion {
+        let mut tally = Tally::default();
+        tally.add(10.0, who, satisfaction);
+        tally.opinion().unwrap()
+    }
+
+    const PARENT: (Band, HouseholdKind) = (Band::Lower, HouseholdKind::Family);
+    const SENIOR: (Band, HouseholdKind) = (Band::Upper, HouseholdKind::SeniorSingle);
+
+    #[test]
+    fn approval_goes_from_nobody_to_everybody() {
+        let shares = [0.0, DISMAL, 0.55, PLEASING, 1.0].map(approval);
+        assert_eq!(
+            (shares[0], shares[1], shares[3], shares[4]),
+            (0.0, 0.0, 1.0, 1.0)
+        );
+        assert!((shares[2] - 0.5).abs() < 1e-12);
+        assert_eq!(
+            (with_work(0.4), with_work(0.95), with_work(1.0)),
+            (0.0, 1.0, 1.0)
+        );
+        assert_eq!((with_taxes(0.0), with_taxes(FAIR_TAX)), (1.0, 1.0));
+        assert_eq!(with_taxes(HIGHEST_RATE), 0.0);
+    }
+
+    #[test]
+    fn people_care_about_different_things() {
+        let content = [Some(1.0); 10];
+        let (parent, senior) = (tally(PARENT, &content), tally(SENIOR, &content));
+        for opinion in [&parent, &senior] {
+            let all: f64 = opinion.judgments.iter().map(|it| it.importance).sum();
+            assert!((all - 1.0).abs() < 1e-12);
+            assert_eq!((opinion.adults, opinion.approval), (10.0, 1.0));
+            assert_eq!(opinion.main_issue(), None);
+        }
+        let more = |a: &Opinion, b: &Opinion, it| a.of(it).importance > b.of(it).importance;
+        assert!(more(&parent, &senior, Concern::Schools));
+        assert!(more(&parent, &senior, Concern::Work));
+        assert!(more(&senior, &parent, Concern::Health));
+        assert!(more(&senior, &parent, Concern::Taxes));
+    }
+
+    #[test]
+    fn what_nobody_knows_does_not_count() {
+        let mut known = [Some(1.0); 10];
+        known[Concern::Schools as usize] = None;
+        let opinion = tally(PARENT, &known);
+        assert_eq!(opinion.of(Concern::Schools).importance, 0.0);
+        assert_eq!(opinion.approval, 1.0);
+        let mut nothing = Tally::default();
+        nothing.add(5.0, PARENT, &[None; 10]);
+        assert_eq!(nothing.opinion(), None);
+    }
+
+    #[test]
+    fn people_without_a_home_do_not_approve() {
+        let mut all = Tally::default();
+        all.add(10.0, PARENT, &[Some(1.0); 10]);
+        all.add_homeless(10.0);
+        let opinion = all.opinion().unwrap();
+        assert_eq!((opinion.adults, opinion.approval), (20.0, 0.5));
+        assert_eq!(opinion.main_issue(), Some(Concern::Homes));
+    }
+
+    #[test]
+    fn everyone_counts_once_in_the_city() {
+        let city = living();
+        let opinion = city.public_opinion();
+        let all = opinion.city.unwrap();
+        let sum = |adults: &mut dyn Iterator<Item = f64>| adults.sum::<f64>();
+        let homes = sum(&mut opinion.homes.iter().map(|it| it.1.adults));
+        let districts = sum(&mut opinion.districts.iter().map(|it| it.1.adults));
+        assert!(homes > 0.0 && homes < city.population());
+        assert!((homes + opinion.homeless_adults - all.adults).abs() < 1e-6);
+        assert!(districts <= homes + 1e-6 && districts > 0.0);
+        assert!((0.0..=1.0).contains(&all.approval));
+        // Players see the same numbers as in the district report.
+        let reports = city.district_reports();
+        for (cell, _) in &opinion.homes {
+            let own = city.field_services().district_at(*cell);
+            let at = own.and_then(|own| reports.iter().position(|it| it.district_id == own));
+            let is_known = at.is_none_or(|at| opinion.districts.iter().any(|it| it.0 == at));
+            assert!(is_known, "{cell}");
+        }
+    }
+
+    #[test]
+    fn opinion_follows_what_players_do() {
+        let mut city = living();
+        let before = city.public_opinion().city.unwrap();
+        let mut rates: ByZone = *city.taxes().rates();
+        rates.residential = HIGHEST_RATE;
+        city.set_taxes(rates).unwrap();
+        let taxed = city.public_opinion().city.unwrap();
+        assert_eq!(taxed.of(Concern::Taxes).satisfaction, 0.0);
+        assert!(taxed.approval < before.approval);
+
+        assert_eq!(before.of(Concern::Parks).satisfaction, 0.0);
+        let width = city.world.terrain().grid.width;
+        let home = city.public_opinion().homes[0].0;
+        let near = (0..11 * 11).map(|at| (at % 11, at / 11));
+        let served = near.into_iter().any(|(x, y)| {
+            let at = |home: usize, step: usize| (home + step) as f64 - 5.0;
+            let (x, y) = (at(home % width, x), at(home / width, y));
+            let built = city.place_park(ParkKind::SportsCourt, x, y);
+            built.is_ok() && city.park_access().served() > 0.0
+        });
+        assert!(served);
+        let pleased = city.public_opinion().city.unwrap();
+        assert!(pleased.of(Concern::Parks).satisfaction > 0.0);
+        assert!(pleased.approval >= taxed.approval);
+    }
+
+    #[test]
+    fn asking_changes_nothing_and_a_save_tells_the_same() {
+        let city = living();
+        let save = serde_json::to_string(&city.saved()).unwrap();
+        let opinion = city.public_opinion();
+        assert_eq!(serde_json::to_string(&city.saved()).unwrap(), save);
+        let Ok(loaded) = City::load(save.as_bytes()) else {
+            panic!("no city");
+        };
+        // Prices of homes are those of the last month until a load looks at them again.
+        let (before, after) = (opinion.city.unwrap(), loaded.public_opinion().city.unwrap());
+        assert_eq!(before.adults, after.adults);
+        for concern in CONCERNS.into_iter().filter(|&it| it != Concern::Homes) {
+            assert_eq!(before.of(concern), after.of(concern), "{concern:?}");
+        }
+    }
+
+    #[test]
+    fn nobody_has_an_opinion_in_an_empty_city() {
+        let Ok(city) = City::starter() else {
+            panic!("no city")
+        };
+        assert_eq!(city.public_opinion(), PublicOpinion::default());
+    }
+}

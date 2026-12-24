@@ -525,6 +525,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `WaterCharges` (`engine/prism/city/src/water_charges.rs`) owns the price of water and the money that the treasury has not got yet. The water pass owns what each building gets, and stays the only record of it. After each pass, `city/src/city/water_charges.rs` multiplies readings by the price. `Households` takes the money from savings, and `Ledger` from the cash of firms; both lend what lacks. `budget::settle` credits the sum as "Water charges" once a month. See [Water charges](UTL09_WATER_CHARGES.md).
 
+## Public opinion
+
+Nothing owns public opinion, because nothing stores it. `City::public_opinion` in `engine/prism/city/src/city/opinion.rs` works it out from the owners of what people judge: households, the housing market, services, utilities, travel, parks, taxes and water charges. The rules are in `city/src/opinion.rs`. It only reads, and no rule of the simulation asks for it, so it cannot change how a city develops. The panel, the layer and the Inspector show the same answer.
+
 ## Breakdowns
 
 `Utilities` (`engine/prism/city/src/utilities.rs`) owns the `Health` of each power station and water plant: its condition, and when a crew is done if it broke down. The rules are in `city/src/breakdowns.rs`. `check_utilities` in `city/src/city/breakdowns.rs` applies them every ten ticks, after water flowed, with the use that the last passes report. The passes for power, water and sewage read who is broken and stay the only place that decides what arrives. `City` takes money for crews and overhauls through `Treasury`. Luck comes from the seed of the map, the name and the tick, without a saved random state. See [Breakdowns](UTL05_BREAKDOWNS.md).

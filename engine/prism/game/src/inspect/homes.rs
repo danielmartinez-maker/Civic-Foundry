@@ -12,6 +12,7 @@ use prism_domain::js_math::round;
 
 use crate::numbers::{fixed, grouped, whole};
 use crate::panels::housing::blocker_name;
+use crate::panels::opinion::verdict;
 use crate::panels::rows::{capitalized, household_name, money, owner_name};
 
 /// More people than this are only counted.
@@ -31,6 +32,9 @@ pub fn lines(city: &mut City, cell: usize, definition: &Definition) -> Vec<Strin
     let units = units.expect("every residential building has homes");
     let mut lines = occupancy(city, cell, definition);
     lines.extend(tenure(city, cell));
+    let opinion = city.public_opinion().homes;
+    let opinion = opinion.iter().find(|it| it.0 == cell);
+    lines.extend(opinion.map(|it| format!("Approval of the city: {}", verdict(&it.1))));
     let offer = |tenure| city.market().offer(units.address, tenure);
     if let (Some(rental), Some(owned)) = (offer(Tenure::Renter), offer(Tenure::Owner)) {
         lines.extend([

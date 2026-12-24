@@ -163,11 +163,15 @@ impl App {
         page::write(LEGEND, &legend);
     }
 
-    /// The list of landfills that can close is all in the legend, and so is how many
-    /// residents have a park.
+    /// The list of landfills that can close is all in the legend, and so are how many
+    /// residents have a park and how many approve of the city.
     pub fn refresh_legend(&mut self) {
-        let changes = ["landfill-readiness", "parks"];
-        let mut changes = changes.iter().map(|it| View::named(Layer::Service, it));
+        let mut changes = [
+            View::named(Layer::Service, "landfill-readiness"),
+            View::named(Layer::Service, "parks"),
+            View::named(Layer::Housing, "approval"),
+        ]
+        .into_iter();
         if self.view.is_some()
             && changes.any(|it| it == self.view)
             && self.legend_key != (self.city.tick / 10, self.edits)

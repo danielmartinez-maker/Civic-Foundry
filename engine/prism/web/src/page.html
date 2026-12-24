@@ -99,6 +99,7 @@
       <button type="button" class="panel-close" data-do="close-panel" aria-label="Close panel">Close</button>
       <section class="dock-page" id="dock-city" data-dock="city" hidden>
         <h2>City</h2>
+        <section class="economy-summary" aria-label="Public opinion"><h3>Public opinion</h3><div data-opinion data-testid="public-opinion"></div></section>
         <details class="panel-section">
           <summary data-testid="climate-scenario-toggle">Climate scenario</summary>
           <p class="legend">Illustrative warming, not a forecast. Today's land cover and buildings are held fixed.</p>
@@ -545,6 +546,7 @@
                 <option value="tenure">Owner / renter tenure</option>
                 <option value="relocation-pressure">Relocation pressure</option>
                 <option value="redevelopment-pressure">Redevelopment pressure</option>
+                <option value="approval">Approval of the city</option>
               </select>
             </label>
           </div>

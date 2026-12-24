@@ -176,6 +176,10 @@
 
 **Overhaul** — making a power station or water plant as good as new for money, before it breaks down or between two breakdowns.
 
+**Approval** — the share of adults who are satisfied enough with what they care about to approve of how the city is run.
+
+**Main concern** — what costs a group of residents the most satisfaction, by how much they care about it and how poor it is.
+
 **Water charges** — what residents and firms pay for the water that their meter shows: a price that the player sets for the whole city, times each reading, times the share of the building that is in use.
 
 **Worth of a park** — how much a park adds for each resident who can walk to it along streets: less when it is crowded or the city does not pay its bills.

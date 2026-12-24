@@ -54,6 +54,10 @@ Set a price for water in the Budget panel. Residents and businesses pay for what
 
 Power stations and water plants wear down and can break down. Click one to see its condition, hire a crew or overhaul it. See [Breakdowns](docs/UTL05_BREAKDOWNS.md).
 
+## Public opinion
+
+The City panel shows how many residents approve of the city, in each district and overall, and what bothers them most. The map has a layer for it under Housing. See [Public opinion](docs/POL01_PUBLIC_OPINION.md).
+
 ## Crossing priority
 
 Private cars now yield at junctions reserved by walking and cycling trips. Inspect an intersection to see when priority is active. Save V30 keeps scheduled crossings through reloads. Older cities start with an empty schedule.

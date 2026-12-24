@@ -1,0 +1,93 @@
+//! Asks everyone in the city what they think. Nothing here changes it.
+
+use std::collections::BTreeMap;
+
+use super::City;
+use crate::homes::{BandProfile, Home};
+use crate::households::members;
+use crate::opinion::{Concern, PublicOpinion, Satisfaction, Tally, with_taxes, with_work};
+use crate::parks::ParkAccess;
+
+impl City {
+    /// What everyone thinks of the city as it is now.
+    pub fn public_opinion(&self) -> PublicOpinion {
+        let parks = self.park_access();
+        let mut homes: BTreeMap<usize, Tally> = BTreeMap::new();
+        let mut people = 0.0;
+        let mut last: Option<(Home, Satisfaction)> = None;
+        for (home, kind, households) in self.households.groups() {
+            let who = members(kind);
+            let adults = households * (who.count() - who.children);
+            people += households * who.count();
+            // Groups in the same homes come one after another.
+            let satisfaction = match last {
+                Some((before, it)) if before == home => it,
+                _ => self.satisfaction(home, &parks),
+            };
+            last = Some((home, satisfaction));
+            let tally = homes.entry(home.address.cell).or_default();
+            tally.add(adults, (home.band, kind), &satisfaction);
+        }
+
+        let places = &self.field_services.districts;
+        let mut all = Tally::default();
+        let mut districts = vec![Tally::default(); places.names.len()];
+        for (&cell, tally) in &homes {
+            all.include(tally);
+            if let Some(district) = places.by_cell[cell] {
+                districts[district].include(tally);
+            }
+        }
+        // Nobody knows how old they are, so they are like the others.
+        let adult_share = if people > 0.0 {
+            all.adults / people
+        } else {
+            1.0
+        };
+        let homeless_adults = self.residents.homeless() * adult_share;
+        if homeless_adults > 0.0 {
+            all.add_homeless(homeless_adults);
+        }
+        let districts = districts.iter().enumerate();
+        PublicOpinion {
+            city: all.opinion(),
+            homeless_adults,
+            districts: districts
+                .filter_map(|(at, tally)| Some((at, tally.opinion()?)))
+                .collect(),
+            homes: homes
+                .iter()
+                .filter_map(|(&cell, tally)| Some((cell, tally.opinion()?)))
+                .collect(),
+        }
+    }
+
+    /// How satisfied those who live in some homes are.
+    fn satisfaction(&self, home: Home, parks: &ParkAccess) -> Satisfaction {
+        let cell = home.address.cell;
+        let mut known = [None; 10];
+        let mut set = |concern: Concern, value| known[concern as usize] = value;
+        let cost = self.market.offer(home.address, home.tenure);
+        let cost = cost.map(|it| it.monthly_cost);
+        let quality = self.quality.get(&cell);
+        let supplied = self.supply.buildings.get(&cell);
+
+        set(Concern::Work, Some(with_work(self.employment_rate())));
+        let afford = |cost| BandProfile::of(home.band).affordability(cost);
+        set(Concern::Homes, cost.map(afford));
+        let safety = quality.map(|it| (it.fire_safety + it.police_safety) / 2.0);
+        set(Concern::Safety, safety);
+        set(Concern::Health, quality.map(|it| it.healthcare_access));
+        set(Concern::Schools, quality.map(|it| it.education_access));
+        set(Concern::Waste, quality.map(|it| it.garbage_cleanliness));
+        set(
+            Concern::Supply,
+            supplied.map(|it| f64::min(it.power, it.water)),
+        );
+        set(Concern::Travel, Some(self.person_accessibility()));
+        set(Concern::Parks, Some(parks.worth_at(self.streets(), cell)));
+        let taxes = with_taxes(self.taxes.rates().residential);
+        set(Concern::Taxes, Some(taxes * self.water_charges.appeal()));
+        known
+    }
+}

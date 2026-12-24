@@ -178,7 +178,10 @@ impl App {
             page::set_attribute(&tab, "aria-expanded", &is_open.to_string());
         }
         match name {
-            Some("city") => self.show_street_counts(),
+            Some("city") => {
+                self.show_street_counts();
+                self.show_opinion();
+            }
             Some("budget") => {
                 self.show_books();
                 self.taxes_opened();

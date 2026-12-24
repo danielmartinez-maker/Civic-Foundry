@@ -206,6 +206,18 @@ def check_tolls(game) -> None:
     expect(status).to_be_hidden()
 
 
+def check_opinion(game) -> None:
+    """Residents say what they think of the city."""
+    page = game.page
+    game.call("setSpeed", 0)
+    page.get_by_test_id("tab-city").click()
+    opinion = page.get_by_test_id("public-opinion")
+    for text in ["Whole city", "District 1", "main concern", "Taxes and charges"]:
+        expect(opinion).to_contain_text(text)
+    page.get_by_test_id("tab-city").click()
+    expect(opinion).to_be_hidden()
+
+
 def check_bonds(game) -> None:
     """The city borrows, pays each month and repays early."""
     page = game.page
@@ -376,6 +388,7 @@ def main() -> None:
         check_businesses(game, save)
         check_parks(game)
         check_tolls(game)
+        check_opinion(game)
         check_bonds(game)
         check_water_charges(game)
         check_breakdowns(game)
