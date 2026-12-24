@@ -14,6 +14,12 @@ const TICKS_PER_MS = 0.01;
 const LONGEST_FRAME_MS = 250;
 /** Pictures larger than this gain little and cost a lot. */
 const DENSEST = 1.5;
+/** More than this, to either side, graphics cards refuse. */
+const LARGEST = 8192;
+const LOST =
+  "The graphics card stopped, as it does when its driver is updated. Load this page again.";
+/** What a slider does with keys itself. */
+const SLIDER_KEYS = /^(Arrow|Page|Home|End)/;
 /** For tests, which ask for pictures themselves. */
 const isStill = new URLSearchParams(location.search).has("still");
 
@@ -22,10 +28,15 @@ let speed = 0;
 let due = 0;
 let last = 0;
 let frames = [];
+let opened = 0;
 const keys = new Set();
 
 function size() {
-  const density = Math.min(devicePixelRatio || 1, DENSEST);
+  const density = Math.min(
+    devicePixelRatio || 1,
+    DENSEST,
+    LARGEST / Math.max(innerWidth, innerHeight),
+  );
   return [innerWidth, innerHeight].map((it) =>
     Math.max(1, Math.round(it * density)),
   );
@@ -61,10 +72,10 @@ function glide(ms) {
   const by = Math.min(ms, 60) / 1000;
   const held = (...names) => names.some((it) => keys.has(it));
   const between = (less, more) => Number(held(...more)) - Number(held(...less));
-  const right = between(["a", "arrowleft"], ["d", "arrowright"]);
-  const ahead = between(["s", "arrowdown"], ["w", "arrowup"]);
-  const turn = between(["e"], ["q"]);
-  const tilt = between(["f"], ["r"]);
+  const right = between(["KeyA", "ArrowLeft"], ["KeyD", "ArrowRight"]);
+  const ahead = between(["KeyS", "ArrowDown"], ["KeyW", "ArrowUp"]);
+  const turn = between(["KeyE"], ["KeyQ"]);
+  const tilt = between(["KeyF"], ["KeyR"]);
   if (right || ahead) city.go(right * by * 0.9, ahead * by * 0.9);
   if (turn || tilt) city.turn(turn * by * 1.4, tilt * by);
 }
@@ -83,6 +94,11 @@ function count(ms) {
 }
 
 function frame(now) {
+  if (city.is_lost()) {
+    say(LOST);
+    find("tools").hidden = true;
+    return;
+  }
   requestAnimationFrame(frame);
   const passed = Math.min(now - last, LONGEST_FRAME_MS);
   last = now;
@@ -107,7 +123,11 @@ async function kept() {
   const packed = localStorage.getItem("civic-foundry-save-compressed");
   const mark = "civic-gzip:";
   if (!packed?.startsWith(mark))
-    return packed ?? localStorage.getItem("civic-foundry-save-v7");
+    return (
+      packed ??
+      localStorage.getItem("civic-foundry-save-v7") ??
+      localStorage.getItem("civic-foundry-save-v6")
+    );
   const bytes = Uint8Array.from(atob(packed.slice(mark.length)), (it) =>
     it.charCodeAt(0),
   );
@@ -119,17 +139,22 @@ async function kept() {
 
 async function open(what) {
   setSpeed(0);
+  opened += 1;
+  const own = opened;
   try {
     if (what === "starter") city.open_starter();
     else if (what === "valley") city.open_valley();
     else {
       const save = what === "kept" ? await kept() : await what.text();
+      // The player chose another city while this one was read.
+      if (own !== opened) return;
       if (!save) {
         say(
           "There is no saved city in this browser. Save one in the game first.",
         );
         return;
       }
+      setSpeed(0);
       city.open_save(save);
     }
     say(HELP);
@@ -140,22 +165,26 @@ async function open(what) {
 
 function listen() {
   let from = null;
+  let pointer = null;
   canvas.addEventListener("contextmenu", (event) => event.preventDefault());
   canvas.addEventListener("pointerdown", (event) => {
+    // One finger or button leads. Others would pull the city elsewhere.
+    if (from) return;
+    pointer = event.pointerId;
     canvas.focus({ preventScroll: true });
     canvas.setPointerCapture(event.pointerId);
     from = place(event);
   });
   canvas.addEventListener("pointermove", (event) => {
-    if (!from || !event.buttons) return;
+    if (!from || event.pointerId !== pointer || !event.buttons) return;
     const to = place(event);
     if (event.buttons & 1 && !event.shiftKey) city.drag(...from, ...to);
     else city.turn((from[0] - to[0]) * 2.4, (from[1] - to[1]) * 1.6);
     from = to;
   });
   for (const name of ["pointerup", "pointercancel"])
-    canvas.addEventListener(name, () => {
-      from = null;
+    canvas.addEventListener(name, (event) => {
+      if (event.pointerId === pointer) from = null;
     });
   canvas.addEventListener(
     "wheel",
@@ -167,11 +196,12 @@ function listen() {
     { passive: false },
   );
   addEventListener("keydown", (event) => {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.target.tagName === "INPUT") return;
-    keys.add(event.key.toLowerCase());
+    // Browsers do not always tell when a key is let go together with one of these.
+    if (event.ctrlKey || event.metaKey || event.altKey) return keys.clear();
+    if (event.target.type === "range" && SLIDER_KEYS.test(event.code)) return;
+    keys.add(event.code);
   });
-  addEventListener("keyup", (event) => keys.delete(event.key.toLowerCase()));
+  addEventListener("keyup", (event) => keys.delete(event.code));
   addEventListener("blur", () => keys.clear());
 
   for (const button of document.querySelectorAll("[data-open]"))

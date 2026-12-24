@@ -26,6 +26,8 @@ pub struct Painter {
     pipes: Pipes,
     layout: wgpu::BindGroupLayout,
     group: Option<wgpu::BindGroup>,
+    /// The covers of cells and how wet the ground is.
+    covers: Option<[wgpu::TextureView; 2]>,
     suns: [wgpu::BindGroup; SHADOWS],
     globals: wgpu::Buffer,
     matrices: wgpu::Buffer,
@@ -119,6 +121,11 @@ fn room(device: &wgpu::Device, size: u64, usage: wgpu::BufferUsages) -> wgpu::Bu
         usage: usage | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
+}
+
+/// Browsers free the memory of a card late unless they are told that it is not needed.
+fn swap(old: &mut wgpu::Buffer, new: wgpu::Buffer) {
+    std::mem::replace(old, new).destroy();
 }
 
 fn thing_bytes(thing: &Thing) -> [u8; THING_SIZE] {
@@ -397,6 +404,7 @@ impl Painter {
             water: buffer(&device, &[], Use::VERTEX),
             plot: buffer(&device, &plot, Use::INDEX),
             group: None,
+            covers: None,
             loaded: [0; 2],
             canvas: None,
             device,
@@ -438,8 +446,12 @@ impl Painter {
 
     fn load_land(&mut self, view: &View) {
         let surface = Surface::of(&view.land, &view.plots);
-        self.ground = buffer(&self.device, &surface.ground, wgpu::BufferUsages::VERTEX);
-        self.water = buffer(&self.device, &surface.water, wgpu::BufferUsages::VERTEX);
+        for (old, bytes) in [
+            (&mut self.ground, &surface.ground),
+            (&mut self.water, &surface.water),
+        ] {
+            swap(old, buffer(&self.device, bytes, wgpu::BufferUsages::VERTEX));
+        }
         self.load_covers(&view.land);
     }
 
@@ -465,8 +477,10 @@ impl Painter {
                 let size = (it as u64 * 3 / 2).min(largest).max(it as u64);
                 size.next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT)
             });
-            self.vertices = room(&self.device, vertices, wgpu::BufferUsages::VERTEX);
-            self.corners = room(&self.device, corners, wgpu::BufferUsages::INDEX);
+            let vertices = room(&self.device, vertices, wgpu::BufferUsages::VERTEX);
+            swap(&mut self.vertices, vertices);
+            let corners = room(&self.device, corners, wgpu::BufferUsages::INDEX);
+            swap(&mut self.corners, corners);
         }
         let [first, second] = self.loaded.map(|it| it as u64);
         let vertices = &stock.vertices[self.loaded[0]..];
@@ -518,6 +532,9 @@ impl Painter {
             layout: &self.layout,
             entries: &entries,
         }));
+        for old in self.covers.replace([covers, wet]).iter().flatten() {
+            old.texture().destroy();
+        }
     }
 
     fn load_things(&mut self, things: &[Thing]) {
@@ -525,7 +542,8 @@ impl Painter {
         if bytes.len() as u64 > self.things.size() {
             let size = (bytes.len() as u64).next_power_of_two();
             let largest = self.device.limits().max_buffer_size;
-            self.things = room(&self.device, size.min(largest), wgpu::BufferUsages::VERTEX);
+            let things = room(&self.device, size.min(largest), wgpu::BufferUsages::VERTEX);
+            swap(&mut self.things, things);
         }
         if !bytes.is_empty() {
             self.queue.write_buffer(&self.things, 0, &bytes);
@@ -572,11 +590,15 @@ impl Painter {
                 let texture = texture(&self.device, size, (format, SAMPLES), usage);
                 texture.create_view(&Default::default())
             };
-            self.canvas = Some(Canvas {
+            let canvas = Canvas {
                 size: (width, height),
                 color: make(self.format),
                 depth: make(DEPTH),
-            });
+            };
+            if let Some(old) = self.canvas.replace(canvas) {
+                old.color.texture().destroy();
+                old.depth.texture().destroy();
+            }
         }
         self.record(view, &frame, &to.create_view(&Default::default()))
     }

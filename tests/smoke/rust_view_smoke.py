@@ -106,6 +106,34 @@ def check_cells(view: View, columns: range, rows: range) -> None:
     assert found > 20, found
 
 
+def check_pixels(view: View) -> None:
+    """What is drawn at a cell is what the city has there: streets are gray and meadows green."""
+    save = json.loads(town())
+    streets = {(it["x"], it["y"]): it["type"] for it in save["roads"]["cells"]}
+    used = {(it["x"], it["y"]) for it in save["zoning"]["cells"]}
+    view.call("open_save", town())
+    view.call("set_hour", 12)
+    view.call("turn", 0, 2)
+    image = view.picture("town-above")
+    gray, green = [], []
+    for column in range(save["terrain"]["width"]):
+        for row in range(save["terrain"]["height"]):
+            place = view.call("find", column, row)
+            if not place or max(map(abs, place)) > 0.95 or (column, row) in used:
+                continue
+            at = ((place[0] + 1) / 2 * image.width, (1 - place[1]) / 2 * image.height)
+            red, middle, blue = image.getpixel((int(at[0]), int(at[1])))
+            kind = streets.get((column, row))
+            if kind == "local":
+                gray.append(max(red, middle, blue) - min(red, middle, blue) < 40)
+            elif kind is None:
+                # Also in the shade of a building.
+                green.append(middle > blue * 1.15)
+    assert len(gray) > 10 and len(green) > 10, (len(gray), len(green))
+    assert sum(gray) / len(gray) > 0.8, f"{sum(gray)} of {len(gray)} streets are gray"
+    assert sum(green) / len(green) > 0.8, f"{sum(green)} of {len(green)} meadows are green"
+
+
 def check_starter(view: View) -> None:
     standing, _, models, *_ = view.call("numbers")
     assert standing > 1000 and 20 < models < 300, (standing, models)
@@ -127,9 +155,12 @@ def check_starter(view: View) -> None:
 def check_page(view: View) -> None:
     page = view.page
     say = page.locator("#say")
+    view.call("open_starter")
+    starter = view.picture("starter-anew")
     page.get_by_role("button", name="Mountain Valley").click()
     expect(say).to_contain_text("Drag to move")
     valley = view.picture("valley")
+    assert difference(starter, valley) > 5, "the button opened nothing"
     assert ImageStat.Stat(valley.convert("L")).stddev[0] > 10, "the picture is empty"
 
     page.get_by_role("button", name="My saved city").click()
@@ -194,6 +225,7 @@ def main() -> None:
         view = View(page)
         check_starter(view)
         check_page(view)
+        check_pixels(view)
         page.close()
 
         # The page draws by itself, and says how fast.
@@ -201,6 +233,15 @@ def main() -> None:
         page.goto(address)
         expect(page.locator("#say")).to_contain_text("Drag to move", timeout=60_000)
         page.wait_for_function("window.__cityView?.numbers()[4] > 0", timeout=60_000)
+        # Keys work right after a control was used, too.
+        page.locator("#own-hour").check()
+        view = View(page)
+        before = view.call("find", 60, 36)
+        page.keyboard.down("d")
+        page.wait_for_function(
+            "x => Math.abs(window.__cityView.find(60, 36)[0] - x) > 0.05", arg=before[0],
+        )
+        page.keyboard.up("d")
         page.close()
 
         page, address = open_page("")

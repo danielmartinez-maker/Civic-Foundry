@@ -41,6 +41,8 @@ pub struct Land {
     basis: Basis,
     /// Row by row from the north, [`FINE`] for each cell and one more.
     heights: Vec<f32>,
+    /// The lowest and the highest of them.
+    ends: (f32, f32),
     /// Of the water, also where there is none.
     levels: Vec<f32>,
     /// From 0 to 1, how much of the ground around is under water.
@@ -65,6 +67,7 @@ impl Land {
             heights: Vec::with_capacity(columns * rows),
             levels: Vec::with_capacity(columns * rows),
             wet: Vec::with_capacity(columns * rows),
+            ends: (0.0, 0.0),
             basis,
         };
         for row in 0..rows {
@@ -77,6 +80,11 @@ impl Land {
                 land.heights.push(ground - DEPTH * wet);
             }
         }
+        let heights = || land.heights.iter().copied();
+        land.ends = (
+            heights().fold(f32::INFINITY, f32::min),
+            heights().fold(f32::NEG_INFINITY, f32::max),
+        );
         land
     }
 
@@ -158,7 +166,7 @@ impl Land {
     }
 
     pub fn highest(&self) -> f32 {
-        self.heights.iter().copied().fold(0.0, f32::max)
+        self.ends.1
     }
 
     /// Where a line first meets the ground. `way` is as long as 1.
@@ -167,7 +175,7 @@ impl Land {
         let above = |at: Vec3| at.z - self.height(at.truncate());
         // Only the part of the line over the map, between its highest point and its lowest.
         let (width, height) = self.basis.size;
-        let low = Vec3::new(-0.5, 0.5 - height as f32, -2.0 * DEPTH);
+        let low = Vec3::new(-0.5, 0.5 - height as f32, self.ends.0 - 0.01);
         let high = Vec3::new(width as f32 - 0.5, 0.5, self.highest() + 0.01);
         let (mut start, mut end) = (0.0_f32, f32::INFINITY);
         for axis in 0..3 {
@@ -456,5 +464,22 @@ mod tests {
         assert_eq!(land.cell_at(on_ground(-0.4, 0.0)), Some((0, 0)));
         assert_eq!(land.cell_at(on_ground(6.6, 1.0)), None);
         assert_eq!(land.cell_at(on_ground(1.0, -0.6)), None);
+    }
+
+    #[test]
+    fn the_foot_of_a_cliff_can_be_hit() {
+        // The curve of the ground goes below the lowest cell there.
+        let land = Land::from(basis(
+            (12, 8),
+            |x, _| if x < 6 { 0.0 } else { 20.0 },
+            Cover::Grass,
+        ));
+        for step in 0..60 {
+            let at = on_ground(f64::from(step) * 0.1, 4.0);
+            let hit = land
+                .hit(at.extend(30.0), Vec3::NEG_Z)
+                .expect("there is ground");
+            assert!((hit.z - land.height(at)).abs() < 1e-3, "{hit}");
+        }
     }
 }

@@ -1,5 +1,8 @@
 //! What the page of the 3D view can do with a city.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use glam::Vec2;
 use js_sys::Promise;
 use js_sys::futures::JsFuture;
@@ -29,6 +32,7 @@ pub struct CityView {
     /// Instead of the clock of the city.
     hour: Option<f32>,
     work: Work,
+    is_lost: Arc<AtomicBool>,
 }
 
 fn failed(error: impl std::fmt::Display) -> JsError {
@@ -65,9 +69,15 @@ impl CityView {
             })
             .await
             .map_err(failed)?;
-        device.on_uncaptured_error(std::sync::Arc::new(|error: wgpu::Error| {
+        device.on_uncaptured_error(Arc::new(|error: wgpu::Error| {
             web_sys::console::error_1(&error.to_string().into());
         }));
+        let is_lost = Arc::new(AtomicBool::new(false));
+        let lost = Arc::clone(&is_lost);
+        device.set_device_lost_callback(move |_, reason| {
+            web_sys::console::warn_1(&reason.into());
+            lost.store(true, Ordering::Relaxed);
+        });
         let mut config = surface
             .get_default_config(&adapter, width, height)
             .ok_or_else(|| JsError::new("The graphics card cannot show the canvas."))?;
@@ -87,6 +97,7 @@ impl CityView {
             config,
             hour: None,
             work: Work::default(),
+            is_lost,
         })
     }
 
@@ -161,6 +172,8 @@ impl CityView {
         let ready = JsFuture::from(Promise::new(&mut ready)).await;
         ready.map_err(|_| JsError::new("The picture could not be read."))?;
         let pixels = buffer.get_mapped_range(..).map_err(failed)?.to_vec();
+        buffer.destroy();
+        sheet.destroy();
         let is_blue_first = matches!(self.config.format, wgpu::TextureFormat::Bgra8Unorm);
         let mut out = Vec::with_capacity((width * height * 4) as usize);
         for line in pixels.chunks(row as usize) {
@@ -226,6 +239,11 @@ impl CityView {
 
     pub fn hour(&self) -> f32 {
         self.hour.unwrap_or_else(|| hour(self.city.tick) as f32)
+    }
+
+    /// Whether the graphics card stopped working, as after an update of its driver.
+    pub fn is_lost(&self) -> bool {
+        self.is_lost.load(Ordering::Relaxed)
     }
 
     pub fn card(&self) -> String {
