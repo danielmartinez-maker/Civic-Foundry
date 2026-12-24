@@ -12,8 +12,9 @@ use crate::land::Land;
 use crate::lists::{Batch, Crowd, Look, Plot, Sight, Size, choose, plots};
 use crate::on_ground;
 use crate::overlay::Overlay;
-use crate::stage::{Thing, driving, standing};
+use crate::stage::{Thing, standing};
 use crate::sun::{Light, SHADOWS};
+use crate::traffic::Traffic;
 
 /// How much higher hills are than they would be true to scale.
 const EXAGGERATION: f32 = 1.5;
@@ -67,6 +68,8 @@ pub struct View {
     plan: Option<Plan>,
     pub overlay: Overlay,
     standing: Crowd,
+    traffic: Traffic,
+    /// The vehicles where they are now.
     moving: Vec<Thing>,
     pub camera: Camera,
 }
@@ -104,6 +107,7 @@ impl View {
             plan: None,
             overlay: Overlay::default(),
             standing: Crowd::default(),
+            traffic: Traffic::default(),
             moving: Vec::new(),
             camera: Camera::over(Vec2::ZERO, 1.0),
             art,
@@ -145,7 +149,9 @@ impl View {
         }
         changes.cells = self.mark(city, marks);
         let things = standing(city, &self.art, &self.shelf, &self.land);
-        self.moving = driving(city, &self.art, &self.shelf, &self.land);
+        self.traffic
+            .follow(city, &self.art, &self.shelf, &self.land);
+        self.drive(1.0);
         for at in 0..things.len() + self.moving.len() {
             let thing = things
                 .get(at)
@@ -154,6 +160,16 @@ impl View {
         }
         self.standing = Crowd::new(things, &self.sizes);
         changes
+    }
+
+    /// Puts vehicles where they are after a share of the last tick.
+    pub fn drive(&mut self, share: f64) {
+        self.moving = self.traffic.now(share, &self.land);
+    }
+
+    /// The names and places of all vehicles.
+    pub fn vehicles(&self) -> impl Iterator<Item = (&str, Vec3)> {
+        self.traffic.names().zip(self.moving.iter().map(|it| it.at))
     }
 
     /// Lays what a layer shows over the city. Returns whether it looks different.

@@ -49,7 +49,7 @@ pub struct Solid {
     /// How long waves and clouds have moved.
     seconds: f32,
     last_ms: f64,
-    drawn: Option<(Camera, f32, f32)>,
+    drawn: Option<(Camera, f32, f32, f64)>,
     /// Where this camera and the one of the flat map were when 3D was left.
     left: Option<(Camera, FlatCamera)>,
 }
@@ -350,6 +350,12 @@ impl App {
         } else {
             hour(self.city.tick) as f32
         };
+        // Vehicles are as far as the time until the next tick.
+        let share = if is_still {
+            1.0
+        } else {
+            self.due.clamp(0.0, 1.0)
+        };
         let moves = self.city.speed() > 0.0 && !is_still;
         let Some(solid) = &mut self.solid else { return };
         let passed = (time - solid.last_ms).clamp(0.0, 100.0);
@@ -359,6 +365,7 @@ impl App {
         }
         solid.follow(&self.city, self.edits, marks);
         solid.cover(&self.city, self.edits, layer);
+        solid.view.drive(share);
         let density = page::window().device_pixel_ratio().clamp(1.0, DENSEST);
         let density = density.min(f64::from(LARGEST) / width.max(height));
         let size = [width, height].map(|it| (it * density).round().max(1.0) as u32);
@@ -368,7 +375,7 @@ impl App {
             solid.screen.resize(size[0], size[1]);
             solid.drawn = None;
         }
-        let now = Some((solid.view.camera, hour, solid.seconds));
+        let now = Some((solid.view.camera, hour, solid.seconds, share));
         if solid.drawn == now && !self.needs_frame {
             return;
         }
@@ -500,6 +507,7 @@ impl Solid {
             "isFlying": self.flight.is_some(),
             "things": things,
             "moving": moving,
+            "vehicles": self.view.vehicles().map(|(name, at)| (name, [at.x, -at.y])).collect::<std::collections::BTreeMap<_, _>>(),
             "layerCells": self.view.overlay.cells.chunks(4).filter(|it| it[3] > 0).count(),
             "layerCorners": self.view.overlay.count(),
         })

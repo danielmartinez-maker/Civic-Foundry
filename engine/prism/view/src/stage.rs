@@ -4,10 +4,8 @@ use std::f32::consts::TAU;
 
 use glam::Vec3;
 use prism_city::city::City;
-use prism_game::scene::art::{Catalog, Sheet, visual_hash};
-use prism_game::scene::extras::VEHICLE;
+use prism_game::scene::art::{Catalog, visual_hash};
 use prism_game::scene::look::Dyes;
-use prism_game::scene::rides::Spot;
 use prism_game::scene::sprites::{Sprite, Stand};
 use prism_models::Shelf;
 
@@ -41,31 +39,7 @@ pub fn standing(city: &City, art: &Catalog, shelf: &Shelf, land: &Land) -> Vec<T
     things.collect()
 }
 
-/// All vehicles where they are after the last tick.
-pub fn driving(city: &City, art: &Catalog, shelf: &Shelf, land: &Land) -> Vec<Thing> {
-    let stand = Stand { city, art, turn: 0 };
-    let vehicles = stand.vehicles();
-    let things = vehicles.iter().filter_map(|it| {
-        let found = shelf.find(it.picture)?;
-        let cell = land.cell_at(on_ground(it.at.x, it.at.y));
-        let road = cell.and_then(|(x, y)| city.roads().cells()[y * land.size().0 + x]);
-        let spot = Spot::in_lane(it.at, it.heading, road, is_outer(it));
-        let mut thing = thing(it, found.model, -spot.facing as f32, land);
-        let at = on_ground(spot.at.x, spot.at.y);
-        thing.at = at.extend(land.height(at));
-        thing.size *= VEHICLE as f32;
-        Some(thing)
-    });
-    things.collect()
-}
-
-/// Which of two lanes a vehicle takes, as on the flat map.
-fn is_outer(sprite: &Sprite) -> bool {
-    let is_car = sprite.picture.sheet == Sheet::Traffic;
-    !is_car || visual_hash(&format!("lane|{}", sprite.key)).is_multiple_of(2)
-}
-
-fn thing(sprite: &Sprite, model: usize, turn: f32, land: &Land) -> Thing {
+pub fn thing(sprite: &Sprite, model: usize, turn: f32, land: &Land) -> Thing {
     let at = on_ground(sprite.at.x, sprite.at.y);
     Thing {
         model,
@@ -142,40 +116,5 @@ mod tests {
                 assert!(front || !any, "{x} {y} {}", thing.turn);
             }
         }
-    }
-
-    #[test]
-    fn vehicles_drive_on_the_right_and_nothing_changes_the_city() {
-        let (art, mut count) = (Catalog::rich(), 0);
-        let shelf = Shelf::new(&art);
-        for mut city in towns() {
-            for _ in 0..40 {
-                city.step().expect("a good tick");
-            }
-            let before = serde_json::to_string(&city.saved()).expect("JSON");
-            let land = Land::of(&city, 1.5);
-            let things = driving(&city, &art, &shelf, &land);
-            assert_eq!(things, driving(&city, &art, &shelf, &land));
-            let stand = Stand {
-                city: &city,
-                art: &art,
-                turn: 0,
-            };
-            for (sprite, thing) in stand.vehicles().iter().zip(&things) {
-                let (dx, dy) = sprite.heading;
-                let way = on_ground(dx, dy);
-                if way.x != 0.0 && way.y != 0.0 {
-                    continue;
-                }
-                let aside = thing.at.truncate() - on_ground(sprite.at.x, sprite.at.y);
-                assert!(way.perp_dot(aside) < 0.0, "{} is on the left", sprite.key);
-                let ahead = glam::Vec2::from_angle(thing.turn);
-                assert!(ahead.dot(way) > 0.9, "{} looks back", sprite.key);
-                count += 1;
-            }
-            let after = serde_json::to_string(&city.saved()).expect("JSON");
-            assert!(before == after);
-        }
-        assert!(count > 20, "{count}");
     }
 }

@@ -95,6 +95,21 @@ impl Spot {
         }
     }
 
+    /// Where a vehicle gets that drives at most some way toward this place. On the way
+    /// there, it looks where it goes.
+    pub fn within(self, from: Self, reach: f64) -> Self {
+        let way = self.at - from.at;
+        let distance = hypot(way.x, way.y);
+        if distance <= reach || distance > LONGEST {
+            return self;
+        }
+        Self {
+            at: from.at + way * (reach / distance),
+            way: (way.x / distance, way.y / distance),
+            facing: atan2(way.y, way.x),
+        }
+    }
+
     pub fn angle(self, turn: usize) -> usize {
         let share = self.facing / TAU + turn as f64 / 4.0;
         let count = VEHICLE_ANGLES as f64;
@@ -336,6 +351,21 @@ mod tests {
             ..spot(2.0, 2.0, EAST)
         };
         assert!(from(exact.around(middle)) > 0.2);
+    }
+
+    #[test]
+    fn long_ways_take_some_ticks() {
+        let goal = spot(2.0, 3.0, EAST);
+        let mut at = spot(2.0, 2.0, EAST);
+        for _ in 0..2 {
+            let next = goal.within(at, 0.4);
+            assert!((next.at.y - at.at.y - 0.4).abs() < 1e-9);
+            assert!((next.facing - PI / 2.0).abs() < 1e-9);
+            at = next;
+        }
+        assert_eq!(goal.within(at, 0.4), goal);
+        let far = spot(9.0, 3.0, EAST);
+        assert_eq!(far.within(at, 0.4), far);
     }
 
     #[test]

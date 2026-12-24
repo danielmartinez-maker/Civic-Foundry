@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 
 from PIL import Image, ImageChops, ImageStat
 from playwright.sync_api import expect
@@ -245,6 +246,45 @@ def check_layers(game: Game) -> None:
     page.get_by_test_id("daylight").select_option("day-and-night")
 
 
+def check_traffic(game: Game) -> None:
+    """Vehicles go on between two ticks, and stay where they are during a pause."""
+    game.call("setSpeed", 0)
+    # An emulated card needs long for a large picture.
+    game.page.set_viewport_size({"width": 800, "height": 500})
+    game.step(20)
+    # Only after one more tick is it known where vehicles come from.
+    game.step(1)
+    # A tick takes a second, and at least four pictures.
+    game.call("setSpeed", 0.1)
+    samples = game.page.evaluate(
+        """async () => {
+          const samples = [];
+          const end = performance.now() + 7000;
+          while (performance.now() < end) {
+            await new Promise(done => requestAnimationFrame(done));
+            const state = JSON.parse(window.__civicApp.state());
+            samples.push([state.tick, state.solid.vehicles]);
+          }
+          return samples;
+        }"""
+    )
+    game.call("setSpeed", 0)
+    between, longest = 0, 0.0
+    for (tick, before), (next_tick, after) in zip(samples, samples[1:]):
+        for name in before.keys() & after.keys():
+            (x, y), (next_x, next_y) = before[name], after[name]
+            step = math.hypot(next_x - x, next_y - y)
+            between += tick == next_tick and step > 0
+            # Farther away, it is on another trip.
+            longest = max(longest, step if step < 1.5 else 0.0)
+    assert between > 10, (between, len(samples))
+    print(f"vehicles: {len(samples)} pictures, {between} steps, longest {longest:.2f}")
+    game.settle()
+    stands = camera(game)["vehicles"]
+    game.settle()
+    assert stands and camera(game)["vehicles"] == stands, "vehicles go on during a pause"
+
+
 def check_saves(game: Game) -> None:
     page = game.page
     page.get_by_test_id("save").click()
@@ -355,6 +395,7 @@ def main() -> None:
         check_resting_pointer(game)
         check_lost_card(game)
         check_layers(game)
+        check_traffic(game)
     print("RUST_SOLID_SMOKE_PASS")
 
 
