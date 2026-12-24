@@ -17,8 +17,8 @@ use prism_domain::transit::TransitMode;
 use prism_domain::world::types::Biome;
 
 use super::art::{
-    Catalog, Civic, Kind, Marker, Model, Picture, Plant, STYLES, Stage, choose, road, stable_hash,
-    vehicle, visual_hash,
+    Catalog, Civic, Kind, Marker, Model, Picture, Plant, STYLES, Sheet, Stage, choose, road,
+    stable_hash, vehicle, visual_hash,
 };
 use super::camera::{Lay, Point};
 use super::extras::{self, Patch, Paving};
@@ -81,6 +81,13 @@ pub enum Rig {
 }
 
 impl Sprite {
+    /// Whether a vehicle takes the lane at the curb of an avenue: all large ones and half of
+    /// the cars.
+    pub fn takes_outer_lane(&self) -> bool {
+        let is_car = self.picture.sheet == Sheet::Traffic;
+        !is_car || visual_hash(&format!("lane|{}", self.key)).is_multiple_of(2)
+    }
+
     /// The same place with another picture, or nothing without one.
     pub fn with(&self, picture: Picture) -> Self {
         Self {

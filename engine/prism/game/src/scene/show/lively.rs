@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use prism_city::city::City;
 use prism_domain::math::hypot;
 
-use super::super::art::{Picture, Sheet, visual_hash};
+use super::super::art::{Picture, Sheet};
 use super::super::camera::Point;
 use super::super::daylight::{Glow, Lamp};
 use super::super::drawing::Drawing;
@@ -193,17 +193,11 @@ impl Show {
         let mut drive = |sprite: Sprite| {
             let cell = sprite.at.y.round() as usize * width + sprite.at.x.round() as usize;
             let road = city.roads().cells().get(cell).copied().flatten();
-            let to = Spot::in_lane(sprite.at, sprite.heading, road, is_outer(&sprite));
+            let to = Spot::in_lane(sprite.at, sprite.heading, road, sprite.takes_outer_lane());
             let from = before.get(&*sprite.key).filter(|_| is_smooth);
             let ride = from.map_or(Ride::standing(to), |ride| {
                 let is_stopping = self.has_to_brake(&sprite);
-                let pace = if is_stopping {
-                    Pace::Braking
-                } else if self.moving.contains(&sprite.key) {
-                    Pace::Steady
-                } else {
-                    Pace::PullingAway
-                };
+                let pace = Pace::of(is_stopping, self.moving.contains(&sprite.key));
                 let next = Ride::next(ride.at(phase), to, pace);
                 if !is_stopping && next.goes_on() {
                     moving.insert(sprite.key.clone());
@@ -510,13 +504,6 @@ impl Show {
             self.needs[Sheet::People as usize] = true;
         }
     }
-}
-
-/// Whether it takes the lane at the curb of an avenue: all large vehicles and half of the
-/// cars.
-fn is_outer(sprite: &Sprite) -> bool {
-    let is_car = sprite.picture.sheet == Sheet::Traffic;
-    !is_car || visual_hash(&format!("lane|{}", sprite.key)).is_multiple_of(2)
 }
 
 #[cfg(test)]
