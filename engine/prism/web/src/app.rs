@@ -11,6 +11,7 @@ use prism_game::panels::economy;
 use prism_game::panels::housing::Sample;
 use prism_game::scene::camera::{Lay, Point};
 use prism_game::scene::mesh::Mesh;
+use prism_game::scene::palette::Colors;
 use prism_game::scene::show::{Show, Wish};
 use prism_game::search::Results;
 use prism_game::tools::{TOOLS, ToolSpec};
@@ -53,6 +54,8 @@ pub struct App {
     /// The round and the edit that the flat map knows of while the city shows in 3D.
     pub followed: Option<(u64, u64)>,
     pub is_always_day: bool,
+    /// The colors of map layers.
+    pub colors: Colors,
     /// How often the map was drawn.
     pub frames: u64,
     /// After a tick failed, until the player opens another city.
@@ -129,6 +132,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         needs_frame: true,
         followed: None,
         is_always_day: storage::is_always_day(),
+        colors: storage::colors(),
         frames: 0,
         is_broken: false,
         round: None,
@@ -283,6 +287,9 @@ impl App {
         if self.is_always_day {
             page::set_value("#daylight", storage::ALWAYS_DAY);
         }
+        if self.colors == Colors::Clear {
+            page::set_value("#layer-colors", storage::CLEAR_COLORS);
+        }
         // Otherwise a menu that stays open replaces the last one with an untouched city.
         self.restart_autosave();
         self.open_menu(true);
@@ -389,6 +396,7 @@ impl App {
         let wish = Wish {
             // Homes have a picture of their own.
             overlay: self.view.filter(|it| it.layer() != Layer::Housing),
+            colors: self.colors,
             parcel: self.parcel.as_deref(),
             selected: self.selected,
             path: &self.path,

@@ -195,6 +195,10 @@ Undo, or Ctrl+Z, takes the city back to just before the last edit on the map, on
 
 The menu keeps up to five cities and an autosave that is made every five minutes of play. See [Save slots](docs/GAM01_SAVE_SLOTS.md).
 
+### Clear map colors
+
+Map layers can go from orange to blue instead of from red to green, with stripes where it is worst, for players with color blindness. Choose this under Colors in Map layers. See [Clear map colors](docs/UX05_CLEAR_COLORS.md).
+
 ### Previews of edits
 
 Let the pointer rest on the map with a tool, also in the middle of a drag, and a note says what it would do and cost there, or why it cannot be done. See [Previews of edits](docs/UX02_PREVIEWS.md).

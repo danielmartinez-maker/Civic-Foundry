@@ -4,6 +4,7 @@ use js_sys::futures::{JsFuture, spawn_local};
 use js_sys::{Array, Function, JsString, Reflect, Uint8Array};
 use prism_city::city::{City, CityError};
 use prism_game::news::Muted;
+use prism_game::scene::palette::Colors;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::Storage as BrowserStorage;
 
@@ -17,6 +18,8 @@ const OLD: &str = "civic-foundry-save-v6";
 const PACKED: &str = "civic-foundry-save-compressed";
 /// What the player chose for the light on the map.
 const DAYLIGHT: &str = "civic-foundry-daylight";
+const LAYER_COLORS: &str = "civic-foundry-layer-colors";
+pub const CLEAR_COLORS: &str = "clear";
 const MUTED_NEWS: &str = "civic-foundry-muted-news";
 pub const ALWAYS_DAY: &str = "always-day";
 const PREFIX: &str = "civic-gzip:";
@@ -99,6 +102,25 @@ pub fn keep_daylight(is_always_day: bool) {
             browser.set_item(DAYLIGHT, ALWAYS_DAY)
         } else {
             browser.remove_item(DAYLIGHT)
+        };
+    }
+}
+
+/// The colors that the player wants for map layers.
+pub fn colors() -> Colors {
+    if kept(LAYER_COLORS).as_deref() == Some(CLEAR_COLORS) {
+        Colors::Clear
+    } else {
+        Colors::Usual
+    }
+}
+
+pub fn keep_colors(colors: Colors) {
+    // Without storage, it holds until the game is closed.
+    if let Some(browser) = browser() {
+        let _ = match colors {
+            Colors::Clear => browser.set_item(LAYER_COLORS, CLEAR_COLORS),
+            Colors::Usual => browser.remove_item(LAYER_COLORS),
         };
     }
 }

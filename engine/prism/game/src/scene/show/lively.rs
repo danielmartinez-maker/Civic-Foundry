@@ -509,12 +509,14 @@ impl Show {
 #[cfg(test)]
 mod tests {
     use super::super::super::daylight::{Daylight, hour};
+    use super::super::super::palette::Colors;
     use super::super::super::works::Work;
     use super::*;
 
     fn wish(now_ms: f64, tick_share: f64) -> Wish<'static> {
         Wish {
             overlay: None,
+            colors: Colors::Usual,
             parcel: None,
             selected: None,
             path: &[],
