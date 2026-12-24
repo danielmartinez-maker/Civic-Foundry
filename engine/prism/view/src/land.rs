@@ -50,35 +50,13 @@ pub struct Land {
 impl Land {
     /// The heights are true to scale, times `exaggeration`.
     pub fn of(city: &City, exaggeration: f32) -> Self {
-        let terrain = city.world.terrain();
-        let lowest = terrain.elevation.iter().copied().fold(f64::MAX, f64::min);
-        let up = |it: &f64| ((it - lowest) / terrain.meters_per_cell) as f32 * exaggeration;
-        let mut cover: Vec<_> = (0..terrain.grid.len())
-            .map(
-                |cell| match (city.roads().cells()[cell], city.biome(cell)) {
-                    (Some(RoadKind::Local), _) => Cover::Local,
-                    (Some(RoadKind::Collector), _) => Cover::Collector,
-                    (Some(RoadKind::Arterial), _) => Cover::Arterial,
-                    (None, Biome::Grass) => Cover::Grass,
-                    (None, Biome::Forest) => Cover::Forest,
-                    (None, Biome::Rock) => Cover::Rock,
-                    (None, Biome::Water) => Cover::Water,
-                },
-            )
-            .collect();
-        for cell in built(city) {
-            cover[cell] = Cover::Lot;
-        }
-        Self::from(Basis {
-            size: (terrain.grid.width, terrain.grid.height),
-            elevation: terrain.elevation.iter().map(up).collect(),
-            cover,
-        })
+        Self::from(Basis::of(city, exaggeration))
     }
 
     /// The ground of the city now, or `None` if it is still this one.
     pub fn renewed(&self, city: &City, exaggeration: f32) -> Option<Self> {
-        Some(Self::of(city, exaggeration)).filter(|it| it.basis != self.basis)
+        let basis = Basis::of(city, exaggeration);
+        (basis != self.basis).then(|| Self::from(basis))
     }
 
     fn from(basis: Basis) -> Self {
@@ -248,6 +226,30 @@ fn curve([a, b, c, d]: [f32; 4], t: f32) -> f32 {
 }
 
 impl Basis {
+    fn of(city: &City, exaggeration: f32) -> Self {
+        let terrain = city.world.terrain();
+        let lowest = terrain.elevation.iter().copied().fold(f64::MAX, f64::min);
+        let up = |it: &f64| ((it - lowest) / terrain.meters_per_cell) as f32 * exaggeration;
+        let cover = |cell: usize| match (city.roads().cells()[cell], city.biome(cell)) {
+            (Some(RoadKind::Local), _) => Cover::Local,
+            (Some(RoadKind::Collector), _) => Cover::Collector,
+            (Some(RoadKind::Arterial), _) => Cover::Arterial,
+            (None, Biome::Grass) => Cover::Grass,
+            (None, Biome::Forest) => Cover::Forest,
+            (None, Biome::Rock) => Cover::Rock,
+            (None, Biome::Water) => Cover::Water,
+        };
+        let mut cover: Vec<_> = (0..terrain.grid.len()).map(cover).collect();
+        for cell in built(city) {
+            cover[cell] = Cover::Lot;
+        }
+        Self {
+            size: (terrain.grid.width, terrain.grid.height),
+            elevation: terrain.elevation.iter().map(up).collect(),
+            cover,
+        }
+    }
+
     /// The cell at some column and row, or the nearest one on the map.
     fn cell(&self, column: isize, row: isize) -> usize {
         let on = |at: isize, size: usize| at.clamp(0, size as isize - 1) as usize;

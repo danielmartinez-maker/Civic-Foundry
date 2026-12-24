@@ -12,6 +12,7 @@ pub mod painter;
 pub mod stage;
 pub mod sun;
 pub mod surface;
+pub mod view;
 
 use glam::Vec2;
 
