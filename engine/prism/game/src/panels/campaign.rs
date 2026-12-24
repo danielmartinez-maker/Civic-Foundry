@@ -32,7 +32,7 @@ pub fn offer(city: &City, topic: Concern) -> Result<String, String> {
     let with = support(city.opinion_during(Some(topic)).city);
     let without = support(city.public_opinion().city);
     Ok(format!(
-        "{}. If they voted today: {with} for you with this campaign, {without} without.",
+        "This costs {}. If they voted today: {with} for you with this campaign, {without} without.",
         dollars(price, 0)
     ))
 }
@@ -98,7 +98,7 @@ mod tests {
         }
         let text = offer(&city, taxes).unwrap();
         assert!(
-            text.starts_with('$') && text.contains("with this campaign"),
+            text.starts_with("This costs $") && text.contains("with this campaign"),
             "{text}"
         );
         let unclassified = |city: &City| {
