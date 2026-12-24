@@ -571,6 +571,16 @@ def check_difficulty() -> None:
         save = game.save()
         assert save["difficulty"] == "sandbox"
         assert save["treasury"]["balance"] == 100_000_000
+        # Lessons go on with this city.
+        page.get_by_test_id("tab-budget").click()
+        page.locator('#dock-budget [data-do="coach-budget"]').click()
+        assert game.save()["buildings"] == save["buildings"]
+    with open_game(start=None) as game:
+        page = game.page
+        page.get_by_test_id("difficulty").select_option("easy")
+        page.keyboard.press("Escape")
+        expect(page.locator("#city-menu")).to_be_hidden()
+        assert game.save()["difficulty"] == "easy"
 
 
 def check_goals() -> None:

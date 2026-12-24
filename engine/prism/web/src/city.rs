@@ -303,15 +303,11 @@ impl App {
         page::write("[data-difficulty-hint]", hint);
     }
 
-    /// Makes the starter city, which is there from the beginning, as hard as chosen.
-    /// Nothing has happened in it yet.
+    /// Makes the starter city behind the menu as hard as chosen. Players can only choose
+    /// before anything has happened in it.
     pub fn begin_starter(&mut self) {
-        let difficulty = chosen(DIFFICULTY);
-        if difficulty.is_usual() {
-            return;
-        }
         if let Ok(mut city) = City::starter() {
-            city.begin(difficulty);
+            city.begin(chosen(DIFFICULTY));
             self.open_city(city);
         }
     }

@@ -257,6 +257,7 @@ fn change(app: &mut App, control: &Element) {
         }
         if list.has_attribute("data-difficulty") {
             app.show_difficulty();
+            app.begin_starter();
             return;
         }
         if list.has_attribute("data-transit-line") {
