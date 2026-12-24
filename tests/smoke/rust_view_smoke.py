@@ -26,8 +26,10 @@ CARD = [
     "--enable-unsafe-webgpu",
     "--use-webgpu-adapter=swiftshader",
     "--enable-features=Vulkan",
+    # Otherwise the browser cannot show what the emulated card drew, and stops the card.
+    "--use-angle=vulkan",
 ]
-# The canvas itself stays empty without a graphics card, so the picture is read back.
+# Read back, so that it does not depend on how the browser shows the page.
 PICTURE = """async () => {
   const pixels = new Uint8ClampedArray(await window.__cityView.picture(3));
   const { width, height } = document.querySelector("canvas");
@@ -242,6 +244,7 @@ def main() -> None:
             "x => Math.abs(window.__cityView.find(60, 36)[0] - x) > 0.05", arg=before[0],
         )
         page.keyboard.up("d")
+        assert not view.call("is_lost")
         page.close()
 
         page, address = open_page("")

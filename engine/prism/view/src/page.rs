@@ -156,6 +156,7 @@ impl CityView {
     }
 
     /// The same as pixels of red, green, blue and opacity, row by row.
+    /// Nothing else may be called until it is there, so tests open the page with `?still`.
     pub async fn picture(&mut self, seconds: f32) -> Result<Vec<u8>> {
         let (width, height) = (self.config.width, self.config.height);
         let sheet = self.painter.sheet(width, height);
