@@ -58,6 +58,7 @@ pub mod service_reports;
 pub mod services;
 pub mod sewage;
 pub mod signals;
+pub mod storms;
 pub mod taxes;
 pub mod tolls;
 pub mod traffic;

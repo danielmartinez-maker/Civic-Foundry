@@ -493,6 +493,49 @@ def check_drought() -> None:
         expect(page.get_by_test_id("water-saving")).to_have_value("saving")
 
 
+def check_storms() -> None:
+    """A storm is announced, crews stand by, and a fallen tree closes a street."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        storms = page.get_by_test_id("storms")
+        status = storms.locator('[role="status"]')
+        expect(status).to_have_text("No storm in sight.")
+        assert "stormCrews" not in game.save()
+        for _ in range(200):
+            game.step(40)
+            if "storm comes in" in status.text_content():
+                break
+        expect(status).to_contain_text("or have crews stand by")
+
+        page.get_by_test_id("storm-crews").select_option("on-call")
+        expect(page.locator("#notification")).to_contain_text("Crews stand by in storms")
+        expect(page.get_by_test_id("crew-status")).to_contain_text("That costs $")
+        expect(status).to_contain_text("Crews will stand by.")
+        assert game.save()["stormCrews"] == {"onCall": True, "owed": 0}
+
+        # Trees fall onto streets, and are cleared again.
+        def trees() -> list:
+            incidents = game.save()["transportation3R"]["incidents"]["incidents"]
+            return [it for it in incidents if it["id"].startswith("tree:")]
+
+        for _ in range(100):
+            game.step(1)
+            if trees():
+                break
+        assert trees()
+        expect(status).to_contain_text("torm for another")
+        blocked = storms.locator(".economy-row", has_text="Streets blocked by trees")
+        assert re.search(r"[1-9]", blocked.text_content())
+        page.get_by_test_id("tab-news").click()
+        expect(page.get_by_test_id("news")).to_contain_text("fallen tree", ignore_case=True)
+        game.load(game.save())
+        expect(page.get_by_test_id("storm-crews")).to_have_value("on-call")
+        game.step(60)
+        assert not trees()
+
+
 def check_goals() -> None:
     """A town reaches its first goal, is told so, and keeps it in its save."""
     towns = (ROOT / "engine/prism/game/tests/saves/towns.jsonl").read_text("utf-8").splitlines()
@@ -785,6 +828,7 @@ def main() -> None:
     check_elections()
     check_heat_wave()
     check_drought()
+    check_storms()
     check_slots()
     check_flu()
     check_news()

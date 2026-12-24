@@ -196,6 +196,10 @@
 
 **Main concern** — what costs a group of residents the most satisfaction, by how much they care about it and how poor it is.
 
+**Storm** — strong wind for 20 to 30 ticks in some autumns and winters, which breaks what is worn and throws trees onto streets.
+
+**Storm crews** — crews that stand by in storms for money, so that streets are cleared and repairs are done sooner.
+
 **Water charges** — what residents and firms pay for the water that their meter shows: a price that the player sets for the whole city, times each reading, times the share of the building that is in use.
 
 **Worth of a park** — how much a park adds for each resident who can walk to it along streets: less when it is crowded or the city does not pay its bills.

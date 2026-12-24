@@ -15,6 +15,7 @@ use crate::junctions::Junctions;
 use crate::network::Network;
 use crate::pavement::Pavement;
 use crate::signals::Control;
+use crate::storms::{Storm, fells};
 use crate::weather::{hash_unit, wetness};
 
 const TICKS_PER_CRASHES: u64 = 5;
@@ -29,6 +30,15 @@ const MOST_WORKS: usize = 8;
 /// How much of a street road works leave open.
 pub const WORKS_OPEN_SHARE: f64 = 0.6;
 pub const WORKS_DELAY: f64 = 8.0;
+
+/// Storms throw trees onto streets this often.
+const TICKS_PER_TREES: u64 = 10;
+/// How many can lie there at once, and for how many streets there is one.
+const MOST_TREES: usize = 8;
+const STREETS_PER_TREE: usize = 15;
+const TREE_DELAY: f64 = 20.0;
+/// What the names of fallen trees start with.
+const TREE: &str = "tree:";
 
 /// A detour is only looked for along this many streets.
 const MOST_STREETS_EXAMINED: usize = 2048;
@@ -120,6 +130,14 @@ pub struct CrashMarker {
     pub x: usize,
     pub y: usize,
     pub severity: Severity,
+}
+
+/// A tree on a street.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FallenTree {
+    pub cell: usize,
+    /// When it is gone.
+    pub end_tick: u64,
 }
 
 /// What makes crashes more or less likely.
@@ -361,6 +379,63 @@ impl Obstructions {
         let active = self.active(tick);
         let crashes = active.filter(|it| it.kind == ObstructionKind::Crash);
         crashes.filter_map(marker).collect()
+    }
+
+    /// Trees on streets, by the cells that stand for these.
+    pub fn fallen_trees(&self, network: &Network, tick: u64) -> Vec<FallenTree> {
+        let trees = self.active(tick).filter(|it| is_tree(it));
+        let trees = trees.filter_map(|it| {
+            Some(FallenTree {
+                cell: middle(network, network.segment_way(&it.segment_id)?),
+                end_tick: it.end_tick,
+            })
+        });
+        trees.collect()
+    }
+
+    /// Lets a storm throw trees onto streets at a tick, which lie there for some time.
+    /// Forgets those that are gone.
+    pub(crate) fn fell_trees(
+        &mut self,
+        network: &Network,
+        seed: u32,
+        tick: u64,
+        storm: Option<Storm>,
+        clearing_ticks: u64,
+    ) {
+        self.0.retain(|it| !is_tree(it) || it.end_tick > tick);
+        let Some(storm) = storm.filter(|_| tick.is_multiple_of(TICKS_PER_TREES)) else {
+            return;
+        };
+        let streets = network.carriageways().len() / 2;
+        let most = usize::min(MOST_TREES, 1 + streets / STREETS_PER_TREE);
+        let mut trees = self.active(tick).filter(|it| is_tree(it)).count();
+        let taken: HashSet<_> = self.active(tick).map(|it| it.segment_id.clone()).collect();
+        for &way in network.ways_by_ends() {
+            if trees >= most {
+                break;
+            }
+            let segment_id = network.segment_name(way);
+            // Both directions of a street have the same name, so one of them is enough.
+            if way > network.opposite(way)
+                || taken.contains(&segment_id)
+                || !fells(seed, tick, &segment_id, storm.strength)
+            {
+                continue;
+            }
+            self.insert(Obstruction {
+                id: format!("{TREE}{tick}:{segment_id}"),
+                kind: ObstructionKind::Hazard,
+                segment_id,
+                lane_ids: Vec::new(),
+                start_tick: tick,
+                end_tick: tick + clearing_ticks,
+                capacity_multiplier: 0.0,
+                traversal_penalty_ticks: TREE_DELAY,
+                required_response: NeededHelp::RoadService,
+            });
+            trees += 1;
+        }
     }
 
     /// Whether a call is for a crash that is known, and says the same about it.
@@ -660,6 +735,11 @@ fn is_active(it: &Obstruction, tick: u64) -> bool {
 
 fn works_name(segment: &str) -> String {
     format!("road-works:{segment}")
+}
+
+/// Whether a storm threw it there.
+fn is_tree(it: &Obstruction) -> bool {
+    it.kind == ObstructionKind::Hazard && it.id.starts_with(TREE)
 }
 
 /// Whether the player had it put there.

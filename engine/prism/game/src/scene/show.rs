@@ -156,6 +156,8 @@ struct Basis {
     tolls: Vec<usize>,
     /// The cells of utilities that broke down.
     broken: Vec<usize>,
+    /// The cells of streets that fallen trees block.
+    trees: Vec<usize>,
 }
 
 /// What of the frame changes by itself.
@@ -546,6 +548,7 @@ impl Show {
                     && a.facilities == b.facilities
                     && a.crashes == b.crashes
                     && a.controls == b.controls
+                    && a.trees == b.trees
             });
         if !same_land {
             self.counts.ground_rebuilds += 1;
@@ -576,10 +579,10 @@ impl Show {
                 places.map(|cell| Point::new((cell % width) as f64, (cell / width) as f64));
             self.toll_signs = marks::toll_signs(places, self.lay);
         }
-        let same_trouble = same_land && has_same(|a, b| a.broken == b.broken);
+        let same_trouble = same_land && has_same(|a, b| a.broken == b.broken && a.trees == b.trees);
         if !same_trouble {
             let width = self.lay.width;
-            let places = basis.broken.iter();
+            let places = basis.broken.iter().chain(&basis.trees);
             let places =
                 places.map(|cell| Point::new((cell % width) as f64, (cell / width) as f64));
             self.trouble_signs = marks::trouble_signs(places, self.lay);
@@ -1161,6 +1164,7 @@ impl Basis {
                 let broken = all.filter(|it| it.health.is_broken());
                 broken.map(|it| it.cell).collect()
             },
+            trees: city.fallen_trees().iter().map(|it| it.cell).collect(),
         }
     }
 }

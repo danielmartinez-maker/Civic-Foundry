@@ -121,6 +121,13 @@ fn junction(city: &City, cell: usize) -> Vec<String> {
         };
         lines.push(format!("Crash scene: {}, {effect}", crash.severity.name()));
     }
+    let mut trees = city.fallen_trees().into_iter();
+    if let Some(tree) = trees.find(|it| it.cell == cell) {
+        lines.push(format!(
+            "Road closed by a fallen tree until tick {}",
+            tree.end_tick
+        ));
+    }
     lines
 }
 

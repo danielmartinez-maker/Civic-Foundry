@@ -77,6 +77,7 @@ use crate::service_reports::{
 use crate::services::{Department, InvalidServices, Service, ServiceKind, Services};
 use crate::sewage::{self, SewagePass};
 use crate::signals::{Control, SignalTiming};
+use crate::storms::{InvalidStormCrews, StormCrews};
 use crate::taxes::{Comparison, InvalidRate, TaxRefusal, Taxes};
 use crate::tolls::{InvalidTollRate, InvalidTolls, TOLL_POINT_COST, TollRefusal, Tolls};
 use crate::traffic::{InvalidTraffic, Surroundings, Traffic};
@@ -114,6 +115,7 @@ mod property;
 mod renewal;
 mod saving;
 pub mod sights;
+mod storms;
 pub mod streets;
 mod tick;
 mod transit;
@@ -197,6 +199,8 @@ pub enum CityError {
     Flu = 29,
     /// Goals that are reached twice, too early or in the future.
     Goals = 30,
+    /// Debts for storm crews that cannot be.
+    StormCrews = 31,
 }
 
 impl From<P2AError> for CityError {
@@ -352,6 +356,12 @@ impl From<InvalidBonds> for CityError {
 impl From<InvalidCoolingCenters> for CityError {
     fn from(_: InvalidCoolingCenters) -> Self {
         Self::CoolingCenters
+    }
+}
+
+impl From<InvalidStormCrews> for CityError {
+    fn from(_: InvalidStormCrews) -> Self {
+        Self::StormCrews
     }
 }
 
@@ -577,6 +587,7 @@ pub struct City {
     water_charges: WaterCharges,
     cooling_centers: CoolingCenters,
     is_saving_water: bool,
+    storm_crews: StormCrews,
     flu: Flu,
     goals: Goals,
     /// Zoning rules that parcels have of their own, by parcel.
@@ -712,6 +723,7 @@ impl City {
         let bonds = Bonds::load(&saved.bonds)?;
         let water_charges = WaterCharges::load(saved.water_charges)?;
         let cooling_centers = CoolingCenters::load(saved.cooling_centers)?;
+        let storm_crews = StormCrews::load(saved.storm_crews)?;
         let flu = Flu::load(saved.flu, &world)?;
         let goals = Goals::load(saved.goals, saved.land.tick)?;
         let tolls = Tolls::load(saved.tolls, grid, roads.cells())?;
@@ -827,6 +839,7 @@ impl City {
             water_charges,
             cooling_centers,
             is_saving_water: saved.is_saving_water,
+            storm_crews,
             flu,
             goals,
             parcel_rules,
@@ -1269,6 +1282,7 @@ impl City {
         self.generated_waste = generated;
 
         self.run_cooling_centers();
+        self.pay_storm_crews();
         self.spread_flu(tick);
         let unresolved = self.field_services.emergencies.unresolved();
         let unresolved = |cell: usize| unresolved.get(&cell).copied().unwrap_or_default();
@@ -1639,6 +1653,7 @@ impl City {
             utilities: self.utilities.operating_cost(),
             services: self.services.total_operating_cost()
                 + self.cooling_centers.settle()
+                + self.storm_crews.settle()
                 + self.flu.settle(),
             transit: input.transit_cost,
             parks: self.parks.operating_cost(),

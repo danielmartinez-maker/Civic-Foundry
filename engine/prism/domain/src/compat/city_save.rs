@@ -23,6 +23,7 @@ use crate::property::{
     SavedConstructionFinance, SavedDisplacements, SavedHomeMarket, SavedLandMarket, SavedMortgages,
     SavedPlanning, SavedProperty, SavedPropertyLedger,
 };
+use crate::storm_crews::SavedStormCrews;
 use crate::tolls::SavedTolls;
 use crate::transit::{
     SavedFleet, SavedLedgers, SavedLines, SavedPassengers, SavedTransit, SavedTransitVehicles,
@@ -217,6 +218,9 @@ pub struct SavedCity {
         skip_serializing_if = "std::ops::Not::not"
     )]
     pub is_saving_water: bool,
+    /// Absent if crews never stood by in storms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storm_crews: Option<SavedStormCrews>,
     /// Absent if nobody is ill or immune, and nobody is vaccinated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flu: Option<SavedFlu>,
@@ -1370,6 +1374,7 @@ pub struct ImportedCity {
     pub water_charges: Option<SavedWaterCharges>,
     pub cooling_centers: Option<SavedCoolingCenters>,
     pub is_saving_water: bool,
+    pub storm_crews: Option<SavedStormCrews>,
     pub flu: Option<SavedFlu>,
     pub goals: Option<SavedGoals>,
     pub services: SavedServices,
@@ -1653,6 +1658,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         water_charges: save.water_charges,
         cooling_centers: save.cooling_centers,
         is_saving_water: save.is_saving_water,
+        storm_crews: save.storm_crews,
         flu: save.flu,
         goals: save.goals,
         services,

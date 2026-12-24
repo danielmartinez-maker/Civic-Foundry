@@ -68,6 +68,10 @@ Some summers have a heat wave. The game warns before it starts. Cooling then tak
 
 In some years it hardly rains for months, and water plants make less: at small streams the least, at lakes the most. Players hear of it before, and can build plants at better water or make everyone save water. See [Droughts](docs/RSK01_DROUGHTS.md).
 
+## Storms
+
+In some autumns and winters, a storm breaks worn power stations and water plants and throws trees onto streets. Players hear of it before, and can overhaul what is worn or pay for crews that stand by. See [Storms](docs/RSK01_STORMS.md).
+
 ## Flu
 
 In some winters, the flu spreads between homes, workplaces and schools. The sick need care and cannot work. Clinics and hospitals can vaccinate people. See [Flu](docs/HLT03_FLU.md).

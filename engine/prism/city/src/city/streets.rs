@@ -12,6 +12,7 @@ use crate::obstructions::{
 use crate::pavement::Resurfacing;
 use crate::planner::Planner;
 use crate::routing::StreetTime;
+use crate::storms::Storm;
 
 /// How often some of those who drive look for a better way, and when. They do so between two
 /// rounds of travelers, and not in a tick in which much else happens.
@@ -46,6 +47,9 @@ impl City {
             seed,
         };
         let crashes = self.obstructions.happen(&risks, tick);
+        let (storm, clearing) = (Storm::at(seed, tick), self.storm_crews.clearing_ticks());
+        self.obstructions
+            .fell_trees(&self.network, seed, tick, storm, clearing);
         self.measure_streets();
         self.look_at_streets();
 
