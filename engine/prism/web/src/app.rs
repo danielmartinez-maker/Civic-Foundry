@@ -12,6 +12,7 @@ use prism_game::panels::housing::Sample;
 use prism_game::scene::camera::{Lay, Point};
 use prism_game::scene::mesh::Mesh;
 use prism_game::scene::show::{Show, Wish};
+use prism_game::search::Results;
 use prism_game::tools::{TOOLS, ToolSpec};
 use prism_game::undo::Undo;
 use wasm_bindgen::closure::Closure;
@@ -60,6 +61,8 @@ pub struct App {
     pub round: Option<u64>,
     pub storage: Storage,
     pub messages: Messages,
+    /// What the player last searched for.
+    pub results: Results,
     /// The panel that is open.
     pub panel: Option<String>,
     /// What the list of bonds shows.
@@ -130,7 +133,8 @@ pub fn start(city: City) -> Result<(), JsValue> {
         is_broken: false,
         round: None,
         storage: Storage::default(),
-        messages: Messages::default(),
+        messages: Messages::new(storage::muted_news()),
+        results: Results::default(),
         panel: None,
         bond_list: String::new(),
         tool: &TOOLS[0],

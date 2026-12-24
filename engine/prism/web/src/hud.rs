@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use prism_game::alerts;
 use prism_game::alerts::Remedy;
-use prism_game::news::News;
+use prism_game::news::{CRASH, Muted, News};
 use prism_game::panels::goals;
 use prism_game::panels::hud::Hud;
 use wasm_bindgen::JsCast;
@@ -12,7 +12,7 @@ use wasm_bindgen::closure::Closure;
 use web_sys::{Element, HtmlElement};
 
 use crate::app::App;
-use crate::page;
+use crate::{page, storage};
 
 /// How long a message stays.
 const MESSAGE_MS: i32 = 2_800;
@@ -38,8 +38,22 @@ pub struct Messages {
     /// The tick up to which the player knows what goals are reached.
     goals_until: Option<u64>,
     news: News,
+    muted: Muted,
     /// What the list of news shows.
     listed: Option<Vec<(String, Option<u64>)>>,
+}
+
+impl Messages {
+    pub fn new(muted: Muted) -> Self {
+        Self {
+            muted,
+            ..Self::default()
+        }
+    }
+
+    pub fn news(&self) -> &News {
+        &self.news
+    }
 }
 
 pub fn show_message(text: &str, mood: Mood) {
@@ -126,7 +140,9 @@ impl App {
         let known = self.messages.last_crash.unwrap_or(0);
         if let Some((tick, text)) = alerts::crash_after(&self.city, known) {
             self.messages.last_crash = Some(tick);
-            self.say(text, Mood::Bad);
+            if !self.messages.muted.has(CRASH) {
+                self.say(text, Mood::Bad);
+            }
         }
     }
 
@@ -149,8 +165,9 @@ impl App {
         if box_.is_some_and(|it| it.class_list().contains("visible")) {
             return;
         }
-        let known = &self.messages.known;
-        let next = alerts.into_iter().find(|it| !known.contains(it.name));
+        let Messages { known, muted, .. } = &self.messages;
+        let mut heard = alerts.into_iter().filter(|it| !muted.has(it.name));
+        let next = heard.find(|it| !known.contains(it.name));
         if let Some(alert) = next {
             self.messages.known.insert(alert.name);
             self.say(&alert.text, Mood::Bad);
@@ -159,25 +176,25 @@ impl App {
 
     pub fn show_news(&mut self) {
         self.messages.news.update(&self.city);
-        let count = self.messages.news.now().len();
+        let Messages { news, muted, .. } = &self.messages;
+        let count = news.heard(muted).count();
         page::write(NEWS_COUNT, &count.to_string());
         page::set_hidden(NEWS_COUNT, count == 0);
         if self.panel.as_deref() != Some("news") {
             return;
         }
-        let news = &self.messages.news;
-        let outline = Some(news.outline());
+        let outline = Some(news.outline(muted));
         if self.messages.listed == outline {
             // The buttons stay, so that they can be pressed and keep the focus.
             let texts = page::all::<Element>("[data-news-text]");
-            for (text, item) in texts.iter().zip(news.now()) {
+            for (text, item) in texts.iter().zip(news.heard(muted)) {
                 page::write_to(text, &item.text);
             }
             return;
         }
         let focused = page::document().active_element();
         let focused = focused.and_then(|it| it.get_attribute("data-news"));
-        page::write_html("[data-news-list]", &news.html());
+        page::write_html("[data-news-list]", &news.html(muted));
         self.messages.listed = outline;
         let Some(name) = focused else { return };
         let buttons = page::all::<HtmlElement>("[data-news]");
@@ -195,7 +212,25 @@ impl App {
         let Some(item) = news.find(|it| it.name == name) else {
             return;
         };
-        match item.remedy {
+        self.go(item.remedy);
+    }
+
+    /// Stops or starts telling the player of a kind of news.
+    pub fn mute_news(&mut self, kind: &str, is_muted: bool) {
+        self.messages.muted.set(kind, is_muted);
+        storage::keep_muted_news(&self.messages.muted);
+        self.show_news();
+        // The button that was pressed is gone.
+        if is_muted {
+            page::focus(&format!(r#"[data-hear="{kind}"]"#));
+        } else {
+            page::focus(r#"[data-dock-tab="news"]"#);
+        }
+    }
+
+    /// Goes to a part of a panel, a layer or a place.
+    pub fn go(&mut self, to: Remedy) {
+        match to {
             Remedy::Panel(panel, part) => {
                 self.leave_coach_for(panel);
                 self.open_panel(Some(panel));
@@ -207,7 +242,11 @@ impl App {
             }
             Remedy::Layer(layer, view) => self.choose_layer(layer, view),
             Remedy::Place(cell) => {
-                let width = self.city.world.terrain().grid.width;
+                let grid = &self.city.world.terrain().grid;
+                if cell >= grid.len() {
+                    return;
+                }
+                let width = grid.width;
                 let cell = (cell % width, cell / width);
                 self.selected = Some(cell);
                 self.look_at(cell, true);
@@ -264,6 +303,10 @@ impl App {
             Some("budget") => {
                 self.show_books();
                 self.taxes_opened();
+            }
+            Some("search") => {
+                self.search();
+                page::focus("#search");
             }
             _ => {}
         }

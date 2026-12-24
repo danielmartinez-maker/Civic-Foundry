@@ -3,6 +3,7 @@
 use js_sys::futures::{JsFuture, spawn_local};
 use js_sys::{Array, Function, JsString, Reflect, Uint8Array};
 use prism_city::city::{City, CityError};
+use prism_game::news::Muted;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::Storage as BrowserStorage;
 
@@ -16,6 +17,7 @@ const OLD: &str = "civic-foundry-save-v6";
 const PACKED: &str = "civic-foundry-save-compressed";
 /// What the player chose for the light on the map.
 const DAYLIGHT: &str = "civic-foundry-daylight";
+const MUTED_NEWS: &str = "civic-foundry-muted-news";
 pub const ALWAYS_DAY: &str = "always-day";
 const PREFIX: &str = "civic-gzip:";
 /// Shorter saves are kept as they are.
@@ -98,6 +100,18 @@ pub fn keep_daylight(is_always_day: bool) {
         } else {
             browser.remove_item(DAYLIGHT)
         };
+    }
+}
+
+/// The kinds of news that the player muted. They go for all cities in this browser.
+pub fn muted_news() -> Muted {
+    Muted::read(&kept(MUTED_NEWS).unwrap_or_default())
+}
+
+pub fn keep_muted_news(muted: &Muted) {
+    // Without storage, it holds until the game is closed.
+    if let Some(browser) = browser() {
+        let _ = browser.set_item(MUTED_NEWS, &muted.text());
     }
 }
 

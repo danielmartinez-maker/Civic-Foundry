@@ -1,5 +1,7 @@
 //! All that players should know of now, and what was told before.
 
+use std::collections::BTreeSet;
+
 use prism_city::city::City;
 
 use crate::alerts::{Remedy, alerts, crash_text};
@@ -21,6 +23,91 @@ pub struct Item {
     pub until: Option<u64>,
 }
 
+/// What players can mute, by the names of alerts without what is only a forecast.
+const KINDS: [(&str, &str); 17] = [
+    ("missed-debt-service", "Unpaid debt"),
+    ("election-lost", "Lost elections"),
+    ("heat-wave", "Heat waves"),
+    ("drought", "Droughts"),
+    ("storm", "Storms"),
+    ("fallen-trees", "Fallen trees"),
+    ("flu", "Flu"),
+    ("power-breakdown", "Power breakdowns"),
+    ("water-breakdown", "Water breakdowns"),
+    ("waiting-jobs", "Waiting calls"),
+    ("school-overcrowding", "Full schools"),
+    ("service-quality", "Service quality"),
+    ("waste-backlog", "Waste"),
+    ("transit-crowding", "Full transit"),
+    ("transit-fleet-short", "Missing transit vehicles"),
+    ("transit-reliability", "Late transit"),
+    (CRASH, "Crashes"),
+];
+/// What all crashes are together. Each has a name of its own.
+pub const CRASH: &str = "crash";
+
+/// The kind of news that something is, by its name.
+pub fn kind(name: &str) -> &str {
+    if name.starts_with("crash:") {
+        return CRASH;
+    }
+    name.strip_suffix("-forecast").unwrap_or(name)
+}
+
+/// What players see of a kind.
+fn title(kind: &str) -> Option<&'static str> {
+    KINDS.iter().find(|it| it.0 == kind).map(|it| it.1)
+}
+
+/// Kinds of news that players do not want to hear of.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Muted(BTreeSet<&'static str>);
+
+impl Muted {
+    /// From what `text` gave. Leaves out what the game does not know.
+    pub fn read(text: &str) -> Self {
+        let mut muted = Self::default();
+        for kind in text.split_whitespace() {
+            muted.set(kind, true);
+        }
+        muted
+    }
+
+    pub fn text(&self) -> String {
+        let kinds: Vec<_> = self.0.iter().copied().collect();
+        kinds.join(" ")
+    }
+
+    /// Whether players do not want to hear of news with this name.
+    pub fn has(&self, name: &str) -> bool {
+        self.0.contains(kind(name))
+    }
+
+    pub fn set(&mut self, kind: &str, is_muted: bool) {
+        let known = KINDS.iter().find(|it| it.0 == kind);
+        let Some(&(kind, _)) = known else { return };
+        if is_muted {
+            self.0.insert(kind);
+        } else {
+            self.0.remove(kind);
+        }
+    }
+
+    fn html(&self) -> String {
+        if self.0.is_empty() {
+            return String::new();
+        }
+        let kinds = KINDS.iter().filter(|it| self.0.contains(it.0));
+        let items = kinds.map(|(kind, title)| {
+            format!(
+                r#"<li><p>{title}</p><button type="button" data-hear="{kind}" aria-label="Hear again: {title}">Hear again</button></li>"#
+            )
+        });
+        let items: String = items.collect();
+        format!(r#"<h3>Muted</h3><ul class="news muted">{items}</ul>"#)
+    }
+}
+
 /// Of one session. It is not saved, as a loaded city tells of its troubles again.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct News {
@@ -38,6 +125,11 @@ impl News {
     /// The last one first.
     pub fn past(&self) -> &[Item] {
         &self.past
+    }
+
+    /// The problems of now that players want to hear of.
+    pub fn heard<'a>(&'a self, muted: &'a Muted) -> impl Iterator<Item = &'a Item> {
+        self.now.iter().filter(|it| !muted.has(&it.name))
     }
 
     /// Looks at the city again.
@@ -67,23 +159,25 @@ impl News {
     }
 
     /// Changes if there are other pieces of news, but not if only their texts change.
-    pub fn outline(&self) -> Vec<(String, Option<u64>)> {
-        let all = self.now.iter().chain(&self.past);
+    pub fn outline(&self, muted: &Muted) -> Vec<(String, Option<u64>)> {
+        let past = self.past.iter().filter(|it| !muted.has(&it.name));
+        let all = self.heard(muted).chain(past);
         all.map(|it| (it.name.clone(), it.until)).collect()
     }
 
-    pub fn html(&self) -> String {
-        let now: String = self.now.iter().enumerate().map(now_html).collect();
+    pub fn html(&self, muted: &Muted) -> String {
+        let now: String = self.heard(muted).enumerate().map(now_html).collect();
         let now = if now.is_empty() {
             r#"<p class="legend">No problems right now.</p>"#.to_owned()
         } else {
             format!(r#"<ul class="news">{now}</ul>"#)
         };
-        if self.past.is_empty() {
-            return now;
+        let past = self.past.iter().filter(|it| !muted.has(&it.name));
+        let mut past: String = past.map(past_html).collect();
+        if !past.is_empty() {
+            past = format!(r#"<h3>Earlier</h3><ul class="news past">{past}</ul>"#);
         }
-        let past: String = self.past.iter().map(past_html).collect();
-        format!(r#"{now}<h3>Earlier</h3><ul class="news past">{past}</ul>"#)
+        now + &past + &muted.html()
     }
 }
 
@@ -93,8 +187,15 @@ fn now_html((at, item): (usize, &Item)) -> String {
         Remedy::Layer(..) => "Show on the map",
         Remedy::Place(_) => "Go there",
     };
+    let kind = kind(&item.name);
+    let mute = title(kind).map(|title| {
+        format!(
+            r#" <button type="button" data-mute="{kind}" aria-label="Mute: {title}">Mute</button>"#
+        )
+    });
+    let mute = mute.unwrap_or_default();
     format!(
-        r#"<li><p id="news-{at}" data-news-text>{}</p><small>Since tick {}</small><button type="button" data-news="{}" aria-describedby="news-{at}">{button}</button></li>"#,
+        r#"<li><p id="news-{at}" data-news-text>{}</p><small>Since tick {}</small><button type="button" data-news="{}" aria-describedby="news-{at}">{button}</button>{mute}</li>"#,
         escape(&item.text),
         item.since,
         escape(&item.name)
@@ -204,9 +305,12 @@ mod tests {
     #[test]
     fn the_list_is_safe_and_changes_only_with_what_is_in_it() {
         let mut news = News::default();
-        assert!(news.html().contains("No problems right now."));
+        assert!(
+            news.html(&Muted::default())
+                .contains("No problems right now.")
+        );
         news.follow(vec![item("a", "<b>")], 10);
-        let html = news.html();
+        let html = news.html(&Muted::default());
         assert!(
             html.contains("&lt;b&gt;") && !html.contains("<b>"),
             "{html}"
@@ -214,12 +318,12 @@ mod tests {
         assert!(html.contains(r#"data-news="a""#), "{html}");
         assert!(!html.contains("Earlier"));
         news.follow(Vec::new(), 90);
-        let html = news.html();
+        let html = news.html(&Muted::default());
         assert!(
             html.contains("Earlier") && html.contains("Tick 0 to 90"),
             "{html}"
         );
-        assert!(!html.contains("<button"), "{html}");
+        assert!(!html.contains("data-news="), "{html}");
     }
 
     #[test]
@@ -238,6 +342,7 @@ mod tests {
                     Remedy::Panel(..) => {}
                 }
                 assert!(it.since <= city.tick);
+                assert!(title(kind(&it.name)).is_some(), "{}", it.name);
             }
             let told = alerts(&city);
             assert!(
@@ -253,5 +358,59 @@ mod tests {
         for name in ["crowding", "reliability"] {
             assert!(View::named(Layer::Transit, name).is_some());
         }
+    }
+
+    #[test]
+    fn every_alert_has_a_kind_that_can_be_muted() {
+        let alerts = include_str!("alerts.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap();
+        let is_name = |it: &&str| {
+            it.contains('-') && it.chars().all(|it| it.is_ascii_lowercase() || it == '-')
+        };
+        let names: Vec<_> = alerts.split('"').filter(is_name).collect();
+        assert!(names.len() > 14, "{names:?}");
+        // The page calls parts of panels and views like that too.
+        let others = ["bond-status"];
+        for name in names.iter().filter(|it| !others.contains(it)) {
+            assert!(title(kind(name)).is_some(), "{name}");
+        }
+        assert_eq!(kind("storm-forecast"), "storm");
+        assert_eq!(kind("crash:12:severe"), CRASH);
+    }
+
+    #[test]
+    fn muted_news_do_not_count_and_can_be_heard_again() {
+        let mut news = News::default();
+        follow(&mut news, 10, &["flu-forecast", "storm", "crash:1:major"]);
+        let mut muted = Muted::default();
+        let before = news.outline(&muted);
+        muted.set("flu", true);
+        muted.set(CRASH, true);
+        muted.set("unknown", true);
+        let heard: Vec<_> = news.heard(&muted).map(|it| &*it.name).collect();
+        assert_eq!(heard, ["storm"]);
+        assert_eq!(news.now().len(), 3);
+        assert_ne!(news.outline(&muted), before);
+        assert!(muted.has("flu") && !muted.has("storm-forecast"));
+
+        let html = news.html(&muted);
+        assert!(html.contains(r#"data-mute="storm""#), "{html}");
+        assert!(!html.contains("flu-forecast at 10"), "{html}");
+        assert!(html.contains(r#"data-hear="flu""#), "{html}");
+        assert!(html.contains(r#"data-hear="crash""#), "{html}");
+        assert!(!html.contains("unknown"), "{html}");
+
+        // The same goes for what is over.
+        follow(&mut news, 100, &[]);
+        let html = news.html(&muted);
+        assert!(html.contains("storm at 10") && !html.contains("flu-forecast at 10"));
+
+        assert_eq!(Muted::read(&muted.text()), muted);
+        assert_eq!(Muted::read("flu <b> crash nothing"), muted);
+        muted.set("flu", false);
+        muted.set(CRASH, false);
+        assert_eq!((muted.text(), Muted::read("")), (String::new(), muted));
     }
 }

@@ -555,7 +555,11 @@ Nothing stores storms. `Storm` in `engine/prism/city/src/storms.rs` works out fr
 
 ## City news
 
-`News` in `engine/prism/game/src/news.rs` lists what `alerts` and the crash markers tell of a city, and remembers what they told before in this session. It is presentation: it only reads the city, is not saved, and starts anew when another city is opened.
+`News` in `engine/prism/game/src/news.rs` lists what `alerts` and the crash markers tell of a city, and remembers what they told before in this session. It is presentation: it only reads the city, is not saved, and starts anew when another city is opened. Which kinds are muted is a choice of the player: `Muted` in the same file has it, and the page keeps it in the storage of the browser, not in saves.
+
+## Search
+
+`engine/prism/game/src/search.rs` finds tools, parts of panels, layers, news and what is on the map. It is presentation: it only reads the city, and what it finds leads to the same actions as the buttons of the page. See [Search](UX04_SEARCH.md).
 
 ## Goals
 

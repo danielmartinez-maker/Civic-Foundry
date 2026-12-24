@@ -408,6 +408,19 @@ impl App {
             self.leave_map();
             return;
         }
+        if key == "Enter" && target.is_some_and(|it| it.id() == "search") {
+            event.prevent_default();
+            self.go_to_found(0);
+            return;
+        }
+        let is_typing = target.is_some_and(|it| page::closest::<Element>(it, FIELDS).is_some());
+        if key == "/" && !is_typing {
+            // The browser would type it into the field.
+            event.prevent_default();
+            self.leave_coach_for("search");
+            self.open_panel(Some("search"));
+            return;
+        }
         if target.is_some_and(|it| page::closest::<Element>(it, CONTROLS).is_some()) {
             return;
         }
