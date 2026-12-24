@@ -13,6 +13,8 @@ use crate::app::App;
 use crate::hud::Mood;
 use crate::page;
 
+/// The choice that opens cooling centers.
+const OPEN: &str = "open";
 const ZONES: [&str; 3] = ["residential", "commercial", "industrial"];
 const COMPARISON: &str = "[data-tax-scenario]";
 const STATUS: &str = "[data-tax-scenario-status]";
@@ -75,6 +77,11 @@ impl App {
     pub fn show_rates(&self) {
         page::set_value("[data-parking-rate]", &plain(self.city.meter_rate()));
         page::set_value("[data-toll-rate]", &plain(self.city.tolls().rate()));
+        let is_open = self.city.cooling_centers().is_open();
+        page::set_value(
+            "[data-cooling-centers]",
+            if is_open { OPEN } else { "closed" },
+        );
         let price = self.city.water_charges().price();
         page::set_value("[data-water-price]", &plain(price));
         for (zone, rate) in rates_by_name(self.city.taxes().rates()) {
@@ -226,6 +233,8 @@ impl App {
             self.set_toll(field);
         } else if field.has_attribute("data-water-price") {
             self.set_water_price(field);
+        } else if field.has_attribute("data-cooling-centers") {
+            self.set_cooling_centers(field);
         } else {
             return false;
         }
@@ -288,6 +297,19 @@ impl App {
             result.map(|()| format!("Travelers in cars now pay ${text} at each toll point."));
         self.edited();
         self.tell(result.map_err(|_| "Toll rejected"));
+    }
+
+    fn set_cooling_centers(&mut self, field: &Element) {
+        let open = page::value_of(field) == OPEN;
+        self.city.open_cooling_centers(open);
+        self.edited();
+        self.show_mood();
+        let text = if open {
+            "Public buildings open as cooling centers in heat waves."
+        } else {
+            "Cooling centers stay closed."
+        };
+        self.say(text, Mood::Good);
     }
 
     fn set_water_price(&mut self, field: &Element) {

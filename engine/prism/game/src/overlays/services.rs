@@ -114,7 +114,7 @@ fn heat(city: &City) -> Overlay {
     });
     Overlay {
         legend: format!(
-            "Heat risk at home {when}: 0% none → 100% extreme. Worse for older people, without power and without green nearby."
+            "Heat risk at home {when}: 0% none → 100% extreme. Worse for older people, without power and without green nearby, better with open cooling centers."
         ),
         marks: marks.collect(),
     }

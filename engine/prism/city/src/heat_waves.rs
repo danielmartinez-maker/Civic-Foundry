@@ -1,6 +1,7 @@
 //! Spells of heat in summer. Whether and when one comes follows from the seed of the map
 //! and the year, so that nothing has to be saved and forecasts are always right.
 
+use crate::cooling_centers::RELIEF;
 use prism_world::js_math::{clamp01, round};
 
 use crate::weather::hash_unit;
@@ -46,6 +47,8 @@ pub struct HeatRisk {
     pub seniors: f64,
     /// From 0 to 1.
     pub score: f64,
+    /// The share of them who find a place in a cooling center that is open.
+    pub sheltered: f64,
 }
 
 impl HeatWave {
@@ -92,7 +95,14 @@ impl HeatRisk {
             celsius,
             seniors,
             score: clamp01(strain * age * outage),
+            sheltered: 0.0,
         }
+    }
+
+    /// A share of them goes to a cooling center.
+    pub(crate) fn shelter(&mut self, share: f64) {
+        self.sheltered = share;
+        self.score *= 1.0 - RELIEF * share;
     }
 }
 

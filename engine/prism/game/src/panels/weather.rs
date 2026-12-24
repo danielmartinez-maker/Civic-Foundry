@@ -1,10 +1,11 @@
 //! The weather of now, and heat waves.
 
 use prism_city::city::City;
+use prism_city::cooling_centers::ROUNDS_PER_MONTH;
 use prism_city::heat_waves::{HeatRisk, HeatWave};
 
 use super::escape;
-use super::rows::{Row, percent, rows_html};
+use super::rows::{Row, money, percent, rows_html};
 use crate::inspect::season_name;
 use crate::numbers::{fixed, grouped};
 
@@ -40,7 +41,54 @@ pub fn risk(risk: &HeatRisk) -> String {
         percent(risk.score),
         fixed(risk.celsius, 1),
         percent(risk.seniors)
+    ) + &sheltered(risk)
+}
+
+fn sheltered(risk: &HeatRisk) -> String {
+    if risk.sheltered == 0.0 {
+        return String::new();
+    }
+    format!(" · {} find a cooling center", percent(risk.sheltered))
+}
+
+/// Which buildings can take people in from the heat, how many come, and what that costs.
+pub fn centers(city: &City) -> String {
+    let refuge = city.refuge();
+    if refuge.centers.is_empty() {
+        return "Schools, fire stations and police stations can be cooling centers. The city has none of them.".to_owned();
+    }
+    let places: f64 = refuge.centers.iter().map(|it| it.places).sum();
+    let people = city.population();
+    let cost = money(refuge.cost() * ROUNDS_PER_MONTH);
+    let (visitors, people) = (grouped(refuge.visitors(), 0, 0), grouped(people, 0, 0));
+    let places = grouped(places, 0, 0);
+    let is_open = city.cooling_centers().is_open();
+    if is_open && city.heat_wave().is_some() {
+        return format!(
+            "Open now: {visitors} of {people} residents are in cooling centers, which have room for {places}. That costs {cost} a month."
+        );
+    }
+    let state = if is_open { "will" } else { "could" };
+    format!(
+        "In a heat wave, {visitors} of {people} residents {state} find a place within a walk. The city has room for {places}. That costs {cost} a month while it is hot."
     )
+}
+
+/// What a public building does for people in the heat. `None` if it has no room for them.
+pub fn center(city: &City, cell: usize) -> Option<String> {
+    let refuge = city.refuge();
+    let center = refuge.centers.iter().find(|it| it.cell == cell)?;
+    let state = match (city.cooling_centers().is_open(), city.heat_wave()) {
+        (false, _) => "closed",
+        (true, None) => "opens in heat waves",
+        (true, Some(_)) if center.visitors > 0.0 => "open",
+        (true, Some(_)) => "closed, as nobody nearby needs it",
+    };
+    Some(format!(
+        "Cooling center: {state} · {} of {} places needed",
+        grouped(center.visitors, 0, 0),
+        grouped(center.places, 0, 0)
+    ))
 }
 
 pub fn html(city: &City) -> String {
@@ -81,6 +129,33 @@ pub fn html(city: &City) -> String {
 mod tests {
     use super::*;
     use crate::alerts::alerts;
+
+    #[test]
+    fn players_see_what_cooling_centers_do_and_cost() {
+        let mut city = City::living().ok().unwrap();
+        let school = city.services().list().iter();
+        let school = school.clone().find(|it| it.definition.is_school).unwrap();
+        let cell = school.cell;
+        assert!(centers(&city).contains("residents could find a place"));
+        let shown = center(&city, cell).unwrap();
+        assert!(shown.starts_with("Cooling center: closed · "), "{shown}");
+        assert_eq!(center(&city, 0), None);
+        let highest = |city: &City| {
+            let risks = city.heat_risks();
+            risks
+                .values()
+                .map(risk)
+                .any(|it| it.contains("find a cooling center"))
+        };
+        assert!(!highest(&city));
+        city.open_cooling_centers(true);
+        assert!(highest(&city));
+        assert!(centers(&city).contains("residents will find a place"));
+        while city.heat_wave().is_none() {
+            city.step().unwrap();
+        }
+        assert!(centers(&city).starts_with("Open now: "));
+    }
 
     #[test]
     fn players_hear_of_a_heat_wave_before_and_while_it_lasts() {

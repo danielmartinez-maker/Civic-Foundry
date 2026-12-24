@@ -263,6 +263,15 @@ def check_heat_wave() -> None:
         building = next(it for it in game.save()["buildings"]["items"] if it["id"] == home)
         game.call("inspect", building["x"], building["y"])
         expect(page.locator("#inspector-content")).to_contain_text("Heat risk now")
+        status = page.get_by_test_id("cooling-status")
+        expect(status).to_contain_text("could find a place")
+        assert "coolingCenters" not in game.save()
+        page.get_by_test_id("cooling-centers").select_option("open")
+        expect(page.locator("#notification")).to_contain_text("open as cooling centers")
+        expect(status).to_contain_text("Open now: ")
+        game.step(10)
+        assert game.save()["coolingCenters"]["open"]
+        assert game.save()["coolingCenters"]["owed"] > 0
 
 
 def check_bonds(game) -> None:

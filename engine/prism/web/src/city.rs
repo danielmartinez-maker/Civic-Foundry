@@ -93,6 +93,7 @@ impl App {
     pub fn show_mood(&self) {
         page::write_html("[data-opinion]", &opinion::html(&self.city));
         page::write_html("[data-weather]", &weather::html(&self.city));
+        page::write("[data-cooling-status]", &weather::centers(&self.city));
     }
 
     pub fn show_street_counts(&self) {

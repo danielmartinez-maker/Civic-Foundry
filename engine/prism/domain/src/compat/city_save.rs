@@ -9,6 +9,7 @@ use crate::buildings::{Building, SavedLotBuilding};
 use crate::cadastre::types::CadastralSnapshot;
 use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
+use crate::cooling_centers::SavedCoolingCenters;
 use crate::economy::{Employment, SavedAccounts, SavedEconomy, SavedUnemployment};
 use crate::elections::SavedElection;
 use crate::error::P2AError;
@@ -204,6 +205,9 @@ pub struct SavedCity {
     /// Absent if water always was free.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub water_charges: Option<SavedWaterCharges>,
+    /// Absent if public buildings never opened to people in the heat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cooling_centers: Option<SavedCoolingCenters>,
     /// Absent if all power stations and water plants are as good as new.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub utility_condition: Option<Vec<SavedUtilityCondition>>,
@@ -1349,6 +1353,7 @@ pub struct ImportedCity {
     pub bonds: Vec<SavedBond>,
     pub elections: Vec<SavedElection>,
     pub water_charges: Option<SavedWaterCharges>,
+    pub cooling_centers: Option<SavedCoolingCenters>,
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
     /// Both by building, from when they were last measured.
@@ -1628,6 +1633,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         bonds: save.bonds.unwrap_or_default(),
         elections: save.elections.unwrap_or_default(),
         water_charges: save.water_charges,
+        cooling_centers: save.cooling_centers,
         services,
         needs: save.service_cached.demand.per_building,
         access: save.service_cached.access_by_building,
