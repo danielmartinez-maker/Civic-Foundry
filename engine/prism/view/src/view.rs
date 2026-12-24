@@ -2,6 +2,7 @@
 
 use glam::{Vec2, Vec3};
 use prism_city::city::City;
+use prism_city::zones::ZoneKind;
 use prism_game::scene::art::Catalog;
 use prism_models::{LEVELS, Shelf};
 
@@ -24,11 +25,30 @@ pub struct Stock {
     pub models: Vec<Option<[(u32, u32); LEVELS]>>,
 }
 
+/// What a player does with the city.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Marks<'a> {
+    /// The columns and rows that a tool goes over.
+    pub path: &'a [(usize, usize)],
+    pub selected: Option<(usize, usize)>,
+    /// What the pointer is over.
+    pub pointed: Option<(usize, usize)>,
+    /// Shows where one cell ends and the next begins.
+    pub has_grid: bool,
+}
+
+/// These say more than the cover of a cell, which has the lowest three bits.
+const ZONE: u8 = 1 << 3;
+const PATH: u8 = 1 << 5;
+const SELECTED: u8 = 1 << 6;
+const POINTED: u8 = 1 << 7;
+
 /// What a graphics card has to get anew.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Changes {
     pub models: bool,
     pub land: bool,
+    pub cells: bool,
 }
 
 pub struct View {
@@ -38,6 +58,9 @@ pub struct View {
     sizes: Vec<Size>,
     pub land: Land,
     pub plots: Vec<Plot>,
+    /// What covers and marks each cell, for the shader.
+    pub cells: Vec<u8>,
+    pub has_grid: bool,
     standing: Crowd,
     moving: Vec<Thing>,
     pub camera: Camera,
@@ -71,6 +94,8 @@ impl View {
             },
             sizes: vec![Size::default(); shelf.len()],
             plots: plots(&land),
+            cells: Vec::new(),
+            has_grid: false,
             standing: Crowd::default(),
             moving: Vec::new(),
             camera: Camera::over(Vec2::ZERO, 1.0),
@@ -78,7 +103,7 @@ impl View {
             shelf,
             land,
         };
-        view.show(city);
+        view.show(city, Marks::default());
         view.look_at_city(city);
         view
     }
@@ -98,13 +123,14 @@ impl View {
     }
 
     /// Follows the city. Only what is new is made.
-    pub fn show(&mut self, city: &City) -> Changes {
+    pub fn show(&mut self, city: &City, marks: Marks) -> Changes {
         let mut changes = Changes::default();
         if let Some(land) = self.land.renewed(city, EXAGGERATION) {
             self.plots = plots(&land);
             self.land = land;
             changes.land = true;
         }
+        changes.cells = self.mark(city, marks);
         let things = standing(city, &self.art, &self.shelf, &self.land);
         self.moving = driving(city, &self.art, &self.shelf, &self.land);
         for at in 0..things.len() + self.moving.len() {
@@ -115,6 +141,50 @@ impl View {
         }
         self.standing = Crowd::new(things, &self.sizes);
         changes
+    }
+
+    /// Follows what the player does. Returns whether any cell looks different.
+    pub fn mark(&mut self, city: &City, marks: Marks) -> bool {
+        self.has_grid = marks.has_grid;
+        let zones = city.zones().cells().iter().map(|it| match it {
+            None => 0,
+            Some(ZoneKind::Residential) => ZONE,
+            Some(ZoneKind::Commercial) => 2 * ZONE,
+            Some(ZoneKind::Industrial) => 3 * ZONE,
+        });
+        let covers = self.land.covers().iter();
+        let mut cells: Vec<_> = covers
+            .zip(zones)
+            .map(|(&it, zone)| it as u8 | zone)
+            .collect();
+        let (width, height) = self.land.size();
+        let path = marks.path.iter().map(|&it| (it, PATH));
+        let others = [(marks.selected, SELECTED), (marks.pointed, POINTED)];
+        let others = others
+            .into_iter()
+            .filter_map(|(at, mark)| Some((at?, mark)));
+        for ((x, y), mark) in path.chain(others) {
+            if x < width && y < height {
+                cells[y * width + x] |= mark;
+            }
+        }
+        let is_new = cells != self.cells;
+        self.cells = cells;
+        is_new
+    }
+
+    /// The column and row of the ground at a place in the picture, also behind a building.
+    pub fn ground_at(&self, pointer: Vec2, aspect: f32) -> Option<(usize, usize)> {
+        let eye = self.camera.eye(&self.land, aspect);
+        let place = self.land.hit(eye.at, eye.ray(pointer))?;
+        self.land.cell_at(place.truncate())
+    }
+
+    /// Where the middle of a cell is in the picture. Nothing behind the camera.
+    pub fn find(&self, column: f64, row: f64, aspect: f32) -> Option<Vec2> {
+        let at = on_ground(column, row);
+        let eye = self.camera.eye(&self.land, aspect);
+        eye.project(at.extend(self.land.height(at)))
     }
 
     /// How many things stand and how many drive.
@@ -240,12 +310,12 @@ mod tests {
         let mut view = View::new(&city);
         let models = view.models();
         assert!(models > 5 && models < view.shelf.len() / 2, "{models}");
-        assert_eq!(view.show(&city), Changes::default());
+        assert_eq!(view.show(&city, Marks::default()), Changes::default());
         for _ in 0..20 {
             let lots: Vec<_> = city.buildings().on_lots().keys().copied().collect();
             city.step().expect("a good tick");
             let is_same = city.buildings().on_lots().keys().eq(&lots);
-            assert_eq!(view.show(&city).land, !is_same);
+            assert_eq!(view.show(&city, Marks::default()).land, !is_same);
         }
     }
 
@@ -285,5 +355,69 @@ mod tests {
         assert_eq!(own, lots.len());
         view.camera.tilt_by(-3.0);
         assert_eq!(view.pick(Vec2::new(0.0, 1.0), 1.6), None);
+    }
+
+    #[test]
+    fn marks_come_and_go_without_a_change_of_the_land() {
+        let city = town();
+        let mut view = View::new(&city);
+        let (width, plain) = (view.land.size().0, view.cells.clone());
+        let marks = Marks {
+            path: &[(1, 1), (2, 1), (999, 999)],
+            selected: Some((2, 1)),
+            pointed: Some((3, 2)),
+            has_grid: true,
+        };
+        let changes = view.show(&city, marks);
+        let cells = Changes {
+            cells: true,
+            ..Changes::default()
+        };
+        assert_eq!(changes, cells);
+        assert!(view.has_grid);
+        for (cell, (now, before)) in view.cells.iter().zip(&plain).enumerate() {
+            let mark = match (cell % width, cell / width) {
+                (1, 1) => PATH,
+                (2, 1) => PATH | SELECTED,
+                (3, 2) => POINTED,
+                _ => 0,
+            };
+            assert_eq!(*now, before | mark);
+            assert_eq!(now & 7, view.land.covers()[cell] as u8);
+            let zone = [
+                None,
+                Some(ZoneKind::Residential),
+                Some(ZoneKind::Commercial),
+                Some(ZoneKind::Industrial),
+            ][usize::from(now >> 3 & 3)];
+            assert_eq!(city.zones().cells()[cell], zone);
+        }
+        assert!(!view.mark(&city, marks));
+        assert!(view.mark(&city, Marks::default()));
+        assert_eq!(view.cells, plain);
+    }
+
+    #[test]
+    fn roads_go_where_the_ground_is_and_not_where_a_roof_is() {
+        let city = town();
+        let mut view = View::new(&city);
+        view.camera.tilt_by(-1.0);
+        let eye = view.camera.eye(&view.land, 1.6);
+        let (mut same, mut behind) = (0, 0);
+        for step in 0..400 {
+            let at = Vec2::new(
+                f64::from(step % 20) as f32 / 10.0 - 1.0,
+                (step / 20) as f32 / 10.0 - 1.0,
+            );
+            let ground = view.ground_at(at, 1.6);
+            let hit = view.land.hit(eye.at, eye.ray(at));
+            assert_eq!(ground, hit.and_then(|it| view.land.cell_at(it.truncate())));
+            if view.pick(at, 1.6) == ground {
+                same += 1;
+            } else {
+                behind += 1;
+            }
+        }
+        assert!(same > 100 && behind > 0, "{same} {behind}");
     }
 }

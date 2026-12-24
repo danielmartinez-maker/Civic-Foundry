@@ -9,10 +9,12 @@ version.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
+glam = "0.34"
 js-sys = "0.3"
 prism-city = { path = "../city" }
 prism-domain = { path = "../domain" }
 prism-game = { path = "../game" }
+prism-view = { path = "../view" }
 prism-world = { path = "../world" }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 # Must be the version of `wasm-bindgen-cli-support` in `prism-bundle`.

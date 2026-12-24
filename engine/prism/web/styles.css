@@ -439,6 +439,22 @@ kbd {
   touch-action: none;
 }
 
+/* The flat map below gets the pointer and the keys for both. */
+#solid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+#solid[hidden] {
+  display: none;
+}
+
+#world:focus-visible ~ #solid {
+  outline: 2px solid var(--yellow);
+  outline-offset: -3px;
+}
+
 .canvas-hint {
   position: absolute;
   right: 18px;

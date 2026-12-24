@@ -541,10 +541,12 @@ dependencies = [
 name = "prism-web"
 version = "0.1.0"
 dependencies = [
+ "glam",
  "js-sys",
  "prism-city",
  "prism-domain",
  "prism-game",
+ "prism-view",
  "prism-world",
  "serde_json",
  "wasm-bindgen",

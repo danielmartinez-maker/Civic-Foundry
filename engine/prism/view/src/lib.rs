@@ -6,9 +6,11 @@
 pub mod camera;
 pub mod land;
 pub mod lists;
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "page"))]
 mod page;
 pub mod painter;
+#[cfg(target_arch = "wasm32")]
+pub mod screen;
 pub mod stage;
 pub mod sun;
 pub mod surface;

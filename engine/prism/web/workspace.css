@@ -57,7 +57,7 @@
 }
 .speed-btn { width: 34px; height: 32px; }
 .plate-btn { padding: 8px 11px; }
-.speed-btn.active, .rail-tab.active, .tool-filters [aria-pressed="true"] {
+.speed-btn.active, .plate-btn.active, .rail-tab.active, .tool-filters [aria-pressed="true"] {
   background: linear-gradient(#fff5a3, #ffca43);
   color: #153453;
   border-color: #fff8bc;

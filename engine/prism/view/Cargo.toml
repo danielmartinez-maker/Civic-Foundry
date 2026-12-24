@@ -8,6 +8,10 @@ version.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# The page that shows the view by itself, without the game.
+page = []
+
 [dependencies]
 glam = "0.34"
 prism-city = { path = "../city" }

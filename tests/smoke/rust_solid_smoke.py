@@ -1,0 +1,248 @@
+"""Building in 3D: every kind of tool with the pointer, the camera, layers, saves and the way back.
+
+The graphics card is emulated, so this says nothing about speed.
+"""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+
+from PIL import Image, ImageChops, ImageStat
+from playwright.sync_api import expect
+
+from rust_game import ROOT, Game, open_game
+
+OUTPUT = ROOT / "test-artifacts" / "solid"
+IS_SOLID = "() => JSON.parse(window.__civicApp.state()).isSolid"
+IS_FLAT = "() => !JSON.parse(window.__civicApp.state()).isSolid"
+STANDS = "() => !JSON.parse(window.__civicApp.state()).solid.isFlying"
+
+
+def shot(game: Game, name: str) -> Image.Image:
+    game.settle()
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    data = game.page.screenshot(path=str(Path(OUTPUT / f"{name}.png")))
+    return Image.open(io.BytesIO(data)).convert("RGB")
+
+
+def around(game: Game, image: Image.Image, cell: tuple[int, int]) -> Image.Image:
+    x, y = game.on_page(*cell)
+    return image.crop((int(x) - 6, int(y) - 4, int(x) + 6, int(y) + 4))
+
+
+def difference(a: Image.Image, b: Image.Image) -> float:
+    return max(ImageStat.Stat(ImageChops.difference(a, b)).mean)
+
+
+def camera(game: Game) -> dict:
+    return game.state()["solid"]
+
+
+def drag(game: Game, start: tuple[int, int], end: tuple[int, int]) -> None:
+    mouse = game.page.mouse
+    mouse.move(*game.on_page(*start))
+    mouse.down()
+    mouse.move(*game.on_page(*end), steps=6)
+
+
+def open_solid(game: Game) -> None:
+    button = game.page.get_by_test_id("solid")
+    button.click()
+    game.page.wait_for_function(IS_SOLID, timeout=60_000)
+    expect(button).to_have_attribute("aria-pressed", "true")
+    expect(game.page.get_by_test_id("solid-canvas")).to_be_visible()
+    game.settle()
+
+
+def check_building(game: Game) -> None:
+    """Roads, zones, buildings and the bulldozer do what they do on the flat map."""
+    page = game.page
+    plain = shot(game, "plain")
+    page.get_by_test_id("tool-road-local").click()
+    drag(game, (10, 12), (18, 12))
+    marked = shot(game, "road-planned")
+    assert difference(around(game, plain, (14, 12)), around(game, marked, (14, 12))) > 15
+    assert not game.save()["roads"]["cells"], "nothing is built before the button is let go"
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    assert not game.save()["roads"]["cells"], "Escape cancels"
+
+    funds = game.state()["funds"]
+    drag(game, (10, 12), (18, 12))
+    page.mouse.up()
+    roads = {(it["x"], it["y"]) for it in game.save()["roads"]["cells"]}
+    assert roads == {(x, 12) for x in range(10, 19)}, roads
+    assert game.state()["funds"] < funds
+
+    page.get_by_test_id("tool-zone-residential").click()
+    drag(game, (11, 11), (14, 11))
+    expect(page.locator("[data-tool-hint]")).to_contain_text("4 to zone")
+    page.mouse.up()
+    zones = {(it["x"], it["y"]) for it in game.save()["zoning"]["cells"]}
+    assert zones == {(x, 11) for x in range(11, 15)}, zones
+    page.mouse.move(5, 5)
+    zoned = shot(game, "zoned")
+    assert difference(around(game, plain, (12, 11)), around(game, zoned, (12, 11))) > 6
+
+    page.get_by_test_id("tool-power").click()
+    page.mouse.click(*game.on_page(12, 13))
+    assert len(game.save()["utilities"]["facilities"]) == 1, game.notice()
+    page.mouse.move(*game.on_page(16, 14))
+    pointed = shot(game, "pointed")
+    assert difference(around(game, zoned, (16, 14)), around(game, pointed, (16, 14))) > 3
+
+    page.get_by_test_id("tool-inspect").click()
+    page.mouse.click(*game.on_page(12, 13))
+    assert game.state()["selected"] == {"x": 12, "y": 13}, game.state()["selected"]
+
+    page.get_by_test_id("tool-bulldoze").click()
+    page.mouse.click(*game.on_page(18, 12))
+    page.mouse.click(*game.on_page(14, 11))
+    save = game.save()
+    assert (18, 12) not in {(it["x"], it["y"]) for it in save["roads"]["cells"]}, game.notice()
+    assert (14, 11) not in {(it["x"], it["y"]) for it in save["zoning"]["cells"]}, game.notice()
+
+
+def check_keyboard(game: Game) -> None:
+    """Zones without a mouse go the way that the arrows point, also after a turn."""
+    page = game.page
+    page.get_by_test_id("tool-inspect").click()
+    page.mouse.click(*game.on_page(16, 11))
+    page.get_by_test_id("tool-zone-commercial").focus()
+    page.keyboard.press("Enter")
+    page.evaluate("document.querySelector('#world').focus()")
+    page.keyboard.press("Shift+ArrowRight")
+    page.keyboard.press("Enter")
+    zones = {(it["x"], it["y"]): it["zone"] for it in game.save()["zoning"]["cells"]}
+    assert zones.get((16, 11)) == zones.get((17, 11)) == "commercial", zones
+
+
+def check_camera(game: Game) -> None:
+    page = game.page
+    page.get_by_test_id("tool-inspect").click()
+    page.evaluate("document.querySelector('#world').focus()")
+    first = camera(game)
+    page.keyboard.press("e")
+    page.wait_for_function(STANDS)
+    turned = camera(game)
+    assert abs((turned["turn"] - first["turn"]) % 6.28319 - 1.5708) < 0.01, (first, turned)
+    page.keyboard.press("q")
+    page.wait_for_function(STANDS)
+    assert abs(camera(game)["turn"] - first["turn"]) < 0.01
+    page.keyboard.press("PageDown")
+    assert camera(game)["tilt"] < first["tilt"]
+    page.keyboard.press("ArrowRight")
+    assert camera(game)["focus"] != first["focus"]
+
+    at = game.on_page(14, 12)
+    page.mouse.move(*at)
+    page.mouse.wheel(0, -100)
+    game.settle()
+    assert camera(game)["distance"] < first["distance"]
+    held = game.on_page(14, 12)
+    assert abs(held[0] - at[0]) + abs(held[1] - at[1]) < 3, "zooming keeps what is pointed at"
+
+    page.mouse.down(button="right")
+    page.mouse.move(at[0] + 60, at[1] + 30, steps=4)
+    page.mouse.up(button="right")
+    held = game.on_page(14, 12)
+    assert abs(held[0] - at[0] - 60) + abs(held[1] - at[1] - 30) < 4, (at, held)
+
+    before = camera(game)
+    page.keyboard.down("Shift")
+    page.mouse.down(button="right")
+    page.mouse.move(at[0], at[1], steps=4)
+    page.mouse.up(button="right")
+    page.keyboard.up("Shift")
+    after = camera(game)
+    assert after["turn"] != before["turn"] and after["focus"] == before["focus"], (before, after)
+    page.keyboard.press("Home")
+    page.wait_for_function(STANDS)
+    assert camera(game)["focus"] == [16.0, 12.0], camera(game)
+
+
+def check_frames(game: Game) -> None:
+    """A city that stands still costs nothing."""
+    game.settle()
+    before = game.state()["frames"]
+    game.settle()
+    game.settle()
+    assert game.state()["frames"] == before
+
+
+def check_layers(game: Game) -> None:
+    """Layers show on the flat map, and 3D comes back after them."""
+    page = game.page
+    page.evaluate(
+        """() => { const list = document.querySelector('[data-testid="service-overlay"]');
+        list.selectedIndex = 1; list.dispatchEvent(new Event("change", { bubbles: true })); }""",
+    )
+    page.wait_for_function(IS_FLAT)
+    assert "Clear the layer" in game.notice(), game.notice()
+    expect(page.get_by_test_id("solid-canvas")).not_to_be_visible()
+    page.locator(".clear-layer").click()
+    page.wait_for_function(IS_SOLID)
+
+
+def check_saves(game: Game) -> None:
+    page = game.page
+    page.get_by_test_id("save").click()
+    expect(page.locator("#notification")).to_contain_text("City saved")
+    saved = game.save()
+    game.open_plain(48, 24, seed=9, funds=1_000)
+    assert game.state()["isSolid"] and game.on_page(24, 12)
+    page.get_by_test_id("load").click()
+    expect(page.locator("#notification")).to_contain_text("City loaded")
+    loaded = game.save()
+    assert loaded["roads"] == saved["roads"] and loaded["zoning"] == saved["zoning"]
+
+
+def check_return(game: Game) -> None:
+    """Both maps show the same place from the same side."""
+    page = game.page
+    game.call("lookAt", 20, 8)
+    page.evaluate("document.querySelector('#world').focus()")
+    page.keyboard.press("e")
+    page.wait_for_function(STANDS)
+    page.get_by_test_id("solid").click()
+    page.wait_for_function(IS_FLAT)
+    game.settle()
+    assert game.state()["turn"] == 1, game.state()["turn"]
+    box = page.get_by_test_id("world-canvas").bounding_box()
+    middle = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    at = game.on_page(20, 8)
+    assert abs(at[0] - middle[0]) + abs(at[1] - middle[1]) < 40, (at, middle)
+    distance = camera(game)["distance"]
+    open_solid(game)
+    assert abs(camera(game)["distance"] / distance - 1) < 0.02
+    assert abs(camera(game)["focus"][0] - 20) + abs(camera(game)["focus"][1] - 8) < 1.1
+
+
+def check_without_card() -> None:
+    """The flat map goes on where a browser has no WebGPU."""
+    with open_game(1280, 800) as game:
+        page = game.page
+        page.get_by_test_id("solid").click()
+        expect(page.locator("#notification")).to_contain_text("3D needs WebGPU")
+        expect(page.get_by_test_id("solid")).to_have_attribute("aria-pressed", "false")
+        assert not game.state()["isSolid"]
+
+
+def main() -> None:
+    check_without_card()
+    with open_game(1280, 800, has_card=True) as game:
+        game.open_plain(32, 24, seed=1, funds=5_000_000)
+        open_solid(game)
+        check_building(game)
+        check_keyboard(game)
+        check_frames(game)
+        check_camera(game)
+        check_layers(game)
+        check_saves(game)
+        check_return(game)
+    print("RUST_SOLID_SMOKE_PASS")
+
+
+if __name__ == "__main__":
+    main()

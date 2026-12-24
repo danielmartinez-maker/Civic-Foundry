@@ -1,6 +1,6 @@
 //! A camera that goes from the whole map down to a street.
 
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, TAU};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, PI, TAU};
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
 
@@ -40,6 +40,10 @@ pub struct Eye {
     pub reach: Vec2,
     /// How far what it looks at is away.
     pub distance: f32,
+}
+
+fn farthest(land: &Land) -> f32 {
+    1.6 * land.size().0.max(land.size().1) as f32
 }
 
 impl Camera {
@@ -88,6 +92,39 @@ impl Camera {
         self.look_at(self.focus + way * self.distance, land);
     }
 
+    /// On the way to another camera, which is reached at a `share` of 1. Turns the shorter way.
+    pub fn toward(self, other: Self, share: f32) -> Self {
+        if share >= 1.0 {
+            return other;
+        }
+        let share = share.max(0.0);
+        let share = share * share * (3.0 - 2.0 * share);
+        let turn = (other.turn - self.turn + PI).rem_euclid(TAU) - PI;
+        Self {
+            focus: self.focus.lerp(other.focus, share),
+            distance: self.distance * (other.distance / self.distance).powf(share),
+            turn: (self.turn + turn * share).rem_euclid(TAU),
+            tilt: self.tilt + (other.tilt - self.tilt) * share,
+        }
+    }
+
+    /// How many quarters it is turned from where it starts, from 0 to 3.
+    pub fn quarter(&self) -> usize {
+        ((self.turn - FRAC_PI_4) / FRAC_PI_2)
+            .round()
+            .rem_euclid(4.0) as usize
+    }
+
+    /// Looks from one of the four sides of the flat map.
+    pub fn turn_to(&mut self, quarter: usize) {
+        self.turn = FRAC_PI_4 + (quarter % 4) as f32 * FRAC_PI_2;
+    }
+
+    /// Goes to a distance, as far as that is allowed.
+    pub fn go_to(&mut self, distance: f32, land: &Land) {
+        self.distance = distance.clamp(NEAREST, farthest(land));
+    }
+
     /// The eye for a picture that is `aspect` times as wide as high.
     pub fn eye(&self, land: &Land, aspect: f32) -> Eye {
         let ((sin, cos), (high, level)) = (self.turn.sin_cos(), self.tilt.sin_cos());
@@ -110,10 +147,9 @@ impl Camera {
 
     /// Nearer for factors below 1. What is at `pointer` stays there.
     pub fn zoom(&mut self, factor: f32, pointer: Vec2, aspect: f32, land: &Land) {
-        let farthest = 1.6 * land.size().0.max(land.size().1) as f32;
         let before = self.eye(land, aspect);
         let held = land.hit(before.at, before.ray(pointer));
-        self.distance = (self.distance * factor).clamp(NEAREST, farthest);
+        self.distance = (self.distance * factor).clamp(NEAREST, farthest(land));
         if let Some(held) = held {
             self.hold(held, pointer, aspect, land);
         }
@@ -330,5 +366,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn quarters_turn_the_map_as_on_the_flat_one() {
+        let land = land(30, 20);
+        let mut camera = Camera::over(on_ground(15.0, 10.0), 12.0);
+        for quarter in 0..4 {
+            camera.turn_to(quarter);
+            assert_eq!(camera.quarter(), quarter);
+            let eye = camera.eye(&land, ASPECT);
+            let seen = |x: f64, y: f64| {
+                let at = on_ground(15.0 + x, 10.0 + y);
+                eye.project(at.extend(land.height(at))).expect("in front")
+            };
+            // Clockwise: what ran to the lower right runs to the lower left next.
+            let east = seen(1.0, 0.0) - seen(0.0, 0.0);
+            let signs = [(1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)][quarter];
+            assert!(
+                east.x * signs.0 > 0.0 && east.y * signs.1 > 0.0,
+                "{quarter} {east}"
+            );
+        }
+    }
+
+    #[test]
+    fn flights_end_where_they_should_and_turn_the_shorter_way() {
+        let land = land(30, 20);
+        let from = Camera::over(on_ground(5.0, 5.0), 10.0);
+        let mut to = from;
+        to.turn_by(-1.0);
+        to.go(1.0, 0.5, &land);
+        assert_eq!(from.toward(to, 1.0), to);
+        assert!((from.toward(to, 0.0).focus() - from.focus()).length() < 1e-5);
+        let half = from.toward(to, 0.5).turn();
+        assert!((half - (FRAC_PI_4 - 0.5)).abs() < 1e-4, "{half}");
     }
 }

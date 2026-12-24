@@ -15,6 +15,7 @@ use crate::app::{App, Shared};
 use crate::layers;
 use crate::menu;
 use crate::page;
+use crate::solid;
 use crate::storage;
 
 const INSPECTOR: &str = "#inspector-content";
@@ -68,6 +69,7 @@ pub fn wire(app: &Shared) -> Result<(), JsValue> {
     let canvas = app.borrow().canvas.clone();
     on(app, &canvas, "pointerdown", App::pointer_down)?;
     on(app, &canvas, "pointermove", App::pointer_move)?;
+    on(app, &canvas, "pointerleave", App::pointer_left)?;
     on(app, &canvas, "pointerup", App::pointer_up)?;
     on(app, &canvas, "pointercancel", App::pointer_lost)?;
     on(app, &canvas, "lostpointercapture", App::pointer_lost)?;
@@ -158,6 +160,14 @@ fn click(app: &Shared, event: &MouseEvent) {
             return;
         }
         _ => {}
+    }
+    if button.get_attribute("data-do").as_deref() == Some("solid") {
+        solid::toggle(app);
+        // Keys are for the map again, but those who use only them stay at the button.
+        if event.detail() > 0 {
+            page::focus("#world");
+        }
+        return;
     }
     if button.get_attribute("data-do").as_deref() == Some("load-saved") {
         if let Ok(state) = app.try_borrow() {

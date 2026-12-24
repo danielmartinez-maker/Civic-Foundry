@@ -27,6 +27,7 @@ The dependency audit needs the network, so it is separate: `npm run security:aud
 | Maps that ship with the game | `python tests/smoke/rust_maps_smoke.py` | `acceptance` |
 | Road wear | `python tests/smoke/rust_pavement_smoke.py` | `acceptance` |
 | The 3D view, on an emulated graphics card | `npm run build:view`, then `python tests/smoke/rust_view_smoke.py` | `acceptance` |
+| Building in 3D in the game, on an emulated graphics card | `python tests/smoke/rust_solid_smoke.py` | `acceptance` |
 | Sprite sheets, pictures of a town and signals | `python tests/smoke/rust_pictures_smoke.py` | `acceptance` |
 | Windows installer and its first start | `npm run desktop:dist`, then `node scripts/desktop-smoke.mjs release/win-unpacked/CivicFoundry.exe` | `Desktop Windows x64` |
 | Desktop host on your machine | `npm run test:desktop:smoke` | none |

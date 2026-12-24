@@ -15,6 +15,24 @@ ROOT = Path(__file__).resolve().parents[2]
 # Where `npm run build` puts the game.
 GAME = Path(os.environ.get("CIVIC_FOUNDRY_GAME", ROOT / "dist")).resolve()
 ORIGIN = "http://civic.test"
+# Browsers only offer graphics cards to pages from safe places, which this name is.
+CARD_ORIGIN = "http://localhost"
+# An emulated graphics card, which says nothing about speed.
+CARD = [
+    "--enable-unsafe-webgpu",
+    "--use-webgpu-adapter=swiftshader",
+    "--enable-features=Vulkan",
+    # Otherwise the browser cannot show what the emulated card drew, and stops the card.
+    "--use-angle=vulkan",
+]
+# With the switch for emulated cards, Chrome 140 has an early form of this setting and refuses the
+# one of today. It is always the default here, and browsers without the switch ignore it.
+WITHOUT_SWIZZLE = """
+  const { createView } = GPUTexture.prototype;
+  GPUTexture.prototype.createView = function ({ swizzle, ...rest } = {}) {
+    return createView.call(this, rest);
+  };
+"""
 SHEETS = 35
 STANDS_STILL = (
     "() => window.__civicApp && !JSON.parse(window.__civicApp.state()).isChanging"
@@ -107,10 +125,14 @@ class Game:
 
 
 @contextmanager
-def open_game(width: int = 1680, height: int = 1050, start: str = "play", may_fail: bool = False):
+def open_game(
+    width: int = 1680, height: int = 1050, start: str = "play", may_fail: bool = False,
+    has_card: bool = False,
+):
     """A city on a page, started with a button of the menu.
 
     Fails at the end if the browser reported an error, unless it `may_fail`.
+    3D needs a page that `has_card`.
     """
     if not (GAME / "game").is_dir():
         raise RuntimeError(f"there is no build of the game in Rust in {GAME}")
@@ -118,16 +140,19 @@ def open_game(width: int = 1680, height: int = 1050, start: str = "play", may_fa
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
             executable_path=os.environ.get("CIVIC_FOUNDRY_CHROMIUM"), headless=True,
-            args=["--no-sandbox", "--disable-dev-shm-usage"],
+            args=["--no-sandbox", "--disable-dev-shm-usage", *(CARD if has_card else [])],
         )
         page = browser.new_page(viewport={"width": width, "height": height})
+        if has_card:
+            page.add_init_script(WITHOUT_SWIZZLE)
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on(
             "console",
             lambda message: errors.append(message.text) if message.type == "error" else None,
         )
-        page.route(ORIGIN + "/**", serve)
-        page.goto(ORIGIN + "/")
+        origin = CARD_ORIGIN if has_card else ORIGIN
+        page.route(origin + "/**", serve)
+        page.goto(origin + "/")
         page.wait_for_function(
             "() => window.__civicApp && JSON.parse(window.__civicApp.state()).sheets > 0",
         )

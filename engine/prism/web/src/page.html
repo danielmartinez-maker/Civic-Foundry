@@ -68,6 +68,7 @@
     </div>
     <div class="top-actions">
       <button type="button" class="plate-btn menu-opener" data-do="menu">Menu</button>
+      <button type="button" class="plate-btn" data-do="solid" data-testid="solid" aria-label="3D" aria-pressed="false" data-tooltip="See and build the city in 3D" data-tooltip-placement="below"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span>3D</span></button>
       <button class="plate-btn" data-action="outside-road" data-testid="outside-road" aria-label="Find outside road connection" data-tooltip="Go to the next outside road connection" data-tooltip-placement="below"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 3L1.5 21M20 3l2.5 18"/><path d="M11 3v18M13 3v18"/><path d="M7 5v2.5M7 11v2.5M7 17v2.5M17 5v2.5M17 11v2.5M17 17v2.5"/></svg><span>Connections</span></button>
       <button class="plate-btn" data-action="save" data-testid="save" aria-label="Save" aria-describedby="save-help" data-tooltip="Save city" data-tooltip-placement="below"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4h12.5L20 7.5V20H4z"/><path d="M8 4v5h7V4M7.5 20v-6h9v6"/></svg><span>Save</span></button>
       <span id="save-help" class="sr-only">Save city</span>
@@ -78,8 +79,9 @@
   <main class="stage">
     <section class="canvas-wrap">
       <canvas id="world" data-testid="world-canvas" tabindex="-1" aria-label="City map" aria-describedby="tool-caption"></canvas>
+      <canvas id="solid" data-testid="solid-canvas" aria-hidden="true" hidden></canvas>
       <canvas data-testid="land-housing-overlay-canvas" aria-hidden="true" style="position: absolute; inset: 0px; width: 100%; height: 100%; pointer-events: none;"></canvas>
-      <div class="canvas-hint"><kbd>Q</kbd><kbd>E</kbd> rotate <kbd>Wheel</kbd> zoom <kbd>Right drag</kbd> pan <kbd>Space</kbd> pause</div>
+      <div class="canvas-hint"><kbd>Q</kbd><kbd>E</kbd> rotate <kbd>Wheel</kbd> zoom <kbd>Right drag</kbd> pan <span data-hint="solid" hidden><kbd>Shift</kbd> + <kbd>Right drag</kbd> turn and tilt</span> <kbd>Space</kbd> pause</div>
     </section>
     <nav class="rail" aria-label="City panels">
       <button class="rail-tab" data-dock-tab="city" data-testid="tab-city" aria-controls="dock-city" aria-expanded="false" aria-describedby="tab-help-city" data-tooltip="Open the City panel. Activate again to close it." data-tooltip-placement="right"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 21h18"/><path d="M5 21V10h4v11M10 21V4h5v17M16 21v-8h4v8"/></svg><span>City</span></button>

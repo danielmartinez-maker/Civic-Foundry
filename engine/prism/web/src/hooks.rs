@@ -58,9 +58,13 @@ impl Handle {
             "zoom": app.show.camera.zoom(),
             "turn": app.show.camera.turn(),
             "frames": app.frames,
+            "isSolid": app.is_solid,
+            "wantsSolid": app.wants_solid,
+            "solid": app.solid.as_ref().map(crate::solid::Solid::numbers),
             "sheets": app.painter.sheet_count(),
             "isLoading": app.show.is_waiting(),
-            "isChanging": app.show.is_changing(),
+            // In 3D nothing bounces, and the flat map waits.
+            "isChanging": !app.is_solid && app.show.is_changing(),
             "isBroken": app.is_broken,
         });
         Ok(state.to_string())
@@ -157,6 +161,10 @@ impl Handle {
     /// The middle of a cell, in pixels from the corner of the map.
     pub fn point(&self, x: usize, y: usize) -> Result<Vec<f64>, JsValue> {
         let app = self.app()?;
+        if app.is_solid {
+            let at = app.solid_point((x, y)).ok_or("not in the picture")?;
+            return Ok(vec![at.x, at.y]);
+        }
         let cell = Point::new(x as f64, y as f64);
         let Point { x, y } = app.show.camera.on_screen(cell, app.lay());
         Ok(vec![x, y])
