@@ -187,9 +187,9 @@ Press `/` to find tools, panels, map layers, problems and what is on the map. Se
 
 A new city can be easy, normal or hard, or a sandbox in which money does not run out and nothing goes wrong by itself. See [Difficulty and sandbox](docs/GAM01_DIFFICULTY.md).
 
-### Undo
+### Undo and redo
 
-Undo, or Ctrl+Z, takes the city back to just before the last edit on the map, one edit after another. Time that has passed since goes back too. See [Undo](docs/UX02_UNDO.md).
+Undo, or Ctrl+Z, takes the city back to just before the last edit on the map, one edit after another. Time that has passed since goes back too. Redo, or Ctrl+Y, does an edit again that was undone. See [Undo](docs/UX02_UNDO.md).
 
 ### Save slots
 

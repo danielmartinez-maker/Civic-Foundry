@@ -1,4 +1,4 @@
-//! Taking back what players did with tools on the map.
+//! Taking back what players did with tools on the map, and doing it again.
 //!
 //! The city from before each edit is kept the way it would be saved, so what follows from
 //! there is the same as if the edit had never been made.
@@ -17,7 +17,8 @@ const MOST_STEPS: usize = 10;
 const MOST_BYTES: usize = 60_000_000;
 
 const NOTHING: &str = "there is nothing to undo";
-const UNREADABLE: &str = "the city from before that edit cannot be read";
+const NOTHING_UNDONE: &str = "there is nothing to redo";
+const UNREADABLE: &str = "the city from then cannot be read";
 
 #[derive(Debug)]
 struct Step {
@@ -30,6 +31,9 @@ struct Step {
 #[derive(Debug, Default)]
 pub struct Undo {
     steps: VecDeque<Step>,
+    /// Those that were taken back, with the last one at the end. They have the city from
+    /// when that was done, and the tick to which it went back.
+    undone: Vec<Step>,
 }
 
 impl Undo {
@@ -45,6 +49,7 @@ impl Undo {
         }
         let before = city.save_file();
         let told = tools::drag(city, spec, cells)?;
+        self.undone.clear();
         match before {
             Some(before) => self.remember(spec.label, city.tick, before),
             // Going back to an earlier edit instead would surprise.
@@ -85,12 +90,52 @@ impl Undo {
     /// The city from before the last edit, and what to tell the player. It runs as fast as
     /// the one of now.
     pub fn take_back(&mut self, city: &City) -> Result<(City, String), &'static str> {
-        let label = self.last(city.tick).ok_or(NOTHING)?.label;
+        self.last(city.tick).ok_or(NOTHING)?;
         let step = self.steps.pop_back().ok_or(NOTHING)?;
-        let mut before = City::load(&step.before).map_err(|_| UNREADABLE)?;
-        before.set_speed(city.speed());
-        Ok((before, format!("{label} undone.")))
+        let before = opened(&step.before, city.speed())?;
+        match city.save_file() {
+            Some(now) => self.undone.push(Step {
+                before: now,
+                ..step
+            }),
+            // Doing an earlier edit again instead would surprise.
+            None => self.undone.clear(),
+        }
+        Ok((before, format!("{} undone.", step.label)))
     }
+
+    /// What the player would do again now, and how much play since then would go.
+    pub fn offer_redo(&self, tick: u64) -> Option<String> {
+        let next = self.undone.last()?;
+        let since = tick.saturating_sub(next.tick);
+        if since > LONGEST {
+            return None;
+        }
+        let past = match since.div_ceil(TICKS_PER_MONTH) {
+            0 => String::new(),
+            1 => ", and lose 1 month since then".to_owned(),
+            months => format!(", and lose {months} months since then"),
+        };
+        Some(format!("Redo {}{past}", next.label))
+    }
+
+    /// The city as it was when the last edit was undone, and what to tell the player.
+    pub fn do_again(&mut self, city: &City) -> Result<(City, String), &'static str> {
+        self.offer_redo(city.tick).ok_or(NOTHING_UNDONE)?;
+        let step = self.undone.pop().ok_or(NOTHING_UNDONE)?;
+        let after = opened(&step.before, city.speed())?;
+        match city.save_file() {
+            Some(now) => self.remember(step.label, city.tick, now),
+            None => self.steps.clear(),
+        }
+        Ok((after, format!("{} done again.", step.label)))
+    }
+}
+
+fn opened(save: &[u8], speed: f64) -> Result<City, &'static str> {
+    let mut city = City::load(save).map_err(|_| UNREADABLE)?;
+    city.set_speed(speed);
+    Ok(city)
 }
 
 #[cfg(test)]
@@ -218,5 +263,95 @@ mod tests {
             count += 1;
         }
         assert_eq!(count, MOST_STEPS);
+    }
+
+    #[test]
+    fn what_was_undone_can_be_done_again() {
+        let mut city = City::starter().ok().unwrap();
+        let mut undo = Undo::default();
+        assert_eq!(undo.offer_redo(city.tick), None);
+        zone(&mut undo, &mut city, 1);
+        play(&mut city, 60);
+        let one = save(&city);
+        zone(&mut undo, &mut city, 1);
+        play(&mut city, 70);
+        let two = save(&city);
+
+        for _ in 0..2 {
+            city = undo.take_back(&city).unwrap().0;
+            city = undo.take_back(&city).unwrap().0;
+            let offer = undo.offer_redo(city.tick);
+            assert_eq!(offer.as_deref(), Some("Redo Residential zone"));
+            city = undo.do_again(&city).unwrap().0;
+            assert_eq!(save(&city), one);
+            let (again, told) = undo.do_again(&city).unwrap();
+            assert_eq!(told, "Residential zone done again.");
+            city = again;
+            assert_eq!(save(&city), two);
+            assert_eq!(undo.do_again(&city).err(), Some(NOTHING_UNDONE));
+        }
+        // It goes on as it would have.
+        let mut other = City::load(two.as_bytes()).unwrap();
+        play(&mut other, 60);
+        play(&mut city, 60);
+        assert_eq!(save(&city), save(&other));
+    }
+
+    #[test]
+    fn undo_brings_back_what_a_redo_replaced() {
+        let mut city = City::starter().ok().unwrap();
+        let mut undo = Undo::default();
+        zone(&mut undo, &mut city, 1);
+        city = undo.take_back(&city).unwrap().0;
+        play(&mut city, 60);
+        let played = save(&city);
+        let offer = undo.offer_redo(city.tick);
+        let text = "Redo Residential zone, and lose 2 months since then";
+        assert_eq!(offer.as_deref(), Some(text));
+        city.set_speed(1.0);
+        city = undo.do_again(&city).unwrap().0;
+        assert_eq!(city.speed(), 1.0);
+        city.set_speed(0.0);
+        city = undo.take_back(&city).unwrap().0;
+        let mut before = City::load(played.as_bytes()).unwrap();
+        before.set_speed(0.0);
+        assert_eq!(save(&city), save(&before));
+        play(&mut city, LONGEST);
+        assert!(undo.offer_redo(city.tick).is_some());
+        play(&mut city, 1);
+        assert_eq!(undo.offer_redo(city.tick), None);
+    }
+
+    #[test]
+    fn another_edit_ends_what_can_be_done_again() {
+        let mut city = City::starter().ok().unwrap();
+        let mut undo = Undo::default();
+        zone(&mut undo, &mut city, 1);
+        city = undo.take_back(&city).unwrap().0;
+        // One that is refused does not.
+        let last = city.world.terrain().grid.len() - 1;
+        let road = undo.use_tool(&mut city, spec("road-arterial"), [0, last]);
+        assert!(road.is_err());
+        assert!(undo.offer_redo(city.tick).is_some());
+        zone(&mut undo, &mut city, 1);
+        assert_eq!(undo.offer_redo(city.tick), None);
+        assert_eq!(undo.do_again(&city).err(), Some(NOTHING_UNDONE));
+    }
+
+    #[test]
+    fn undo_and_redo_keep_no_more_cities_than_before() {
+        let mut city = City::starter().ok().unwrap();
+        let mut undo = Undo::default();
+        zone(&mut undo, &mut city, MOST_STEPS + 2);
+        for _ in 0..3 {
+            while let Ok((back, _)) = undo.take_back(&city) {
+                city = back;
+                assert_eq!(undo.steps.len() + undo.undone.len(), MOST_STEPS);
+            }
+            while let Ok((again, _)) = undo.do_again(&city) {
+                city = again;
+                assert_eq!(undo.steps.len() + undo.undone.len(), MOST_STEPS);
+            }
+        }
     }
 }
