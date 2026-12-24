@@ -24,6 +24,7 @@ use crate::transit::{
     SavedFleet, SavedLedgers, SavedLines, SavedPassengers, SavedTransit, SavedTransitVehicles,
 };
 use crate::travel::{SavedChoices, SavedCrossing, SavedTravel, SavedTripGeneration};
+use crate::water_charges::SavedWaterCharges;
 use crate::world::types::{LegacyTerrainSnapshot, WorldFoundationSnapshot};
 
 /// Game version that each numbered save must carry, starting at V9.
@@ -198,6 +199,9 @@ pub struct SavedCity {
     /// Absent if the city owes nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bonds: Option<Vec<SavedBond>>,
+    /// Absent if water always was free.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub water_charges: Option<SavedWaterCharges>,
     #[serde(default)]
     pub water_supply: Option<Levels<StoredWater>>,
     #[serde(default)]
@@ -701,6 +705,9 @@ pub struct Settlement {
     /// Absent if there was none.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub toll_revenue: f64,
+    /// Absent if there was none.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub water_revenue: f64,
     pub paid_operating_cost: f64,
     pub unpaid_operating_cost: f64,
     /// What was due on bonds. Absent if it was nothing.
@@ -1330,6 +1337,7 @@ pub struct ImportedCity {
     pub utilities: SavedUtilities,
     pub parks: Vec<SavedPark>,
     pub bonds: Vec<SavedBond>,
+    pub water_charges: Option<SavedWaterCharges>,
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
     /// Both by building, from when they were last measured.
@@ -1606,6 +1614,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         utilities,
         parks: save.parks.unwrap_or_default(),
         bonds: save.bonds.unwrap_or_default(),
+        water_charges: save.water_charges,
         services,
         needs: save.service_cached.demand.per_building,
         access: save.service_cached.access_by_building,

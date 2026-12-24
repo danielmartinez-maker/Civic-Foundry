@@ -46,6 +46,10 @@ Place toll points on roads with the Toll point tool and set the rate in the City
 
 Click an intersection with the Roundabout tool (U) to build one for $2,500. All streets enter at once, and crashes are rarer. See [Roundabouts](docs/TRN03_ROUNDABOUTS.md).
 
+## Water charges
+
+Set a price for water in the Budget panel. Residents and businesses pay for what their meter shows, and the city gets the money each month. See [Water charges](docs/UTL09_WATER_CHARGES.md).
+
 ## Crossing priority
 
 Private cars now yield at junctions reserved by walking and cycling trips. Inspect an intersection to see when priority is active. Save V30 keeps scheduled crossings through reloads. Older cities start with an empty schedule.

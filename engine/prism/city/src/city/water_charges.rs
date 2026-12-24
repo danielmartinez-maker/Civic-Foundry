@@ -1,0 +1,70 @@
+//! Reading the water meters, and what everyone pays for that.
+
+use std::collections::BTreeMap;
+
+use super::City;
+use crate::water_charges::{
+    InvalidWaterPrice, READINGS_PER_MONTH, WaterBill, WaterCharges, units_each,
+};
+
+impl City {
+    pub fn water_charges(&self) -> &WaterCharges {
+        &self.water_charges
+    }
+
+    /// Sets what each unit of water costs, from the next reading on.
+    pub fn set_water_price(&mut self, price: f64) -> Result<(), InvalidWaterPrice> {
+        self.water_charges.set_price(price)
+    }
+
+    /// What the building in a cell pays. `None` if its meter was not read, or if roads or
+    /// utilities changed since.
+    pub fn water_bill(&self, cell: usize) -> Option<WaterBill> {
+        let (_, water) = self.water_meter(cell)?;
+        let firm = self.economy.firm_at(cell).filter(|firm| firm.is_open());
+        let jobs = firm.map_or(0.0, |firm| f64::from(firm.filled_jobs));
+        let taken = self.households.people_at(cell) + jobs;
+        let units = units_each(water.delivered_units, self.places_at(cell), taken) * taken;
+        Some(WaterBill {
+            monthly: units * self.water_charges.price() * READINGS_PER_MONTH,
+            paid_share: if water.delivered_units == 0 {
+                0.0
+            } else {
+                units / water.delivered_units as f64
+            },
+        })
+    }
+
+    /// How many people can live and work in a building.
+    fn places_at(&self, cell: usize) -> f64 {
+        let building = self.buildings.on_lots().get(&cell);
+        building.map_or(0.0, |building| {
+            let definition = building.definition;
+            f64::from(definition.resident_capacity + definition.job_capacity)
+        })
+    }
+
+    /// Everyone pays for the water that just came.
+    pub(super) fn charge_for_water(&mut self) {
+        let price = self.water_charges.price();
+        if price == 0.0 {
+            return;
+        }
+        let mut taken = self.households.people_by_cell();
+        for firm in self.economy.firms().filter(|firm| firm.is_open()) {
+            *taken.entry(firm.cell).or_default() += f64::from(firm.filled_jobs);
+        }
+        let readings = self.water_readings().iter();
+        let prices: BTreeMap<_, _> = readings
+            .map(|water| {
+                let taken = taken.get(&water.cell).copied().unwrap_or(0.0);
+                let units = units_each(water.delivered_units, self.places_at(water.cell), taken);
+                (water.cell, units * price)
+            })
+            .collect();
+        let price_at = |cell| prices.get(&cell).copied().unwrap_or(0.0);
+        let homes = self.households.pay_for_water(price_at);
+        let firms = self.economy.pay_for_water(price_at) as f64 / 100.0;
+        self.water_charges.collect(homes + firms);
+    }
+}

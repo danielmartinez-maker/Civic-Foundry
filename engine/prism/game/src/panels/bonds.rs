@@ -73,7 +73,7 @@ pub fn why_not(city: &City, refusal: BondRefusal) -> String {
         BondRefusal::Amount => format!("Borrow whole dollars, at least {}.", money(LEAST)),
         BondRefusal::Term => "No lender offers this term.".to_owned(),
         BondRefusal::Limit => format!(
-            "Lenders offer {} more at most. More taxes, fares and tolls raise the limit.",
+            "Lenders offer {} more at most. More income raises the limit.",
             money(room(city).floor())
         ),
         BondRefusal::MissedPayments => {

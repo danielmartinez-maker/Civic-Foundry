@@ -170,6 +170,7 @@ impl Ledger {
             payroll: cents(values.wage_cost * profile.wage_multiplier),
             rent: cents(jobs * profile.rent_per_job * CYCLES_PER_SETTLEMENT),
             utilities: cents(values.utility_cost * profile.energy_intensity),
+            water: cents(values.water_cost),
             logistics: cents(values.logistics_cost),
             taxes: round(revenue as f64 * f64::max(0.0, tax_rate)) as i64,
             interest: round(account.debt as f64 * INTEREST) as i64,
@@ -186,14 +187,13 @@ impl Ledger {
         balances.utilities += lines.utilities;
         balances.municipal += lines.taxes;
         balances.lenders += lines.interest;
-        account.cash += profit(&lines) - lines.capex;
+        // Water is paid already.
+        account.cash += profit(&lines) + lines.water - lines.capex;
         add(&mut self.flows, &lines);
 
         let payroll = |jobs, cycles| payroll(jobs, profile, cycles);
         if account.cash < 0 {
-            balances.lenders += account.cash;
-            account.debt -= account.cash;
-            account.cash = 0;
+            self.lend(&mut account);
         } else {
             let spare = i64::max(0, account.cash - payroll(firm.job_capacity, CASH_BUFFER));
             self.repay(&mut account, spare);
@@ -212,6 +212,28 @@ impl Ledger {
         };
         firm.account = Some(account);
         verdict
+    }
+
+    /// Takes money for water from a firm, which borrows what it lacks. Returns the cents.
+    pub fn pay_for_water(&mut self, firm: &mut Firm, amount: f64) -> i64 {
+        let due = cents(amount);
+        let Some(mut account) = firm.account.filter(|_| due > 0) else {
+            return 0;
+        };
+        account.cash -= due;
+        self.balances.municipal += due;
+        self.lend(&mut account);
+        firm.account = Some(account);
+        firm.book().water_cost += due as f64 / 100.0;
+        due
+    }
+
+    /// Turns cash that a firm does not have into debt.
+    fn lend(&mut self, account: &mut Account) {
+        let missing = i64::max(0, -account.cash);
+        account.cash += missing;
+        account.debt += missing;
+        self.balances.lenders -= missing;
     }
 
     fn repay(&mut self, account: &mut Account, spare: i64) {
@@ -288,26 +310,28 @@ pub fn profit(lines: &Statement) -> i64 {
         + lines.payroll
         + lines.rent
         + lines.utilities
+        + lines.water
         + lines.logistics
         + lines.taxes
         + lines.interest;
     lines.revenue - costs
 }
 
-fn lines(statement: &Statement) -> [i64; 9] {
+fn lines(statement: &Statement) -> [i64; 10] {
     let Statement {
         revenue,
         inputs,
         payroll,
         rent,
         utilities,
+        water,
         logistics,
         taxes,
         interest,
         capex,
     } = *statement;
     [
-        revenue, inputs, payroll, rent, utilities, logistics, taxes, interest, capex,
+        revenue, inputs, payroll, rent, utilities, water, logistics, taxes, interest, capex,
     ]
 }
 
@@ -317,6 +341,7 @@ fn add(sum: &mut Statement, lines: &Statement) {
     sum.payroll += lines.payroll;
     sum.rent += lines.rent;
     sum.utilities += lines.utilities;
+    sum.water += lines.water;
     sum.logistics += lines.logistics;
     sum.taxes += lines.taxes;
     sum.interest += lines.interest;

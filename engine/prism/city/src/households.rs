@@ -535,6 +535,40 @@ impl Households {
         self.last_settled_tick = tick as i64;
     }
 
+    /// Lets households pay for water from their savings, at a price for each person in a
+    /// cell, and borrow what they lack. Returns what all paid.
+    pub(crate) fn pay_for_water(&mut self, price: impl Fn(usize) -> f64) -> f64 {
+        let mut cents = 0.0;
+        for ((home, kind), cohort) in &mut self.cohorts {
+            let due = price(home.home.address.cell) * members(*kind).count();
+            let due = round(due * 100.0);
+            let drawn = f64::min(cohort.savings, due);
+            cohort.savings -= drawn;
+            cohort.debt += due - drawn;
+            cents += due * cohort.households;
+        }
+        cents / 100.0
+    }
+
+    /// How many people live in a building.
+    pub fn people_at(&self, cell: usize) -> f64 {
+        let here = self.cohorts.iter();
+        let here = here.filter(|((home, _), _)| home.home.address.cell == cell);
+        here.fold(0.0, |sum, ((_, kind), cohort)| {
+            sum + cohort.households * members(*kind).count()
+        })
+    }
+
+    /// How many people live in each building.
+    pub(crate) fn people_by_cell(&self) -> BTreeMap<usize, f64> {
+        let mut people = BTreeMap::new();
+        for ((home, kind), cohort) in &self.cohorts {
+            *people.entry(home.home.address.cell).or_default() +=
+                cohort.households * members(*kind).count();
+        }
+        people
+    }
+
     /// A month in which people are born, grow up, leave home, retire and die. Only
     /// whole people are born and die, counted over the city. `room` tells how many
     /// more residents fit in a building's homes, and `schooling` how many of those who

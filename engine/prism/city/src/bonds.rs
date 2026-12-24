@@ -97,9 +97,11 @@ pub fn limit(settlement: &Settlement) -> f64 {
         tax_revenue,
         transit_fare_revenue,
         toll_revenue,
+        water_revenue,
         ..
     } = settlement;
-    BASE_LIMIT + MONTHS_OF_INCOME * (tax_revenue + transit_fare_revenue + toll_revenue)
+    BASE_LIMIT
+        + MONTHS_OF_INCOME * (tax_revenue + transit_fare_revenue + toll_revenue + water_revenue)
 }
 
 impl Bond {

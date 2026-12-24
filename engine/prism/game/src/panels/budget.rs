@@ -153,7 +153,12 @@ impl Category {
         let reason = posting.reason.as_str();
         let (is_credit, is_debit) = (posting.amount >= 0.0, posting.amount <= 0.0);
         match reason {
-            "Recurring tax revenue" | "Transit fare revenue" | "Road toll revenue" if is_credit => {
+            "Recurring tax revenue"
+            | "Transit fare revenue"
+            | "Road toll revenue"
+            | "Water charges"
+                if is_credit =>
+            {
                 Self::Operations
             }
             "Operating costs" if is_debit => Self::Operations,

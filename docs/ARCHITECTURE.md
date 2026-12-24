@@ -521,6 +521,10 @@ Planned times decide where people go, not whether or how. The cost that mode cho
 
 Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-tolls).
 
+## Water charges
+
+`WaterCharges` (`engine/prism/city/src/water_charges.rs`) owns the price of water and the money that the treasury has not got yet. The water pass owns what each building gets, and stays the only record of it. After each pass, `city/src/city/water_charges.rs` multiplies readings by the price. `Households` takes the money from savings, and `Ledger` from the cash of firms; both lend what lacks. `budget::settle` credits the sum as "Water charges" once a month. See [Water charges](UTL09_WATER_CHARGES.md).
+
 ## Roundabouts
 
 `Junctions` (`engine/prism/city/src/junctions.rs`) owns how each intersection works: stop signs, signals or a roundabout. It decides who enters a roundabout, with `entry_share` for how much traffic gets in. The planner uses the same share for the waits it expects, `obstructions.rs` for the risk of crashes only the kind of control. `City` takes the price through `Treasury`. What the map shows is presentation: `game/src/scene/rides.rs` moves vehicles around the island, and the city does not know about it. See [Roundabouts](TRN03_ROUNDABOUTS.md).

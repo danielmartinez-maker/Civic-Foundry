@@ -6,7 +6,7 @@ use prism_city::services::Department;
 use prism_domain::compat::city_save::ByZone;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
-use prism_game::panels::{bonds, budget};
+use prism_game::panels::{bonds, budget, water};
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
 use crate::app::App;
@@ -75,6 +75,8 @@ impl App {
     pub fn show_rates(&self) {
         page::set_value("[data-parking-rate]", &plain(self.city.meter_rate()));
         page::set_value("[data-toll-rate]", &plain(self.city.tolls().rate()));
+        let price = self.city.water_charges().price();
+        page::set_value("[data-water-price]", &plain(price));
         for (zone, rate) in rates_by_name(self.city.taxes().rates()) {
             page::set_value(&format!(r#"[data-tax="{zone}"]"#), &percent(rate));
         }
@@ -99,12 +101,14 @@ impl App {
         page::write("[data-depot-reserve]", &budget::depot_reserve(&self.city));
     }
 
-    /// What the city owes, and what it would pay for the bond that the player looks at.
+    /// What water brings in, what the city owes, and what it would pay for the bond that
+    /// the player looks at.
     pub fn show_bonds(&mut self) {
         if self.panel.as_deref() != Some("budget") {
             return;
         }
         let city = &self.city;
+        page::write("[data-water-status]", &water::status(city));
         page::write("[data-bond-status]", &bonds::status(city));
         let (amount, months) = bond_wish();
         let offer = bonds::offer(city, amount, months);
@@ -217,6 +221,8 @@ impl App {
             self.set_parking(field);
         } else if field.has_attribute("data-toll-rate") {
             self.set_toll(field);
+        } else if field.has_attribute("data-water-price") {
+            self.set_water_price(field);
         } else {
             return false;
         }
@@ -273,6 +279,22 @@ impl App {
             result.map(|()| format!("Travelers in cars now pay ${text} at each toll point."));
         self.edited();
         self.tell(result.map_err(|_| "Toll rejected"));
+    }
+
+    fn set_water_price(&mut self, field: &Element) {
+        let Ok(price) = page::value_of(field).parse::<f64>() else {
+            return;
+        };
+        let result = match self.city.set_water_price(price) {
+            Err(_) => Err("Water price rejected"),
+            Ok(()) if price == 0.0 => Ok("Water is now free.".to_owned()),
+            Ok(()) => Ok(format!(
+                "Everyone now pays ${price:.2} for each unit of water."
+            )),
+        };
+        self.edited();
+        self.show_bonds();
+        self.tell(result);
     }
 
     fn set_parking(&mut self, field: &Element) {

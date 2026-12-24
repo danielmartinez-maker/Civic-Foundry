@@ -19,4 +19,5 @@ mod spatial;
 pub mod tolls;
 pub mod transit;
 pub mod travel;
+pub mod water_charges;
 pub mod world;

@@ -19,7 +19,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 22] = [
+const EDITS: [(&str, Edit); 23] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -42,6 +42,7 @@ const EDITS: [(&str, Edit); 22] = [
     ("feeder", isolate),
     ("loan", replace_loan),
     ("bond", use_bonds),
+    ("water price", set_water_price),
 ];
 const EARTHWORKS: (&str, Edit) = ("earthworks", sculpt);
 
@@ -339,6 +340,11 @@ fn use_bonds(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let amount = 5_000.0 * (1 + random.next_below(10)) as f64;
     let months = pick(random, &TERMS).ok_or("no term")?;
     city.issue_bond(amount, months).map(|_| ()).map_err(refusal)
+}
+
+fn set_water_price(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let price = pick(random, &[0.0, 0.1, 0.25, 0.5, 1.0, 1.5]).unwrap_or_default();
+    city.set_water_price(price).map_err(refusal)
 }
 
 /// Starts utilities where they reach people, so that a city can grow.

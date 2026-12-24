@@ -8,7 +8,7 @@ use prism_domain::compat::city_save::Issue;
 
 use super::ground::position;
 use super::{Inspection, business, ground, homes, project};
-use crate::numbers::{fixed, whole};
+use crate::numbers::{dollars, fixed, whole};
 use crate::panels::rows::capitalized;
 
 fn percent(share: f64) -> String {
@@ -90,6 +90,21 @@ fn water_meter(city: &City, cell: usize) -> Vec<String> {
             delivered - backup
         ),
     ]
+    .into_iter()
+    .chain(water_bill(city, cell))
+    .collect()
+}
+
+/// Nothing if water is free.
+fn water_bill(city: &City, cell: usize) -> Option<String> {
+    let bill = city.water_bill(cell)?;
+    (city.water_charges().price() > 0.0).then(|| {
+        format!(
+            "Water bill: {} each month · {} of the water is paid for",
+            dollars(bill.monthly, 2),
+            percent(bill.paid_share)
+        )
+    })
 }
 
 fn issue_name(issue: Issue) -> &'static str {
@@ -161,4 +176,32 @@ fn fire_risk(risk: &FireRisk) -> Vec<String> {
         lines.push(format!("Top fire-risk factors: {}", causes.join(" · ")));
     }
     lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn players_read_the_water_bill_of_a_building() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..50 {
+            city.step().unwrap();
+        }
+        let homes = city.sites();
+        let home = homes
+            .iter()
+            .find(|it| city.households().people_at(it.cell) > 0.0);
+        let home = home.unwrap().cell;
+        let bill = |city: &mut City| {
+            let lines = building(city, home).lines;
+            lines.into_iter().find(|it| it.starts_with("Water bill:"))
+        };
+        assert_eq!(bill(&mut city), None);
+        city.set_water_price(1.0).unwrap();
+        let line = bill(&mut city).unwrap();
+        let monthly = city.water_bill(home).unwrap().monthly;
+        assert!(monthly > 0.0);
+        assert!(line.contains(&dollars(monthly, 2)), "{line}");
+    }
 }
