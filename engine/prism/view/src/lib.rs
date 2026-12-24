@@ -14,6 +14,7 @@ pub mod screen;
 pub mod stage;
 pub mod sun;
 pub mod surface;
+pub mod traffic;
 pub mod view;
 
 use glam::Vec2;

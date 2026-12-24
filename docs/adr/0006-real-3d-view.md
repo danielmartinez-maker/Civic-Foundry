@@ -14,6 +14,7 @@ The map shows pictures of models, drawn from four sides. The camera cannot tilt 
 - `prism-view` draws with WebGPU through `wgpu`, and calculates with `glam`. Only these two libraries are added. The `webgpu` backend is the only one in use.
 - Models are made while the page runs, and only those that a city needs. No file with models ships, so pictures and models cannot differ.
 - A button in the game changes between the flat map and 3D. Both show the same city with the same tools, panels and rules. `web/src/solid.rs` connects them: the pointer and the keys stay with the flat map's canvas, and only the way from a point to a cell and the camera differ. The flat map stays the default. Layers show on both: `game/src/scene/charts.rs` decides colors, lines and symbols once, and `view/src/overlay.rs` lays them on the ground. Cells with a value color what stands on them, lines show faintly behind buildings, and a layer always has the light of day.
+- Vehicles move between ticks on the same lanes and curves as on the flat map (`game/src/scene/rides.rs`). `view/src/traffic.rs` keeps where each came from, which only the picture knows. Buses need some ticks there to reach a stop beside the street, where the city puts them at once.
 - `npm run build:view` puts the view also on a page of its own, `dist/view/`, to look at saves and speed. `npm run build` and the Windows app leave that page out.
 - What stands where, what is in view and where the camera is are worked out without a graphics card, so that ordinary tests cover them.
 

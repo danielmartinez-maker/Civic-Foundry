@@ -48,6 +48,15 @@ pub fn passed(ms: f64, tick_ms: f64, is_still: bool) -> f64 {
 }
 
 impl Pace {
+    /// Whether a vehicle has to stop, and whether it was already driving.
+    pub fn of(is_stopping: bool, was_moving: bool) -> Self {
+        match (is_stopping, was_moving) {
+            (true, _) => Self::Braking,
+            (false, true) => Self::Steady,
+            (false, false) => Self::PullingAway,
+        }
+    }
+
     /// The share of the way that lies behind after a share of the time.
     pub fn way(self, time: f64) -> f64 {
         let samples = match self {
