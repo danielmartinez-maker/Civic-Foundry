@@ -61,6 +61,7 @@ impl City {
             self.run_property_month(tick);
             self.settle_households(tick, self.employment_rate());
             self.run_life_cycle(tick, self.graduates());
+            self.hold_election(tick);
         }
         if is_round {
             self.supply_water();

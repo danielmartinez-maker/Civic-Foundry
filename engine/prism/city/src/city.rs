@@ -39,6 +39,7 @@ use crate::dispatch::send_waiting;
 use crate::economy::labor::Pool;
 use crate::economy::names::Place;
 use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
+use crate::elections::{Elections, InvalidElections, is_within};
 use crate::emergencies::EmergencyKind;
 use crate::field_services::{FieldServices, InvalidFieldServices, Places};
 use crate::homes::{Address, LivingQuality, Market, Quote, Room};
@@ -72,7 +73,7 @@ use crate::service_reports::{
 use crate::services::{Department, InvalidServices, Service, ServiceKind, Services};
 use crate::sewage::{self, SewagePass};
 use crate::signals::{Control, SignalTiming};
-use crate::taxes::{Comparison, InvalidRate, Taxes};
+use crate::taxes::{Comparison, InvalidRate, TaxRefusal, Taxes};
 use crate::tolls::{InvalidTollRate, InvalidTolls, TOLL_POINT_COST, TollRefusal, Tolls};
 use crate::traffic::{InvalidTraffic, Surroundings, Traffic};
 use crate::transit::saves::{Land, lines_with_ledgers};
@@ -92,6 +93,7 @@ use saving::{MapOrigin, Papers};
 mod breakdowns;
 pub mod building;
 pub mod earthworks;
+mod elections;
 pub mod founding;
 pub mod insight;
 pub mod on_street;
@@ -321,6 +323,12 @@ impl From<InvalidWaste> for CityError {
     }
 }
 
+impl From<InvalidElections> for CityError {
+    fn from(_: InvalidElections) -> Self {
+        Self::Finances
+    }
+}
+
 impl From<InvalidBonds> for CityError {
     fn from(_: InvalidBonds) -> Self {
         Self::Bonds
@@ -533,6 +541,7 @@ pub struct City {
     parking: Parking,
     tolls: Tolls,
     bonds: Bonds,
+    elections: Elections,
     water_charges: WaterCharges,
     /// Zoning rules that parcels have of their own, by parcel.
     parcel_rules: BTreeMap<String, SavedParcelRules>,
@@ -726,6 +735,8 @@ impl City {
             settlement: finances.settlement,
             freight_accessibility: traffic_report.job_accessibility,
         };
+        let taxes = Taxes::new(finances.tax_rates)?;
+        let elections = Elections::load(&saved.elections, tick, &taxes)?;
         let mut city = Self {
             renewal: RenewalReport::default(),
             papers: Papers {
@@ -755,7 +766,7 @@ impl City {
             economy,
             market: Market::default(),
             outlook: HousingOutlook::default(),
-            taxes: Taxes::new(finances.tax_rates)?,
+            taxes,
             policy: policy?,
             old_waste: OldWaste::load(&finances.waiting_waste, grid)?,
             conditions,
@@ -773,6 +784,7 @@ impl City {
             parking,
             tolls,
             bonds,
+            elections,
             water_charges,
             parcel_rules,
             junctions,
@@ -1386,8 +1398,13 @@ impl City {
         &self.taxes
     }
 
-    pub fn set_taxes(&mut self, rates: ByZone) -> Result<(), InvalidRate> {
-        self.taxes = Taxes::new(rates)?;
+    pub fn set_taxes(&mut self, rates: ByZone) -> Result<(), TaxRefusal> {
+        let taxes = Taxes::new(rates)?;
+        let limit = self.elections.tax_limit(self.tick);
+        if limit.is_some_and(|limit| !is_within(&rates, &limit)) {
+            return Err(TaxRefusal::Council);
+        }
+        self.taxes = taxes;
         Ok(())
     }
 
@@ -1927,6 +1944,9 @@ impl City {
 
     /// What lenders ask for a new bond now.
     pub fn bond_offer(&self, amount: f64, months: u32) -> Result<Offer, BondRefusal> {
+        if self.is_watched() {
+            return Err(BondRefusal::Council);
+        }
         let settlement = &self.conditions.settlement;
         self.bonds.offer(amount, months, settlement)
     }

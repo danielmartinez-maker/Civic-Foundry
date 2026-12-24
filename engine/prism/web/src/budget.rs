@@ -6,7 +6,7 @@ use prism_city::services::Department;
 use prism_domain::compat::city_save::ByZone;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
-use prism_game::panels::{bonds, budget, water};
+use prism_game::panels::{bonds, budget, elections, water};
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
 use crate::app::App;
@@ -197,7 +197,10 @@ impl App {
             "refresh-cash-audit" => self.show_books(),
             "reset-tax-scenario" => self.reset_taxes(""),
             "apply-tax-scenario" => {
-                if self.city.set_taxes(draft()).is_ok() {
+                let result = self.city.set_taxes(draft());
+                if let Err(why) = result {
+                    page::write(STATUS, &elections::why_not_taxed(&self.city, why));
+                } else {
                     self.edited();
                     self.show_rates();
                     self.reset_taxes(
@@ -240,9 +243,15 @@ impl App {
         if typed.is_finite() {
             *rate = (typed / 100.0).clamp(0.0, 0.25);
         }
-        let text = percent(*rate);
-        if self.city.set_taxes(rates).is_ok() {
-            self.edited();
+        let mut text = percent(*rate);
+        match self.city.set_taxes(rates) {
+            Ok(()) => self.edited(),
+            Err(why) => {
+                self.say(&elections::why_not_taxed(&self.city, why), Mood::Bad);
+                let rates = rates_by_name(self.city.taxes().rates());
+                let own = rates.into_iter().find(|it| it.0 == zone);
+                text = own.map_or(text, |it| percent(it.1));
+            }
         }
         page::set_value_of(field, &text);
         if is_comparing() {

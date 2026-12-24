@@ -3,8 +3,8 @@
 use prism_city::city::City;
 use prism_city::opinion::{CONCERNS, Concern, Opinion};
 
-use super::escape;
 use super::rows::{Row, percent, rows_html};
+use super::{elections, escape};
 use crate::numbers::grouped;
 
 /// As part of a sentence.
@@ -79,7 +79,8 @@ pub fn html(city: &City) -> String {
     });
     let help = "Adults approve if the city gives them what they care about. Families look at schools, older people at healthcare, and those who earn less at the cost of homes.";
     format!(
-        r#"<h4>Who approves</h4>{}<p class="legend">{}</p><h4>How satisfied people are</h4>{}"#,
+        r#"{}<h4>Who approves</h4>{}<p class="legend">{}</p><h4>How satisfied people are</h4>{}"#,
+        elections::html(city, all),
         rows_html(&rows),
         escape(help),
         rows_html(&concerns)

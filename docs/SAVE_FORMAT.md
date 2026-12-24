@@ -63,6 +63,8 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Condition of utilities.** `utilityCondition` lists the power stations and water plants that are not as good as new, by name. Each entry has a `facilityId`, a `condition` from 0 to 100 and, only if it is broken down, the `repairedTick` when its crew is done. That is a multiple of 10, later than the tick of the save and at most 120 ticks away. Without an entry, or without the field, a facility has a condition of 100 and works, as in all cities before. A save is invalid if a name is there twice or is not that of a power station or water plant, or if a number cannot be. See [Breakdowns](UTL05_BREAKDOWNS.md).
 
+**Elections.** `elections` lists the results of up to 10 past elections, oldest first: `tick`, `eligible` (adults), `votesFor`, `votesAgainst` and, only after a defeat, the `taxLimit` with the highest rate that the council allows for each zone. A save without it never had an election, and a city without one leaves it out. A save is invalid if a tick is not a multiple of 1,200, does not rise or is later than that of the save, if fewer than 100 adults could vote, if there are more votes than adults, if `taxLimit` is there after a win or missing after a defeat, if a limit is not from 0 to 0.25, or if the tax rates are above a limit that is still in force. See [Elections](POL02_ELECTIONS.md).
+
 ## Road tolls
 
 ```ts

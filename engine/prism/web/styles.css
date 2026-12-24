@@ -613,6 +613,10 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
+[data-opinion] .economy-row strong {
+  white-space: nowrap;
+}
+
 .economy-summary {
   display: grid;
   margin-top: 6px;

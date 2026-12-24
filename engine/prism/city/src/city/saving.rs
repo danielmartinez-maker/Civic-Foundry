@@ -190,6 +190,7 @@ impl City {
             },
             parks: self.parks.saved(width),
             bonds: self.bonds.saved(),
+            elections: self.elections.saved(),
             water_charges: self.water_charges.saved(),
             utility_condition: Some(utilities.condition).filter(|it| !it.is_empty()),
             water_supply: utilities.stored_water.map(|levels| {

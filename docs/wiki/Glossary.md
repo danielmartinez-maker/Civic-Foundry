@@ -178,6 +178,8 @@
 
 **Approval** — the share of adults who are satisfied enough with what they care about to approve of how the city is run.
 
+**Council limit** — what the council imposes when the mayor loses an election: no tax rates above those of that day and no new bonds, until the next election.
+
 **Main concern** — what costs a group of residents the most satisfaction, by how much they care about it and how poor it is.
 
 **Water charges** — what residents and firms pay for the water that their meter shows: a price that the player sets for the whole city, times each reading, times the share of the building that is in use.

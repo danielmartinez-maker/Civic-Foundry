@@ -218,6 +218,31 @@ def check_opinion(game) -> None:
     expect(opinion).to_be_hidden()
 
 
+def check_elections() -> None:
+    """Residents vote, and after a defeat the council refuses higher taxes and bonds."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-budget").click()
+        tax = page.locator('[data-tax="residential"]')
+        tax.fill("20")
+        tax.press("Enter")
+        game.step(1200 - game.save()["clock"]["tick"])
+        result = game.save()["elections"][0]
+        assert result["votesFor"] < result["votesAgainst"], result
+        assert result["taxLimit"]["residential"] == 0.2, result
+        expect(page.get_by_test_id("bond-offer")).to_contain_text("council allows no new debt")
+        tax.fill("25")
+        tax.press("Enter")
+        expect(page.locator("#notification")).to_contain_text("at most 20% for homes")
+        expect(tax).to_have_value("20")
+        game.load(game.save())
+        assert game.save()["elections"] == [result]
+        page.get_by_test_id("tab-city").click()
+        opinion = page.get_by_test_id("public-opinion")
+        expect(opinion).to_contain_text("The mayor lost the last election.")
+
+
 def check_bonds(game) -> None:
     """The city borrows, pays each month and repays early."""
     page = game.page
@@ -395,6 +420,7 @@ def main() -> None:
         check_saves(game)
         check_road_alerts(game)
         check_roundabouts(game)
+    check_elections()
     check_stop()
     print("RUST_PLAY_SMOKE_PASS", {"tick": save["clock"]["tick"]})
 

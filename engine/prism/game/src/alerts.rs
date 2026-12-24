@@ -39,6 +39,11 @@ pub fn alerts(city: &City) -> Vec<Alert> {
             money(unpaid)
         ),
     );
+    tell(
+        city.is_watched(),
+        "election-lost",
+        "The mayor lost the election. Until the next one, the council allows no new bonds and no higher taxes. The City panel shows what residents want.".to_owned(),
+    );
     let broken = |kind| {
         let all = city.utilities().list().iter();
         let broken = all.filter(|it| it.kind == kind && it.health.is_broken());
