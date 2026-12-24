@@ -230,7 +230,7 @@ def check_layers(game: Game) -> None:
     assert camera(game)["layerCorners"] > 0, "no stripes"
     assert difference(around(game, image, lots[0]), around(game, clear, lots[0])) > 10
     assert "Orange with stripes is worst" in page.locator("#overlay-legend").text_content()
-    page.get_by_test_id("layer-colors").select_option("usual")
+    page.get_by_test_id("layer-colors").select_option("red-to-green")
     game.settle()
     assert not camera(game)["layerCorners"], "the stripes stayed"
 
