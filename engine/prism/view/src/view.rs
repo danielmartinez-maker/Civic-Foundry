@@ -4,12 +4,14 @@ use glam::{Vec2, Vec3};
 use prism_city::city::City;
 use prism_city::zones::ZoneKind;
 use prism_game::scene::art::Catalog;
+use prism_game::scene::charts::Plan;
 use prism_models::{LEVELS, Shelf};
 
 use crate::camera::Camera;
 use crate::land::Land;
 use crate::lists::{Batch, Crowd, Look, Plot, Sight, Size, choose, plots};
 use crate::on_ground;
+use crate::overlay::Overlay;
 use crate::stage::{Thing, driving, standing};
 use crate::sun::{Light, SHADOWS};
 
@@ -49,6 +51,7 @@ pub struct Changes {
     pub models: bool,
     pub land: bool,
     pub cells: bool,
+    pub overlay: bool,
 }
 
 pub struct View {
@@ -61,6 +64,8 @@ pub struct View {
     /// What covers and marks each cell, for the shader.
     pub cells: Vec<u8>,
     pub has_grid: bool,
+    plan: Option<Plan>,
+    pub overlay: Overlay,
     standing: Crowd,
     moving: Vec<Thing>,
     pub camera: Camera,
@@ -96,6 +101,8 @@ impl View {
             plots: plots(&land),
             cells: Vec::new(),
             has_grid: false,
+            plan: None,
+            overlay: Overlay::default(),
             standing: Crowd::default(),
             moving: Vec::new(),
             camera: Camera::over(Vec2::ZERO, 1.0),
@@ -104,6 +111,7 @@ impl View {
             land,
         };
         view.show(city, Marks::default());
+        view.lay_out();
         view.look_at_city(city);
         view
     }
@@ -129,6 +137,9 @@ impl View {
             self.plots = plots(&land);
             self.land = land;
             changes.land = true;
+            self.overlay = Overlay::default();
+            self.lay_out();
+            changes.overlay = true;
         }
         changes.cells = self.mark(city, marks);
         let things = standing(city, &self.art, &self.shelf, &self.land);
@@ -141,6 +152,27 @@ impl View {
         }
         self.standing = Crowd::new(things, &self.sizes);
         changes
+    }
+
+    /// Lays what a layer shows over the city. Returns whether it looks different.
+    pub fn lay_over(&mut self, plan: Option<Plan>) -> bool {
+        let is_new = plan != self.plan;
+        if is_new {
+            self.plan = plan;
+            self.lay_out();
+        }
+        is_new
+    }
+
+    fn lay_out(&mut self) {
+        let none = Plan::default();
+        let plan = self.plan.as_ref().unwrap_or(&none);
+        self.overlay = self.overlay.renewed(plan, &self.land);
+    }
+
+    /// Whether a layer lies over the city, even if it is empty.
+    pub fn has_overlay(&self) -> bool {
+        self.plan.is_some()
     }
 
     /// Follows what the player does. Returns whether any cell looks different.

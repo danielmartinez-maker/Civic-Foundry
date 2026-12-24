@@ -6,6 +6,7 @@
 pub mod camera;
 pub mod land;
 pub mod lists;
+pub mod overlay;
 #[cfg(all(target_arch = "wasm32", feature = "page"))]
 mod page;
 pub mod painter;
