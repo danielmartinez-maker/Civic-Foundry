@@ -114,6 +114,13 @@ impl Wild {
         color = scaled(color, 1.0 + slope * 0.75 + self.rough(x, y, 3, 10) * 0.025);
         let glint = eased((slope - 0.13) / 0.12);
         color = blend(color, [0.75, 0.9, 0.93], glint * 0.35);
+        // Light focused on the bottom fades under the surf and in deeper water.
+        let visible = eased((off - 0.37) / 0.1) * eased((0.78 - off) / 0.22);
+        if visible > 0.0 {
+            let ripple = self.rough(x, y, 9, 12) + 0.32 * self.rough(x, y, 19, 13);
+            let ridge = eased(1.0 - ripple.abs() / 0.16);
+            color = blend(color, [0.91, 0.98, 0.8], 0.38 * visible * ridge);
+        }
         let lace = self.rough(x, y, 22, 11);
         let foam = soft_band(off, line - 0.02, line + 0.022, 0.014) * (0.88 + 0.12 * lace);
         let second = soft_band(off, 0.345, 0.37, 0.018) * eased(0.35 + 1.6 * lace) * 0.6;
@@ -148,6 +155,22 @@ mod tests {
 
     fn wild(is_water: bool, others: u8, style: usize) -> Wild {
         Wild::new(Patch { is_water, others }, style)
+    }
+
+    #[test]
+    fn sunlight_forms_sparse_bright_ridges_only_in_the_shallows() {
+        let water = wild(true, 1, 0);
+        let mut bright = 0;
+        for i in 0..1024 {
+            let x = f64::from(i) / 1024.0 - 0.5;
+            let shallow = water.water(x, 0.02, 0.52);
+            let deep = water.water(x, 0.02, 1.0);
+            assert!(deep[0] < 0.35);
+            if shallow[0] > 0.46 {
+                bright += 1;
+            }
+        }
+        assert!((10..300).contains(&bright), "{bright} bright samples");
     }
 
     #[test]

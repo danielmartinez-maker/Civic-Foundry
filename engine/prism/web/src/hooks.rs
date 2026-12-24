@@ -5,6 +5,7 @@ use std::cell::RefMut;
 use prism_city::city::City;
 use prism_game::scene::art::Catalog;
 use prism_game::scene::camera::Point;
+use prism_game::scene::daylight::hour;
 use prism_game::tools::{self, TOOLS};
 use prism_world::terrain_generator::Preset;
 use prism_world::world::World;
@@ -45,6 +46,8 @@ impl Handle {
         let grid = &app.city.world.terrain().grid;
         let state = json!({
             "tick": app.city.tick,
+            "hour": hour(app.city.tick),
+            "isAlwaysDay": app.is_always_day,
             "speed": app.city.speed(),
             "funds": app.city.treasury.balance(),
             "width": grid.width,

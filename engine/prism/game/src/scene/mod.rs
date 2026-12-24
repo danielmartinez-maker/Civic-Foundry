@@ -3,6 +3,7 @@
 pub mod art;
 pub mod camera;
 pub mod charts;
+pub mod daylight;
 pub mod drawing;
 pub mod extras;
 pub mod ground;
@@ -125,10 +126,14 @@ pub fn frame_text(show: &Show, is_new: bool) -> String {
                 let picture = picture(shown.picture, shown.at);
                 lines.push(format!("shown {picture} {}", plain(shown.opacity)));
             }
-            Part::Drawing(drawing, at, scale) => {
+            Part::Drawing(drawing, at, scale) | Part::Bright(drawing, at, scale) => {
                 let place = format!("map {} {} {scale}", plain(at.x), plain(at.y));
                 lines.extend(drawing.0.iter().flat_map(|it| shape_text(&place, it)));
             }
+            Part::Glows(glows) => lines.extend(glows.iter().map(|it| {
+                let (x, y) = (plain(it.at.x), plain(it.at.y));
+                format!("glow {x} {y} {:06x} {}", it.color, plain(it.strength))
+            })),
             Part::Fixed(drawing) => {
                 lines.extend(drawing.0.iter().flat_map(|it| shape_text("screen", it)));
             }
