@@ -559,7 +559,7 @@ Nothing stores storms. `Storm` in `engine/prism/city/src/storms.rs` works out fr
 
 ## Search
 
-`engine/prism/game/src/search.rs` finds tools, parts of panels, layers, news and what is on the map. It is presentation: it only reads the city, and what it finds leads to the same actions as the buttons of the page. See [Search](UX04_SEARCH.md).
+`engine/prism/game/src/search.rs` finds tools, parts of panels, layers, news, what is on the map, occupied homes, streets, service districts, transit lines and residents. It is presentation: it only reads the city, and what it finds leads to the same actions as the buttons of the page. See [Search](UX04_SEARCH.md).
 
 ## Goals
 

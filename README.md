@@ -181,7 +181,7 @@ For keyboard zoning, select a starting tile with Inspect or use the map center. 
 
 ### Search
 
-Press `/` to find tools, panels, map layers, problems and what is on the map. See [Search](docs/UX04_SEARCH.md).
+Press `/` to find tools, panels, map layers, problems, what is on the map, homes, streets, districts, transit lines and people. See [Search](docs/UX04_SEARCH.md).
 
 ### Difficulty
 
