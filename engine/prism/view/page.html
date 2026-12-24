@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Civic Foundry in 3D</title>
+  <style>
+    * { box-sizing: border-box }
+    html, body { height: 100%; margin: 0; overflow: hidden }
+    body { background: #101820; color: #eef2f4; font: 15px/1.45 "Segoe UI", system-ui, sans-serif }
+    canvas { display: block; height: 100%; inset: 0; position: fixed; touch-action: none; width: 100% }
+    canvas:focus-visible { outline: 2px solid #f0b64a; outline-offset: -2px }
+    .panel { background: #101820e8; border-radius: 6px; left: 16px; max-width: calc(100vw - 32px); padding: 14px 16px; position: fixed; top: 16px; width: 300px }
+    h1 { font-size: 17px; font-weight: 600; margin: 0 0 8px }
+    p { color: #c3ccd2; margin: 0 0 10px }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px }
+    button, .file { background: #2b3944; border: 0; border-radius: 4px; color: inherit; cursor: pointer; font: inherit; padding: 6px 11px }
+    button:hover, .file:hover { background: #384955 }
+    button[aria-pressed="true"] { background: #f0b64a; color: #1b1405 }
+    button:focus-visible, input:focus-visible, .file:focus-within { outline: 2px solid #f0b64a; outline-offset: 2px }
+    .file input { height: 1px; opacity: 0; position: absolute; width: 1px }
+    label.line { display: block; margin-bottom: 10px }
+    input[type="range"] { accent-color: #f0b64a; width: 100% }
+    #numbers { font-size: 13px; font-variant-numeric: tabular-nums; margin: 0 }
+    [hidden] { display: none !important }
+  </style>
+</head>
+<body>
+  <canvas id="city" tabindex="0" aria-label="The city in 3D"></canvas>
+  <div class="panel">
+    <h1>Civic Foundry in 3D</h1>
+    <p id="say" role="status">Building the city…</p>
+    <div id="tools" hidden>
+      <div class="row">
+        <button type="button" data-open="starter">Starting city</button>
+        <button type="button" data-open="valley">Mountain Valley</button>
+        <button type="button" data-open="kept">My saved city</button>
+        <label class="file">Open a file<input id="file" type="file" accept=".json,application/json"></label>
+      </div>
+      <div class="row" role="group" aria-label="Speed">
+        <button type="button" data-speed="0" aria-pressed="true">Pause</button>
+        <button type="button" data-speed="1" aria-pressed="false">Play</button>
+        <button type="button" data-speed="4" aria-pressed="false">Fast</button>
+        <button type="button" id="home">Home</button>
+      </div>
+      <label class="line"><input id="own-hour" type="checkbox"> Choose the time of day
+        <input id="hour" type="range" min="0" max="24" step="0.1" value="15" aria-label="Time of day" disabled></label>
+      <p id="numbers"></p>
+    </div>
+  </div>
+  <script type="module" src="./start.js"></script>
+</body>
+</html>

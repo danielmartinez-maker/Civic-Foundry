@@ -10,6 +10,8 @@ directories:
 files:
   - desktop/**
   - dist/**
+  # The preview in 3D, which `npm run build:view` adds (ADR 0006).
+  - "!dist/view/**"
   - package.json
   - "!**/node_modules/**"
 asar: true

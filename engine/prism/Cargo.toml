@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["art", "bundle", "city", "domain", "game", "web", "world"]
+members = ["art", "bundle", "city", "domain", "game", "models", "view", "web", "world"]
 
 [workspace.package]
 edition = "2024"
