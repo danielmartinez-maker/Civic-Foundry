@@ -19,4 +19,4 @@ The **Search** button at the left, or the key `/`, opens a field that finds thin
 
 **Who owns it.** `engine/prism/game/src/search.rs` has the names and the words, and only reads the city. Tests check that each tool, part and layer in it is in the page, and that no layer is missing. `engine/prism/web/src/search.rs` is the panel. Nothing is saved.
 
-**Not there yet.** Land parcel layers are not in the list. What an edit changes is not in the news. The list does not change by itself while the city runs, only when players type or open the panel again.
+**Not there yet.** Land parcel layers are not in the list. The list does not change by itself while the city runs, only when players type or open the panel again.
