@@ -213,6 +213,24 @@
 .filtered .tool-label { display: block; font: 750 12px/1.05 var(--text); }
 .filtered .tool-group { border: 0; }
 .filtered .tool-group-tiles { flex-wrap: wrap; justify-content: center; }
+.map-note {
+  position: absolute;
+  z-index: 3;
+  max-width: 260px;
+  width: max-content;
+  padding: 7px 11px;
+  transform: translate(18px, 14px);
+  color: #fff;
+  background: #083b5bf2;
+  border: 1px solid #b2e6ff;
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  font: 700 13px/1.35 var(--text);
+  pointer-events: none;
+}
+.map-note.before { transform: translate(calc(-100% - 14px), 14px); }
+.map-note.refused { background: #7a2331f2; border-color: #ffc2c2; }
+.map-note[hidden] { display: none; }
 .canvas-hint { bottom: 159px; right: auto; left: 14px; background: #083b5bd9; border-radius: 16px; }
 .canvas-hint kbd { border-width: 1px; border-radius: 4px; }
 .notification, [data-tooltip]::after { border-radius: 12px; box-shadow: var(--shadow); }

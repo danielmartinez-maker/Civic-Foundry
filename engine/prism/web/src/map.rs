@@ -70,7 +70,7 @@ impl App {
     }
 
     /// A point on the page on the map.
-    fn on_map(&self, x: i32, y: i32) -> Point {
+    pub fn on_map(&self, x: i32, y: i32) -> Point {
         let place = self.canvas.get_bounding_client_rect();
         Point::new(f64::from(x) - place.left(), f64::from(y) - place.top())
     }
@@ -79,7 +79,7 @@ impl App {
         self.cell_on_map(self.on_map(event.client_x(), event.client_y()))
     }
 
-    fn cell_on_map(&self, at: Point) -> Option<Cell> {
+    pub fn cell_on_map(&self, at: Point) -> Option<Cell> {
         if self.is_solid {
             return self.solid_cell(at);
         }
@@ -261,6 +261,7 @@ impl App {
     }
 
     pub fn pointer_move(&mut self, event: &PointerEvent) {
+        self.point_at(event);
         let own = Some(event.pointer_id());
         match self.gesture.filter(|it| it.pointer() == own) {
             Some(Gesture::Move {
@@ -299,9 +300,7 @@ impl App {
                     self.path = path.into_iter().map(place).collect();
                 }
             }
-            None => {
-                self.pointed = Some(self.on_map(event.client_x(), event.client_y()));
-            }
+            None => {}
         }
     }
 

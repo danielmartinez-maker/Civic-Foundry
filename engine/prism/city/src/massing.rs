@@ -46,10 +46,10 @@ pub struct Candidate {
 
 /// The buildings that would fit on the parcels that were asked about. They only change with
 /// the land and the kinds that are allowed, and take long to find.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Drafts(HashMap<usize, Draft>);
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Draft {
     typologies: Vec<&'static str>,
     candidates: Vec<Candidate>,

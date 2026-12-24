@@ -11,6 +11,7 @@ use prism_domain::parking::CurbRule;
 use prism_domain::transit::TransitMode;
 use prism_game::inspect::editors::{self, EarthworksDraft};
 use prism_game::panels::lines::{self, Settings};
+use prism_game::preview;
 use prism_game::tools::{self, TOOLS};
 use prism_world::random::SeededRandom;
 
@@ -105,7 +106,21 @@ fn use_tool(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome 
     let across = random.next_below(5);
     let down = random.next_below(4) * width;
     let to = Some(cell + across + down).filter(|&to| to < count);
-    tools::drag(city, spec, [cell, to.unwrap_or(cell)])?;
+    let cells = [cell, to.unwrap_or(cell)];
+    let preview = preview::of(city, spec, cells);
+    let funds = city.treasury.balance();
+    let result = tools::drag(city, spec, cells);
+    if let Some(preview) = preview {
+        assert_eq!(
+            preview.is_possible,
+            result.is_ok(),
+            "{preview:?} {result:?}"
+        );
+        if result.is_ok() {
+            assert_eq!(preview.cost, funds - city.treasury.balance(), "{preview:?}");
+        }
+    }
+    result?;
     Ok(())
 }
 

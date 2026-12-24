@@ -120,7 +120,7 @@ pub(crate) fn parse_cell(name: &str) -> Option<(f64, f64)> {
 }
 
 /// What follows from the parcels alone. It has to be made anew whenever they change.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Plots {
     /// By map cell.
     lots: Vec<Lot>,

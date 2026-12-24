@@ -561,6 +561,10 @@ Nothing stores droughts. `Drought` in `engine/prism/city/src/droughts.rs` works 
 
 `Undo` in `engine/prism/game/src/undo.rs` keeps the save of the city from before each edit with a tool, for a year of the game. Taking an edit back loads that save, and the page replaces its city with the result, as it does for a save that a player opens. It never changes part of a city, so no system has to know how to reverse an edit. The steps are not saved. See [Undo](UX02_UNDO.md).
 
+## Previews of edits
+
+`preview::of` in `engine/prism/game/src/preview.rs` uses a tool on a clone of the city and reads the outcome and the cost from that. It gets the city read-only, has no rules or prices of its own, and drops the clone. The page decides when to ask and shows the text. See [Previews of edits](UX02_PREVIEWS.md).
+
 ## Breakdowns
 
 `Utilities` (`engine/prism/city/src/utilities.rs`) owns the `Health` of each power station and water plant: its condition, and when a crew is done if it broke down. The rules are in `city/src/breakdowns.rs`. `check_utilities` in `city/src/city/breakdowns.rs` applies them every ten ticks, after water flowed, with the use that the last passes report. The passes for power, water and sewage read who is broken and stay the only place that decides what arrives. `City` takes money for crews and overhauls through `Treasury`. Luck comes from the seed of the map, the name and the tick, without a saved random state. See [Breakdowns](UTL05_BREAKDOWNS.md).
