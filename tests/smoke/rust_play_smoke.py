@@ -348,6 +348,37 @@ def check_elections() -> None:
         expect(opinion).to_contain_text("The mayor lost the last election.")
 
 
+def check_campaign() -> None:
+    """Before an election, the mayor pays to talk about one topic."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        offer = page.get_by_test_id("campaign-offer")
+        start = page.locator('[data-action="start-campaign"]')
+        expect(offer).to_contain_text("Campaigns start 6 months before an election.")
+        expect(start).to_be_disabled()
+        game.step(900 - game.save()["clock"]["tick"])
+        topic = page.get_by_test_id("campaign-topic")
+        for name in topic.locator("option").evaluate_all("all => all.map(it => it.value)"):
+            topic.select_option(name)
+            expect(offer).to_contain_text("for you with this campaign")
+        topic.select_option("supply")
+        cash = game.save()["treasury"]["balance"]
+        start.click()
+        expect(page.locator("#notification")).to_contain_text("campaign about power and water")
+        expect(offer).to_contain_text("You campaign about power and water")
+        expect(start).to_be_disabled()
+        save = game.save()
+        assert save["campaign"] == {"tick": 900, "topic": "supply"}, save["campaign"]
+        assert save["treasury"]["balance"] < cash
+        game.load(save)
+        assert game.save()["campaign"] == save["campaign"]
+        game.step(300)
+        assert "campaign" not in game.save()
+        assert len(game.save()["elections"]) == 1
+
+
 def check_heat_wave() -> None:
     """A heat wave is announced, comes, and shows who is at risk."""
     with open_game(start="play-living") as game:
@@ -965,6 +996,7 @@ def main() -> None:
         check_road_alerts(game)
         check_roundabouts(game)
     check_elections()
+    check_campaign()
     check_heat_wave()
     check_drought()
     check_storms()
