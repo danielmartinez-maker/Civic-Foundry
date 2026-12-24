@@ -388,14 +388,21 @@ impl App {
 
     pub fn key_down(&mut self, event: &KeyboardEvent, target: Option<&Element>) {
         let key = event.key();
-        let is_plain = !event.alt_key() && !event.shift_key() && !event.repeat();
-        if (event.ctrl_key() || event.meta_key()) && is_plain && key.eq_ignore_ascii_case("z") {
-            // Fields undo what was typed into them.
-            if !target.is_some_and(|it| page::closest::<Element>(it, FIELDS).is_some()) {
-                event.prevent_default();
-                self.undo_edit();
+        let is_command = (event.ctrl_key() || event.meta_key()) && !event.alt_key();
+        if is_command && !event.repeat() {
+            let edit = match (key.to_ascii_lowercase().as_str(), event.shift_key()) {
+                ("z", false) => Some(Self::undo_edit as fn(&mut Self)),
+                ("z", true) | ("y", false) => Some(Self::redo_edit as fn(&mut Self)),
+                _ => None,
+            };
+            if let Some(edit) = edit {
+                // Fields undo what was typed into them.
+                if !target.is_some_and(|it| page::closest::<Element>(it, FIELDS).is_some()) {
+                    event.prevent_default();
+                    edit(self);
+                }
+                return;
             }
-            return;
         }
         if event.alt_key() || event.ctrl_key() || event.meta_key() || event.is_composing() {
             return;

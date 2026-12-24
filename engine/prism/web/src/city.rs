@@ -35,6 +35,7 @@ const WARMING: &str = r#"[data-testid="climate-scenario-result"]"#;
 const STORM: &str = r#"[data-testid="storm-surface-result"]"#;
 const IMPORT_STATUS: &str = "[data-terrain-import-status]";
 const UNDO: &str = r#"[data-do="undo"]"#;
+const REDO: &str = r#"[data-do="redo"]"#;
 const IMPORT_START: &str = r#"[data-action="start-imported-city"]"#;
 
 fn show_lines(selector: &str, lines: &[String]) {
@@ -371,7 +372,18 @@ impl App {
 
     /// Takes back the last edit with a tool on the map.
     pub fn undo_edit(&mut self) {
-        let result = self.undo.take_back(&self.city).map(|(city, told)| {
+        let result = self.undo.take_back(&self.city);
+        self.go_back_to(result);
+    }
+
+    /// Does the last edit again that was taken back.
+    pub fn redo_edit(&mut self) {
+        let result = self.undo.do_again(&self.city);
+        self.go_back_to(result);
+    }
+
+    fn go_back_to(&mut self, result: Result<(City, String), &'static str>) {
+        let result = result.map(|(city, told)| {
             self.replace_city(city);
             let tick = self.city.tick;
             if self.baseline.as_ref().is_some_and(|it| it.tick > tick) {
@@ -384,15 +396,26 @@ impl App {
         self.tell(result);
     }
 
-    /// Writes on the button what it takes back.
+    /// Writes on the buttons what they take back or do again.
     pub fn show_undo(&self) {
-        let offer = self.undo.offer(self.city.tick);
-        page::set_disabled(UNDO, offer.is_none());
-        let text = offer.unwrap_or_else(|| "Nothing to undo".to_owned());
-        if let Some(button) = page::find::<Element>(UNDO) {
-            let text = format!("{text} (Ctrl+Z)");
-            page::set_attribute(&button, "aria-label", &text);
-            page::set_attribute(&button, "data-tooltip", &text);
+        let tick = self.city.tick;
+        let offers = [
+            (UNDO, self.undo.offer(tick), "Nothing to undo", "Ctrl+Z"),
+            (
+                REDO,
+                self.undo.offer_redo(tick),
+                "Nothing to redo",
+                "Ctrl+Y",
+            ),
+        ];
+        for (selector, offer, nothing, keys) in offers {
+            page::set_disabled(selector, offer.is_none());
+            let text = offer.unwrap_or_else(|| nothing.to_owned());
+            if let Some(button) = page::find::<Element>(selector) {
+                let text = format!("{text} ({keys})");
+                page::set_attribute(&button, "aria-label", &text);
+                page::set_attribute(&button, "data-tooltip", &text);
+            }
         }
     }
 

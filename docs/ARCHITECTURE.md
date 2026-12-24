@@ -565,9 +565,9 @@ Nothing stores storms. `Storm` in `engine/prism/city/src/storms.rs` works out fr
 
 `Goals` in `engine/prism/city/src/goals.rs` owns which goals the city has reached, and for how many months in a row it was good enough for the others. `City::goal_measures` reads how the city does from the systems that own that. The review at the end of each month is the only thing that changes goals, and nothing in the simulation reads them.
 
-## Undo
+## Undo and redo
 
-`Undo` in `engine/prism/game/src/undo.rs` keeps the save of the city from before each edit with a tool, for a year of the game. Taking an edit back loads that save, and the page replaces its city with the result, as it does for a save that a player opens. It never changes part of a city, so no system has to know how to reverse an edit. The steps are not saved. See [Undo](UX02_UNDO.md).
+`Undo` in `engine/prism/game/src/undo.rs` keeps the save of the city from before each edit with a tool, for a year of the game. Taking an edit back loads that save, and the page replaces its city with the result, as it does for a save that a player opens. It never changes part of a city, so no system has to know how to reverse an edit. Before that it keeps the city of now in the same way, which redo loads. The steps are not saved. See [Undo](UX02_UNDO.md).
 
 ## Difficulty
 

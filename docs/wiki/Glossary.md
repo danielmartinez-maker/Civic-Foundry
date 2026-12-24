@@ -213,3 +213,5 @@
 **Preview of an edit** — the note beside the pointer that says what a tool would do and cost, found by trying it on a copy of the city.
 
 **Undo** — taking the whole city back to just before the last edit on the map, with the time that has passed since.
+
+**Redo** — bringing the city back to how it was when the last edit was undone.

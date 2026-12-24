@@ -216,6 +216,27 @@ def check_undo(game) -> None:
     expect(button).to_be_disabled()
     page.keyboard.press("Control+z")
     expect(notice).to_contain_text("there is nothing to undo")
+
+    # Both can be done again, until there is another edit.
+    redo = page.get_by_test_id("redo")
+    expect(redo).to_have_attribute("aria-label", "Redo Pocket park (Ctrl+Y)")
+    page.keyboard.press("Control+y")
+    expect(notice).to_contain_text("Pocket park done again.")
+    assert [it["kind"] for it in game.save()["parks"]] == ["pocket-park"]
+    page.keyboard.press("Control+Shift+Z")
+    expect(notice).to_contain_text("Playground done again.")
+    assert len(game.save()["parks"]) == 2
+    expect(redo).to_be_disabled()
+    button.click()
+    redo.click()
+    assert len(game.save()["parks"]) == 2
+    button.click()
+    page.keyboard.press("k")
+    game.click_cell(9, 13)
+    expect(redo).to_be_disabled()
+    button.click()
+    button.click()
+    assert game.save() == start
     page.keyboard.press("i")
 
 

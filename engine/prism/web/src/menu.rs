@@ -189,6 +189,12 @@ impl App {
                     focus_map();
                 }
             }
+            "redo" => {
+                self.redo_edit();
+                if self.undo.offer_redo(self.city.tick).is_none() {
+                    focus_map();
+                }
+            }
             "tutorial" => {
                 close_menu();
                 self.hide_coach();
