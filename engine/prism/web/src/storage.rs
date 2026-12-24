@@ -23,7 +23,29 @@ const LEAST_TO_PACK: usize = 900_000;
 /// How many bytes become text at once.
 const CHUNK: usize = 16_384;
 
+const RECOVERY_HELP: &str = "Use Menu → Recover another stored copy to try another stored browser copy.";
 const NOT_KEPT: &str = "Browser storage could not save the city. This copy is available until you close or reload the game.";
+
+/// The slot chosen by the regular Load operation. Other slots are only
+/// considered after the player explicitly requests recovery.
+#[derive(Clone, Copy)]
+enum Slot {
+    Memory,
+    Packed,
+    Plain,
+    Old,
+}
+
+impl Slot {
+    fn alternatives(self) -> &'static [&'static str] {
+        match self {
+            Self::Memory => &[PACKED, PLAIN, OLD],
+            Self::Packed => &[PLAIN, OLD],
+            Self::Plain => &[OLD],
+            Self::Old => &[],
+        }
+    }
+}
 
 /// What this session knows about saves.
 #[derive(Default)]
@@ -35,12 +57,18 @@ pub struct Storage {
     /// Counts, so that an earlier one that takes longer changes nothing.
     saves: u32,
     loads: u32,
+    recovery: Option<Slot>,
 }
 
 impl Storage {
     /// A city that is being loaded will not replace another one any more.
     pub fn forget_loads(&mut self) {
         self.loads += 1;
+        self.recovery = None;
+    }
+
+    pub fn can_recover(&self) -> bool {
+        self.recovery.is_some()
     }
 
     pub fn has_city(&self) -> bool {
@@ -133,6 +161,7 @@ pub fn save(app: &Shared) {
         return;
     };
     let tick = state.city.tick;
+    state.storage.recovery = None;
     state.storage.saves += 1;
     let own = state.storage.saves;
     state.storage.last = Some(json.clone());
@@ -175,14 +204,17 @@ pub fn load(app: &Shared) {
     };
     state.forget_weather();
     state.storage.loads += 1;
+    state.storage.recovery = None;
     let (own, saves) = (state.storage.loads, state.storage.saves);
     let mut text = state.storage.last.clone();
-    let mut is_old = false;
+    let mut slot = Slot::Memory;
     if !state.storage.is_only_here {
-        if let Some(current) = kept(PACKED).or_else(|| kept(PLAIN)) {
-            text = Some(current);
+        if let Some(current) = kept(PACKED) {
+            (text, slot) = (Some(current), Slot::Packed);
+        } else if let Some(current) = kept(PLAIN) {
+            (text, slot) = (Some(current), Slot::Plain);
         } else if let Some(old) = kept(OLD) {
-            (text, is_old) = (Some(old), true);
+            (text, slot) = (Some(old), Slot::Old);
         }
     }
     let Some(text) = text else {
@@ -206,10 +238,21 @@ pub fn load(app: &Shared) {
         });
         let city = json.and_then(|it| City::load(it.as_bytes()).map_err(|it| load_error(&it)));
         match city {
-            Err(text) => state.say(&text, Mood::Bad),
+            Err(text) => {
+                // Do not parse or load an older save during ordinary Load.
+                // Only advertise recovery if another browser slot exists.
+                if slot.alternatives().iter().any(|&name| kept(name).is_some()) {
+                    state.storage.recovery = Some(slot);
+                    state.say(&format!("{text} {RECOVERY_HELP}"), Mood::Bad);
+                } else {
+                    state.say(&text, Mood::Bad);
+                }
+            }
             Ok(city) => {
                 state.open_city(city);
-                if is_old && let Ok(json) = serde_json::to_string(&state.city.saved()) {
+                if matches!(slot, Slot::Old)
+                    && let Ok(json) = serde_json::to_string(&state.city.saved())
+                {
                     // The old one stays, so nothing is lost if the browser has no room.
                     let _ = keep(&json);
                     state.storage.last = Some(json);
@@ -217,6 +260,53 @@ pub fn load(app: &Shared) {
                 let tick = state.city.tick;
                 state.say(&format!("City loaded at tick {tick}."), Mood::Good);
             }
+        }
+    });
+}
+
+/// Tries only the other, older-priority browser slots, in priority order.
+/// A recovery never rewrites any slot (including the legacy V6 slot).
+pub fn recover(app: &Shared) {
+    let Ok(mut state) = app.try_borrow_mut() else {
+        return;
+    };
+    let Some(source) = state.storage.recovery else {
+        state.say("No save recovery is pending.", Mood::Bad);
+        return;
+    };
+    state.storage.loads += 1;
+    let (own, saves) = (state.storage.loads, state.storage.saves);
+    drop(state);
+    let app = app.clone();
+    spawn_local(async move {
+        for name in source.alternatives() {
+            let Some(text) = kept(name) else { continue };
+            let decoded = unpack(text).await;
+            let Ok(mut state) = app.try_borrow_mut() else {
+                return;
+            };
+            if (own, saves) != (state.storage.loads, state.storage.saves) {
+                return;
+            }
+            let Ok(json) = decoded else { continue };
+            let Ok(city) = City::load(json.as_bytes()) else {
+                continue;
+            };
+            state.forget_weather();
+            state.storage.recovery = None;
+            state.open_city(city);
+            let tick = state.city.tick;
+            state.say(
+                &format!("Recovered another stored copy at tick {tick}. Save explicitly to replace the browser save."),
+                Mood::Good,
+            );
+            return;
+        }
+        let Ok(mut state) = app.try_borrow_mut() else {
+            return;
+        };
+        if (own, saves) == (state.storage.loads, state.storage.saves) {
+            state.say("No other stored copy could be opened. Your current city and stored saves were kept.", Mood::Bad);
         }
     });
 }
