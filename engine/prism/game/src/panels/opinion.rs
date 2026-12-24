@@ -27,50 +27,59 @@ fn title(concern: Concern) -> String {
     super::rows::capitalized(name(concern))
 }
 
-/// How many approve and what bothers them most.
-pub fn verdict(opinion: &Opinion) -> String {
-    let adults = match grouped(opinion.adults, 0, 0).as_str() {
+fn adults(opinion: &Opinion) -> String {
+    match grouped(opinion.adults, 0, 0).as_str() {
         "1" => "1 adult".to_owned(),
         adults => format!("{adults} adults"),
-    };
-    let issue = opinion
-        .main_issue()
-        .map_or("none".to_owned(), |it| name(it).to_owned());
+    }
+}
+
+fn main_concern(opinion: &Opinion) -> String {
+    let issue = opinion.main_issue().map_or("none", name);
+    format!("main concern: {issue}")
+}
+
+/// How many approve and what bothers them most.
+pub fn verdict(opinion: &Opinion) -> String {
+    let approval = percent(opinion.approval);
     format!(
-        "{} of {adults} · main concern: {issue}",
-        percent(opinion.approval)
+        "{approval} of {} · {}",
+        adults(opinion),
+        main_concern(opinion)
     )
 }
 
+/// Values are short, so that there is room for what they are about.
 pub fn html(city: &City) -> String {
     let opinion = city.public_opinion();
     let Some(all) = &opinion.city else {
         return r#"<p class="dashboard-empty">Nobody lives here yet.</p>"#.to_owned();
     };
-    let mut rows = vec![Row::new("Approval", verdict(all))];
+    let row = |place: &str, it: &Opinion| {
+        let label = format!("{place}: {}, {}", adults(it), main_concern(it));
+        Row::new(label, percent(it.approval))
+    };
+    let mut rows = vec![row("Whole city", all)];
     let districts = opinion.districts.iter();
-    rows.extend(districts.map(|(at, it)| Row::new(format!("District {}", at + 1), verdict(it))));
+    rows.extend(districts.map(|(at, it)| row(&format!("District {}", at + 1), it)));
     if opinion.homeless_adults > 0.0 {
         let homeless = grouped(opinion.homeless_adults, 0, 1);
-        let text = format!("{homeless} adults, who do not approve");
-        rows.push(Row::new("Without a home", text));
+        let label = "Adults without a home, who do not approve";
+        rows.push(Row::new(label, homeless));
     }
     let concerns = CONCERNS.map(|concern| {
         let judged = all.of(concern);
-        let text = if judged.importance > 0.0 {
-            format!(
-                "{} satisfied · {} of what matters",
-                percent(judged.satisfaction),
-                percent(judged.importance)
-            )
+        if judged.importance > 0.0 {
+            let weight = percent(judged.importance);
+            let label = format!("{} ({weight} of what matters)", title(concern));
+            Row::new(label, percent(judged.satisfaction))
         } else {
-            "not known yet".to_owned()
-        };
-        Row::new(title(concern), text)
+            Row::new(title(concern), "not known yet")
+        }
     });
     let help = "Adults approve if the city gives them what they care about. Families look at schools, older people at healthcare, and those who earn less at the cost of homes.";
     format!(
-        r#"{}<p class="legend">{}</p><h4>What people judge</h4>{}"#,
+        r#"<h4>Who approves</h4>{}<p class="legend">{}</p><h4>How satisfied people are</h4>{}"#,
         rows_html(&rows),
         escape(help),
         rows_html(&concerns)
@@ -86,11 +95,10 @@ mod tests {
         let city = City::living().ok().unwrap();
         let html = html(&city);
         for text in [
-            "Approval",
+            "Whole city",
             "District 1",
             "main concern: work",
-            "Parks",
-            "0% satisfied",
+            "Parks (5% of",
         ] {
             assert!(html.contains(text), "{text}: {html}");
         }

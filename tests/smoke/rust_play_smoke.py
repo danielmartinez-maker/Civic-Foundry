@@ -212,7 +212,7 @@ def check_opinion(game) -> None:
     game.call("setSpeed", 0)
     page.get_by_test_id("tab-city").click()
     opinion = page.get_by_test_id("public-opinion")
-    for text in ["Approval", "District 1", "main concern", "Taxes and charges"]:
+    for text in ["Whole city", "District 1", "main concern", "Taxes and charges"]:
         expect(opinion).to_contain_text(text)
     page.get_by_test_id("tab-city").click()
     expect(opinion).to_be_hidden()
