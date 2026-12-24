@@ -11,6 +11,7 @@ pub mod economy;
 pub mod elections;
 pub mod error;
 pub mod flu;
+pub mod goals;
 pub mod households;
 pub mod js_math;
 pub mod math;

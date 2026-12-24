@@ -44,6 +44,7 @@ use crate::elections::{Elections, InvalidElections, is_within};
 use crate::emergencies::EmergencyKind;
 use crate::field_services::{FieldServices, InvalidFieldServices, Places};
 use crate::flu::{Flu, InvalidFlu};
+use crate::goals::{Goals, InvalidGoals};
 use crate::homes::{Address, LivingQuality, Market, Quote, Room};
 use crate::households::{Households, InvalidHouseholds};
 use crate::junctions::{
@@ -98,6 +99,7 @@ pub mod earthworks;
 mod elections;
 mod flu;
 pub mod founding;
+mod goals;
 mod heat_waves;
 pub mod insight;
 pub mod on_street;
@@ -191,6 +193,8 @@ pub enum CityError {
     CoolingCenters = 28,
     /// More sick people than there are, or where nobody can live.
     Flu = 29,
+    /// Goals that are reached twice, too early or in the future.
+    Goals = 30,
 }
 
 impl From<P2AError> for CityError {
@@ -346,6 +350,12 @@ impl From<InvalidBonds> for CityError {
 impl From<InvalidCoolingCenters> for CityError {
     fn from(_: InvalidCoolingCenters) -> Self {
         Self::CoolingCenters
+    }
+}
+
+impl From<InvalidGoals> for CityError {
+    fn from(_: InvalidGoals) -> Self {
+        Self::Goals
     }
 }
 
@@ -565,6 +575,7 @@ pub struct City {
     water_charges: WaterCharges,
     cooling_centers: CoolingCenters,
     flu: Flu,
+    goals: Goals,
     /// Zoning rules that parcels have of their own, by parcel.
     parcel_rules: BTreeMap<String, SavedParcelRules>,
     /// Always built from `roads`, as are the groups.
@@ -699,6 +710,7 @@ impl City {
         let water_charges = WaterCharges::load(saved.water_charges)?;
         let cooling_centers = CoolingCenters::load(saved.cooling_centers)?;
         let flu = Flu::load(saved.flu, &world)?;
+        let goals = Goals::load(saved.goals, saved.land.tick)?;
         let tolls = Tolls::load(saved.tolls, grid, roads.cells())?;
         let places = Places {
             grid,
@@ -812,6 +824,7 @@ impl City {
             water_charges,
             cooling_centers,
             flu,
+            goals,
             parcel_rules,
             junctions,
             traffic,

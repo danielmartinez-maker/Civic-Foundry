@@ -274,6 +274,33 @@ def check_heat_wave() -> None:
         assert game.save()["coolingCenters"]["owed"] > 0
 
 
+def check_goals() -> None:
+    """A town reaches its first goal, is told so, and keeps it in its save."""
+    towns = (ROOT / "engine/prism/game/tests/saves/towns.jsonl").read_text("utf-8").splitlines()
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        goals = page.get_by_test_id("goals")
+        expect(goals).to_contain_text("of 250")
+        expect(goals).to_contain_text("0 of 12 months")
+        assert "goals" not in game.save()
+        for town in towns:
+            game.load(json.loads(town)["save"])
+            game.call("setSpeed", 0)
+            game.step(50)
+            if "goals" in game.save():
+                break
+        expect(page.locator("#notification")).to_contain_text("Goal")
+        reached = game.save()["goals"]["reached"]
+        assert reached[0]["goal"] == "village", reached
+        expect(goals).to_contain_text("Reached")
+        expect(goals).to_contain_text(f"tick {reached[0]['tick']:,}")
+        before = game.save()
+        game.load(before)
+        assert game.save()["goals"] == before["goals"]
+
+
 def check_news() -> None:
     """All problems are in a list that leads to where they are."""
     with open_game(start="play-living") as game:
@@ -538,6 +565,7 @@ def main() -> None:
     check_heat_wave()
     check_flu()
     check_news()
+    check_goals()
     check_stop()
     print("RUST_PLAY_SMOKE_PASS", {"tick": save["clock"]["tick"]})
 

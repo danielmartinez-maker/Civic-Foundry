@@ -615,7 +615,8 @@ kbd {
 
 [data-opinion] .economy-row strong,
 [data-weather] .economy-row strong,
-[data-flu] .economy-row strong {
+[data-flu] .economy-row strong,
+[data-goals] .economy-row strong {
   white-space: nowrap;
 }
 

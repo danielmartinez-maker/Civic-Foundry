@@ -63,6 +63,8 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Flu.** `flu` has whether the city is `vaccinating`, what is `owed` for that since the last settlement, and `buildings` with the cell `x` and `y` and the shares of residents who are `sick` and `immune`. A save is invalid if money is below 0, a share is not from 0 to 1, both shares are more than 1 together, or a cell is named twice or cannot be built on. Without the field nobody is ill or immune and nobody is vaccinated, as in all cities before, and a city like that leaves it out. See [Flu](HLT03_FLU.md).
 
+**Goals.** `goals` has `reached`, with each `goal` and the `tick` at which the city reached it, and `underWay`, with each `goal` that takes a year and the `months` in a row for which the city was good enough. A save is invalid if a goal is unknown or named twice, a tick is in the future, months are not from 1 to 11, or a goal that is reached at once has months. Without the field no goal is reached or under way, as in all cities before, and a city like that leaves it out. See [Goals](GAM01_GOALS.md).
+
 <a id="utility-condition"></a>
 
 **Condition of utilities.** `utilityCondition` lists the power stations and water plants that are not as good as new, by name. Each entry has a `facilityId`, a `condition` from 0 to 100 and, only if it is broken down, the `repairedTick` when its crew is done. That is a multiple of 10, later than the tick of the save and at most 120 ticks away. Without an entry, or without the field, a facility has a condition of 100 and works, as in all cities before. A save is invalid if a name is there twice or is not that of a power station or water plant, or if a number cannot be. See [Breakdowns](UTL05_BREAKDOWNS.md).

@@ -23,7 +23,7 @@ impl Row {
         }
     }
 
-    fn html(&self) -> String {
+    pub fn html(&self) -> String {
         format!(
             r#"<div class="economy-row"><span>{}</span><strong>{}</strong></div>"#,
             escape(&self.label),

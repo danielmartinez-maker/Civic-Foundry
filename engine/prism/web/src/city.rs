@@ -7,7 +7,7 @@ use prism_city::maps::{VALLEY_ROAD, VALLEY_ROAD_END};
 use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
-use prism_game::panels::{budget, climate, escape, flu, opinion, weather};
+use prism_game::panels::{budget, climate, escape, flu, goals, opinion, weather};
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
 use prism_world::climate::Scenario;
@@ -94,6 +94,7 @@ impl App {
         page::write_html("[data-opinion]", &opinion::html(&self.city));
         page::write_html("[data-weather]", &weather::html(&self.city));
         page::write("[data-cooling-status]", &weather::centers(&self.city));
+        page::write_html("[data-goals]", &goals::html(&self.city));
         page::write_html("[data-flu]", &flu::html(&self.city));
         page::write("[data-vaccination-status]", &flu::vaccinations(&self.city));
     }
