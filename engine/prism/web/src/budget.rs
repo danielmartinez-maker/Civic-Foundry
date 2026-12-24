@@ -15,6 +15,8 @@ use crate::page;
 
 /// The choice that opens cooling centers.
 const OPEN: &str = "open";
+/// The choice that vaccinates people.
+const OFFERED: &str = "offered";
 const ZONES: [&str; 3] = ["residential", "commercial", "industrial"];
 const COMPARISON: &str = "[data-tax-scenario]";
 const STATUS: &str = "[data-tax-scenario-status]";
@@ -81,6 +83,11 @@ impl App {
         page::set_value(
             "[data-cooling-centers]",
             if is_open { OPEN } else { "closed" },
+        );
+        let is_offered = self.city.flu().is_vaccinating();
+        page::set_value(
+            "[data-vaccinations]",
+            if is_offered { OFFERED } else { "none" },
         );
         let price = self.city.water_charges().price();
         page::set_value("[data-water-price]", &plain(price));
@@ -235,6 +242,8 @@ impl App {
             self.set_water_price(field);
         } else if field.has_attribute("data-cooling-centers") {
             self.set_cooling_centers(field);
+        } else if field.has_attribute("data-vaccinations") {
+            self.set_vaccinations(field);
         } else {
             return false;
         }
@@ -297,6 +306,19 @@ impl App {
             result.map(|()| format!("Travelers in cars now pay ${text} at each toll point."));
         self.edited();
         self.tell(result.map_err(|_| "Toll rejected"));
+    }
+
+    fn set_vaccinations(&mut self, field: &Element) {
+        let offered = page::value_of(field) == OFFERED;
+        self.city.offer_vaccinations(offered);
+        self.edited();
+        self.show_mood();
+        let text = if offered {
+            "Clinics and hospitals vaccinate people each autumn and winter."
+        } else {
+            "The city no longer pays for vaccinations."
+        };
+        self.say(text, Mood::Good);
     }
 
     fn set_cooling_centers(&mut self, field: &Element) {

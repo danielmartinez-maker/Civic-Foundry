@@ -9,6 +9,7 @@ use prism_domain::compat::city_save::Issue;
 use super::ground::position;
 use super::{Inspection, business, ground, homes, project};
 use crate::numbers::{dollars, fixed, whole};
+use crate::panels::flu;
 use crate::panels::rows::capitalized;
 use crate::panels::weather;
 
@@ -44,6 +45,7 @@ pub fn building(city: &mut City, cell: usize) -> Inspection {
             "Heat risk in a heat wave"
         };
         lines.extend(risk.map(|it| format!("{when}: {}", weather::risk(&it))));
+        lines.extend(flu::at_home(city.flu().at(cell)));
         lines.extend(noise(city, cell));
         if zone != ZoneKind::Industrial {
             lines.push(format!(

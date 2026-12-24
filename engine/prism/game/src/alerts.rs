@@ -6,6 +6,7 @@ use prism_domain::compat::city_save::SavedCallStatus;
 use prism_domain::obstructions::ObstructionKind;
 
 use crate::numbers::{fixed, plain, whole};
+use crate::panels::flu;
 use crate::panels::rows::money;
 use crate::panels::weather::heat_wave;
 
@@ -52,6 +53,13 @@ pub fn alerts(city: &City) -> Vec<Alert> {
     };
     let heat = heat_wave(city);
     tell(heat.is_some(), name, heat.unwrap_or_default());
+    let name = if city.coming_flu().is_some() {
+        "flu-forecast"
+    } else {
+        "flu"
+    };
+    let news = flu::news(city);
+    tell(news.is_some(), name, news.unwrap_or_default());
     let broken = |kind| {
         let all = city.utilities().list().iter();
         let broken = all.filter(|it| it.kind == kind && it.health.is_broken());

@@ -1,5 +1,7 @@
 //! How well services reach buildings.
 
+use std::collections::BTreeSet;
+
 use prism_city::city::City;
 use prism_city::service_reports::LandfillReadiness;
 use prism_city::waste_sites::LANDFILL_VOLUME;
@@ -22,6 +24,8 @@ pub enum ServiceView {
     Parks,
     /// Who suffers in a heat wave.
     Heat,
+    /// Who has the flu.
+    Flu,
 }
 
 /// How many waste depots the legend describes.
@@ -44,6 +48,7 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
         ServiceView::Landfills => return landfills(city),
         ServiceView::Parks => return parks(city),
         ServiceView::Heat => return heat(city),
+        ServiceView::Flu => return flu(city),
     };
     let sites = city.sites();
     let marks = sites.iter().map(|site| {
@@ -57,7 +62,8 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
             ServiceView::Quality
             | ServiceView::Landfills
             | ServiceView::Parks
-            | ServiceView::Heat => it.combined,
+            | ServiceView::Heat
+            | ServiceView::Flu => it.combined,
         });
         Mark::share(site.cell, quality)
     });
@@ -116,6 +122,24 @@ fn heat(city: &City) -> Overlay {
         legend: format!(
             "Heat risk at home {when}: 0% none → 100% extreme. Worse for older people, without power and without green nearby, better with open cooling centers."
         ),
+        marks: marks.collect(),
+    }
+}
+
+/// Homes by how many are ill. The color tells how healthy they are, as in the other views.
+fn flu(city: &City) -> Overlay {
+    let homes = city.residents().housed().keys().map(|it| it.address.cell);
+    let homes: BTreeSet<_> = homes.collect();
+    let marks = homes.into_iter().map(|cell| {
+        let sick = city.flu().at(cell).sick;
+        Mark {
+            // A quarter of a building is a lot at once.
+            value: known_share(1.0 - 4.0 * sick),
+            ..Mark::share(cell, sick)
+        }
+    });
+    Overlay {
+        legend: "Residents with flu: 0% healthy → 25% or more are ill.".to_owned(),
         marks: marks.collect(),
     }
 }
