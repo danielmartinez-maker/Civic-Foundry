@@ -16,6 +16,7 @@ pub mod parity;
 pub mod parking;
 pub mod property;
 mod spatial;
+pub mod tolls;
 pub mod transit;
 pub mod travel;
 pub mod world;

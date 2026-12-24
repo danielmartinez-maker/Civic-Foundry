@@ -149,7 +149,9 @@ impl Category {
         let reason = posting.reason.as_str();
         let (is_credit, is_debit) = (posting.amount >= 0.0, posting.amount <= 0.0);
         match reason {
-            "Recurring tax revenue" | "Transit fare revenue" if is_credit => Self::Operations,
+            "Recurring tax revenue" | "Transit fare revenue" | "Road toll revenue" if is_credit => {
+ Self::Operations
+ }
             "Operating costs" if is_debit => Self::Operations,
             "Regional starter roads grant" if is_credit => Self::CapitalReceipts,
             _ if is_debit && is_construction(reason) => Self::CapitalWorks,
@@ -164,7 +166,8 @@ fn is_construction(reason: &str) -> bool {
         return reason == "Terrain earthworks";
     };
     let road = built.strip_suffix(" road");
-    ROADS.iter().any(|it| road == Some(it.name()))
+    built == "toll point"
+        || ROADS.iter().any(|it| road == Some(it.name()))
         || UTILITIES.iter().any(|it| built == it.name())
         || ServiceKind::all().any(|it| built == it.label)
         || DEPOTS.iter().any(|&it| built == modes::depot(it).label)

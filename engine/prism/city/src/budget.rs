@@ -10,16 +10,20 @@ use crate::treasury::Treasury;
 pub struct Bill {
     pub taxes: f64,
     pub fares: f64,
+    pub tolls: f64,
     pub utilities: f64,
     pub services: f64,
     pub transit: f64,
 }
 
-/// Collects taxes and fares, then pays as much of the bill as the city can.
+/// Collects taxes, fares and tolls, then pays as much of the bill as the city can.
 pub fn settle(treasury: &mut Treasury, bill: &Bill) -> Settlement {
     treasury.credit(bill.taxes, "Recurring tax revenue".into());
     if bill.fares > 0.0 {
         treasury.credit(bill.fares, "Transit fare revenue".into());
+    }
+    if bill.tolls > 0.0 {
+        treasury.credit(bill.tolls, "Road toll revenue".into());
     }
     let cost = bill.utilities + bill.services + bill.transit;
     let paid = f64::min(cost, treasury.balance());
@@ -35,9 +39,10 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill) -> Settlement {
         service_operating_cost: bill.services,
         transit_operating_cost: bill.transit,
         transit_fare_revenue: bill.fares,
+        toll_revenue: bill.tolls,
         paid_operating_cost: paid,
         unpaid_operating_cost: cost - paid,
-        net_recurring_balance: bill.taxes + bill.fares - cost,
+        net_recurring_balance: bill.taxes + bill.fares + bill.tolls - cost,
         cash_balance: treasury.balance(),
     }
 }
@@ -92,8 +97,11 @@ pub fn operating_credit(settlement: &Settlement) -> OperatingCredit {
             settlement.net_recurring_balance,
             settlement.cash_balance,
             settlement.paid_operating_cost,
-            settlement.tax_revenue,
-            settlement.transit_fare_revenue,
+            [
+                settlement.tax_revenue,
+                settlement.transit_fare_revenue,
+                settlement.toll_revenue,
+            ],
         ),
         settlement: *settlement,
         recurring_gap,
@@ -108,15 +116,15 @@ pub(crate) fn operating_grade(
     net: f64,
     cash: f64,
     paid: f64,
-    taxes: f64,
-    fares: f64,
+    income: [f64; 3],
 ) -> Grade {
-    if [due, unpaid, cash, paid, taxes, fares]
+    if [due, unpaid, cash, paid]
         .into_iter()
+        .chain(income)
         .any(|v| !v.is_finite() || v < 0.0)
         || !net.is_finite()
         || due - paid != unpaid
-        || taxes + fares - due != net
+        || income[0] + income[1] + income[2] - due != net
     {
         Grade::Invalid
     } else if unpaid > 0.0 {
@@ -180,6 +188,7 @@ mod tests {
         let mut bill = Bill {
             taxes: 0.0,
             fares: 0.0,
+            tolls: 0.0,
             utilities: 0.0,
             services: 0.0,
             transit: 0.0,
@@ -207,7 +216,7 @@ mod tests {
             operating_credit(&settle(&mut treasury, &bill)).grade,
             Grade::Stable
         );
-        bill.fares = 21.0;
+        bill.tolls = 1.0;
         let funded = settle(&mut treasury, &bill);
         assert_eq!(operating_credit(&funded).grade, Grade::Strong);
         assert_eq!(treasury.balance(), 100.0);
@@ -222,6 +231,7 @@ mod tests {
         let bill = Bill {
             taxes: 50.0,
             fares: 0.0,
+            tolls: 0.0,
             utilities: 60.0,
             services: 20.0,
             transit: 0.0,
@@ -232,7 +242,7 @@ mod tests {
         assert_eq!(settlement.net_recurring_balance, -30.0);
         assert_eq!(paid_share(&settlement), 0.75);
         assert_eq!(treasury.balance(), 0.0);
-        // No fares, so no posting for them.
+        // No fares or tolls, so no postings for them.
         assert_eq!(treasury.postings().len(), 2);
     }
 

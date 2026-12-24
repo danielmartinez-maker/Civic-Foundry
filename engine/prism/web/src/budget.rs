@@ -61,6 +61,7 @@ impl App {
     /// Sets the fields to what the city has.
     pub fn show_rates(&self) {
         page::set_value("[data-parking-rate]", &plain(self.city.meter_rate()));
+        page::set_value("[data-toll-rate]", &plain(self.city.tolls().rate()));
         for (zone, rate) in rates_by_name(self.city.taxes().rates()) {
             page::set_value(&format!(r#"[data-tax="{zone}"]"#), &percent(rate));
         }
@@ -155,6 +156,8 @@ impl App {
             self.fund(&name, field);
         } else if field.has_attribute("data-parking-rate") {
             self.set_parking(field);
+        } else if field.has_attribute("data-toll-rate") {
+            self.set_toll(field);
         } else {
             return false;
         }
@@ -199,6 +202,17 @@ impl App {
             self.show_reserve();
         }
         self.say(&format!("{name} funding set to {funding}%."), Mood::Good);
+    }
+
+    fn set_toll(&mut self, field: &Element) {
+        let text = page::value_of(field);
+        let Ok(rate) = text.parse::<f64>() else {
+            return;
+        };
+        let result = self.city.set_toll_rate(rate);
+        let result = result.map(|()| format!("Drivers now pay ${text} at each toll point."));
+        self.edited();
+        self.tell(result.map_err(|_| "Toll rejected"));
     }
 
     fn set_parking(&mut self, field: &Element) {

@@ -83,6 +83,13 @@ fn junction(city: &City, cell: usize) -> Vec<String> {
             lines.push("Crossing priority active. Private cars yield.".to_owned());
         }
     }
+    let tolls = city.tolls();
+    if tolls.is_at(cell) {
+        lines.push(format!(
+            "Toll point: each traveler in a car pays {} (Toll point tool removes it)",
+            money(tolls.rate())
+        ));
+    }
     if let Some(rule) = city.curb_rule(cell) {
         let rule = match rule {
             CurbRule::None => "free",

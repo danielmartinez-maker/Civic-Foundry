@@ -40,6 +40,9 @@ const fn money_weight(band: Band) -> f64 {
     }
 }
 
+/// The same for people of whom nothing is known.
+pub(crate) const USUAL_MONEY_WEIGHT: f64 = money_weight(Band::Middle);
+
 /// How the people of one kind of household travel. Out of a thousand.
 struct Habits {
     commutes: f64,

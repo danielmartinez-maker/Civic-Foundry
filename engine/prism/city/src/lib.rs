@@ -48,6 +48,7 @@ pub mod services;
 pub mod sewage;
 pub mod signals;
 pub mod taxes;
+pub mod tolls;
 pub mod traffic;
 pub mod transit;
 pub mod travel;
