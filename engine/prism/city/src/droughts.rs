@@ -4,7 +4,7 @@
 use prism_world::js_math::round;
 
 use crate::water::SourceKind;
-use crate::weather::hash_unit;
+use crate::weather::{Fate, hash_unit};
 
 const TICKS_PER_YEAR: u64 = 600;
 /// When one starts, in ticks of the year: from spring to the middle of summer.
@@ -39,9 +39,10 @@ pub struct Drought {
 
 impl Drought {
     /// The drought of a year, if there is one. A new city has a year to get ready.
-    fn of_year(seed: u32, year: u64) -> Option<Self> {
-        let roll = |what| hash_unit(seed, year, what);
-        if year == 0 || roll("drought") >= FREQUENCY {
+    fn of_year(fate: impl Into<Fate>, year: u64) -> Option<Self> {
+        let fate = fate.into();
+        let roll = |what| hash_unit(fate.seed, year, what);
+        if year == 0 || !fate.brings("drought", year, FREQUENCY) {
             return None;
         }
         let pick = |what, range: u64| (roll(what) * (range + 1) as f64) as u64;
@@ -57,16 +58,16 @@ impl Drought {
     }
 
     /// The one that lasts now.
-    pub fn at(seed: u32, tick: u64) -> Option<Self> {
-        let drought = Self::of_year(seed, tick / TICKS_PER_YEAR)?;
+    pub fn at(fate: impl Into<Fate>, tick: u64) -> Option<Self> {
+        let drought = Self::of_year(fate, tick / TICKS_PER_YEAR)?;
         (drought.start..drought.end)
             .contains(&tick)
             .then_some(drought)
     }
 
     /// The one that people know will come.
-    pub fn coming(seed: u32, tick: u64) -> Option<Self> {
-        let drought = Self::of_year(seed, tick / TICKS_PER_YEAR)?;
+    pub fn coming(fate: impl Into<Fate>, tick: u64) -> Option<Self> {
+        let drought = Self::of_year(fate, tick / TICKS_PER_YEAR)?;
         let known = drought.start.saturating_sub(NOTICE)..drought.start;
         known.contains(&tick).then_some(drought)
     }

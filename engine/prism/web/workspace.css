@@ -40,6 +40,7 @@
 }
 .counters { gap: 20px; }
 .counter strong { font-size: 22px; }
+.counter-money { flex: none; }
 .counter-money strong { color: #a4f7ae; }
 .counter em { font-size: 12px; }
 .meter strong { font-size: 12px; }
@@ -308,6 +309,20 @@
 .guide-label { font: 800 13px/1.4 var(--text); color: var(--cobalt-deep); }
 .menu-actions { display: grid; gap: 10px; margin: 22px 0 16px; }
 #city-menu small { display: block; line-height: 1.4; }
+.menu-level { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: center; margin: 12px 0; font: 500 14px/1.4 var(--text); }
+.menu-level label { font: 750 16px/1.25 var(--text); }
+.menu-level select {
+  min-height: 40px;
+  padding: 0 10px;
+  color: var(--ink);
+  background: #e2f1fa;
+  border: 1px solid #9bc4da;
+  border-radius: 8px;
+  font: 650 15px/1.25 var(--text);
+}
+.menu-level select:focus-visible { outline: 3px solid #0075ac; outline-offset: 2px; }
+.menu-level p { grid-column: 1 / -1; margin: 0; }
+.menu-level[hidden] { display: none; }
 .slots { margin-top: 14px; font: 500 14px/1.4 var(--text); }
 .slots summary { padding: 6px 0; font: 750 16px/1.25 var(--text); cursor: pointer; }
 .slots summary:focus-visible { outline: 3px solid #0075ac; outline-offset: 2px; }

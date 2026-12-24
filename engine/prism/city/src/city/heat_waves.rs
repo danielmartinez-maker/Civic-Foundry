@@ -10,12 +10,12 @@ use crate::households::members;
 impl City {
     /// The heat wave that lasts now.
     pub fn heat_wave(&self) -> Option<HeatWave> {
-        HeatWave::at(self.world.climate().seed, self.tick)
+        HeatWave::at(self.fate(), self.tick)
     }
 
     /// The one that people know will come.
     pub fn coming_heat_wave(&self) -> Option<HeatWave> {
-        HeatWave::coming(self.world.climate().seed, self.tick)
+        HeatWave::coming(self.fate(), self.tick)
     }
 
     pub fn cooling_centers(&self) -> &CoolingCenters {

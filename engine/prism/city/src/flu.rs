@@ -9,7 +9,7 @@ use prism_domain::flu::{SavedFlu, SavedOutbreak};
 use prism_world::js_math::clamp01;
 use prism_world::world::World;
 
-use crate::weather::hash_unit;
+use crate::weather::{Fate, hash_unit};
 
 const TICKS_PER_YEAR: u64 = 600;
 const TICKS_PER_ROUND: u64 = 10;
@@ -89,21 +89,22 @@ pub struct FluReport {
 
 /// When flu comes in the winter that starts a year. It spares the first one, in which
 /// cities are founded.
-fn arrival(seed: u32, year: u64) -> Option<u64> {
-    if year == 0 || hash_unit(seed, year, "flu") >= FREQUENCY {
+fn arrival(fate: Fate, year: u64) -> Option<u64> {
+    if year == 0 || !fate.brings("flu", year, FREQUENCY) {
         return None;
     }
     let days = (ARRIVAL.end - ARRIVAL.start) as f64;
-    let offset = (hash_unit(seed, year, "flu-arrival") * days) as u64;
+    let offset = (hash_unit(fate.seed, year, "flu-arrival") * days) as u64;
     Some(year * TICKS_PER_YEAR + ARRIVAL.start + offset)
 }
 
 /// When the flu comes that people know of. It has not come yet.
-pub fn coming(seed: u32, tick: u64) -> Option<u64> {
+pub fn coming(fate: impl Into<Fate>, tick: u64) -> Option<u64> {
+    let fate = fate.into();
     let year = tick / TICKS_PER_YEAR;
     let next = [year, year + 1]
         .into_iter()
-        .filter_map(|it| arrival(seed, it));
+        .filter_map(|it| arrival(fate, it));
     let mut next = next.filter(|&it| it > tick && it - tick <= NOTICE);
     next.next()
 }
@@ -206,7 +207,8 @@ impl Flu {
     }
 
     /// A round of ten ticks that ends at a tick. `homes` are in the order of their cells.
-    pub(crate) fn advance(&mut self, seed: u32, tick: u64, homes: &[Household]) {
+    pub(crate) fn advance(&mut self, fate: impl Into<Fate>, tick: u64, homes: &[Household]) {
+        let fate = fate.into();
         let day = tick % TICKS_PER_YEAR;
         if SUMMER.contains(&day) {
             self.buildings.clear();
@@ -218,9 +220,9 @@ impl Flu {
         if self.is_there() {
             self.spread(if WINTER.contains(&day) { 1.0 } else { WARM }, homes);
         }
-        let came = arrival(seed, tick / TICKS_PER_YEAR);
+        let came = arrival(fate, tick / TICKS_PER_YEAR);
         if came.is_some_and(|came| came <= tick && came + TICKS_PER_ROUND > tick) {
-            self.arrive(seed, tick, homes);
+            self.arrive(fate.seed, tick, homes);
         }
         if self.vaccinating && is_season(tick) {
             self.vaccinate(homes);
@@ -302,8 +304,8 @@ mod tests {
 
     /// The first winter with flu.
     fn first(seed: u32) -> u64 {
-        let year = (1..50).find(|&year| arrival(seed, year).is_some());
-        arrival(seed, year.unwrap()).unwrap()
+        let year = (1..50).find(|&year| arrival(seed.into(), year).is_some());
+        arrival(seed.into(), year.unwrap()).unwrap()
     }
 
     /// The most who are ill at once, and all who are immune just before summer.
@@ -323,9 +325,11 @@ mod tests {
 
     #[test]
     fn flu_comes_in_some_winters_and_with_notice() {
-        let days: Vec<_> = (1..200).filter_map(|year| arrival(7, year)).collect();
+        let days: Vec<_> = (1..200)
+            .filter_map(|year| arrival(7.into(), year))
+            .collect();
         assert!((110..170).contains(&days.len()), "{}", days.len());
-        assert_eq!(arrival(7, 0), None);
+        assert_eq!(arrival(7.into(), 0), None);
         for day in days {
             assert!(ARRIVAL.contains(&(day % TICKS_PER_YEAR)));
             assert_eq!(coming(7, day - NOTICE), Some(day));

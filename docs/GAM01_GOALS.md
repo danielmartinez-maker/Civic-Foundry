@@ -21,4 +21,4 @@ Months only count from 250 residents on, as a few homes around one clinic would 
 
 **Who owns it.** `Goals` in `engine/prism/city/src/goals.rs`. The review at the end of the month only reads the city: with or without goals, it develops in the same way. See [the save format](SAVE_FORMAT.md) for the one optional field.
 
-**Not there yet.** The numbers are the same on each map, and players cannot set goals of their own. There are no scenarios, campaigns or levels of difficulty.
+**Not there yet.** The numbers are the same on each map, and players cannot set goals of their own. There are no scenarios or campaigns, and the goals are the same at all levels of difficulty.

@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use super::City;
-use crate::breakdowns::{CareRefusal, Gale, Health, UtilityCare, luck, rush_price};
+use crate::breakdowns::{CareRefusal, Health, Perils, UtilityCare, luck, rush_price};
+use crate::difficulty::trouble;
 use crate::utilities::WATER_CAPACITY;
 
 impl City {
@@ -65,9 +66,15 @@ impl City {
     pub(crate) fn check_utilities(&mut self, tick: u64) {
         let unpaid = 1.0 - self.services.payment_ratio();
         let seed = self.world.climate().seed;
-        let gale = self.storm().map_or(Gale::CALM, |storm| Gale {
-            strength: storm.strength,
+        let trouble = trouble(self.difficulty);
+        let usual = Perils {
+            trouble,
+            ..Perils::USUAL
+        };
+        let perils = self.storm().map_or(usual, |storm| Perils {
+            storm: storm.strength,
             repair_ticks: self.storm_crews.repair_ticks(),
+            ..usual
         });
         let mut loads = BTreeMap::new();
         for station in self.last_stations() {
@@ -78,9 +85,12 @@ impl City {
             loads.insert(plant.facility_id.clone(), load.min(1.0));
         }
         for utility in self.utilities.breakable_mut() {
+            if trouble == 0.0 && !utility.health.is_broken() {
+                continue;
+            }
             let load = loads.get(&utility.id).copied().unwrap_or(0.0);
             let luck = luck(seed, &utility.id, tick);
-            utility.health.check(tick, load, unpaid, luck, gale);
+            utility.health.check(tick, load, unpaid, luck, perils);
         }
     }
 }

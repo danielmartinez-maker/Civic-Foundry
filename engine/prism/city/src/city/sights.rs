@@ -68,7 +68,7 @@ impl City {
         let mut weather = climate
             .weather(tick as f64, wetness)
             .expect("ticks are whole and wetness is a share");
-        if let Some(wave) = HeatWave::at(climate.seed, tick) {
+        if let Some(wave) = HeatWave::at(self.fate(), tick) {
             let warmed = weather.reference_temperature + wave.degrees;
             weather.reference_temperature = round(warmed * 10.0) / 10.0;
         }

@@ -47,7 +47,10 @@ impl City {
             seed,
         };
         let crashes = self.obstructions.happen(&risks, tick);
-        let (storm, clearing) = (Storm::at(seed, tick), self.storm_crews.clearing_ticks());
+        let (storm, clearing) = (
+            Storm::at(self.fate(), tick),
+            self.storm_crews.clearing_ticks(),
+        );
         self.obstructions
             .fell_trees(&self.network, seed, tick, storm, clearing);
         self.measure_streets();

@@ -15,12 +15,12 @@ pub struct WaterOutlook {
 
 impl City {
     pub fn drought(&self) -> Option<Drought> {
-        Drought::at(self.world.climate().seed, self.tick)
+        Drought::at(self.fate(), self.tick)
     }
 
     /// The one that people know will come.
     pub fn coming_drought(&self) -> Option<Drought> {
-        Drought::coming(self.world.climate().seed, self.tick)
+        Drought::coming(self.fate(), self.tick)
     }
 
     /// From 0 for a usual year to 1 for the worst drought.

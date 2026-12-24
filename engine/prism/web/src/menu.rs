@@ -127,6 +127,9 @@ impl App {
             r#"#city-menu [data-do="recover-saved"]"#,
             !self.storage.can_recover(),
         );
+        page::set_hidden("[data-menu-level]", !is_first);
+        self.is_new = is_first;
+        self.show_difficulty();
         for start in ["play-living", "play-valley"] {
             page::set_hidden(&format!(r#"#city-menu [data-do="{start}"]"#), !is_first);
         }
@@ -171,6 +174,11 @@ impl App {
 
     /// What the buttons of the menu, the lessons and the page around the map do.
     pub fn do_action(&mut self, name: &str) {
+        // All these go on with the city that the game started with.
+        let starts = ["tutorial", "play", "coach-transit", "coach-budget"].contains(&name);
+        if starts && std::mem::take(&mut self.is_new) {
+            self.begin_starter();
+        }
         match name {
             "menu" => self.open_menu(false),
             "close-panel" => {

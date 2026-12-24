@@ -169,10 +169,10 @@ class Game:
 
 @contextmanager
 def open_game(
-    width: int = 1680, height: int = 1050, start: str = "play", may_fail: bool = False,
+    width: int = 1680, height: int = 1050, start: str | None = "play", may_fail: bool = False,
     has_card: bool = False,
 ):
-    """A city on a page, started with a button of the menu.
+    """A city on a page, started with a button of the menu, or with the menu still open.
 
     Fails at the end if the browser reported an error, unless it `may_fail`.
     3D needs a page that `has_card`.
@@ -200,7 +200,8 @@ def open_game(
             "() => window.__civicApp && JSON.parse(window.__civicApp.state()).sheets > 0",
         )
         page.wait_for_function(HAS_SHEETS)
-        page.locator(f'#city-menu [data-do="{start}"]').click()
+        if start is not None:
+            page.locator(f'#city-menu [data-do="{start}"]').click()
         yield Game(page)
         browser.close()
     assert may_fail or not errors, errors

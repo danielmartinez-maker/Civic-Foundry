@@ -56,6 +56,8 @@ pub struct App {
     pub frames: u64,
     /// After a tick failed, until the player opens another city.
     pub is_broken: bool,
+    /// Whether the menu offers new cities, as when the game starts.
+    pub is_new: bool,
     /// The last group of ticks after which the panels were written.
     pub round: Option<u64>,
     pub storage: Storage,
@@ -128,6 +130,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         is_always_day: storage::is_always_day(),
         frames: 0,
         is_broken: false,
+        is_new: false,
         round: None,
         storage: Storage::default(),
         messages: Messages::default(),

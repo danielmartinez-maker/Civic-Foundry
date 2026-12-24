@@ -6,7 +6,7 @@ use prism_domain::storm_crews::SavedStormCrews;
 use prism_world::js_math::round;
 
 use crate::breakdowns::{REPAIR_TICKS, TICKS_PER_CHECK};
-use crate::weather::hash_unit;
+use crate::weather::{Fate, hash_unit};
 
 const TICKS_PER_YEAR: u64 = 600;
 /// When one starts, in ticks since the start of the year before winter: from the middle of
@@ -46,9 +46,10 @@ pub struct Storm {
 impl Storm {
     /// The storm of the autumn of a year and the winter after it, if there is one. A new
     /// city has a year to get ready.
-    fn of_season(seed: u32, year: u64) -> Option<Self> {
-        let roll = |what| hash_unit(seed, year, what);
-        if year == 0 || roll("storm") >= FREQUENCY {
+    fn of_season(fate: impl Into<Fate>, year: u64) -> Option<Self> {
+        let fate = fate.into();
+        let roll = |what| hash_unit(fate.seed, year, what);
+        if year == 0 || !fate.brings("storm", year, FREQUENCY) {
             return None;
         }
         let pick = |what, range: u64| (roll(what) * (range + 1) as f64) as u64;
@@ -64,20 +65,20 @@ impl Storm {
 
     /// The storm of the autumn and winter that a tick is in or before. Those that people
     /// know of also start in the same season, as this begins with the first notice.
-    fn near(seed: u32, tick: u64) -> Option<Self> {
+    fn near(fate: impl Into<Fate>, tick: u64) -> Option<Self> {
         let season = tick.checked_sub(STARTS.start - NOTICE)? / TICKS_PER_YEAR;
-        Self::of_season(seed, season)
+        Self::of_season(fate, season)
     }
 
     /// The one that rages now.
-    pub fn at(seed: u32, tick: u64) -> Option<Self> {
-        let storm = Self::near(seed, tick)?;
+    pub fn at(fate: impl Into<Fate>, tick: u64) -> Option<Self> {
+        let storm = Self::near(fate, tick)?;
         (storm.start..storm.end).contains(&tick).then_some(storm)
     }
 
     /// The one that people know will come.
-    pub fn coming(seed: u32, tick: u64) -> Option<Self> {
-        let storm = Self::near(seed, tick)?;
+    pub fn coming(fate: impl Into<Fate>, tick: u64) -> Option<Self> {
+        let storm = Self::near(fate, tick)?;
         let known = storm.start - NOTICE..storm.start;
         known.contains(&tick).then_some(storm)
     }

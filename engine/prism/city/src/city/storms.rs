@@ -7,12 +7,12 @@ use crate::storms::{Storm, StormCrews, crew_cost};
 impl City {
     /// The storm that rages now.
     pub fn storm(&self) -> Option<Storm> {
-        Storm::at(self.world.climate().seed, self.tick)
+        Storm::at(self.fate(), self.tick)
     }
 
     /// The one that people know will come.
     pub fn coming_storm(&self) -> Option<Storm> {
-        Storm::coming(self.world.climate().seed, self.tick)
+        Storm::coming(self.fate(), self.tick)
     }
 
     pub fn storm_crews(&self) -> &StormCrews {

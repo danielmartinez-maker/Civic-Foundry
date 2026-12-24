@@ -255,6 +255,10 @@ fn change(app: &mut App, control: &Element) {
         if app.layer_change(list) {
             return;
         }
+        if list.has_attribute("data-difficulty") {
+            app.show_difficulty();
+            return;
+        }
         if list.has_attribute("data-transit-line") {
             app.show_line();
             return;

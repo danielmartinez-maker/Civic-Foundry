@@ -14,6 +14,29 @@ pub fn wetness(seed: u32, tick: u64) -> f64 {
     }
 }
 
+/// What decides whether something bad comes in a year.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fate {
+    pub seed: u32,
+    /// How often, as a multiple of the usual.
+    pub trouble: f64,
+}
+
+impl From<u32> for Fate {
+    /// As usual.
+    fn from(seed: u32) -> Self {
+        Self { seed, trouble: 1.0 }
+    }
+}
+
+impl Fate {
+    /// Whether something comes that usually comes in this share of years. What comes to an
+    /// easy city also comes to a harder one on the same map.
+    pub(crate) fn brings(self, what: &str, year: u64, frequency: f64) -> bool {
+        hash_unit(self.seed, year, what) < frequency * self.trouble
+    }
+}
+
 /// A number in `0.0..1.0` that is always the same for a seed, tick and ASCII key.
 pub(crate) fn hash_unit(seed: u32, tick: u64, key: &str) -> f64 {
     let text = format!("{tick}|{key}");

@@ -14,4 +14,4 @@ The menu has a list "Saved cities" with five slots and the last autosave. Each s
 
 **Who owns it.** `engine/prism/game/src/slots.rs` decides what a click does and shows the list. `engine/prism/web/src/slots.rs` reads and writes the database.
 
-**Not there yet.** Names for slots, files on disk, saves in a cloud, several autosaves, scenarios and difficulty.
+**Not there yet.** Names for slots, files on disk, saves in a cloud, several autosaves, and scenarios.

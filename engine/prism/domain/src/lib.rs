@@ -7,6 +7,7 @@ pub mod chrono;
 mod clipper;
 pub mod compat;
 pub mod cooling_centers;
+pub mod difficulty;
 pub mod economy;
 pub mod elections;
 pub mod error;
