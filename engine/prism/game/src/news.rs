@@ -114,6 +114,8 @@ pub struct News {
     now: Vec<Item>,
     /// The last one first.
     past: Vec<Item>,
+    /// Newest first. Messages after an edit or a save, not standing problems.
+    edits: Vec<(u64, String)>,
 }
 
 impl News {
@@ -161,8 +163,21 @@ impl News {
     /// Changes if there are other pieces of news, but not if only their texts change.
     pub fn outline(&self, muted: &Muted) -> Vec<(String, Option<u64>)> {
         let past = self.past.iter().filter(|it| !muted.has(&it.name));
-        let all = self.heard(muted).chain(past);
-        all.map(|it| (it.name.clone(), it.until)).collect()
+        let problems = self.heard(muted).chain(past);
+        let problems = problems.map(|it| (it.name.clone(), it.until));
+        let edits = self.edits.iter();
+        let edits = edits.map(|(tick, text)| (text.clone(), Some(*tick)));
+        problems.chain(edits).collect()
+    }
+
+    /// Remembers one message from an edit or a save. The newest is first.
+    pub fn note(&mut self, tick: u64, text: &str) {
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
+        self.edits.insert(0, (tick, text.to_owned()));
+        self.edits.truncate(KEPT);
     }
 
     pub fn html(&self, muted: &Muted) -> String {
@@ -177,8 +192,19 @@ impl News {
         if !past.is_empty() {
             past = format!(r#"<h3>Earlier</h3><ul class="news past">{past}</ul>"#);
         }
-        now + &past + &muted.html()
+        now + &edits_html(&self.edits) + &past + &muted.html()
     }
+}
+
+fn edits_html(edits: &[(u64, String)]) -> String {
+    if edits.is_empty() {
+        return String::new();
+    }
+    let items = edits
+        .iter()
+        .map(|(tick, text)| format!("<li><p>{}</p><small>Tick {tick}</small></li>", escape(text)));
+    let items: String = items.collect();
+    format!(r#"<h3>Edits</h3><ul class="news edits">{items}</ul>"#)
 }
 
 fn now_html((at, item): (usize, &Item)) -> String {
@@ -412,5 +438,33 @@ mod tests {
         muted.set("flu", false);
         muted.set(CRASH, false);
         assert_eq!((muted.text(), Muted::read("")), (String::new(), muted));
+    }
+
+    #[test]
+    fn edits_are_kept_apart_from_problems() {
+        let mut news = News::default();
+        news.note(4, "  City saved at tick 4. ");
+        news.note(4, "<b>");
+        news.note(5, "   ");
+        follow(&mut news, 10, &["storm"]);
+        assert_eq!(news.now().len(), 1);
+        let html = news.html(&Muted::default());
+        let edits = html.split("<h3>Edits</h3>").nth(1).expect("edits");
+        assert!(edits.find("<b>") < edits.find("City saved"), "{html}");
+        assert!(
+            edits.contains("Tick 4") && !edits.contains("data-news"),
+            "{html}"
+        );
+        assert!(html.contains(r#"data-news="storm""#), "{html}");
+        assert!(!html.contains("No problems"));
+        follow(&mut news, 11, &[]);
+        assert!(news.html(&Muted::default()).contains("City saved"));
+        for tick in 0..30 {
+            news.note(tick, &format!("edit {tick}"));
+        }
+        let html = news.html(&Muted::default());
+        assert!(html.contains(">edit 29</p>") && html.contains(">edit 10</p>"));
+        assert!(!html.contains(">edit 9</p>") && !html.contains("City saved"));
+        assert_eq!(html.matches("<h3>Edits</h3>").count(), 1);
     }
 }

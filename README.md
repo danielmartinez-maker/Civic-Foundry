@@ -78,7 +78,7 @@ In some winters, the flu spreads between homes, workplaces and schools. The sick
 
 ## City news
 
-The News panel lists all problems there are now, since when, and takes players to where they can do something about them. Kinds of news can be muted. See [City news](docs/UX04_CITY_NEWS.md).
+The News panel lists all problems there are now, since when, and takes players to where they can do something about them. It also keeps what an edit or a save just did. Kinds of news can be muted. See [City news](docs/UX04_CITY_NEWS.md).
 
 ## Goals
 

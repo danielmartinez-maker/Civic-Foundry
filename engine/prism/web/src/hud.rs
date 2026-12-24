@@ -85,6 +85,12 @@ pub fn show_stopped() {
 
 impl App {
     pub fn say(&mut self, text: &str, mood: Mood) {
+        self.toast(text, mood);
+        self.note_edit(text);
+    }
+
+    /// Shows a message that is already in the news, such as a standing problem.
+    fn toast(&mut self, text: &str, mood: Mood) {
         show_message(text, mood);
         let window = page::window();
         if let Some(timer) = self.messages.timer.take() {
@@ -100,6 +106,11 @@ impl App {
             MESSAGE_MS,
         );
         self.messages.timer = timer.ok();
+    }
+
+    /// Writes a result of an edit into the news, without saying it again.
+    pub fn note_edit(&mut self, text: &str) {
+        self.messages.news.note(self.city.tick, text);
     }
 
     /// Tells the player what came of an edit.
@@ -142,7 +153,7 @@ impl App {
         if let Some((tick, text)) = alerts::crash_after(&self.city, known) {
             self.messages.last_crash = Some(tick);
             if !self.messages.muted.has(CRASH) {
-                self.say(text, Mood::Bad);
+                self.toast(text, Mood::Bad);
             }
         }
     }
@@ -152,7 +163,7 @@ impl App {
         let tick = self.city.tick;
         let known = self.messages.goals_until.replace(tick).unwrap_or(tick);
         if let Some(text) = goals::reached_after(&self.city, known) {
-            self.say(&text, Mood::Good);
+            self.toast(&text, Mood::Good);
         }
     }
 
@@ -171,7 +182,7 @@ impl App {
         let next = heard.find(|it| !known.contains(it.name));
         if let Some(alert) = next {
             self.messages.known.insert(alert.name);
-            self.say(&alert.text, Mood::Bad);
+            self.toast(&alert.text, Mood::Bad);
         }
     }
 
