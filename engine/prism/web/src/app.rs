@@ -307,6 +307,7 @@ impl App {
         self.show_round();
         self.refresh_legend();
         page::write(r#"[data-debug="traffic"]"#, &alerts::traffic(&self.city));
+        page::write("[data-toll-status]", &alerts::tolls(&self.city));
         self.tell_of_trouble();
     }
 

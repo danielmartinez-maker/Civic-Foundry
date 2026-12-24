@@ -1,6 +1,6 @@
 //! Who owns the buildings and homes of a city.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use prism_domain::buildings::{BuildingStatus, LotBuildingStatus};
 use prism_domain::property::OwnerKind;
@@ -112,8 +112,26 @@ impl City {
         units
     }
 
-    /// The kind of an owner who has no account yet.
-    fn classify(&mut self, id: &str) -> OwnerKind {
+    /// The map cell of the first building on each parcel that has one.
+    fn cells_of_parcels(&self, by_cell: &BTreeMap<usize, usize>) -> HashMap<&str, usize> {
+        let mut cells = HashMap::new();
+        for (&cell, &position) in by_cell {
+            cells.entry(position).or_insert(cell);
+        }
+        let mut first = HashMap::new();
+        for (position, building) in self.buildings.standing().iter().enumerate() {
+            for parcel in &building.parcel_ids {
+                first.entry(parcel.as_str()).or_insert(position);
+            }
+        }
+        let places = first.into_iter();
+        places
+            .filter_map(|(parcel, position)| Some((parcel, *cells.get(&position)?)))
+            .collect()
+    }
+
+    /// The kind of an owner who has no account yet. `cells` is from `cells_of_parcels`.
+    fn classify(&self, id: &str, cells: &HashMap<&str, usize>, units: &[Units]) -> OwnerKind {
         if self.developers.is_developer(id) {
             return OwnerKind::Developer;
         }
@@ -121,19 +139,13 @@ impl City {
             return kind;
         }
         let parcel = id.strip_prefix("owner:").unwrap_or(id);
-        let mut standing = self.buildings.standing().iter();
-        let position = standing.position(|it| it.parcel_ids.iter().any(|it| it == parcel));
-        let by_cell = self.buildings.by_cell(self.world.terrain().grid.width);
-        let mut places = by_cell.into_iter();
-        let place = places.find(|&(_, other)| Some(other) == position);
-        let Some((cell, _)) = place else {
+        let Some(&cell) = cells.get(parcel) else {
             return OwnerKind::Household;
         };
         if self.buildings.on_lots()[&cell].definition.zone != ZoneKind::Residential {
             return OwnerKind::Firm;
         }
-        let units = self.units().into_iter();
-        let Some(units) = units.into_iter().find(|it| it.address.cell == cell) else {
+        let Some(units) = units.iter().find(|it| it.address.cell == cell) else {
             return OwnerKind::Household;
         };
         if units.owner_occupied + units.listed_for_sale >= units.rented + units.listed_for_rent {
@@ -153,12 +165,14 @@ impl City {
             .filter(|id| !self.property.ledger.has_owner(id))
             .map(String::from)
             .collect();
-        for id in strangers {
-            let kind = self.classify(&id);
-            self.property.ledger.register(&id, kind);
-        }
         let units = self.units();
         let standing = self.buildings.by_cell(self.world.terrain().grid.width);
+        let cells = self.cells_of_parcels(&standing);
+        let kinds = strangers.iter();
+        let kinds: Vec<_> = kinds.map(|id| self.classify(id, &cells, &units)).collect();
+        for (id, kind) in strangers.iter().zip(kinds) {
+            self.property.ledger.register(id, kind);
+        }
         let Self {
             property,
             developers,

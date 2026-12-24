@@ -19,6 +19,8 @@ const TOLERANCE: f64 = 1e-9;
 const RECENT_OUTCOMES: usize = 128;
 /// Vehicles wait their turn where more streets than this leave.
 pub(crate) const STREETS_WITHOUT_QUEUE: usize = 2;
+/// Each driver only looks for a better way every so many times that some do.
+const LOOKS_PER_TURN: u64 = 3;
 const EPOCH_TICKS: u64 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,6 +103,12 @@ struct Vehicle {
 }
 
 impl Vehicle {
+    /// The number in its name.
+    fn number(&self) -> u64 {
+        let number = self.id.rsplit(':').next();
+        number.and_then(|it| it.parse().ok()).unwrap_or(0)
+    }
+
     fn way(&self, network: &Network) -> usize {
         way(network, &self.cells[self.at..])
     }
@@ -196,6 +204,17 @@ pub struct Surroundings<'a> {
     pub effects: &'a [Effect],
     /// Junctions where pedestrians cross.
     pub crossings: &'a HashSet<usize>,
+    /// See `Tolls::prices`.
+    pub tolls: &'a [f64],
+}
+
+impl Surroundings<'_> {
+    /// What a vehicle pays when it leaves a carriageway.
+    fn toll(&self, way: usize, vehicle: &Vehicle) -> f64 {
+        self.tolls
+            .get(way)
+            .map_or(0.0, |toll| toll * vehicle.trip.weight)
+    }
 }
 
 /// Positions in the network are those of the one that `repair` saw last.
@@ -319,19 +338,19 @@ impl Traffic {
         Ok(())
     }
 
-    /// Moves everybody on by a tick.
+    /// Moves everybody on by a tick. Returns the tolls that they paid.
     pub fn step(
         &mut self,
         network: &Network,
         junctions: &mut Junctions,
         tick: u64,
         around: &Surroundings,
-    ) {
+    ) -> f64 {
         self.fail_lost(junctions, tick);
         for vehicle in &mut self.vehicles {
             vehicle.delay += u64::from(vehicle.is_queued);
         }
-        self.pass_junctions(network, junctions, tick, around.effects);
+        let mut tolls = self.pass_junctions(network, junctions, tick, around);
         self.refresh(network, around.loads);
         if tick.is_multiple_of(EPOCH_TICKS) {
             self.epoch += 1;
@@ -359,10 +378,12 @@ impl Traffic {
                 continue;
             }
             let Some(&next) = vehicle.cells.get(vehicle.at + 2) else {
+                tolls += around.toll(way, vehicle);
                 arrived.push(index);
                 continue;
             };
             if network.leaving(to).len() <= STREETS_WITHOUT_QUEUE {
+                tolls += around.toll(way, vehicle);
                 vehicle.move_on();
                 continue;
             }
@@ -384,6 +405,7 @@ impl Traffic {
             self.completed += 1;
             self.record(vehicle.arrive(tick));
         }
+        tolls
     }
 
     /// Ends trips that wait at a junction which does not know them.
@@ -398,15 +420,17 @@ impl Traffic {
         }
     }
 
+    /// Returns the tolls that those who pass paid.
     fn pass_junctions(
         &mut self,
         network: &Network,
         junctions: &mut Junctions,
         tick: u64,
-        effects: &[Effect],
-    ) {
+        around: &Surroundings,
+    ) -> f64 {
+        let mut tolls = 0.0;
         for junction in junctions.busy(network) {
-            let open_share = |way: usize| effects[way].open_share;
+            let open_share = |way: usize| around.effects[way].open_share;
             let released = junctions.step(network, junction, tick, open_share);
             let released: Vec<_> = released.into_iter().map(String::from).collect();
             for name in released {
@@ -419,11 +443,13 @@ impl Traffic {
                 };
                 let vehicle = &mut self.vehicles[index];
                 if vehicle.is_queued {
+                    tolls += around.toll(vehicle.way(network), vehicle);
                     vehicle.move_on();
                     junctions.remove(&name);
                 }
             }
         }
+        tolls
     }
 
     /// Works out how full streets are. `loads` is as in `Surroundings`, or empty.
@@ -485,10 +511,14 @@ impl Traffic {
 
     /// Lets cars that lose time go another way if that is clearly better. They look around
     /// one after the other, and know what those before them have chosen.
-    pub(crate) fn divert(&mut self, planner: &mut Planner, network: &Network) {
+    ///
+    /// Not everyone looks at the same time: in a large city that would take too long for one
+    /// tick, and all would choose the same streets. `look` counts the times that some did.
+    pub(crate) fn divert(&mut self, planner: &mut Planner, network: &Network, look: u64) {
         let plans = self.forecast(planner, network);
         for (vehicle, (start, plan)) in self.vehicles.iter_mut().zip(plans) {
-            if vehicle.is_queued || !planner.is_held_up(&plan) {
+            let looks = (vehicle.number() + look).is_multiple_of(LOOKS_PER_TURN);
+            if !looks || vehicle.is_queued || !planner.is_held_up(&plan) {
                 continue;
             }
             let weight = vehicle.trip.weight;
@@ -505,12 +535,12 @@ impl Traffic {
 
     /// Finds other ways for cars that would have to pass a street which is gone, and ends
     /// their trips if there are none. Others forget the part of their way behind them if some
-    /// of that is gone. `effects` and `others` are as for a planner.
+    /// of that is gone. `effects`, `tolls` and `others` are as for a planner.
     pub(crate) fn repair(
         &mut self,
         network: &Network,
         junctions: &mut Junctions,
-        effects: &[Effect],
+        (effects, tolls): (&[Effect], &[f64]),
         others: Vec<f64>,
         tick: u64,
     ) {
@@ -530,7 +560,7 @@ impl Traffic {
         if stranded.is_empty() {
             return;
         }
-        let mut planner = Planner::new(network, junctions, effects, others, tick);
+        let mut planner = Planner::new(network, junctions, effects, others, tick).with_tolls(tolls);
         let plans = self.forecast_without(&mut planner, network, &stranded);
         let mut lost = Vec::new();
         for index in stranded {
@@ -773,6 +803,7 @@ mod tests {
                 loads: &[],
                 effects: &effects,
                 crossings,
+                tolls: &[],
             };
             traffic.step(network, junctions, tick, &around);
         }
@@ -865,7 +896,13 @@ mod tests {
         let ways = network.carriageways().len();
         let effects = vec![Effect::NONE; ways];
         let others = vec![0.0; ways];
-        traffic.repair(&network, &mut Junctions::default(), &effects, others, 9);
+        traffic.repair(
+            &network,
+            &mut Junctions::default(),
+            (&effects, &[]),
+            others,
+            9,
+        );
         assert_eq!((traffic.failed, traffic.vehicles.len()), (1, 1));
         assert_eq!(traffic.outcomes[0].actual_ticks, 10.0);
     }
@@ -895,7 +932,13 @@ mod tests {
         let ways = network.carriageways().len();
         let effects = vec![Effect::NONE; ways];
         let mut junctions = Junctions::default();
-        traffic.repair(&network, &mut junctions, &effects, vec![0.0; ways], 9);
+        traffic.repair(
+            &network,
+            &mut junctions,
+            (&effects, &[]),
+            vec![0.0; ways],
+            9,
+        );
         assert_eq!(traffic.failed, 0);
         assert_eq!(cells_of(&traffic)[..2], [0, 1]);
         assert_eq!(cells_of(&traffic).last(), Some(&4));
@@ -911,15 +954,19 @@ mod tests {
         let effects = vec![Effect::NONE; network.carriageways().len()];
         let mut traffic = empty(&network);
         send(&mut traffic, &network, &[0, 1, 2, 3, 4]);
-        let mut divert = |others: Vec<f64>| {
+        let mut divert = |others: Vec<f64>, look: u64| {
             let mut planner = Planner::new(&network, &junctions, &effects, others, 9);
-            traffic.divert(&mut planner, &network);
+            traffic.divert(&mut planner, &network, look);
             cells_of(&traffic).to_vec()
         };
         let mut others = vec![0.0; network.carriageways().len()];
-        assert_eq!(divert(others.clone()), [0, 1, 2, 3, 4]);
+        assert_eq!(divert(others.clone(), 0), [0, 1, 2, 3, 4]);
         others[network.way_through([2, 3]).unwrap()] = 120.0;
-        let cells = divert(others);
+        // One in so many looks is that of this driver.
+        let mut looks = (0..LOOKS_PER_TURN).map(|look| divert(others.clone(), look));
+        let turned_off = looks.position(|cells| cells != [0, 1, 2, 3, 4]);
+        assert_eq!(turned_off.map(|look| look as u64), Some(2));
+        let cells = divert(others.clone(), 0);
         assert_eq!((cells[1], cells.last()), (1, Some(&4)));
         assert!(!cells.windows(2).any(|cells| cells == [2, 3]));
     }

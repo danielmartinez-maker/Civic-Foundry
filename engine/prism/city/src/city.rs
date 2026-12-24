@@ -34,6 +34,7 @@ use crate::demand::{DemandInput, demand};
 use crate::developers::{Developers, InvalidDevelopers};
 use crate::dispatch::send_waiting;
 use crate::economy::labor::Pool;
+use crate::economy::names::Place;
 use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
 use crate::emergencies::EmergencyKind;
 use crate::field_services::{FieldServices, InvalidFieldServices, Places};
@@ -41,7 +42,8 @@ use crate::homes::{Address, LivingQuality, Market, Quote, Room};
 use crate::households::{Households, InvalidHouseholds};
 use crate::junctions::{ControlRefusal, InvalidJunctions, Junctions};
 use crate::land_prices::{LandPrices, LotConditions, MarketInput};
-use crate::lots::{Lot, lot_cell, lot_id, lots};
+use crate::lots::{Lot, Plots, lot_cell};
+use crate::massing::Drafts;
 use crate::neighborhoods::{CallOutcomes, Neighborhoods, neighborhoods};
 use crate::network::{InvalidTurnBan, Network};
 use crate::obstructions::{InvalidObstructions, Obstructions};
@@ -65,6 +67,7 @@ use crate::services::{Department, InvalidServices, Service, ServiceKind, Service
 use crate::sewage::{self, SewagePass};
 use crate::signals::{Control, SignalTiming};
 use crate::taxes::{Comparison, InvalidRate, Taxes};
+use crate::tolls::{InvalidTollRate, InvalidTolls, TOLL_POINT_COST, TollRefusal, Tolls};
 use crate::traffic::{InvalidTraffic, Surroundings, Traffic};
 use crate::transit::saves::{Land, lines_with_ledgers};
 use crate::transit::{InvalidTransit, Transit};
@@ -160,6 +163,8 @@ pub enum CityError {
     Obstructions = 22,
     /// From a later version of the game.
     Newer = 23,
+    /// Toll points without a road, or impossible amounts.
+    Tolls = 24,
 }
 
 impl From<P2AError> for CityError {
@@ -291,6 +296,12 @@ impl From<InvalidPolicy> for CityError {
 impl From<InvalidWaste> for CityError {
     fn from(_: InvalidWaste) -> Self {
         Self::Finances
+    }
+}
+
+impl From<InvalidTolls> for CityError {
+    fn from(_: InvalidTolls) -> Self {
+        Self::Tolls
     }
 }
 
@@ -475,6 +486,8 @@ pub struct City {
     renewal: RenewalReport,
     papers: Papers,
     parcels: CadastralGraph,
+    plots: Plots,
+    drafts: Drafts,
     roads: Roads,
     zones: Zones,
     buildings: Buildings,
@@ -482,6 +495,7 @@ pub struct City {
     services: Services,
     transit: Transit,
     parking: Parking,
+    tolls: Tolls,
     /// Zoning rules that parcels have of their own, by parcel.
     parcel_rules: BTreeMap<String, SavedParcelRules>,
     /// Always built from `roads`, as are the groups.
@@ -570,6 +584,7 @@ impl City {
         let zones = Zones::load(&saved.zones, &world, &roads)?;
         let parcels = saved.land.mirror.cadastre;
         let grid = &world.terrain().grid;
+        let plots = Plots::new(&parcels, grid)?;
         let buildings = Buildings::load(saved.lot_buildings, saved.buildings, grid, &parcels)?;
         let utilities = Utilities::load(saved.utilities, grid)?;
         let services = Services::load(saved.services, grid)?;
@@ -605,6 +620,7 @@ impl City {
         let travel = Travel::load(saved.travel, &network, saved.land.tick)?;
         let travel_report = travel.report(&transit, |line| with_ledgers.contains(&line));
         let parking = Parking::load(saved.parking, grid, roads.cells())?;
+        let tolls = Tolls::load(saved.tolls, grid, roads.cells())?;
         let places = Places {
             grid,
             network: &network,
@@ -708,6 +724,7 @@ impl City {
             services,
             transit,
             parking,
+            tolls,
             parcel_rules,
             junctions,
             traffic,
@@ -723,6 +740,8 @@ impl City {
             network,
             world,
             parcels,
+            plots,
+            drafts: Drafts::default(),
             treasury: saved.treasury.into(),
         };
         city.measure_streets();
@@ -820,7 +839,7 @@ impl City {
         let removed = buildings.remove(cell).ok_or(ClearRefusal::Nothing)?;
         let map_width = self.world.terrain().grid.width;
         buildings
-            .settle(&self.parcels, &self.lots(), map_width)
+            .settle(&self.parcels, &self.plots, map_width)
             .map_err(SurveyRefusal::Invalid)?;
         self.buildings = buildings;
         self.release_land();
@@ -1193,7 +1212,7 @@ impl City {
     /// follows from it.
     pub fn step_field_services(&mut self, tick: u64) {
         self.tick = tick;
-        let used = self.sites().iter().map(|site| site.cell).collect();
+        let used = used_lots(&self.buildings).map(|(cell, _)| cell).collect();
         self.field_services.step(
             Streets {
                 network: &self.network,
@@ -1355,8 +1374,9 @@ impl City {
 
     /// Residents for whom there are homes.
     fn homes_room(&self) -> f64 {
-        let sites = self.sites();
-        let rooms = homes(&sites).map(|site| site.definition.resident_capacity);
+        let used = used_lots(&self.buildings).map(|(_, building)| building.definition);
+        let homes = used.filter(|definition| definition.zone == ZoneKind::Residential);
+        let rooms = homes.map(|definition| definition.resident_capacity);
         f64::from(rooms.sum::<u32>())
     }
 
@@ -1390,11 +1410,9 @@ impl City {
         let prices = self.outlook.prices;
         let rent_factor = self.policy.rent_factor();
         let width = self.world.terrain().grid.width;
-        let lots = self.lots();
         let sites = self.sites();
         let quotes = homes(&sites).filter_map(|site| {
-            let at = lots.binary_search_by_key(&site.cell, |lot| lot.cell).ok()?;
-            let lot = self.lot_conditions(&lots[at], person_accessibility);
+            let lot = self.lot_conditions(self.plots.lot_at(site.cell)?, person_accessibility);
             let rent = prices
                 .at(ZoneKind::Residential, &lot)
                 .market_rent_multiplier;
@@ -1455,6 +1473,7 @@ impl City {
         let bill = Bill {
             taxes: self.conditions.revenue.total,
             fares: input.transit_fares,
+            tolls: self.tolls.settle(),
             utilities: self.utilities.operating_cost(),
             services: self.services.total_operating_cost(),
             transit: input.transit_cost,
@@ -1613,10 +1632,11 @@ impl City {
             // It counts as part of the next tick.
             let others = self.other_loads();
             let effects = self.obstructions.effects(&self.network, self.tick);
+            let tolls = self.tolls.prices(&self.network);
             self.traffic.repair(
                 &self.network,
                 &mut self.junctions,
-                &effects,
+                (&effects, &tolls),
                 others,
                 self.tick + 1,
             );
@@ -1624,6 +1644,7 @@ impl City {
             self.travel.follow_roads(&self.network);
             let width = self.world.terrain().grid.width;
             self.parking.follow_roads(self.roads.cells(), width);
+            self.tolls.follow_roads(self.roads.cells());
             self.road_groups = RoadGroups::build(&self.roads, self.world.terrain().grid);
             self.economy
                 .follow_roads(&self.network, self.roads.revision());
@@ -1692,11 +1713,13 @@ impl City {
             .cloned()
             .collect();
         let changed = resurvey(&self.parcels, made, &protected, self.tick)?;
-        let parcels = changed.as_ref().unwrap_or(&self.parcels);
-        let lots = lots(parcels, &self.world.terrain().grid);
-        self.buildings.settle(parcels, &lots, width)?;
         if let Some(parcels) = changed {
-            self.parcels = parcels;
+            let plots = Plots::new(&parcels, &self.world.terrain().grid)?;
+            self.buildings.settle(&parcels, &plots, width)?;
+            (self.parcels, self.plots) = (parcels, plots);
+            self.drafts = Drafts::default();
+        } else if self.buildings.is_unsettled() {
+            self.buildings.settle(&self.parcels, &self.plots, width)?;
         }
         Ok(())
     }
@@ -1727,8 +1750,8 @@ impl City {
     }
 
     /// Where the market can build, by map cell.
-    pub fn lots(&self) -> Vec<Lot> {
-        lots(&self.parcels, &self.world.terrain().grid)
+    pub fn lots(&self) -> &[Lot] {
+        self.plots.lots()
     }
 
     pub fn buildings(&self) -> &Buildings {
@@ -1782,13 +1805,39 @@ impl City {
             loads: &loads,
             effects: &self.obstructions.effects(network, tick),
             crossings: &on_foot.chain(crossings.iter().copied()).collect(),
+            tolls: &self.tolls.prices(network),
         };
-        self.traffic
+        let tolls = self
+            .traffic
             .step(network, &mut self.junctions, tick, &around);
+        self.tolls.collect(tolls);
         let report = self.traffic.report(network);
         self.conditions.freight_accessibility = report.job_accessibility;
         self.traffic_report = report;
         self.measure_streets();
+    }
+
+    pub fn tolls(&self) -> &Tolls {
+        &self.tolls
+    }
+
+    /// Sets what each traveler in a car pays at a toll point.
+    pub fn set_toll_rate(&mut self, rate: f64) -> Result<(), InvalidTollRate> {
+        self.tolls.set_rate(rate)
+    }
+
+    /// Builds a toll point on a road, or removes the one that is there. Returns whether
+    /// there is one now.
+    pub fn toggle_toll_point(&mut self, cell: usize) -> Result<bool, TollRefusal> {
+        if self.roads.cells().get(cell).copied().flatten().is_none() {
+            return Err(TollRefusal::NoRoad);
+        }
+        if !self.tolls.is_at(cell) {
+            let reason = "Build toll point".to_owned();
+            let paid = self.treasury.try_debit(TOLL_POINT_COST, reason);
+            paid.map_err(|_| TollRefusal::InsufficientFunds)?;
+        }
+        Ok(self.tolls.toggle(cell))
     }
 
     /// See `Junctions::set_control`.
@@ -1811,17 +1860,23 @@ impl City {
 }
 
 /// The buildings in use, in the order of their names.
-fn sites(buildings: &Buildings, width: usize) -> Vec<Site> {
+/// The buildings in use, by cell.
+fn used_lots(buildings: &Buildings) -> impl Iterator<Item = (usize, &LotBuilding)> {
     let on_lots = buildings.on_lots().iter();
-    let mut sites: Vec<_> = on_lots
+    on_lots
         .filter(|(_, building)| building.status == LotBuildingStatus::Occupied)
-        .map(|(&cell, building)| Site {
+        .map(|(&cell, building)| (cell, building))
+}
+
+fn sites(buildings: &Buildings, width: usize) -> Vec<Site> {
+    let mut sites: Vec<_> = used_lots(buildings)
+        .map(|(cell, building)| Site {
             cell,
             definition: building.definition,
             completion_tick: building.completion_tick,
         })
         .collect();
-    sites.sort_by_cached_key(|site| lot_id(site.cell, width));
+    sites.sort_unstable_by_key(|site| Place::of(site.cell, width));
     sites
 }
 

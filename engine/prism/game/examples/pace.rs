@@ -1,6 +1,6 @@
 //! Times a town, a city and a metropolis: `cargo run --release --example pace`.
 //!
-//! Each is built anew on a plain, grows for a while and is then timed. Compare only runs
+//! Each is built anew on a plain, filled with people, lives for a while and is then timed. Compare only runs
 //! on the same machine. The state at the end shows whether two versions did the same work.
 //! With a number, only that many of them are timed.
 
@@ -59,14 +59,16 @@ fn build(blocks: usize) -> City {
             let kind = *services.next().expect("a cycle");
             let _ = city.place_service(kind, x as f64, y as f64);
         }
-        if block % 13 == 6 {
+        if block % 4 == 3 {
             for (kind, along) in [
                 (UtilityKind::Power, 0),
                 (UtilityKind::Water, 1),
                 (UtilityKind::Landfill, 2),
             ] {
-                let (x, y) = corner(x + along, y + 2);
-                let _ = city.place_utility(kind, x, y);
+                for down in [1, 2] {
+                    let (x, y) = corner(x + along, y + down);
+                    let _ = city.place_utility(kind, x, y);
+                }
             }
         }
         if block % 5 == 0 {
@@ -96,9 +98,12 @@ fn spread(mut times: Vec<f64>) -> String {
     format!("{:8.2} {largest:8.2}", times[times.len() / 2])
 }
 
-fn time(blocks: usize, growth: u64) {
+fn time(blocks: usize, population: f64, growth: u64) {
     let start = Instant::now();
     let mut city = build(blocks);
+    if city.settle(population).is_err() {
+        panic!("a city for them");
+    }
     let built = start.elapsed().as_secs_f64();
     for _ in 0..growth {
         city.step().expect("a tick");
@@ -183,8 +188,8 @@ fn time(blocks: usize, growth: u64) {
 
 fn main() {
     let count = std::env::args().nth(1).and_then(|it| it.parse().ok());
-    let sizes = [(8, 1_500), (20, 1_500), (40, 1_000)];
-    for (blocks, growth) in sizes.into_iter().take(count.unwrap_or(sizes.len())) {
-        time(blocks, growth);
+    let sizes = [(8, 2_000.0, 300), (20, 10_000.0, 300), (40, 40_000.0, 200)];
+    for (blocks, population, growth) in sizes.into_iter().take(count.unwrap_or(sizes.len())) {
+        time(blocks, population, growth);
     }
 }

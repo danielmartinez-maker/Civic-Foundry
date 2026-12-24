@@ -174,6 +174,31 @@ pub fn vehicle_dots(
     drawing
 }
 
+/// A sign with a coin over each toll point, so that players find them again.
+pub fn toll_signs(places: impl Iterator<Item = Point>, lay: Lay) -> Drawing {
+    let mut drawing = Drawing::default();
+    for place in places {
+        let foot = lay.logical(place);
+        let up = |x: f64, y: f64| foot + Point::new(x, -y);
+        drawing.trace(
+            Outline::line(foot, up(0.0, 17.0)),
+            stroke(solid(0x2c_3a42), 1.6),
+        );
+        let coin = Outline::circle(up(0.0, 22.0), 6.0);
+        drawing.fill_and_trace(coin, solid(0xf2_b632), stroke(solid(0x2c_3a42), 1.4));
+        // A coin has a rim and a stroke on it, which also reads without colors.
+        drawing.trace(
+            Outline::circle(up(0.0, 22.0), 3.9),
+            stroke(solid(0x8a_5a10), 0.7),
+        );
+        drawing.trace(
+            Outline::line(up(0.0, 24.4), up(0.0, 19.6)),
+            stroke(solid(0x5b_3a08), 1.5),
+        );
+    }
+    drawing
+}
+
 /// Lids, patches, cracks and other traces of use on roads. Only this game has them.
 pub fn wear(road: &Sprite, lay: Lay) -> Drawing {
     let mut drawing = Drawing::default();

@@ -24,6 +24,9 @@ impl Number {
 impl Ord for Number {
     fn cmp(&self, other: &Self) -> Ordering {
         let powers = [self, other].map(|number| number.0.checked_ilog10().unwrap_or(0));
+        if powers[0] == powers[1] {
+            return self.0.cmp(&other.0);
+        }
         let most = powers[0].max(powers[1]);
         let padded =
             |at: usize, number: &Self| u128::from(number.0) * 10_u128.pow(most - powers[at]);

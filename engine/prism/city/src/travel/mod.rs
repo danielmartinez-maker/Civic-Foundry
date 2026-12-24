@@ -26,8 +26,8 @@ use crate::traffic::{Purpose, Traffic, Trip};
 use crate::transit::Transit;
 use crate::transit::passengers::Cohort;
 
-pub(crate) use demand::Demand;
 use demand::Segment;
+pub(crate) use demand::{Demand, USUAL_MONEY_WEIGHT};
 pub(crate) use journeys::TransitMap;
 use journeys::{CHANGE_TICKS, Journey};
 
@@ -148,6 +148,8 @@ pub(crate) struct Scene<'a, 'b> {
     pub traffic: &'a mut Traffic,
     pub transit: &'a mut Transit,
     pub parking: &'a mut Parking,
+    /// See `Tolls::prices`.
+    pub tolls: &'a [f64],
 }
 
 /// Where people travel from and to. The lists are in the order of the game's names.
@@ -704,10 +706,13 @@ impl Travel {
             let route = ways.car.as_ref().filter(|_| segment.has_car)?;
             let [search, price] = supply.map_or([0.0; 2], |it| [it.search_ticks, it.price]);
             let fuel = route.carriageways.len() as f64 * FUEL_PER_CELL;
+            let tolls = route.carriageways.iter();
+            let tolls = tolls.filter_map(|&way| scene.tolls.get(way));
+            let tolls: f64 = tolls.sum();
             let cost = route.cost
                 + scene.congestion * MOST_DELAY
                 + search
-                + (price + fuel) * segment.money_weight;
+                + (price + fuel + tolls) * segment.money_weight;
             Some((Way::Car, cost, 0.0))
         };
         let choices = segments.iter().map(|segment| {
@@ -822,29 +827,29 @@ fn find_ways(
 
     let [from, to] = [start, end].map(|junction| network.position(junction));
     let is_near = from.0.abs_diff(to.0) + from.1.abs_diff(to.1) <= LONGEST_RIDE;
-    let one_if = |is_open: bool| if is_open { 1.0 } else { f64::INFINITY };
-    let walk = |way: usize| one_if(costs[way].is_finite());
+    let can_walk = |way: usize| costs[way].is_finite();
     let is_calm = |junction: usize| network.junctions()[junction].kind != RoadKind::Arterial;
-    let cycle = |way: usize| {
+    let can_cycle_on = |way: usize| {
         let ends = network.carriageways()[way];
         let is_open = scene.car_costs[way].is_finite();
-        one_if(is_open && is_calm(ends.from) && is_calm(ends.to))
+        is_open && is_calm(ends.from) && is_calm(ends.to)
     };
     let can_cycle = is_near && segments.iter().any(|segment| !segment.is_reduced);
     let shortest_walk = is_near
-        .then(|| network.cheapest_route(start, end, walk))
-        .flatten()
-        .filter(|route| route.cost <= LONGEST_WALK);
+        .then(|| network.cells_within(LONGEST_WALK, start, end, can_walk))
+        .flatten();
     let shortest_ride = can_cycle
-        .then(|| network.cheapest_route_with_free_turns(start, end, BICYCLE, cycle))
-        .flatten()
-        .filter(|route| route.cost <= LONGEST_RIDE as f64);
+        .then(|| {
+            let limit = LONGEST_RIDE as f64;
+            network.cells_with_turns_within(limit, start, end, BICYCLE, can_cycle_on)
+        })
+        .flatten();
     let ends = [start, end];
     Ways {
         walk: shortest_walk
-            .and_then(|route| stroll(scene, trip.departed, ends, route.cost, false, walk)),
+            .and_then(|cells| stroll(scene, trip.departed, ends, cells, false, can_walk)),
         cycle: shortest_ride
-            .and_then(|route| stroll(scene, trip.departed, ends, route.cost, true, cycle)),
+            .and_then(|cells| stroll(scene, trip.departed, ends, cells, true, can_cycle_on)),
         car,
         transit: best.into_iter().chain(gentle).collect(),
         gentle: gentle_at,
@@ -865,15 +870,14 @@ fn unpleasantness(grade: f64, is_loud: bool, bustle: f64, is_cycling: bool) -> f
 }
 
 /// The best way on foot or by bicycle. It has the least time with all waits at junctions, and
-/// people also dislike slopes and traffic. `is_open` gives a finite number for the
-/// carriageways that they can take.
+/// people also dislike slopes and traffic. `is_open` tells which carriageways they can take.
 fn stroll(
     scene: &Scene,
     departed: u64,
     [start, end]: [usize; 2],
     cells: f64,
     is_cycling: bool,
-    is_open: impl Fn(usize) -> f64,
+    is_open: impl Fn(usize) -> bool,
 ) -> Option<Stroll> {
     let Streets { network, .. } = scene.streets;
     let ticks = if is_cycling { CYCLE_TICKS } else { WALK_TICKS } as f64;
@@ -886,7 +890,7 @@ fn stroll(
     };
     // As in `plan_crossings`: people start in the middle of a cell.
     let step = |turn: Option<usize>, way: usize, at: f64| {
-        if !is_open(way).is_finite() {
+        if !is_open(way) {
             return None;
         }
         let Some(turn) = turn else {
@@ -903,7 +907,14 @@ fn stroll(
         Some((at + wait + ticks, dislike(way, at)))
     };
     // The first carriageway only takes half as long.
-    let (ways, _) = search(network, Start::Junction(start), end, 0.0, step)?;
+    let (ways, _) = search(
+        network,
+        Start::Junction(start),
+        end,
+        ticks,
+        f64::INFINITY,
+        step,
+    )?;
     let ends = ways.iter().map(|&way| network.ends_of(way)[1]);
     let first = network.junctions()[start].cell;
     Some(Stroll {

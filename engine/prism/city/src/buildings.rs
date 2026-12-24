@@ -19,7 +19,7 @@ use prism_domain::error::P2AError;
 use prism_world::drainage::Grid;
 
 use crate::building_types::{Definition, Typology};
-use crate::lots::{CELL_METERS, Lot, ParcelMap, lot_id};
+use crate::lots::{CELL_METERS, Plots, lot_id};
 use crate::massing::{gross_area_by_use, legal_use_mix, shrink, split_by_use};
 use crate::uses::ByUse;
 use crate::zones::ZoneKind;
@@ -51,6 +51,8 @@ pub struct Buildings {
     on_lots: BTreeMap<usize, LotBuilding>,
     /// In order of their identifiers.
     standing: Vec<Building>,
+    /// Whether a building on a lot changed since `settle`.
+    is_unsettled: bool,
 }
 
 impl Buildings {
@@ -79,7 +81,11 @@ impl Buildings {
             }
         }
         standing.sort_by_cached_key(|building| id_key(&building.id));
-        Ok(Self { on_lots, standing })
+        Ok(Self {
+            on_lots,
+            standing,
+            is_unsettled: true,
+        })
     }
 
     /// The buildings on lots, by map cell.
@@ -92,7 +98,7 @@ impl Buildings {
         &self.standing
     }
 
-    /// Their names, parcels and order must not change.
+    /// Their names, parcels and order must not change, and no construction can begin.
     pub fn standing_mut(&mut self) -> &mut [Building] {
         &mut self.standing
     }
@@ -156,12 +162,14 @@ impl Buildings {
 
     /// Removes the building on a lot. It still stands until `settle`.
     pub fn remove(&mut self, cell: usize) -> Option<LotBuilding> {
+        self.is_unsettled = true;
         self.on_lots.remove(&cell)
     }
 
     /// Puts a building on a lot, and returns what was there. What stands changes with
     /// `settle`.
     pub fn put(&mut self, cell: usize, building: LotBuilding) -> Option<LotBuilding> {
+        self.is_unsettled = true;
         self.on_lots.insert(cell, building)
     }
 
@@ -171,22 +179,27 @@ impl Buildings {
             let is_built = building.status == LotBuildingStatus::Construction;
             if is_built && tick >= building.completion_tick {
                 building.status = LotBuildingStatus::Occupied;
+                self.is_unsettled = true;
             }
         }
     }
 
+    /// Whether `settle` has something to do while the parcels stay the same.
+    pub fn is_unsettled(&self) -> bool {
+        self.is_unsettled
+    }
+
     /// Makes what stands on parcels match the buildings on lots. Buildings that
     /// were there keep what they are.
-    pub fn settle(
+    pub(crate) fn settle(
         &mut self,
         parcels: &CadastralGraph,
-        lots: &[Lot],
+        plots: &Plots,
         map_width: usize,
     ) -> Result<(), P2AError> {
-        let mut in_order: Vec<_> = parcels.list_parcels().iter().collect();
-        in_order.sort_by_cached_key(|parcel| id_key(&parcel.id));
-        let map = ParcelMap::new(in_order, parcels)?;
-        let mut main_lots = main_lots(&map, lots, map_width)?;
+        // The first lot of each parcel has the building that carries the parcel's name.
+        // Without lots, the first building does.
+        let mut main_lots: HashMap<usize, MainLot> = HashMap::new();
 
         let mut on_lots: Vec<_> = self
             .on_lots
@@ -204,14 +217,17 @@ impl Buildings {
 
         let mut standing = Vec::with_capacity(on_lots.len());
         for (cell, lot_id, building) in on_lots {
-            let Some(&parcel) = map.at(cell, map_width)?.first() else {
+            let Some(&position) = plots.at(cell).first() else {
                 continue;
             };
+            let parcel = &parcels.list_parcels()[position];
             let Some(zone) = ZoneKind::from_name(&parcel.zoning_district_id) else {
                 continue;
             };
-            // Without lots, the first building is the main one.
-            let main = main_lots.entry(&parcel.id).or_insert(MainLot::Free);
+            let main = main_lots.entry(position).or_insert_with(|| {
+                let first = plots.lots_of(position).first();
+                first.map_or(MainLot::Free, |lot| MainLot::At(lot.cell))
+            });
             let is_main = *main == MainLot::Free || *main == MainLot::At(cell);
             let id = if is_main {
                 *main = MainLot::Taken;
@@ -246,6 +262,7 @@ impl Buildings {
             });
         }
         self.standing = standing;
+        self.is_unsettled = false;
         Ok(())
     }
 }
@@ -276,24 +293,6 @@ enum MainLot {
     /// Whichever building comes first.
     Free,
     Taken,
-}
-
-/// The first lot of each parcel that has any, in order of their identifiers.
-fn main_lots<'a>(
-    map: &ParcelMap<'a>,
-    lots: &[Lot],
-    map_width: usize,
-) -> Result<HashMap<&'a str, MainLot>, P2AError> {
-    let mut lots = lots.to_vec();
-    lots.sort_by_cached_key(|lot| id_key(&lot_id(lot.cell, map_width)));
-    let mut main = HashMap::new();
-    for lot in lots {
-        for parcel in map.at(lot.cell, map_width)? {
-            main.entry(parcel.id.as_str())
-                .or_insert(MainLot::At(lot.cell));
-        }
-    }
-    Ok(main)
 }
 
 /// A building of this kind and shape on the parcel, under another name.
@@ -365,7 +364,23 @@ fn cells_near(footprint: &[WorldPoint], map_width: usize) -> impl Iterator<Item 
     })
 }
 
-fn is_on(footprint: &[WorldPoint], ground: &[WorldPoint]) -> bool {
+fn is_on(footprint: &[WorldPoint], ground: &[WorldPoint; 4]) -> bool {
+    let [low, _, high, _] = ground;
+    let extent = |side: fn(&WorldPoint) -> f64| {
+        let sides = footprint.iter().map(side);
+        sides.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), at| {
+            (low.min(at), high.max(at))
+        })
+    };
+    let (west, east) = extent(|point| point.x);
+    let (north, south) = extent(|point| point.y);
+    // Nearly all buildings stand in one cell, and that is quick to see.
+    if east <= low.x || west >= high.x || south <= low.y || north >= high.y {
+        return false;
+    }
+    if west >= low.x && east <= high.x && north >= low.y && south <= high.y {
+        return polygon_area(footprint).is_ok_and(|area| area > OVERLAP_TOLERANCE_M2);
+    }
     let shared = polygon_intersection(footprint, ground).expect("footprints were measured before");
     let mut areas = shared.iter().map(|ring| polygon_area(ring));
     areas.any(|area| area.is_ok_and(|area| area > OVERLAP_TOLERANCE_M2))

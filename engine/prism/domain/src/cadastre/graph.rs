@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::error::P2AError;
 use crate::spatial::{Bounds, BoundsIndex};
@@ -97,6 +97,57 @@ impl CadastralGraph {
     #[must_use]
     pub fn snapshot(&self) -> CadastralSnapshot {
         self.snapshot.clone()
+    }
+
+    /// The parcels of one block, as if there were no others. Easements only name those that
+    /// are in it, and nothing is known of the past.
+    pub fn block(&self, id: &str) -> Result<Self, P2AError> {
+        let all = &self.snapshot;
+        let parcels: Vec<_> = all.parcels.iter().filter(|it| it.block_id == id).collect();
+        let ids: HashSet<_> = parcels.iter().map(|it| it.id.as_str()).collect();
+        let is_here = |id: &String| ids.contains(id.as_str());
+
+        let edge_ids: BTreeSet<_> = parcels
+            .iter()
+            .flat_map(|it| [&it.boundary_edge_ids, &it.access_edge_ids])
+            .flatten()
+            .filter_map(|id| self.edges.get(id).copied())
+            .collect();
+        let edges: Vec<_> = edge_ids
+            .into_iter()
+            .map(|row| {
+                let mut edge = all.edges[row].clone();
+                edge.left_parcel_id = edge.left_parcel_id.filter(is_here);
+                edge.right_parcel_id = edge.right_parcel_id.filter(is_here);
+                edge
+            })
+            .collect();
+        let node_ids: BTreeSet<_> = edges
+            .iter()
+            .flat_map(|edge| [&edge.from_node_id, &edge.to_node_id])
+            .filter_map(|id| self.nodes.get(id).copied())
+            .collect();
+        let easements = all.easements.iter().filter_map(|easement| {
+            let mut easement = easement.clone();
+            easement.parcel_ids.retain(is_here);
+            (!easement.parcel_ids.is_empty()).then_some(easement)
+        });
+        Self::try_from_snapshot(CadastralSnapshot {
+            nodes: node_ids
+                .into_iter()
+                .map(|row| all.nodes[row].clone())
+                .collect(),
+            blocks: self
+                .blocks
+                .get(id)
+                .map(|&row| all.blocks[row].clone())
+                .into_iter()
+                .collect(),
+            easements: easements.collect(),
+            lineage: Vec::new(),
+            parcels: parcels.into_iter().cloned().collect(),
+            edges,
+        })
     }
 
     #[must_use]
