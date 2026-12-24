@@ -506,6 +506,17 @@ spawn riders, allocate demand, or add fields to the save.
 
 Planned times decide where people go, not whether or how. The cost that mode choice and the access score use is still the time on the streets of the way, without queues, so growth does not depend on how routes are planned. Transit keeps its lines. Trucks still get their first way from `findLegacyRoute` at dispatch.
 
+## Road tolls
+
+`Tolls` (`engine/prism/city/src/tolls.rs`) owns the toll points, one rate for all of them, and the money that the treasury has not got yet. Players put points on road cells with the Toll point tool, for $1,500 each, and set the rate in the City panel.
+
+- **Who pays:** every traveler in a private car, each time the car leaves a cell with a point, also in the middle of a trip. Trucks, transit and service vehicles pass free.
+- **What it does:** a toll counts as money when people choose between driving and other ways, so those who earn less avoid it more. Cars look for the best way with the toll in mind, at the value of money of the middle band, when they set out and when they look around on the road.
+- **Where the money goes:** it is kept until the next month, when `budget::settle` credits it as "Road toll revenue". It counts as recurring income for the operating credit.
+- **Without tolls** a city goes on exactly as it did before there were any. A point goes with its road.
+
+Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-tolls).
+
 ## Crossing priority
 
 MobilityScheduler owns the crossing schedule. Each routed walking or cycling choice reserves intermediate junctions using the controls at departure, with a three-tick stop wait or the next parallel through phase. Identical windows coalesce. TrafficSystem reads the active nodes before moving private cars and charges one delay tick for each step held at the cell boundary. Cars already inside can clear. Travel delays affect actual completion and edge loads. Signals edited after departure affect new reservations. Removing a junction prunes its windows. A kernel invariant checks junction references and expiry. The authoritative checkpoint restores the schedule on rollback.

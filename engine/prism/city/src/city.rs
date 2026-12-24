@@ -68,6 +68,7 @@ use crate::services::{Department, InvalidServices, Service, ServiceKind, Service
 use crate::sewage::{self, SewagePass};
 use crate::signals::{Control, SignalTiming};
 use crate::taxes::{Comparison, InvalidRate, Taxes};
+use crate::tolls::{InvalidTollRate, InvalidTolls, TOLL_POINT_COST, TollRefusal, Tolls};
 use crate::traffic::{InvalidTraffic, Surroundings, Traffic};
 use crate::transit::saves::{Land, lines_with_ledgers};
 use crate::transit::{InvalidTransit, Transit};
@@ -163,8 +164,10 @@ pub enum CityError {
     Obstructions = 22,
     /// From a later version of the game.
     Newer = 23,
+    /// Toll points without a road, or impossible amounts.
+    Tolls = 24,
     /// Parks where none can be.
-    Parks = 24,
+    Parks = 25,
 }
 
 impl From<P2AError> for CityError {
@@ -302,6 +305,12 @@ impl From<InvalidPolicy> for CityError {
 impl From<InvalidWaste> for CityError {
     fn from(_: InvalidWaste) -> Self {
         Self::Finances
+    }
+}
+
+impl From<InvalidTolls> for CityError {
+    fn from(_: InvalidTolls) -> Self {
+        Self::Tolls
     }
 }
 
@@ -497,6 +506,7 @@ pub struct City {
     parks: Parks,
     transit: Transit,
     parking: Parking,
+    tolls: Tolls,
     /// Zoning rules that parcels have of their own, by parcel.
     parcel_rules: BTreeMap<String, SavedParcelRules>,
     /// Always built from `roads`, as are the groups.
@@ -627,6 +637,7 @@ impl City {
         let travel = Travel::load(saved.travel, &network, saved.land.tick)?;
         let travel_report = travel.report(&transit, |line| with_ledgers.contains(&line));
         let parking = Parking::load(saved.parking, grid, roads.cells())?;
+        let tolls = Tolls::load(saved.tolls, grid, roads.cells())?;
         let places = Places {
             grid,
             network: &network,
@@ -731,6 +742,7 @@ impl City {
             parks,
             transit,
             parking,
+            tolls,
             parcel_rules,
             junctions,
             traffic,
@@ -1525,6 +1537,7 @@ impl City {
         let bill = Bill {
             taxes: self.conditions.revenue.total,
             fares: input.transit_fares,
+            tolls: self.tolls.settle(),
             utilities: self.utilities.operating_cost(),
             services: self.services.total_operating_cost(),
             transit: input.transit_cost,
@@ -1686,10 +1699,11 @@ impl City {
             // It counts as part of the next tick.
             let others = self.other_loads();
             let effects = self.obstructions.effects(&self.network, self.tick);
+            let tolls = self.tolls.prices(&self.network);
             self.traffic.repair(
                 &self.network,
                 &mut self.junctions,
-                &effects,
+                (&effects, &tolls),
                 others,
                 self.tick + 1,
             );
@@ -1697,6 +1711,7 @@ impl City {
             self.travel.follow_roads(&self.network);
             let width = self.world.terrain().grid.width;
             self.parking.follow_roads(self.roads.cells(), width);
+            self.tolls.follow_roads(self.roads.cells());
             self.road_groups = RoadGroups::build(&self.roads, self.world.terrain().grid);
             self.economy
                 .follow_roads(&self.network, self.roads.revision());
@@ -1861,13 +1876,39 @@ impl City {
             loads: &loads,
             effects: &self.obstructions.effects(network, tick),
             crossings: &on_foot.chain(crossings.iter().copied()).collect(),
+            tolls: &self.tolls.prices(network),
         };
-        self.traffic
+        let tolls = self
+            .traffic
             .step(network, &mut self.junctions, tick, &around);
+        self.tolls.collect(tolls);
         let report = self.traffic.report(network);
         self.conditions.freight_accessibility = report.job_accessibility;
         self.traffic_report = report;
         self.measure_streets();
+    }
+
+    pub fn tolls(&self) -> &Tolls {
+        &self.tolls
+    }
+
+    /// Sets what each traveler in a car pays at a toll point.
+    pub fn set_toll_rate(&mut self, rate: f64) -> Result<(), InvalidTollRate> {
+        self.tolls.set_rate(rate)
+    }
+
+    /// Builds a toll point on a road, or removes the one that is there. Returns whether
+    /// there is one now.
+    pub fn toggle_toll_point(&mut self, cell: usize) -> Result<bool, TollRefusal> {
+        if self.roads.cells().get(cell).copied().flatten().is_none() {
+            return Err(TollRefusal::NoRoad);
+        }
+        if !self.tolls.is_at(cell) {
+            let reason = "Build toll point".to_owned();
+            let paid = self.treasury.try_debit(TOLL_POINT_COST, reason);
+            paid.map_err(|_| TollRefusal::InsufficientFunds)?;
+        }
+        Ok(self.tolls.toggle(cell))
     }
 
     /// See `Junctions::set_control`.

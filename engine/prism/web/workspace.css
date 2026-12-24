@@ -182,8 +182,8 @@
 .tool-group + .tool-group { border-left: 1px solid #ffffff55; }
 .tool-group-tiles { gap: .35vw; }
 .tool-tile {
-  width: clamp(32px, 3.05vw, 50px);
-  height: clamp(32px, 3.05vw, 50px);
+  width: clamp(32px, 2.95vw, 50px);
+  height: clamp(32px, 2.95vw, 50px);
   border-radius: 50%;
   background: linear-gradient(#ffffff42, transparent 65%), var(--tile);
   border: 2px solid #ffffffd9;
@@ -230,7 +230,7 @@
   .brand-plate { display: none; }
   .topbar { padding: 6px; gap: 6px; }
   .counter strong { font-size: 18px; }
-  .tool-tile { width: 3.05vw; height: 3.05vw; }
+  .tool-tile { width: 2.95vw; height: 2.95vw; }
   .tool-tile kbd { display: none; }
   .filtered .tool-tile { width: 92px; }
   .drawer { width: calc(100vw - 380px); }

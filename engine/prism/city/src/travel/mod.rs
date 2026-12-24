@@ -26,8 +26,8 @@ use crate::traffic::{Purpose, Traffic, Trip};
 use crate::transit::Transit;
 use crate::transit::passengers::Cohort;
 
-pub(crate) use demand::Demand;
 use demand::Segment;
+pub(crate) use demand::{Demand, USUAL_MONEY_WEIGHT};
 pub(crate) use journeys::TransitMap;
 use journeys::{CHANGE_TICKS, Journey};
 
@@ -148,6 +148,8 @@ pub(crate) struct Scene<'a, 'b> {
     pub traffic: &'a mut Traffic,
     pub transit: &'a mut Transit,
     pub parking: &'a mut Parking,
+    /// See `Tolls::prices`.
+    pub tolls: &'a [f64],
 }
 
 /// Where people travel from and to. The lists are in the order of the game's names.
@@ -704,10 +706,13 @@ impl Travel {
             let route = ways.car.as_ref().filter(|_| segment.has_car)?;
             let [search, price] = supply.map_or([0.0; 2], |it| [it.search_ticks, it.price]);
             let fuel = route.carriageways.len() as f64 * FUEL_PER_CELL;
+            let tolls = route.carriageways.iter();
+            let tolls = tolls.filter_map(|&way| scene.tolls.get(way));
+            let tolls: f64 = tolls.sum();
             let cost = route.cost
                 + scene.congestion * MOST_DELAY
                 + search
-                + (price + fuel) * segment.money_weight;
+                + (price + fuel + tolls) * segment.money_weight;
             Some((Way::Car, cost, 0.0))
         };
         let choices = segments.iter().map(|segment| {

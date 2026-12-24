@@ -47,6 +47,20 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Parks.** `parks` lists the parks that players built: `x`, `y` and `kind` (`pocket-park`, `playground` or `sports-court`), by cell. A save without it has no parks, and a city without parks leaves it out. A park off the map, on a road, on ground where nothing can be built, on a zone, on something else that stands there or in the same cell as another park makes the save invalid. A settlement has `parkOperatingCost` if parks cost anything; without it they cost nothing. See [Parks](PUB01_PARKS.md).
 
+## Road tolls
+
+```ts
+transportation3R: {
+  tolls?: {
+    points: string[]  // road cells as "x,y", row by row
+    rate: number      // above 0, at most 20
+    collected: number // paid by cars, not yet in the treasury
+  }
+}
+```
+
+Without the field there are no toll points, the rate is the usual 2 and nothing is collected. A settlement has an optional `tollRevenue`, which is 0 if it is missing. A city is refused if a point is not on a road or is there twice, or if an amount is out of its range. The format stays at 1, as a missing field has a truthful meaning.
+
 ## Older V-numbered saves
 
 Save V34 adds `isolatedAlternatePowerPlantIds`: sorted unique IDs of existing power stations whose alternate feeder exports the player isolated. V33 or older ignore this top-level field and default to no isolation. Primary generation and geometry are unchanged. See [alternate feeder isolation](UTL10_ALTERNATE_FEEDER_ISOLATION.md).

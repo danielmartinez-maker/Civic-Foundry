@@ -15,7 +15,7 @@ use prism_world::survey::{DigLimit, OutletKind};
 
 use super::Inspection;
 use crate::numbers::{fixed, plain, whole};
-use crate::panels::rows::capitalized;
+use crate::panels::rows::{capitalized, money};
 
 /// Links between green patches that show by name.
 const MOST_LINKS: usize = 3;
@@ -82,6 +82,13 @@ fn junction(city: &City, cell: usize) -> Vec<String> {
         if junction.is_crossed {
             lines.push("Crossing priority active. Private cars yield.".to_owned());
         }
+    }
+    let tolls = city.tolls();
+    if tolls.is_at(cell) {
+        lines.push(format!(
+            "Toll point: each traveler in a car pays {} (Toll point tool removes it)",
+            money(tolls.rate())
+        ));
     }
     if let Some(rule) = city.curb_rule(cell) {
         let rule = match rule {

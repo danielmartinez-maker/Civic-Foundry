@@ -77,7 +77,9 @@ impl City {
         let effects = self.obstructions.effects(&self.network, tick);
         let others = self.other_loads();
         let network = &self.network;
-        let mut planner = Planner::new(network, &self.junctions, &effects, others, tick);
+        let tolls = self.tolls.prices(network);
+        let planner = Planner::new(network, &self.junctions, &effects, others, tick);
+        let mut planner = planner.with_tolls(&tolls);
         self.traffic
             .divert(&mut planner, network, tick / TICKS_PER_LOOK);
         self.economy.divert_trucks(&planner, network);

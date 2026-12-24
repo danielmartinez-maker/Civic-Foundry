@@ -5,6 +5,7 @@ use prism_domain::compat::city_save::SavedCallStatus;
 use prism_domain::obstructions::ObstructionKind;
 
 use crate::numbers::{fixed, plain, whole};
+use crate::panels::rows::money;
 
 /// Trouble that players should know about. The page tells of each once, until it is over.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -118,4 +119,45 @@ pub fn traffic(city: &City) -> String {
         traffic.finished()[0],
         traffic.finished()[1]
     )
+}
+
+/// How many toll points there are, and what they bring in.
+pub fn tolls(city: &City) -> String {
+    let tolls = city.tolls();
+    let earned = match (tolls.points().count(), city.last_settlement().toll_revenue) {
+        (0, 0.0) if tolls.collected() == 0.0 => {
+            return "No toll points. Place them on roads with the Toll point tool.".to_owned();
+        }
+        (1, revenue) => format!("1 toll point. Last settlement: {}", money(revenue)),
+        (count, revenue) => format!("{count} toll points. Last settlement: {}", money(revenue)),
+    };
+    let since = money(tolls.collected());
+    format!("{earned}. Collected since: {since}. Trucks, transit and service vehicles pass free.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn players_see_what_tolls_bring_in() {
+        let mut city = City::living().ok().unwrap();
+        assert!(tolls(&city).starts_with("No toll points."));
+        let roads = city.roads().cells().iter().enumerate();
+        let roads: Vec<_> = roads.filter_map(|(cell, it)| it.map(|_| cell)).collect();
+        for &cell in &roads {
+            city.toggle_toll_point(cell).unwrap();
+        }
+        for _ in 0..200 {
+            city.step().unwrap();
+        }
+        let revenue = city.last_settlement().toll_revenue;
+        assert!(revenue > 0.0);
+        let start = format!(
+            "{} toll points. Last settlement: {}",
+            roads.len(),
+            money(revenue)
+        );
+        assert!(tolls(&city).starts_with(&start), "{}", tolls(&city));
+    }
 }

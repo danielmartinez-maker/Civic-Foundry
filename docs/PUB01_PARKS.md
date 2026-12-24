@@ -1,6 +1,6 @@
 # Parks
 
-Players build parks beside roads, on free land without a zone. The toolbar has a group for them, and the keys are K, L and O.
+Players build parks beside roads, on free land without a zone. The toolbar has a group for them, and the keys are K, J and O.
 
 | Park         |   Price | Upkeep each month | Walk, in road cells | Room for residents | Worth while there is room |
 | ------------ | ------: | ----------------: | ------------------: | -----------------: | ------------------------: |

@@ -225,6 +225,17 @@
             </select>
           </label>
           <p class="legend" data-parking-status>Pricier parking pushes trips to transit and frees curb space downtown.</p>
+          <label class="field-row">
+            <span>Toll per traveler</span>
+            <select data-toll-rate data-testid="toll-rate">
+              <option value="1">$1</option>
+              <option value="2" selected>$2</option>
+              <option value="3">$3</option>
+              <option value="5">$5</option>
+              <option value="10">$10</option>
+            </select>
+          </label>
+          <p class="legend" data-toll-status data-testid="toll-status" role="status">No toll points. Place them on roads with the Toll point tool.</p>
         </div>
         <section class="panel-section" aria-label="Occupied parcel road access"><h3>Occupied parcel road access</h3> <button type="button" class="action-btn" data-action="road-access-audit">Check road access</button> <div data-road-access-audit data-testid="road-access-audit"></div> </section>
         <div class="debug">
@@ -530,6 +541,8 @@
             <span id="tool-help-road-arterial" class="sr-only">Drag to build a divided arterial.</span>
             <button class="tool-tile" data-tool="traffic-signal" data-group="roads" data-testid="tool-traffic-signal" aria-label="Traffic signal (S)" aria-describedby="tool-help-traffic-signal" data-tooltip="Traffic signal (S). Click an intersection to switch between stop signs and signals." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8" y="2" width="8" height="16" rx="2.5"/><circle cx="12" cy="6" r="1.4"/><circle cx="12" cy="10" r="1.4"/><circle cx="12" cy="14" r="1.4"/><path d="M12 18v4M8 22h8"/></svg><kbd>S</kbd><span class="tool-label">Traffic signal</span></button>
             <span id="tool-help-traffic-signal" class="sr-only">Click an intersection to switch between stop signs and signals.</span>
+            <button class="tool-tile" data-tool="toll-point" data-group="roads" data-testid="tool-toll-point" aria-label="Toll point (L)" aria-describedby="tool-help-toll-point" data-tooltip="Toll point (L). Click a road to charge cars that pass. Click again to remove it." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="5.5"/><path d="M12 5.5v5M12 13.5V22M8 22h8"/></svg><kbd>L</kbd><span class="tool-label">Toll point</span></button>
+            <span id="tool-help-toll-point" class="sr-only">Click a road to charge cars that pass. Click again to remove it.</span>
           </div>
           <span class="tool-group-label">Roads</span>
         </div>
@@ -578,7 +591,7 @@
           <div class="tool-group-tiles">
             <button class="tool-tile" data-tool="park-pocket" data-group="parks" data-testid="tool-park-pocket" aria-label="Pocket park (K)" aria-describedby="tool-help-park-pocket" data-tooltip="Pocket park (K). $4,000. A small green place beside a road for 120 residents within a short walk." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3a5.5 5.5 0 013.6 9.6A4 4 0 0112 15a4 4 0 01-3.6-2.4A5.5 5.5 0 0112 3z"/><path d="M12 9v12M5 21h14"/></svg><kbd>K</kbd><span class="tool-label">Pocket park</span></button>
             <span id="tool-help-park-pocket" class="sr-only">$4,000. A small green place beside a road for 120 residents within a short walk.</span>
-            <button class="tool-tile" data-tool="park-playground" data-group="parks" data-testid="tool-park-playground" aria-label="Playground (L)" aria-describedby="tool-help-park-playground" data-tooltip="Playground (L). $7,000. Room for 240 residents within a walk along streets." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 21L8 4h8l4 17"/><path d="M10 4v9M14 4v9M9 13h6"/></svg><kbd>L</kbd><span class="tool-label">Playground</span></button>
+            <button class="tool-tile" data-tool="park-playground" data-group="parks" data-testid="tool-park-playground" aria-label="Playground (J)" aria-describedby="tool-help-park-playground" data-tooltip="Playground (J). $7,000. Room for 240 residents within a walk along streets." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 21L8 4h8l4 17"/><path d="M10 4v9M14 4v9M9 13h6"/></svg><kbd>J</kbd><span class="tool-label">Playground</span></button>
             <span id="tool-help-park-playground" class="sr-only">$7,000. Room for 240 residents within a walk along streets.</span>
             <button class="tool-tile" data-tool="park-court" data-group="parks" data-testid="tool-park-court" aria-label="Sports court (O)" aria-describedby="tool-help-park-court" data-tooltip="Sports court (O). $11,000. Room for 420 residents, who come from farther away." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18"/><path d="M5.6 5.6a9 9 0 010 12.8M18.4 5.6a9 9 0 000 12.8"/></svg><kbd>O</kbd><span class="tool-label">Sports court</span></button>
             <span id="tool-help-park-court" class="sr-only">$11,000. Room for 420 residents, who come from farther away.</span>

@@ -178,6 +178,7 @@ impl City {
                 dynamic_routing: self.routing.saved(&self.network),
                 incidents: self.saved_obstructions(),
                 parking: self.saved_parking(),
+                tolls: self.tolls.saved(width),
             }),
             zoning: self.saved_zones(),
             buildings: Items {
