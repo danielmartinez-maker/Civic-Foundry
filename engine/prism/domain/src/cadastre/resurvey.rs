@@ -132,13 +132,23 @@ fn already_covers(
         return Ok(false);
     }
     // Last, because it takes by far the longest.
-    let districts: BTreeSet<_> = [current, made]
-        .into_iter()
-        .flat_map(CadastralGraph::list_parcels)
-        .map(|parcel| parcel.zoning_district_id.as_str())
+    let current_districts = district_parcels(current);
+    let made_districts = district_parcels(made);
+    let districts: BTreeSet<_> = current_districts
+        .keys()
+        .chain(made_districts.keys())
+        .copied()
         .collect();
     for district in districts {
-        if district_outlines(current, district)? != district_outlines(made, district)? {
+        let before = current_districts
+            .get(district)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let after = made_districts
+            .get(district)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        if district_outlines(current, before)? != district_outlines(made, after)? {
             return Ok(false);
         }
     }
@@ -154,13 +164,25 @@ fn frontage_roads(graph: &CadastralGraph) -> HashSet<&str> {
         .collect()
 }
 
-/// The outlines of all land in a zoning district.
-fn district_outlines(graph: &CadastralGraph, district: &str) -> Result<Vec<Outline>, P2AError> {
-    let mut land: Vec<PolygonRing> = Vec::new();
+/// Index each district once without changing the order of its parcels.
+fn district_parcels(graph: &CadastralGraph) -> BTreeMap<&str, Vec<&Parcel>> {
+    let mut districts: BTreeMap<&str, Vec<&Parcel>> = BTreeMap::new();
     for parcel in graph.list_parcels() {
-        if parcel.zoning_district_id != district {
-            continue;
-        }
+        districts
+            .entry(&parcel.zoning_district_id)
+            .or_default()
+            .push(parcel);
+    }
+    districts
+}
+
+/// The outlines of all land in a zoning district.
+fn district_outlines(
+    graph: &CadastralGraph,
+    parcels: &[&Parcel],
+) -> Result<Vec<Outline>, P2AError> {
+    let mut land: Vec<PolygonRing> = Vec::new();
+    for parcel in parcels {
         let ring = graph.parcel_polygon(&parcel.id)?;
         // One at a time, as the game does, because corners are rounded each time.
         land = if land.is_empty() {
@@ -283,16 +305,39 @@ fn outline(ring: PolygonRing) -> Outline {
     let mut backward = forward.clone();
 
     backward.reverse();
-    let starts = 0..forward.len();
-    [&forward, &backward]
-        .into_iter()
-        .flat_map(|ring| {
-            starts
-                .clone()
-                .map(move |start| [&ring[start..], &ring[..start]].concat())
-        })
-        .min()
-        .unwrap_or_default()
+    least_rotation(&forward).min(least_rotation(&backward))
+}
+
+/// Linear minimal cyclic rotation. If two candidate prefixes tie until
+/// offset k, their next differing key excludes k+1 starts on the larger side.
+/// Only the winning rotation is copied, rather than allocating every candidate.
+fn least_rotation(ring: &[(u64, u64)]) -> Outline {
+    let n = ring.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let (mut i, mut j, mut k) = (0, 1, 0);
+    while i < n && j < n && k < n {
+        match ring[(i + k) % n].cmp(&ring[(j + k) % n]) {
+            std::cmp::Ordering::Equal => k += 1,
+            std::cmp::Ordering::Greater => {
+                i += k + 1;
+                if i <= j {
+                    i = j + 1;
+                }
+                k = 0;
+            }
+            std::cmp::Ordering::Less => {
+                j += k + 1;
+                if j <= i {
+                    j = i + 1;
+                }
+                k = 0;
+            }
+        }
+    }
+    let start = i.min(j);
+    [&ring[start..], &ring[..start]].concat()
 }
 
 /// To a millionth of a meter. Adding zero turns -0 into 0.
@@ -402,21 +447,82 @@ mod tests {
     }
 
     #[test]
+    fn large_and_reversed_outlines_match_original_canonical_order() {
+        // Many equal keys and a long low prefix exercise the skip logic.
+        for ring in [
+            (0..2048)
+                .map(|i| ((i / 31) % 5, i % 7))
+                .collect::<Outline>(),
+            (0..2048)
+                .map(|i| (u64::from(i == 1700), 0))
+                .collect::<Outline>(),
+            vec![(0, u64::MAX); 2048],
+        ] {
+            let reversed: Outline = ring.iter().rev().copied().collect();
+            assert_eq!(
+                least_rotation(&ring).min(least_rotation(&reversed)),
+                slow_rotation(&ring).min(slow_rotation(&reversed))
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "manual release benchmark; wall-clock time is not a test invariant"]
+    fn benchmark_outline_rotation() {
+        use std::{hint::black_box, time::Instant};
+        let ring: Outline = (0..4096).map(|i| ((i / 37) % 11, i % 13)).collect();
+        let reverse: Outline = ring.iter().rev().copied().collect();
+        let slow = || slow_rotation(black_box(&ring)).min(slow_rotation(black_box(&reverse)));
+        let fast = || least_rotation(black_box(&ring)).min(least_rotation(black_box(&reverse)));
+        assert_eq!(slow(), fast());
+        let mut before = Vec::new();
+        let mut after = Vec::new();
+        for _ in 0..9 {
+            let start = Instant::now();
+            black_box(slow());
+            before.push(start.elapsed());
+            let start = Instant::now();
+            black_box(fast());
+            after.push(start.elapsed());
+        }
+        before.sort_unstable();
+        after.sort_unstable();
+        println!(
+            "URB01_ROTATION_BENCH vertices={} samples=9 reference_ns={} optimized_ns={}",
+            ring.len(),
+            before[4].as_nanos(),
+            after[4].as_nanos()
+        );
+    }
+
+    #[test]
     fn district_index_preserves_original_parcel_order() {
         let zones: Vec<_> = (0..12)
             .map(|x| ZonedCell {
                 x,
                 y: 1,
-                zone: if x % 4 < 2 { "residential" } else { "commercial" }.into(),
+                zone: if x % 4 < 2 {
+                    "residential"
+                } else {
+                    "commercial"
+                }
+                .into(),
             })
             .collect();
         let roads = (0..12).map(|x| (x, 0)).collect();
         let snapshot = generate_parcels(&zones, &roads, |_| true).unwrap();
         let graph = CadastralGraph::try_from_snapshot(snapshot.clone()).unwrap();
         let indexed = district_parcels(&graph);
-        assert_eq!(indexed.keys().copied().collect::<Vec<_>>(), ["commercial", "residential"]);
+        assert_eq!(
+            indexed.keys().copied().collect::<Vec<_>>(),
+            ["commercial", "residential"]
+        );
         for (district, parcels) in indexed {
-           let original: Vec<_> = graph.list_parcels().iter().filter(|p| p.zoning_district_id == district).collect();
+            let original: Vec<_> = graph
+                .list_parcels()
+                .iter()
+                .filter(|p| p.zoning_district_id == district)
+                .collect();
             assert_eq!(parcels, original);
         }
         assert_eq!(resurvey(&graph, snapshot, &BTreeSet::new(), 7), Ok(None));
