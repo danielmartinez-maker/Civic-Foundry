@@ -470,8 +470,8 @@ impl City {
     /// The last auction of the place in a cell. `parcel` is one that the player looks at.
     pub fn contest_at(&self, cell: usize, parcel: Option<&str>) -> Option<Contest<'_>> {
         let standing = self.standing_at(cell);
-        let is_lot = self.buildings.on_lots().contains_key(&cell)
-            || self.lots().iter().any(|lot| lot.cell == cell);
+        let is_lot =
+            self.buildings.on_lots().contains_key(&cell) || self.plots.lot_at(cell).is_some();
         let lot = is_lot.then(|| lot_id(cell, self.world.terrain().grid.width));
         let parcels = standing.into_iter().flat_map(|it| &it.parcel_ids);
         let places = parcels.map(String::as_str).chain(parcel);

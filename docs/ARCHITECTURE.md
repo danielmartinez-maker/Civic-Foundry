@@ -499,7 +499,7 @@ spawn riders, allocate demand, or add fields to the save.
 `RoutePlanner` (`src/simulation/traffic/PathfindingSystem.ts`, `engine/prism/city/src/planner.rs`) finds ways with the time in mind. `Transportation3RRuntime.createRoutePlanner` makes one from the live network, signals and incidents, and the other systems tell it what is on the streets. It owns no state: plans follow from positions that are already saved, so there is no save field, and a loaded city comes to the same plans.
 
 - **Cars** know where the cars that are on their way will be, in slots of ten ticks up to 400 ticks ahead, how long queues at stops and signals will be when they arrive, and when lights turn green. Trips that start in the same round take each other into account, so they spread over streets before these are full.
-- **On the way**, cars, trucks and service vehicles look around every 20 ticks, ten ticks after new trips start. They only leave their way if they are held up and another way saves at least a fifth of the time that is left, and more than ten ticks. Vehicles in a queue stay there.
+- **On the way**, some of those who drive look around every 20 ticks, five ticks after new trips start: all trucks and service vehicles, and a third of the cars, in turn. They only leave their way if they are held up and another way saves at least a fifth of the time that is left, and more than ten ticks. Vehicles in a queue stay there.
 - **After road changes**, a car whose way is gone looks for another one from where it is. It only fails if there is none.
 - **Sirens** let emergency vehicles skip queues and most of the delay on full streets.
 - **People on foot and bicycles** prefer calm, flat streets and crossings where they do not wait long.

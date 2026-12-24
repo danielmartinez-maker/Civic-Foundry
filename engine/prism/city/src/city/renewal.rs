@@ -16,8 +16,9 @@ use crate::best_use::{
 };
 use crate::budget::interest_rate;
 use crate::building_types::Typology;
+use crate::economy::names;
 use crate::land_prices::LandPrices;
-use crate::lots::{CELL_METERS, Lot, ParcelMap, lot_id};
+use crate::lots::{CELL_METERS, Lot, lot_id};
 use crate::parks::ParkAccess;
 use crate::projects::{Project, usual_land_value};
 use crate::renovation::{self, GUT, LIGHT, MAJOR, Quote};
@@ -287,21 +288,18 @@ impl City {
 
     fn land_use(&self, person_accessibility: f64) -> Result<LandUse, P2AError> {
         let width = self.world.terrain().grid.width;
-        let map = ParcelMap::new(self.parcels.list_parcels().iter().collect(), &self.parcels)?;
-        let mut lots = self.lots();
-        lots.sort_by_cached_key(|lot| lot_id(lot.cell, width));
-        let mut by_parcel = HashMap::new();
-        for lot in lots {
-            for parcel in map.at(lot.cell, width)? {
-                by_parcel.entry(parcel.id.clone()).or_insert(lot);
-            }
-        }
+        let parcels = self.parcels.list_parcels().iter().enumerate();
+        let first_lots = parcels.filter_map(|(position, parcel)| {
+            let lots = self.plots.lots_of(position).iter();
+            let first = lots.min_by_key(|lot| lot_id(lot.cell, width))?;
+            Some((parcel.id.clone(), *first))
+        });
         Ok(LandUse {
             prices: self.land_prices(person_accessibility),
             person_accessibility,
             parks: self.park_access(),
             interest_rate: clamp(interest_rate(&self.conditions.settlement), 0.0, 1.0),
-            lots: by_parcel,
+            lots: first_lots.collect(),
         })
     }
 
@@ -386,7 +384,6 @@ impl City {
     fn tenancies(&self) -> Result<Vec<Tenancy>, P2AError> {
         let on_standing = self.lots_of_standing()?;
         let width = self.world.terrain().grid.width;
-        let lots: HashMap<_, _> = self.lots().into_iter().map(|lot| (lot.cell, lot)).collect();
         let mut residents: HashMap<usize, f64> = HashMap::new();
         for (home, amount) in self.residents.housed() {
             *residents.entry(home.address.cell).or_default() += amount;
@@ -423,7 +420,7 @@ impl City {
                 };
             };
             let mut cells = cells.clone();
-            cells.sort_by_cached_key(|&cell| lot_id(cell, width));
+            cells.sort_unstable_by_key(|&cell| names::Place::of(cell, width));
             let (mut room, mut taken, mut is_empty) = (0.0, 0.0, true);
             for cell in &cells {
                 let building = &self.buildings.on_lots()[cell];
@@ -445,7 +442,9 @@ impl City {
             Tenancy {
                 occupancy: ratio(taken, room),
                 is_empty,
-                lot: cells.iter().find_map(|cell| lots.get(cell).copied()),
+                lot: cells
+                    .iter()
+                    .find_map(|&cell| self.plots.lot_at(cell).copied()),
             }
         });
         Ok(tenancies.collect())
@@ -456,7 +455,6 @@ impl City {
         let width = self.world.terrain().grid.width;
         let standing = self.buildings.standing();
         let near = self.buildings.near_cells(width);
-        let map = ParcelMap::new(self.parcels.list_parcels().iter().collect(), &self.parcels)?;
         let mut on_parcel: HashMap<&str, Vec<usize>> = HashMap::new();
         for (position, building) in standing.iter().enumerate() {
             for parcel in &building.parcel_ids {
@@ -479,8 +477,11 @@ impl City {
                 }
             }
             if same.is_none() {
-                let parcels = map.at(cell, width)?.into_iter();
-                let others = parcels.filter_map(|parcel| on_parcel.get(parcel.id.as_str()));
+                let parcels = self.plots.at(cell).iter();
+                let others = parcels.filter_map(|&position| {
+                    let parcel = &self.parcels.list_parcels()[position];
+                    on_parcel.get(parcel.id.as_str())
+                });
                 let mut others = others.flatten().copied().collect::<Vec<_>>();
                 others.retain(|&position| standing[position].typology_id == kind);
                 same = others.into_iter().min();

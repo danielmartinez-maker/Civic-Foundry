@@ -180,10 +180,7 @@ impl City {
                 }
             }
         }
-        city.build_all_lots()?;
-        city.population = LIVING_CITY_POPULATION;
-        city.look_around();
-        city.follow_residents();
+        city.settle(LIVING_CITY_POPULATION)?;
 
         let services = [
             (ServiceKind::FireStation, 50),
@@ -208,9 +205,19 @@ impl City {
         Ok(city)
     }
 
+    /// Fills all lots with buildings and lets people move in, as if they had always been
+    /// there. For cities to begin or to measure with.
+    pub fn settle(&mut self, population: f64) -> Result<(), BrokenScenario> {
+        self.build_all_lots()?;
+        self.population = population;
+        self.look_around();
+        self.follow_residents();
+        Ok(())
+    }
+
     /// Puts the smallest building on every lot, as if it had always been there.
     fn build_all_lots(&mut self) -> Result<(), BrokenScenario> {
-        for lot in self.lots() {
+        for lot in self.plots.lots() {
             let definition = DEFINITIONS.iter().find(|it| it.zone == lot.zone);
             let building = LotBuilding {
                 definition: definition.ok_or("no building for a zone")?,

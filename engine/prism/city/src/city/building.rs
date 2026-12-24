@@ -1,6 +1,5 @@
 //! How developers build in a city.
 
-use std::collections::HashMap;
 use std::mem;
 
 use prism_domain::buildings::LotBuildingStatus;
@@ -16,8 +15,8 @@ use crate::buildings::LotBuilding;
 use crate::developers::{Award, Bid, Developers, MAX_LEVERAGE, Opportunity};
 use crate::homes::{Address, Band, BandProfile};
 use crate::land_prices::LandPrices;
-use crate::lots::{Lot, ParcelMap, lot_id};
-use crate::massing::candidates;
+use crate::lots::{Lot, lot_id};
+use crate::massing::Drafts;
 use crate::parks::ParkAccess;
 use crate::projects::{Plot, Project};
 use crate::property::construction::{Refusal, Request};
@@ -26,7 +25,6 @@ use crate::property::permits::Stage;
 use crate::redevelopment::{self, Home, HousingStock, Redevelopment};
 use crate::residents::{Affordability, Moves};
 use crate::zones::ZoneKind;
-use crate::zoning_rules::{District, Envelope};
 
 /// Nobody builds in a zone that is less wanted than this.
 const LEAST_DEMAND: f64 = 0.05;
@@ -74,7 +72,10 @@ impl City {
         self.tick = tick;
         self.price_homes(person_accessibility);
         self.settle_residents(Moves::IfNeeded);
-        let mut opportunities = self.vacant_places(person_accessibility)?;
+        let mut drafts = mem::take(&mut self.drafts);
+        let opportunities = self.vacant_places(person_accessibility, &mut drafts);
+        self.drafts = drafts;
+        let mut opportunities = opportunities?;
         self.review_homes(person_accessibility);
         let replaced = mem::take(&mut self.outlook.redevelopment.projects).into_iter();
         opportunities.extend(replaced.map(|(cell, place, project)| Opportunity {
@@ -223,38 +224,29 @@ impl City {
     /// Makes what stands on parcels match the buildings on lots. Has to come at the end of
     /// each tick.
     pub fn settle_buildings(&mut self) {
-        let width = self.world.terrain().grid.width;
-        let lots = self.lots();
-        self.buildings
-            .settle(&self.parcels, &lots, width)
-            .expect("the parcels are the same as before");
+        if self.buildings.is_unsettled() {
+            let width = self.world.terrain().grid.width;
+            self.buildings
+                .settle(&self.parcels, &self.plots, width)
+                .expect("the parcels are the same as before");
+        }
     }
 
     /// Everything that could be built on the parcels without a building.
-    fn vacant_places(&self, person_accessibility: f64) -> Result<Vec<Opportunity>, P2AError> {
-        let width = self.world.terrain().grid.width;
+    fn vacant_places(
+        &self,
+        person_accessibility: f64,
+        drafts: &mut Drafts,
+    ) -> Result<Vec<Opportunity>, P2AError> {
         let prices = self.land_prices(person_accessibility);
-        let mut parcels: Vec<_> = self.parcels.list_parcels().iter().collect();
-        parcels.sort_by_cached_key(|parcel| id_key(&parcel.id));
-        let map = ParcelMap::new(parcels.clone(), &self.parcels)?;
-        let mut lots = self.lots();
-        lots.sort_by_cached_key(|lot| id_key(&lot_id(lot.cell, width)));
-        let mut lots_of: HashMap<&str, Vec<&Lot>> = HashMap::new();
-        for lot in &lots {
-            for parcel in map.at(lot.cell, width)? {
-                lots_of.entry(&parcel.id).or_default().push(lot);
-            }
-        }
-
         let parks = self.park_access();
         let mut places = Vec::new();
-        for parcel in parcels {
+        for &position in self.plots.in_order() {
+            let parcel = &self.parcels.list_parcels()[position];
             let Some(zone) = ZoneKind::from_name(&parcel.zoning_district_id) else {
                 continue;
             };
-            let lots = lots_of
-                .get(parcel.id.as_str())
-                .map_or(&[][..], Vec::as_slice);
+            let lots = self.plots.lots_of(position);
             let Some(lot) = lots.first().filter(|lot| lot.zone == zone) else {
                 continue;
             };
@@ -270,8 +262,7 @@ impl City {
                 .iter()
                 .map(|project| Typology::of(project.definition))
                 .collect();
-            let envelope = Envelope::of(parcel, &self.parcels, District::of(zone))?;
-            for candidate in candidates(parcel, &envelope, &typologies)? {
+            for candidate in drafts.of(position, &self.parcels, zone, &typologies)? {
                 let like = typologies
                     .iter()
                     .position(|typology| typology.id == candidate.typology_id)
@@ -279,8 +270,8 @@ impl City {
                 places.extend(like.map(|like| Opportunity {
                     cell: lot.cell,
                     place: parcel.id.clone(),
-                    project: plot.on_parcel(&candidate, parcel.area_m2, like),
-                    candidate_id: Some(candidate.id),
+                    project: plot.on_parcel(candidate, parcel.area_m2, like),
+                    candidate_id: Some(candidate.id.clone()),
                 }));
             }
         }
@@ -330,15 +321,12 @@ impl City {
         person_accessibility: f64,
     ) -> Redevelopment {
         let width = self.world.terrain().grid.width;
-        let lots = self.lots();
         let parks = self.park_access();
         let in_use = affordability.by_building.iter();
         let homes = in_use.filter_map(|state| {
             let building = self.buildings.on_lots().get(&state.cell)?;
-            let at = lots
-                .binary_search_by_key(&state.cell, |lot| lot.cell)
-                .ok()?;
-            let plot = self.plot(&lots[at], prices, person_accessibility, &parks);
+            let lot = self.plots.lot_at(state.cell)?;
+            let plot = self.plot(lot, prices, person_accessibility, &parks);
             let now = building.definition;
             let is_larger = |kind: &&Definition| {
                 kind.zone == ZoneKind::Residential && kind.intensity > now.intensity

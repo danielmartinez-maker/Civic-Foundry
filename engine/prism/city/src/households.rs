@@ -4,7 +4,7 @@
 //! fraction of a household. `Residents` decides how many people live where, and households
 //! follow.
 
-use std::cmp::{Ordering, Reverse};
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use prism_domain::compat::city_save::SavedPeople;
@@ -159,29 +159,23 @@ pub(crate) fn arriving_shares(band: Band) -> [f64; 7] {
 
 /// Homes in the order of the text `building|band|tenure|`, where `|` comes after all
 /// digits and `owner` before `renter`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Named(Home);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Named {
+    /// That text, shortened to what decides the order.
+    order: ([u64; 2], Band, Reverse<Tenure>),
+    home: Home,
+}
 
 impl Named {
-    fn key(&self) -> ([u8; 14], Band, Reverse<Tenure>) {
-        let Home {
-            address,
-            band,
-            tenure,
-        } = self.0;
-        (address.before_bar(), band, Reverse(tenure))
-    }
-}
-
-impl PartialOrd for Named {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for Named {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.key().cmp(&other.key())
+    fn of(home: Home) -> Self {
+        let mut letters = [0; 16];
+        letters[..14].copy_from_slice(&home.address.before_bar());
+        let letters = u128::from_be_bytes(letters);
+        let letters = [(letters >> 64) as u64, letters as u64];
+        Self {
+            order: (letters, home.band, Reverse(home.tenure)),
+            home,
+        }
     }
 }
 
@@ -275,13 +269,14 @@ impl Households {
                 savings: cohort.savings,
                 debt: cohort.debt,
             };
-            let before = self.cohorts.insert((Named(home), cohort.kind), group);
+            let before = self.cohorts.insert((Named::of(home), cohort.kind), group);
             if !is_valid || before.is_some() {
                 return Err(InvalidHouseholds);
             }
         }
         let is_followed = residents.housed().iter().all(|(home, &residents)| {
-            (self.people_in(Named(*home)) - residents).abs() <= TOLERANCE * f64::max(1.0, residents)
+            (self.people_in(Named::of(*home)) - residents).abs()
+                <= TOLERANCE * f64::max(1.0, residents)
         });
         let formed = saved.formed_households;
         if !is_followed || !formed.is_finite() || formed < 0.0 {
@@ -334,9 +329,9 @@ impl Households {
             .cohorts
             .iter()
             .map(|((home, kind), cohort)| SavedCohort {
-                building_id: home.0.address.building_id(),
-                band: home.0.band,
-                tenure: home.0.tenure,
+                building_id: home.home.address.building_id(),
+                band: home.home.band,
+                tenure: home.home.tenure,
                 kind: *kind,
                 households: cohort.households,
                 savings: cohort.savings,
@@ -361,18 +356,18 @@ impl Households {
     /// How many households of each kind there are where, and the cents that each has saved.
     pub fn savings(&self) -> impl Iterator<Item = (Home, HouseholdKind, f64, f64)> {
         let groups = self.cohorts.iter();
-        groups.map(|((home, kind), group)| (home.0, *kind, group.households, group.savings))
+        groups.map(|((home, kind), group)| (home.home, *kind, group.households, group.savings))
     }
 
     /// How many households of each kind live where.
     pub(crate) fn groups(&self) -> impl Iterator<Item = (Home, HouseholdKind, f64)> {
         let groups = self.cohorts.iter();
-        groups.map(|((home, kind), group)| (home.0, *kind, group.households))
+        groups.map(|((home, kind), group)| (home.home, *kind, group.households))
     }
 
     /// How many households of each kind live in the same homes.
     pub fn living_in(&self, home: Home) -> impl Iterator<Item = (HouseholdKind, f64)> {
-        let home = Named(home);
+        let home = Named::of(home);
         let kinds = (home, HouseholdKind::Couple)..=(home, HouseholdKind::YoungSingle);
         let groups = self.cohorts.range(kinds);
         groups.map(|((_, kind), group)| (*kind, group.households))
@@ -398,10 +393,12 @@ impl Households {
             return;
         }
         self.cohorts
-            .retain(|(home, _), _| residents.housed().contains_key(&home.0));
+            .retain(|(home, _), _| residents.housed().contains_key(&home.home));
         let homes = residents.housed().iter();
-        let mut homes: Vec<_> = homes.map(|(&home, &count)| (Named(home), count)).collect();
-        homes.sort_by_key(|(home, _)| home.key());
+        let mut homes: Vec<_> = homes
+            .map(|(&home, &count)| (Named::of(home), count))
+            .collect();
+        homes.sort_unstable_by_key(|&(home, _)| home);
         for (home, wanted) in homes {
             let current = self.people_in(home);
             let kinds = KINDS.map(|kind| (home, kind));
@@ -424,8 +421,8 @@ impl Households {
     }
 
     fn arrive(&mut self, home: Named, people: f64) {
-        let savings = first_savings(home.0.band);
-        for (kind, share) in KINDS.into_iter().zip(arriving_shares(home.0.band)) {
+        let savings = first_savings(home.home.band);
+        for (kind, share) in KINDS.into_iter().zip(arriving_shares(home.home.band)) {
             let households = people * share / members(kind).count();
             self.formed += households.max(0.0);
             let arrived = Cohort {
@@ -500,7 +497,7 @@ impl Households {
             * members(from).children;
         let alone = Cohort {
             households: children,
-            savings: round(first_savings(home.0.band) * LEAVING_SAVINGS),
+            savings: round(first_savings(home.home.band) * LEAVING_SAVINGS),
             debt: 0.0,
         };
         self.add(home, HouseholdKind::YoungSingle, alone);
@@ -516,7 +513,7 @@ impl Households {
         employment: f64,
         home_cost: impl Fn(Address, Tenure) -> f64,
     ) {
-        for ((Named(home), kind), cohort) in &mut self.cohorts {
+        for ((Named { home, .. }, kind), cohort) in &mut self.cohorts {
             let is_retired = members(*kind).youths + members(*kind).adults == 0.0;
             let share = if is_retired {
                 PENSION
@@ -573,7 +570,7 @@ impl Households {
         for ((&home, plan), birth_factor) in homes.iter().zip(&plans).zip(birth_factors) {
             let change = self.live(home, plan, birth_factor, death_factor, schooling);
             if change != 0.0 {
-                changes.push((home.0, change));
+                changes.push((home.home, change));
             }
         }
         self.last_month_tick = tick as i64;
@@ -651,7 +648,7 @@ impl Households {
         for ((home, kind), cohort) in &self.cohorts {
             let children = cohort.households * members(*kind).children;
             if children > 0.0 {
-                *pupils.entry(home.0.address.cell).or_insert(0.0) += children;
+                *pupils.entry(home.home.address.cell).or_insert(0.0) += children;
             }
         }
         for count in pupils.values_mut() {
@@ -669,7 +666,7 @@ impl Households {
         };
         let mut savings = 0.0;
         let mut debt = 0.0;
-        for ((Named(home), kind), cohort) in &self.cohorts {
+        for ((Named { home, .. }, kind), cohort) in &self.cohorts {
             let count = cohort.households;
             let Members {
                 children,
@@ -815,7 +812,7 @@ fn share_births(
 
     // The bands of a building share its room.
     let mut places: BTreeMap<_, Vec<usize>> = BTreeMap::new();
-    for (at, Named(home)) in homes.iter().enumerate() {
+    for (at, Named { home, .. }) in homes.iter().enumerate() {
         let place = (home.address.before_bar(), Reverse(home.tenure));
         places.entry(place).or_default().push(at);
     }
@@ -833,7 +830,7 @@ fn share_births(
             });
             let Home {
                 address, tenure, ..
-            } = homes[place[0]].0;
+            } = homes[place[0]].home;
             let room = f64::max(0.0, room(address, tenure)) + deaths;
             f64::min(room, sum(&of(place, &most)))
         })
