@@ -15,7 +15,7 @@ use prism_world::survey::{DigLimit, OutletKind};
 
 use super::Inspection;
 use crate::numbers::{fixed, plain, whole};
-use crate::panels::rows::capitalized;
+use crate::panels::rows::{capitalized, money};
 
 /// Links between green patches that show by name.
 const MOST_LINKS: usize = 3;

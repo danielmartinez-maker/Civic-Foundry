@@ -246,6 +246,9 @@ The names of these sheets start with "more", or are Traffic, Fleet and People.
   dyes from the name of what stands there, so a city looks the same after it is loaded.
 - `game/src/scene/heights.txt` says how high each picture is, for buildings that grow and for
   scaffolds. `--heights` writes it. Run that after every change of models.
+- White in the marks shines after dark. Lamps and signs are white, and windows are darker: the lighter
+  a window is marked, the later it is lit. Color beside the white is a dye. `Shine` in
+  `engine/prism/art/src/job.rs` chooses the windows.
 - `--only-dyes` makes the marks of sheets again and leaves their pictures as they are.
 - Variety is counted by a test: every kind of building, plant, car and person must come in at
   least 15 times as many looks as the reference has.
@@ -340,6 +343,10 @@ Approximate carriageway occupancy of the source diamond:
 Curbs, sidewalks and markings must not imply a connection that does not exist in the mask.
 
 The game also knows what kind of road is on each side. The `avenues` sheet, painted by `prism-art`, has arterials with two lanes each way, a planted median, stop lines and crossings. Arterials and collectors narrow where a smaller road joins them. Median trees and the choice of lane are presentation only.
+
+## Water and rock
+
+The `nature` sheet of the Rust game, painted by `prism-art`, has water and rock for all 47 ways in which the eight cells around one can differ, in four styles each. Beaches, foam and shallows lie inside the water cell, and rock ends inside its own cell, both on top of a grass tile. Waves and swell meet at the edges of cells, so these tiles are never mirrored. They do not show which cells are buildable or how deep the water is.
 
 ## Building families
 

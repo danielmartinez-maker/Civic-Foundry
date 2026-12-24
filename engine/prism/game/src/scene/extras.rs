@@ -293,6 +293,56 @@ fn count_to(count: usize, side: usize) -> usize {
     (0..side).map(|_| count).product()
 }
 
+/// Water or rock in a cell, and which cells around it are different, one bit for each,
+/// clockwise from the north.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Patch {
+    pub is_water: bool,
+    pub others: u8,
+}
+
+/// How often each of them differs.
+const PATCH_STYLES: usize = 4;
+
+impl Patch {
+    /// Corners do not matter beside a side that is different, as that is nearer.
+    fn plain(self) -> u8 {
+        let is_other = |at: usize| self.others & 1 << (at % 8) != 0;
+        let counts =
+            |&at: &usize| is_other(at) && (at % 2 == 0 || !is_other(at + 7) && !is_other(at + 1));
+        (0..8).filter(counts).map(|at| 1 << at).sum()
+    }
+
+    /// All that differ, water first.
+    fn all() -> impl Iterator<Item = Self> {
+        let of = |is_water| {
+            let all = (0..=u8::MAX).map(move |others| Self { is_water, others });
+            all.filter(|it| it.plain() == it.others)
+        };
+        of(true).chain(of(false))
+    }
+
+    /// `style` is any number.
+    pub fn picture(self, style: usize) -> Picture {
+        let plain = Self {
+            others: self.plain(),
+            ..self
+        };
+        let position = Self::all().position(|it| it == plain);
+        let position = position.expect("all of them are there");
+        Picture {
+            sheet: Sheet::Nature,
+            slot: position * PATCH_STYLES + style % PATCH_STYLES,
+        }
+    }
+
+    /// What one of the pictures shows, and its style.
+    pub fn shown(slot: usize) -> (Self, usize) {
+        let patch = Self::all().nth(slot / PATCH_STYLES);
+        (patch.expect("a picture of the sheet"), slot % PATCH_STYLES)
+    }
+}
+
 /// All of these pictures, and what they can be chosen for.
 pub fn entries() -> Vec<(Option<Kind>, Entry)> {
     let mut all = Vec::new();
@@ -347,6 +397,13 @@ pub fn entries() -> Vec<(Option<Kind>, Entry)> {
         };
         add(None, format!("avenue_{slot:03}"), picture);
     }
+    for slot in 0..Patch::all().count() * PATCH_STYLES {
+        let picture = Picture {
+            sheet: Sheet::Nature,
+            slot,
+        };
+        add(None, format!("nature_{slot:03}"), picture);
+    }
     all
 }
 
@@ -400,6 +457,21 @@ mod tests {
             arms: [Some(RoadKind::Arterial); 4],
         };
         assert_eq!(local.picture(0), None);
+    }
+
+    #[test]
+    fn water_and_rock_have_a_picture_for_all_that_can_be_around_them() {
+        assert_eq!(Patch::all().count(), 2 * 47);
+        for is_water in [false, true] {
+            for others in 0..=u8::MAX {
+                let patch = Patch { is_water, others };
+                let (shown, style) = Patch::shown(patch.picture(7).slot);
+                assert_eq!((shown.is_water, style), (is_water, 3));
+                // Sides are the even bits.
+                assert_eq!(shown.others & 0x55, others & 0x55);
+                assert_eq!(shown.others & !others, 0);
+            }
+        }
     }
 
     #[test]

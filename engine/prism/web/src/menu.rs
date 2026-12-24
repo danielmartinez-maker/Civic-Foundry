@@ -122,9 +122,11 @@ impl App {
         let has_city = self.storage.has_city();
         let load = r#"#city-menu [data-do="load-saved"]"#;
         page::set_disabled(load, !has_city);
-        page::set_hidden(r#"#city-menu [data-do="play-living"]"#, !is_first);
+        for start in ["play-living", "play-valley"] {
+            page::set_hidden(&format!(r#"#city-menu [data-do="{start}"]"#), !is_first);
+        }
         let intro = if is_first {
-            "Build from starter roads or explore a populated city with walkers, cyclists, cars and buses already moving."
+            "Build from starter roads, explore a populated city that is already moving, or settle a river valley below a high ridge."
         } else {
             "Time is paused. The tutorial uses your current city and keeps your changes."
         };
@@ -188,6 +190,16 @@ impl App {
                     focus_map();
                 } else {
                     let text = "Could not prepare the populated city. Try the starter city or load a save.";
+                    page::write("#city-menu small", text);
+                }
+            }
+            "play-valley" => {
+                if self.start_valley() {
+                    close_menu();
+                    focus_map();
+                } else {
+                    let text =
+                        "Could not prepare Mountain Valley. Try the starter city or load a save.";
                     page::write("#city-menu small", text);
                 }
             }

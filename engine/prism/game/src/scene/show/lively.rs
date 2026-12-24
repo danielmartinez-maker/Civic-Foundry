@@ -8,6 +8,7 @@ use prism_domain::math::hypot;
 
 use super::super::art::{Picture, Sheet, visual_hash};
 use super::super::camera::Point;
+use super::super::daylight::{Glow, Lamp};
 use super::super::drawing::Drawing;
 use super::super::extras::{PERSON, VEHICLE, passerby};
 use super::super::look::Shown;
@@ -39,7 +40,7 @@ impl Loose {
             y: shown.at.y,
             scenery: Scenery {
                 shown: vec![shown],
-                front: lights,
+                lamps: lights,
                 ..Scenery::default()
             },
             at: Point::default(),
@@ -52,9 +53,14 @@ fn parts<'a>(scenery: &'a Scenery, at: Point, show: &'a Show) -> impl Iterator<I
     let drawing = move |drawing: &'a Drawing| Part::Drawing(drawing, at, 1.0);
     let shown = scenery.shown.iter().filter(has);
     let people = scenery.people.iter().filter(has);
+    let shine = [
+        Part::Bright(&scenery.lamps, at, 1.0),
+        Part::Glows(&scenery.glows),
+    ];
     std::iter::once(drawing(&scenery.back))
         .chain(shown.map(|it| Part::Shown(*it)))
         .chain([drawing(&scenery.front)])
+        .chain(shine)
         .chain(people.map(|it| Part::Shown(*it)))
         .chain([drawing(&scenery.top)])
 }
@@ -322,8 +328,61 @@ impl Show {
         let people = self.passersby(wish).into_iter();
         loose.extend(people.map(|it| Loose::moving(it, Drawing::default())));
         loose.extend(self.traffic(wish));
+        loose.extend(self.posts(wish));
         loose.sort_by(|a, b| a.y.total_cmp(&b.y));
+        self.glows = self.lights_on_the_ground(wish);
         (self.scenes, self.loose) = (scenes, loose);
+    }
+
+    /// Street lamps on the screen.
+    fn posts(&self, wish: &Wish) -> Vec<Loose> {
+        if self.camera.zoom() < DETAIL_ZOOM {
+            return Vec::new();
+        }
+        let (view, is_on) = (self.view(wish.screen).grown(REACH), self.are_lamps_on());
+        let post = |lamp: &Lamp| {
+            let at = self.lay.logical(lamp.at);
+            view.contains(at).then(|| {
+                let [post, shine] = lamp.draw(self.lay);
+                Loose {
+                    y: at.y,
+                    scenery: Scenery {
+                        front: post,
+                        lamps: if is_on { shine } else { Drawing::default() },
+                        glows: is_on.then(|| lamp.halo(self.lay)).into_iter().collect(),
+                        ..Scenery::default()
+                    },
+                    at: Point::default(),
+                }
+            })
+        };
+        self.street_lamps.iter().filter_map(post).collect()
+    }
+
+    fn are_lamps_on(&self) -> bool {
+        self.daylight().lamps > 0.0
+    }
+
+    fn lights_on_the_ground(&self, wish: &Wish) -> Vec<Glow> {
+        if !self.are_lamps_on() {
+            return Vec::new();
+        }
+        // As far as the light of a lamp reaches.
+        let view = self.view(wish.screen).grown(2.0 * REACH);
+        let pools = self.street_lamps.iter().map(|it| it.pool(self.lay));
+        let mut all: Vec<_> = pools.filter(|it| view.contains(it.at)).collect();
+        if self.camera.zoom() >= DETAIL_ZOOM {
+            for car in &self.vehicles {
+                let Some(ride) = car.ride.filter(|_| self.has(car.sprite.picture.sheet)) else {
+                    continue;
+                };
+                let spot = ride.at(self.moment.phase);
+                if view.contains(self.lay.logical(spot.at)) {
+                    all.extend(rides::headlights(spot, car.sprite.picture, self.lay));
+                }
+            }
+        }
+        all
     }
 
     fn traffic(&self, wish: &Wish) -> Vec<Loose> {
@@ -409,7 +468,11 @@ impl Show {
             }
             let has_rig = sprite.work.as_ref();
             if has_rig.is_none_or(|it| it.has_hook(self.work_time)) {
-                all.push(Part::Drawing(&self.rigs[position], placed.at, super::SCALE));
+                let rig = &self.rigs[position];
+                all.push(match sprite.rig {
+                    Rig::Lamps => Part::Bright(rig, placed.at, super::SCALE),
+                    _ => Part::Drawing(rig, placed.at, super::SCALE),
+                });
             }
         }
         all.extend(loose.flat_map(|it| parts(&it.scenery, it.at, self)));
@@ -443,6 +506,7 @@ fn is_outer(sprite: &Sprite) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::daylight::{Daylight, hour};
     use super::super::super::works::Work;
     use super::*;
 
@@ -530,6 +594,40 @@ mod tests {
         assert!(driven > 20, "{driven}");
         assert!(turned > 0);
         assert!(walked > 0);
+    }
+
+    #[test]
+    fn lamps_shine_only_at_night() {
+        let mut city = living();
+        let mut show = rich(&city);
+        // The camera sees all of the town.
+        let screen = wish(0.0, 0.0).screen;
+        let middle = Point::new(show.lay.width as f64, show.lay.height as f64) * 0.5;
+        show.camera.focus_on(middle, show.lay, screen * 0.5, None);
+        let glows = |show: &Show| {
+            let parts = show.frame().into_iter();
+            let glows = parts.filter_map(|it| match it {
+                Part::Glows(glows) => Some(glows.len()),
+                _ => None,
+            });
+            glows.sum::<usize>()
+        };
+        assert!(!show.street_lamps.is_empty());
+        show.has_nights = true;
+        show.update(&city, &wish(1.0, 0.0));
+        assert_eq!(show.daylight().ambient, [1.0; 3]);
+        assert_eq!(glows(&show), 0);
+        while hour(city.tick) < 22.0 {
+            assert!(city.step().is_ok());
+        }
+        show.update(&city, &wish(2.0, 0.0));
+        assert_eq!(show.daylight().lamps, 1.0);
+        assert!(glows(&show) > 10, "{}", glows(&show));
+        // With a layer on top, or if the player wants it.
+        show.has_nights = false;
+        assert!(show.update(&city, &wish(3.0, 0.0)));
+        assert_eq!(show.daylight(), Daylight::NOON);
+        assert_eq!(glows(&show), 0);
     }
 
     /// The position of a house and its key.

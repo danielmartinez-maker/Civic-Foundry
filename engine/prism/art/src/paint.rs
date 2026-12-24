@@ -5,11 +5,12 @@ use std::io;
 use std::path::Path;
 
 use prism_game::scene::art::{Catalog, Layout, Picture, Sheet, sheet_height};
-use prism_game::scene::extras::{Paving, RoadKind};
+use prism_game::scene::extras::{Patch, Paving, RoadKind};
 use prism_game::scene::look;
 
 use crate::ground::{ForestFloor, Grass, Light, Street};
 use crate::job::{Layer, Model, Shot, models, shots};
+use crate::nature::Wild;
 
 const SHADOW: [u8; 3] = [18, 32, 52];
 /// Pixels of a cell that is painted flat. It is a little larger than its place, so that no
@@ -240,25 +241,30 @@ fn paeth(left: u8, above: u8, corner: u8) -> u8 {
 
 /// Projects a painted cell into its diamond.
 fn flat(paint: impl Fn(f64, f64) -> Light) -> Image {
+    flat_with_gaps(|x, y| (paint(x, y), 1.0))
+}
+
+/// The same for paint that covers only a share of what is below.
+fn flat_with_gaps(paint: impl Fn(f64, f64) -> (Light, f64)) -> Image {
     const PARTS: usize = 3;
     let Layout { width, height, .. } = Sheet::Ground.layout();
     let mut image = Image::new(width, height);
     image.each(|x, y, pixel| {
-        let (mut sum, mut count) = ([0.0; 3], 0.0);
+        let (mut sum, mut cover) = ([0.0; 3], 0.0);
         for part in 0..PARTS * PARTS {
             let off = |part: usize| (part as f64 + 0.5) / PARTS as f64;
             let x = x as f64 + off(part % PARTS) - width as f64 / 2.0;
             let y = y as f64 + off(part / PARTS) - height as f64 / 2.0;
             if x.abs() / 2.0 + y.abs() <= HALF_HEIGHT {
                 let (a, b) = (x / 96.0, y / 48.0);
-                let color = paint(f64::midpoint(a, b), (b - a) / 2.0);
-                sum = [0, 1, 2].map(|at| sum[at] + color[at].clamp(0.0, 1.0));
-                count += 1.0;
+                let (color, share) = paint(f64::midpoint(a, b), (b - a) / 2.0);
+                sum = [0, 1, 2].map(|at| sum[at] + color[at].clamp(0.0, 1.0) * share);
+                cover += share;
             }
         }
-        if count > 0.0 {
-            let [red, green, blue] = sum.map(|it| byte(it / count));
-            let alpha = byte(count / (PARTS * PARTS) as f64);
+        if cover > 0.0 {
+            let [red, green, blue] = sum.map(|it| byte(it / cover));
+            let alpha = byte(cover / (PARTS * PARTS) as f64);
             pixel.copy_from_slice(&[red, green, blue, alpha]);
         }
     });
@@ -280,6 +286,11 @@ fn painted(picture: Picture) -> Image {
         Sheet::Avenues => {
             let street = Street::new(Paving::shown(slot), slot);
             flat(|x, y| street.at(x, y))
+        }
+        Sheet::Nature => {
+            let (patch, style) = Patch::shown(slot);
+            let wild = Wild::new(patch, style);
+            flat_with_gaps(|x, y| wild.at(x, y))
         }
         _ if slot < 20 => {
             let grass = Grass::new(900 + tile(0), 0.35 + 0.1 * (slot % 4) as f64);
@@ -404,7 +415,10 @@ pub fn preview(models: &[Model], folder: &Path, file: &Path) -> io::Result<()> {
 pub fn pack(catalog: &Catalog, sheet: Sheet, folder: &Path, file: &Path) -> io::Result<()> {
     let layout = sheet.layout();
     let mut all = Image::new(layout.columns * layout.width, sheet_height(catalog, sheet));
-    let is_painted = matches!(sheet, Sheet::Streets | Sheet::Ground | Sheet::Avenues);
+    let is_painted = matches!(
+        sheet,
+        Sheet::Streets | Sheet::Ground | Sheet::Avenues | Sheet::Nature
+    );
     let shots: Vec<_> = if is_painted {
         Vec::new()
     } else {

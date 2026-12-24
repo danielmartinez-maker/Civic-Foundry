@@ -6,6 +6,7 @@ use prism_domain::math::hypot;
 
 use super::art::Sheet;
 use super::camera::{Camera, Point, TILE_WIDTH};
+use super::daylight::Glow;
 use super::drawing::{Drawing, Outline, Paint, Stroke};
 use super::look::{Cut, Shown};
 use super::show::Part;
@@ -29,9 +30,16 @@ pub struct Vertex {
     pub sheet: f32,
     /// Red, green, blue and opacity.
     pub color: [u8; 4],
-    /// The colors of dyed parts, by their positions in the palette. The last one has no use.
+    /// The colors of dyed parts, by their positions in the palette, and then what night does
+    /// to it: nothing special, [`BRIGHT`] or [`LIGHT`].
     pub dyes: [u8; 4],
 }
+
+/// Stays as it is at night.
+pub const BRIGHT: u8 = 1;
+/// Is only there at night, as light on what is below. Its place on the sheet is instead that
+/// in a circle around 0, at whose edge it ends.
+pub const LIGHT: u8 = 2;
 
 /// Triangles from back to front, three corners each.
 #[derive(Clone, Debug, Default)]
@@ -70,13 +78,44 @@ impl Mesh {
             }
             Part::Shown(shown) => self.shown(&shown),
             Part::Drawing(drawing, at, scale) => self.drawing(drawing, Place { at, scale }),
+            Part::Bright(drawing, at, scale) => {
+                self.bright(|mesh| mesh.drawing(drawing, Place { at, scale }));
+            }
+            Part::Glows(glows) => {
+                for glow in glows {
+                    self.glow(glow);
+                }
+            }
             Part::Fixed(drawing) => {
                 // Undoes what the camera does to all corners.
                 let at = camera.logical_at(Point::default());
                 let scale = 1.0 / camera.zoom();
-                self.drawing(drawing, Place { at, scale });
+                self.bright(|mesh| mesh.drawing(drawing, Place { at, scale }));
             }
         }
+    }
+
+    fn bright(&mut self, add: impl FnOnce(&mut Self)) {
+        let first = self.0.len();
+        add(self);
+        for corner in &mut self.0[first..] {
+            corner.dyes[3] = BRIGHT;
+        }
+    }
+
+    fn glow(&mut self, glow: &Glow) {
+        let color = color(glow.color, glow.strength);
+        let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, y)| {
+            let at = glow.at + glow.reach[0] * x + glow.reach[1] * y;
+            Vertex {
+                at: [at.x as f32, at.y as f32],
+                on_sheet: [x as f32, y as f32],
+                sheet: NO_SHEET,
+                color,
+                dyes: [0, 0, 0, LIGHT],
+            }
+        });
+        self.0.extend([0, 1, 2, 0, 2, 3].map(|it| corners[it]));
     }
 
     fn shown(&mut self, shown: &Shown) {

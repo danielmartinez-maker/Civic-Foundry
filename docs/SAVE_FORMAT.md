@@ -43,6 +43,20 @@ The save format tells the game how to read a file. It is not a feature counter o
 
 Against these rules, V32, V33 and V34 would not have needed a new number, because a missing field simply means no bans, no history and no isolated feeders. V31 would have, because older cities need their building permissions worked out. That growth is why the [count restarted at format 1](superpowers/specs/2026-12-22-save-version-reset-design.md).
 
+## Road tolls
+
+```ts
+transportation3R: {
+  tolls?: {
+    points: string[]  // road cells as "x,y", row by row
+    rate: number      // above 0, at most 20
+    collected: number // paid by cars, not yet in the treasury
+  }
+}
+```
+
+Without the field there are no toll points, the rate is the usual 2 and nothing is collected. A settlement has an optional `tollRevenue`, which is 0 if it is missing. A city is refused if a point is not on a road or is there twice, or if an amount is out of its range. The format stays at 1, as a missing field has a truthful meaning.
+
 ## Older V-numbered saves
 
 Save V34 adds `isolatedAlternatePowerPlantIds`: sorted unique IDs of existing power stations whose alternate feeder exports the player isolated. V33 or older ignore this top-level field and default to no isolation. Primary generation and geometry are unchanged. See [alternate feeder isolation](UTL10_ALTERNATE_FEEDER_ISOLATION.md).

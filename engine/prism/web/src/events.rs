@@ -221,6 +221,11 @@ fn change(app: &mut App, control: &Element) {
         return;
     }
     if let Some(list) = control.dyn_ref::<HtmlSelectElement>() {
+        if list.id() == "daylight" {
+            app.is_always_day = list.value() == storage::ALWAYS_DAY;
+            storage::keep_daylight(app.is_always_day);
+            return;
+        }
         if app.layer_change(list) {
             return;
         }

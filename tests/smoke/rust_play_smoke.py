@@ -116,6 +116,29 @@ def check_businesses(game, save: dict) -> None:
     expect(housing).to_contain_text("Property transfers")
 
 
+def check_tolls(game) -> None:
+    """A toll point between homes and work brings in money, and is saved."""
+    page = game.page
+    game.call("setSpeed", 0)
+    page.get_by_test_id("tab-city").click()
+    status = page.get_by_test_id("toll-status")
+    expect(status).to_contain_text("No toll points.")
+    page.get_by_test_id("toll-rate").select_option("5")
+    assert "tolls" in game.save()["transportation3R"]
+    game.use("toll-point", (17, 12))
+    for _ in range(40):
+        game.step(25)
+        settled = game.save()["economy"]["lastSettlement"].get("tollRevenue", 0)
+        if settled > 0:
+            break
+    assert settled > 0, "nobody paid the toll"
+    tolls = game.save()["transportation3R"]["tolls"]
+    assert (tolls["points"], tolls["rate"]) == (["17,12"], 5), tolls
+    expect(status).to_contain_text("1 toll point.")
+    game.call("inspect", 17, 12)
+    expect(page.locator("#inspector-content")).to_contain_text("each traveler in a car pays $5")
+
+
 def check_saves(game) -> None:
     page = game.page
     notice = page.locator("#notification")
@@ -204,6 +227,7 @@ def main() -> None:
         check_odd_keys(game)
         save = grow_town(game)
         check_businesses(game, save)
+        check_tolls(game)
         check_saves(game)
         check_road_alerts(game)
     check_stop()

@@ -26,6 +26,10 @@ The Electron process is a local application host only. It does not own simulatio
 
 Players run the Rust game in `engine/prism/`, compiled to WebAssembly. Its crates are `domain` (saves and shared types), `world` (ground, water and climate), `city` (the simulation), `game` (texts of panels and what the map shows, without a browser) and `web` (the page and WebGL). This page uses the names that the systems had in the TypeScript game, which is [retired](adr/0005-retire-typescript.md). [Prism in Rust](PRISM_RUST.md#where-the-systems-of-the-old-game-are) says where each now is.
 
+## Maps that ship with the game
+
+`city/src/maps.rs` makes each map as a terrain raster from a fixed seed, with arithmetic and square roots only, so that all machines get the same bits. `City::mountain_valley()` founds a city on it in the way of an imported raster. A save holds the land itself and `mountain-valley` as its scenario, so later changes to the map do not reach cities that were begun on it.
+
 ## Populated sandbox
 
 `SimulationCore.createLivingCity()` builds a separate candidate from the starter road grid with 500,000 in initial funds. It establishes 40 occupied frontage sites using the building and cadastre APIs, initializes 160 residents and reconciles housing. Utilities, services and four stops go through normal paid commands. The existing scheduler runs 110 ticks before play, including the first travel demand update. No scenario-specific tick rules, trip generators, checkpoints or save fields are added.
@@ -491,12 +495,23 @@ spawn riders, allocate demand, or add fields to the save.
 `RoutePlanner` (`src/simulation/traffic/PathfindingSystem.ts`, `engine/prism/city/src/planner.rs`) finds ways with the time in mind. `Transportation3RRuntime.createRoutePlanner` makes one from the live network, signals and incidents, and the other systems tell it what is on the streets. It owns no state: plans follow from positions that are already saved, so there is no save field, and a loaded city comes to the same plans.
 
 - **Cars** know where the cars that are on their way will be, in slots of ten ticks up to 400 ticks ahead, how long queues at stops and signals will be when they arrive, and when lights turn green. Trips that start in the same round take each other into account, so they spread over streets before these are full.
-- **On the way**, cars, trucks and service vehicles look around every 20 ticks, ten ticks after new trips start. They only leave their way if they are held up and another way saves at least a fifth of the time that is left, and more than ten ticks. Vehicles in a queue stay there.
+- **On the way**, some of those who drive look around every 20 ticks, five ticks after new trips start: all trucks and service vehicles, and a third of the cars, in turn. They only leave their way if they are held up and another way saves at least a fifth of the time that is left, and more than ten ticks. Vehicles in a queue stay there.
 - **After road changes**, a car whose way is gone looks for another one from where it is. It only fails if there is none.
 - **Sirens** let emergency vehicles skip queues and most of the delay on full streets.
 - **People on foot and bicycles** prefer calm, flat streets and crossings where they do not wait long.
 
 Planned times decide where people go, not whether or how. The cost that mode choice and the access score use is still the time on the streets of the way, without queues, so growth does not depend on how routes are planned. Transit keeps its lines. Trucks still get their first way from `findLegacyRoute` at dispatch.
+
+## Road tolls
+
+`Tolls` (`engine/prism/city/src/tolls.rs`) owns the toll points, one rate for all of them, and the money that the treasury has not got yet. Players put points on road cells with the Toll point tool, for $1,500 each, and set the rate in the City panel.
+
+- **Who pays:** every traveler in a private car, each time the car leaves a cell with a point, also in the middle of a trip. Trucks, transit and service vehicles pass free.
+- **What it does:** a toll counts as money when people choose between driving and other ways, so those who earn less avoid it more. Cars look for the best way with the toll in mind, at the value of money of the middle band, when they set out and when they look around on the road.
+- **Where the money goes:** it is kept until the next month, when `budget::settle` credits it as "Road toll revenue". It counts as recurring income for the operating credit.
+- **Without tolls** a city goes on exactly as it did before there were any. A point goes with its road.
+
+Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-tolls).
 
 ## Crossing priority
 

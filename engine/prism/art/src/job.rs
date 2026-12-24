@@ -6,12 +6,14 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use prism_game::scene::art::{Catalog, Layout, Picture, Sheet};
-use prism_game::scene::extras::{CYCLISTS, PEOPLE_ANGLES, VEHICLE_ANGLES, WALKERS, first_lot};
+use prism_game::scene::art::{Catalog, Layout, Model as Kind, Picture, Sheet, visual_hash};
+use prism_game::scene::extras::{
+    CYCLISTS, FLEET, PEOPLE_ANGLES, VEHICLE_ANGLES, WALKERS, first_lot,
+};
 use serde::Serialize;
 
 use crate::cars::on_street;
-use crate::color::{Finish, Paint, linear, shade};
+use crate::color::{Finish, Paint, Rgb, linear, shade};
 use crate::kits::kit;
 use crate::paint::Image;
 use crate::people::{Work, cyclist, walker, worker};
@@ -279,8 +281,86 @@ struct Coat {
     color: [f64; 3],
     /// Its darkest and lightest tone, for finishes with a pattern.
     tones: [[f64; 3]; 2],
-    /// What says how it can be dyed.
+    /// What says how it can be dyed. Lighter white for what shines longer at night.
     dye: [f64; 3],
+    panes: Option<Panes>,
+}
+
+/// Windows in a wall of glass, some of which are lit.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+struct Panes {
+    from: [f64; 3],
+    size: [f64; 3],
+    seed: f64,
+    levels: [f64; 5],
+}
+
+/// What a paint does at night.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Shine {
+    None,
+    Window(f64),
+    Panes(Panes),
+    Lamp,
+}
+
+/// How light windows are marked. The map turns off darker ones earlier. None is very light, as
+/// that would hide how dyed what is right beside it is.
+const WINDOWS: [f64; 5] = [0.0, 0.0, 0.2, 0.3, 0.4];
+
+/// Glass that has no room behind it: solar panels, railings and the windows of machines.
+const UNLIT: [Rgb; 5] = [0x27_4a78, 0x24_477a, 0x9f_c6cf, 0x2f_4452, 0xa9_ccd3];
+
+fn shine(part: &Part, paint: Paint, sheet: Sheet, slot: usize) -> Shine {
+    match paint.finish {
+        Finish::Glow => return Shine::Lamp,
+        Finish::Glass => {}
+        _ => return Shine::None,
+    }
+    if sheet.moves() {
+        // Passengers have light, but drivers do not.
+        let has_passengers = sheet == Sheet::Fleet
+            && matches!(
+                FLEET[slot / VEHICLE_ANGLES].1,
+                Kind::Bus | Kind::Brt | Kind::Tram
+            );
+        return if has_passengers {
+            Shine::Window(0.4)
+        } else {
+            Shine::None
+        };
+    }
+    if part.is_flat || UNLIT.contains(&paint.color) {
+        return Shine::None;
+    }
+    let ends = |axis: usize| {
+        let all = part.corners.iter().map(|&it| array(it)[axis]);
+        all.fold((f64::MAX, f64::MIN), |it, at| (it.0.min(at), it.1.max(at)))
+    };
+    let ends = [0, 1, 2].map(ends);
+    let lengths = ends.map(|(from, to)| (to - from).max(1e-6));
+    let counts = part.panes.unwrap_or_else(|| {
+        // Nothing says where its windows are, so they are about as large as elsewhere.
+        [(0, 0.12), (1, 0.12), (2, 0.14)]
+            .map(|(axis, size)| (lengths[axis] / size).round().max(1.0) as usize)
+    });
+    let place = ends.map(|(from, to)| ((from + to) * 5e3).round());
+    let number = visual_hash(&format!("window|{place:?}")) as usize;
+    if counts == [1; 3] {
+        return match WINDOWS[number / 8 % WINDOWS.len()] {
+            0.0 => Shine::None,
+            level => Shine::Window(level),
+        };
+    }
+    let size = [0, 1, 2].map(|axis| lengths[axis] / counts[axis] as f64);
+    // A little beside the walls, so that each of them is within one row of rooms.
+    let from = [0, 1, 2].map(|axis| ends[axis].0 - size[axis] * 0.02);
+    Shine::Panes(Panes {
+        from,
+        size,
+        seed: (number % 1000) as f64,
+        levels: WINDOWS,
+    })
 }
 
 #[derive(Serialize)]
@@ -418,7 +498,7 @@ fn frame(shot: &Shot, folder: &Path) -> Frame {
     }
 }
 
-fn coat(scene: &Scene, paint: Paint) -> Coat {
+fn coat(scene: &Scene, (paint, shine): (Paint, Shine)) -> Coat {
     let (low, high) = match paint.finish {
         Finish::Siding => (0.84, 1.05),
         Finish::Brick => (0.78, 1.14),
@@ -428,18 +508,30 @@ fn coat(scene: &Scene, paint: Paint) -> Coat {
         finish: paint.finish,
         color: linear(paint.color),
         tones: [low, high].map(|by| linear(shade(paint.color, by))),
-        dye: match scene.dye_of(paint.color) {
-            None => [0.0, 0.0, 0.0],
-            Some(Dye::Main) => [1.0, 0.0, 0.0],
-            Some(Dye::Second) => [0.0, 1.0, 0.0],
-            Some(Dye::Third) => [0.0, 0.0, 1.0],
+        dye: {
+            let dye = match scene.dye_of(paint.color) {
+                None => [0.0, 0.0, 0.0],
+                Some(Dye::Main) => [1.0, 0.0, 0.0],
+                Some(Dye::Second) => [0.0, 1.0, 0.0],
+                Some(Dye::Third) => [0.0, 0.0, 1.0],
+            };
+            let least = match shine {
+                Shine::Lamp => 1.0,
+                Shine::Window(level) => level,
+                Shine::None | Shine::Panes(_) => 0.0,
+            };
+            dye.map(|it: f64| it.max(least))
+        },
+        panes: match shine {
+            Shine::Panes(panes) => Some(panes),
+            _ => None,
         },
     }
 }
 
 /// Writes all that Blender needs for a model, with the pictures to return to `folder`.
 pub fn write(scene: &Scene, shots: &[Shot], folder: &Path, file: &Path) -> io::Result<()> {
-    let mut paints: Vec<Paint> = Vec::new();
+    let mut paints: Vec<(Paint, Shine)> = Vec::new();
     let mut lawns = Vec::new();
     let mut parts: Vec<Shape> = Vec::new();
     let has_ground = scene.parts.iter().any(|it| it.is_flat);
@@ -452,9 +544,11 @@ pub fn write(scene: &Scene, shots: &[Shot], folder: &Path, file: &Path) -> io::R
         }
         match &part.skin {
             Skin::Plain(paint) => {
-                let known = paints.iter().position(|it| it == paint);
+                let picture = shots[0].picture;
+                let paint = (*paint, shine(part, *paint, picture.sheet, picture.slot));
+                let known = paints.iter().position(|it| *it == paint);
                 shape.paint = Some(known.unwrap_or_else(|| {
-                    paints.push(*paint);
+                    paints.push(paint);
                     paints.len() - 1
                 }));
             }
@@ -565,6 +659,28 @@ mod tests {
             assert_eq!(slots.len(), count * each, "{sheet:?}");
             slots.dedup();
             assert!(slots.into_iter().eq(0..count), "{sheet:?}");
+        }
+    }
+
+    #[test]
+    fn some_windows_are_lit_at_night() {
+        for sheet in [Sheet::Homes, Sheet::Towers, Sheet::Offices] {
+            let all = models(&Catalog::rich());
+            let mut has_dark = false;
+            for model in all.iter().filter(|it| it.picture.sheet == sheet) {
+                let scene = model.build();
+                let shines = scene.parts.iter().filter_map(|part| match part.skin {
+                    Skin::Plain(paint) if paint.finish == Finish::Glass => {
+                        Some((paint, shine(part, paint, sheet, 0)))
+                    }
+                    _ => None,
+                });
+                let (lit, dark): (Vec<_>, Vec<_>) = shines.partition(|it| it.1 != Shine::None);
+                assert!(!lit.is_empty(), "{model:?}");
+                assert!(lit.iter().all(|it| !UNLIT.contains(&it.0.color)));
+                has_dark |= !dark.is_empty();
+            }
+            assert!(has_dark, "{sheet:?}");
         }
     }
 

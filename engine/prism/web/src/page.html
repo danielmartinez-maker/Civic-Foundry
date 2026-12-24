@@ -226,7 +226,7 @@
           </label>
           <p class="legend" data-parking-status>Pricier parking pushes trips to transit and frees curb space downtown.</p>
           <label class="field-row">
-            <span>Toll per driver</span>
+            <span>Toll per traveler</span>
             <select data-toll-rate data-testid="toll-rate">
               <option value="1">$1</option>
               <option value="2" selected>$2</option>
@@ -422,6 +422,13 @@
       <section class="layers plate">
         <h2><button type="button" class="disclosure" aria-controls="layer-options" aria-expanded="true"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l9 4.5-9 4.5-9-4.5z"/><path d="M3 12l9 4.5 9-4.5M3 16.5L12 21l9-4.5"/></svg>Map layers</button></h2>
         <div id="layer-options">
+          <label class="layer-row">
+            <span>Light</span>
+            <select id="daylight" data-testid="daylight" title="Map layers are always shown by day">
+              <option value="day-and-night">Day and night</option>
+              <option value="always-day">Always day</option>
+            </select>
+          </label>
           <label class="layer-row">
             <span>Traffic</span>
             <select id="overlay" data-testid="traffic-overlay">
@@ -635,6 +642,7 @@
     <button type="button" data-do="tutorial">Start tutorial</button>
     <button type="button" data-do="play-living">Play populated city</button>
     <button type="button" data-do="play" data-testid="start-city">Play starter city</button>
+    <button type="button" data-do="play-valley">Play Mountain Valley</button>
     <button type="button" data-do="load-saved" disabled>Load saved city</button>
     <button type="button" data-do="coach-transit">Plan a bus route</button>
     <button type="button" data-do="coach-budget">Try a tax comparison</button>
