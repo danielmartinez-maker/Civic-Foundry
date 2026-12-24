@@ -14,8 +14,8 @@ Messages at the top of the page tell of each problem once, for a few seconds. Th
 
 **Earlier.** Below are the last 20 problems that are over, with their last text. One that comes back within 50 ticks goes on in the list as if it had never been gone.
 
+**Edits.** Below the problems of now are the last 20 messages the page showed after something the player did, the newest first, such as an edit or "City saved". A message that is only a standing problem is not copied there. These are of this session, and go away when another city is opened.
+
 **Muting.** Each problem has a button that mutes its kind, such as storms or late transit. Muted kinds give no messages, do not count and are not in the list, also when they are over. Below the list are the muted kinds, each with a button to hear of it again. What is muted is kept in the browser and goes for all its cities, not for one save. The map still shows its signs.
 
 **Who owns it.** `News` in `engine/prism/game/src/news.rs`. It only reads the city and is not saved: a city that is opened starts with the problems it has then.
-
-**Not there yet.** Results of edits, such as "City saved", are not in the list.
