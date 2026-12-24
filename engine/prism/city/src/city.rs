@@ -37,6 +37,7 @@ use crate::coverage::{Access, Classes, Streets, access, schooling};
 use crate::demand::{DemandInput, demand};
 use crate::developers::{Developers, InvalidDevelopers};
 use crate::dispatch::send_waiting;
+use crate::droughts::{comfort, thrifty};
 use crate::economy::labor::Pool;
 use crate::economy::names::Place;
 use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
@@ -95,6 +96,7 @@ use saving::{MapOrigin, Papers};
 
 mod breakdowns;
 pub mod building;
+pub mod droughts;
 pub mod earthworks;
 mod elections;
 mod flu;
@@ -574,6 +576,7 @@ pub struct City {
     elections: Elections,
     water_charges: WaterCharges,
     cooling_centers: CoolingCenters,
+    is_saving_water: bool,
     flu: Flu,
     goals: Goals,
     /// Zoning rules that parcels have of their own, by parcel.
@@ -823,6 +826,7 @@ impl City {
             elections,
             water_charges,
             cooling_centers,
+            is_saving_water: saved.is_saving_water,
             flu,
             goals,
             parcel_rules,
@@ -1023,7 +1027,7 @@ impl City {
 
     /// How much water plants would send to the buildings in use.
     fn plan_water(&self, consumers: &[Consumer]) -> WaterPass {
-        let sources = Sources::of(&self.world);
+        let sources = Sources::of(&self.world, self.dryness());
         water::plan(&self.utilities, &self.road_groups, &sources, consumers)
     }
 
@@ -1053,7 +1057,7 @@ impl City {
     fn supply_water(&mut self) {
         let consumers = self.consumers();
         let (water, sewage) = self.pump(&consumers);
-        let needs = consumers.iter().map(|it| it.definition.water_demand);
+        let needs = consumers.iter().map(|it| it.water_demand as f64);
         let demand = total(needs);
         let served = water.delivered_units as f64;
         self.supply.water = SupplyTotals {
@@ -1647,7 +1651,7 @@ impl City {
 
         let appeal = Appeal {
             power: self.supply.power.service_ratio,
-            water: self.supply.water.service_ratio,
+            water: self.supply.water.service_ratio * comfort(self.is_saving_water),
             employment: if employment.workforce == 0 {
                 1.0
             } else {
@@ -1738,6 +1742,11 @@ impl City {
                     definition,
                     power_demand: definition.power_demand
                         + cooling_demand(definition, heat.air_temperature),
+                    water_demand: if self.is_saving_water {
+                        thrifty(definition.water_demand as u64)
+                    } else {
+                        definition.water_demand as u64
+                    },
                 }
             })
             .collect()

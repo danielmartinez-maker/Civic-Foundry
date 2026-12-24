@@ -184,6 +184,8 @@
 
 **City news** — the list of all problems a city has now, and of those that are over.
 
+**Drought** — months in which it hardly rains, so that lakes, rivers, streams and wells yield less water.
+
 **Flu** — an illness of some winters that spreads between homes, workplaces and schools.
 
 **Goal** — something for the city to reach, such as a year with a balanced budget. It stays reached.

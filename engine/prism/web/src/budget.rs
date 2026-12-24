@@ -13,6 +13,8 @@ use crate::app::App;
 use crate::hud::Mood;
 use crate::page;
 
+/// The choice that makes everyone save water.
+const SAVING: &str = "saving";
 /// The choice that opens cooling centers.
 const OPEN: &str = "open";
 /// The choice that vaccinates people.
@@ -83,6 +85,14 @@ impl App {
         page::set_value(
             "[data-cooling-centers]",
             if is_open { OPEN } else { "closed" },
+        );
+        page::set_value(
+            "[data-water-saving]",
+            if self.city.is_saving_water() {
+                SAVING
+            } else {
+                "none"
+            },
         );
         let is_offered = self.city.flu().is_vaccinating();
         page::set_value(
@@ -242,6 +252,8 @@ impl App {
             self.set_water_price(field);
         } else if field.has_attribute("data-cooling-centers") {
             self.set_cooling_centers(field);
+        } else if field.has_attribute("data-water-saving") {
+            self.set_water_saving(field);
         } else if field.has_attribute("data-vaccinations") {
             self.set_vaccinations(field);
         } else {
@@ -317,6 +329,19 @@ impl App {
             "Clinics and hospitals vaccinate people each autumn and winter."
         } else {
             "The city no longer pays for vaccinations."
+        };
+        self.say(text, Mood::Good);
+    }
+
+    fn set_water_saving(&mut self, field: &Element) {
+        let saves = page::value_of(field) == SAVING;
+        self.city.save_water(saves);
+        self.edited();
+        self.show_mood();
+        let text = if saves {
+            "Everyone has to save water now."
+        } else {
+            "Nobody has to save water."
         };
         self.say(text, Mood::Good);
     }

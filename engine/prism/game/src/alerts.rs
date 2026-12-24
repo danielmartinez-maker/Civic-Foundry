@@ -8,9 +8,9 @@ use prism_domain::obstructions::ObstructionKind;
 
 use crate::numbers::{fixed, plain, whole};
 use crate::overlays::Layer;
-use crate::panels::flu;
 use crate::panels::rows::money;
 use crate::panels::weather::heat_wave;
+use crate::panels::{drought, flu};
 
 /// Trouble that players should know about. The page tells of each once, until it is over.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,6 +68,14 @@ pub fn alerts(city: &City) -> Vec<Alert> {
     let heat = heat_wave(city);
     let remedy = Remedy::Panel("city", Some("weather"));
     tell(heat.is_some(), name, remedy, heat.unwrap_or_default());
+    let name = if city.drought().is_some() {
+        "drought"
+    } else {
+        "drought-forecast"
+    };
+    let news = drought::news(city);
+    let remedy = Remedy::Panel("city", Some("drought"));
+    tell(news.is_some(), name, remedy, news.unwrap_or_default());
     let name = if city.coming_flu().is_some() {
         "flu-forecast"
     } else {

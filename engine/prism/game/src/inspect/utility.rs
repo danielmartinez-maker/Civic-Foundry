@@ -8,6 +8,7 @@ use prism_city::water::SourceKind;
 
 use super::Inspection;
 use crate::numbers::{fixed, plain};
+use crate::panels::drought;
 use crate::panels::rows::capitalized;
 
 pub fn facility(city: &City, utility: &Utility) -> Inspection {
@@ -93,6 +94,7 @@ fn plant(city: &City, name: &str) -> Vec<String> {
                 water.alternate_delivered_units
             ),
         ]);
+        lines.push(drought::source(city, water.intake.map(|it| it.kind)));
         lines.extend(source(
             city,
             name,

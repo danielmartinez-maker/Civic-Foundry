@@ -3,10 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use prism_world::hydrology::Hydrology;
+use prism_world::js_math::round;
 use prism_world::terrain::SurfaceWater;
 use prism_world::world::World;
 use serde::Serialize;
 
+use crate::droughts::yield_left;
 use crate::road_groups::{RoadGroups, largest};
 use crate::utilities::{Consumer, Utilities, UtilityKind, WATER_CAPACITY, WATER_STORAGE, by_name};
 
@@ -40,13 +42,16 @@ pub struct Intake {
 /// Finds intakes. Drainage must not change while it is in use.
 pub struct Sources<'a> {
     world: &'a World,
+    /// From 0 for a usual year to 1 for the worst drought.
+    dryness: f64,
     has_channel: Vec<bool>,
 }
 
 impl<'a> Sources<'a> {
-    pub fn of(world: &'a World) -> Self {
+    pub fn of(world: &'a World, dryness: f64) -> Self {
         Self {
             world,
+            dryness,
             has_channel: channel_cells(world.hydrology()),
         }
     }
@@ -102,7 +107,8 @@ impl<'a> Sources<'a> {
             kind,
             cell: source,
             lift_meters,
-            source_yield_units: yielded.min(rated) as u64,
+            source_yield_units: round(yielded.min(rated) * yield_left(Some(kind), self.dryness))
+                as u64,
             pump_limit_units: (rated * strength.clamp(0.0, 1.0)).floor() as u64,
         })
     }
@@ -188,6 +194,7 @@ pub fn plan(
     let mut available = vec![0; groups.count()];
     // Plants at the same source share what it yields.
     let mut left_at_source = BTreeMap::new();
+    let well = round(WATER_CAPACITY as f64 * yield_left(None, sources.dryness)) as u64;
     let mut rows = Vec::with_capacity(plants.len());
     for plant in &plants {
         let group = groups.beside(plant.cell).first().copied();
@@ -197,7 +204,7 @@ pub fn plan(
             made = if plant.health.is_broken() {
                 0
             } else {
-                intake.map_or(WATER_CAPACITY, |intake| {
+                intake.map_or(well, |intake| {
                     let left = left_at_source
                         .entry(intake.cell)
                         .or_insert(intake.source_yield_units);
@@ -229,7 +236,7 @@ pub fn plan(
             Some(Customer {
                 main,
                 others,
-                demand: consumer.water_demand(),
+                demand: consumer.water_demand,
                 delivered: 0,
                 backup: 0,
             })
@@ -275,7 +282,7 @@ pub fn plan(
         .iter()
         .zip(customers)
         .map(|(consumer, customer)| {
-            let demand_units = consumer.water_demand();
+            let demand_units = consumer.water_demand;
             let backup = customer.as_ref().map_or(0, |customer| customer.backup);
             let delivered_units = customer.as_ref().map_or(0, |c| c.delivered + c.backup);
             BuildingWater {
