@@ -460,3 +460,41 @@ pub fn parcel_journey(city: &City, cell: usize) -> String {
         field("Y", "y", grid.height)
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closure_preview_reports_actual_search_work_without_changing_city() {
+        let city = City::living().ok().expect("populated city");
+        let grid = city.world.terrain().grid;
+        let roads = city.roads().cells();
+        let cells = roads
+            .iter()
+            .enumerate()
+            .filter(|(_, road)| road.is_some())
+            .find_map(|(from, _)| {
+                grid.sides(from)
+                    .find(|&to| roads[to].is_some())
+                    .map(|to| [from, to])
+            })
+            .expect("connected road");
+        let before = serde_json::to_vec(&city.saved()).expect("valid city save");
+        let reports = city.detours(cells).expect("road preview");
+        let text = closure(&city, cells);
+        for report in reports {
+            assert!(text.contains(&format!("{} directed links examined", report.examined)));
+        }
+        assert_eq!(text.matches("directed links examined").count(), 2);
+        assert!(text.contains("excluding turn rules and travel time"));
+        assert_eq!(
+            closure(&city, [cells[0], cells[0]]),
+            "This road link is no longer available."
+        );
+        assert_eq!(
+            serde_json::to_vec(&city.saved()).expect("valid city save"),
+            before
+        );
+    }
+}
