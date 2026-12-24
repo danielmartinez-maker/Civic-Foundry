@@ -23,7 +23,7 @@ const LEAST_TO_PACK: usize = 900_000;
 /// How many bytes become text at once.
 const CHUNK: usize = 16_384;
 
-const RECOVERY_HELP: &str = "Use Menu → Recover another stored copy to try an older browser slot.";
+const RECOVERY_HELP: &str = "Use Menu → Recover another stored copy to try another stored browser copy.";
 const NOT_KEPT: &str = "Browser storage could not save the city. This copy is available until you close or reload the game.";
 
 /// The slot chosen by the regular Load operation. Other slots are only
