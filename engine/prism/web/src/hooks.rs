@@ -6,7 +6,7 @@ use prism_city::city::City;
 use prism_game::scene::art::Catalog;
 use prism_game::scene::camera::Point;
 use prism_game::scene::daylight::hour;
-use prism_game::tools::{self, TOOLS};
+use prism_game::tools::TOOLS;
 use prism_world::terrain_generator::Preset;
 use prism_world::world::World;
 use serde_json::json;
@@ -141,8 +141,11 @@ impl Handle {
             [x, y] if x < width && y < height => Ok(y * width + x),
             _ => Err("no such cell"),
         };
-        let result = tools::drag(&mut app.city, spec, [index(from)?, index(to)?]);
+        let cells = [index(from)?, index(to)?];
+        let App { city, undo, .. } = &mut *app;
+        let result = undo.use_tool(city, spec, cells);
         app.edited();
+        app.show_undo();
         Ok(result?)
     }
 

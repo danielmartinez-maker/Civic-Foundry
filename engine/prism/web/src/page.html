@@ -589,14 +589,17 @@
         <strong data-tool-name>Inspect</strong>
         <span data-tool-hint>Click any cell or parcel to read it.</span>
       </div>
-      <div class="tool-filters" role="group" aria-label="Show construction tools">
-        <button type="button" data-filter="" aria-pressed="true">All tools</button>
-        <button type="button" data-filter="roads" aria-pressed="false">Roads</button>
-        <button type="button" data-filter="zones" aria-pressed="false">Zones</button>
-        <button type="button" data-filter="utilities" aria-pressed="false">Utilities</button>
-        <button type="button" data-filter="services" aria-pressed="false">Services</button>
-        <button type="button" data-filter="parks" aria-pressed="false">Parks</button>
-        <button type="button" data-filter="transit" aria-pressed="false">Transit</button>
+      <div class="tool-row">
+        <div class="tool-filters" role="group" aria-label="Show construction tools">
+          <button type="button" data-filter="" aria-pressed="true">All tools</button>
+          <button type="button" data-filter="roads" aria-pressed="false">Roads</button>
+          <button type="button" data-filter="zones" aria-pressed="false">Zones</button>
+          <button type="button" data-filter="utilities" aria-pressed="false">Utilities</button>
+          <button type="button" data-filter="services" aria-pressed="false">Services</button>
+          <button type="button" data-filter="parks" aria-pressed="false">Parks</button>
+          <button type="button" data-filter="transit" aria-pressed="false">Transit</button>
+        </div>
+        <button type="button" class="plate-btn undo" data-do="undo" data-testid="undo" aria-label="Nothing to undo (Ctrl+Z)" data-tooltip="Nothing to undo (Ctrl+Z)" disabled><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 4L3 9l5 5"/><path d="M3 9h11a6 6 0 0 1 0 12h-3"/></svg>Undo</button>
       </div>
       <div class="build-bar plate">
         <div class="tool-group" data-group="inspect">

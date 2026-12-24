@@ -199,3 +199,5 @@
 **Worth of a park** — how much a park adds for each resident who can walk to it along streets: less when it is crowded or the city does not pay its bills.
 
 **Debt service** — what the city pays its lenders in a month: interest and a part of the debt.
+
+**Undo** — taking the whole city back to just before the last edit on the map, with the time that has passed since.

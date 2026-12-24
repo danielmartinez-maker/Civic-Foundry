@@ -20,6 +20,7 @@ const TILT_STEP: f32 = 0.1;
 /// What has its own use for keys while it has the focus.
 const CONTROLS: &str =
     r#"button, input, select, textarea, [contenteditable="true"], [role="textbox"]"#;
+const FIELDS: &str = r#"input, select, textarea, [contenteditable="true"], [role="textbox"]"#;
 
 /// Something that takes longer than a click.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -189,8 +190,9 @@ impl App {
     /// Uses the tool from one cell to another.
     fn use_tool(&mut self, start: Cell, end: Cell) {
         let cells = [self.index(start), self.index(end)];
-        let result = tools::drag(&mut self.city, self.tool, cells);
+        let result = self.undo.use_tool(&mut self.city, self.tool, cells);
         self.edits += 1;
+        self.show_undo();
         let is_done = result.is_ok();
         let is_road = matches!(self.tool.tool, Tool::Road(_));
         if is_done && !is_road {
@@ -386,10 +388,19 @@ impl App {
     }
 
     pub fn key_down(&mut self, event: &KeyboardEvent, target: Option<&Element>) {
+        let key = event.key();
+        let is_plain = !event.alt_key() && !event.shift_key() && !event.repeat();
+        if (event.ctrl_key() || event.meta_key()) && is_plain && key.eq_ignore_ascii_case("z") {
+            // Fields undo what was typed into them.
+            if !target.is_some_and(|it| page::closest::<Element>(it, FIELDS).is_some()) {
+                event.prevent_default();
+                self.undo_edit();
+            }
+            return;
+        }
         if event.alt_key() || event.ctrl_key() || event.meta_key() || event.is_composing() {
             return;
         }
-        let key = event.key();
         if key == "Escape" {
             self.stop_flight();
             if !matches!(self.gesture, Some(Gesture::Move { .. })) {
