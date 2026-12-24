@@ -444,7 +444,8 @@ mod tests {
 
     #[test]
     fn parks_stand_on_level_ground_and_are_found() {
-        for kind in prism_city::parks::PARKS {
+        let names = ["pocket-park", "playground", "court"];
+        for (kind, name) in prism_city::parks::PARKS.into_iter().zip(names) {
             let mut city = City::starter().map_err(|it| it.0).expect("a city");
             let mut view = View::new(&city);
             let (width, height) = view.land.size();
@@ -457,7 +458,8 @@ mod tests {
             let things = view.standing.things();
             let middle = on_ground(x as f64, y as f64);
             let is_here = |it: &&Thing| {
-                !view.shelf.is_plant(it.model) && (it.at.truncate() - middle).length() < 0.5
+                view.shelf.name(it.model).contains(name)
+                    && (it.at.truncate() - middle).length() < 0.5
             };
             assert!(things.iter().any(|it| is_here(&it)), "{kind:?}");
         }
