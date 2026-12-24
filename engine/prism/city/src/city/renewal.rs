@@ -19,6 +19,7 @@ use crate::building_types::Typology;
 use crate::economy::names;
 use crate::land_prices::LandPrices;
 use crate::lots::{CELL_METERS, Lot, lot_id};
+use crate::parks::ParkAccess;
 use crate::projects::{Project, usual_land_value};
 use crate::renovation::{self, GUT, LIGHT, MAJOR, Quote};
 use crate::wear::{self, Care};
@@ -62,6 +63,7 @@ struct Tenancy {
 struct LandUse {
     prices: LandPrices,
     person_accessibility: f64,
+    parks: ParkAccess,
     interest_rate: f64,
     /// The first lot on each parcel.
     lots: HashMap<String, Lot>,
@@ -278,7 +280,7 @@ impl City {
         let (Some((parcel, zone)), Some(lot)) = (zoned, lot) else {
             return 0.0;
         };
-        let conditions = self.lot_conditions(lot, land_use.person_accessibility);
+        let conditions = self.lot_conditions(lot, land_use.person_accessibility, &land_use.parks);
         let prices = land_use.prices.at(lot.zone, &conditions);
         usual_land_value(zone) * clamp(prices.land_value_multiplier, 0.4, 2.0) * parcel.area_m2
             / (CELL_METERS * CELL_METERS)
@@ -295,6 +297,7 @@ impl City {
         Ok(LandUse {
             prices: self.land_prices(person_accessibility),
             person_accessibility,
+            parks: self.park_access(),
             interest_rate: clamp(interest_rate(&self.conditions.settlement), 0.0, 1.0),
             lots: first_lots.collect(),
         })
@@ -311,7 +314,7 @@ impl City {
             let parcel = building.parcel_ids.first()?;
             land_use.lots.get(parcel).copied()
         })?;
-        let conditions = self.lot_conditions(&lot, land_use.person_accessibility);
+        let conditions = self.lot_conditions(&lot, land_use.person_accessibility, &land_use.parks);
         let prices = land_use.prices.at(lot.zone, &conditions);
         Some(Place {
             rent_multiplier: prices.market_rent_multiplier,

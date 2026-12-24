@@ -450,11 +450,10 @@ area, court, outdoor fitness station, bicycle parking, trailhead, pocket park
 and dog run) share the
 vegetation atlas in slots 120–159. All existing plants and street furniture are
 unchanged. Geometry includes separate bicycle frames, tires, spokes and fittings.
-A module is a camera-facing one-tile scenic sprite, drawn in both renderers
-only on stable vacant, unzoned grass beside a local or collector road. Editing
-zoning or building across that space takes precedence over the scenery. The
-visuals do not confer recreation benefits, buildable facilities, bike trips or
-route access, and require no save migration.
+A module is a camera-facing one-tile sprite. Playgrounds, courts and pocket
+parks are drawn only where players built one; see [Parks](../PUB01_PARKS.md).
+The others are scenery on vacant, unzoned grass beside a local or collector
+road, which gives way to zones and buildings and has no effect on the city.
 
 Original meshes and material colors are authored for Civic Foundry; there are
 no stock models, logos or external textures. Rebuild the editable kit and its

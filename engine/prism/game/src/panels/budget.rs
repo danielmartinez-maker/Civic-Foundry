@@ -2,6 +2,7 @@
 
 use prism_city::budget::{Grade, operating_credit};
 use prism_city::city::City;
+use prism_city::parks::PARKS;
 use prism_city::roads::RoadKind;
 use prism_city::services::ServiceKind;
 use prism_city::transit::modes;
@@ -168,6 +169,7 @@ fn is_construction(reason: &str) -> bool {
     let road = built.strip_suffix(" road");
     built == "toll point"
         || ROADS.iter().any(|it| road == Some(it.name()))
+        || PARKS.iter().any(|it| built == it.definition().label)
         || UTILITIES.iter().any(|it| built == it.name())
         || ServiceKind::all().any(|it| built == it.label)
         || DEPOTS.iter().any(|&it| built == modes::depot(it).label)
@@ -213,10 +215,25 @@ pub fn cash_statement(city: &City) -> String {
         money(settlement.unpaid_operating_cost)
     ));
     format!(
-        "{}<dl>{rows}</dl>{operating}{}",
+        "{}<dl>{rows}</dl>{operating}{}{}",
         paragraph(window(&audit)),
+        parks(city),
         paragraph(credit(city))
     )
+}
+
+/// What parks cost, if there are any.
+fn parks(city: &City) -> String {
+    let access = city.park_access();
+    if access.list().is_empty() {
+        return String::new();
+    }
+    paragraph(format!(
+        "{}: {} upkeep each month, part of the operating bill. {} residents can walk to one.",
+        plural(access.list().len(), "park", "parks"),
+        money(city.parks().operating_cost()),
+        grouped(access.served().round(), 0, 0)
+    ))
 }
 
 /// Which payments were looked at.

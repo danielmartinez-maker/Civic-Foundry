@@ -9,6 +9,7 @@ mod ground;
 mod homes;
 pub mod journey;
 pub mod parcel;
+mod park;
 mod project;
 pub mod property;
 mod service;
@@ -54,6 +55,9 @@ pub fn cell(city: &mut City, cell: usize) -> Inspection {
     let mut utilities = city.utilities().list().iter();
     if let Some(found) = utilities.find(|it| it.cell == cell) {
         return utility::facility(city, found);
+    }
+    if city.parks().at(cell).is_some() {
+        return park::park(city, cell);
     }
     match city.roads().cells()[cell] {
         Some(road) => ground::road(city, cell, road),

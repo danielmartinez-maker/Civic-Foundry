@@ -178,12 +178,12 @@
   justify-content: center;
   row-gap: 10px;
 }
-.tool-group { padding: 0 .52vw; }
+.tool-group { padding: 0 .45vw; }
 .tool-group + .tool-group { border-left: 1px solid #ffffff55; }
-.tool-group-tiles { gap: .45vw; }
+.tool-group-tiles { gap: .35vw; }
 .tool-tile {
-  width: clamp(32px, 3.42vw, 50px);
-  height: clamp(32px, 3.42vw, 50px);
+  width: clamp(32px, 2.95vw, 50px);
+  height: clamp(32px, 2.95vw, 50px);
   border-radius: 50%;
   background: linear-gradient(#ffffff42, transparent 65%), var(--tile);
   border: 2px solid #ffffffd9;
@@ -230,7 +230,7 @@
   .brand-plate { display: none; }
   .topbar { padding: 6px; gap: 6px; }
   .counter strong { font-size: 18px; }
-  .tool-tile { width: 3.4vw; height: 3.4vw; }
+  .tool-tile { width: 2.95vw; height: 2.95vw; }
   .tool-tile kbd { display: none; }
   .filtered .tool-tile { width: 92px; }
   .drawer { width: calc(100vw - 380px); }

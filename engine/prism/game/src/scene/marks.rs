@@ -47,6 +47,7 @@ fn block_colors(block: Block) -> [u32; 4] {
         Block::Construction => [0xd3_b67c, 0x9e_8152, 0xb8_9a62, EDGES],
         Block::Civic => [0xd9_edf0, 0x79_a8af, 0x96_bdc2, 0x24_4248],
         Block::Utility => [0xe6_d6a7, 0x9e_8950, 0xbb_a66b, 0x40_3a27],
+        Block::Park => [0x8c_c26a, 0x4f_7d3c, 0x64_9a4b, 0x24_3a1e],
     }
 }
 

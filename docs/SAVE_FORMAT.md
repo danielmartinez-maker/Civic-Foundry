@@ -43,6 +43,10 @@ The save format tells the game how to read a file. It is not a feature counter o
 
 Against these rules, V32, V33 and V34 would not have needed a new number, because a missing field simply means no bans, no history and no isolated feeders. V31 would have, because older cities need their building permissions worked out. That growth is why the [count restarted at format 1](superpowers/specs/2026-12-22-save-version-reset-design.md).
 
+<a id="parks"></a>
+
+**Parks.** `parks` lists the parks that players built: `x`, `y` and `kind` (`pocket-park`, `playground` or `sports-court`), by cell. A save without it has no parks, and a city without parks leaves it out. A park off the map, on a road, on ground where nothing can be built, on a zone, on something else that stands there or in the same cell as another park makes the save invalid. A settlement has `parkOperatingCost` if parks cost anything; without it they cost nothing. See [Parks](PUB01_PARKS.md).
+
 ## Road tolls
 
 ```ts

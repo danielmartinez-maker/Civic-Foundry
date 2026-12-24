@@ -41,6 +41,9 @@ pub struct LandPrices {
     pub industrial: ZonePrices,
 }
 
+/// How much the best parks add to the quality of a neighborhood.
+const PARKS_GAIN: f64 = 0.25;
+
 /// What a lot is like. Accessibilities, qualities and the ratio go from 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,6 +96,12 @@ impl LotConditions {
             construction_cost_index: clamp(cost_index, 0.85, 1.5),
             max_intensity: policy.max_intensity(zone, base),
         }
+    }
+
+    /// The same lot with parks nearby. `worth` is what those are worth, from 0 to 1.
+    pub fn with_parks(mut self, worth: f64) -> Self {
+        self.neighborhood_quality = clamp01(self.neighborhood_quality + worth * PARKS_GAIN);
+        self
     }
 }
 
