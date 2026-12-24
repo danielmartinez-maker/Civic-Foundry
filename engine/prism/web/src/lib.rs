@@ -13,6 +13,7 @@ mod layers;
 mod map;
 mod menu;
 mod page;
+mod solid;
 mod storage;
 mod transit;
 

@@ -14,6 +14,9 @@ const ZOOM_IN: f64 = 1.12;
 const ZOOM_OUT: f64 = 0.89;
 /// How far an arrow key moves the map, in pixels.
 const KEY_STEP: f64 = 28.0;
+/// The same in 3D, as a share of the distance.
+const SOLID_STEP: f32 = 0.08;
+const TILT_STEP: f32 = 0.1;
 /// What has its own use for keys while it has the focus.
 const CONTROLS: &str =
     r#"button, input, select, textarea, [contenteditable="true"], [role="textbox"]"#;
@@ -24,6 +27,8 @@ pub enum Gesture {
     Move {
         pointer: i32,
         from: Point,
+        /// Turns and tilts the view in 3D instead.
+        is_turn: bool,
     },
     Road {
         pointer: i32,
@@ -70,12 +75,18 @@ impl App {
     }
 
     fn cell_at(&self, event: &PointerEvent) -> Option<Cell> {
-        let at = self.on_map(event.client_x(), event.client_y());
+        self.cell_on_map(self.on_map(event.client_x(), event.client_y()))
+    }
+
+    fn cell_on_map(&self, at: Point) -> Option<Cell> {
+        if self.is_solid {
+            return self.solid_cell(at);
+        }
         self.show.camera.cell_at(at, self.lay())
     }
 
     /// The middle of the map on the page.
-    fn middle(&self) -> Point {
+    pub fn middle(&self) -> Point {
         let place = self.canvas.get_bounding_client_rect();
         Point::new(place.width() / 2.0, place.height() / 2.0)
     }
@@ -83,6 +94,10 @@ impl App {
     /// Moves the camera to a cell, at once or in a short flight.
     pub fn look_at(&mut self, (x, y): Cell, is_flight: bool) {
         let start = (is_flight && !self.is_still()).then(crate::app::now);
+        if self.is_solid {
+            self.solid_look_at((x, y), start);
+            return;
+        }
         let (lay, middle) = (self.lay(), self.middle());
         let target = Point::new(x as f64, y as f64);
         self.show.camera.focus_on(target, lay, middle, start);
@@ -94,6 +109,11 @@ impl App {
     }
 
     pub fn turn_map(&mut self, is_clockwise: bool) {
+        if self.is_solid {
+            let start = (!self.is_still()).then(crate::app::now);
+            self.solid_quarter(is_clockwise, start);
+            return;
+        }
         let middle = self.middle();
         self.show.rotate(is_clockwise, middle);
     }
@@ -201,11 +221,16 @@ impl App {
         self.tool_button = None;
         let (pointer, button) = (event.pointer_id(), event.button());
         if (0..=2).contains(&button) {
-            self.show.camera.cancel_focus();
+            self.stop_flight();
         }
         if button == 1 || button == 2 {
-            let from = Point::new(event.client_x().into(), event.client_y().into());
-            self.gesture = Some(Gesture::Move { pointer, from });
+            let from = self.on_map(event.client_x(), event.client_y());
+            let is_turn = self.is_solid && (button == 1 || event.shift_key());
+            self.gesture = Some(Gesture::Move {
+                pointer,
+                from,
+                is_turn,
+            });
             let _ = self.canvas.set_pointer_capture(pointer);
             return;
         }
@@ -236,10 +261,24 @@ impl App {
     pub fn pointer_move(&mut self, event: &PointerEvent) {
         let own = Some(event.pointer_id());
         match self.gesture.filter(|it| it.pointer() == own) {
-            Some(Gesture::Move { pointer, from }) => {
-                let to = Point::new(event.client_x().into(), event.client_y().into());
-                self.show.camera.move_by(to - from);
-                self.gesture = Some(Gesture::Move { pointer, from: to });
+            Some(Gesture::Move {
+                pointer,
+                from,
+                is_turn,
+            }) => {
+                let to = self.on_map(event.client_x(), event.client_y());
+                if is_turn {
+                    self.solid_turn_by(from, to);
+                } else if self.is_solid {
+                    self.solid_drag(from, to);
+                } else {
+                    self.show.camera.move_by(to - from);
+                }
+                self.gesture = Some(Gesture::Move {
+                    pointer,
+                    from: to,
+                    is_turn,
+                });
             }
             Some(Gesture::Zone {
                 pointer,
@@ -258,7 +297,32 @@ impl App {
                     self.path = path.into_iter().map(place).collect();
                 }
             }
-            None => {}
+            None => {
+                self.pointed = Some(self.on_map(event.client_x(), event.client_y()));
+            }
+        }
+    }
+
+    pub fn pointer_left(&mut self, _: &PointerEvent) {
+        self.pointed = None;
+    }
+
+    /// Stays where the camera is.
+    fn stop_flight(&mut self) {
+        match self.in_solid() {
+            Some(solid) => solid.stop(),
+            None => self.show.camera.cancel_focus(),
+        }
+    }
+
+    /// Goes by steps of a key, to the right and ahead.
+    fn step(&mut self, right: f32, ahead: f32) {
+        match self.in_solid() {
+            Some(solid) => solid.go(right * SOLID_STEP, ahead * SOLID_STEP),
+            None => {
+                let by = Point::new(f64::from(-right) * KEY_STEP, f64::from(ahead) * KEY_STEP);
+                self.show.camera.move_by(by);
+            }
         }
     }
 
@@ -305,7 +369,11 @@ impl App {
             ZOOM_OUT
         };
         let at = self.on_map(event.client_x(), event.client_y());
-        self.show.camera.zoom_by(factor, at);
+        if self.is_solid {
+            self.solid_zoom(factor, at);
+        } else {
+            self.show.camera.zoom_by(factor, at);
+        }
     }
 
     /// Gives the focus back to the button of the tool that was picked with the keyboard.
@@ -323,7 +391,7 @@ impl App {
         }
         let key = event.key();
         if key == "Escape" {
-            self.show.camera.cancel_focus();
+            self.stop_flight();
             if !matches!(self.gesture, Some(Gesture::Move { .. })) {
                 self.cancel_gesture();
             }
@@ -344,7 +412,6 @@ impl App {
                 self.pick_tool(spec.id);
             }
         }
-        let step = |x: f64, y: f64| Point::new(x * KEY_STEP, y * KEY_STEP);
         match key.as_str() {
             "Home" => {
                 event.prevent_default();
@@ -357,10 +424,21 @@ impl App {
                 let is_paused = self.city.speed() == 0.0;
                 self.set_speed(if is_paused { 1.0 } else { 0.0 });
             }
-            "ArrowLeft" => self.show.camera.move_by(step(1.0, 0.0)),
-            "ArrowRight" => self.show.camera.move_by(step(-1.0, 0.0)),
-            "ArrowUp" => self.show.camera.move_by(step(0.0, 1.0)),
-            "ArrowDown" => self.show.camera.move_by(step(0.0, -1.0)),
+            "ArrowLeft" => self.step(-1.0, 0.0),
+            "ArrowRight" => self.step(1.0, 0.0),
+            "ArrowUp" => self.step(0.0, 1.0),
+            "ArrowDown" => self.step(0.0, -1.0),
+            "PageUp" | "PageDown" => {
+                let by = if key == "PageUp" {
+                    TILT_STEP
+                } else {
+                    -TILT_STEP
+                };
+                if let Some(solid) = self.in_solid() {
+                    event.prevent_default();
+                    solid.tilt(by);
+                }
+            }
             _ => {}
         }
     }
@@ -392,8 +470,11 @@ impl App {
         if !event.shift_key() {
             return false;
         }
-        let camera = &self.show.camera;
-        let first = || camera.cell_at(self.middle(), self.lay());
+        let turn = match &self.solid {
+            Some(solid) if self.is_solid => solid.quarter(),
+            _ => self.show.camera.turn(),
+        };
+        let first = || self.cell_on_map(self.middle());
         let Some((start, end)) = drag.or_else(|| {
             let cell = self.selected.or_else(first)?;
             Some((cell, cell))
@@ -402,7 +483,7 @@ impl App {
         };
         let grid = &self.city.world.terrain().grid;
         let (x, y) = end;
-        let next = match (arrow + 4 - camera.turn()) % 4 {
+        let next = match (arrow + 4 - turn) % 4 {
             0 => Some((x + 1, y)),
             1 => Some((x, y + 1)),
             2 => x.checked_sub(1).map(|x| (x, y)),

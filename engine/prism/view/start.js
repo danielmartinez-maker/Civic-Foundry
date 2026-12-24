@@ -24,6 +24,8 @@ const SLIDER_KEYS = /^(Arrow|Page|Home|End)/;
 const isStill = new URLSearchParams(location.search).has("still");
 
 let city;
+/** Chrome gives no name, but who made the card and its family. */
+let card = "";
 let speed = 0;
 let due = 0;
 let last = 0;
@@ -90,7 +92,7 @@ function count(ms) {
   const clock = `${Math.floor(hour)}:${String(Math.floor((hour % 1) * 60)).padStart(2, "0")}`;
   find("numbers").textContent =
     `${Math.round(1000 / mean)} pictures per second, ${(thousands / 1000).toFixed(1)} million triangles. ` +
-    `${standing.toLocaleString()} things, ${driving.toLocaleString()} vehicles. ${clock}. ${city.card()}`;
+    `${standing.toLocaleString()} things, ${driving.toLocaleString()} vehicles. ${clock}. Graphics: ${card || "unknown"}.`;
 }
 
 function frame(now) {
@@ -230,6 +232,11 @@ try {
   await load({
     module_or_path: new URL("./prism_view_bg.wasm", import.meta.url),
   });
+  const adapter = await navigator.gpu.requestAdapter({
+    powerPreference: "high-performance",
+  });
+  const { vendor, architecture, description } = adapter?.info ?? {};
+  card = description || [vendor, architecture].filter(Boolean).join(" ");
   [canvas.width, canvas.height] = size();
   try {
     city = await CityView.start(canvas);

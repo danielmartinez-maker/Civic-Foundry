@@ -26,7 +26,16 @@ await access(join(root, "dist", "index.html")).catch(() => {
   throw new Error("There is no build of the game. Run `npm run build` first.");
 });
 const release = ["--release", "--locked", "--target-dir", built];
-cargo("build", "-p", "prism-view", "--target", target, ...release);
+cargo(
+  "build",
+  "-p",
+  "prism-view",
+  "--features",
+  "page",
+  "--target",
+  target,
+  ...release,
+);
 const out = join(root, "dist", "view");
 await rm(out, { recursive: true, force: true });
 await mkdir(out);

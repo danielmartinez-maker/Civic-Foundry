@@ -121,7 +121,9 @@ impl App {
         self.pick_tool("inspect");
         self.selected = Some(target.cell);
         let zoom = self.show.camera.zoom();
-        if zoom < FINDER_ZOOM {
+        if let Some(solid) = self.in_solid() {
+            solid.come_near();
+        } else if zoom < FINDER_ZOOM {
             let corner = Point::new(0.0, 0.0);
             self.show.camera.zoom_by(FINDER_ZOOM / zoom, corner);
         }
