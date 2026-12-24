@@ -321,6 +321,9 @@ pub struct Financials {
     pub input_cost: f64,
     pub wage_cost: f64,
     pub utility_cost: f64,
+    /// What the firm paid the city for water already. Absent if it is nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub water_cost: f64,
     pub tax_cost: f64,
     pub logistics_cost: f64,
     pub shortage_penalty: f64,
@@ -382,6 +385,9 @@ pub struct Statement {
     pub payroll: i64,
     pub rent: i64,
     pub utilities: i64,
+    /// Paid to the city when meters are read. Absent if it is nothing.
+    #[serde(default, skip_serializing_if = "is_no_money")]
+    pub water: i64,
     pub logistics: i64,
     pub taxes: i64,
     pub interest: i64,
@@ -395,4 +401,12 @@ pub struct SavedUnemployment {
     pub last_tick: Option<u64>,
     /// Ticks without work, and for how many people. The longest is first.
     pub cohorts: Vec<(u64, u64)>,
+}
+
+fn is_nothing(value: &f64) -> bool {
+    *value == 0.0
+}
+
+fn is_no_money(cents: &i64) -> bool {
+    *cents == 0
 }

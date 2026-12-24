@@ -238,6 +238,30 @@ def check_bonds(game) -> None:
     page.get_by_test_id("tab-budget").click()
 
 
+def check_water_charges(game) -> None:
+    """Homes pay for their water, and the city gets the money each month."""
+    page = game.page
+    page.get_by_test_id("tab-budget").click()
+    status = page.get_by_test_id("water-status")
+    expect(status).to_contain_text("Water is free.")
+    assert "waterCharges" not in game.save()
+    price = page.get_by_test_id("water-price")
+    price.select_option("0.25")
+    expect(page.locator("#notification")).to_contain_text("Everyone now pays $0.25")
+    assert game.save()["waterCharges"]["price"] == 0.25
+    game.step(100)
+    save = game.save()
+    assert save["economy"]["lastSettlement"]["waterRevenue"] > 0
+    expect(status).to_contain_text("Last settlement: $")
+    game.load(save)
+    expect(price).to_have_value("0.25")
+    price.select_option("1")
+    expect(status).to_contain_text("too expensive")
+    price.select_option("0")
+    expect(page.locator("#notification")).to_contain_text("Water is now free.")
+    page.get_by_test_id("tab-budget").click()
+
+
 def check_saves(game) -> None:
     page = game.page
     notice = page.locator("#notification")
@@ -329,6 +353,7 @@ def main() -> None:
         check_parks(game)
         check_tolls(game)
         check_bonds(game)
+        check_water_charges(game)
         check_saves(game)
         check_road_alerts(game)
         check_roundabouts(game)

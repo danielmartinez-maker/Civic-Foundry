@@ -302,7 +302,10 @@ fn largest_cost(values: &Financials) -> Trouble {
         (Trouble::LogisticsCost, values.logistics_cost),
         (Trouble::ShortagePenalty, values.shortage_penalty),
         (Trouble::TaxBurden, values.tax_cost),
-        (Trouble::UtilityCost, values.utility_cost),
+        (
+            Trouble::UtilityCost,
+            values.utility_cost + values.water_cost,
+        ),
         (Trouble::WageCost, values.wage_cost),
     ];
     let larger = |best: (Trouble, f64), cost: (Trouble, f64)| {

@@ -409,7 +409,22 @@
           <input data-service-budget="garbage" data-testid="budget-garbage" type="number" min="50" max="150" step="5" value="100">
           <b>%</b>
         </label>
-      </div> <section class="panel-section" aria-labelledby="bonds-heading">
+      </div> <section class="panel-section" aria-labelledby="water-heading">
+        <h3 id="water-heading">Water charges</h3>
+        <p class="legend">Residents and businesses pay for the water that their meter shows. Those who lack the money borrow it.</p>
+        <label class="field-row">
+          <span>Price per unit</span>
+          <select data-water-price data-testid="water-price">
+            <option value="0" selected>Free</option>
+            <option value="0.05">$0.05</option>
+            <option value="0.1">$0.10</option>
+            <option value="0.25">$0.25</option>
+            <option value="0.5">$0.50</option>
+            <option value="1">$1.00</option>
+          </select>
+        </label>
+        <p data-water-status data-testid="water-status" role="status"></p>
+      </section> <section class="panel-section" aria-labelledby="bonds-heading">
         <h3 id="bonds-heading">Bonds</h3>
         <p class="legend">Borrow money now and pay it back each month, with interest. Lenders look at income and debt.</p>
         <p data-bond-status data-testid="bond-status"></p>

@@ -7,7 +7,7 @@ The city can borrow money at once and pay it back month by month. The panel **Bu
 | Rule | Value |
 | --- | --- |
 | Smallest bond | $10,000, in whole dollars |
-| Most that a city can owe when it borrows | $50,000 and 24 months of taxes, fares and tolls, as in the last settlement |
+| Most that a city can owe when it borrows | $50,000 and 24 months of taxes, fares, tolls and water charges, as in the last settlement |
 | Bonds at once | 12 |
 
 Lenders refuse a city that did not pay all its operating costs or all its debt service in the last settlement.

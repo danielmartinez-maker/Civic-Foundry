@@ -15,14 +15,15 @@ pub struct Bill {
     pub taxes: f64,
     pub fares: f64,
     pub tolls: f64,
+    pub water: f64,
     pub utilities: f64,
     pub services: f64,
     pub transit: f64,
     pub parks: f64,
 }
 
-/// Collects taxes, fares and tolls, then pays as much of the bill as the city can, and with
-/// what is left the lenders.
+/// Collects taxes, fares, tolls and water charges, then pays as much of the bill as the
+/// city can, and with what is left the lenders.
 pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settlement {
     treasury.credit(bill.taxes, "Recurring tax revenue".into());
     if bill.fares > 0.0 {
@@ -30,6 +31,9 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
     }
     if bill.tolls > 0.0 {
         treasury.credit(bill.tolls, "Road toll revenue".into());
+    }
+    if bill.water > 0.0 {
+        treasury.credit(bill.water, "Water charges".into());
     }
     let cost = bill.utilities + bill.services + bill.transit + bill.parks;
     let paid = f64::min(cost, treasury.balance());
@@ -53,11 +57,12 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
         park_operating_cost: bill.parks,
         transit_fare_revenue: bill.fares,
         toll_revenue: bill.tolls,
+        water_revenue: bill.water,
         paid_operating_cost: paid,
         unpaid_operating_cost: cost - paid,
         debt_service_cost: debt.due,
         unpaid_debt_service: debt.due - debt.paid,
-        net_recurring_balance: bill.taxes + bill.fares + bill.tolls - cost - debt.due,
+        net_recurring_balance: bill.taxes + bill.fares + bill.tolls + bill.water - cost - debt.due,
         cash_balance: treasury.balance(),
     }
 }
@@ -130,6 +135,7 @@ fn operating_grade(settlement: &Settlement) -> Grade {
         settlement.tax_revenue,
         settlement.transit_fare_revenue,
         settlement.toll_revenue,
+        settlement.water_revenue,
     ];
     if [due, unpaid, cash, paid, debt, unpaid_debt]
         .into_iter()
@@ -138,7 +144,7 @@ fn operating_grade(settlement: &Settlement) -> Grade {
         || !net.is_finite()
         || due - paid != unpaid
         || unpaid_debt > debt
-        || income[0] + income[1] + income[2] - due - debt != net
+        || income[0] + income[1] + income[2] + income[3] - due - debt != net
     {
         Grade::Invalid
     } else if unpaid > 0.0 || unpaid_debt > 0.0 {
@@ -167,6 +173,8 @@ pub struct Appeal {
     pub affordability: f64,
     /// What parks are worth to residents on average.
     pub parks: f64,
+    /// See `WaterCharges::appeal`.
+    pub water_price: f64,
 }
 
 impl Appeal {
@@ -187,7 +195,7 @@ impl Appeal {
         } else {
             score
         };
-        clamp01(score * (0.85 + 0.15 * self.affordability))
+        clamp01(score * (0.85 + 0.15 * self.affordability) * self.water_price)
     }
 }
 
@@ -207,6 +215,7 @@ mod tests {
             taxes: 0.0,
             fares: 0.0,
             tolls: 0.0,
+            water: 0.0,
             utilities: 0.0,
             services: 0.0,
             transit: 0.0,
@@ -235,7 +244,8 @@ mod tests {
             operating_credit(&settle(&mut treasury, &bill, &mut Bonds::default())).grade,
             Grade::Stable
         );
-        bill.tolls = 1.0;
+        bill.tolls = 0.5;
+        bill.water = 0.5;
         let funded = settle(&mut treasury, &bill, &mut Bonds::default());
         assert_eq!(operating_credit(&funded).grade, Grade::Strong);
         assert_eq!(treasury.balance(), 100.0);
@@ -283,6 +293,7 @@ mod tests {
             taxes: 50.0,
             fares: 0.0,
             tolls: 0.0,
+            water: 0.0,
             utilities: 60.0,
             services: 20.0,
             transit: 0.0,
@@ -308,6 +319,7 @@ mod tests {
             service_quality: 1.0,
             affordability: 1.0,
             parks: 0.0,
+            water_price: 1.0,
         };
         assert_eq!(good.attractiveness(), 1.0);
         let dry = Appeal { water: 0.4, ..good };

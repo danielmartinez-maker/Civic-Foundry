@@ -185,6 +185,12 @@ impl City {
         Some(share)
     }
 
+    /// The water that each building got when it last flowed.
+    pub(super) fn water_readings(&self) -> &[BuildingWater] {
+        let past = self.passes.water.as_ref();
+        past.map_or(&[], |past| &past.pass.buildings)
+    }
+
     /// The water that the building in a cell got, and when. `None` if that is not known
     /// for the roads and utilities that are there now.
     pub fn water_meter(&self, cell: usize) -> Option<(u64, BuildingWater)> {

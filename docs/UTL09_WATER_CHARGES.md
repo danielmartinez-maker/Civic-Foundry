@@ -1,0 +1,36 @@
+# Water charges
+
+The city can charge for water. The panel **Budget → Water charges** has one price for the whole city, from free to $1.00 for each unit. New cities and older saves start with free water, and go on exactly as before until a player sets a price.
+
+**What is charged.** Water flows every ten ticks, five times a month. Each time, the [water meter](UTL04_POTABLE_PROPERTY_METER.md) of a building shows what really arrived, and those who use it pay for that at once. Water that did not arrive costs nothing. No sums of water are kept: a bill is always the reading of that moment times the price.
+
+**Who pays.** Each person who lives in a building and each job that is filled there pays the same share, as if the building were full. Nobody pays for the share of empty homes and jobs, so the city earns less from half-empty buildings. If more people live there than it has room for, they share all the water.
+
+**From what money.** Everyone pays in whole cents from their own accounts:
+
+| Who | Pays from | If that is not enough |
+| --- | --- | --- |
+| Households | Savings | They borrow, as for any other cost |
+| Firms | Cash | They borrow from lenders, as for any other cost |
+
+So the city always gets the whole bill, and unpaid bills turn into private debt instead of arrears. Water counts as a cost in the margin and profit of a firm. Firms that owe more than their limit go bankrupt, which happens more often if water is dear.
+
+**What the city gets.** The money waits until the next settlement, which posts it as "Water charges". It counts as recurring income: for the monthly balance, the rating and the limit for bonds.
+
+**What is a good price.** A water plant costs $170 each month and delivers 750 units if it runs full, so it breaks even at about $0.25. People accept that. Above it, the city becomes less attractive to newcomers, by up to 15% at $1.00. In the living starter town, 5,000 ticks at one price gave:
+
+| Price | Income each month | Bankrupt firms |
+| --- | --- | --- |
+| Free | $0 | 72 |
+| $0.05 | $33 | 73 |
+| $0.25 | $164 | 85 |
+| $0.50 | $327 | 101 |
+| $1.00 | $655 | 106 |
+
+**What players can read.** The panel compares the income to what water plants cost. The Inspector shows the monthly bill of a building and how much of its water is paid for, and what a firm paid in its last cycle.
+
+**Who owns it.** `WaterCharges` in `engine/prism/city/src/water_charges.rs` owns the price and the money that the treasury has not got yet. `city/src/city/water_charges.rs` reads the meters and asks `Households` and the `Ledger` of firms to pay. Cash of the city only moves through `Treasury`.
+
+**Saves.** Optional fields, without a new format. See [the save format](SAVE_FORMAT.md#water-charges).
+
+**Not there yet.** Different prices for homes and firms or by district, a base fee, discounts for poor households, cutting off those who do not pay, and charges for sewage.

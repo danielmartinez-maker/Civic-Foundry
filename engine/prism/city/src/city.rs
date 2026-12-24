@@ -82,6 +82,7 @@ use crate::treasury::Treasury;
 use crate::upkeep::{Asset, RenewalQuote};
 use crate::utilities::{Consumer, InvalidUtilities, Utilities, UtilityKind};
 use crate::water::{self, Sources, WaterPass};
+use crate::water_charges::{InvalidWaterCharges, WaterCharges};
 use crate::zones::{MisplacedZone, ZoneKind, Zones};
 use passes::Passes;
 pub use passes::{PlantView, SourceShare, Waterworks};
@@ -105,6 +106,7 @@ pub mod streets;
 mod tick;
 mod transit;
 mod travel;
+mod water_charges;
 
 pub use renewal::RenewalReport;
 pub use transit::PlaceDepotRefusal;
@@ -175,6 +177,8 @@ pub enum CityError {
     Parks = 25,
     /// Debts that no city can have.
     Bonds = 26,
+    /// A price of water or money from it that cannot be.
+    WaterCharges = 27,
 }
 
 impl From<P2AError> for CityError {
@@ -318,6 +322,12 @@ impl From<InvalidWaste> for CityError {
 impl From<InvalidBonds> for CityError {
     fn from(_: InvalidBonds) -> Self {
         Self::Bonds
+    }
+}
+
+impl From<InvalidWaterCharges> for CityError {
+    fn from(_: InvalidWaterCharges) -> Self {
+        Self::WaterCharges
     }
 }
 
@@ -521,6 +531,7 @@ pub struct City {
     parking: Parking,
     tolls: Tolls,
     bonds: Bonds,
+    water_charges: WaterCharges,
     /// Zoning rules that parcels have of their own, by parcel.
     parcel_rules: BTreeMap<String, SavedParcelRules>,
     /// Always built from `roads`, as are the groups.
@@ -652,6 +663,7 @@ impl City {
         let travel_report = travel.report(&transit, |line| with_ledgers.contains(&line));
         let parking = Parking::load(saved.parking, grid, roads.cells())?;
         let bonds = Bonds::load(&saved.bonds)?;
+        let water_charges = WaterCharges::load(saved.water_charges)?;
         let tolls = Tolls::load(saved.tolls, grid, roads.cells())?;
         let places = Places {
             grid,
@@ -759,6 +771,7 @@ impl City {
             parking,
             tolls,
             bonds,
+            water_charges,
             parcel_rules,
             junctions,
             traffic,
@@ -1554,6 +1567,7 @@ impl City {
             taxes: self.conditions.revenue.total,
             fares: input.transit_fares,
             tolls: self.tolls.settle(),
+            water: self.water_charges.settle(),
             utilities: self.utilities.operating_cost(),
             services: self.services.total_operating_cost(),
             transit: input.transit_cost,
@@ -1577,6 +1591,7 @@ impl City {
             service_quality: self.service_quality(ZoneKind::Residential),
             affordability: affordability.affordability_index,
             parks: self.park_access().share(),
+            water_price: self.water_charges.appeal(),
         };
         self.grow(appeal.attractiveness());
         self.price_homes(input.person_accessibility);

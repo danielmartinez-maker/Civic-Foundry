@@ -403,6 +403,17 @@ impl Economy {
         self.firms.values()
     }
 
+    /// Lets firms pay the city for water, at a price for each job that is filled in a
+    /// cell. Returns the cents.
+    pub(crate) fn pay_for_water(&mut self, price: impl Fn(usize) -> f64) -> i64 {
+        let mut total = 0;
+        for firm in self.firms.values_mut().filter(|firm| firm.is_open()) {
+            let due = price(firm.cell) * f64::from(firm.filled_jobs);
+            total += self.ledger.pay_for_water(firm, due);
+        }
+        total
+    }
+
     /// What firms paid and owe altogether.
     pub fn ledger(&self) -> &Ledger {
         &self.ledger
@@ -680,6 +691,7 @@ impl Economy {
                 - values.input_cost
                 - values.wage_cost
                 - values.utility_cost
+                - values.water_cost
                 - values.tax_cost
                 - values.logistics_cost
                 - values.shortage_penalty;
