@@ -19,6 +19,7 @@ use crate::property::{
     SavedConstructionFinance, SavedDisplacements, SavedHomeMarket, SavedLandMarket, SavedMortgages,
     SavedPlanning, SavedProperty, SavedPropertyLedger,
 };
+use crate::tolls::SavedTolls;
 use crate::transit::{
     SavedFleet, SavedLedgers, SavedLines, SavedPassengers, SavedTransit, SavedTransitVehicles,
 };
@@ -315,6 +316,13 @@ pub struct Transportation {
     pub dynamic_routing: SavedRouting,
     pub incidents: SavedObstructions,
     pub parking: SavedParking,
+    /// Absent if there never were any.
+    #[serde(
+        default,
+        deserialize_with = "not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub tolls: Option<SavedTolls>,
 }
 
 /// How long streets took when the game last looked.
@@ -643,6 +651,10 @@ pub struct SavedRevenue {
     pub total: f64,
 }
 
+fn is_zero(amount: &f64) -> bool {
+    *amount == 0.0
+}
+
 /// What the city earned and paid in a round.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -654,6 +666,9 @@ pub struct Settlement {
     pub service_operating_cost: f64,
     pub transit_operating_cost: f64,
     pub transit_fare_revenue: f64,
+    /// Absent if there was none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub toll_revenue: f64,
     pub paid_operating_cost: f64,
     pub unpaid_operating_cost: f64,
     pub net_recurring_balance: f64,
@@ -1281,6 +1296,8 @@ pub struct ImportedCity {
     /// Saves before V28 have none.
     pub wear: Option<Vec<SavedWear>>,
     pub parking: SavedParking,
+    /// Absent if there never were any.
+    pub tolls: Option<SavedTolls>,
     pub traffic: SavedTraffic,
     pub transit: SavedTransit,
     pub travel: SavedTravel,
@@ -1454,6 +1471,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         dynamic_routing: routing,
         incidents: obstructions,
         parking,
+        tolls,
     } = read_transportation(marker, save.transportation_3r)?;
     let wear = since(marker, FIRST_WITH_WEAR, "pavementWear", save.pavement_wear)?;
     let property = SavedProperty {
@@ -1550,6 +1568,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         obstructions,
         wear,
         parking,
+        tolls,
         traffic: save.traffic,
         transit,
         travel,

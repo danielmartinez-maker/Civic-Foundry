@@ -42,7 +42,9 @@ impl City {
         let effects = self.obstructions.effects(&self.network, self.tick);
         let others = self.other_loads();
         let junctions = &self.junctions;
-        let mut planner = Planner::new(&self.network, junctions, &effects, others, self.tick);
+        let tolls = self.tolls.prices(&self.network);
+        let planner = Planner::new(&self.network, junctions, &effects, others, self.tick);
+        let mut planner = planner.with_tolls(&tolls);
         self.traffic.forecast(&mut planner, &self.network);
         let scene = Scene {
             streets: Streets {
@@ -59,6 +61,7 @@ impl City {
             traffic: &mut self.traffic,
             transit: &mut self.transit,
             parking: &mut self.parking,
+            tolls: &tolls,
         };
         let demand = Demand::of(&self.residents, &self.households);
         self.travel.run(self.tick, &places, &demand, people, scene);

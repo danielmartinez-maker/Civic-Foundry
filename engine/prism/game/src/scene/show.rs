@@ -151,6 +151,8 @@ struct Basis {
     facilities: Vec<(String, usize)>,
     crashes: Vec<CrashMarker>,
     controls: BTreeMap<usize, JunctionControl>,
+    /// The cells of toll points.
+    tolls: Vec<usize>,
 }
 
 /// What of the frame changes by itself.
@@ -220,6 +222,7 @@ pub struct Show {
     /// What is drawn anew for each frame.
     lights: Drawing,
     dots: Drawing,
+    toll_signs: Drawing,
     way: Drawing,
     edge: Drawing,
     selection: Drawing,
@@ -287,6 +290,7 @@ impl Default for Show {
             counts: Counts::default(),
             lights: Drawing::default(),
             dots: Drawing::default(),
+            toll_signs: Drawing::default(),
             way: Drawing::default(),
             edge: Drawing::default(),
             selection: Drawing::default(),
@@ -557,7 +561,15 @@ impl Show {
             }
             self.roads = self.place(roads, false);
         }
-        let mut has_changed = !same_roads || !same_zones;
+        let same_tolls = same_land && has_same(|a, b| a.tolls == b.tolls);
+        if !same_tolls {
+            let width = self.lay.width;
+            let places = basis.tolls.iter();
+            let places =
+                places.map(|cell| Point::new((cell % width) as f64, (cell / width) as f64));
+            self.toll_signs = marks::toll_signs(places, self.lay);
+        }
+        let mut has_changed = !same_roads || !same_zones || !same_tolls;
         if !same_objects {
             self.controls = basis.controls.clone();
             let strolls = strolls(city).into_iter();
@@ -1000,6 +1012,7 @@ impl Show {
         } else {
             parts.extend(self.plain_objects());
         }
+        parts.push(whole(&self.toll_signs));
         for drawing in [&self.dots, &self.lights, &self.way, &self.chart.1] {
             parts.push(Part::Bright(drawing, Point::new(0.0, 0.0), 1.0));
         }
@@ -1102,6 +1115,7 @@ impl Basis {
             facilities: services.chain(utilities).chain(depots).collect(),
             crashes: city.crash_markers(),
             controls: controls(city),
+            tolls: city.tolls().points().collect(),
         }
     }
 }

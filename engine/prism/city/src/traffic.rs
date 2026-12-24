@@ -204,6 +204,17 @@ pub struct Surroundings<'a> {
     pub effects: &'a [Effect],
     /// Junctions where pedestrians cross.
     pub crossings: &'a HashSet<usize>,
+    /// See `Tolls::prices`.
+    pub tolls: &'a [f64],
+}
+
+impl Surroundings<'_> {
+    /// What a vehicle pays when it leaves a carriageway.
+    fn toll(&self, way: usize, vehicle: &Vehicle) -> f64 {
+        self.tolls
+            .get(way)
+            .map_or(0.0, |toll| toll * vehicle.trip.weight)
+    }
 }
 
 /// Positions in the network are those of the one that `repair` saw last.
@@ -327,19 +338,19 @@ impl Traffic {
         Ok(())
     }
 
-    /// Moves everybody on by a tick.
+    /// Moves everybody on by a tick. Returns the tolls that they paid.
     pub fn step(
         &mut self,
         network: &Network,
         junctions: &mut Junctions,
         tick: u64,
         around: &Surroundings,
-    ) {
+    ) -> f64 {
         self.fail_lost(junctions, tick);
         for vehicle in &mut self.vehicles {
             vehicle.delay += u64::from(vehicle.is_queued);
         }
-        self.pass_junctions(network, junctions, tick, around.effects);
+        let mut tolls = self.pass_junctions(network, junctions, tick, around);
         self.refresh(network, around.loads);
         if tick.is_multiple_of(EPOCH_TICKS) {
             self.epoch += 1;
@@ -367,10 +378,12 @@ impl Traffic {
                 continue;
             }
             let Some(&next) = vehicle.cells.get(vehicle.at + 2) else {
+                tolls += around.toll(way, vehicle);
                 arrived.push(index);
                 continue;
             };
             if network.leaving(to).len() <= STREETS_WITHOUT_QUEUE {
+                tolls += around.toll(way, vehicle);
                 vehicle.move_on();
                 continue;
             }
@@ -392,6 +405,7 @@ impl Traffic {
             self.completed += 1;
             self.record(vehicle.arrive(tick));
         }
+        tolls
     }
 
     /// Ends trips that wait at a junction which does not know them.
@@ -406,15 +420,17 @@ impl Traffic {
         }
     }
 
+    /// Returns the tolls that those who pass paid.
     fn pass_junctions(
         &mut self,
         network: &Network,
         junctions: &mut Junctions,
         tick: u64,
-        effects: &[Effect],
-    ) {
+        around: &Surroundings,
+    ) -> f64 {
+        let mut tolls = 0.0;
         for junction in junctions.busy(network) {
-            let open_share = |way: usize| effects[way].open_share;
+            let open_share = |way: usize| around.effects[way].open_share;
             let released = junctions.step(network, junction, tick, open_share);
             let released: Vec<_> = released.into_iter().map(String::from).collect();
             for name in released {
@@ -427,11 +443,13 @@ impl Traffic {
                 };
                 let vehicle = &mut self.vehicles[index];
                 if vehicle.is_queued {
+                    tolls += around.toll(vehicle.way(network), vehicle);
                     vehicle.move_on();
                     junctions.remove(&name);
                 }
             }
         }
+        tolls
     }
 
     /// Works out how full streets are. `loads` is as in `Surroundings`, or empty.
@@ -517,12 +535,12 @@ impl Traffic {
 
     /// Finds other ways for cars that would have to pass a street which is gone, and ends
     /// their trips if there are none. Others forget the part of their way behind them if some
-    /// of that is gone. `effects` and `others` are as for a planner.
+    /// of that is gone. `effects`, `tolls` and `others` are as for a planner.
     pub(crate) fn repair(
         &mut self,
         network: &Network,
         junctions: &mut Junctions,
-        effects: &[Effect],
+        (effects, tolls): (&[Effect], &[f64]),
         others: Vec<f64>,
         tick: u64,
     ) {
@@ -542,7 +560,7 @@ impl Traffic {
         if stranded.is_empty() {
             return;
         }
-        let mut planner = Planner::new(network, junctions, effects, others, tick);
+        let mut planner = Planner::new(network, junctions, effects, others, tick).with_tolls(tolls);
         let plans = self.forecast_without(&mut planner, network, &stranded);
         let mut lost = Vec::new();
         for index in stranded {
@@ -785,6 +803,7 @@ mod tests {
                 loads: &[],
                 effects: &effects,
                 crossings,
+                tolls: &[],
             };
             traffic.step(network, junctions, tick, &around);
         }
@@ -877,7 +896,13 @@ mod tests {
         let ways = network.carriageways().len();
         let effects = vec![Effect::NONE; ways];
         let others = vec![0.0; ways];
-        traffic.repair(&network, &mut Junctions::default(), &effects, others, 9);
+        traffic.repair(
+            &network,
+            &mut Junctions::default(),
+            (&effects, &[]),
+            others,
+            9,
+        );
         assert_eq!((traffic.failed, traffic.vehicles.len()), (1, 1));
         assert_eq!(traffic.outcomes[0].actual_ticks, 10.0);
     }
@@ -907,7 +932,13 @@ mod tests {
         let ways = network.carriageways().len();
         let effects = vec![Effect::NONE; ways];
         let mut junctions = Junctions::default();
-        traffic.repair(&network, &mut junctions, &effects, vec![0.0; ways], 9);
+        traffic.repair(
+            &network,
+            &mut junctions,
+            (&effects, &[]),
+            vec![0.0; ways],
+            9,
+        );
         assert_eq!(traffic.failed, 0);
         assert_eq!(cells_of(&traffic)[..2], [0, 1]);
         assert_eq!(cells_of(&traffic).last(), Some(&4));

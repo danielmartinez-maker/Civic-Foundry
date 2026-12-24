@@ -14,6 +14,7 @@ use crate::responders::EMERGENCY_DELAY;
 use crate::routes::Candidate;
 use crate::signals::Control;
 use crate::traffic::STREETS_WITHOUT_QUEUE;
+use crate::travel::USUAL_MONEY_WEIGHT;
 
 /// Costs this close are a tie.
 const TOLERANCE: f64 = 1e-9;
@@ -165,6 +166,8 @@ pub(crate) struct Planner<'a> {
     junctions: &'a Junctions,
     effects: &'a [Effect],
     now: u64,
+    /// What a traveler in a private car pays at the end of each carriageway, or nothing.
+    tolls: &'a [f64],
     /// What is on each carriageway besides cars.
     others: Vec<f64>,
     /// The cars on each carriageway, slot by slot.
@@ -189,9 +192,24 @@ impl<'a> Planner<'a> {
             junctions,
             effects,
             now,
+            tolls: &[],
             cars: vec![0.0; others.len() * SLOTS],
             others,
             arrivals: vec![Queue::default(); places],
+        }
+    }
+
+    /// See `Tolls::prices`.
+    pub(crate) fn with_tolls(mut self, tolls: &'a [f64]) -> Self {
+        self.tolls = tolls;
+        self
+    }
+
+    /// What someone pays at the end of a carriageway, in ticks.
+    fn toll_ticks(&self, way: usize, mover: Mover) -> f64 {
+        match self.tolls.get(way) {
+            Some(toll) if mover.is_private => toll * USUAL_MONEY_WEIGHT,
+            _ => 0.0,
         }
     }
 
@@ -306,6 +324,7 @@ impl<'a> Planner<'a> {
             if !plan.ticks.is_finite() {
                 break;
             }
+            dislike += self.toll_ticks(way, mover);
             plan.stays.push((way, enter, plan.ticks));
             before = Some(way);
         }
@@ -363,6 +382,7 @@ impl<'a> Planner<'a> {
                 }
                 None => (at, 0.0),
             };
+            let dislike = dislike + self.toll_ticks(way, mover);
             Some((enter + self.street_ticks(way, enter, mover), dislike))
         };
         let found = search(self.network, start, end, FASTEST_CELL, limit, step);
@@ -620,6 +640,32 @@ mod tests {
         let along = Start::Along(usual[0], 1.0);
         let diversion = planner.diversion(along, ahead, mover);
         assert_ne!(diversion.as_deref(), Some(ahead));
+    }
+
+    #[test]
+    fn cars_go_around_a_toll_if_it_is_worth_it() {
+        let network = ring(RoadKind::Arterial);
+        let junctions = Junctions::default();
+        let effects = open(&network);
+        let (start, end) = ends(&network);
+        // The fast street is that much better.
+        let free = planner(&network, &junctions, &effects);
+        let car = Mover::car(1.0);
+        let usual = free.best_way(start, end, car).unwrap();
+        assert!(passes(&network, &usual, 3));
+        let without = free.follow(start, &usual, car);
+        let with_toll = |toll: f64, mover| {
+            let mut tolls = vec![0.0; network.carriageways().len()];
+            tolls[usual[usual.len() / 2]] = toll;
+            let planner = planner(&network, &junctions, &effects).with_tolls(&tolls);
+            let way = planner.best_way(start, end, mover).unwrap();
+            (way, planner.follow(start, &usual, mover))
+        };
+        let (way, plan) = with_toll(0.1, car);
+        assert_eq!((&way, plan.ticks), (&usual, without.ticks));
+        assert!((plan.cost - without.cost - 0.1 * USUAL_MONEY_WEIGHT).abs() < 1e-9);
+        assert_ne!(with_toll(100.0, car).0, usual);
+        assert_eq!(with_toll(100.0, Mover::truck(1.0)).0, usual);
     }
 
     #[test]

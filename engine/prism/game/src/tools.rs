@@ -9,6 +9,7 @@ use prism_city::junctions::{ControlRefusal, controllable};
 use prism_city::roads::{RoadKind, RoadRefusal};
 use prism_city::services::ServiceKind;
 use prism_city::signals::Control;
+use prism_city::tolls::TollRefusal;
 use prism_city::utilities::UtilityKind;
 use prism_city::zones::ZoneKind;
 use prism_domain::cadastre::resurvey::SurveyRefusal;
@@ -24,6 +25,7 @@ pub enum Tool {
     Inspect,
     Road(RoadKind),
     Signal,
+    Toll,
     Zone(ZoneKind),
     Utility(UtilityKind),
     Service(ServiceKind),
@@ -51,7 +53,7 @@ const fn spec(tool: Tool, id: &'static str, label: &'static str, key: char) -> T
 }
 
 /// In the order of the toolbar.
-pub const TOOLS: [ToolSpec; 23] = [
+pub const TOOLS: [ToolSpec; 24] = [
     spec(Tool::Inspect, "inspect", "Inspect", 'I'),
     spec(Tool::Road(RoadKind::Local), "road-local", "Local road", 'R'),
     spec(
@@ -67,6 +69,7 @@ pub const TOOLS: [ToolSpec; 23] = [
         'A',
     ),
     spec(Tool::Signal, "traffic-signal", "Traffic signal", 'S'),
+    spec(Tool::Toll, "toll-point", "Toll point", 'L'),
     spec(
         Tool::Zone(ZoneKind::Residential),
         "zone-residential",
@@ -180,6 +183,7 @@ pub fn apply(city: &mut City, tool: Tool, cell: usize) -> Result<(), &'static st
         Tool::Inspect => Ok(()),
         Tool::Road(_) => Err("road tools require a path"),
         Tool::Signal => switch_signal(city, cell),
+        Tool::Toll => switch_toll(city, cell).map(|_| ()),
         Tool::Zone(kind) => match city.paint_zone(&[(x, y)], kind) {
             Ok(0) | Err(SurveyRefusal::ProtectedParcel) => Err("cell cannot be zoned"),
             Ok(_) => Ok(()),
@@ -226,6 +230,15 @@ fn switch_signal(city: &mut City, cell: usize) -> Result<(), &'static str> {
             ControlRefusal::TooFewStreets => {
                 "only intersections of three or more roads take signals"
             }
+        })
+}
+
+/// Builds a toll point or removes it. Returns whether there is one now.
+fn switch_toll(city: &mut City, cell: usize) -> Result<bool, &'static str> {
+    city.toggle_toll_point(cell)
+        .map_err(|refusal| match refusal {
+            TollRefusal::NoRoad => "toll points go on roads",
+            TollRefusal::InsufficientFunds => "insufficient funds",
         })
 }
 
@@ -313,6 +326,11 @@ pub fn drag(city: &mut City, spec: &ToolSpec, cells: [usize; 2]) -> Result<Strin
             Ok(format!("Zoned {painted} cells. Skipped {skipped}."))
         }
         Tool::Inspect => Ok(String::new()),
+        Tool::Toll => Ok(if switch_toll(city, cells[1])? {
+            format!("{} placed.", spec.label)
+        } else {
+            format!("{} removed.", spec.label)
+        }),
         tool => {
             apply(city, tool, cells[1])?;
             Ok(format!("{} placed.", spec.label))
@@ -361,5 +379,25 @@ mod tests {
         assert_eq!(path(10, 21, 3), [21, 22, 23, 13, 3]);
         assert_eq!(path(10, 3, 21), [3, 2, 1, 11, 21]);
         assert_eq!(path(10, 5, 5), [5]);
+    }
+
+    #[test]
+    fn a_toll_point_goes_on_a_road_and_away_again() {
+        let mut city = City::living().ok().unwrap();
+        let toll = TOOLS.iter().find(|it| it.id == "toll-point").unwrap();
+        let has_road = |cell: &usize| city.roads().cells()[*cell].is_some();
+        let cells = 0..city.roads().cells().len();
+        let road = cells.clone().find(has_road).unwrap();
+        let free = cells.clone().find(|it| !has_road(it)).unwrap();
+        let funds = city.treasury.balance();
+        let mut click = |cell| drag(&mut city, toll, [cell, cell]);
+        assert_eq!(click(free), Err("toll points go on roads"));
+        assert_eq!(click(road).unwrap(), "Toll point placed.");
+        assert_eq!(click(road).unwrap(), "Toll point removed.");
+        assert_eq!(click(road).unwrap(), "Toll point placed.");
+        // Only new points cost something.
+        let price = prism_city::tolls::TOLL_POINT_COST;
+        assert_eq!(city.treasury.balance(), funds - 2.0 * price);
+        assert!(city.tolls().is_at(road));
     }
 }
