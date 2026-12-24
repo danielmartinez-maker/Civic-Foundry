@@ -8,7 +8,7 @@ struct Globals {
   sky: vec4f,        // light from above
   horizon: vec4f,    // w: haze
   forward: vec4f, right: vec4f, up: vec4f, // of the camera; w of the first two: how wide it sees
-  map: vec4f,        // columns and rows
+  map: vec4f,        // columns and rows; z: whether cells have edges
   spans: vec4f,      // half the width of each map of shadows
 };
 @group(0) @binding(0) var<uniform> g: Globals;
@@ -149,7 +149,31 @@ struct Land { @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(
 }
 // Columns and rows, with whole numbers at the corners of cells.
 fn on_map(at: vec3f) -> vec2f { return vec2f(at.x + 0.5, 0.5 - at.y); }
-fn cover_at(cell: vec2i) -> u32 { return textureLoad(covers, clamp(cell, vec2i(0), vec2i(g.map.xy) - 1), 0).r; }
+// The lowest three bits are the cover, the next two the zone and the others marks.
+fn cell_at(cell: vec2i) -> u32 { return textureLoad(covers, clamp(cell, vec2i(0), vec2i(g.map.xy) - 1), 0).r; }
+fn cover_at(cell: vec2i) -> u32 { return cell_at(cell) & 7u; }
+// Strong only while the player builds, as commercial zones would look like lakes.
+fn zoned(c: vec3f, cell: u32) -> vec3f {
+  let much = 0.13 + 0.29 * g.map.z;
+  switch (cell >> 3u) & 3u {
+    case 1u: { return mix(c, vec3f(0.087, 0.462, 0.133), much); }
+    case 2u: { return mix(c, vec3f(0.067, 0.242, 0.68), much); }
+    case 3u: { return mix(c, vec3f(0.604, 0.319, 0.061), much); }
+    default: { return c; }
+  }
+}
+// What the player does shines by itself, so that it can be seen at night, too.
+fn marked(c: vec3f, cell: u32, p: vec2f, far: f32) -> vec3f {
+  let f = abs(fract(p) - 0.5); let edge = 0.5 - max(f.x, f.y);
+  let wide = far / 700.0;
+  let line = 1.0 - smoothstep(0.02 + wide, 0.03 + 2.0 * wide, edge);
+  let thin = 1.0 - smoothstep(0.004 + 0.4 * wide, 0.008 + wide, edge);
+  var out = mix(c, vec3f(0.7, 0.75, 0.8) * (0.25 + 0.75 * (1.0 - g.sun.w)), thin * 0.3 * g.map.z * (1.0 - smoothstep(25.0, 70.0, far)));
+  if ((cell & 32u) > 0u) { out = mix(mix(out, vec3f(0.95, 0.55, 0.11), 0.45), vec3f(1.6, 1.15, 0.45), line); }
+  if ((cell & 128u) > 0u) { out = mix(mix(out, vec3f(0.95, 0.75, 0.35), 0.18), vec3f(1.5, 1.2, 0.6), line); }
+  if ((cell & 64u) > 0u) { out = mix(mix(out, vec3f(1.0), 0.1), vec3f(1.8), line); }
+  return out;
+}
 fn is_road(cell: vec2i) -> bool { let c = cover_at(cell); return c >= LOCAL && c <= ARTERIAL; }
 fn wet_at(p: vec2f) -> f32 { return textureSampleLevel(wet, soft, (p * 4.0 + 0.5) / (g.map.xy * 4.0 + 1.0), 0.0).r; }
 // Every other cell of a street has a lamp. Its light reaches one cell far.
@@ -197,11 +221,18 @@ fn road(i: Land, n: vec3f, p: vec2f, cell: vec2i, cover: u32, small: f32, fine: 
 }
 @fragment fn paint_ground(i: Land) -> @location(0) vec4f {
   var n = normalize(i.normal); let p = on_map(i.at); let far = length(g.eye.xyz - i.at);
-  let steep = 1.0 - n.z; let cell = vec2i(floor(p)); let cover = cover_at(cell);
+  let steep = 1.0 - n.z; let cell = vec2i(floor(p)); let code = cell_at(cell); let cover = code & 7u;
   let big = fbm(p * 0.14); let mid = fbm(p * 1.1 + 11.0); let small = fbm(p * 5.0);
   let fine = mix(0.5, fbm(p * 31.0), 1.0 - smoothstep(6.0, 30.0, far));
+  // Where the map ends, the ground is cut open.
+  let rim = min(min(p.x, p.y), min(g.map.x - p.x, g.map.y - p.y));
+  if (rim < 0.002) {
+    let layer = fbm(vec2f((p.x + p.y) * 1.3, i.at.z * 7.0));
+    let earth = mix(vec3f(0.13, 0.085, 0.05), vec3f(0.24, 0.17, 0.11), layer);
+    return shown(hazed(shade(earth, n, i.at, 0.95, 0.05, 1.0), i.at));
+  }
   if (cover >= LOCAL && cover <= ARTERIAL) {
-    return shown(hazed(road(i, n, p, cell, cover, small, fine, far), i.at));
+    return shown(hazed(marked(road(i, n, p, cell, cover, small, fine, far), code, p, far), i.at));
   }
   // Fine relief that the triangles are too large for.
   let bump = mix(0.5, 1.6, smoothstep(0.1, 0.4, steep)) * (1.0 - smoothstep(30.0, 130.0, far));
@@ -228,7 +259,8 @@ fn road(i: Land, n: vec3f, p: vec2f, cell: vec2i, cover: u32, small: f32, fine: 
   let shore = smoothstep(0.12, 0.4, water + (mid - 0.5) * 0.2);
   c = mix(c, gravel, shore * (1.0 - snow));
   if (cover == LOT) { c = mix(vec3f(0.1, 0.16, 0.045), vec3f(0.15, 0.19, 0.06), small) * (0.7 + 0.6 * fine); }
-  return shown(hazed(shade(c, n, i.at, 0.85, 0.12, 1.0), i.at));
+  c = zoned(c, code);
+  return shown(hazed(marked(shade(c, n, i.at, 0.85, 0.12, 1.0), code, p, far), i.at));
 }
 @fragment fn paint_water(i: Land) -> @location(0) vec4f {
   let p = on_map(i.at); let t = g.eye.w; let water = wet_at(p);
@@ -246,6 +278,7 @@ fn road(i: Land, n: vec3f, p: vec2f, cell: vec2i, cover: u32, small: f32, fine: 
   c += g.sun_color.rgb * pow(max(dot(r, g.sun.xyz), 0.0), 220.0) * 3.0 * s;
   let foam = smoothstep(0.62, 0.8, noise(p * 7.0 + vec2f(t * 0.6, 0.0))) * (1.0 - smoothstep(0.42, 0.58, water));
   c = mix(c, vec3f(0.7) * (g.sky.rgb + g.sun_color.rgb * s * 0.7), foam * 0.6);
+  c = marked(c, cell_at(vec2i(floor(p))), p, far);
   let cover = smoothstep(0.33, 0.55, water) * mix(0.72, 0.97, max(deep, f));
   return vec4f(shown(hazed(c, i.at)).rgb, cover);
 }

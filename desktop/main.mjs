@@ -12,6 +12,9 @@ const APP_ID = "com.civicfoundry.desktop";
 const SMOKE = process.env.CIVIC_FOUNDRY_SMOKE === "1";
 const SMOKE_TIMEOUT_MS = 30_000;
 
+// Laptops often have a second, faster graphics card, which 3D needs.
+app.commandLine.appendSwitch("force_high_performance_gpu");
+
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 /** Whether the game has the pictures it needs and has drawn the map with them. */

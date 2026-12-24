@@ -11,6 +11,7 @@ use std::rc::Rc;
 use prism_city::city::City;
 use prism_city::obstructions::CrashMarker;
 use prism_city::roads::RoadKind;
+use prism_city::travel::StreetJourney;
 use prism_city::zones::ZoneKind;
 use prism_domain::math::hypot;
 
@@ -930,13 +931,24 @@ impl Show {
         self.rigs = self.objects.iter().map(rig).collect();
     }
 
+    fn tracked_journey<'a>(&self, city: &'a City) -> Option<&'a StreetJourney> {
+        let party = self.tracked?;
+        let journeys = city.travel().journeys().iter();
+        journeys.rev().find(|it| Party::of(it) == party)
+    }
+
+    /// The columns and rows that a tracked journey goes over.
+    pub fn tracked_cells(&self, city: &City) -> Vec<(usize, usize)> {
+        let width = city.world.terrain().grid.width;
+        let journey = self.tracked_journey(city);
+        let cells = journey.into_iter().flat_map(|it| it.cells.iter());
+        cells.map(|&cell| (cell % width, cell / width)).collect()
+    }
+
     /// The way of the journey that the player follows, and who is on it.
     fn tracked_way(&self, city: &City) -> Drawing {
         let mut drawing = Drawing::default();
-        let journeys = city.travel().journeys().iter();
-        let journey = self
-            .tracked
-            .and_then(|party| journeys.rev().find(|it| Party::of(it) == party));
+        let journey = self.tracked_journey(city);
         let traveler = self
             .travelers
             .iter()

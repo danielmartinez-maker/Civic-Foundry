@@ -1,8 +1,5 @@
 //! What the page of the 3D view can do with a city.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use glam::Vec2;
 use js_sys::Promise;
 use js_sys::futures::JsFuture;
@@ -12,27 +9,21 @@ use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen::{JsError, JsValue};
 use web_sys::HtmlCanvasElement;
 
-use crate::painter::{Painter, Work};
+use crate::painter::Work;
+use crate::screen::Screen;
 use crate::sun::Light;
-use crate::view::View;
+use crate::view::{Marks, View};
 
 type Result<T> = std::result::Result<T, JsError>;
-
-/// The largest picture that is drawn, to either side.
-const LARGEST: u32 = 8192;
 
 #[wasm_bindgen]
 pub struct CityView {
     city: City,
     view: View,
-    painter: Painter,
-    surface: wgpu::Surface<'static>,
-    config: wgpu::SurfaceConfiguration,
-    card: String,
+    screen: Screen,
     /// Instead of the clock of the city.
     hour: Option<f32>,
     work: Work,
-    is_lost: Arc<AtomicBool>,
 }
 
 fn failed(error: impl std::fmt::Display) -> JsError {
@@ -46,58 +37,16 @@ impl CityView {
         std::panic::set_hook(Box::new(|panic| {
             web_sys::console::error_1(&panic.to_string().into());
         }));
-        let (width, height) = (canvas.width().max(1), canvas.height().max(1));
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let target = wgpu::SurfaceTarget::Canvas(canvas);
-        let surface = instance.create_surface(target).map_err(failed)?;
-        let wish = wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: Some(&surface),
-            ..Default::default()
-        };
-        let adapter = instance.request_adapter(&wish).await.map_err(failed)?;
-        let most = adapter.limits();
-        let limits = wgpu::Limits {
-            // Large cities need more than every card has.
-            max_buffer_size: most.max_buffer_size,
-            ..Default::default()
-        };
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                required_limits: limits,
-                ..Default::default()
-            })
-            .await
-            .map_err(failed)?;
-        device.on_uncaptured_error(Arc::new(|error: wgpu::Error| {
-            web_sys::console::error_1(&error.to_string().into());
-        }));
-        let is_lost = Arc::new(AtomicBool::new(false));
-        let lost = Arc::clone(&is_lost);
-        device.set_device_lost_callback(move |_, reason| {
-            web_sys::console::warn_1(&reason.into());
-            lost.store(true, Ordering::Relaxed);
-        });
-        let mut config = surface
-            .get_default_config(&adapter, width, height)
-            .ok_or_else(|| JsError::new("The graphics card cannot show the canvas."))?;
-        // The shader already makes colors for the screen.
-        config.format = config.format.remove_srgb_suffix();
-        surface.configure(&device, &config);
+        let mut screen = Screen::start(canvas).await.map_err(failed)?;
         let city = City::starter().map_err(|error| JsError::new(&error.0))?;
-        let mut painter = Painter::new(device, queue, config.format);
         let view = View::new(&city);
-        painter.open(&view);
+        screen.painter.open(&view);
         Ok(Self {
-            card: adapter.get_info().name,
             city,
             view,
-            painter,
-            surface,
-            config,
+            screen,
             hour: None,
             work: Work::default(),
-            is_lost,
         })
     }
 
@@ -126,43 +75,34 @@ impl CityView {
             let step = self.city.step();
             step.map_err(|error| failed(format!("A tick failed: {error:?}")))?;
         }
-        let changes = self.view.show(&self.city);
-        self.painter.load(&self.view, changes);
+        let changes = self.view.show(&self.city, Marks::default());
+        self.screen.painter.load(&self.view, changes);
         Ok(())
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
-        self.config.width = width.clamp(1, LARGEST);
-        self.config.height = height.clamp(1, LARGEST);
-        self.surface.configure(self.painter.device(), &self.config);
+        self.screen.resize(width, height);
     }
 
     /// Draws the city. `seconds` moves waves and clouds.
     pub fn draw(&mut self, seconds: f32) {
-        use wgpu::CurrentSurfaceTexture::{Lost, Outdated, Suboptimal, Success};
-        let screen = match self.surface.get_current_texture() {
-            Success(screen) | Suboptimal(screen) => screen,
-            Lost | Outdated => {
-                self.surface.configure(self.painter.device(), &self.config);
-                return;
-            }
-            _ => return,
-        };
         let light = self.light();
-        self.work = self
-            .painter
-            .draw(&self.view, &light, seconds, &screen.texture);
-        self.painter.queue().present(screen);
+        if let Some(work) = self.screen.draw(&self.view, &light, seconds) {
+            self.work = work;
+        }
     }
 
     /// The same as pixels of red, green, blue and opacity, row by row.
     /// Nothing else may be called until it is there, so tests open the page with `?still`.
     pub async fn picture(&mut self, seconds: f32) -> Result<Vec<u8>> {
-        let (width, height) = (self.config.width, self.config.height);
-        let sheet = self.painter.sheet(width, height);
+        let (width, height) = self.screen.size();
+        let sheet = self.screen.painter.sheet(width, height);
         let light = self.light();
-        self.work = self.painter.draw(&self.view, &light, seconds, &sheet);
-        let (buffer, row) = self.painter.read(&sheet);
+        self.work = self
+            .screen
+            .painter
+            .draw(&self.view, &light, seconds, &sheet);
+        let (buffer, row) = self.screen.painter.read(&sheet);
         let mut ready = |done: js_sys::Function, failed: js_sys::Function| {
             buffer.map_async(wgpu::MapMode::Read, .., move |it| {
                 let then = if it.is_ok() { done } else { failed };
@@ -175,7 +115,7 @@ impl CityView {
         let pixels = buffer.get_mapped_range(..).map_err(failed)?.to_vec();
         buffer.destroy();
         sheet.destroy();
-        let is_blue_first = matches!(self.config.format, wgpu::TextureFormat::Bgra8Unorm);
+        let is_blue_first = matches!(self.screen.format(), wgpu::TextureFormat::Bgra8Unorm);
         let mut out = Vec::with_capacity((width * height * 4) as usize);
         for line in pixels.chunks(row as usize) {
             for pixel in line[..width as usize * 4].chunks(4) {
@@ -227,10 +167,8 @@ impl CityView {
 
     /// Where the middle of a cell is in the picture, or nothing behind the camera.
     pub fn find(&self, column: f64, row: f64) -> Option<Vec<f32>> {
-        let at = crate::on_ground(column, row);
-        let at = at.extend(self.view.land.height(at));
-        let eye = self.view.camera.eye(&self.view.land, self.aspect());
-        eye.project(at).map(|it| it.to_array().to_vec())
+        let at = self.view.find(column, row, self.aspect())?;
+        Some(at.to_array().to_vec())
     }
 
     /// Without a value, the clock of the city.
@@ -244,11 +182,7 @@ impl CityView {
 
     /// Whether the graphics card stopped working, as after an update of its driver.
     pub fn is_lost(&self) -> bool {
-        self.is_lost.load(Ordering::Relaxed)
-    }
-
-    pub fn card(&self) -> String {
-        self.card.clone()
+        self.screen.is_lost()
     }
 
     /// Things that stand, vehicles, models, thousands of triangles, draws and the tick.
@@ -269,11 +203,11 @@ impl CityView {
     fn open(&mut self, city: City) {
         self.view = View::new(&city);
         self.city = city;
-        self.painter.open(&self.view);
+        self.screen.painter.open(&self.view);
     }
 
     fn aspect(&self) -> f32 {
-        self.config.width as f32 / self.config.height as f32
+        self.screen.aspect()
     }
 
     fn light(&self) -> Light {

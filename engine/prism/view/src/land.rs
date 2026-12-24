@@ -11,6 +11,8 @@ pub const FINE: usize = 4;
 const DEPTH: f32 = 0.12;
 /// How far below the banks its water is.
 const DRAFT: f32 = 0.02;
+/// From which wetness on one sees water, about the same as in the shader.
+const SHORE: f32 = 0.45;
 
 /// What covers a cell, as the graphics card knows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,11 +154,24 @@ impl Land {
 
     /// How high the ground is, exactly as it is drawn from nearby.
     pub fn height(&self, at: Vec2) -> f32 {
+        self.between(&self.heights, at)
+    }
+
+    /// How high what one sees there is, which is the water where there is some.
+    pub fn top(&self, at: Vec2) -> f32 {
+        let ground = self.height(at);
+        if self.between(&self.wet, at) < SHORE {
+            return ground;
+        }
+        ground.max(self.between(&self.levels, at))
+    }
+
+    fn between(&self, all: &[f32], at: Vec2) -> f32 {
         let at = self.nearest(at);
         let (x, y) = ((at.x + 0.5) * FINE as f32, (0.5 - at.y) * FINE as f32);
         let (column, row) = (x.floor() as usize, y.floor() as usize);
         let (x, y) = (x - x.floor(), y - y.floor());
-        let z = |right: usize, down: usize| self.heights[self.step(column + right, row + down)];
+        let z = |right: usize, down: usize| all[self.step(column + right, row + down)];
         // Each square is two triangles, which meet from its lower left to its upper right.
         if x + y <= 1.0 {
             z(0, 0) + (z(1, 0) - z(0, 0)) * x + (z(0, 1) - z(0, 0)) * y
@@ -169,14 +184,14 @@ impl Land {
         self.ends.1
     }
 
-    /// Where a line first meets the ground. `way` is as long as 1.
+    /// Where a line first meets the ground or the water. `way` is as long as 1.
     pub fn hit(&self, from: Vec3, way: Vec3) -> Option<Vec3> {
         const STEP: f32 = 0.1;
-        let above = |at: Vec3| at.z - self.height(at.truncate());
+        let above = |at: Vec3| at.z - self.top(at.truncate());
         // Only the part of the line over the map, between its highest point and its lowest.
         let (width, height) = self.basis.size;
         let low = Vec3::new(-0.5, 0.5 - height as f32, self.ends.0 - 0.01);
-        let high = Vec3::new(width as f32 - 0.5, 0.5, self.highest() + 0.01);
+        let high = Vec3::new(width as f32 - 0.5, 0.5, self.highest() + DEPTH);
         let (mut start, mut end) = (0.0_f32, f32::INFINITY);
         for axis in 0..3 {
             if way[axis].abs() < 1e-9 {
@@ -224,7 +239,11 @@ fn built(city: &City) -> impl Iterator<Item = usize> {
     let services = city.services().list().iter().map(|it| it.cell);
     let plants = city.utilities().list().iter().map(|it| it.cell);
     let depots = city.transit().fleet().depots().values().map(|it| it.cell);
-    lots.chain(services).chain(plants).chain(depots)
+    let parks = city.parks().list().map(|(cell, _)| cell);
+    lots.chain(services)
+        .chain(plants)
+        .chain(depots)
+        .chain(parks)
 }
 
 /// Goes through `b` and `c`, whose neighbors are `a` and `d`, without a bend.

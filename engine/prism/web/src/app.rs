@@ -25,6 +25,7 @@ use crate::layers::{Drawn, Fabric};
 use crate::map::{Cell, Gesture};
 use crate::menu::{self, Guide};
 use crate::page;
+use crate::solid::Solid;
 use crate::storage::{self, Storage};
 
 /// The longest time between two frames that the city catches up on.
@@ -45,6 +46,8 @@ pub struct App {
     /// Changes whenever the player changed the city.
     pub edits: u64,
     pub needs_frame: bool,
+    /// The round and the edit that the flat map knows of while the city shows in 3D.
+    pub followed: Option<(u64, u64)>,
     pub is_always_day: bool,
     /// How often the map was drawn.
     pub frames: u64,
@@ -66,7 +69,16 @@ pub struct App {
     /// The cells that the map highlights.
     pub path: Vec<Cell>,
     pub selected: Option<Cell>,
+    /// Where the pointer is on the map, for the view in 3D, which marks that cell.
+    pub pointed: Option<Point>,
     pub offers: Offers,
+
+    /// The city in 3D, after the player asked for it once.
+    pub solid: Option<Solid>,
+    pub is_solid_starting: bool,
+    pub wants_solid: bool,
+    /// Whether the page shows it now, instead of the flat map.
+    pub is_solid: bool,
 
     /// What the map shows on top of the city.
     pub view: Option<View>,
@@ -106,6 +118,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         last_frame_ms: now(),
         edits: 0,
         needs_frame: true,
+        followed: None,
         is_always_day: storage::is_always_day(),
         frames: 0,
         is_broken: false,
@@ -119,7 +132,12 @@ pub fn start(city: City) -> Result<(), JsValue> {
         gesture: None,
         path: Vec::new(),
         selected: None,
+        pointed: None,
         offers: Offers::default(),
+        solid: None,
+        is_solid_starting: false,
+        wants_solid: false,
+        is_solid: false,
         view: None,
         fabric: None,
         parcel: None,
@@ -286,6 +304,7 @@ impl App {
             }
         }
         self.show_hud();
+        self.choose_map();
         self.draw(time);
         self.show_passersby();
         self.show_round();
@@ -335,6 +354,15 @@ impl App {
         if width <= 0.0 || height <= 0.0 {
             return;
         }
+        if self.is_solid {
+            self.draw_solid(time, (width, height));
+            // The flat map also knows who is on the streets, but nobody has to see it move.
+            let key = Some((self.city.tick / TICKS_PER_ROUND, self.edits));
+            if self.followed == key {
+                return;
+            }
+            self.followed = key;
+        }
         let wish = Wish {
             // Homes have a picture of their own.
             overlay: self.view.filter(|it| it.layer() != Layer::Housing),
@@ -353,7 +381,7 @@ impl App {
         self.show.has_nights = !self.is_always_day && !has_layer;
         let is_new = self.show.update(&self.city, &wish);
         self.draw_homes(self.lay(), (width, height));
-        if !is_new && !self.needs_frame {
+        if self.is_solid || (!is_new && !self.needs_frame) {
             return;
         }
         self.needs_frame = false;

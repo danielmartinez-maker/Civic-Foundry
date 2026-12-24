@@ -20,8 +20,20 @@ Each may use those below it, and never the other way.
 
 ## The 3D view
 
-A preview of the city in real 3D, on a page of its own. The game does not open it yet
-([ADR 0006](adr/0006-real-3d-view.md)). It needs WebGPU.
+The button "3D" in the game shows the city in real 3D ([ADR 0006](adr/0006-real-3d-view.md)). It needs
+WebGPU. All tools, the Inspector, panels and saves work as on the flat map, which stays the default.
+A tracked journey shows as its cells, without the ring around the traveler. Layers show on the flat
+map, and 3D comes back when the layer is cleared.
+
+| In 3D | What it does |
+| --- | --- |
+| Right drag | Moves the map |
+| Middle drag, or Shift and right drag | Turns and tilts |
+| Wheel | Zooms to the pointer |
+| Q and E, Home, arrows | Turn by a quarter, go to the middle, move |
+| Page Up and Page Down | Tilt |
+
+`web/src/solid.rs` connects the game with `view`. There is also a page with only the view:
 
 ```bash
 npm run build && npm run build:view
@@ -35,8 +47,8 @@ Mountain Valley, the city saved in the same browser, or a file with a save.
 | `models` | Turns the models of `art` into triangles, in four versions from fine to coarse |
 | `view` | Land, camera, what stands where, what is in view, light and the painter. Uses `models` and `game` |
 
-`view/src/painter.rs` and `shader.wgsl` are the only parts that need a graphics card, and `page.rs`
-the only one that needs a browser. In the view, 1 is a cell of 30 m, `x` runs east, `y` north and
+`view/src/painter.rs` and `shader.wgsl` are the only parts that need a graphics card, and `screen.rs`
+and `page.rs` the only ones that need a browser. In the view, 1 is a cell of 30 m, `x` runs east, `y` north and
 `z` up. Hills are 1.5 times as high as they would be true to scale.
 
 ## Municipal operating credit

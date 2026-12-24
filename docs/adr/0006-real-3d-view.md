@@ -13,12 +13,14 @@ The map shows pictures of models, drawn from four sides. The camera cannot tilt 
 - Two new crates: `prism-models` turns the models of `prism-art` into triangles, and `prism-view` draws a city with them. Both only read the city, like `game` and `web`.
 - `prism-view` draws with WebGPU through `wgpu`, and calculates with `glam`. Only these two libraries are added. The `webgpu` backend is the only one in use.
 - Models are made while the page runs, and only those that a city needs. No file with models ships, so pictures and models cannot differ.
-- `npm run build:view` puts the view on a page of its own, `dist/view/`. `npm run build` and the Windows app leave it out.
+- A button in the game changes between the flat map and 3D. Both show the same city with the same tools, panels and rules. `web/src/solid.rs` connects them: the pointer and the keys stay with the flat map's canvas, and only the way from a point to a cell and the camera differ. The flat map stays the default, and layers show there.
+- `npm run build:view` puts the view also on a page of its own, `dist/view/`, to look at saves and speed. `npm run build` and the Windows app leave that page out.
 - What stands where, what is in view and where the camera is are worked out without a graphics card, so that ordinary tests cover them.
 
 ## Consequences
 
-- The view needs WebGPU, which current Chrome, Edge and Electron have. Elsewhere the page says so. There is no second way to draw it.
+- The view needs WebGPU, which current Chrome, Edge and Electron have. Elsewhere the page and the game say so, and the game goes on with the flat map. There is no second way to draw it.
 - A new design in `prism-art` appears in 3D without more work. It must have a front, and a place that `prism-view` can work out from the city.
 - Until the view can do all that the map can, both exist. Replacing the map needs its own decision, which would supersede the parts of ADR 0002 and 0004 on WebGL.
+- The Windows app always asks for the faster graphics card of a laptop, also for the flat map, because Chromium on Windows does not choose it when only 3D asks. That takes more power.
 - CI draws with an emulated graphics card. It shows that pictures are right, not that they are fast.

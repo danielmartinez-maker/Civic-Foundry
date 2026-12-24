@@ -5,7 +5,6 @@ use prism_game::scene::look::palette;
 use prism_models::Vertex;
 use wgpu::util::DeviceExt;
 
-use crate::land::{Cover, Land};
 use crate::stage::Thing;
 use crate::sun::{Light, SHADOW_SIZE, SHADOWS};
 use crate::surface::{CORNER_SIZE, CORNERS, Surface, Triangles};
@@ -102,16 +101,22 @@ fn texture(
     })
 }
 
-fn buffer(device: &wgpu::Device, contents: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
-    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+/// Not filled while it is made: that would stop the game where the memory of the card is full.
+fn buffer(
+    (device, queue): (&wgpu::Device, &wgpu::Queue),
+    contents: &[u8],
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
+    let mut contents = contents.to_vec();
+    contents.resize(contents.len().next_multiple_of(4).max(4), 0);
+    let made = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
-        contents: if contents.is_empty() {
-            &[0; 4]
-        } else {
-            contents
-        },
-        usage,
-    })
+        size: contents.len() as u64,
+        usage: usage | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    queue.write_buffer(&made, 0, &contents);
+    made
 }
 
 fn room(device: &wgpu::Device, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -396,13 +401,13 @@ impl Painter {
                 sampler(None),
             ],
             globals: room(&device, GLOBALS as u64, Use::UNIFORM),
-            dyes: buffer(&device, &bytes(colors), Use::UNIFORM),
-            vertices: buffer(&device, &[], Use::VERTEX),
-            corners: buffer(&device, &[], Use::INDEX),
+            dyes: buffer((&device, &queue), &bytes(colors), Use::UNIFORM),
+            vertices: buffer((&device, &queue), &[], Use::VERTEX),
+            corners: buffer((&device, &queue), &[], Use::INDEX),
             things: room(&device, 1 << 16, Use::VERTEX),
-            ground: buffer(&device, &[], Use::VERTEX),
-            water: buffer(&device, &[], Use::VERTEX),
-            plot: buffer(&device, &plot, Use::INDEX),
+            ground: buffer((&device, &queue), &[], Use::VERTEX),
+            water: buffer((&device, &queue), &[], Use::VERTEX),
+            plot: buffer((&device, &queue), &plot, Use::INDEX),
             group: None,
             covers: None,
             loaded: [0; 2],
@@ -441,6 +446,8 @@ impl Painter {
         }
         if changes.land {
             self.load_land(view);
+        } else if changes.cells {
+            self.load_cells(view);
         }
     }
 
@@ -450,9 +457,32 @@ impl Painter {
             (&mut self.ground, &surface.ground),
             (&mut self.water, &surface.water),
         ] {
-            swap(old, buffer(&self.device, bytes, wgpu::BufferUsages::VERTEX));
+            swap(
+                old,
+                buffer(
+                    (&self.device, &self.queue),
+                    bytes,
+                    wgpu::BufferUsages::VERTEX,
+                ),
+            );
         }
-        self.load_covers(&view.land);
+        self.load_covers(view);
+    }
+
+    /// Only what marks the cells of the same land.
+    pub fn load_cells(&self, view: &View) {
+        let Some([cells, _]) = &self.covers else {
+            return;
+        };
+        let (width, height) = view.land.size();
+        let layout = wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(width as u32),
+            rows_per_image: None,
+        };
+        let size = extent(width as u32, height as u32, 1);
+        let to = cells.texture().as_image_copy();
+        self.queue.write_texture(to, &view.cells, layout, size);
     }
 
     /// Stocks only grow while a city is shown, so what is there already stays.
@@ -489,7 +519,8 @@ impl Painter {
         self.loaded = sizes;
     }
 
-    fn load_covers(&mut self, land: &Land) {
+    fn load_covers(&mut self, view: &View) {
+        let land = &view.land;
         let picture = |(width, height): (usize, usize), format, bytes: &[u8]| {
             let picture = self.device.create_texture_with_data(
                 &self.queue,
@@ -500,7 +531,7 @@ impl Painter {
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     format,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                     view_formats: &[],
                     texture_binding_view_dimension: None,
                 },
@@ -509,8 +540,7 @@ impl Painter {
             );
             picture.create_view(&Default::default())
         };
-        let covers: Vec<_> = land.covers().iter().map(|&it: &Cover| it as u8).collect();
-        let covers = picture(land.size(), wgpu::TextureFormat::R8Uint, &covers);
+        let covers = picture(land.size(), wgpu::TextureFormat::R8Uint, &view.cells);
         let wet = land.wetness().iter().map(|it| (it * 255.0) as u8);
         let wet: Vec<_> = wet.collect();
         let wet = picture(land.steps(), wgpu::TextureFormat::R8Unorm, &wet);
@@ -574,7 +604,12 @@ impl Painter {
             eye.forward.extend(eye.reach.x),
             eye.right.extend(eye.reach.y),
             eye.up.extend(0.0),
-            Vec4::new(columns as f32, rows as f32, 0.0, 0.0),
+            Vec4::new(
+                columns as f32,
+                rows as f32,
+                f32::from(u8::from(view.has_grid)),
+                0.0,
+            ),
             Vec3::from(spans).extend(0.0),
         ];
         let globals = globals(&eye.matrix(), &shadows, &vectors);

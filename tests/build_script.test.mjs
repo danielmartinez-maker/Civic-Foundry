@@ -326,8 +326,9 @@ const exec = promisify(execFile);
 const electronHarness = `
 import {registerHooks} from 'node:module';
 const mock=\`import {EventEmitter} from 'node:events';
-export const state={shown:0,dialogs:[],exitCode:null,quits:0};
+export const state={shown:0,dialogs:[],exitCode:null,quits:0,switches:[]};
 export const app=Object.assign(new EventEmitter(),{
+  commandLine:{appendSwitch:name=>state.switches.push(name)},
   isPackaged:true,getVersion:()=> 'test',requestSingleInstanceLock:()=>true,
   setAppUserModelId:()=>{},enableSandbox:()=>{},whenReady:()=>Promise.resolve(),
   getGPUFeatureStatus:()=>({}),exit:code=>{state.exitCode=code},quit:()=>{state.quits++}
@@ -383,6 +384,7 @@ for (const smoke of [false, true]) {
       const result = stdout.match(/^CF_PLATFORM_RESULT (.+)$/m)?.[1];
       assert.ok(result, stdout);
       const state = JSON.parse(result);
+      assert.deepEqual(state.switches, ["force_high_performance_gpu"]);
 
       if (smoke) {
         assert.deepEqual(state.dialogs, []);
