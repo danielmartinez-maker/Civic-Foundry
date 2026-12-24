@@ -7,6 +7,7 @@ use prism_domain::obstructions::ObstructionKind;
 
 use crate::numbers::{fixed, plain, whole};
 use crate::panels::rows::money;
+use crate::panels::weather::heat_wave;
 
 /// Trouble that players should know about. The page tells of each once, until it is over.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,6 +45,13 @@ pub fn alerts(city: &City) -> Vec<Alert> {
         "election-lost",
         "The mayor lost the election. Until the next one, the council allows no new bonds and no higher taxes. The City panel shows what residents want.".to_owned(),
     );
+    let name = if city.heat_wave().is_some() {
+        "heat-wave"
+    } else {
+        "heat-wave-forecast"
+    };
+    let heat = heat_wave(city);
+    tell(heat.is_some(), name, heat.unwrap_or_default());
     let broken = |kind| {
         let all = city.utilities().list().iter();
         let broken = all.filter(|it| it.kind == kind && it.health.is_broken());

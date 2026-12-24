@@ -243,6 +243,28 @@ def check_elections() -> None:
         expect(opinion).to_contain_text("The mayor lost the last election.")
 
 
+def check_heat_wave() -> None:
+    """A heat wave is announced, comes, and shows who is at risk."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        weather = page.get_by_test_id("weather")
+        for text in ["A heat wave comes in", "Heat wave: "]:
+            for _ in range(60):
+                if text in weather.inner_text():
+                    break
+                game.step(50 if text.startswith("A") else 10)
+            expect(weather).to_contain_text(text)
+        page.get_by_test_id("service-overlay").select_option("heat", force=True)
+        legend = page.locator("#overlay-legend")
+        expect(legend).to_contain_text("in the heat wave of now")
+        home = game.save()["housingState"]["allocations"][0]["buildingId"]
+        building = next(it for it in game.save()["buildings"]["items"] if it["id"] == home)
+        game.call("inspect", building["x"], building["y"])
+        expect(page.locator("#inspector-content")).to_contain_text("Heat risk now")
+
+
 def check_bonds(game) -> None:
     """The city borrows, pays each month and repays early."""
     page = game.page
@@ -421,6 +443,7 @@ def main() -> None:
         check_road_alerts(game)
         check_roundabouts(game)
     check_elections()
+    check_heat_wave()
     check_stop()
     print("RUST_PLAY_SMOKE_PASS", {"tick": save["clock"]["tick"]})
 

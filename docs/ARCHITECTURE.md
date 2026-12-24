@@ -533,6 +533,10 @@ Nothing owns public opinion, because nothing stores it. `City::public_opinion` i
 
 `Elections` in `engine/prism/city/src/elections.rs` owns the results of past elections, and with the last one whether the council watches the money. `City::hold_election` runs at the end of every 24th month, after households settled, and counts the votes that public opinion works out. After a defeat, `City::set_taxes` and `City::bond_offer` ask `Elections::tax_limit` and refuse what the council does not allow. `Taxes` still owns the rates, and `Bonds` the debt. The limit ends by itself on the next election day.
 
+## Heat waves
+
+Nothing stores heat waves. `HeatWave` in `engine/prism/city/src/heat_waves.rs` works out from the seed of the map and the year whether and when one comes. `City::weather_at` adds its degrees to the regional air, so that cooling, the Inspector and the outlook all see the same temperature. While one lasts, `run_service_round` gives the risk of each home to the need for healthcare. `City::heat_risks` works that risk out from the local air, the ages of the households and the power that arrives.
+
 ## Breakdowns
 
 `Utilities` (`engine/prism/city/src/utilities.rs`) owns the `Health` of each power station and water plant: its condition, and when a crew is done if it broke down. The rules are in `city/src/breakdowns.rs`. `check_utilities` in `city/src/city/breakdowns.rs` applies them every ten ticks, after water flowed, with the use that the last passes report. The passes for power, water and sewage read who is broken and stay the only place that decides what arrives. `City` takes money for crews and overhauls through `Treasury`. Luck comes from the seed of the map, the name and the tick, without a saved random state. See [Breakdowns](UTL05_BREAKDOWNS.md).

@@ -613,7 +613,8 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
-[data-opinion] .economy-row strong {
+[data-opinion] .economy-row strong,
+[data-weather] .economy-row strong {
   white-space: nowrap;
 }
 

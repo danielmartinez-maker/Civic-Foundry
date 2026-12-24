@@ -20,6 +20,8 @@ pub enum ServiceView {
     Landfills,
     /// What parks nearby are worth to homes.
     Parks,
+    /// Who suffers in a heat wave.
+    Heat,
 }
 
 /// How many waste depots the legend describes.
@@ -41,6 +43,7 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
         }
         ServiceView::Landfills => return landfills(city),
         ServiceView::Parks => return parks(city),
+        ServiceView::Heat => return heat(city),
     };
     let sites = city.sites();
     let marks = sites.iter().map(|site| {
@@ -51,7 +54,10 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
             ServiceView::Healthcare => it.healthcare_access,
             ServiceView::Education => it.education_access,
             ServiceView::Garbage => it.garbage_cleanliness,
-            ServiceView::Quality | ServiceView::Landfills | ServiceView::Parks => it.combined,
+            ServiceView::Quality
+            | ServiceView::Landfills
+            | ServiceView::Parks
+            | ServiceView::Heat => it.combined,
         });
         Mark::share(site.cell, quality)
     });
@@ -90,6 +96,27 @@ fn parks(city: &City) -> Overlay {
             whole(city.population())
         ),
         marks: homes.chain(parks).collect(),
+    }
+}
+
+/// Homes by the risk that people there run in the heat. The color tells how safe they are,
+/// as in the other views.
+fn heat(city: &City) -> Overlay {
+    let when = if city.heat_wave().is_some() {
+        "in the heat wave of now"
+    } else {
+        "if a heat wave came in summer"
+    };
+    let risks = city.heat_risks();
+    let marks = risks.iter().map(|(&cell, risk)| Mark {
+        value: known_share(1.0 - risk.score),
+        ..Mark::share(cell, risk.score)
+    });
+    Overlay {
+        legend: format!(
+            "Heat risk at home {when}: 0% none → 100% extreme. Worse for older people, without power and without green nearby."
+        ),
+        marks: marks.collect(),
     }
 }
 

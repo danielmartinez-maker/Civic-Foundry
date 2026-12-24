@@ -95,6 +95,7 @@ pub mod building;
 pub mod earthworks;
 mod elections;
 pub mod founding;
+mod heat_waves;
 pub mod insight;
 pub mod on_street;
 mod opinion;
@@ -1229,11 +1230,14 @@ impl City {
         let unresolved = |cell: usize| unresolved.get(&cell).copied().unwrap_or_default();
         let share = |of: &HashMap<_, f64>, cell: usize| of.get(&cell).copied().unwrap_or(0.0);
         let collection = &self.field_services.collection;
+        let heat = self.heat_wave().map(|_| self.heat_risks());
+        let heat = heat.unwrap_or_default();
         let needs = self.find_needs(&sites, &input.people, |cell| Situation {
             elementary_pupils: share(&input.elementary_pupils, cell),
             water: share(&input.water, cell),
             waste: collection.at(cell),
             unresolved: unresolved(cell),
+            heat: heat.get(&cell).map_or(0.0, |it| it.score),
         });
         if tick.is_multiple_of(TICKS_PER_EMERGENCIES) {
             let residents = input.people.residents;

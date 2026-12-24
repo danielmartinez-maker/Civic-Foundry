@@ -60,6 +60,10 @@ The City panel shows how many residents approve of the city, in each district an
 
 Every 24 months, adults vote for or against the mayor. After a defeat, the council allows no higher taxes and no new bonds until the next election. See [Elections](docs/POL02_ELECTIONS.md).
 
+## Heat waves
+
+Some summers have a heat wave. The game warns before it starts. Cooling then takes more power, and more people need healthcare. See [Heat waves](docs/RSK01_HEAT_WAVES.md).
+
 ## Crossing priority
 
 Private cars now yield at junctions reserved by walking and cycling trips. Inspect an intersection to see when priority is active. Save V30 keeps scheduled crossings through reloads. Older cities start with an empty schedule.

@@ -29,6 +29,9 @@ pub struct Situation {
     /// How severe the open incidents of each kind are, added up.
     #[serde(default)]
     pub unresolved: Unresolved,
+    /// How much people there suffer in a heat wave, from 0 to 1.
+    #[serde(default)]
+    pub heat: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
@@ -136,6 +139,9 @@ fn gap(access: Option<&Access>, department: Department) -> f64 {
     1.0 - access.map_or(1.0, |access| clamp01(access.of(department)))
 }
 
+/// What a heat wave adds to the care that a resident needs, at worst.
+const HEAT_ILLNESS: f64 = 0.05;
+
 /// What each site needs. `at` tells what happens there, and `access` how well
 /// services reached it before.
 pub fn needs<'a>(
@@ -156,6 +162,7 @@ pub fn needs<'a>(
             water,
             waste,
             unresolved,
+            heat,
         } = at(site.cell);
         let access = access(site.cell);
         let residents = homes.residents_at(site);
@@ -175,7 +182,7 @@ pub fn needs<'a>(
                 + unemployment * 0.08
                 + f64::max(0.0, unresolved.police) * 0.05
                 + gap(access, Department::Police) * 0.05,
-            healthcare: residents * 0.01
+            healthcare: residents * (0.01 + HEAT_ILLNESS * heat)
                 + (1.0 - clamp01(water)) * 0.16
                 + f64::max(0.0, waste) * 0.015
                 + f64::max(0.0, unresolved.healthcare) * 0.05
