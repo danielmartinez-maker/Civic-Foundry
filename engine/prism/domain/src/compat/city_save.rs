@@ -14,6 +14,7 @@ use crate::economy::{Employment, SavedAccounts, SavedEconomy, SavedUnemployment}
 use crate::elections::SavedElection;
 use crate::error::P2AError;
 use crate::flu::SavedFlu;
+use crate::goals::SavedGoals;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use crate::js_math::MAX_SAFE_INTEGER;
 use crate::obstructions::{SavedObstructions, SavedWear};
@@ -212,6 +213,9 @@ pub struct SavedCity {
     /// Absent if nobody is ill or immune, and nobody is vaccinated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flu: Option<SavedFlu>,
+    /// Absent if no goal is reached or under way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goals: Option<SavedGoals>,
     /// Absent if all power stations and water plants are as good as new.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub utility_condition: Option<Vec<SavedUtilityCondition>>,
@@ -1359,6 +1363,7 @@ pub struct ImportedCity {
     pub water_charges: Option<SavedWaterCharges>,
     pub cooling_centers: Option<SavedCoolingCenters>,
     pub flu: Option<SavedFlu>,
+    pub goals: Option<SavedGoals>,
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
     /// Both by building, from when they were last measured.
@@ -1640,6 +1645,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         water_charges: save.water_charges,
         cooling_centers: save.cooling_centers,
         flu: save.flu,
+        goals: save.goals,
         services,
         needs: save.service_cached.demand.per_building,
         access: save.service_cached.access_by_building,

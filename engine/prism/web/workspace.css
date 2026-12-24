@@ -362,3 +362,7 @@
 .news li { padding: 10px 0; border-bottom: 1px solid #caefff55; }
 .news p { margin: 0 0 4px; font-size: 14px; line-height: 1.4; }
 .news.past p { font-size: 13px; }
+
+.goals { margin: 0; padding: 0; list-style: none; }
+.goals .legend { margin: 2px 0 8px; }
+[data-goals] h4 { margin: 10px 0 2px; font-size: 14px; }

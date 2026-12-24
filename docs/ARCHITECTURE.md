@@ -549,6 +549,10 @@ Nothing stores heat waves. `HeatWave` in `engine/prism/city/src/heat_waves.rs` w
 
 `News` in `engine/prism/game/src/news.rs` lists what `alerts` and the crash markers tell of a city, and remembers what they told before in this session. It is presentation: it only reads the city, is not saved, and starts anew when another city is opened.
 
+## Goals
+
+`Goals` in `engine/prism/city/src/goals.rs` owns which goals the city has reached, and for how many months in a row it was good enough for the others. `City::goal_measures` reads how the city does from the systems that own that. The review at the end of each month is the only thing that changes goals, and nothing in the simulation reads them.
+
 ## Breakdowns
 
 `Utilities` (`engine/prism/city/src/utilities.rs`) owns the `Health` of each power station and water plant: its condition, and when a crew is done if it broke down. The rules are in `city/src/breakdowns.rs`. `check_utilities` in `city/src/city/breakdowns.rs` applies them every ten ticks, after water flowed, with the use that the last passes report. The passes for power, water and sewage read who is broken and stay the only place that decides what arrives. `City` takes money for crews and overhauls through `Treasury`. Luck comes from the seed of the map, the name and the tick, without a saved random state. See [Breakdowns](UTL05_BREAKDOWNS.md).

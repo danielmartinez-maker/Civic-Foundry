@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use prism_game::alerts;
 use prism_game::alerts::Remedy;
 use prism_game::news::News;
+use prism_game::panels::goals;
 use prism_game::panels::hud::Hud;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
@@ -34,6 +35,8 @@ pub struct Messages {
     /// The names of troubles that the player knows of.
     known: HashSet<&'static str>,
     last_crash: Option<u64>,
+    /// The tick up to which the player knows what goals are reached.
+    goals_until: Option<u64>,
     news: News,
     /// What the list of news shows.
     listed: Option<Vec<(String, Option<u64>)>>,
@@ -127,6 +130,15 @@ impl App {
         }
     }
 
+    /// Goals that the page was not there for are old news.
+    pub fn tell_of_goals(&mut self) {
+        let tick = self.city.tick;
+        let known = self.messages.goals_until.replace(tick).unwrap_or(tick);
+        if let Some(text) = goals::reached_after(&self.city, known) {
+            self.say(&text, Mood::Good);
+        }
+    }
+
     /// One trouble at a time, when nothing else is on the screen.
     pub fn tell_of_trouble(&mut self) {
         let alerts = alerts::alerts(&self.city);
@@ -208,6 +220,7 @@ impl App {
         self.messages.news = News::default();
         self.messages.known.clear();
         self.messages.last_crash = Some(self.city.tick);
+        self.messages.goals_until = Some(self.city.tick);
     }
 
     pub fn set_speed(&mut self, speed: f64) {

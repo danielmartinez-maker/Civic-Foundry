@@ -7,6 +7,7 @@ pub mod economy;
 pub mod elections;
 pub mod finance;
 pub mod flu;
+pub mod goals;
 pub mod housing;
 pub mod hud;
 pub mod lines;

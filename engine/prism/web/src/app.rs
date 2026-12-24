@@ -312,6 +312,7 @@ impl App {
         page::write(r#"[data-debug="traffic"]"#, &alerts::traffic(&self.city));
         page::write("[data-toll-status]", &alerts::tolls(&self.city));
         self.show_bonds();
+        self.tell_of_goals();
         self.tell_of_trouble();
         self.show_news();
     }

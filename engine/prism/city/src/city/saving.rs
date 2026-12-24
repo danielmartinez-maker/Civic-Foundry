@@ -194,6 +194,7 @@ impl City {
             water_charges: self.water_charges.saved(),
             cooling_centers: self.cooling_centers.saved(),
             flu: self.flu.saved(self.world.terrain().grid.width),
+            goals: self.goals.saved(),
             utility_condition: Some(utilities.condition).filter(|it| !it.is_empty()),
             water_supply: utilities.stored_water.map(|levels| {
                 let level = |SavedLevel { facility_id, units }| StoredWater {

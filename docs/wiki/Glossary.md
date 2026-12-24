@@ -186,6 +186,8 @@
 
 **Flu** — an illness of some winters that spreads between homes, workplaces and schools.
 
+**Goal** — something for the city to reach, such as a year with a balanced budget. It stays reached.
+
 **Heat risk** — how much those who live in a building suffer in a heat wave, from 0% to 100%. It is higher for people of 65 or older, without power for cooling, and where little is green.
 
 **Heat wave** — a spell in summer that is 5 to 9 °C hotter than usual.

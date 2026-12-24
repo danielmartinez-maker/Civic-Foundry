@@ -72,6 +72,10 @@ In some winters, the flu spreads between homes, workplaces and schools. The sick
 
 The News panel lists all problems there are now, since when, and takes players to where they can do something about them. See [City news](docs/UX04_CITY_NEWS.md).
 
+## Goals
+
+The City panel has ten goals, from a village of 250 residents to a popular mayor. They measure what the city really does, and give no money. See [Goals](docs/GAM01_GOALS.md).
+
 ## Crossing priority
 
 Private cars now yield at junctions reserved by walking and cycling trips. Inspect an intersection to see when priority is active. Save V30 keeps scheduled crossings through reloads. Older cities start with an empty schedule.
