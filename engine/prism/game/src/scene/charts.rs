@@ -10,7 +10,7 @@ use prism_world::js_math::max;
 
 use super::camera::{Camera, Lay, Point};
 use super::drawing::{Drawing, Outline, Paint, hue, see_through, solid, stroke};
-use super::palette::{COVER, Colors, STRIPES, stripe};
+use super::palette::{COVER, Colors, FRAME, STRIPES, stripe};
 use crate::overlays::{
     EconomyView, HousingView, Mark, Overlay, Place, TrafficView, TransitView, View,
 };
@@ -159,6 +159,10 @@ fn draw(map: Map, view: View, marks: &[Mark], drawing: &mut Drawing) {
             let (x, y) = ((cell % map.width) as f64, (cell / map.width) as f64);
             let place = |(right, down)| map.at(Point::new(x + right, y + down));
             stripes.extend(STRIPES.map(|ends| ends.map(place).to_vec()));
+            if map.lay.is_none() {
+                // Buildings in 3D hide the stripes, but not the edge.
+                stripes.push(FRAME.map(place).to_vec());
+            }
         }
     }
     match view {
@@ -172,7 +176,9 @@ fn draw(map: Map, view: View, marks: &[Mark], drawing: &mut Drawing) {
     }
     // Over all colors, and at once, as they rarely change.
     if !stripes.is_empty() {
-        drawing.trace(Outline::Lines(stripes), stripe(1.5));
+        // Wide enough to be seen from far away in 3D.
+        let width = if map.lay.is_some() { 1.5 } else { 4.0 };
+        drawing.trace(Outline::Lines(stripes), stripe(width));
     }
 }
 
@@ -537,8 +543,11 @@ mod tests {
                     "{view:?}"
                 );
                 let looks = |it: &super::super::drawing::Shape| (it.fill, it.stroke);
-                let same = shapes.iter().map(looks);
-                assert!(same.eq(plan.shapes.0.iter().map(looks)), "{view:?}");
+                // Stripes come last, and are wider in 3D.
+                let own = shapes.len() - more;
+                let same = shapes[..own].iter().map(looks);
+                assert!(same.eq(plan.shapes.0[..own].iter().map(looks)), "{view:?}");
+                assert_eq!(shapes.len(), plan.shapes.0.len());
                 for (it, &(cell, _)) in cells.iter().zip(&plan.cells) {
                     let at = Point::new((cell % lay.width) as f64, (cell / lay.width) as f64);
                     assert_eq!(it.outline, Outline::Polygon(lay.diamond(at).to_vec()));

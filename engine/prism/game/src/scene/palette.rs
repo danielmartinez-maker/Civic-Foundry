@@ -37,6 +37,15 @@ pub const STRIPES: [[(f64, f64); 2]; 3] = [
     [(-0.42, 0.25), (0.42, 0.25)],
 ];
 
+/// Around a cell, inside of its edge.
+pub const FRAME: [(f64, f64); 5] = [
+    (-0.44, -0.44),
+    (0.44, -0.44),
+    (0.44, 0.44),
+    (-0.44, 0.44),
+    (-0.44, -0.44),
+];
+
 pub fn stripe(width: f64) -> Stroke {
     stroke(STRIPE, width)
 }
