@@ -1,8 +1,10 @@
 //! What the map shows on top of the city.
 
 use prism_game::numbers::fixed;
-use prism_game::overlays::{HousingView, Layer, Overlay, Place, TrafficView, View};
+use prism_game::overlays::{Layer, Overlay, Place, TrafficView, View};
 use prism_game::scene::camera::{Lay, Point};
+use prism_game::scene::charts::home_look;
+use prism_view::camera::Camera;
 use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, Element, HtmlCanvasElement, HtmlSelectElement};
 
@@ -84,16 +86,8 @@ pub struct Drawn {
     zoom: f64,
     pan: Point,
     turn: usize,
-}
-
-fn hue(view: HousingView, value: f64) -> f64 {
-    let hue = match view {
-        HousingView::Affordability => value * 120.0,
-        HousingView::Occupancy => 210.0 - value * 170.0,
-        HousingView::Tenure => 215.0 + value * 65.0,
-        HousingView::Relocation | HousingView::Redevelopment => 45.0 - value * 45.0,
-    };
-    hue.round()
+    /// The camera in 3D.
+    solid: Option<Camera>,
 }
 
 impl App {
@@ -204,6 +198,7 @@ impl App {
             zoom: camera.zoom(),
             pan: camera.pan(),
             turn: camera.turn(),
+            solid: self.solid_camera(),
         };
         let was_empty = self.homes.as_ref().is_none_or(|it| it.view.is_none());
         if self.homes.as_ref() == Some(&next) || (view.is_none() && was_empty) {
@@ -224,48 +219,68 @@ impl App {
         let Some(View::Housing(kind)) = view else {
             return;
         };
-        let tile = TILE_WIDTH * camera.zoom();
-        let has_labels = tile >= LEAST_WIDTH;
-        context.set_font(&format!("700 {}px system-ui", (tile * 0.14).max(8.0)));
         context.set_text_align("center");
         context.set_text_baseline("middle");
         context.set_line_width(2.0);
         context.set_stroke_style_str("rgba(0,0,0,.72)");
+        let labels = self.solid_labels(Point::new(width, height) * 0.5);
         for mark in Overlay::of(&self.city, View::Housing(kind)).marks {
             let Place::Cell(cell) = mark.place else {
                 continue;
             };
-            let (x, y) = (cell % lay.width, cell / lay.width);
-            let at = camera.on_screen(Point::new(x as f64, y as f64), lay);
+            let at = (cell % lay.width, cell / lay.width);
+            // In 3D, the ground itself has the colors.
+            let place = match &labels {
+                Some(find) => find(at),
+                None => {
+                    let look = home_look(kind, mark.value);
+                    self.paint_home(&context, at, lay, look, Point::new(width, height))
+                }
+            };
+            let Some((at, tile)) = place else { continue };
             let is_near = |at: f64, size: f64| at > -tile && at < size + tile;
-            if !is_near(at.x, width) || !is_near(at.y, height) {
+            if tile < LEAST_WIDTH || !is_near(at.x, width) || !is_near(at.y, height) {
                 continue;
             }
-            let value = mark.value.clamp(0.0, 1.0);
-            let opacity = fixed(0.2 + value * 0.42, 4);
-            let color = format!("hsla({}, 82%, 52%, {opacity})", hue(kind, value));
-            context.set_fill_style_str(&color);
-            context.begin_path();
-            for (at_, corner) in camera.cell_corners(x, y, lay).into_iter().enumerate() {
-                let (x, y) = (
-                    at.x + (corner.x - at.x) * INSET,
-                    at.y + (corner.y - at.y) * INSET,
-                );
-                if at_ == 0 {
-                    context.move_to(x, y);
-                } else {
-                    context.line_to(x, y);
-                }
-            }
-            context.close_path();
-            context.fill();
-            if has_labels {
-                context.set_fill_style_str("#ffffff");
-                // Only fail for places that are not finite.
-                let _ = context.stroke_text(&mark.label, at.x, at.y);
-                let _ = context.fill_text(&mark.label, at.x, at.y);
+            context.set_font(&format!("700 {}px system-ui", (tile * 0.14).max(8.0)));
+            context.set_fill_style_str("#ffffff");
+            // Only fail for places that are not finite.
+            let _ = context.stroke_text(&mark.label, at.x, at.y);
+            let _ = context.fill_text(&mark.label, at.x, at.y);
+        }
+    }
+
+    /// Paints a cell of the flat map. Returns its middle and how wide it is, unless it is not on
+    /// the screen.
+    fn paint_home(
+        &self,
+        context: &CanvasRenderingContext2d,
+        (x, y): (usize, usize),
+        lay: Lay,
+        (hue, opacity): (f64, f64),
+        end: Point,
+    ) -> Option<(Point, f64)> {
+        let camera = &self.show.camera;
+        let tile = TILE_WIDTH * camera.zoom();
+        let at = camera.on_screen(Point::new(x as f64, y as f64), lay);
+        let is_near = |at: f64, size: f64| at > -tile && at < size + tile;
+        if !is_near(at.x, end.x) || !is_near(at.y, end.y) {
+            return None;
+        }
+        let opacity = fixed(opacity, 4);
+        context.set_fill_style_str(&format!("hsla({hue}, 82%, 52%, {opacity})"));
+        context.begin_path();
+        for (at_, corner) in camera.cell_corners(x, y, lay).into_iter().enumerate() {
+            let corner = at + (corner - at) * INSET;
+            if at_ == 0 {
+                context.move_to(corner.x, corner.y);
+            } else {
+                context.line_to(corner.x, corner.y);
             }
         }
+        context.close_path();
+        context.fill();
+        Some((at, tile))
     }
 }
 

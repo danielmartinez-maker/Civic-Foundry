@@ -356,6 +356,7 @@ impl App {
         }
         if self.is_solid {
             self.draw_solid(time, (width, height));
+            self.draw_homes(self.lay(), (width, height));
             // The flat map also knows who is on the streets, but nobody has to see it move.
             let key = Some((self.city.tick / TICKS_PER_ROUND, self.edits));
             if self.followed == key {
@@ -380,7 +381,9 @@ impl App {
         let has_layer = self.view.is_some() || self.fabric.is_some();
         self.show.has_nights = !self.is_always_day && !has_layer;
         let is_new = self.show.update(&self.city, &wish);
-        self.draw_homes(self.lay(), (width, height));
+        if !self.is_solid {
+            self.draw_homes(self.lay(), (width, height));
+        }
         if self.is_solid || (!is_new && !self.needs_frame) {
             return;
         }

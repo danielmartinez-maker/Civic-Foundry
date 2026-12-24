@@ -5,6 +5,7 @@ use prism_game::scene::look::palette;
 use prism_models::Vertex;
 use wgpu::util::DeviceExt;
 
+use crate::overlay::POINT_SIZE;
 use crate::stage::Thing;
 use crate::sun::{Light, SHADOW_SIZE, SHADOWS};
 use crate::surface::{CORNER_SIZE, CORNERS, Surface, Triangles};
@@ -25,8 +26,8 @@ pub struct Painter {
     pipes: Pipes,
     layout: wgpu::BindGroupLayout,
     group: Option<wgpu::BindGroup>,
-    /// The covers of cells and how wet the ground is.
-    covers: Option<[wgpu::TextureView; 2]>,
+    /// The covers of cells, how wet the ground is and the colors of a layer.
+    covers: Option<[wgpu::TextureView; 3]>,
     suns: [wgpu::BindGroup; SHADOWS],
     globals: wgpu::Buffer,
     matrices: wgpu::Buffer,
@@ -43,6 +44,8 @@ pub struct Painter {
     ground: wgpu::Buffer,
     water: wgpu::Buffer,
     plot: wgpu::Buffer,
+    /// Lines and symbols of a layer, and how many corners they have.
+    lines: (wgpu::Buffer, u32),
     triangles: Triangles,
     canvas: Option<Canvas>,
 }
@@ -52,6 +55,8 @@ struct Pipes {
     ground: wgpu::RenderPipeline,
     water: wgpu::RenderPipeline,
     sky: wgpu::RenderPipeline,
+    /// Where something hides them, and where nothing does.
+    lines: [wgpu::RenderPipeline; 2],
     thing_shadow: wgpu::RenderPipeline,
     ground_shadow: wgpu::RenderPipeline,
 }
@@ -149,6 +154,9 @@ const THING: [wgpu::VertexAttribute; 3] =
     wgpu::vertex_attr_array![3 => Float32x4, 4 => Float32x2, 5 => Uint32x2];
 const CORNER: [wgpu::VertexAttribute; 3] =
     wgpu::vertex_attr_array![0 => Snorm16x4, 1 => Snorm8x4, 2 => Unorm8x4];
+const LINE: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4];
+/// What paints the parts of lines that something hides.
+const HIDDEN: &str = "paint_hidden_line";
 const GROUND: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4];
 
 struct PipeMaker<'a> {
@@ -184,6 +192,7 @@ impl PipeMaker<'_> {
             targets: &targets,
         });
         let is_shadow = paint.is_none();
+        let is_hidden = paint.is_some_and(|(entry, _)| entry == HIDDEN);
         self.device
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(name),
@@ -205,7 +214,7 @@ impl PipeMaker<'_> {
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: DEPTH,
                     depth_write_enabled: Some(is_solid),
-                    depth_compare: Some(if is_shadow {
+                    depth_compare: Some(if is_shadow || is_hidden {
                         wgpu::CompareFunction::Less
                     } else {
                         // Near is 1.
@@ -275,6 +284,7 @@ fn layouts(device: &wgpu::Device) -> [wgpu::BindGroupLayout; 2] {
             BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
         ),
         entry(6, ShaderStages::VERTEX, uniform),
+        entry(7, paint, picture(soft, TextureViewDimension::D2)),
     ]);
     [main, make(&[entry(0, ShaderStages::VERTEX, uniform)])]
 }
@@ -324,7 +334,13 @@ impl Pipes {
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &GROUND,
         })];
+        let lines = [Some(wgpu::VertexBufferLayout {
+            array_stride: POINT_SIZE as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &LINE,
+        })];
         Self {
+            lines: [HIDDEN, "paint_line"].map(|it| maker.make("line", &lines, Some((it, false)))),
             thing: maker.make("thing", &things, Some(("paint_thing", true))),
             ground: maker.make("ground", &ground, Some(("paint_ground", true))),
             water: maker.make("ground", &ground, Some(("paint_water", false))),
@@ -408,6 +424,7 @@ impl Painter {
             ground: buffer((&device, &queue), &[], Use::VERTEX),
             water: buffer((&device, &queue), &[], Use::VERTEX),
             plot: buffer((&device, &queue), &plot, Use::INDEX),
+            lines: (buffer((&device, &queue), &[], Use::VERTEX), 0),
             group: None,
             covers: None,
             loaded: [0; 2],
@@ -437,6 +454,7 @@ impl Painter {
     pub fn open(&mut self, view: &View) {
         self.load_models(&view.stock, true);
         self.load_land(view);
+        self.load_overlay(view);
     }
 
     /// Takes over what is new in the same view.
@@ -448,6 +466,9 @@ impl Painter {
             self.load_land(view);
         } else if changes.cells {
             self.load_cells(view);
+        }
+        if changes.overlay {
+            self.load_overlay(view);
         }
     }
 
@@ -471,18 +492,40 @@ impl Painter {
 
     /// Only what marks the cells of the same land.
     pub fn load_cells(&self, view: &View) {
-        let Some([cells, _]) = &self.covers else {
-            return;
-        };
+        if let Some([cells, ..]) = &self.covers {
+            self.write(cells, &view.cells, 1, view);
+        }
+    }
+
+    /// What a layer shows of the same land.
+    pub fn load_overlay(&mut self, view: &View) {
+        if let Some([_, _, colors]) = &self.covers {
+            self.write(colors, &view.overlay.cells, 4, view);
+        }
+        self.lines.1 = view.overlay.count() as u32;
+        let points = &view.overlay.points;
+        if points.len() as u64 > self.lines.0.size() {
+            let largest = self.device.limits().max_buffer_size;
+            let size = (points.len() as u64).next_power_of_two().min(largest);
+            let lines = room(&self.device, size, wgpu::BufferUsages::VERTEX);
+            swap(&mut self.lines.0, lines);
+        }
+        if !points.is_empty() {
+            self.queue.write_buffer(&self.lines.0, 0, points);
+        }
+    }
+
+    /// Fills a picture of all cells, each with some bytes.
+    fn write(&self, to: &wgpu::TextureView, cells: &[u8], bytes: u32, view: &View) {
         let (width, height) = view.land.size();
         let layout = wgpu::TexelCopyBufferLayout {
             offset: 0,
-            bytes_per_row: Some(width as u32),
+            bytes_per_row: Some(width as u32 * bytes),
             rows_per_image: None,
         };
         let size = extent(width as u32, height as u32, 1);
-        let to = cells.texture().as_image_copy();
-        self.queue.write_texture(to, &view.cells, layout, size);
+        let to = to.texture().as_image_copy();
+        self.queue.write_texture(to, cells, layout, size);
     }
 
     /// Stocks only grow while a city is shown, so what is there already stays.
@@ -544,6 +587,8 @@ impl Painter {
         let wet = land.wetness().iter().map(|it| (it * 255.0) as u8);
         let wet: Vec<_> = wet.collect();
         let wet = picture(land.steps(), wgpu::TextureFormat::R8Unorm, &wet);
+        let colors = wgpu::TextureFormat::Rgba8Unorm;
+        let colors = picture(land.size(), colors, &view.overlay.cells);
         let resources = [
             self.globals.as_entire_binding(),
             wgpu::BindingResource::TextureView(&self.all_shadows),
@@ -552,6 +597,7 @@ impl Painter {
             wgpu::BindingResource::TextureView(&wet),
             wgpu::BindingResource::Sampler(&self.samplers[1]),
             self.dyes.as_entire_binding(),
+            wgpu::BindingResource::TextureView(&colors),
         ];
         let entries = (0..).zip(resources);
         let entries: Vec<_> = entries
@@ -562,7 +608,7 @@ impl Painter {
             layout: &self.layout,
             entries: &entries,
         }));
-        for old in self.covers.replace([covers, wet]).iter().flatten() {
+        for old in self.covers.replace([covers, wet, colors]).iter().flatten() {
             old.texture().destroy();
         }
     }
@@ -714,6 +760,15 @@ impl Painter {
                 for &(plot, _) in &pass.plots {
                     if view.plots[plot].has_water {
                         draw(&mut on, self.triangles.flat, base(plot), 0..1);
+                    }
+                }
+                if self.lines.1 > 0 {
+                    on.set_vertex_buffer(0, self.lines.0.slice(..));
+                    for pipe in &self.pipes.lines {
+                        on.set_pipeline(pipe);
+                        on.draw(0..self.lines.1, 0..1);
+                        work.triangles += u64::from(self.lines.1 / 3);
+                        work.draws += 1;
                     }
                 }
             }

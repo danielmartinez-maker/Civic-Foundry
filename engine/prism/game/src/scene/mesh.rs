@@ -59,6 +59,14 @@ fn color(rgb: u32, opacity: f64) -> [u8; 4] {
 }
 
 impl Mesh {
+    /// Only the shapes of a drawing.
+    pub fn of(drawing: &Drawing, scale: f64) -> Self {
+        let mut mesh = Self::default();
+        let at = Point::default();
+        mesh.drawing(drawing, Place { at, scale });
+        mesh
+    }
+
     pub fn add(&mut self, part: Part, camera: &Camera) {
         match part {
             Part::Tiles(tiles) => {
