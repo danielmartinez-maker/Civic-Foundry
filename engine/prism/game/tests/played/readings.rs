@@ -12,7 +12,7 @@ use prism_game::panels::housing::Sample;
 use prism_game::panels::hud::Hud;
 use prism_game::panels::{
     bonds, budget, climate, economy, finance, housing, lines, opinion, people, policy, transit,
-    water,
+    water, weather,
 };
 use prism_game::scene;
 use prism_game::scene::art::Sheet;
@@ -35,6 +35,7 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         housing::html(city),
         people::html(city),
         opinion::html(city),
+        weather::html(city),
         finance::html(city),
         Hud::of(city).lines(),
         budget::depot_reserve(city),

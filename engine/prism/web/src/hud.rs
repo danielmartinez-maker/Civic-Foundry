@@ -180,7 +180,7 @@ impl App {
         match name {
             Some("city") => {
                 self.show_street_counts();
-                self.show_opinion();
+                self.show_mood();
             }
             Some("budget") => {
                 self.show_books();

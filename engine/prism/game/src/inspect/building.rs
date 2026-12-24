@@ -10,6 +10,7 @@ use super::ground::position;
 use super::{Inspection, business, ground, homes, project};
 use crate::numbers::{dollars, fixed, whole};
 use crate::panels::rows::capitalized;
+use crate::panels::weather;
 
 fn percent(share: f64) -> String {
     whole(share * 100.0) + "%"
@@ -36,6 +37,13 @@ pub fn building(city: &mut City, cell: usize) -> Inspection {
     ]);
     lines.extend(ground::heat(&city.heat(cell)));
     if is_used {
+        let risk = city.heat_risk_at(cell);
+        let when = if city.heat_wave().is_some() {
+            "Heat risk now"
+        } else {
+            "Heat risk in a heat wave"
+        };
+        lines.extend(risk.map(|it| format!("{when}: {}", weather::risk(&it))));
         lines.extend(noise(city, cell));
         if zone != ZoneKind::Industrial {
             lines.push(format!(

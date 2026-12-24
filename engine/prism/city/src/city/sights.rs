@@ -11,10 +11,12 @@ use prism_world::terrain::{SurfaceWater, Vegetation};
 
 use super::{City, cooling_demand};
 use crate::congestion::Congestion;
+use crate::heat_waves::HeatWave;
 use crate::signals::Control;
 use crate::travel::journeys::is_gentle;
 use crate::weather::wetness;
 use crate::zones::ZoneKind;
+use prism_world::js_math::round;
 
 /// How warm it is in a cell.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,16 +57,21 @@ impl City {
         building.is_some_and(|it| it.status == LotBuildingStatus::Occupied)
     }
 
-    pub(super) fn weather(&self) -> (Weather, f64) {
+    /// The weather at sea level, and how wet it is, from 0, dry, to 1, a storm.
+    pub fn weather(&self) -> (Weather, f64) {
         self.weather_at(self.tick)
     }
 
     fn weather_at(&self, tick: u64) -> (Weather, f64) {
         let climate = self.world.climate();
         let wetness = wetness(climate.seed, tick);
-        let weather = climate
+        let mut weather = climate
             .weather(tick as f64, wetness)
             .expect("ticks are whole and wetness is a share");
+        if let Some(wave) = HeatWave::at(climate.seed, tick) {
+            let warmed = weather.reference_temperature + wave.degrees;
+            weather.reference_temperature = round(warmed * 10.0) / 10.0;
+        }
         (weather, wetness)
     }
 
@@ -75,13 +82,17 @@ impl City {
     /// How warm it would be at some tick if nothing was built until then.
     pub fn heat_at(&self, cell: usize, tick: u64) -> Heat {
         let (weather, wetness) = self.weather_at(tick);
-        let is_developed = |near| self.is_built_on(near) || self.roads.cells()[near].is_some();
-        let reference = weather.reference_temperature;
         Heat {
             weather,
             wetness,
-            local: self.world.heat_at(cell, reference, is_developed),
+            local: self.local_heat(cell, weather.reference_temperature),
         }
+    }
+
+    pub(super) fn local_heat(&self, cell: usize, reference_temperature: f64) -> LocalHeat {
+        let is_developed = |near| self.is_built_on(near) || self.roads.cells()[near].is_some();
+        self.world
+            .heat_at(cell, reference_temperature, is_developed)
     }
 
     pub fn green_corridor(&self, cell: usize) -> GreenCorridor {

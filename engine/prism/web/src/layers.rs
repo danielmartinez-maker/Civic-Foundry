@@ -169,6 +169,7 @@ impl App {
         let mut changes = [
             View::named(Layer::Service, "landfill-readiness"),
             View::named(Layer::Service, "parks"),
+            View::named(Layer::Service, "heat"),
             View::named(Layer::Housing, "approval"),
         ]
         .into_iter();

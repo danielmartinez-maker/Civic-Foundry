@@ -15,6 +15,7 @@ pub mod policy;
 pub mod rows;
 pub mod transit;
 pub mod water;
+pub mod weather;
 
 /// Text that shows as it is within HTML.
 pub fn escape(text: &str) -> String {

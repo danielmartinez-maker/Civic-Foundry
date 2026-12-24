@@ -342,7 +342,7 @@ impl App {
         self.round = round;
         if self.panel.as_deref() == Some("city") {
             self.show_street_counts();
-            self.show_opinion();
+            self.show_mood();
         }
         self.show_service();
         page::write_html("[data-economy-summary]", &economy::html(&self.city));
