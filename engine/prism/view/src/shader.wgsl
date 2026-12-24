@@ -152,11 +152,13 @@ fn on_map(at: vec3f) -> vec2f { return vec2f(at.x + 0.5, 0.5 - at.y); }
 // The lowest three bits are the cover, the next two the zone and the others marks.
 fn cell_at(cell: vec2i) -> u32 { return textureLoad(covers, clamp(cell, vec2i(0), vec2i(g.map.xy) - 1), 0).r; }
 fn cover_at(cell: vec2i) -> u32 { return cell_at(cell) & 7u; }
+// Strong only while the player builds, as commercial zones would look like lakes.
 fn zoned(c: vec3f, cell: u32) -> vec3f {
+  let much = 0.13 + 0.29 * g.map.z;
   switch (cell >> 3u) & 3u {
-    case 1u: { return mix(c, vec3f(0.087, 0.462, 0.133), 0.42); }
-    case 2u: { return mix(c, vec3f(0.067, 0.242, 0.68), 0.42); }
-    case 3u: { return mix(c, vec3f(0.604, 0.319, 0.061), 0.42); }
+    case 1u: { return mix(c, vec3f(0.087, 0.462, 0.133), much); }
+    case 2u: { return mix(c, vec3f(0.067, 0.242, 0.68), much); }
+    case 3u: { return mix(c, vec3f(0.604, 0.319, 0.061), much); }
     default: { return c; }
   }
 }
