@@ -467,6 +467,31 @@ mod tests {
     }
 
     #[test]
+    fn signed_coordinate_outline_matches_old_orientation_choice() {
+        let ring: PolygonRing = [
+            (-30.0, -20.0),
+            (-15.0, -20.0),
+            (-0.0, -20.0),
+            (0.0, 2.0),
+            (-30.0, 2.0),
+        ]
+        .into_iter()
+        .map(|(x, y)| WorldPoint { x, y })
+        .collect();
+        let forward: Outline = without_straight_points(ring.clone())
+            .into_iter()
+            .map(|point| (coordinate(point.x), coordinate(point.y)))
+            .collect();
+        let backward: Outline = forward.iter().rev().copied().collect();
+        let wanted = slow_rotation(&forward).min(slow_rotation(&backward));
+        assert_eq!(outline(ring.clone()), wanted);
+        let mut rotated = ring;
+        rotated.rotate_left(3);
+        rotated.reverse();
+        assert_eq!(outline(rotated), wanted);
+    }
+
+    #[test]
     #[ignore = "manual release benchmark; wall-clock time is not a test invariant"]
     fn benchmark_outline_rotation() {
         use std::{hint::black_box, time::Instant};
