@@ -137,6 +137,8 @@ def check_tolls(game) -> None:
     expect(status).to_contain_text("1 toll point.")
     game.call("inspect", 17, 12)
     expect(page.locator("#inspector-content")).to_contain_text("each traveler in a car pays $5")
+    page.get_by_test_id("tab-city").click()
+    expect(status).to_be_hidden()
 
 
 def check_saves(game) -> None:
