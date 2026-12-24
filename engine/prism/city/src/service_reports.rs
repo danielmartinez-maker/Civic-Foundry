@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use prism_domain::cadastre::id_order::id_key;
+use prism_domain::cadastre::id_order::compare_ids;
 use prism_domain::compat::city_save::{SavedCallStatus, SavedDuty};
 use prism_world::js_math::clamp01;
 use serde::Serialize;
@@ -162,7 +162,8 @@ pub struct Renewals {
 
 /// Buildings and fleets that can be renewed, at facilities in these cells.
 pub(crate) fn renewals(services: &Services, is_shown: impl Fn(usize) -> bool) -> Renewals {
-    let mut items = Vec::new();
+    let mut items = Vec::with_capacity(LISTED_RENEWALS);
+    let mut total = 0;
     let shown = services.list().iter();
     for service in shown.filter(|service| is_shown(service.cell)) {
         for asset in [Asset::Building, Asset::Fleet] {
@@ -174,18 +175,37 @@ pub(crate) fn renewals(services: &Services, is_shown: impl Fn(usize) -> bool) ->
             let operational_benefit = after.effective_capacity > before.effective_capacity
                 || after.vehicles_in_service > before.vehicles_in_service
                 || after.vehicles_in_service > 0 && after.recovery_ticks < before.recovery_ticks;
-            items.push(Renewal {
-                quote,
-                operational_benefit,
-            });
+            total += 1;
+            retain_renewal(
+                &mut items,
+                Renewal {
+                    quote,
+                    operational_benefit,
+                },
+            );
         }
     }
-    // The assets of a facility are in order already.
-    items.sort_by_cached_key(|item| id_key(&item.quote.facility_id));
-    items.sort_by(|a, b| a.quote.condition.total_cmp(&b.quote.condition));
-    let total = items.len();
-    items.truncate(LISTED_RENEWALS);
     Renewals { total, items }
+}
+
+/// Keep just the first twelve of the stable condition/identifier ranking.
+/// Insert after equal keys: facility traversal order and building-before-fleet
+/// are the tie breaks in the original two stable sorts.
+fn retain_renewal(items: &mut Vec<Renewal>, item: Renewal) {
+    let at = items.partition_point(|present| {
+        let order = present
+            .quote
+            .condition
+            .total_cmp(&item.quote.condition)
+            .then_with(|| compare_ids(&present.quote.facility_id, &item.quote.facility_id));
+        !order.is_gt()
+    });
+    if at < LISTED_RENEWALS {
+        if items.len() == LISTED_RENEWALS {
+            items.pop();
+        }
+        items.insert(at, item);
+    }
 }
 
 /// What keeps a landfill from closing, as far as storage goes.
@@ -305,4 +325,104 @@ pub(crate) fn closable_landfill(
         return Err(ClosingRefusal::NoReplacement);
     }
     Ok(at)
+}
+
+#[cfg(test)]
+mod renewal_ranking_tests {
+    use super::*;
+    use crate::services::{Service, Upkeep};
+    use prism_domain::cadastre::id_order::id_key;
+
+    fn candidates(count: usize) -> Vec<Renewal> {
+        let definition = ServiceKind::FireStation.definition();
+        let mut items = Vec::new();
+        for at in (0..count).rev() {
+            let mut upkeep = Upkeep::when_opened(definition);
+            upkeep.condition = (at % 17 + 35) as f64;
+            upkeep.fleet_condition = upkeep.condition;
+            let facility = Service {
+                id: format!("service:{}", at + 1),
+                definition,
+                cell: at,
+                upkeep,
+            };
+            for asset in [Asset::Building, Asset::Fleet] {
+                items.push(Renewal {
+                    quote: facility.renewal(asset).expect("eligible fixture"),
+                    operational_benefit: at % 2 == 0,
+                });
+            }
+        }
+        items
+    }
+
+    fn full_sort(mut items: Vec<Renewal>) -> Vec<Renewal> {
+        items.sort_by_cached_key(|item| id_key(&item.quote.facility_id));
+        items.sort_by(|a, b| a.quote.condition.total_cmp(&b.quote.condition));
+        items.truncate(LISTED_RENEWALS);
+        items
+    }
+
+    #[test]
+    #[ignore = "manual same-process procurement ranking benchmark"]
+    fn ranking_benchmark() {
+        use std::hint::black_box;
+        use std::time::Instant;
+        let fixture = candidates(10_000);
+        let mut full = Vec::new();
+        let mut bounded = Vec::new();
+        for round in 0..12 {
+            for is_full in [round % 2 == 0, round % 2 != 0] {
+                let items = fixture.clone();
+                let start = Instant::now();
+                let result = if is_full {
+                    full_sort(items)
+                } else {
+                    let mut kept = Vec::new();
+                    for item in items {
+                        retain_renewal(&mut kept, item);
+                    }
+                    kept
+                };
+                let elapsed = start.elapsed().as_secs_f64() * 1000.0;
+                black_box(result);
+                if is_full {
+                    full.push(elapsed);
+                } else {
+                    bounded.push(elapsed);
+                }
+            }
+        }
+        full.sort_by(f64::total_cmp);
+        bounded.sort_by(f64::total_cmp);
+        println!(
+            "CIV-02 20000 candidates: full median {:.3}ms bounded median {:.3}ms",
+            full[full.len() / 2],
+            bounded[bounded.len() / 2]
+        );
+    }
+
+    #[test]
+    fn bounded_ranking_matches_stable_full_sort() {
+        for count in [0, 1, 5, 6, 7, 49, 1024] {
+            let mut items = candidates(count);
+            // Legacy collation can give distinct IDs equal keys. Preserve source order.
+            if count >= 7 {
+                items[0].quote.facility_id = "service:1".to_owned();
+                items[1].quote.facility_id = "service:\u{0001}1".to_owned();
+                items[0].quote.condition = -0.0;
+                items[1].quote.condition = 0.0;
+                items[2].quote.condition = f64::NAN;
+                items[3].quote.condition = -0.0;
+                items[3].quote.facility_id = "service:\u{0001}1".to_owned();
+            }
+            let expected = full_sort(items.clone());
+            let mut kept = Vec::new();
+            for item in items {
+                retain_renewal(&mut kept, item);
+                assert!(kept.len() <= LISTED_RENEWALS);
+            }
+            assert_eq!(kept, expected);
+        }
+    }
 }

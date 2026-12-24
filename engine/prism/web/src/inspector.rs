@@ -548,22 +548,9 @@ impl App {
         let shown = list.and_then(|it| usize::try_from(it.selected_index()).ok());
         let box_ = page::find_in::<HtmlInputElement>(details, r#"input[type="checkbox"]"#);
         let is_citywide = box_.is_some_and(|it| it.checked());
-        refill(
-            details,
-            &controls::districts(&self.city, at, shown, is_citywide),
-        );
-        let reports = self.city.district_reports();
-        let list = page::find_in::<HtmlSelectElement>(details, "select");
-        let district = list.map(|it| it.value()).filter(|_| !is_citywide);
-        let mut known = reports.iter().map(|it| it.district_id.as_str());
-        let district = known.find(|&it| Some(it) == district.as_deref());
-        let services = self.city.services();
-        let wanted = self.city.renewals(district).items.into_iter();
-        let wanted = wanted.filter_map(|it| {
-            let service = &services.list()[services.find(&it.quote.facility_id)?];
-            Some((it.quote.facility_id, service.cell))
-        });
-        self.offers.wanted = wanted.collect();
+        let view = controls::district_view(&self.city, at, shown, is_citywide);
+        refill(details, &view.html);
+        self.offers.wanted = view.wanted;
     }
 
     fn districts_click(&mut self, details: &HtmlDetailsElement, button: &Element) {
