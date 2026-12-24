@@ -7,7 +7,7 @@ use prism_city::maps::{VALLEY_ROAD, VALLEY_ROAD_END};
 use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
-use prism_game::panels::{budget, climate, escape, opinion, weather};
+use prism_game::panels::{budget, climate, escape, flu, opinion, weather};
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
 use prism_world::climate::Scenario;
@@ -89,11 +89,13 @@ fn has_way_out(city: &City) -> bool {
 }
 
 impl App {
-    /// What people think, and the weather.
+    /// What people think, the weather and the flu.
     pub fn show_mood(&self) {
         page::write_html("[data-opinion]", &opinion::html(&self.city));
         page::write_html("[data-weather]", &weather::html(&self.city));
         page::write("[data-cooling-status]", &weather::centers(&self.city));
+        page::write_html("[data-flu]", &flu::html(&self.city));
+        page::write("[data-vaccination-status]", &flu::vaccinations(&self.city));
     }
 
     pub fn show_street_counts(&self) {

@@ -125,6 +125,7 @@ impl City {
         EconomyInput {
             utility_ratio: self.supply.ratio(),
             service_ratio: self.service_quality(ZoneKind::Residential),
+            attendance: self.attendance(),
             person_accessibility: self.person_accessibility(),
             tax_rate: (rates.commercial + rates.industrial) / 2.0,
         }

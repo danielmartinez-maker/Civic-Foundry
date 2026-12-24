@@ -1,0 +1,450 @@
+//! Flu that comes in some winters and spreads between homes, workplaces and schools.
+//! Whether and when it comes follows from the seed of the map and the year. Who is ill or
+//! immune is saved.
+
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+use prism_domain::flu::{SavedFlu, SavedOutbreak};
+use prism_world::js_math::clamp01;
+use prism_world::world::World;
+
+use crate::weather::hash_unit;
+
+const TICKS_PER_YEAR: u64 = 600;
+const TICKS_PER_ROUND: u64 = 10;
+const WINTER: Range<u64> = 0..150;
+/// Immunity is gone in summer, as the next flu is another one.
+const SUMMER: Range<u64> = 300..450;
+/// The share of winters with flu.
+const FREQUENCY: f64 = 0.7;
+/// When it comes, in ticks of the year.
+const ARRIVAL: Range<u64> = 10..60;
+/// How long before that people know.
+pub const NOTICE: u64 = 120;
+
+/// The share of buildings that it comes to first, and of those there who fall ill.
+const FIRST_BUILDINGS: f64 = 0.15;
+const FIRST_SICK: f64 = 0.1;
+
+// How many of those who are neither ill nor immune fall ill in a round in winter if
+// everyone they meet in a place is ill.
+const AT_HOME: f64 = 0.35;
+const AT_WORK: f64 = 0.3;
+const AT_SCHOOL: f64 = 0.5;
+const ELSEWHERE: f64 = 0.1;
+/// How much of that is left outside of winter.
+const WARM: f64 = 0.4;
+/// The share of the sick who recover in a round.
+const RECOVERY: f64 = 0.4;
+/// Fewer than this are nobody.
+const NOBODY: f64 = 1e-4;
+
+/// The share of those a clinic reaches that is vaccinated in a round.
+const VACCINATED: f64 = 0.05;
+/// More than this do not want to be, or are already immune.
+const MOST_VACCINATED: f64 = 0.6;
+pub const COST_PER_DOSE: f64 = 5.0;
+
+/// Saved flu that cannot be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidFlu;
+
+/// Shares of those who live in a building. The others can still fall ill.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Outbreak {
+    pub sick: f64,
+    pub immune: f64,
+}
+
+/// Those who live in a building, and what the flu needs to know about them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Household {
+    pub cell: usize,
+    pub people: f64,
+    pub workers: f64,
+    pub pupils: f64,
+    /// How well healthcare reaches them, from 0 to 1.
+    pub care: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Flu {
+    vaccinating: bool,
+    owed: f64,
+    /// By cell. Those that are not there have nobody who is ill or immune.
+    buildings: BTreeMap<usize, Outbreak>,
+}
+
+/// How the city does.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FluReport {
+    /// People.
+    pub sick: f64,
+    pub immune: f64,
+    /// Shares of the workers and pupils who are ill.
+    pub sick_workers: f64,
+    pub sick_pupils: f64,
+}
+
+/// When flu comes in the winter that starts a year. It spares the first one, in which
+/// cities are founded.
+fn arrival(seed: u32, year: u64) -> Option<u64> {
+    if year == 0 || hash_unit(seed, year, "flu") >= FREQUENCY {
+        return None;
+    }
+    let days = (ARRIVAL.end - ARRIVAL.start) as f64;
+    let offset = (hash_unit(seed, year, "flu-arrival") * days) as u64;
+    Some(year * TICKS_PER_YEAR + ARRIVAL.start + offset)
+}
+
+/// When the flu comes that people know of. It has not come yet.
+pub fn coming(seed: u32, tick: u64) -> Option<u64> {
+    let year = tick / TICKS_PER_YEAR;
+    let next = [year, year + 1]
+        .into_iter()
+        .filter_map(|it| arrival(seed, it));
+    let mut next = next.filter(|&it| it > tick && it - tick <= NOTICE);
+    next.next()
+}
+
+/// Whether people get vaccinations now: in autumn and winter.
+pub fn is_season(tick: u64) -> bool {
+    let day = tick % TICKS_PER_YEAR;
+    day >= SUMMER.end || WINTER.contains(&day)
+}
+
+impl Flu {
+    pub(crate) fn load(saved: Option<SavedFlu>, world: &World) -> Result<Self, InvalidFlu> {
+        let Some(saved) = saved else {
+            return Ok(Self::default());
+        };
+        if !saved.owed.is_finite() || saved.owed < 0.0 {
+            return Err(InvalidFlu);
+        }
+        let mut buildings = BTreeMap::new();
+        for SavedOutbreak { x, y, sick, immune } in saved.buildings {
+            let is_share = |value: f64| (0.0..=1.0).contains(&value);
+            if !is_share(sick) || !is_share(immune) || sick + immune > 1.0 + 1e-9 {
+                return Err(InvalidFlu);
+            }
+            let cell = world.buildable_cell(x, y).ok_or(InvalidFlu)?;
+            if buildings.insert(cell, Outbreak { sick, immune }).is_some() {
+                return Err(InvalidFlu);
+            }
+        }
+        Ok(Self {
+            vaccinating: saved.vaccinating,
+            owed: saved.owed,
+            buildings,
+        })
+    }
+
+    pub(crate) fn saved(&self, width: usize) -> Option<SavedFlu> {
+        if *self == Self::default() {
+            return None;
+        }
+        let buildings = self.buildings.iter().map(|(&cell, it)| SavedOutbreak {
+            x: (cell % width) as f64,
+            y: (cell / width) as f64,
+            sick: it.sick,
+            immune: it.immune,
+        });
+        Some(SavedFlu {
+            vaccinating: self.vaccinating,
+            owed: self.owed,
+            buildings: buildings.collect(),
+        })
+    }
+
+    pub fn is_vaccinating(&self) -> bool {
+        self.vaccinating
+    }
+
+    pub(crate) fn set_vaccinating(&mut self, vaccinating: bool) {
+        self.vaccinating = vaccinating;
+    }
+
+    /// Whether anyone is ill.
+    pub fn is_there(&self) -> bool {
+        self.buildings.values().any(|it| it.sick > 0.0)
+    }
+
+    /// What the treasury has not paid yet.
+    pub fn owed(&self) -> f64 {
+        self.owed
+    }
+
+    /// Hands over the bill.
+    pub(crate) fn settle(&mut self) -> f64 {
+        std::mem::take(&mut self.owed)
+    }
+
+    pub fn at(&self, cell: usize) -> Outbreak {
+        self.buildings.get(&cell).copied().unwrap_or_default()
+    }
+
+    pub(crate) fn report(&self, homes: &[Household]) -> FluReport {
+        let mut report = FluReport::default();
+        let (mut workers, mut pupils) = (0.0, 0.0);
+        for home in homes {
+            let Outbreak { sick, immune } = self.at(home.cell);
+            report.sick += home.people * sick;
+            report.immune += home.people * immune;
+            report.sick_workers += home.workers * sick;
+            report.sick_pupils += home.pupils * sick;
+            workers += home.workers;
+            pupils += home.pupils;
+        }
+        if workers > 0.0 {
+            report.sick_workers /= workers;
+        }
+        if pupils > 0.0 {
+            report.sick_pupils /= pupils;
+        }
+        report
+    }
+
+    /// A round of ten ticks that ends at a tick. `homes` are in the order of their cells.
+    pub(crate) fn advance(&mut self, seed: u32, tick: u64, homes: &[Household]) {
+        let day = tick % TICKS_PER_YEAR;
+        if SUMMER.contains(&day) {
+            self.buildings.clear();
+            return;
+        }
+        // Those who moved away took it with them.
+        self.buildings
+            .retain(|cell, _| homes.binary_search_by_key(cell, |it| it.cell).is_ok());
+        if self.is_there() {
+            self.spread(if WINTER.contains(&day) { 1.0 } else { WARM }, homes);
+        }
+        let came = arrival(seed, tick / TICKS_PER_YEAR);
+        if came.is_some_and(|came| came <= tick && came + TICKS_PER_ROUND > tick) {
+            self.arrive(seed, tick, homes);
+        }
+        if self.vaccinating && is_season(tick) {
+            self.vaccinate(homes);
+        }
+    }
+
+    /// Some recover, and others fall ill where they live, work or learn.
+    fn spread(&mut self, season: f64, homes: &[Household]) {
+        let report = self.report(homes);
+        let all: f64 = homes.iter().map(|it| it.people).sum();
+        for home in homes {
+            let Outbreak { sick, immune } = self.at(home.cell);
+            let risk = AT_HOME * sick
+                + AT_WORK * report.sick_workers * home.workers / home.people
+                + AT_SCHOOL * report.sick_pupils * home.pupils / home.people
+                + ELSEWHERE * report.sick / all;
+            let healthy = f64::max(0.0, 1.0 - sick - immune);
+            let infected = healthy * clamp01(risk * season);
+            let recovered = sick * RECOVERY;
+            let left = sick - recovered + infected;
+            let (sick, recovered) = if left < NOBODY {
+                (0.0, recovered + left)
+            } else {
+                (left, recovered)
+            };
+            self.set(home.cell, sick, immune + recovered);
+        }
+    }
+
+    /// The first few fall ill, in some buildings and at least in one.
+    fn arrive(&mut self, seed: u32, tick: u64, homes: &[Household]) {
+        let roll = |home: &Household| hash_unit(seed, tick, &format!("flu-{}", home.cell));
+        let first = homes.iter().min_by(|a, b| roll(a).total_cmp(&roll(b)));
+        let first = first.map(|it| it.cell);
+        for home in homes {
+            if Some(home.cell) == first || roll(home) < FIRST_BUILDINGS {
+                let Outbreak { sick, immune } = self.at(home.cell);
+                let healthy = f64::max(0.0, 1.0 - sick - immune);
+                self.set(home.cell, sick + healthy * FIRST_SICK, immune);
+            }
+        }
+    }
+
+    fn vaccinate(&mut self, homes: &[Household]) {
+        for home in homes {
+            let Outbreak { sick, immune } = self.at(home.cell);
+            let left = f64::min(MOST_VACCINATED - immune, 1.0 - sick - immune);
+            let share = f64::min(VACCINATED * clamp01(home.care), left);
+            if share > 0.0 {
+                self.owed += share * home.people * COST_PER_DOSE;
+                self.set(home.cell, sick, immune + share);
+            }
+        }
+    }
+
+    fn set(&mut self, cell: usize, sick: f64, immune: f64) {
+        if sick > 0.0 || immune > 0.0 {
+            let immune = f64::min(immune, 1.0 - sick);
+            self.buildings.insert(cell, Outbreak { sick, immune });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::city::{City, CityError};
+
+    fn town() -> Vec<Household> {
+        let home = |cell| Household {
+            cell,
+            people: 10.0,
+            workers: 5.0,
+            pupils: 3.0,
+            care: 1.0,
+        };
+        (0..100).map(home).collect()
+    }
+
+    /// The first winter with flu.
+    fn first(seed: u32) -> u64 {
+        let year = (1..50).find(|&year| arrival(seed, year).is_some());
+        arrival(seed, year.unwrap()).unwrap()
+    }
+
+    /// The most who are ill at once, and all who are immune just before summer.
+    fn winter(flu: &mut Flu, homes: &[Household], from: u64) -> (f64, f64) {
+        let start = first(7) / 10 * 10;
+        let mut most = 0.0;
+        for tick in (start - from..start / TICKS_PER_YEAR * TICKS_PER_YEAR + 300).step_by(10) {
+            flu.advance(7, tick, homes);
+            for home in homes {
+                let Outbreak { sick, immune } = flu.at(home.cell);
+                assert!(sick >= 0.0 && immune >= 0.0 && sick + immune <= 1.0 + 1e-9);
+            }
+            most = f64::max(most, flu.report(homes).sick);
+        }
+        (most, flu.report(homes).immune)
+    }
+
+    #[test]
+    fn flu_comes_in_some_winters_and_with_notice() {
+        let days: Vec<_> = (1..200).filter_map(|year| arrival(7, year)).collect();
+        assert!((110..170).contains(&days.len()), "{}", days.len());
+        assert_eq!(arrival(7, 0), None);
+        for day in days {
+            assert!(ARRIVAL.contains(&(day % TICKS_PER_YEAR)));
+            assert_eq!(coming(7, day - NOTICE), Some(day));
+            assert_eq!(coming(7, day - 1), Some(day));
+            assert_eq!(coming(7, day), None);
+            assert_eq!(coming(7, day - NOTICE - 1), None);
+            assert!(is_season(day - NOTICE) && is_season(day));
+        }
+        assert!(!is_season(300) && is_season(450) && !is_season(150));
+    }
+
+    #[test]
+    fn it_spreads_and_passes_and_leaves_people_immune() {
+        let homes = town();
+        let mut flu = Flu::default();
+        let (most, immune) = winter(&mut flu, &homes, 0);
+        assert!(most > 100.0, "{most}");
+        assert!((500.0..900.0).contains(&immune), "{immune}");
+        assert!(flu.report(&homes).sick < 20.0);
+        // In summer all of that is forgotten.
+        flu.advance(7, first(7) / 600 * 600 + 300, &homes);
+        assert_eq!(flu, Flu::default());
+    }
+
+    #[test]
+    fn vaccinations_stop_it_and_cost_money() {
+        let homes = town();
+        let ill = |vaccinating| {
+            let mut flu = Flu::default();
+            flu.set_vaccinating(vaccinating);
+            let (most, _) = winter(&mut flu, &homes, 100);
+            (most, flu.owed())
+        };
+        let ((without, free), (with, cost)) = (ill(false), ill(true));
+        assert!(with < without / 2.0, "{with} {without}");
+        assert_eq!(free, 0.0);
+        assert!((500.0..=3_000.0).contains(&cost), "{cost}");
+        // Where no clinic is near, nobody gets any.
+        let mut far = homes.clone();
+        far.iter_mut().for_each(|it| it.care = 0.0);
+        let mut flu = Flu::default();
+        flu.set_vaccinating(true);
+        winter(&mut flu, &far, 100);
+        assert_eq!(flu.owed(), 0.0);
+    }
+
+    /// A city on the day after flu came.
+    fn sick_city() -> City {
+        let mut city = City::living().ok().unwrap();
+        while city.flu_report().sick == 0.0 {
+            city.step().unwrap();
+            assert!(city.tick < 5_000, "it never came");
+        }
+        city
+    }
+
+    #[test]
+    fn the_sick_need_care_and_cannot_work() {
+        let mut city = sick_city();
+        for _ in 0..30 {
+            city.step().unwrap();
+        }
+        let report = city.flu_report();
+        assert!(
+            report.sick > 5.0 && report.sick_workers > 0.02,
+            "{report:?}"
+        );
+        assert!((city.attendance() - (1.0 - report.sick_workers)).abs() < 1e-9);
+        let homes = city.residents().housed().keys();
+        let worst = homes
+            .map(|it| it.address.cell)
+            .max_by(|&a, &b| city.flu().at(a).sick.total_cmp(&city.flu().at(b).sick))
+            .unwrap();
+        // A resident usually needs a hundredth of the care that a patient does.
+        let people = city.residents().housed().iter();
+        let people = people.filter(|(home, _)| home.address.cell == worst);
+        let people: f64 = people.map(|(_, count)| count).sum();
+        let needs = city.needs_at(worst).unwrap().healthcare;
+        assert!(needs > people * 0.012, "{needs} {people}");
+    }
+
+    #[test]
+    fn a_loaded_city_goes_on_in_the_same_way() {
+        let mut city = sick_city();
+        city.offer_vaccinations(true);
+        for _ in 0..25 {
+            city.step().unwrap();
+        }
+        let text = |city: &City| serde_json::to_string(&city.saved()).unwrap();
+        let mut loaded = City::load(text(&city).as_bytes()).unwrap();
+        assert_eq!(loaded.flu(), city.flu());
+        for _ in 0..200 {
+            city.step().unwrap();
+            loaded.step().unwrap();
+        }
+        assert_eq!(text(&loaded), text(&city));
+    }
+
+    #[test]
+    fn cities_with_impossible_flu_are_refused() {
+        let mut save = serde_json::to_value(City::living().ok().unwrap().saved()).unwrap();
+        assert!(save.get("flu").is_none());
+        let home = &save["buildings"]["items"][0];
+        let (x, y) = (home["x"].clone(), home["y"].clone());
+        let good = serde_json::json!({ "x": x, "y": y, "sick": 0.2, "immune": 0.3 });
+        let mut load = |owed: f64, buildings: Vec<&serde_json::Value>| {
+            save["flu"] = serde_json::json!({
+                "vaccinating": false, "owed": owed, "buildings": buildings,
+            });
+            City::load(save.to_string().as_bytes()).map(|_| ())
+        };
+        assert_eq!(load(1.0, vec![&good]), Ok(()));
+        let refused = Err(CityError::Flu);
+        assert_eq!(load(-1.0, vec![&good]), refused);
+        assert_eq!(load(0.0, vec![&good, &good]), refused);
+        for (key, value) in [("sick", 0.8), ("immune", -0.1), ("x", 1e6)] {
+            let mut bad = good.clone();
+            bad[key] = value.into();
+            assert_eq!(load(0.0, vec![&bad]), refused, "{key}");
+        }
+    }
+}

@@ -64,6 +64,10 @@ Every 24 months, adults vote for or against the mayor. After a defeat, the counc
 
 Some summers have a heat wave. The game warns before it starts. Cooling then takes more power, and more people need healthcare. Schools, fire stations and police stations can open as [cooling centers](docs/RSK02_COOLING_CENTERS.md). See [Heat waves](docs/RSK01_HEAT_WAVES.md).
 
+## Flu
+
+In some winters, the flu spreads between homes, workplaces and schools. The sick need care and cannot work. Clinics and hospitals can vaccinate people. See [Flu](docs/HLT03_FLU.md).
+
 ## Crossing priority
 
 Private cars now yield at junctions reserved by walking and cycling trips. Inspect an intersection to see when priority is active. Save V30 keeps scheduled crossings through reloads. Older cities start with an empty schedule.

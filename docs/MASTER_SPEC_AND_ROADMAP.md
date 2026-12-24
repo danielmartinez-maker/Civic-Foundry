@@ -228,7 +228,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | LOG-05 | AVAILABLE | - | - | - | - | inventory forecasting; disruptions and alternate suppliers | - |
 | HLT-01 | AVAILABLE | - | - | - | - | Primary care; specialist referrals | - |
 | HLT-02 | AVAILABLE | - | - | - | - | disease incidence; prevention | - |
-| HLT-03 | CLAIMED | 96364 | Claude | 2026-12-24T09:23:30Z | feature/hlt-03-96364-flu | Seasonal flu in the Rust game: in winter, by the seed of the map, flu comes to the city and spreads between homes, workplaces and schools. The sick need more healthcare and cannot work, and they become immune when they recover. Players can pay for vaccinations before and during the season. The City panel, the Inspector and a map layer show how it spreads. Optional saved fields, without a new save format. Out of scope: chronic illness, other diseases, deaths, and closing schools or firms. | - |
+| HLT-03 | IN_PROGRESS | 96364 | Claude | 2026-12-24T09:23:30Z | feature/hlt-03-96364-flu | Seasonal flu in the Rust game: in winter, by the seed of the map, flu comes to the city and spreads between homes, workplaces and schools. The sick need more healthcare and cannot work, and they become immune when they recover. Players can pay for vaccinations before and during the season. The City panel, the Inspector and a map layer show how it spreads. Optional saved fields, without a new save format. Out of scope: chronic illness, other diseases, deaths, and closing schools or firms. | - |
 | HLT-04 | AVAILABLE | - | - | - | - | pharmaceuticals; staffing credentials | - |
 | HLT-05 | AVAILABLE | - | - | - | - | insurance/coverage; mental health | - |
 | HLT-06 | AVAILABLE | - | - | - | - | public health surveillance | - |

@@ -110,6 +110,16 @@
           </label>
           <p class="legend" data-cooling-status data-testid="cooling-status"></p>
         </section>
+        <section class="economy-summary" aria-label="Flu"><h3>Flu</h3><div data-flu data-testid="flu"></div>
+          <label class="field-row">
+            <span>Vaccines</span>
+            <select data-vaccinations data-testid="vaccinations">
+              <option value="none" selected>Not offered</option>
+              <option value="offered">Each autumn and winter</option>
+            </select>
+          </label>
+          <p class="legend" data-vaccination-status data-testid="vaccination-status"></p>
+        </section>
         <details class="panel-section">
           <summary data-testid="climate-scenario-toggle">Climate scenario</summary>
           <p class="legend">Illustrative warming, not a forecast. Today's land cover and buildings are held fixed.</p>
@@ -507,6 +517,7 @@
               <option value="landfill-readiness">Landfill closure readiness</option>
               <option value="parks">Parks within a walk</option>
               <option value="heat">Heat risk</option>
+              <option value="flu">Flu</option>
             </select>
           </label>
           <label class="layer-row">

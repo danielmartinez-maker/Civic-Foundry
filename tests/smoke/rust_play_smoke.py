@@ -274,6 +274,34 @@ def check_heat_wave() -> None:
         assert game.save()["coolingCenters"]["owed"] > 0
 
 
+def check_flu() -> None:
+    """The flu is announced, comes, and can be vaccinated against."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        flu = page.get_by_test_id("flu")
+        assert "flu" not in game.save()
+        for text in ["The flu will come in", "The flu is in the city"]:
+            for _ in range(80):
+                if text in flu.inner_text():
+                    break
+                game.step(20)
+            expect(flu).to_contain_text(text)
+        buildings = game.save()["flu"]["buildings"]
+        worst = max(buildings, key=lambda it: it["sick"])
+        assert worst["sick"] > 0
+        page.get_by_test_id("service-overlay").select_option("flu", force=True)
+        expect(page.locator("#overlay-legend")).to_contain_text("Residents with flu")
+        game.call("inspect", worst["x"], worst["y"])
+        expect(page.locator("#inspector-content")).to_contain_text("Flu: ")
+        page.get_by_test_id("vaccinations").select_option("offered")
+        expect(page.locator("#notification")).to_contain_text("vaccinate people")
+        game.step(10)
+        assert game.save()["flu"]["vaccinating"]
+        assert game.save()["flu"]["owed"] > 0
+
+
 def check_bonds(game) -> None:
     """The city borrows, pays each month and repays early."""
     page = game.page
@@ -453,6 +481,7 @@ def main() -> None:
         check_roundabouts(game)
     check_elections()
     check_heat_wave()
+    check_flu()
     check_stop()
     print("RUST_PLAY_SMOKE_PASS", {"tick": save["clock"]["tick"]})
 

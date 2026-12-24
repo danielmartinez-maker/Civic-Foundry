@@ -19,6 +19,7 @@ pub mod economy;
 pub mod elections;
 pub mod emergencies;
 pub mod field_services;
+pub mod flu;
 pub mod heat_waves;
 pub mod homes;
 pub mod households;

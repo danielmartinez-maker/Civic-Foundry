@@ -68,6 +68,8 @@ pub struct EconomyInput {
     /// Shares of what is needed.
     pub utility_ratio: f64,
     pub service_ratio: f64,
+    /// The share of workers who are not ill.
+    pub attendance: f64,
     /// How well people get around, from 0 to 1.
     pub person_accessibility: f64,
     pub tax_rate: f64,
@@ -767,6 +769,7 @@ impl Economy {
         let conditions = Conditions {
             utility_ratio: input.utility_ratio,
             service_ratio: input.service_ratio,
+            attendance: input.attendance,
             local_demand: local_demand(population),
         };
         let totals = &mut self.totals;

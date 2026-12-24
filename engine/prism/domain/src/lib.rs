@@ -10,6 +10,7 @@ pub mod cooling_centers;
 pub mod economy;
 pub mod elections;
 pub mod error;
+pub mod flu;
 pub mod households;
 pub mod js_math;
 pub mod math;

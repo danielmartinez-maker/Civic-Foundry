@@ -9,7 +9,7 @@ use super::rows::{Row, money, percent, rows_html};
 use crate::inspect::season_name;
 use crate::numbers::{fixed, grouped};
 
-fn ticks(count: u64) -> String {
+pub(super) fn ticks(count: u64) -> String {
     let plural = if count == 1 { "" } else { "s" };
     format!("{} tick{plural}", grouped(count as f64, 0, 0))
 }

@@ -43,6 +43,7 @@ use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
 use crate::elections::{Elections, InvalidElections, is_within};
 use crate::emergencies::EmergencyKind;
 use crate::field_services::{FieldServices, InvalidFieldServices, Places};
+use crate::flu::{Flu, InvalidFlu};
 use crate::homes::{Address, LivingQuality, Market, Quote, Room};
 use crate::households::{Households, InvalidHouseholds};
 use crate::junctions::{
@@ -95,6 +96,7 @@ mod breakdowns;
 pub mod building;
 pub mod earthworks;
 mod elections;
+mod flu;
 pub mod founding;
 mod heat_waves;
 pub mod insight;
@@ -187,6 +189,8 @@ pub enum CityError {
     WaterCharges = 27,
     /// Debts for cooling centers that cannot be.
     CoolingCenters = 28,
+    /// More sick people than there are, or where nobody can live.
+    Flu = 29,
 }
 
 impl From<P2AError> for CityError {
@@ -342,6 +346,12 @@ impl From<InvalidBonds> for CityError {
 impl From<InvalidCoolingCenters> for CityError {
     fn from(_: InvalidCoolingCenters) -> Self {
         Self::CoolingCenters
+    }
+}
+
+impl From<InvalidFlu> for CityError {
+    fn from(_: InvalidFlu) -> Self {
+        Self::Flu
     }
 }
 
@@ -554,6 +564,7 @@ pub struct City {
     elections: Elections,
     water_charges: WaterCharges,
     cooling_centers: CoolingCenters,
+    flu: Flu,
     /// Zoning rules that parcels have of their own, by parcel.
     parcel_rules: BTreeMap<String, SavedParcelRules>,
     /// Always built from `roads`, as are the groups.
@@ -687,6 +698,7 @@ impl City {
         let bonds = Bonds::load(&saved.bonds)?;
         let water_charges = WaterCharges::load(saved.water_charges)?;
         let cooling_centers = CoolingCenters::load(saved.cooling_centers)?;
+        let flu = Flu::load(saved.flu, &world)?;
         let tolls = Tolls::load(saved.tolls, grid, roads.cells())?;
         let places = Places {
             grid,
@@ -799,6 +811,7 @@ impl City {
             elections,
             water_charges,
             cooling_centers,
+            flu,
             parcel_rules,
             junctions,
             traffic,
@@ -1239,6 +1252,7 @@ impl City {
         self.generated_waste = generated;
 
         self.run_cooling_centers();
+        self.spread_flu(tick);
         let unresolved = self.field_services.emergencies.unresolved();
         let unresolved = |cell: usize| unresolved.get(&cell).copied().unwrap_or_default();
         let share = |of: &HashMap<_, f64>, cell: usize| of.get(&cell).copied().unwrap_or(0.0);
@@ -1251,6 +1265,7 @@ impl City {
             waste: collection.at(cell),
             unresolved: unresolved(cell),
             heat: heat.get(&cell).map_or(0.0, |it| it.score),
+            sick: self.flu.at(cell).sick,
         });
         if tick.is_multiple_of(TICKS_PER_EMERGENCIES) {
             let residents = input.people.residents;
@@ -1605,7 +1620,9 @@ impl City {
             tolls: self.tolls.settle(),
             water: self.water_charges.settle(),
             utilities: self.utilities.operating_cost(),
-            services: self.services.total_operating_cost() + self.cooling_centers.settle(),
+            services: self.services.total_operating_cost()
+                + self.cooling_centers.settle()
+                + self.flu.settle(),
             transit: input.transit_cost,
             parks: self.parks.operating_cost(),
         };

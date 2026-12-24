@@ -98,6 +98,8 @@ pub struct Output {
 pub struct Conditions {
     pub utility_ratio: f64,
     pub service_ratio: f64,
+    /// The share of workers who are not ill.
+    pub attendance: f64,
     pub local_demand: f64,
 }
 
@@ -141,7 +143,10 @@ impl Firm {
             jobs => clamp01(f64::from(self.filled_jobs) / f64::from(jobs)),
         };
         let viability = f64::min(
-            f64::min(staffing, clamp01(conditions.utility_ratio)),
+            f64::min(
+                staffing * conditions.attendance,
+                clamp01(conditions.utility_ratio),
+            ),
             clamp01(conditions.service_ratio),
         );
         let size = f64::from(self.job_capacity) / f64::from(trade.jobs);
@@ -193,6 +198,7 @@ mod tests {
     const GOOD: Conditions = Conditions {
         utility_ratio: 1.0,
         service_ratio: 1.0,
+        attendance: 1.0,
         local_demand: 1.0,
     };
 
