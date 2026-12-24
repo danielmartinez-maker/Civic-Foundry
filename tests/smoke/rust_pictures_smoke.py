@@ -146,10 +146,13 @@ def check_nights(game) -> None:
     assert abs(brightness() - night) < 3
     light.select_option("always-day")
     assert abs(brightness() - day) < 5, "it is not day"
+    colors = page.get_by_test_id("layer-colors")
+    colors.select_option("clear")
     page.reload()
     page.wait_for_function("() => window.__civicApp")
     assert game.state()["isAlwaysDay"], "the choice was forgotten"
     assert light.input_value() == "always-day"
+    assert colors.input_value() == "clear", "the colors were forgotten"
     assert game.save()["clock"].keys() == save["clock"].keys(), "light is not part of a city"
 
 

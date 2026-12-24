@@ -167,6 +167,7 @@ mod tests {
     use prism_game::scene::camera::Point;
     use prism_game::scene::charts::plan;
     use prism_game::scene::drawing::{Outline, see_through, solid, stroke};
+    use prism_game::scene::palette::Colors;
 
     fn corners(overlay: &Overlay) -> Vec<Vec3> {
         let points = overlay.points.as_chunks::<POINT_SIZE>().0.iter();
@@ -235,7 +236,7 @@ mod tests {
                 // The same view twice in a row, as in a game, and then another one.
                 for _ in 0..2 {
                     city.step().expect("a good tick");
-                    let plan = plan(&city, Some(view), None);
+                    let plan = plan(&city, Some(view), None, Colors::Clear);
                     last = last.renewed(&plan, &land);
                     assert!(last == Overlay::of(&plan, &land), "{view:?}");
                 }

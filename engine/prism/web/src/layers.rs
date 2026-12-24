@@ -3,7 +3,9 @@
 use prism_game::numbers::fixed;
 use prism_game::overlays::{Layer, Overlay, Place, TrafficView, View};
 use prism_game::scene::camera::{Lay, Point};
-use prism_game::scene::charts::home_look;
+use prism_game::scene::charts::{badness, home_look};
+use prism_game::scene::drawing::Paint;
+use prism_game::scene::palette::{Colors, STRIPES, stripe};
 use prism_view::camera::Camera;
 use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, Element, HtmlCanvasElement, HtmlSelectElement};
@@ -79,6 +81,7 @@ fn traffic_legend(view: TrafficView) -> &'static str {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drawn {
     view: Option<View>,
+    colors: Colors,
     tick: u64,
     edits: u64,
     size: (f64, f64),
@@ -164,8 +167,13 @@ impl App {
     pub fn show_legend(&mut self) {
         self.legend_key = (self.city.tick / 10, self.edits);
         let legend = match (self.view, self.fabric) {
-            (Some(View::Traffic(view)), _) => traffic_legend(view).to_owned(),
-            (Some(view), _) => Overlay::of(&self.city, view).legend,
+            (Some(shown), _) => {
+                let legend = match shown {
+                    View::Traffic(view) => traffic_legend(view).to_owned(),
+                    _ => Overlay::of(&self.city, shown).legend,
+                };
+                self.colors.legend(shown, legend)
+            }
             (None, Some(fabric)) => fabric.legend().to_owned(),
             (None, None) => "Overlay off.".to_owned(),
         };
@@ -206,6 +214,7 @@ impl App {
         let density = page::window().device_pixel_ratio().max(1.0);
         let next = Drawn {
             view,
+            colors: self.colors,
             tick: view.map_or(0, |_| self.city.tick),
             edits: view.map_or(0, |_| self.edits),
             size: (width, height),
@@ -248,7 +257,10 @@ impl App {
             let place = match &labels {
                 Some(find) => find(at),
                 None => {
-                    let look = home_look(kind, mark.value);
+                    let look = home_look(kind, mark.value, self.colors);
+                    let bad = badness(View::Housing(kind), mark.value);
+                    let is_striped = bad.is_some_and(|it| self.colors.is_striped(it));
+                    let look = (look, is_striped);
                     self.paint_home(&context, at, lay, look, Point::new(width, height))
                 }
             };
@@ -272,7 +284,7 @@ impl App {
         context: &CanvasRenderingContext2d,
         (x, y): (usize, usize),
         lay: Lay,
-        (hue, opacity): (f64, f64),
+        (paint, is_striped): (Paint, bool),
         end: Point,
     ) -> Option<(Point, f64)> {
         let camera = &self.show.camera;
@@ -282,8 +294,7 @@ impl App {
         if !is_near(at.x, end.x) || !is_near(at.y, end.y) {
             return None;
         }
-        let opacity = fixed(opacity, 4);
-        context.set_fill_style_str(&format!("hsla({hue}, 82%, 52%, {opacity})"));
+        context.set_fill_style_str(&style(paint));
         context.begin_path();
         for (at_, corner) in camera.cell_corners(x, y, lay).into_iter().enumerate() {
             let corner = at + (corner - at) * INSET;
@@ -295,8 +306,30 @@ impl App {
         }
         context.close_path();
         context.fill();
+        if is_striped {
+            context.begin_path();
+            for [from, to] in STRIPES {
+                let place = |(right, down)| {
+                    camera.on_screen(Point::new(x as f64 + right, y as f64 + down), lay)
+                };
+                let (from, to) = (place(from), place(to));
+                context.move_to(from.x, from.y);
+                context.line_to(to.x, to.y);
+            }
+            let stripe = stripe(1.5 * camera.zoom());
+            context.save();
+            context.set_line_width(stripe.width);
+            context.set_stroke_style_str(&style(stripe.paint));
+            context.stroke();
+            context.restore();
+        }
         Some((at, tile))
     }
+}
+
+fn style(paint: Paint) -> String {
+    let [_, red, green, blue] = paint.color.to_be_bytes();
+    format!("rgba({red}, {green}, {blue}, {})", fixed(paint.opacity, 4))
 }
 
 /// Opens or closes the part below a heading.
