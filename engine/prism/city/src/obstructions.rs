@@ -1,6 +1,6 @@
 //! Crashes, road works and whatever else is in the way on streets.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use prism_domain::cadastre::id_order::compare_ids;
 use prism_domain::js_math::is_safe_integer;
@@ -167,6 +167,13 @@ pub enum Detour {
     NoAlternate,
     /// It takes too long to find out.
     Incomplete,
+}
+
+/// A topology-only preview and the number of directed links actually examined.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DetourReport {
+    pub detour: Detour,
+    pub examined: usize,
 }
 
 /// In the order of their names. None that is there now or later is on a street or lane
@@ -513,16 +520,39 @@ impl Obstructions {
     /// Whether there are ways around a street, for both directions, from that of the
     /// carriageway.
     pub fn detours(&self, network: &Network, way: usize, tick: u64) -> [Detour; 2] {
-        let effects = self.effects(network, tick);
-        let is_open = |way: usize| !effects[way].is_closed();
+        self.detour_reports(network, way, tick)
+            .map(|report| report.detour)
+    }
+
+    /// A preview is bounded by the detour search, not by the number of streets.
+    /// Store only affected carriageways, multiplying in incident ID order exactly
+    /// as the dense effects pass does, including underflow. The topology preview
+    /// has always tested capacity closure, not lane or delay rules.
+    pub fn detour_reports(&self, network: &Network, way: usize, tick: u64) -> [DetourReport; 2] {
+        let mut shares = BTreeMap::new();
+        for it in self.active(tick) {
+            if it.capacity_multiplier == 1.0 {
+                continue;
+            }
+            let Some(way) = network.segment_way(&it.segment_id) else {
+                continue;
+            };
+            for way in [way, network.opposite(way)] {
+                *shares.entry(way).or_insert(1.0) *= it.capacity_multiplier;
+            }
+        }
+        let is_open = |way: usize| shares.get(&way).is_none_or(|share| *share > 0.0);
         [way, network.opposite(way)].map(|way| detour(network, way, is_open))
     }
 }
 
 /// Finds the way with the fewest streets that avoids the one of a carriageway.
-fn detour(network: &Network, closed: usize, is_open: impl Fn(usize) -> bool) -> Detour {
+fn detour(network: &Network, closed: usize, is_open: impl Fn(usize) -> bool) -> DetourReport {
     if !is_open(closed) {
-        return Detour::AlreadyBlocked;
+        return DetourReport {
+            detour: Detour::AlreadyBlocked,
+            examined: 0,
+        };
     }
     let street = [closed, network.opposite(closed)];
     let ends = network.carriageways()[closed];
@@ -531,22 +561,31 @@ fn detour(network: &Network, closed: usize, is_open: impl Fn(usize) -> bool) -> 
     let mut examined = 0;
     while let Some((junction, hops)) = pending.pop_front() {
         for &way in network.leaving(junction) {
-            examined += 1;
-            if examined > MOST_STREETS_EXAMINED {
-                return Detour::Incomplete;
+            if examined == MOST_STREETS_EXAMINED {
+                return DetourReport {
+                    detour: Detour::Incomplete,
+                    examined,
+                };
             }
+            examined += 1;
             let to = network.carriageways()[way].to;
             if reached.contains(&to) || street.contains(&way) || !is_open(way) {
                 continue;
             }
             if to == ends.to {
-                return Detour::Alternate(hops + 1);
+                return DetourReport {
+                    detour: Detour::Alternate(hops + 1),
+                    examined,
+                };
             }
             reached.insert(to);
             pending.push_back((to, hops + 1));
         }
     }
-    Detour::NoAlternate
+    DetourReport {
+        detour: Detour::NoAlternate,
+        examined,
+    }
 }
 
 impl Risks<'_> {
@@ -678,6 +717,132 @@ mod tests {
         assert_eq!(around, [Detour::Alternate(7); 2]);
         let dead_end = obstructions.detours(&network, way(&network, 2, 3), 0);
         assert_eq!(dead_end, [Detour::NoAlternate; 2]);
+    }
+
+    #[test]
+    fn sparse_closure_preview_agrees_with_dense_effects() {
+        let network = block();
+        let mut obstructions = Obstructions::default();
+        let segment = network.segment_name(way(&network, 0, 1));
+        for (i, share) in [0.0, 0.5, 0.5, 1.0].into_iter().enumerate() {
+            obstructions.insert(Obstruction {
+                id: format!("test:{i}"),
+                kind: ObstructionKind::Closure,
+                segment_id: segment.clone(),
+                lane_ids: network.lane_names(way(&network, 0, 1)).collect(),
+                start_tick: if i == 0 { 5 } else { 0 },
+                end_tick: 10,
+                capacity_multiplier: share,
+                traversal_penalty_ticks: 4.0,
+                required_response: NeededHelp::Police,
+            });
+        }
+        for tick in [0, 4, 5, 9, 10] {
+            let dense = obstructions.effects(&network, tick);
+            for selected in 0..network.carriageways().len() {
+                let report = obstructions.detour_reports(&network, selected, tick);
+                let expected = [selected, network.opposite(selected)]
+                    .map(|w| detour(&network, w, |w| !dense[w].is_closed()));
+                assert_eq!(report, expected);
+                assert!(report.iter().all(|r| r.examined <= MOST_STREETS_EXAMINED));
+            }
+        }
+        assert_eq!(
+            obstructions.detour_reports(&network, way(&network, 0, 1), 5)[0].examined,
+            0
+        );
+        assert!(obstructions.detour_reports(&network, way(&network, 0, 1), 10)[0].examined > 0);
+    }
+
+    #[test]
+    fn sparse_closure_preview_keeps_the_work_limit_and_underflow() {
+        let width = 48;
+        let mut cells = vec![Some(RoadKind::Local); width * width];
+        cells[1] = None;
+        let network = Network::build(&Roads::from_cells(cells), width);
+        let selected = way(&network, 0, width);
+        let mut obstructions = Obstructions::default();
+        let report = obstructions.detour_reports(&network, selected, 0);
+        assert_eq!(report[0].detour, Detour::NoAlternate);
+        assert_eq!(
+            report[1],
+            DetourReport {
+                detour: Detour::Incomplete,
+                examined: MOST_STREETS_EXAMINED,
+            }
+        );
+        let segment_id = network.segment_name(selected);
+        // Neither incident alone closes capacity, but their product is zero.
+        for id in ["one", "two"] {
+            obstructions.insert(Obstruction {
+                id: id.to_owned(),
+                kind: ObstructionKind::Closure,
+                segment_id: segment_id.clone(),
+                lane_ids: Vec::new(),
+                start_tick: 0,
+                end_tick: 10,
+                capacity_multiplier: f64::MIN_POSITIVE,
+                traversal_penalty_ticks: 0.0,
+                required_response: NeededHelp::Police,
+            });
+        }
+        assert_eq!(obstructions.effects(&network, 0)[selected].open_share, 0.0);
+        assert_eq!(
+            obstructions.detour_reports(&network, selected, 0),
+            [DetourReport {
+                detour: Detour::AlreadyBlocked,
+                examined: 0
+            }; 2]
+        );
+        assert_eq!(obstructions.detour_reports(&network, selected, 10), report);
+    }
+
+    /// Run manually to compare the old dense preprocessing with the sparse preview.
+    /// There is deliberately no timing threshold in CI.
+    #[test]
+    #[ignore = "manual warm closure preview benchmark"]
+    fn benchmark_sparse_closure_preview() {
+        use std::hint::black_box;
+        use std::time::Instant;
+        let width = 96;
+        let cells = vec![Some(RoadKind::Local); width * width];
+        let network = Network::build(&Roads::from_cells(cells), width);
+        let mut obstructions = Obstructions::default();
+        obstructions
+            .start_works(&network, way(&network, 0, 1), 0, 10.0)
+            .unwrap();
+        let selected = way(&network, width * 48 + 48, width * 48 + 49);
+        let dense = || {
+            let effects = obstructions.effects(&network, 1);
+            [selected, network.opposite(selected)]
+                .map(|w| detour(&network, w, |w| !effects[w].is_closed()))
+        };
+        let sparse = || obstructions.detour_reports(&network, selected, 1);
+        assert_eq!(dense(), sparse());
+        for _ in 0..20 {
+            black_box(dense());
+            black_box(sparse());
+        }
+        let mut dense_ns = Vec::new();
+        let mut sparse_ns = Vec::new();
+        for _ in 0..300 {
+            let start = Instant::now();
+            black_box(dense());
+            dense_ns.push(start.elapsed().as_nanos());
+            let start = Instant::now();
+            black_box(sparse());
+            sparse_ns.push(start.elapsed().as_nanos());
+        }
+        dense_ns.sort_unstable();
+        sparse_ns.sort_unstable();
+        println!(
+            "ways={} affected=2 calls=300 median_dense_ns={} median_sparse_ns={} dense_effect_bytes={} reports={:?}",
+            network.carriageways().len(),
+            dense_ns[150],
+            sparse_ns[150],
+            network.carriageways().len() * std::mem::size_of::<Effect>(),
+            sparse()
+        );
     }
 
     #[test]
