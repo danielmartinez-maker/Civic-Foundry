@@ -154,6 +154,8 @@ struct Basis {
     controls: BTreeMap<usize, JunctionControl>,
     /// The cells of toll points.
     tolls: Vec<usize>,
+    /// The cells of utilities that broke down.
+    broken: Vec<usize>,
 }
 
 /// What of the frame changes by itself.
@@ -224,6 +226,7 @@ pub struct Show {
     lights: Drawing,
     dots: Drawing,
     toll_signs: Drawing,
+    trouble_signs: Drawing,
     roundabouts: Drawing,
     way: Drawing,
     edge: Drawing,
@@ -293,6 +296,7 @@ impl Default for Show {
             lights: Drawing::default(),
             dots: Drawing::default(),
             toll_signs: Drawing::default(),
+            trouble_signs: Drawing::default(),
             roundabouts: Drawing::default(),
             way: Drawing::default(),
             edge: Drawing::default(),
@@ -572,7 +576,15 @@ impl Show {
                 places.map(|cell| Point::new((cell % width) as f64, (cell / width) as f64));
             self.toll_signs = marks::toll_signs(places, self.lay);
         }
-        let mut has_changed = !same_roads || !same_zones || !same_tolls;
+        let same_trouble = same_land && has_same(|a, b| a.broken == b.broken);
+        if !same_trouble {
+            let width = self.lay.width;
+            let places = basis.broken.iter();
+            let places =
+                places.map(|cell| Point::new((cell % width) as f64, (cell / width) as f64));
+            self.trouble_signs = marks::trouble_signs(places, self.lay);
+        }
+        let mut has_changed = !same_roads || !same_zones || !same_tolls || !same_trouble;
         if !same_objects {
             self.controls = basis.controls.clone();
             let places = self.controls.iter();
@@ -1034,6 +1046,7 @@ impl Show {
             parts.extend(self.plain_objects());
         }
         parts.push(whole(&self.toll_signs));
+        parts.push(whole(&self.trouble_signs));
         for drawing in [&self.dots, &self.lights, &self.way, &self.chart.1] {
             parts.push(Part::Bright(drawing, Point::new(0.0, 0.0), 1.0));
         }
@@ -1143,6 +1156,11 @@ impl Basis {
             crashes: city.crash_markers(),
             controls: controls(city),
             tolls: city.tolls().points().collect(),
+            broken: {
+                let all = city.utilities().list().iter();
+                let broken = all.filter(|it| it.health.is_broken());
+                broken.map(|it| it.cell).collect()
+            },
         }
     }
 }

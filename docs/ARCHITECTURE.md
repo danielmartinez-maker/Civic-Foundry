@@ -525,6 +525,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `WaterCharges` (`engine/prism/city/src/water_charges.rs`) owns the price of water and the money that the treasury has not got yet. The water pass owns what each building gets, and stays the only record of it. After each pass, `city/src/city/water_charges.rs` multiplies readings by the price. `Households` takes the money from savings, and `Ledger` from the cash of firms; both lend what lacks. `budget::settle` credits the sum as "Water charges" once a month. See [Water charges](UTL09_WATER_CHARGES.md).
 
+## Breakdowns
+
+`Utilities` (`engine/prism/city/src/utilities.rs`) owns the `Health` of each power station and water plant: its condition, and when a crew is done if it broke down. The rules are in `city/src/breakdowns.rs`. `check_utilities` in `city/src/city/breakdowns.rs` applies them every ten ticks, after water flowed, with the use that the last passes report. The passes for power, water and sewage read who is broken and stay the only place that decides what arrives. `City` takes money for crews and overhauls through `Treasury`. Luck comes from the seed of the map, the name and the tick, without a saved random state. See [Breakdowns](UTL05_BREAKDOWNS.md).
+
 ## Roundabouts
 
 `Junctions` (`engine/prism/city/src/junctions.rs`) owns how each intersection works: stop signs, signals or a roundabout. It decides who enters a roundabout, with `entry_share` for how much traffic gets in. The planner uses the same share for the waits it expects, `obstructions.rs` for the risk of crashes only the kind of control. `City` takes the price through `Treasury`. What the map shows is presentation: `game/src/scene/rides.rs` moves vehicles around the island, and the city does not know about it. See [Roundabouts](TRN03_ROUNDABOUTS.md).

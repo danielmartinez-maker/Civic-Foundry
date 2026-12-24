@@ -203,6 +203,27 @@ pub fn toll_signs(places: impl Iterator<Item = Point>, lay: Lay) -> Drawing {
     drawing
 }
 
+/// A red sign with an exclamation mark over everything that broke down.
+pub fn trouble_signs(places: impl Iterator<Item = Point>, lay: Lay) -> Drawing {
+    let mut drawing = Drawing::default();
+    for place in places {
+        let foot = lay.logical(place);
+        let up = |x: f64, y: f64| foot + Point::new(x, -y);
+        let corners = [up(0.0, 59.0), up(12.0, 38.0), up(-12.0, 38.0)];
+        drawing.polygon(&corners, solid(0xd9_3a2b));
+        let [top, right, left] = corners;
+        for (from, to) in [(top, right), (right, left), (left, top)] {
+            drawing.trace(Outline::line(from, to), stroke(solid(0xff_f4e6), 1.8));
+        }
+        drawing.trace(
+            Outline::line(up(0.0, 52.5), up(0.0, 45.5)),
+            stroke(solid(0xff_f4e6), 2.4),
+        );
+        drawing.fill(Outline::circle(up(0.0, 41.8), 1.4), solid(0xff_f4e6));
+    }
+    drawing
+}
+
 /// The ring and the island of each roundabout, on top of the street.
 pub fn roundabouts(places: impl Iterator<Item = Point>, lay: Lay) -> Drawing {
     let mut drawing = Drawing::default();

@@ -188,8 +188,15 @@ fn is_construction(reason: &str) -> bool {
 
 fn is_renewal(reason: &str) -> bool {
     let part = |before: &str, after: &str| reason.strip_prefix(before)?.strip_suffix(after);
+    let is_utility = |what: &str| {
+        let kind = reason.strip_prefix(what);
+        UTILITIES.iter().any(|it| kind == Some(it.label()))
+    };
     let service = part("Overhaul ", " building").or_else(|| part("Replace ", " fleet"));
-    reason == "road resurfacing" || ServiceKind::all().any(|it| service == Some(it.label))
+    reason == "road resurfacing"
+        || is_utility("Overhaul ")
+        || is_utility("Rush repair of ")
+        || ServiceKind::all().any(|it| service == Some(it.label))
 }
 
 /// What the city's money was for lately, and how well it pays its bills.

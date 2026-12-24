@@ -99,6 +99,7 @@ pub fn cells(city: &mut City, random: &mut SeededRandom) -> String {
             controls::resurfacing,
             controls::road_works,
             controls::left_turns,
+            controls::utility_care,
             controls::feeder,
             controls::stop_journey,
             controls::parcel_journey,

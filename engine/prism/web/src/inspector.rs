@@ -30,6 +30,7 @@ const WORKS: &str = r#"[data-testid="road-work-zones"]"#;
 const DISTRICTS: &str = r#"[data-testid="service-districts"]"#;
 const LOANS: &str = r#"[data-testid="mortgage-refinance"]"#;
 const AUCTION: &str = r#"[data-testid="development-auction"]"#;
+const CARE: &str = "#utility-care-heading";
 const FEEDER: &str = r#"[data-testid="alternate-feeder-toggle"]"#;
 
 /// What the Inspector offered. If the city has changed since, the player reads the new
@@ -37,6 +38,8 @@ const FEEDER: &str = r#"[data-testid="alternate-feeder-toggle"]"#;
 #[derive(Default)]
 pub struct Offers {
     renewals: Vec<RenewalQuote>,
+    /// What overhauling a power station or water plant costs.
+    overhaul: Option<f64>,
     resurfacing: Option<u32>,
     works: Vec<WorkSite>,
     /// When the next road works end that it shows.
@@ -187,6 +190,9 @@ impl App {
         html += &editors::curb(&self.city, at);
         html += &controls::left_turns(&self.city, at);
         if inspection.kind == "utility" {
+            html += &controls::utility_care(&self.city, at);
+            let care = self.city.utility_care(at);
+            self.offers.overhaul = care.and_then(|it| it.overhaul);
             html += &controls::feeder(&self.city, at);
         }
         if inspection.kind == "terrain" {
@@ -322,6 +328,15 @@ impl App {
             self.close_landfill(at);
         } else if name == "resurface-road" {
             self.resurface(at);
+        } else if name == "utility-rush" {
+            let result = self.city.rush_repair(at);
+            self.after_edit(controls::cared("Crew hired", result), &[CARE]);
+        } else if name == "utility-overhaul" {
+            let Some(price) = self.offers.overhaul else {
+                return;
+            };
+            let result = self.city.overhaul_utility(at, price);
+            self.after_edit(controls::cared("Overhauled", result), &[CARE]);
         } else if name == "alternate-feeder-toggle" {
             self.switch_feeder(at);
         } else if action == "apply-signal-timing" {

@@ -1,6 +1,7 @@
 //! What players can change about a place, as HTML. Everything is empty where it does not
 //! apply.
 
+use prism_city::breakdowns::{CareRefusal, OVERHAUL_CONDITION};
 use prism_city::city::City;
 use prism_city::city::RenewalRefusal;
 use prism_city::city::streets::ResurfaceRefusal;
@@ -408,6 +409,56 @@ pub fn feeder(city: &City, cell: usize) -> String {
         r#"<section aria-label="Alternate power feeder"><p>{status}</p>{}</section>"#,
         button.unwrap_or_default()
     )
+}
+
+/// Hiring a crew for a power station or water plant that broke down, or overhauling it.
+pub fn utility_care(city: &City, cell: usize) -> String {
+    let Some(care) = city.utility_care(cell) else {
+        return String::new();
+    };
+    let cash = city.treasury.balance();
+    let button = |id: &str, text: String, price: f64, detail: String| {
+        let warning = if price > cash {
+            " Insufficient funds."
+        } else {
+            ""
+        };
+        format!(
+            r#"<p id="{id}-detail">{detail}{warning}</p><button type="button" class="plate-btn" data-testid="{id}" aria-describedby="{id}-detail"{}>{text} for {}</button>"#,
+            off(price > cash),
+            short_dollars(price)
+        )
+    };
+    let rows = if let Some((price, ready)) = care.rush {
+        let detail = format!("A hired crew would be done at tick {ready}.");
+        button("utility-rush", "Hire a crew".to_owned(), price, detail)
+    } else if care.health.is_broken() {
+        paragraph("The crew is almost done. Nobody could be faster.")
+    } else if let Some(price) = care.overhaul {
+        let detail = "An overhaul makes it as good as new. The price goes up as it wears down.";
+        let text = "Overhaul".to_owned();
+        button("utility-overhaul", text, price, detail.to_owned())
+    } else {
+        paragraph(format!(
+            "Overhaul: available at {}% condition or below.",
+            plain(OVERHAUL_CONDITION)
+        ))
+    };
+    format!(
+        r#"<section class="facility-renewal-editor" aria-labelledby="utility-care-heading"><h4 id="utility-care-heading" tabindex="-1">Repairs</h4>{rows}</section>"#
+    )
+}
+
+/// What the player reads after paying for a crew or an overhaul.
+pub fn cared(done: &str, result: Result<f64, CareRefusal>) -> Result<String, String> {
+    let reason = match result {
+        Ok(cost) => return Ok(format!("{done} for {}.", short_dollars(cost))),
+        Err(CareRefusal::Unavailable) => "Nothing here can be repaired.",
+        Err(CareRefusal::Unneeded) => "There is nothing to do here now.",
+        Err(CareRefusal::PriceChanged) => "The price changed. Review the new one.",
+        Err(CareRefusal::InsufficientFunds) => "Insufficient funds.",
+    };
+    Err(reason.to_owned())
 }
 
 /// The form for a journey from the stop in a cell to another one.

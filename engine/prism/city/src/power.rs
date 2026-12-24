@@ -41,6 +41,8 @@ pub enum StationStatus {
     Deferred,
     /// Not beside a road.
     Disconnected,
+    /// Broken down.
+    Broken,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -53,6 +55,8 @@ pub struct Station {
     pub capacity: f64,
     /// Sent to other groups of roads.
     pub backup: f64,
+    /// How much of what it could give is needed, from 0 to 1.
+    pub load: f64,
 }
 
 /// `consumers` are row by row, because the order of adding up matters.
@@ -87,6 +91,11 @@ pub fn rate(
         })
         .collect();
     share_spare_power(&mut stations, groups, &mut power);
+    for (station, row) in &mut stations {
+        if let Some(&group) = groups.beside(station.cell).first() {
+            row.load = power.load(group, row);
+        }
+    }
 
     let mut served = [0.0, 0.0];
     let buildings = consumers
@@ -133,6 +142,7 @@ fn maintain<'a>(
             let is_due = since.is_some_and(|since| since % MAINTENANCE_CYCLE < MAINTENANCE_TICKS);
             let can_replace = |(other, others): &(&Utility, Vec<usize>)| {
                 other.id != station.id
+                    && !other.health.is_broken()
                     && others.first() == beside.first()
                     && (station.is_isolated
                         || beside.len() == 1
@@ -140,6 +150,8 @@ fn maintain<'a>(
             };
             let status = if beside.is_empty() {
                 StationStatus::Disconnected
+            } else if station.health.is_broken() {
+                StationStatus::Broken
             } else if is_due && !is_one_out && placed.iter().any(can_replace) {
                 is_one_out = true;
                 StationStatus::Offline
@@ -157,9 +169,12 @@ fn maintain<'a>(
                 }),
                 capacity: match status {
                     StationStatus::Online | StationStatus::Deferred => POWER_CAPACITY,
-                    StationStatus::Offline | StationStatus::Disconnected => 0.0,
+                    StationStatus::Offline
+                    | StationStatus::Disconnected
+                    | StationStatus::Broken => 0.0,
                 },
                 backup: 0.0,
+                load: 0.0,
             };
             (*station, row)
         })
@@ -188,7 +203,7 @@ fn share_spare_power(
         let Some((&home, others)) = beside.split_first() else {
             continue;
         };
-        if row.status == StationStatus::Offline || station.is_isolated {
+        if row.capacity == 0.0 || station.is_isolated {
             continue;
         }
         let mut sent = 0.0;
@@ -232,6 +247,16 @@ impl Network {
         let group = largest(beside, &self.capacity)?;
         self.demand[group] += demand;
         Some(group)
+    }
+
+    /// How much a station gives, if all of the group give the same share. What it sends
+    /// to others comes on top.
+    fn load(&self, group: usize, station: &Station) -> f64 {
+        if station.capacity == 0.0 {
+            return 0.0;
+        }
+        let own = f64::min(1.0, self.demand[group] / self.capacity[group]);
+        f64::min(1.0, own + station.backup / station.capacity)
     }
 
     fn ratio(&self, group: Option<usize>) -> f64 {

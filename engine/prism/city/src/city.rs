@@ -89,6 +89,7 @@ pub use passes::{PlantView, SourceShare, Waterworks};
 pub use saving::watershed_name;
 use saving::{MapOrigin, Papers};
 
+mod breakdowns;
 pub mod building;
 pub mod earthworks;
 pub mod founding;
@@ -132,7 +133,7 @@ pub enum CityError {
     ZoningRules = 7,
     /// A saved building is of an unknown kind, misplaced or misnamed.
     Buildings = 8,
-    /// Utilities off the map, or with names or levels that do not fit together.
+    /// Utilities off the map, or with names, levels or conditions that do not fit together.
     Utilities = 9,
     /// Service facilities off the map, or whose names, staff, patients or waste do
     /// not fit together.
@@ -622,7 +623,7 @@ impl City {
         let grid = &world.terrain().grid;
         let plots = Plots::new(&parcels, grid)?;
         let buildings = Buildings::load(saved.lot_buildings, saved.buildings, grid, &parcels)?;
-        let utilities = Utilities::load(saved.utilities, grid)?;
+        let utilities = Utilities::load(saved.utilities, grid, saved.land.tick)?;
         let services = Services::load(saved.services, grid)?;
         let mut parcel_rules = BTreeMap::new();
         for mut rules in saved.parcel_rules {

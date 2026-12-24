@@ -97,6 +97,17 @@ impl City {
         self.passes.stations = Some(self.past(stations));
     }
 
+    /// In order of their names, whatever changed since.
+    pub(super) fn last_stations(&self) -> &[Station] {
+        self.passes.stations.as_ref().map_or(&[], |past| &past.pass)
+    }
+
+    /// As `last_stations`, for water plants.
+    pub(super) fn last_plants(&self) -> &[PlantWater] {
+        let past = self.passes.water.as_ref();
+        past.map_or(&[], |past| &past.pass.facilities)
+    }
+
     /// Until power is shared out again, nobody knows how stations do.
     pub(super) fn forget_stations(&mut self) {
         self.passes.stations = None;

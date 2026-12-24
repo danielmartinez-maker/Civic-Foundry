@@ -19,7 +19,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 23] = [
+const EDITS: [(&str, Edit); 24] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -40,6 +40,7 @@ const EDITS: [(&str, Edit); 23] = [
     ("renewal", renew),
     ("closing", close_landfill),
     ("feeder", isolate),
+    ("utility care", care_for_utility),
     ("loan", replace_loan),
     ("bond", use_bonds),
     ("water price", set_water_price),
@@ -345,6 +346,19 @@ fn use_bonds(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
 fn set_water_price(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let price = pick(random, &[0.0, 0.1, 0.25, 0.5, 1.0, 1.5]).unwrap_or_default();
     city.set_water_price(price).map_err(refusal)
+}
+
+/// Hires a crew for a power station or water plant, or overhauls it.
+fn care_for_utility(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let all = city.utilities().list().iter();
+    let cells: Vec<_> = all.map(|it| it.cell).collect();
+    let cell = pick(random, &cells).ok_or("no utility")?;
+    let care = city.utility_care(cell);
+    let done = match care.and_then(|it| it.overhaul) {
+        Some(price) => city.overhaul_utility(cell, price),
+        None => city.rush_repair(cell),
+    };
+    done.map(|_| ()).map_err(refusal)
 }
 
 /// Starts utilities where they reach people, so that a city can grow.

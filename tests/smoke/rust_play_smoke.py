@@ -262,6 +262,30 @@ def check_water_charges(game) -> None:
     page.get_by_test_id("tab-budget").click()
 
 
+def check_breakdowns(game) -> None:
+    """A broken power station can be repaired sooner, and then overhauled."""
+    page = game.page
+    notice = page.locator("#notification")
+    inspector = page.locator("#inspector-content")
+    before = game.save()
+    station = next(it for it in before["utilities"]["facilities"] if it["type"] == "power")
+    tick = before["clock"]["tick"]
+    ready = tick - tick % 10 + 110
+    broken = {"facilityId": station["id"], "condition": 40.0, "repairedTick": ready}
+    game.load({**before, "utilityCondition": [broken]})
+    game.call("inspect", station["x"], station["y"])
+    expect(inspector).to_contain_text(f"Condition: 40.0%. Broken down. The crew is done at tick {ready}.")
+    page.get_by_test_id("utility-rush").click()
+    expect(notice).to_contain_text("Crew hired for $2,250.")
+    expect(page.get_by_test_id("utility-rush")).to_have_count(0)
+    game.step(30)
+    game.call("inspect", station["x"], station["y"])
+    page.get_by_test_id("utility-overhaul").click()
+    expect(notice).to_contain_text("Overhauled for $")
+    expect(inspector).to_contain_text("Condition: 100.0%. It is too sound to break down.")
+    game.load(before)
+
+
 def check_saves(game) -> None:
     page = game.page
     notice = page.locator("#notification")
@@ -354,6 +378,7 @@ def main() -> None:
         check_tolls(game)
         check_bonds(game)
         check_water_charges(game)
+        check_breakdowns(game)
         check_saves(game)
         check_road_alerts(game)
         check_roundabouts(game)

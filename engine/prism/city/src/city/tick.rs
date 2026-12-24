@@ -65,6 +65,7 @@ impl City {
         if is_round {
             self.supply_water();
             self.charge_for_water();
+            self.check_utilities(tick);
         }
         self.settle_buildings();
         Ok(())
