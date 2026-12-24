@@ -5,7 +5,9 @@ use std::collections::HashMap;
 use serde::Serialize;
 
 use crate::road_groups::{RoadGroups, largest};
-use crate::utilities::{Consumer, SEWAGE_QUEUE, Utilities, UtilityKind, WATER_CAPACITY, by_name};
+use crate::utilities::{
+    Consumer, SEWAGE_QUEUE, Utilities, Utility, UtilityKind, WATER_CAPACITY, by_name,
+};
 use crate::water::{WaterPass, apportion};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -61,9 +63,19 @@ pub fn plan(
         .into_iter()
         .map(|plant| (plant, groups.beside(plant.cell).first().copied()))
         .collect();
+    // Broken plants only let it wait.
+    let treats = |plant: &Utility| {
+        if plant.health.is_broken() {
+            0
+        } else {
+            WATER_CAPACITY
+        }
+    };
     let mut capacity = vec![0; groups.count()];
-    for group in plants.iter().filter_map(|(_, group)| *group) {
-        capacity[group] += WATER_CAPACITY;
+    for (plant, group) in &plants {
+        if let Some(group) = *group {
+            capacity[group] += treats(plant);
+        }
     }
 
     let delivered: HashMap<_, _> = water
@@ -107,13 +119,14 @@ pub fn plan(
             .iter_mut()
             .zip(&plants)
             .filter(|(_, (_, own))| *own == Some(group))
-            .map(|(row, _)| row)
+            .map(|(row, (plant, _))| (row, treats(plant)))
             .collect();
 
         // Plants first take what they can treat now, then what can wait.
         let mut left = inflow;
-        for most in [WATER_CAPACITY, WATER_CAPACITY + SEWAGE_QUEUE] {
-            for row in &mut own {
+        for queue in [0, SEWAGE_QUEUE] {
+            for (row, treats) in &mut own {
+                let most = *treats + queue;
                 let room = most.saturating_sub(row.pending_units + row.collected_units);
                 let taken = left.min(room);
                 row.collected_units += taken;
@@ -122,15 +135,15 @@ pub fn plan(
         }
 
         let mut treated_now = 0;
-        for row in &mut own {
+        for (row, treats) in &mut own {
             let held = row.pending_units + row.collected_units;
-            row.treated_units = held.min(WATER_CAPACITY);
+            row.treated_units = held.min(*treats);
             treated_now += row.treated_units.saturating_sub(row.pending_units);
             row.pending_units = held - row.treated_units;
         }
-        let collected = own.iter().map(|row| row.collected_units).sum();
-        let treated = own.iter().map(|row| row.treated_units).sum();
-        for row in own {
+        let collected = own.iter().map(|(row, _)| row.collected_units).sum();
+        let treated = own.iter().map(|(row, _)| row.treated_units).sum();
+        for (row, _) in own {
             row.zone_inflow_units = inflow;
             row.zone_collected_units = collected;
             row.zone_treated_units = treated;

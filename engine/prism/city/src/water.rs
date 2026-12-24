@@ -194,14 +194,18 @@ pub fn plan(
         let intake = sources.best_near(plant.cell);
         let mut made = 0;
         if let Some(group) = group {
-            made = intake.map_or(WATER_CAPACITY, |intake| {
-                let left = left_at_source
-                    .entry(intake.cell)
-                    .or_insert(intake.source_yield_units);
-                let made = intake.pump_limit_units.min(*left);
-                *left -= made;
-                made
-            });
+            made = if plant.health.is_broken() {
+                0
+            } else {
+                intake.map_or(WATER_CAPACITY, |intake| {
+                    let left = left_at_source
+                        .entry(intake.cell)
+                        .or_insert(intake.source_yield_units);
+                    let made = intake.pump_limit_units.min(*left);
+                    *left -= made;
+                    made
+                })
+            };
             production[group] += made;
             available[group] += plant.stored_water + made;
         }

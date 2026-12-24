@@ -50,6 +50,10 @@ Click an intersection with the Roundabout tool (U) to build one for $2,500. All 
 
 Set a price for water in the Budget panel. Residents and businesses pay for what their meter shows, and the city gets the money each month. See [Water charges](docs/UTL09_WATER_CHARGES.md).
 
+## Breakdowns
+
+Power stations and water plants wear down and can break down. Click one to see its condition, hire a crew or overhaul it. See [Breakdowns](docs/UTL05_BREAKDOWNS.md).
+
 ## Crossing priority
 
 Private cars now yield at junctions reserved by walking and cycling trips. Inspect an intersection to see when priority is active. Save V30 keeps scheduled crossings through reloads. Older cities start with an empty schedule.

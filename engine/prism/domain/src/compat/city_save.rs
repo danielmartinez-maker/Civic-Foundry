@@ -24,6 +24,7 @@ use crate::transit::{
     SavedFleet, SavedLedgers, SavedLines, SavedPassengers, SavedTransit, SavedTransitVehicles,
 };
 use crate::travel::{SavedChoices, SavedCrossing, SavedTravel, SavedTripGeneration};
+use crate::utility_condition::SavedUtilityCondition;
 use crate::water_charges::SavedWaterCharges;
 use crate::world::types::{LegacyTerrainSnapshot, WorldFoundationSnapshot};
 
@@ -202,6 +203,9 @@ pub struct SavedCity {
     /// Absent if water always was free.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub water_charges: Option<SavedWaterCharges>,
+    /// Absent if all power stations and water plants are as good as new.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub utility_condition: Option<Vec<SavedUtilityCondition>>,
     #[serde(default)]
     pub water_supply: Option<Levels<StoredWater>>,
     #[serde(default)]
@@ -447,6 +451,8 @@ pub struct SavedUtilities {
     pub stored_water: Option<Vec<SavedLevel>>,
     /// Absent from saves older than V27, where nothing is waiting.
     pub queued_sewage: Option<Vec<SavedLevel>>,
+    /// Those that are missing are as good as new.
+    pub condition: Vec<SavedUtilityCondition>,
 }
 
 /// Coordinates are not checked against the map here.
@@ -1485,6 +1491,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
             };
             levels.facilities.into_iter().map(level).collect()
         }),
+        condition: save.utility_condition.unwrap_or_default(),
     };
     let services = SavedServices {
         facilities: save.services.facilities,

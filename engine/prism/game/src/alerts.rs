@@ -1,6 +1,7 @@
 //! What the game tells players by itself.
 
 use prism_city::city::City;
+use prism_city::utilities::UtilityKind;
 use prism_domain::compat::city_save::SavedCallStatus;
 use prism_domain::obstructions::ObstructionKind;
 
@@ -38,6 +39,27 @@ pub fn alerts(city: &City) -> Vec<Alert> {
             money(unpaid)
         ),
     );
+    let broken = |kind| {
+        let all = city.utilities().list().iter();
+        let broken = all.filter(|it| it.kind == kind && it.health.is_broken());
+        broken.count()
+    };
+    let failures = [
+        ("power-breakdown", UtilityKind::Power),
+        ("water-breakdown", UtilityKind::Water),
+    ];
+    for (name, kind) in failures {
+        let count = broken(kind);
+        let plural = if count == 1 { "" } else { "s" };
+        tell(
+            count > 0,
+            name,
+            format!(
+                "{count} {}{plural} broken down. Click it on the map to hire a faster crew.",
+                kind.label()
+            ),
+        );
+    }
     let calls = city.field_services().calls().open().into_iter();
     let waiting = calls.filter(|it| it.status == SavedCallStatus::Waiting);
     let waiting = waiting.count();

@@ -1,5 +1,6 @@
 //! Power stations, water plants and old landfills.
 
+use prism_city::breakdowns::SAFE_CONDITION;
 use prism_city::city::City;
 use prism_city::power::StationStatus;
 use prism_city::utilities::{POWER_CAPACITY, SEWAGE_QUEUE, Utility, UtilityKind, WATER_STORAGE};
@@ -14,6 +15,7 @@ pub fn facility(city: &City, utility: &Utility) -> Inspection {
         format!("ID: {}", utility.id),
         "Operating cost is included in recurring city expenses.".to_owned(),
     ];
+    lines.extend(health(city, utility));
     match utility.kind {
         UtilityKind::Power => lines.extend(station(city, &utility.id)),
         UtilityKind::Water => lines.extend(plant(city, &utility.id)),
@@ -24,6 +26,19 @@ pub fn facility(city: &City, utility: &Utility) -> Inspection {
         title: format!("{} facility", capitalized(utility.kind.name())),
         lines,
     }
+}
+
+fn health(city: &City, utility: &Utility) -> Option<String> {
+    let care = city.utility_care(utility.cell)?;
+    let condition = fixed(care.health.condition, 1);
+    let state = match care.health.repaired_tick {
+        Some(ready) => format!("Broken down. The crew is done at tick {ready}."),
+        None if care.health.condition < SAFE_CONDITION => {
+            "It can break down, and more often the more it is worn.".to_owned()
+        }
+        None => "It is too sound to break down.".to_owned(),
+    };
+    Some(format!("Condition: {condition}%. {state}"))
 }
 
 fn station(city: &City, name: &str) -> Vec<String> {
@@ -38,6 +53,7 @@ fn station(city: &City, name: &str) -> Vec<String> {
         StationStatus::Offline => "Offline for planned maintenance",
         StationStatus::Deferred => "Maintenance deferred to protect feeder coverage",
         StationStatus::Disconnected => "No connected feeder",
+        StationStatus::Broken => "Broken down",
     };
     let mut lines = vec![format!(
         "{status}: {} effective of {} rated power units at tick {tick}.",
@@ -145,4 +161,66 @@ fn source(city: &City, name: &str, tick: u64, connected: bool, produced: u64) ->
         "This pump was disconnected in that pass and used none of the source budget.".to_owned()
     };
     vec![all, own]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::alerts::alerts;
+    use crate::inspect::controls::utility_care;
+    use prism_domain::utility_condition::SavedUtilityCondition;
+
+    fn with(condition: f64, repaired_tick: Option<u64>) -> (City, Utility) {
+        let mut save = City::living().ok().unwrap().saved();
+        let first = save.city.utilities.facilities[0].id.clone();
+        save.city.utility_condition = Some(vec![SavedUtilityCondition {
+            facility_id: first,
+            condition,
+            repaired_tick,
+        }]);
+        let city = City::load(serde_json::to_string(&save).unwrap().as_bytes()).unwrap();
+        let utility = city.utilities().list()[0].clone();
+        (city, utility)
+    }
+
+    #[test]
+    fn players_read_how_worn_a_station_is_and_what_an_overhaul_costs() {
+        let (city, station) = with(62.5, None);
+        let lines = facility(&city, &station).lines;
+        let told = "Condition: 62.5%. It can break down, and more often the more it is worn.";
+        assert!(lines.contains(&told.to_owned()), "{lines:?}");
+        let html = utility_care(&city, station.cell);
+        assert!(html.contains("Overhaul for $5,400</button>"), "{html}");
+        assert!(!alerts(&city).iter().any(|it| it.name == "power-breakdown"));
+
+        let (city, station) = with(99.0, None);
+        let html = utility_care(&city, station.cell);
+        assert!(!html.contains("<button"), "{html}");
+        let landfill = &city.utilities().list()[2];
+        assert_eq!(utility_care(&city, landfill.cell), "");
+    }
+
+    #[test]
+    fn players_hear_of_breakdowns_and_can_hire_a_crew() {
+        let city = City::living().ok().unwrap();
+        let ready = city.tick.next_multiple_of(10) + 100;
+        let (mut city, station) = with(40.0, Some(ready));
+        let alerts = alerts(&city);
+        let alert = alerts.iter().find(|it| it.name == "power-breakdown");
+        assert!(
+            alert
+                .unwrap()
+                .text
+                .starts_with("1 power station broken down.")
+        );
+        let html = utility_care(&city, station.cell);
+        assert!(html.contains("Hire a crew for $2,250</button>"), "{html}");
+
+        city.rush_repair(station.cell).unwrap();
+        let html = utility_care(&city, station.cell);
+        assert!(!html.contains("<button"), "{html}");
+        let statement = crate::panels::budget::cash_statement(&city);
+        let renewals = "Maintenance and renewals</dt><dd>In $0.00 · Out $2,250.00";
+        assert!(statement.contains(renewals), "{statement}");
+    }
 }

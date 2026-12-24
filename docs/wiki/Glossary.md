@@ -170,7 +170,11 @@
 
 ## Municipal operating credit
 
+**Breakdown** — the failure of a worn power station or water plant, which gives nothing until a crew has repaired it.
+
 **Municipal operating credit** measures whether the city paid its latest operating bill and its lenders, covered both with recurring income and retained cash for another round.
+
+**Overhaul** — making a power station or water plant as good as new for money, before it breaks down or between two breakdowns.
 
 **Water charges** — what residents and firms pay for the water that their meter shows: a price that the player sets for the whole city, times each reading, times the share of the building that is in use.
 

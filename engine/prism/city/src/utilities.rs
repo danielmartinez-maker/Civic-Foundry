@@ -7,6 +7,7 @@ use prism_domain::compat::city_save::{SavedLevel, SavedUtilities, SavedUtility, 
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 use prism_world::drainage::Grid;
 
+use crate::breakdowns::Health;
 use crate::building_types::Definition;
 use crate::economy::names::Place;
 
@@ -42,6 +43,19 @@ impl UtilityKind {
             Self::Water => "water",
             Self::Landfill => "landfill",
         }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Power => "power station",
+            Self::Water => "water plant",
+            Self::Landfill => "landfill",
+        }
+    }
+
+    /// Whether it wears down and breaks down.
+    pub fn can_break(self) -> bool {
+        self != Self::Landfill
     }
 
     pub fn construction_cost(self) -> f64 {
@@ -91,6 +105,8 @@ pub struct Utility {
     /// Only water plants use the levels.
     pub stored_water: u64,
     pub queued_sewage: u64,
+    /// Of power stations and water plants.
+    pub health: Health,
 }
 
 impl Utility {
@@ -102,6 +118,7 @@ impl Utility {
             is_isolated: false,
             stored_water: WATER_STORAGE,
             queued_sewage: 0,
+            health: Health::default(),
         }
     }
 
@@ -111,8 +128,8 @@ impl Utility {
     }
 }
 
-/// Saved utilities off the map, or with names, isolation or levels that do not
-/// fit together.
+/// Saved utilities off the map, or with names, isolation, levels or conditions that do
+/// not fit together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidUtilities;
 
@@ -125,7 +142,8 @@ pub struct Utilities {
 }
 
 impl Utilities {
-    pub fn load(saved: SavedUtilities, grid: &Grid) -> Result<Self, InvalidUtilities> {
+    /// `tick` is when they were saved.
+    pub fn load(saved: SavedUtilities, grid: &Grid, tick: u64) -> Result<Self, InvalidUtilities> {
         let next_number = saved.next_id;
         if next_number < 1 || next_number > MAX_SAFE_INTEGER as u64 {
             return Err(InvalidUtilities);
@@ -157,6 +175,23 @@ impl Utilities {
         utilities.load_levels(saved.queued_sewage, SEWAGE_QUEUE, |plant| {
             &mut plant.queued_sewage
         })?;
+        let count = saved.condition.len();
+        let mut worn: BTreeMap<_, _> = saved
+            .condition
+            .iter()
+            .map(|it| (it.facility_id.as_str(), it))
+            .collect();
+        if worn.len() != count {
+            return Err(InvalidUtilities);
+        }
+        for utility in utilities.breakable_mut() {
+            if let Some(saved) = worn.remove(utility.id.as_str()) {
+                utility.health = Health::load(saved, tick).map_err(|_| InvalidUtilities)?;
+            }
+        }
+        if !worn.is_empty() {
+            return Err(InvalidUtilities);
+        }
         Ok(utilities)
     }
 
@@ -224,6 +259,12 @@ impl Utilities {
                 .collect(),
             stored_water: levels(|plant| plant.stored_water),
             queued_sewage: levels(|plant| plant.queued_sewage),
+            condition: {
+                let mut all: Vec<_> = self.list.iter().collect();
+                all.sort_by(|a, b| a.id.cmp(&b.id));
+                let all = all.into_iter();
+                all.filter_map(|it| it.health.saved(&it.id)).collect()
+            },
         }
     }
 
@@ -249,6 +290,15 @@ impl Utilities {
         let id = format!("utility:{}", self.next_number);
         self.next_number += 1;
         self.list.push(Utility::new(id, kind, cell));
+    }
+
+    /// Power stations and water plants, in the order they were built.
+    pub fn breakable_mut(&mut self) -> impl Iterator<Item = &mut Utility> {
+        self.list.iter_mut().filter(|it| it.kind.can_break())
+    }
+
+    pub fn breakable_at(&mut self, cell: usize) -> Option<&mut Utility> {
+        self.breakable_mut().find(|it| it.cell == cell)
     }
 
     pub fn power_station_at(&mut self, cell: usize) -> Option<&mut Utility> {
