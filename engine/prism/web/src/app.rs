@@ -13,6 +13,7 @@ use prism_game::scene::camera::{Lay, Point};
 use prism_game::scene::mesh::Mesh;
 use prism_game::scene::show::{Show, Wish};
 use prism_game::tools::{TOOLS, ToolSpec};
+use prism_game::undo::Undo;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{HtmlCanvasElement, HtmlElement, HtmlImageElement, MediaQueryList};
@@ -72,6 +73,7 @@ pub struct App {
     /// Where the pointer is on the map, for the view in 3D, which marks that cell.
     pub pointed: Option<Point>,
     pub offers: Offers,
+    pub undo: Undo,
 
     /// The city in 3D, after the player asked for it once.
     pub solid: Option<Solid>,
@@ -134,6 +136,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         selected: None,
         pointed: None,
         offers: Offers::default(),
+        undo: Undo::default(),
         solid: None,
         is_solid_starting: false,
         wants_solid: false,
@@ -315,6 +318,7 @@ impl App {
         self.tell_of_goals();
         self.tell_of_trouble();
         self.show_news();
+        self.show_undo();
     }
 
     /// Whether all went well.

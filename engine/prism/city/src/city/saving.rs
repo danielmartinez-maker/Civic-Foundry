@@ -102,6 +102,11 @@ impl City {
         }
     }
 
+    /// What [`City::load`] reads. None if it cannot be written.
+    pub fn save_file(&self) -> Option<Vec<u8>> {
+        serde_json::to_vec(&self.saved()).ok()
+    }
+
     fn saved_city(&self) -> SavedCity {
         let grid = &self.world.terrain().grid;
         let width = grid.width;

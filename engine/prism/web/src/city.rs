@@ -10,6 +10,7 @@ use prism_game::numbers::plain;
 use prism_game::panels::{budget, climate, escape, flu, goals, opinion, weather};
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
+use prism_game::undo::Undo;
 use prism_world::climate::Scenario;
 use web_sys::{Element, HtmlButtonElement};
 
@@ -26,6 +27,7 @@ const VALLEY: (usize, usize) = (VALLEY_ROAD, VALLEY_ROAD_END + 3);
 const WARMING: &str = r#"[data-testid="climate-scenario-result"]"#;
 const STORM: &str = r#"[data-testid="storm-surface-result"]"#;
 const IMPORT_STATUS: &str = "[data-terrain-import-status]";
+const UNDO: &str = r#"[data-do="undo"]"#;
 const IMPORT_START: &str = r#"[data-action="start-imported-city"]"#;
 
 fn show_lines(selector: &str, lines: &[String]) {
@@ -308,22 +310,12 @@ impl App {
 
     /// Continues with another city.
     pub fn open_city(&mut self, city: City) {
-        self.cancel_gesture();
-        self.show.close();
-        self.city = city;
-        self.edited();
-        self.found = Default::default();
-        self.round = None;
+        self.replace_city(city);
+        self.undo = Undo::default();
+        self.show_undo();
         self.has_done("city-changed");
-        if self.is_broken {
-            self.city.set_speed(0.0);
-        }
-        self.is_broken = false;
-        self.forget_messages();
-        self.due = 0.0;
         self.next_connection = 0;
         self.selected = None;
-        self.parcel = None;
         self.imports += 1;
         page::set_value("#local-terrain-raster", "");
         self.set_raster(None, "");
@@ -331,16 +323,64 @@ impl App {
 
         page::write("[data-transit-fare-result]", "No snapshot sampled yet.");
         page::write_html("[data-road-access-audit]", "");
+        if self.baseline.is_some() {
+            self.forget_housing(
+                "Baseline cleared after loading a city. Pin a new baseline to compare changes.",
+            );
+        }
+        self.show_replaced();
+    }
+
+    /// Takes back the last edit with a tool on the map.
+    pub fn undo_edit(&mut self) {
+        let result = self.undo.take_back(&self.city).map(|(city, told)| {
+            self.replace_city(city);
+            let tick = self.city.tick;
+            if self.baseline.as_ref().is_some_and(|it| it.tick > tick) {
+                self.forget_housing("Baseline cleared, as the city went back to before it.");
+            }
+            self.show_replaced();
+            told
+        });
+        self.show_undo();
+        self.tell(result);
+    }
+
+    /// Writes on the button what it takes back.
+    pub fn show_undo(&self) {
+        let offer = self.undo.offer(self.city.tick);
+        page::set_disabled(UNDO, offer.is_none());
+        let text = offer.unwrap_or_else(|| "Nothing to undo".to_owned());
+        if let Some(button) = page::find::<Element>(UNDO) {
+            let text = format!("{text} (Ctrl+Z)");
+            page::set_attribute(&button, "aria-label", &text);
+            page::set_attribute(&button, "data-tooltip", &text);
+        }
+    }
+
+    /// Puts another city in the place of this one, and forgets what was about this one.
+    fn replace_city(&mut self, city: City) {
+        self.cancel_gesture();
+        self.show.close();
+        self.city = city;
+        self.edited();
+        self.found = Default::default();
+        self.round = None;
+        if self.is_broken {
+            self.city.set_speed(0.0);
+        }
+        self.is_broken = false;
+        self.forget_messages();
+        self.due = 0.0;
+        self.parcel = None;
+    }
+
+    fn show_replaced(&mut self) {
         self.show_rates();
         self.taxes_opened();
         self.show_lines(None);
         if self.panel.as_deref() == Some("budget") {
             self.show_books();
-        }
-        if self.baseline.is_some() {
-            self.forget_housing(
-                "Baseline cleared after loading a city. Pin a new baseline to compare changes.",
-            );
         }
         self.show_policy();
         self.show_inspector();

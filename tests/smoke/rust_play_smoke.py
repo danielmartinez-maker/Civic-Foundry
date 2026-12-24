@@ -181,6 +181,44 @@ def check_roundabouts(game) -> None:
     page.keyboard.press("i")
 
 
+def check_undo(game) -> None:
+    """Edits go back one after another, with the button and with the keyboard."""
+    page = game.page
+    notice = page.locator("#notification")
+    button = page.get_by_test_id("undo")
+    game.load(game.save())
+    expect(button).to_be_disabled()
+    start = game.save()
+    page.evaluate("() => document.activeElement.blur()")
+    page.keyboard.press("k")
+    game.click_cell(8, 13)
+    game.step(60)
+    page.keyboard.press("j")
+    game.click_cell(9, 13)
+    assert len(game.save()["parks"]) == 2, game.notice()
+    camera = game.on_page(9, 13)
+
+    expect(button).to_have_attribute("aria-label", re.compile("^Undo Playground "))
+    button.click()
+    expect(notice).to_contain_text("Playground undone.")
+    assert [it["kind"] for it in game.save()["parks"]] == ["pocket-park"]
+    assert game.on_page(9, 13) == camera, "the map moved"
+    expect(button).to_have_attribute("aria-label", re.compile("Pocket park, and go back 2 months"))
+
+    # Fields keep the shortcut to themselves.
+    page.get_by_test_id("service-overlay").focus()
+    page.keyboard.press("Control+z")
+    assert "parks" in game.save()
+    page.evaluate("() => document.activeElement.blur()")
+    page.keyboard.press("Control+z")
+    expect(notice).to_contain_text("Pocket park undone.")
+    assert game.save() == start
+    expect(button).to_be_disabled()
+    page.keyboard.press("Control+z")
+    expect(notice).to_contain_text("there is nothing to undo")
+    page.keyboard.press("i")
+
+
 def check_tolls(game) -> None:
     """A toll point between homes and work brings in money, and is saved."""
     page = game.page
@@ -553,6 +591,7 @@ def main() -> None:
         save = grow_town(game)
         check_businesses(game, save)
         check_parks(game)
+        check_undo(game)
         check_tolls(game)
         check_opinion(game)
         check_bonds(game)

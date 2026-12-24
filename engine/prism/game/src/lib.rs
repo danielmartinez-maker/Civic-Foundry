@@ -9,3 +9,4 @@ pub mod panels;
 pub mod scene;
 pub mod streets;
 pub mod tools;
+pub mod undo;

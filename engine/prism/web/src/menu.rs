@@ -179,6 +179,13 @@ impl App {
                 page::focus(&format!(r#"[data-dock-tab="{panel}"]"#));
             }
             "clear-layer" => self.clear_layer(),
+            "undo" => {
+                self.undo_edit();
+                if self.undo.offer(self.city.tick).is_none() {
+                    // The button cannot keep the focus.
+                    focus_map();
+                }
+            }
             "tutorial" => {
                 close_menu();
                 self.hide_coach();

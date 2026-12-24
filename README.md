@@ -171,6 +171,10 @@ Choose Residential (1), Commercial (2) or Industrial (3). Click a tile or drag a
 
 For keyboard zoning, select a starting tile with Inspect or use the map center. Choose a zone with its number key, hold Shift and press the arrow keys to extend the selection, then press Enter. The preview follows camera rotation. The city rechecks availability at commit and reports how many cells changed.
 
+### Undo
+
+Undo, or Ctrl+Z, takes the city back to just before the last edit on the map, one edit after another. Time that has passed since goes back too. See [Undo](docs/UX02_UNDO.md).
+
 ## Toolchain
 
 The repository baseline uses:

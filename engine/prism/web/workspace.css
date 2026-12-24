@@ -167,6 +167,10 @@
 }
 .tool-caption strong { font-size: 14px; text-transform: none; flex: none; }
 .tool-caption span { display: inline; font-size: 12px; }
+.tool-row { display: flex; gap: 8px; align-items: center; }
+.undo { display: flex; gap: 6px; align-items: center; }
+.undo .glyph { width: 15px; height: 15px; }
+.undo:disabled { opacity: .55; }
 .tool-filters { display: flex; gap: 3px; padding: 3px; background: #074f79; border-radius: 22px; }
 .tool-filters button { padding: 5px 14px; }
 .build-bar {
