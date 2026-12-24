@@ -19,8 +19,10 @@ The local temperature depends on what covers the ground: buildings and roads mak
 
 **What players can do.** Before the summer, build enough power, keep power stations in a good condition, add healthcare where older people live, and leave some green between buildings.
 
+Open [cooling centers](RSK02_COOLING_CENTERS.md) for those who live nearby.
+
 **What players see.** The City panel has the weather, the heat wave of now or the next one, and the average and the highest risk at home. Messages tell of a heat wave before and when it starts. The layer **Services → Heat risk** shows the risk of each home, and the Inspector that of the home that is selected, with its temperature and the share of older people. Without a heat wave, both show what one of 7 °C in the middle of summer would do.
 
 **Who owns it.** `engine/prism/city/src/heat_waves.rs`. Whether and when a heat wave comes follows from the seed of the map and the year, so it can be repeated, and nothing is saved. Cities from older saves have them too.
 
-**Not there yet.** Nobody dies of the heat or leaves because of it. There are no cooling centers, droughts, wildfires, or other disasters.
+**Not there yet.** Nobody dies of the heat or leaves because of it. There are no droughts, wildfires, or other disasters.

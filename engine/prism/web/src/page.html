@@ -100,7 +100,16 @@
       <section class="dock-page" id="dock-city" data-dock="city" hidden>
         <h2>City</h2>
         <section class="economy-summary" aria-label="Public opinion"><h3>Public opinion</h3><div data-opinion data-testid="public-opinion"></div></section>
-        <section class="economy-summary" aria-label="Weather"><h3>Weather</h3><div data-weather data-testid="weather"></div></section>
+        <section class="economy-summary" aria-label="Weather"><h3>Weather</h3><div data-weather data-testid="weather"></div>
+          <label class="field-row">
+            <span>Cooling centers</span>
+            <select data-cooling-centers data-testid="cooling-centers">
+              <option value="closed" selected>Closed</option>
+              <option value="open">Open in heat waves</option>
+            </select>
+          </label>
+          <p class="legend" data-cooling-status data-testid="cooling-status"></p>
+        </section>
         <details class="panel-section">
           <summary data-testid="climate-scenario-toggle">Climate scenario</summary>
           <p class="legend">Illustrative warming, not a forecast. Today's land cover and buildings are held fixed.</p>

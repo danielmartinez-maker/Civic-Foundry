@@ -62,7 +62,7 @@ Every 24 months, adults vote for or against the mayor. After a defeat, the counc
 
 ## Heat waves
 
-Some summers have a heat wave. The game warns before it starts. Cooling then takes more power, and more people need healthcare. See [Heat waves](docs/RSK01_HEAT_WAVES.md).
+Some summers have a heat wave. The game warns before it starts. Cooling then takes more power, and more people need healthcare. Schools, fire stations and police stations can open as [cooling centers](docs/RSK02_COOLING_CENTERS.md). See [Heat waves](docs/RSK01_HEAT_WAVES.md).
 
 ## Crossing priority
 

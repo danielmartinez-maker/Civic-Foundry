@@ -272,7 +272,7 @@ impl ParkAccess {
 }
 
 /// The junctions that are at most so many road cells from something beside the road.
-fn within(streets: Streets, cell: usize, reach: usize) -> Vec<usize> {
+pub(crate) fn within(streets: Streets, cell: usize, reach: usize) -> Vec<usize> {
     let network = streets.network;
     let mut steps = BTreeMap::new();
     let mut next = VecDeque::new();

@@ -59,6 +59,8 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Water charges.** `waterCharges` has the `price` for each unit of water, from 0 to 1, and what was `collected` and is not in the treasury yet, which is not below 0. Other numbers make a save invalid. Without the field water is free and nothing is collected, as in all cities before, and a city like that leaves it out. A settlement has `waterRevenue`, the financials of a firm have `waterCost` and statements in `firmAccounts` have `water` if they are not 0. See [Water charges](UTL09_WATER_CHARGES.md).
 
+**Cooling centers.** `coolingCenters` has whether public buildings are `open` in heat waves, and what is `owed` for that since the last settlement, which is not below 0. Another number makes a save invalid. Without the field they are closed and nothing is owed, as in all cities before, and a city like that leaves it out. Who goes there is not saved. See [Cooling centers](RSK02_COOLING_CENTERS.md).
+
 <a id="utility-condition"></a>
 
 **Condition of utilities.** `utilityCondition` lists the power stations and water plants that are not as good as new, by name. Each entry has a `facilityId`, a `condition` from 0 to 100 and, only if it is broken down, the `repairedTick` when its crew is done. That is a multiple of 10, later than the tick of the save and at most 120 ticks away. Without an entry, or without the field, a facility has a condition of 100 and works, as in all cities before. A save is invalid if a name is there twice or is not that of a power station or water plant, or if a number cannot be. See [Breakdowns](UTL05_BREAKDOWNS.md).

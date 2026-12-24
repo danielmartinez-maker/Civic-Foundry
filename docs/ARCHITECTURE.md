@@ -537,6 +537,10 @@ Nothing owns public opinion, because nothing stores it. `City::public_opinion` i
 
 Nothing stores heat waves. `HeatWave` in `engine/prism/city/src/heat_waves.rs` works out from the seed of the map and the year whether and when one comes. `City::weather_at` adds its degrees to the regional air, so that cooling, the Inspector and the outlook all see the same temperature. While one lasts, `run_service_round` gives the risk of each home to the need for healthcare. `City::heat_risks` works that risk out from the local air, the ages of the households and the power that arrives.
 
+## Cooling centers
+
+`CoolingCenters` in `engine/prism/city/src/cooling_centers.rs` owns whether public buildings open in heat waves, and what they cost since the last settlement. `Refuge` works out who goes where, from the services, the streets, the risks at home and the power that arrives; nothing stores that. `City::heat_risks` lowers the risk of those who find a place, so that the need for healthcare falls. `Treasury` pays the bill with the services.
+
 ## Breakdowns
 
 `Utilities` (`engine/prism/city/src/utilities.rs`) owns the `Health` of each power station and water plant: its condition, and when a crew is done if it broke down. The rules are in `city/src/breakdowns.rs`. `check_utilities` in `city/src/city/breakdowns.rs` applies them every ten ticks, after water flowed, with the use that the last passes report. The passes for power, water and sewage read who is broken and stay the only place that decides what arrives. `City` takes money for crews and overhauls through `Treasury`. Luck comes from the seed of the map, the name and the tick, without a saved random state. See [Breakdowns](UTL05_BREAKDOWNS.md).
