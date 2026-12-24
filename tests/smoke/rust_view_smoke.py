@@ -16,27 +16,13 @@ from urllib.parse import urlparse
 from PIL import Image, ImageChops, ImageStat
 from playwright.sync_api import expect, sync_playwright
 
+from rust_game import CARD, OFF_SCREEN, WITHOUT_SWIZZLE
+from rust_game import CARD_ORIGIN as ORIGIN
+
 ROOT = Path(__file__).resolve().parents[2]
 GAME = Path(os.environ.get("CIVIC_FOUNDRY_GAME", ROOT / "dist")).resolve()
 OUTPUT = ROOT / "test-artifacts" / "view"
-# Browsers only offer graphics cards to pages from safe places, which this name is.
-ORIGIN = "http://localhost"
 SIZE = {"width": 640, "height": 360}
-CARD = [
-    "--enable-unsafe-webgpu",
-    "--use-webgpu-adapter=swiftshader",
-    "--enable-features=Vulkan",
-    # Otherwise the browser cannot show what the emulated card drew, and stops the card.
-    "--use-angle=vulkan",
-]
-# With the switch for emulated cards, Chrome 140 has an early form of this setting and refuses the
-# one of today. It is always the default here, and browsers without the switch ignore it.
-WITHOUT_SWIZZLE = """
-  const { createView } = GPUTexture.prototype;
-  GPUTexture.prototype.createView = function ({ swizzle, ...rest } = {}) {
-    return createView.call(this, rest);
-  };
-"""
 # Read back, so that it does not depend on how the browser shows the page.
 PICTURE = """async () => {
   const pixels = new Uint8ClampedArray(await window.__cityView.picture(3));
@@ -223,7 +209,7 @@ def main() -> None:
 
         def open_page(query: str):
             page = browser.new_page(viewport=SIZE)
-            page.add_init_script(WITHOUT_SWIZZLE)
+            page.add_init_script(WITHOUT_SWIZZLE + OFF_SCREEN)
             page.route("**/*", serve)
             page.on("pageerror", lambda it: errors.append(str(it)))
             page.on("console", lambda it: errors.append(it.text) if it.type == "error" else None)
