@@ -1,5 +1,6 @@
 //! Panels as HTML, from `src/ui/`.
 
+pub mod bonds;
 pub mod budget;
 pub mod climate;
 pub mod economy;

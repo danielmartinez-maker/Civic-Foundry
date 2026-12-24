@@ -189,6 +189,7 @@ impl City {
                 next_id: utilities.next_id,
             },
             parks: self.parks.saved(width),
+            bonds: self.bonds.saved(),
             water_supply: utilities.stored_water.map(|levels| {
                 let level = |SavedLevel { facility_id, units }| StoredWater {
                     facility_id,

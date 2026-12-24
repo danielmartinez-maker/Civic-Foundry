@@ -407,7 +407,34 @@
           <input data-service-budget="garbage" data-testid="budget-garbage" type="number" min="50" max="150" step="5" value="100">
           <b>%</b>
         </label>
-      </div> <section class="panel-section" aria-labelledby="depot-reserve-heading"> <h3 id="depot-reserve-heading">Transit depot operating reserve</h3> <p class="legend">Applies only to new bus depots and rail yards. Protects one settlement of existing base utility and civic costs, not a forecast of total expenses.</p> <button class="action-btn" type="button" data-action="refresh-depot-reserve">Refresh depot reserve</button> <p role="status" data-depot-reserve data-testid="depot-operating-reserve"></p> </section> <section class="panel-section" aria-labelledby="recent-cash-audit-heading"> <h3 id="recent-cash-audit-heading">Recent cash audit</h3> <button class="action-btn" type="button" data-action="refresh-cash-audit">Refresh cash audit</button> <div data-cash-audit-result data-testid="recent-cash-audit"></div> <details data-testid="municipal-cash-statement">
+      </div> <section class="panel-section" aria-labelledby="bonds-heading">
+        <h3 id="bonds-heading">Bonds</h3>
+        <p class="legend">Borrow money now and pay it back each month, with interest. Lenders look at income and debt.</p>
+        <p data-bond-status data-testid="bond-status"></p>
+        <label class="field-row">
+          <span>Amount</span>
+          <select data-bond-amount data-testid="bond-amount">
+            <option value="10000">$10,000</option>
+            <option value="25000" selected>$25,000</option>
+            <option value="50000">$50,000</option>
+            <option value="100000">$100,000</option>
+            <option value="250000">$250,000</option>
+            <option value="500000">$500,000</option>
+            <option value="1000000">$1,000,000</option>
+          </select>
+        </label>
+        <label class="field-row">
+          <span>Term</span>
+          <select data-bond-months data-testid="bond-months">
+            <option value="24">2 years</option>
+            <option value="60" selected>5 years</option>
+            <option value="120">10 years</option>
+          </select>
+        </label>
+        <p data-bond-offer data-testid="bond-offer"></p>
+        <button class="action-btn" type="button" data-action="issue-bond">Borrow</button>
+        <div data-bond-list data-testid="bond-list"></div>
+      </section> <section class="panel-section" aria-labelledby="depot-reserve-heading"> <h3 id="depot-reserve-heading">Transit depot operating reserve</h3> <p class="legend">Applies only to new bus depots and rail yards. Protects one settlement of existing base utility and civic costs, not a forecast of total expenses.</p> <button class="action-btn" type="button" data-action="refresh-depot-reserve">Refresh depot reserve</button> <p role="status" data-depot-reserve data-testid="depot-operating-reserve"></p> </section> <section class="panel-section" aria-labelledby="recent-cash-audit-heading"> <h3 id="recent-cash-audit-heading">Recent cash audit</h3> <button class="action-btn" type="button" data-action="refresh-cash-audit">Refresh cash audit</button> <div data-cash-audit-result data-testid="recent-cash-audit"></div> <details data-testid="municipal-cash-statement">
         <summary>Municipal cash statement</summary>
         <div data-municipal-cash-statement></div>
       </details> </section> </section>

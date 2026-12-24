@@ -47,6 +47,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Parks.** `parks` lists the parks that players built: `x`, `y` and `kind` (`pocket-park`, `playground` or `sports-court`), by cell. A save without it has no parks, and a city without parks leaves it out. A park off the map, on a road, on ground where nothing can be built, on a zone, on something else that stands there or in the same cell as another park makes the save invalid. A settlement has `parkOperatingCost` if parks cost anything; without it they cost nothing. See [Parks](PUB01_PARKS.md).
 
+<a id="bonds"></a>
+
+**Bonds.** `bonds` lists what the city owes, oldest first: `number`, `principal`, `balance`, `rate` for a year, `months` and `monthsLeft`. A save without it has no debt, and a city without debt leaves it out. A settlement has `debtServiceCost` and `unpaidDebtService` if they are not 0. A save is invalid if numbers do not rise, if there are more than 12 bonds, if `principal` is below 10,000, if `balance` is not above 0, if `rate` is not above 0 and at most 0.2, if `months` is not 24, 60 or 120, or if `monthsLeft` is not from 1 to `months`. See [Municipal bonds](GOV02_BONDS.md).
+
 ## Road tolls
 
 ```ts

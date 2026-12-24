@@ -1,5 +1,6 @@
 //! Plays a city at random, but always in the same way for the same seed.
 
+use prism_city::bonds::TERMS;
 use prism_city::city::City;
 use prism_city::economy::names::Number;
 use prism_city::parks::PARKS;
@@ -18,7 +19,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 20] = [
+const EDITS: [(&str, Edit); 21] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -39,6 +40,7 @@ const EDITS: [(&str, Edit); 20] = [
     ("closing", close_landfill),
     ("feeder", isolate),
     ("loan", replace_loan),
+    ("bond", use_bonds),
 ];
 const EARTHWORKS: (&str, Edit) = ("earthworks", sculpt);
 
@@ -319,6 +321,18 @@ fn replace_loan(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outc
     let offers: Vec<_> = offers.iter().filter(|it| it.terms.is_ok()).collect();
     let offer = pick(random, &offers).ok_or("no offer")?;
     city.accept_loan(at, offer).map_err(refusal)
+}
+
+/// Borrows for the city, or pays a bond back.
+fn use_bonds(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let numbers: Vec<_> = city.bonds().list().iter().map(|it| it.number).collect();
+    if random.next_below(3) == 0 {
+        let number = pick(random, &numbers).ok_or("no bond")?;
+        return city.repay_bond(number).map(|_| ()).map_err(refusal);
+    }
+    let amount = 5_000.0 * (1 + random.next_below(10)) as f64;
+    let months = pick(random, &TERMS).ok_or("no term")?;
+    city.issue_bond(amount, months).map(|_| ()).map_err(refusal)
 }
 
 /// Starts utilities where they reach people, so that a city can grow.

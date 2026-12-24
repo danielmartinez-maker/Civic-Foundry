@@ -29,6 +29,15 @@ pub fn alerts(city: &City) -> Vec<Alert> {
     let conditions = city.conditions();
     let travel = city.travel_report();
 
+    let unpaid = conditions.settlement.unpaid_debt_service;
+    tell(
+        unpaid > 0.0,
+        "missed-debt-service",
+        format!(
+            "The city could not pay {} to its lenders. The debt grows until it does.",
+            money(unpaid)
+        ),
+    );
     let calls = city.field_services().calls().open().into_iter();
     let waiting = calls.filter(|it| it.status == SavedCallStatus::Waiting);
     let waiting = waiting.count();

@@ -1,10 +1,12 @@
 //! The panel for the city's money, and what parking costs.
 
+use std::str::FromStr;
+
 use prism_city::services::Department;
 use prism_domain::compat::city_save::ByZone;
 use prism_domain::js_math::round;
-use prism_game::numbers::plain;
-use prism_game::panels::budget;
+use prism_game::numbers::{grouped, plain};
+use prism_game::panels::{bonds, budget};
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
 use crate::app::App;
@@ -15,6 +17,7 @@ const ZONES: [&str; 3] = ["residential", "commercial", "industrial"];
 const COMPARISON: &str = "[data-tax-scenario]";
 const STATUS: &str = "[data-tax-scenario-status]";
 const SUMMARY: &str = "[data-tax-scenario-summary]";
+const ISSUE: &str = r#"[data-action="issue-bond"]"#;
 const APPLY: &str = r#"[data-action="apply-tax-scenario"]"#;
 
 fn department(name: &str) -> Option<Department> {
@@ -35,6 +38,16 @@ fn rates_by_name(rates: &ByZone) -> [(&'static str, f64); 3] {
         (shops, rates.commercial),
         (industry, rates.industrial),
     ]
+}
+
+/// The amount and the months that the player picked for a new bond.
+fn bond_wish() -> (f64, u32) {
+    fn picked<T: FromStr + Default>(name: &str) -> T {
+        let field = page::find::<Element>(&format!("[data-bond-{name}]"));
+        let value = field.and_then(|it| page::value_of(&it).parse().ok());
+        value.unwrap_or_default()
+    }
+    (picked("amount"), picked("months"))
 }
 
 fn is_comparing() -> bool {
@@ -84,6 +97,52 @@ impl App {
 
     pub fn show_reserve(&self) {
         page::write("[data-depot-reserve]", &budget::depot_reserve(&self.city));
+    }
+
+    /// What the city owes, and what it would pay for the bond that the player looks at.
+    pub fn show_bonds(&mut self) {
+        if self.panel.as_deref() != Some("budget") {
+            return;
+        }
+        let city = &self.city;
+        page::write("[data-bond-status]", &bonds::status(city));
+        let (amount, months) = bond_wish();
+        let offer = bonds::offer(city, amount, months);
+        page::set_disabled(ISSUE, offer.is_err());
+        page::write("[data-bond-offer]", &offer.unwrap_or_else(|why| why));
+        let list = bonds::list(city);
+        // Only if it is new, so that buttons keep the focus.
+        if self.bond_list != list {
+            page::write_html("[data-bond-list]", &list);
+            self.bond_list = list;
+        }
+    }
+
+    pub fn bond_click(&mut self, button: &Element, action: &str) -> bool {
+        match action {
+            "issue-bond" => {
+                let (amount, months) = bond_wish();
+                let result = self.city.issue_bond(amount, months);
+                let result = result.map(|_| format!("Borrowed ${}.", grouped(amount, 0, 0)));
+                let result = result.map_err(|why| bonds::why_not(&self.city, why));
+                self.tell(result);
+            }
+            "repay-bond" => {
+                let number = button.get_attribute("data-bond");
+                let Some(number) = number.and_then(|it| it.parse().ok()) else {
+                    return true;
+                };
+                let result = self.city.repay_bond(number);
+                let result = result.map(|_| format!("Bond {number} is paid back."));
+                self.tell(result.map_err(bonds::why_not_repaid));
+                page::focus("[data-bond-amount]");
+            }
+            _ => return false,
+        }
+        self.edited();
+        self.show_bonds();
+        self.show_books();
+        true
     }
 
     /// Starts the comparison of taxes over with the rates of now.

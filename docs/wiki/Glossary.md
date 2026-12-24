@@ -168,6 +168,8 @@
 
 ## Municipal operating credit
 
-**Municipal operating credit** measures whether the city paid its latest operating bill, covered it with recurring income and retained cash for another bill.
+**Municipal operating credit** measures whether the city paid its latest operating bill and its lenders, covered both with recurring income and retained cash for another round.
 
 **Worth of a park** — how much a park adds for each resident who can walk to it along streets: less when it is crowded or the city does not pay its bills.
+
+**Debt service** — what the city pays its lenders in a month: interest and a part of the debt.

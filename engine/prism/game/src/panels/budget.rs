@@ -1,6 +1,7 @@
 //! The budget page.
 
-use prism_city::budget::{Grade, operating_credit};
+use prism_city::bonds::{BOND_ISSUE, EARLY_REPAYMENT};
+use prism_city::budget::{DEBT_SERVICE, Grade, operating_credit};
 use prism_city::city::City;
 use prism_city::parks::PARKS;
 use prism_city::roads::RoadKind;
@@ -133,15 +134,17 @@ enum Category {
     CapitalReceipts,
     CapitalWorks,
     Renewals,
+    Borrowing,
     Unclassified,
 }
 
 /// In the order of `Category`.
-const CATEGORIES: [&str; 5] = [
+const CATEGORIES: [&str; 6] = [
     "Recurring operations",
     "Capital-purpose receipts",
     "Capital construction",
     "Maintenance and renewals",
+    "Bonds and debt service",
     "Unclassified postings",
 ];
 
@@ -154,6 +157,8 @@ impl Category {
                 Self::Operations
             }
             "Operating costs" if is_debit => Self::Operations,
+            BOND_ISSUE if is_credit => Self::Borrowing,
+            DEBT_SERVICE | EARLY_REPAYMENT if is_debit => Self::Borrowing,
             "Regional starter roads grant" if is_credit => Self::CapitalReceipts,
             _ if is_debit && is_construction(reason) => Self::CapitalWorks,
             _ if is_debit && is_renewal(reason) => Self::Renewals,
@@ -185,7 +190,7 @@ fn is_renewal(reason: &str) -> bool {
 /// What the city's money was for lately, and how well it pays its bills.
 pub fn cash_statement(city: &City) -> String {
     let audit = city.treasury.audit();
-    let mut rows = [(0.0, 0.0, 0.0, 0); 5];
+    let mut rows = [(0.0, 0.0, 0.0, 0); 6];
     for it in &audit.postings {
         let amount = it.posting.amount;
         let (credits, debits, net, count) = &mut rows[Category::of(it.posting) as usize];
@@ -265,7 +270,7 @@ fn credit(city: &City) -> String {
     let text = match operating_credit(settlement).grade {
         Grade::Unrated => "Unrated. No operating bill was due.".to_owned(),
         Grade::Distressed => {
-            "Distressed. The city could not pay its full operating bill.".to_owned()
+            "Distressed. The city could not pay its full operating bill or its lenders.".to_owned()
         }
         Grade::Watch => format!(
             "Watch. Recurring income fell short by {}.",
@@ -273,7 +278,10 @@ fn credit(city: &City) -> String {
         ),
         Grade::Stable => format!(
             "Stable. Set aside another {} to cover one full bill.",
-            money(settlement.facility_operating_cost - settlement.cash_balance)
+            money(
+                settlement.facility_operating_cost + settlement.debt_service_cost
+                    - settlement.cash_balance
+            )
         ),
         Grade::Strong => {
             "Strong. Recurring income covers costs and reserves cover another bill.".to_owned()
