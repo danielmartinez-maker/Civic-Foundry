@@ -6,6 +6,7 @@ The graphics card is emulated, so this says nothing about speed.
 from __future__ import annotations
 
 import base64
+import json
 
 from PIL import Image, ImageChops, ImageStat
 from playwright.sync_api import expect
@@ -177,29 +178,71 @@ def check_frames(game: Game) -> None:
     assert game.state()["frames"] == before
 
 
-def check_layers(game: Game) -> None:
-    """Layers show on the flat map, and 3D comes back after them, just as it was."""
-    page = game.page
-    for _ in range(18):
-        page.mouse.wheel(0, -100)
-    game.settle()
-    before = camera(game)
-    assert before["distance"] < 5, "nearer than the flat map can go"
-    page.get_by_test_id("land-housing-overlay").select_option(index=1)
-    page.wait_for_function(IS_FLAT)
-    assert "Clear the layer" in game.notice(), game.notice()
-    expect(page.get_by_test_id("solid-canvas")).not_to_be_visible()
-    page.locator(".clear-layer").click()
-    page.wait_for_function(IS_SOLID)
-    game.settle()
-    assert camera(game) == before, (before, camera(game))
-    is_empty = page.get_by_test_id("land-housing-overlay-canvas").evaluate(
-        "it => !it.width || !it.getContext('2d').getImageData(0, 0, it.width, it.height)"
+def has_labels(game: Game) -> bool:
+    return game.page.get_by_test_id("land-housing-overlay-canvas").evaluate(
+        "it => it.width > 0 && it.getContext('2d').getImageData(0, 0, it.width, it.height)"
         ".data.some(Boolean)",
     )
-    assert is_empty, "the layer still lies over the city"
+
+
+def check_layers(game: Game) -> None:
+    """Layers lie over the city in 3D, and nothing of them stays behind."""
+    page = game.page
+    towns = ROOT / "engine/prism/game/tests/saves/towns.jsonl"
+    town = max(towns.read_text().splitlines(), key=len)
+    game.load(json.loads(town)["save"])
+    game.call("setSpeed", 0)
+    # Layers always have this light, so that only they make a difference.
+    page.get_by_test_id("daylight").select_option("always-day")
+    page.evaluate("document.querySelector('#world').focus()")
     page.keyboard.press("Home")
     page.wait_for_function(STANDS)
+    page.mouse.move(5, 5)
+    buildings = game.save()["buildings"]["items"]
+    # Those under construction have no values yet.
+    lots = [(it["x"], it["y"]) for it in buildings if it["status"] != "construction"]
+    before, plain = camera(game), shot(game, "layer-none")
+    assert before["layerCells"] == before["layerCorners"] == 0, before
+
+    def choose(layer: str, view: str) -> tuple[dict, Image.Image]:
+        page.get_by_test_id(f"{layer}-overlay").select_option(view)
+        image = shot(game, f"layer-{view}")
+        now = camera(game)
+        assert game.state()["isSolid"], view
+        assert [now[it] for it in ("focus", "distance", "turn")] == [
+            before[it] for it in ("focus", "distance", "turn")
+        ], (view, before, now)
+        return now, image
+
+    for layer, view in (("traffic", "congestion"), ("transit", "routes")):
+        numbers, image = choose(layer, view)
+        assert numbers["layerCorners"] > 100 and not numbers["layerCells"], (view, numbers)
+        assert difference(plain, image) > 0.2, view
+    numbers, image = choose("service", "fire")
+    assert numbers["layerCells"] > 5 and not numbers["layerCorners"], numbers
+    assert difference(around(game, plain, lots[0]), around(game, image, lots[0])) > 30
+    assert not has_labels(game)
+
+    choose("land-housing", "occupancy")
+    page.mouse.move(*game.on_page(*lots[0]))
+    for _ in range(4):
+        page.mouse.wheel(0, -100)
+    game.settle()
+    assert has_labels(game), "homes have no labels"
+    page.locator(".clear-layer").click()
+    game.settle()
+    assert not has_labels(game), "the labels stayed"
+    assert camera(game)["layerCells"] == camera(game)["layerCorners"] == 0
+
+    page.get_by_test_id("urban-fabric-overlay").select_option("cadastre")
+    page.get_by_test_id("tool-inspect").click()
+    page.mouse.click(*game.on_page(*lots[0]))
+    game.settle()
+    assert camera(game)["layerCorners"] > 0, "the parcel has no edge"
+    page.locator(".clear-layer").click()
+    game.settle()
+    assert camera(game)["layerCorners"] == 0
+    page.get_by_test_id("daylight").select_option("day-and-night")
 
 
 def check_saves(game: Game) -> None:
@@ -306,12 +349,12 @@ def main() -> None:
         check_keyboard(game)
         check_frames(game)
         check_camera(game)
-        check_layers(game)
         check_saves(game)
         check_return(game)
         check_edge(game)
         check_resting_pointer(game)
         check_lost_card(game)
+        check_layers(game)
     print("RUST_SOLID_SMOKE_PASS")
 
 

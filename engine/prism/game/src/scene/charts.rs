@@ -9,51 +9,121 @@ use prism_domain::transit::{StopKind, TransitMode};
 use prism_world::js_math::max;
 
 use super::camera::{Camera, Lay, Point};
-use super::drawing::{Drawing, Outline, hue, see_through, solid, stroke};
-use crate::overlays::{EconomyView, Mark, Overlay, Place, TrafficView, TransitView, View};
+use super::drawing::{Drawing, Outline, Paint, hue, see_through, solid, stroke};
+use crate::overlays::{
+    EconomyView, HousingView, Mark, Overlay, Place, TrafficView, TransitView, View,
+};
+
+/// How long the side of a cell is in a [`Plan`], as long as on the flat map.
+pub const PLAN_CELL: f64 = 36.0;
+
+/// An overlay as seen from straight above, for the ground in 3D.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Plan {
+    /// The colors of whole cells.
+    pub cells: Vec<(usize, Paint)>,
+    /// The middle of the first cell is at 0, and cells are [`PLAN_CELL`] long.
+    pub shapes: Drawing,
+}
 
 /// Where things are on the map.
 #[derive(Clone, Copy)]
 struct Map<'a> {
     city: &'a City,
-    lay: Lay,
+    /// None for a plan.
+    lay: Option<Lay>,
+    width: usize,
 }
 
 impl Map<'_> {
-    fn point(&self, cell: usize) -> Point {
-        let (x, y) = (cell % self.lay.width, cell / self.lay.width);
-        Point::new(x as f64, y as f64)
-    }
-
     fn logical(&self, cell: usize) -> Point {
-        self.lay.logical(self.point(cell))
-    }
-
-    fn diamond(&self, cell: usize) -> [Point; 4] {
-        self.lay.diamond(self.point(cell))
+        let (x, y) = (cell % self.width, cell / self.width);
+        let at = Point::new(x as f64, y as f64);
+        self.lay.map_or(at * PLAN_CELL, |lay| lay.logical(at))
     }
 }
 
 /// What an overlay shows on the map. Those about homes have a layer of their own.
 pub fn chart(city: &City, lay: Lay, view: View) -> Drawing {
-    let map = Map { city, lay };
+    let map = Map {
+        city,
+        lay: Some(lay),
+        width: lay.width,
+    };
     let mut drawing = Drawing::default();
-    let marks = || Overlay::of(city, view).marks;
-    match view {
-        View::Traffic(view) => traffic(map, view, &marks(), &mut drawing),
-        View::Service(_) => {
-            for (cell, value) in cells(&marks()) {
-                let paint = see_through(hue(round(120.0 * value), 82.0, 52.0), 0.62);
-                drawing.polygon(&map.diamond(cell), paint);
-            }
-        }
-        View::Transit(TransitView::Plain | TransitView::ModeShare | TransitView::Accessibility)
-        | View::Housing(_) => {}
-        View::Transit(TransitView::Access) => access(map, &marks(), &mut drawing),
-        View::Transit(view) => transit(map, view, &marks(), &mut drawing),
-        View::Economy(view) => economy(map, view, &marks(), &mut drawing),
+    if matches!(view, View::Housing(_)) {
+        return drawing;
     }
+    let marks = Overlay::of(city, view).marks;
+    for (cell, paint) in tints(view, &marks) {
+        let (x, y) = (cell % lay.width, cell / lay.width);
+        drawing.polygon(&lay.diamond(Point::new(x as f64, y as f64)), paint);
+    }
+    draw(map, view, &marks, &mut drawing);
     drawing
+}
+
+/// The same from straight above, with homes, too, and with the edge of a parcel.
+pub fn plan(city: &City, view: Option<View>, parcel: Option<&Parcel>) -> Plan {
+    let map = Map {
+        city,
+        lay: None,
+        width: city.world.terrain().grid.width,
+    };
+    let mut plan = Plan::default();
+    if let Some(view) = view {
+        let marks = Overlay::of(city, view).marks;
+        plan.cells = tints(view, &marks);
+        draw(map, view, &marks, &mut plan.shapes);
+    }
+    if let Some(parcel) = parcel {
+        // Wide enough to be seen from far away.
+        trace_parcel(city, parcel, |at| at * PLAN_CELL, 6.0, &mut plan.shapes);
+    }
+    plan
+}
+
+/// The colors of whole cells.
+fn tints(view: View, marks: &[Mark]) -> Vec<(usize, Paint)> {
+    let paint = |value| match view {
+        View::Service(_) => Some(see_through(hue(round(120.0 * value), 82.0, 52.0), 0.62)),
+        View::Economy(EconomyView::Gateways | EconomyView::TradeFlow) => None,
+        View::Economy(_) => Some(see_through(0xee_b149, 0.18 + part(value, 1.0) * 0.5)),
+        View::Housing(view) => {
+            let (degrees, opacity) = home_look(view, value);
+            Some(see_through(hue(degrees, 82.0, 52.0), opacity))
+        }
+        View::Traffic(_) | View::Transit(_) => None,
+    };
+    let cells = cells(marks);
+    cells
+        .filter_map(|(cell, value)| Some((cell, paint(value)?)))
+        .collect()
+}
+
+/// The hue of a value about homes, in degrees, and how much it covers.
+pub fn home_look(view: HousingView, value: f64) -> (f64, f64) {
+    let value = value.clamp(0.0, 1.0);
+    let hue = match view {
+        HousingView::Affordability => value * 120.0,
+        HousingView::Occupancy => 210.0 - value * 170.0,
+        HousingView::Tenure => 215.0 + value * 65.0,
+        HousingView::Relocation | HousingView::Redevelopment => 45.0 - value * 45.0,
+    };
+    (hue.round(), 0.2 + value * 0.42)
+}
+
+/// All but the colors of whole cells.
+fn draw(map: Map, view: View, marks: &[Mark], drawing: &mut Drawing) {
+    match view {
+        View::Traffic(view) => traffic(map, view, marks, drawing),
+        View::Service(_)
+        | View::Transit(TransitView::Plain | TransitView::ModeShare | TransitView::Accessibility)
+        | View::Housing(_) => {}
+        View::Transit(TransitView::Access) => access(map, marks, drawing),
+        View::Transit(view) => transit(map, view, marks, drawing),
+        View::Economy(view) => economy(map, view, marks, drawing),
+    }
 }
 
 fn cells(marks: &[Mark]) -> impl Iterator<Item = (usize, f64)> {
@@ -257,10 +327,6 @@ fn economy(map: Map, view: EconomyView, marks: &[Mark], drawing: &mut Drawing) {
         }
         return;
     }
-    for (cell, value) in cells(marks) {
-        let paint = see_through(0xee_b149, 0.18 + part(value, 1.0) * 0.5);
-        drawing.polygon(&map.diamond(cell), paint);
-    }
     let most = highest(marks.iter().map(|it| it.value));
     for mark in marks {
         let Place::Route(route) = &mark.place else {
@@ -284,15 +350,26 @@ fn economy(map: Map, view: EconomyView, marks: &[Mark], drawing: &mut Drawing) {
 /// The edge of a parcel, on the screen.
 pub fn parcel(city: &City, parcel: &Parcel, camera: &Camera, lay: Lay) -> Drawing {
     let mut drawing = Drawing::default();
-    if let Ok(corners) = city.parcels().parcel_polygon(&parcel.id) {
-        let on_screen = |meters: f64| meters / prism_city::lots::CELL_METERS - 0.5;
-        let corners = corners.iter();
-        let corners =
-            corners.map(|it| camera.on_screen(Point::new(on_screen(it.x), on_screen(it.y)), lay));
-        let outline = Outline::Polygon(corners.collect());
-        drawing.trace(outline, stroke(see_through(0xff_e7f7, 0.95), 3.0));
-    }
+    let on_screen = |at| camera.on_screen(at, lay);
+    trace_parcel(city, parcel, on_screen, 3.0, &mut drawing);
     drawing
+}
+
+/// `place` takes columns and rows.
+fn trace_parcel(
+    city: &City,
+    parcel: &Parcel,
+    place: impl Fn(Point) -> Point,
+    width: f64,
+    drawing: &mut Drawing,
+) {
+    if let Ok(corners) = city.parcels().parcel_polygon(&parcel.id) {
+        let cells = |meters: f64| meters / prism_city::lots::CELL_METERS - 0.5;
+        let corners = corners.iter();
+        let corners = corners.map(|it| place(Point::new(cells(it.x), cells(it.y))));
+        let outline = Outline::Polygon(corners.collect());
+        drawing.trace(outline, stroke(see_through(0xff_e7f7, 0.95), width));
+    }
 }
 
 /// The cells that a tool goes over and the one that is selected, on the screen.
@@ -314,4 +391,72 @@ pub fn selection(
         drawing.fill_and_trace(diamond(cell), see_through(0xff_ffff, 0.08), edge);
     }
     drawing
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every view in every city: the same colors, widths and places.
+    #[test]
+    fn a_plan_shows_the_same_as_the_flat_map() {
+        let mut drawn = 0;
+        for line in include_str!("../../tests/saves/towns.jsonl").lines() {
+            let town: serde_json::Value = serde_json::from_str(line).expect("JSON");
+            let save = town["save"].to_string();
+            let mut city = City::load(save.as_bytes()).expect("a good save");
+            for _ in 0..60 {
+                city.step().expect("a good tick");
+            }
+            let grid = &city.world.terrain().grid;
+            let lay = Lay {
+                width: grid.width,
+                height: grid.height,
+                turn: 0,
+            };
+            for view in (0..).map_while(View::from_code) {
+                let flat = chart(&city, lay, view).0;
+                let plan = plan(&city, Some(view), None);
+                if matches!(view, View::Housing(_)) {
+                    let marks = Overlay::of(&city, view).marks;
+                    let places = marks.iter().map(|it| it.place.clone());
+                    assert!(places.eq(plan.cells.iter().map(|it| Place::Cell(it.0))));
+                    continue;
+                }
+                let (cells, shapes) = flat.split_at(plan.cells.len());
+                let paints = cells.iter().map(|it| it.fill);
+                assert!(
+                    paints.eq(plan.cells.iter().map(|it| Some(it.1))),
+                    "{view:?}"
+                );
+                let looks = |it: &super::super::drawing::Shape| (it.fill, it.stroke);
+                let same = shapes.iter().map(looks);
+                assert!(same.eq(plan.shapes.0.iter().map(looks)), "{view:?}");
+                for (it, &(cell, _)) in cells.iter().zip(&plan.cells) {
+                    let at = Point::new((cell % lay.width) as f64, (cell / lay.width) as f64);
+                    assert_eq!(it.outline, Outline::Polygon(lay.diamond(at).to_vec()));
+                }
+                for (a, b) in shapes.iter().zip(&plan.shapes.0) {
+                    if let (Outline::Lines(a), Outline::Lines(b)) = (&a.outline, &b.outline) {
+                        // Lines beside the middle of a street are not quite at the same place.
+                        let away = a[0][0] - lay.logical(b[0][0] * (1.0 / PLAN_CELL));
+                        assert!(hypot(away.x, away.y) < 6.0, "{view:?}: {away:?}");
+                    }
+                }
+                drawn += flat.len();
+            }
+        }
+        assert!(drawn > 1_000, "{drawn}");
+    }
+
+    #[test]
+    fn streets_in_a_plan_keep_to_the_same_side() {
+        let from = Point::new(0.0, 0.0);
+        let to = Point::new(PLAN_CELL, 0.0);
+        let Some(Outline::Lines(lines)) = line(from, to, 2.0, None) else {
+            panic!("no line");
+        };
+        // South of a street to the east, as people drive on the right.
+        assert_eq!(lines[0][0], Point::new(0.0, 2.0));
+    }
 }

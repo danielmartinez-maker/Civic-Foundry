@@ -3,7 +3,9 @@
 use glam::Vec2;
 use js_sys::futures::spawn_local;
 use prism_city::city::City;
+use prism_game::overlays::View as Layer;
 use prism_game::scene::camera::{Camera as FlatCamera, Point};
+use prism_game::scene::charts::plan;
 use prism_game::scene::daylight::hour;
 use prism_game::tools::Tool;
 use prism_view::camera::Camera;
@@ -18,7 +20,7 @@ use crate::hud::Mood;
 use crate::map::Cell;
 use crate::page;
 
-/// The light for players who want it to be always day.
+/// The light for players who want it to be always day, and for layers.
 const ALWAYS_DAY_HOUR: f32 = 13.0;
 /// Denser pictures gain little and cost a lot.
 const DENSEST: f64 = 1.5;
@@ -30,7 +32,6 @@ const NEAR: f32 = 7.0;
 /// How far the view turns and tilts when the pointer crosses half of it.
 const TURN: f32 = 2.4;
 const TILT: f32 = 1.6;
-const LAYER_TEXT: &str = "Layers show on the flat map. Clear the layer to see the city in 3D.";
 const START_TEXT: &str =
     "Drag with the middle button, or with Shift and the right button, to turn and tilt.";
 const BUTTON: &str = r#"[data-do="solid"]"#;
@@ -43,6 +44,8 @@ pub struct Solid {
     /// The tick and the edit that the view shows.
     shown: Option<(u64, u64)>,
     marks: OwnMarks,
+    /// The layer that lies over the city, and the tick and the edit that it shows.
+    layer: (OwnLayer, Option<(u64, u64)>),
     /// How long waves and clouds have moved.
     seconds: f32,
     last_ms: f64,
@@ -55,6 +58,15 @@ struct Flight {
     from: Camera,
     to: Camera,
     started_ms: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct OwnLayer {
+    view: Option<Layer>,
+    /// The parcel to show the edge of.
+    parcel: Option<String>,
+    /// Also without a parcel, the division of land is a layer.
+    is_on: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -95,6 +107,23 @@ impl Solid {
         if is_new {
             self.drawn = None;
         }
+    }
+
+    fn cover(&mut self, city: &City, edits: u64, layer: OwnLayer) {
+        let now = layer.is_on.then_some((city.tick, edits));
+        if (&self.layer.0, self.layer.1) == (&layer, now) {
+            return;
+        }
+        let plan = layer.is_on.then(|| {
+            let parcel = layer.parcel.as_deref();
+            let parcel = parcel.and_then(|it| city.parcels().get_parcel(it));
+            plan(city, layer.view, parcel)
+        });
+        if self.view.lay_over(plan) {
+            self.screen.painter.load_overlay(&self.view);
+            self.drawn = None;
+        }
+        self.layer = (layer, now);
     }
 
     fn fly(&mut self, to: Camera, started_ms: Option<f64>) {
@@ -142,9 +171,6 @@ pub fn toggle(app: &Shared) {
     }
     state.wants_solid = true;
     state.show_solid_button();
-    if state.view.is_some() || state.fabric.is_some() {
-        state.say(LAYER_TEXT, Mood::Good);
-    }
     if state.solid.is_some() || state.is_solid_starting {
         return;
     }
@@ -172,14 +198,13 @@ pub fn toggle(app: &Shared) {
                     flight: None,
                     shown: None,
                     marks: OwnMarks::default(),
+                    layer: Default::default(),
                     seconds: 0.0,
                     last_ms: 0.0,
                     drawn: None,
                     left: None,
                 });
-                if state.view.is_some() || state.fabric.is_some() {
-                    state.say(LAYER_TEXT, Mood::Good);
-                } else if state.wants_solid {
+                if state.wants_solid {
                     state.say(START_TEXT, Mood::Good);
                 }
             }
@@ -211,7 +236,7 @@ impl App {
         self.solid.as_mut().filter(|_| self.is_solid)
     }
 
-    /// Changes to what the player wants to see. Layers are only on the flat map yet.
+    /// Changes to what the player wants to see.
     pub fn choose_map(&mut self) {
         if self.solid.as_ref().is_some_and(|it| it.screen.is_lost()) {
             if self.is_solid {
@@ -222,11 +247,7 @@ impl App {
             let text = "The graphics card stopped, as it does when its driver is updated. Press 3D to start it again.";
             self.say(text, Mood::Bad);
         }
-        let has_layer = self.view.is_some() || self.fabric.is_some();
-        let is_solid = self.wants_solid && self.solid.is_some() && !has_layer;
-        if self.wants_solid && has_layer && self.is_solid && self.solid.is_some() {
-            self.say(LAYER_TEXT, Mood::Good);
-        }
+        let is_solid = self.wants_solid && self.solid.is_some();
         if is_solid == self.is_solid {
             return;
         }
@@ -319,7 +340,12 @@ impl App {
             solid.advance(time, is_still);
         }
         let marks = self.marks();
-        let hour = if self.is_always_day {
+        let layer = OwnLayer {
+            view: self.view,
+            parcel: self.parcel.clone(),
+            is_on: self.view.is_some() || self.fabric.is_some(),
+        };
+        let hour = if self.is_always_day || layer.is_on {
             ALWAYS_DAY_HOUR
         } else {
             hour(self.city.tick) as f32
@@ -332,6 +358,7 @@ impl App {
             solid.seconds += (passed / 1000.0) as f32;
         }
         solid.follow(&self.city, self.edits, marks);
+        solid.cover(&self.city, self.edits, layer);
         let density = page::window().device_pixel_ratio().clamp(1.0, DENSEST);
         let density = density.min(f64::from(LARGEST) / width.max(height));
         let size = [width, height].map(|it| (it * density).round().max(1.0) as u32);
@@ -387,6 +414,29 @@ impl App {
             f64::from(at.x + 1.0) * middle.x,
             f64::from(1.0 - at.y) * middle.y,
         ))
+    }
+
+    pub fn solid_camera(&self) -> Option<Camera> {
+        let solid = self.solid.as_ref().filter(|_| self.is_solid);
+        solid.map(Solid::camera)
+    }
+
+    /// Finds where the label of a cell goes, and how wide the cell is there.
+    pub fn solid_labels(&self, middle: Point) -> Option<impl Fn(Cell) -> Option<(Point, f64)>> {
+        let solid = self.solid.as_ref().filter(|_| self.is_solid)?;
+        let find = solid.view.finder(solid.screen.aspect());
+        let find = move |x: f64, y: f64| {
+            let at = find(x, y)?;
+            let (x, y) = (f64::from(at.x + 1.0), f64::from(1.0 - at.y));
+            Some(Point::new(x * middle.x, y * middle.y))
+        };
+        Some(move |(x, y): Cell| {
+            let (x, y) = (x as f64, y as f64);
+            let at = find(x, y)?;
+            let wide = [find(x + 0.5, y)? - at, find(x, y + 0.5)? - at];
+            let wide = wide.map(|it| it.x.abs() * 2.0);
+            Some((at, wide[0] + wide[1]))
+        })
     }
 
     pub fn solid_look_at(&mut self, (x, y): Cell, started_ms: Option<f64>) {
@@ -450,7 +500,13 @@ impl Solid {
             "isFlying": self.flight.is_some(),
             "things": things,
             "moving": moving,
+            "layerCells": self.view.overlay.cells.chunks(4).filter(|it| it[3] > 0).count(),
+            "layerCorners": self.view.overlay.count(),
         })
+    }
+
+    pub fn camera(&self) -> Camera {
+        self.view.camera
     }
 
     pub fn quarter(&self) -> usize {

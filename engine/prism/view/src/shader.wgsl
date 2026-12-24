@@ -18,6 +18,7 @@ struct Globals {
 @group(0) @binding(4) var wet: texture_2d<f32>;
 @group(0) @binding(5) var soft: sampler;
 @group(0) @binding(6) var<uniform> dyes: array<vec4f, 256>;
+@group(0) @binding(7) var layer: texture_2d<f32>;
 @group(1) @binding(0) var<uniform> sun_view: mat4x4f;
 
 // Covers of cells.
@@ -63,6 +64,15 @@ fn shown(c: vec3f) -> vec4f {
   let m = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
   return vec4f(pow(m, vec3f(1.0 / 2.2)), 1.0);
 }
+// Layers look the same in any light. What stands on a cell also has its color.
+fn layered(c: vec4f, at: vec2f, much: f32) -> vec4f {
+  let cell = vec2i(floor(vec2f(at.x + 0.5, 0.5 - at.y)));
+  let color = textureLoad(layer, clamp(cell, vec2i(0), vec2i(g.map.xy) - 1), 0);
+  // Where the player is about to build stays easy to see.
+  let share = color.a * select(1.0, 0.4, much < 1.0 && (cell_at(cell) & 160u) > 0u);
+  let light = 0.45 + 0.9 * dot(c.rgb, vec3f(0.3, 0.59, 0.11));
+  return vec4f(mix(c.rgb, color.rgb * mix(1.0, light, much), share), c.a);
+}
 fn shade(color: vec3f, n: vec3f, at: vec3f, rough: f32, shine: f32, cave: f32) -> vec3f {
   let v = normalize(g.eye.xyz - at); let l = g.sun.xyz; let h = normalize(v + l);
   let nl = max(dot(n, l), 0.0);
@@ -83,6 +93,7 @@ struct Seen {
   @location(0) at: vec3f, @location(1) normal: vec3f, @location(2) color: vec3f,
   @location(3) @interpolate(flat) finish: u32, @location(4) local: vec3f,
   @location(5) @interpolate(flat) seed: f32, @location(6) own_normal: vec3f,
+  @location(7) @interpolate(flat) stand: vec2f,
 };
 fn turned(p: vec3f, by: f32) -> vec3f {
   let c = cos(by); let s = sin(by);
@@ -102,7 +113,7 @@ fn linear(c: vec3f) -> vec3f { return pow(max(c, vec3f(0.0)), vec3f(2.2)); }
   }
   let tint = vec3f(f32((v.looks.y >> 16u) & 255u), f32((v.looks.y >> 8u) & 255u), f32(v.looks.y & 255u)) / 255.0;
   o.color = linear(c * tint);
-  o.local = v.at.xyz * 4.0; o.seed = v.size.y; return o;
+  o.local = v.at.xyz * 4.0; o.seed = v.size.y; o.stand = v.place.xy; return o;
 }
 @vertex fn thing_shadow(v: Corner) -> @builtin(position) vec4f { return sun_view * vec4f(placed(v), 1.0); }
 @fragment fn paint_thing(i: Seen) -> @location(0) vec4f {
@@ -131,13 +142,13 @@ fn linear(c: vec3f) -> vec3f { return pow(max(c, vec3f(0.0)), vec3f(2.2)); }
       let room = hash(floor(i.local.xy * 7.0 + 40.0) + floor(i.local.z * 7.5) * 17.0 + i.seed * 91.0);
       out += vec3f(1.5, 0.92, 0.42) * g.sun.w * step(0.62, room) * (0.35 + 0.5 * fract(room * 9.0));
     }
-    return shown(hazed(out, i.at));
+    return layered(shown(hazed(out, i.at)), i.stand, 1.0);
   }
   var out = shade(c, n, i.at, rough, shine, mix(0.5, 1.0, clamp(i.local.z * 5.0, 0.0, 1.0)));
   if (i.finish == 7u) { out += c * (0.3 + 2.5 * g.sun.w); }
   // Light shines through leaves.
   if (i.finish == 8u) { out += c * g.sun_color.rgb * max(dot(-n, g.sun.xyz), 0.0) * 0.25; }
-  return shown(hazed(out, i.at));
+  return layered(shown(hazed(out, i.at)), i.stand, 1.0);
 }
 
 struct Land { @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) normal: vec3f };
@@ -232,7 +243,7 @@ fn road(i: Land, n: vec3f, p: vec2f, cell: vec2i, cover: u32, small: f32, fine: 
     return shown(hazed(shade(earth, n, i.at, 0.95, 0.05, 1.0), i.at));
   }
   if (cover >= LOCAL && cover <= ARTERIAL) {
-    return shown(hazed(marked(road(i, n, p, cell, cover, small, fine, far), code, p, far), i.at));
+    return layered(shown(hazed(marked(road(i, n, p, cell, cover, small, fine, far), code, p, far), i.at)), i.at.xy, 0.3);
   }
   // Fine relief that the triangles are too large for.
   let bump = mix(0.5, 1.6, smoothstep(0.1, 0.4, steep)) * (1.0 - smoothstep(30.0, 130.0, far));
@@ -260,7 +271,7 @@ fn road(i: Land, n: vec3f, p: vec2f, cell: vec2i, cover: u32, small: f32, fine: 
   c = mix(c, gravel, shore * (1.0 - snow));
   if (cover == LOT) { c = mix(vec3f(0.1, 0.16, 0.045), vec3f(0.15, 0.19, 0.06), small) * (0.7 + 0.6 * fine); }
   c = zoned(c, code);
-  return shown(hazed(marked(shade(c, n, i.at, 0.85, 0.12, 1.0), code, p, far), i.at));
+  return layered(shown(hazed(marked(shade(c, n, i.at, 0.85, 0.12, 1.0), code, p, far), i.at)), i.at.xy, 0.3);
 }
 @fragment fn paint_water(i: Land) -> @location(0) vec4f {
   let p = on_map(i.at); let t = g.eye.w; let water = wet_at(p);
@@ -280,8 +291,17 @@ fn road(i: Land, n: vec3f, p: vec2f, cell: vec2i, cover: u32, small: f32, fine: 
   c = mix(c, vec3f(0.7) * (g.sky.rgb + g.sun_color.rgb * s * 0.7), foam * 0.6);
   c = marked(c, cell_at(vec2i(floor(p))), p, far);
   let cover = smoothstep(0.33, 0.55, water) * mix(0.72, 0.97, max(deep, f));
-  return vec4f(shown(hazed(c, i.at)).rgb, cover);
+  return layered(vec4f(shown(hazed(c, i.at)).rgb, cover), i.at.xy, 0.3);
 }
+
+struct Line { @builtin(position) clip: vec4f, @location(0) color: vec4f };
+@vertex fn line(@location(0) at: vec3f, @location(1) color: vec4f) -> Line {
+  // Nearer to the camera, as the ground far away is coarser and may be a little higher.
+  var o: Line; o.color = color; o.clip = g.view * vec4f(mix(at, g.eye.xyz, 0.006), 1.0); return o;
+}
+@fragment fn paint_line(i: Line) -> @location(0) vec4f { return i.color; }
+// Behind buildings and hills, so that nothing is lost.
+@fragment fn paint_hidden_line(i: Line) -> @location(0) vec4f { return vec4f(i.color.rgb, i.color.a * 0.35); }
 
 struct Sky { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
 @vertex fn sky(@builtin(vertex_index) k: u32) -> Sky {

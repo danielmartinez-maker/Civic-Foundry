@@ -22,8 +22,9 @@ Each may use those below it, and never the other way.
 
 The button "3D" in the game shows the city in real 3D ([ADR 0006](adr/0006-real-3d-view.md)). It needs
 WebGPU. All tools, the Inspector, panels and saves work as on the flat map, which stays the default.
-A tracked journey shows as its cells, without the ring around the traveler. Layers show on the flat
-map, and 3D comes back when the layer is cleared.
+A tracked journey shows as its cells, without the ring around the traveler. Layers show in
+3D, too: `game/src/scene/charts.rs` draws them for both maps, and `view/src/overlay.rs` lays them on
+the ground.
 
 | In 3D | What it does |
 | --- | --- |
