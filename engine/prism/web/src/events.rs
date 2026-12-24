@@ -208,6 +208,12 @@ fn press(app: &mut App, button: &Element, action: &str, is_key: bool) {
         app.open_panel((!is_open).then_some(&*name));
     } else if let Some(name) = get("data-news") {
         app.follow_news(&name);
+    } else if let Some(kind) = get("data-mute") {
+        app.mute_news(&kind, true);
+    } else if let Some(kind) = get("data-hear") {
+        app.mute_news(&kind, false);
+    } else if let Some(at) = get("data-found").and_then(|it| it.parse().ok()) {
+        app.go_to_found(at);
     } else if let Some(name) = get("data-tool") {
         app.pick_tool(&name);
         if is_key && name.starts_with("zone-") {
@@ -269,6 +275,10 @@ fn change(app: &mut App, control: &Element) {
 }
 
 fn input(app: &mut App, field: &Element) {
+    if field.id() == "search" {
+        app.search();
+        return;
+    }
     let Some(form) = page::closest::<Element>(field, "form") else {
         return;
     };

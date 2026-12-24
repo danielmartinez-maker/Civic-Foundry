@@ -419,6 +419,31 @@
 .news li { padding: 10px 0; border-bottom: 1px solid #caefff55; }
 .news p { margin: 0 0 4px; font-size: 14px; line-height: 1.4; }
 .news.past p { font-size: 13px; }
+.drawer .news [data-mute], .drawer .news [data-hear] {
+  width: auto;
+  margin: 6px 0 0;
+  padding: 4px 12px;
+  background: transparent;
+  color: white;
+  border: 1px solid #caefff;
+  box-shadow: none;
+  font-size: 13px;
+}
+.drawer .news [data-mute]:hover, .drawer .news [data-hear]:hover { background: #b9edff; color: var(--ink); }
+.news.muted li { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+
+#search { width: 100%; min-height: 40px; margin: 6px 0; padding: 0 10px; font: 650 15px/1.25 var(--text); }
+.search-results { margin: 0; padding: 0; list-style: none; }
+.search-results button {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  margin: 0 0 4px;
+  padding: 8px 10px;
+  text-align: left;
+}
+.search-results small { flex: none; opacity: .8; }
 
 .goals { margin: 0; padding: 0; list-style: none; }
 .goals .legend { margin: 2px 0 8px; }

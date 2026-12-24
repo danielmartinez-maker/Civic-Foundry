@@ -8,6 +8,7 @@ pub mod overlays;
 pub mod panels;
 pub mod preview;
 pub mod scene;
+pub mod search;
 pub mod slots;
 pub mod streets;
 pub mod tools;

@@ -97,9 +97,19 @@
       <span id="tab-help-budget" class="sr-only">Open the Budget panel. Activate again to close it.</span>
       <button class="rail-tab" data-dock-tab="news" data-testid="tab-news" aria-controls="dock-news" aria-expanded="false" aria-describedby="tab-help-news" data-tooltip="Open the News panel with all problems there are now. Activate again to close it." data-tooltip-placement="right"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 16V10.5a6 6 0 00-12 0V16l-2 2.5h16z"/><path d="M10 21.5h4"/></svg><span>News</span><strong class="rail-count" data-news-count data-testid="news-count" hidden></strong></button>
       <span id="tab-help-news" class="sr-only">Open the News panel with all problems there are now. Activate again to close it.</span>
+      <button class="rail-tab" data-dock-tab="search" data-testid="tab-search" aria-controls="dock-search" aria-expanded="false" aria-describedby="tab-help-search" aria-keyshortcuts="/" data-tooltip="Search for tools, panels, map layers and what is on the map (/). Activate again to close it." data-tooltip-placement="right"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg><span>Search</span></button>
+      <span id="tab-help-search" class="sr-only">Search for tools, panels, map layers and what is on the map. Activate again to close it.</span>
     </nav>
     <aside class="drawer plate" data-drawer hidden>
       <button type="button" class="panel-close" data-do="close-panel" aria-label="Close panel">Close</button>
+      <section class="dock-page" id="dock-search" data-dock="search" hidden>
+        <h2>Search</h2>
+        <label for="search">Tools, panels, map layers, problems and what is on the map</label>
+        <input id="search" type="search" data-testid="search" autocomplete="off" spellcheck="false" aria-describedby="search-help">
+        <p id="search-help" class="legend">Press / to search, and Enter to go to the first.</p>
+        <p data-search-summary data-testid="search-summary" role="status"></p>
+        <ul class="search-results" data-search-results data-testid="search-results"></ul>
+      </section>
       <section class="dock-page" id="dock-news" data-dock="news" hidden>
         <h2>News</h2>
         <div data-news-list data-testid="news"></div>

@@ -610,6 +610,77 @@ def check_goals() -> None:
         assert game.save()["goals"] == before["goals"]
 
 
+def check_search() -> None:
+    """The search finds tools, panels, layers and places, and goes there."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        before = game.save()
+        field = page.get_by_test_id("search")
+        results = page.get_by_test_id("search-results")
+        page.locator("#world").focus()
+        page.keyboard.press("/")
+        expect(field).to_be_focused()
+        expect(field).to_have_value("")
+        page.keyboard.type("bond")
+        expect(results.locator("li").first).to_contain_text("Bonds")
+        page.keyboard.press("Enter")
+        expect(page.locator("#dock-budget")).to_be_visible()
+        expect(page.locator("[data-bond-status]")).to_be_in_viewport()
+
+        page.get_by_test_id("tab-search").click()
+        field.fill("fire station")
+        results.get_by_role("button", name="Fire station Tool").click()
+        expect(page.locator('[data-tool="service-fire"]')).to_have_attribute("aria-pressed", "true")
+        field.fill("crowding")
+        results.get_by_role("button", name="Crowding").click()
+        expect(page.get_by_test_id("transit-overlay")).to_have_value("crowding")
+        field.fill("power plant 1")
+        results.get_by_role("button").first.click()
+        expect(page.locator("#inspector-content")).to_contain_text("Power facility")
+        field.fill("zzz")
+        expect(page.get_by_test_id("search-summary")).to_contain_text("Nothing found")
+        # Letters in the field pick no tools, and searching changes nothing in the city.
+        expect(page.locator('[data-tool="service-fire"]')).to_have_attribute("aria-pressed", "true")
+        assert game.save() == before
+
+
+def check_muted_news() -> None:
+    """Players can mute kinds of news, also for the next time they play."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        news = page.get_by_test_id("news")
+        count = page.get_by_test_id("news-count")
+        page.get_by_test_id("tab-news").click()
+        for _ in range(40):
+            if "waiting for dispatch" in news.inner_text():
+                break
+            game.step(10)
+        told = int(count.inner_text())
+        before = game.save()
+        news.get_by_role("button", name="Mute: Waiting calls").click()
+        expect(news).not_to_contain_text("waiting for dispatch")
+        again = news.get_by_role("button", name="Hear again: Waiting calls")
+        expect(again).to_be_focused()
+        if told == 1:
+            expect(count).to_be_hidden()
+        else:
+            expect(count).to_have_text(str(told - 1))
+        assert game.save() == before
+
+        page.reload()
+        page.wait_for_function("() => window.__civicApp")
+        page.locator('#city-menu [data-do="play-living"]').click()
+        page.get_by_test_id("tab-news").click()
+        game.call("setSpeed", 0)
+        game.load(before)
+        expect(news).not_to_contain_text("waiting for dispatch")
+        again.click()
+        expect(news).to_contain_text("waiting for dispatch")
+        expect(news).not_to_contain_text("Muted")
+
+
 def check_news() -> None:
     """All problems are in a list that leads to where they are."""
     with open_game(start="play-living") as game:
@@ -639,7 +710,7 @@ def check_news() -> None:
         calls.get_by_role("button", name="Show on the map").click()
         expect(page.get_by_test_id("service-overlay")).to_have_value("quality")
         expect(page.locator("#overlay-legend")).to_contain_text("Combined service quality")
-        button = calls.get_by_role("button")
+        button = calls.get_by_role("button", name="Show on the map")
         button.focus()
         while "1 power station" in news.locator(".news").first.inner_text():
             game.step(10)
@@ -880,6 +951,8 @@ def main() -> None:
     check_slots()
     check_flu()
     check_news()
+    check_search()
+    check_muted_news()
     check_goals()
     check_stop()
     print("RUST_PLAY_SMOKE_PASS", {"tick": save["clock"]["tick"]})

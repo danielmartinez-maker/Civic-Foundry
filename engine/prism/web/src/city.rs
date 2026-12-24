@@ -420,6 +420,9 @@ impl App {
         if self.panel.as_deref() == Some("budget") {
             self.show_books();
         }
+        if self.panel.as_deref() == Some("search") {
+            self.search();
+        }
         self.show_policy();
         self.show_inspector();
         self.show_legend();

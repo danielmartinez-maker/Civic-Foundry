@@ -14,6 +14,7 @@ mod map;
 mod menu;
 mod page;
 mod preview;
+mod search;
 mod slots;
 mod solid;
 mod storage;
