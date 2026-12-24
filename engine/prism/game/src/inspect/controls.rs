@@ -508,3 +508,48 @@ pub fn parcel_journey(city: &City, cell: usize) -> String {
         field("Y", "y", grid.height)
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closure_preview_preserves_text_and_city_save() {
+        let city = City::living().ok().expect("populated city");
+        let grid = city.world.terrain().grid;
+        let roads = city.roads().cells();
+        let cells = roads
+            .iter()
+            .enumerate()
+            .filter(|(_, road)| road.is_some())
+            .find_map(|(from, _)| {
+                grid.sides(from)
+                    .find(|&to| roads[to].is_some())
+                    .map(|to| [from, to])
+            })
+            .expect("connected road");
+        let before = serde_json::to_vec(&city.saved()).expect("valid city save");
+        let detours = city.detours(cells).expect("road preview");
+        let [out, back] = detours.map(|detour| match detour {
+            Detour::Alternate(streets) => format!("{streets} road links by alternate path"),
+            Detour::NoAlternate => "no alternate road path".to_owned(),
+            Detour::AlreadyBlocked => "direct road direction already unavailable".to_owned(),
+            Detour::Incomplete => "unknown (search limit reached)".to_owned(),
+        });
+        assert_eq!(
+            closure(&city, cells),
+            format!(
+                "Road topology at tick {}, excluding turn rules and travel time. Outbound: {out}. Inbound: {back}.",
+                city.tick
+            )
+        );
+        assert_eq!(
+            closure(&city, [cells[0], cells[0]]),
+            "This road link is no longer available."
+        );
+        assert_eq!(
+            serde_json::to_vec(&city.saved()).expect("valid city save"),
+            before
+        );
+    }
+}
