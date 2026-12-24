@@ -274,6 +274,61 @@ def check_heat_wave() -> None:
         assert game.save()["coolingCenters"]["owed"] > 0
 
 
+def check_news() -> None:
+    """All problems are in a list that leads to where they are."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        save = game.save()
+        station = next(it for it in save["utilities"]["facilities"] if it["type"] == "power")
+        tick = save["clock"]["tick"]
+        ready = tick - tick % 10 + 110
+        broken = {"facilityId": station["id"], "condition": 40.0, "repairedTick": ready}
+        game.load({**save, "utilityCondition": [broken]})
+        news = page.get_by_test_id("news")
+        count = page.get_by_test_id("news-count")
+        page.get_by_test_id("tab-news").click()
+        problem = news.locator("li", has_text="1 power station broken down.")
+        expect(problem).to_contain_text(f"Since tick {tick}")
+        expect(count).to_have_text(str(news.locator("[data-news]").count()))
+        before = game.save()
+        problem.get_by_role("button", name="Go there").press("Enter")
+        expect(page.locator("#inspector-content")).to_contain_text("Condition: 40.0%")
+
+        for _ in range(20):
+            if "waiting for dispatch" in news.inner_text():
+                break
+            game.step(10)
+        calls = news.locator("li", has_text="waiting for dispatch")
+        calls.get_by_role("button", name="Show on the map").click()
+        expect(page.get_by_test_id("service-overlay")).to_have_value("quality")
+        expect(page.locator("#overlay-legend")).to_contain_text("Combined service quality")
+        button = calls.get_by_role("button")
+        button.focus()
+        while "1 power station" in news.locator(".news").first.inner_text():
+            game.step(10)
+            assert game.save()["clock"]["tick"] < tick + 200
+        expect(news.locator(".news.past")).to_contain_text("1 power station broken down.")
+        expect(button).to_be_focused()
+
+        # Reading the news changes nothing in the city.
+        game.load(before)
+        expect(news).not_to_contain_text("Earlier")
+        page.get_by_test_id("tab-city").click()
+        page.get_by_test_id("tab-news").click()
+        after = game.save()
+        assert after == before
+
+        for _ in range(80):
+            if "The flu will come in" in news.inner_text():
+                break
+            game.step(20)
+        flu = news.locator("li", has_text="The flu will come in")
+        flu.get_by_role("button", name="Open the panel").click()
+        expect(page.get_by_test_id("flu")).to_be_in_viewport()
+        expect(page.get_by_test_id("tab-city")).to_be_focused()
+
+
 def check_flu() -> None:
     """The flu is announced, comes, and can be vaccinated against."""
     with open_game(start="play-living") as game:
@@ -482,6 +537,7 @@ def main() -> None:
     check_elections()
     check_heat_wave()
     check_flu()
+    check_news()
     check_stop()
     print("RUST_PLAY_SMOKE_PASS", {"tick": save["clock"]["tick"]})
 

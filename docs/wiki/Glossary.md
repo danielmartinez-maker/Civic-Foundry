@@ -182,6 +182,8 @@
 
 **Council limit** — what the council imposes when the mayor loses an election: no tax rates above those of that day and no new bonds, until the next election.
 
+**City news** — the list of all problems a city has now, and of those that are over.
+
 **Flu** — an illness of some winters that spreads between homes, workplaces and schools.
 
 **Heat risk** — how much those who live in a building suffer in a heat wave, from 0% to 100%. It is higher for people of 65 or older, without power for cooling, and where little is green.
