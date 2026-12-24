@@ -345,11 +345,14 @@ pub fn closure(city: &City, cells: [usize; 2]) -> String {
     let Some(detours) = city.detours(cells) else {
         return "This road link is no longer available.".to_owned();
     };
-    let [out, back] = detours.map(|detour| match detour {
-        Detour::Alternate(streets) => format!("{streets} road links by alternate path"),
-        Detour::NoAlternate => "no alternate road path".to_owned(),
-        Detour::AlreadyBlocked => "direct road direction already unavailable".to_owned(),
-        Detour::Incomplete => "unknown (search limit reached)".to_owned(),
+    let [out, back] = detours.map(|report| {
+        let result = match report.detour {
+            Detour::Alternate(streets) => format!("{streets} road links by alternate path"),
+            Detour::NoAlternate => "no alternate road path".to_owned(),
+            Detour::AlreadyBlocked => "direct road direction already unavailable".to_owned(),
+            Detour::Incomplete => "unknown (search limit reached)".to_owned(),
+        };
+        format!("{result} ({} directed links examined)", report.examined)
     });
     format!(
         "Road topology at tick {}, excluding turn rules and travel time. Outbound: {out}. Inbound: {back}.",

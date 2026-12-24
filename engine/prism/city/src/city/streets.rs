@@ -7,7 +7,7 @@ use prism_domain::obstructions::{SavedObstructions, SavedWear};
 use super::{City, Streets, add_loads};
 use crate::network::Network;
 use crate::obstructions::{
-    CrashMarker, Detour, Effect, Obstructions, Risks, WorkSite, WorksRefusal,
+    CrashMarker, DetourReport, Effect, Obstructions, Risks, WorkSite, WorksRefusal,
 };
 use crate::pavement::Resurfacing;
 use crate::planner::Planner;
@@ -221,9 +221,11 @@ impl City {
 
     /// The ways around the street between two cells, there and back. `None` if there is
     /// no such street.
-    pub fn detours(&self, cells: [usize; 2]) -> Option<[Detour; 2]> {
+    pub fn detours(&self, cells: [usize; 2]) -> Option<[DetourReport; 2]> {
         let way = self.network.way_through(cells)?;
-        let detours = self.obstructions.detours(&self.network, way, self.tick);
+        let detours = self
+            .obstructions
+            .detour_reports(&self.network, way, self.tick);
         Some(detours)
     }
 
