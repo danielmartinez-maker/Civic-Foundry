@@ -421,20 +421,22 @@ impl App {
         solid.map(Solid::camera)
     }
 
-    /// Where the label of a cell goes, and how wide the cell is there.
-    pub fn solid_label(&self, (x, y): Cell, middle: Point) -> Option<(Point, f64)> {
-        let solid = self.solid.as_ref()?;
-        let aspect = solid.screen.aspect();
-        let find = |aside: f64, down: f64| {
-            let at = solid.view.find(x as f64 + aside, y as f64 + down, aspect)?;
+    /// Finds where the label of a cell goes, and how wide the cell is there.
+    pub fn solid_labels(&self, middle: Point) -> Option<impl Fn(Cell) -> Option<(Point, f64)>> {
+        let solid = self.solid.as_ref().filter(|_| self.is_solid)?;
+        let find = solid.view.finder(solid.screen.aspect());
+        let find = move |x: f64, y: f64| {
+            let at = find(x, y)?;
             let (x, y) = (f64::from(at.x + 1.0), f64::from(1.0 - at.y));
             Some(Point::new(x * middle.x, y * middle.y))
         };
-        let at = find(0.0, 0.0)?;
-        // Along the side that one sees less from the end.
-        let wide = [find(0.5, 0.0)? - at, find(0.0, 0.5)? - at];
-        let wide = wide.map(|it| it.x.abs() * 2.0);
-        Some((at, wide[0] + wide[1]))
+        Some(move |(x, y): Cell| {
+            let (x, y) = (x as f64, y as f64);
+            let at = find(x, y)?;
+            let wide = [find(x + 0.5, y)? - at, find(x, y + 0.5)? - at];
+            let wide = wide.map(|it| it.x.abs() * 2.0);
+            Some((at, wide[0] + wide[1]))
+        })
     }
 
     pub fn solid_look_at(&mut self, (x, y): Cell, started_ms: Option<f64>) {

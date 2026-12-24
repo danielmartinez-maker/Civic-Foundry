@@ -191,11 +191,16 @@ def check_layers(game: Game) -> None:
     towns = ROOT / "engine/prism/game/tests/saves/towns.jsonl"
     town = max(towns.read_text().splitlines(), key=len)
     game.load(json.loads(town)["save"])
+    game.call("setSpeed", 0)
+    # Layers always have this light, so that only they make a difference.
+    page.get_by_test_id("daylight").select_option("always-day")
     page.evaluate("document.querySelector('#world').focus()")
     page.keyboard.press("Home")
     page.wait_for_function(STANDS)
     page.mouse.move(5, 5)
-    lots = [(it["x"], it["y"]) for it in game.save()["buildings"]["items"]]
+    buildings = game.save()["buildings"]["items"]
+    # Those under construction have no values yet.
+    lots = [(it["x"], it["y"]) for it in buildings if it["status"] != "construction"]
     before, plain = camera(game), shot(game, "layer-none")
     assert before["layerCells"] == before["layerCorners"] == 0, before
 
@@ -215,7 +220,7 @@ def check_layers(game: Game) -> None:
         assert difference(plain, image) > 0.2, view
     numbers, image = choose("service", "fire")
     assert numbers["layerCells"] > 5 and not numbers["layerCorners"], numbers
-    assert difference(around(game, plain, lots[0]), around(game, image, lots[0])) > 15
+    assert difference(around(game, plain, lots[0]), around(game, image, lots[0])) > 30
     assert not has_labels(game)
 
     choose("land-housing", "occupancy")
@@ -237,6 +242,7 @@ def check_layers(game: Game) -> None:
     page.locator(".clear-layer").click()
     game.settle()
     assert camera(game)["layerCorners"] == 0
+    page.get_by_test_id("daylight").select_option("day-and-night")
 
 
 def check_saves(game: Game) -> None:

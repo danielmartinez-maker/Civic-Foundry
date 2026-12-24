@@ -137,6 +137,8 @@ impl View {
             self.plots = plots(&land);
             self.land = land;
             changes.land = true;
+            // What lay on the old land comes again with the next plan.
+            self.plan = None;
             self.overlay = Overlay::default();
             self.lay_out();
             changes.overlay = true;
@@ -168,11 +170,6 @@ impl View {
         let none = Plan::default();
         let plan = self.plan.as_ref().unwrap_or(&none);
         self.overlay = self.overlay.renewed(plan, &self.land);
-    }
-
-    /// Whether a layer lies over the city, even if it is empty.
-    pub fn has_overlay(&self) -> bool {
-        self.plan.is_some()
     }
 
     /// Follows what the player does. Returns whether any cell looks different.
@@ -212,11 +209,18 @@ impl View {
         self.land.cell_at(place.truncate())
     }
 
-    /// Where the middle of a cell is in the picture. Nothing behind the camera.
-    pub fn find(&self, column: f64, row: f64, aspect: f32) -> Option<Vec2> {
-        let at = on_ground(column, row);
+    /// Finds where columns and rows are in the picture. Nothing behind the camera.
+    pub fn finder(&self, aspect: f32) -> impl Fn(f64, f64) -> Option<Vec2> + '_ {
         let eye = self.camera.eye(&self.land, aspect);
-        eye.project(at.extend(self.land.top(at)))
+        move |column, row| {
+            let at = on_ground(column, row);
+            eye.project(at.extend(self.land.top(at)))
+        }
+    }
+
+    /// Where the middle of a cell is in the picture.
+    pub fn find(&self, column: f64, row: f64, aspect: f32) -> Option<Vec2> {
+        self.finder(aspect)(column, row)
     }
 
     /// How many things stand and how many drive.

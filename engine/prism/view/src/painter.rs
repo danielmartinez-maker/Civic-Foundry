@@ -654,7 +654,7 @@ impl Painter {
                 columns as f32,
                 rows as f32,
                 f32::from(u8::from(view.has_grid)),
-                f32::from(u8::from(view.has_overlay())),
+                0.0,
             ),
             Vec3::from(spans).extend(0.0),
         ];

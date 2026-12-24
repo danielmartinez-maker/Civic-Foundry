@@ -8,7 +8,7 @@ struct Globals {
   sky: vec4f,        // light from above
   horizon: vec4f,    // w: haze
   forward: vec4f, right: vec4f, up: vec4f, // of the camera; w of the first two: how wide it sees
-  map: vec4f,        // columns and rows; z: whether cells have edges; w: whether there is a layer
+  map: vec4f,        // columns and rows; z: whether cells have edges
   spans: vec4f,      // half the width of each map of shadows
 };
 @group(0) @binding(0) var<uniform> g: Globals;
@@ -68,8 +68,8 @@ fn shown(c: vec3f) -> vec4f {
 fn layered(c: vec4f, at: vec2f, much: f32) -> vec4f {
   let cell = vec2i(floor(vec2f(at.x + 0.5, 0.5 - at.y)));
   let color = textureLoad(layer, clamp(cell, vec2i(0), vec2i(g.map.xy) - 1), 0);
-  // What the player marks stays easy to see.
-  let share = color.a * select(1.0, 0.4, (cell_at(cell) & 224u) > 0u);
+  // Where the player is about to build stays easy to see.
+  let share = color.a * select(1.0, 0.4, much < 1.0 && (cell_at(cell) & 160u) > 0u);
   let light = 0.45 + 0.9 * dot(c.rgb, vec3f(0.3, 0.59, 0.11));
   return vec4f(mix(c.rgb, color.rgb * mix(1.0, light, much), share), c.a);
 }
@@ -165,8 +165,7 @@ fn cell_at(cell: vec2i) -> u32 { return textureLoad(covers, clamp(cell, vec2i(0)
 fn cover_at(cell: vec2i) -> u32 { return cell_at(cell) & 7u; }
 // Strong only while the player builds, as commercial zones would look like lakes.
 fn zoned(c: vec3f, cell: u32) -> vec3f {
-  // A layer has colors of its own.
-  let much = (0.13 + 0.29 * g.map.z) * (1.0 - g.map.w);
+  let much = 0.13 + 0.29 * g.map.z;
   switch (cell >> 3u) & 3u {
     case 1u: { return mix(c, vec3f(0.087, 0.462, 0.133), much); }
     case 2u: { return mix(c, vec3f(0.067, 0.242, 0.68), much); }

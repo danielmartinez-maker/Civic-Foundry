@@ -77,7 +77,8 @@ pub fn plan(city: &City, view: Option<View>, parcel: Option<&Parcel>) -> Plan {
         draw(map, view, &marks, &mut plan.shapes);
     }
     if let Some(parcel) = parcel {
-        trace_parcel(city, parcel, |at| at * PLAN_CELL, &mut plan.shapes);
+        // Wide enough to be seen from far away.
+        trace_parcel(city, parcel, |at| at * PLAN_CELL, 6.0, &mut plan.shapes);
     }
     plan
 }
@@ -89,9 +90,8 @@ fn tints(view: View, marks: &[Mark]) -> Vec<(usize, Paint)> {
         View::Economy(EconomyView::Gateways | EconomyView::TradeFlow) => None,
         View::Economy(_) => Some(see_through(0xee_b149, 0.18 + part(value, 1.0) * 0.5)),
         View::Housing(view) => {
-            let value = value.clamp(0.0, 1.0);
-            let color = hue(home_hue(view, value), 82.0, 52.0);
-            Some(see_through(color, 0.2 + value * 0.42))
+            let (degrees, opacity) = home_look(view, value);
+            Some(see_through(hue(degrees, 82.0, 52.0), opacity))
         }
         View::Traffic(_) | View::Transit(_) => None,
     };
@@ -101,15 +101,16 @@ fn tints(view: View, marks: &[Mark]) -> Vec<(usize, Paint)> {
         .collect()
 }
 
-/// The hue of a value about homes, in degrees.
-pub fn home_hue(view: HousingView, value: f64) -> f64 {
+/// The hue of a value about homes, in degrees, and how much it covers.
+pub fn home_look(view: HousingView, value: f64) -> (f64, f64) {
+    let value = value.clamp(0.0, 1.0);
     let hue = match view {
         HousingView::Affordability => value * 120.0,
         HousingView::Occupancy => 210.0 - value * 170.0,
         HousingView::Tenure => 215.0 + value * 65.0,
         HousingView::Relocation | HousingView::Redevelopment => 45.0 - value * 45.0,
     };
-    hue.round()
+    (hue.round(), 0.2 + value * 0.42)
 }
 
 /// All but the colors of whole cells.
@@ -350,7 +351,7 @@ fn economy(map: Map, view: EconomyView, marks: &[Mark], drawing: &mut Drawing) {
 pub fn parcel(city: &City, parcel: &Parcel, camera: &Camera, lay: Lay) -> Drawing {
     let mut drawing = Drawing::default();
     let on_screen = |at| camera.on_screen(at, lay);
-    trace_parcel(city, parcel, on_screen, &mut drawing);
+    trace_parcel(city, parcel, on_screen, 3.0, &mut drawing);
     drawing
 }
 
@@ -359,6 +360,7 @@ fn trace_parcel(
     city: &City,
     parcel: &Parcel,
     place: impl Fn(Point) -> Point,
+    width: f64,
     drawing: &mut Drawing,
 ) {
     if let Ok(corners) = city.parcels().parcel_polygon(&parcel.id) {
@@ -366,7 +368,7 @@ fn trace_parcel(
         let corners = corners.iter();
         let corners = corners.map(|it| place(Point::new(cells(it.x), cells(it.y))));
         let outline = Outline::Polygon(corners.collect());
-        drawing.trace(outline, stroke(see_through(0xff_e7f7, 0.95), 3.0));
+        drawing.trace(outline, stroke(see_through(0xff_e7f7, 0.95), width));
     }
 }
 
@@ -395,7 +397,7 @@ pub fn selection(
 mod tests {
     use super::*;
 
-    /// Every view in every city: the same colors, widths and number of shapes.
+    /// Every view in every city: the same colors, widths and places.
     #[test]
     fn a_plan_shows_the_same_as_the_flat_map() {
         let mut drawn = 0;
@@ -417,7 +419,8 @@ mod tests {
                 let plan = plan(&city, Some(view), None);
                 if matches!(view, View::Housing(_)) {
                     let marks = Overlay::of(&city, view).marks;
-                    assert_eq!(plan.cells.len(), marks.len());
+                    let places = marks.iter().map(|it| it.place.clone());
+                    assert!(places.eq(plan.cells.iter().map(|it| Place::Cell(it.0))));
                     continue;
                 }
                 let (cells, shapes) = flat.split_at(plan.cells.len());
@@ -429,6 +432,17 @@ mod tests {
                 let looks = |it: &super::super::drawing::Shape| (it.fill, it.stroke);
                 let same = shapes.iter().map(looks);
                 assert!(same.eq(plan.shapes.0.iter().map(looks)), "{view:?}");
+                for (it, &(cell, _)) in cells.iter().zip(&plan.cells) {
+                    let at = Point::new((cell % lay.width) as f64, (cell / lay.width) as f64);
+                    assert_eq!(it.outline, Outline::Polygon(lay.diamond(at).to_vec()));
+                }
+                for (a, b) in shapes.iter().zip(&plan.shapes.0) {
+                    if let (Outline::Lines(a), Outline::Lines(b)) = (&a.outline, &b.outline) {
+                        // Lines beside the middle of a street are not quite at the same place.
+                        let away = a[0][0] - lay.logical(b[0][0] * (1.0 / PLAN_CELL));
+                        assert!(hypot(away.x, away.y) < 6.0, "{view:?}: {away:?}");
+                    }
+                }
                 drawn += flat.len();
             }
         }

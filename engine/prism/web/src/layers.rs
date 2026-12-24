@@ -1,9 +1,9 @@
 //! What the map shows on top of the city.
 
 use prism_game::numbers::fixed;
-use prism_game::overlays::{HousingView, Layer, Overlay, Place, TrafficView, View};
+use prism_game::overlays::{Layer, Overlay, Place, TrafficView, View};
 use prism_game::scene::camera::{Lay, Point};
-use prism_game::scene::charts::home_hue;
+use prism_game::scene::charts::home_look;
 use prism_view::camera::Camera;
 use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, Element, HtmlCanvasElement, HtmlSelectElement};
@@ -223,17 +223,19 @@ impl App {
         context.set_text_baseline("middle");
         context.set_line_width(2.0);
         context.set_stroke_style_str("rgba(0,0,0,.72)");
+        let labels = self.solid_labels(Point::new(width, height) * 0.5);
         for mark in Overlay::of(&self.city, View::Housing(kind)).marks {
             let Place::Cell(cell) = mark.place else {
                 continue;
             };
             let at = (cell % lay.width, cell / lay.width);
             // In 3D, the ground itself has the colors.
-            let place = if self.is_solid {
-                self.solid_label(at, Point::new(width, height) * 0.5)
-            } else {
-                let look = hue_and_opacity(kind, mark.value);
-                self.paint_home(&context, at, lay, look, Point::new(width, height))
+            let place = match &labels {
+                Some(find) => find(at),
+                None => {
+                    let look = home_look(kind, mark.value);
+                    self.paint_home(&context, at, lay, look, Point::new(width, height))
+                }
             };
             let Some((at, tile)) = place else { continue };
             let is_near = |at: f64, size: f64| at > -tile && at < size + tile;
@@ -255,7 +257,7 @@ impl App {
         context: &CanvasRenderingContext2d,
         (x, y): (usize, usize),
         lay: Lay,
-        (hue, opacity): (f64, String),
+        (hue, opacity): (f64, f64),
         end: Point,
     ) -> Option<(Point, f64)> {
         let camera = &self.show.camera;
@@ -265,6 +267,7 @@ impl App {
         if !is_near(at.x, end.x) || !is_near(at.y, end.y) {
             return None;
         }
+        let opacity = fixed(opacity, 4);
         context.set_fill_style_str(&format!("hsla({hue}, 82%, 52%, {opacity})"));
         context.begin_path();
         for (at_, corner) in camera.cell_corners(x, y, lay).into_iter().enumerate() {
@@ -279,11 +282,6 @@ impl App {
         context.fill();
         Some((at, tile))
     }
-}
-
-fn hue_and_opacity(view: HousingView, value: f64) -> (f64, String) {
-    let value = value.clamp(0.0, 1.0);
-    (home_hue(view, value), fixed(0.2 + value * 0.42, 4))
 }
 
 /// Opens or closes the part below a heading.
