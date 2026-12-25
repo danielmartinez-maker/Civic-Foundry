@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use prism_city::economy::names::Number;
 use prism_game::alerts;
-use prism_game::alerts::Remedy;
+use prism_game::alerts::{Alert, Remedy};
 use prism_game::inspect::festival;
 use prism_game::news::{CRASH, Muted, News};
 use prism_game::panels::hud::Hud;
@@ -34,6 +34,8 @@ pub enum Mood {
 pub struct Messages {
     /// The timer that hides the last one.
     timer: Option<i32>,
+    /// All trouble there is since the last tick or edit.
+    troubles: Vec<Alert>,
     /// The names of troubles that the player knows of.
     known: HashSet<&'static str>,
     last_crash: Option<u64>,
@@ -177,27 +179,37 @@ impl App {
         }
     }
 
+    /// Must be called after each change of the city.
+    pub fn look_for_trouble(&mut self) {
+        let troubles = alerts::alerts(&self.city);
+        let messages = &mut self.messages;
+        messages.news.update(&self.city, &troubles);
+        let is_there = |name: &&str| troubles.iter().any(|it| it.name == *name);
+        messages.known.retain(is_there);
+        messages.troubles = troubles;
+    }
+
     /// One trouble at a time, when nothing else is on the screen.
     pub fn tell_of_trouble(&mut self) {
-        let alerts = alerts::alerts(&self.city);
-        self.messages
-            .known
-            .retain(|name| alerts.iter().any(|it| it.name == *name));
         let box_ = page::find::<Element>("#notification");
         if box_.is_some_and(|it| it.class_list().contains("visible")) {
             return;
         }
-        let Messages { known, muted, .. } = &self.messages;
-        let mut heard = alerts.into_iter().filter(|it| !muted.has(it.name));
+        let Messages {
+            troubles,
+            known,
+            muted,
+            ..
+        } = &self.messages;
+        let mut heard = troubles.iter().filter(|it| !muted.has(it.name));
         let next = heard.find(|it| !known.contains(it.name));
-        if let Some(alert) = next {
-            self.messages.known.insert(alert.name);
-            self.toast(&alert.text, Mood::Bad);
+        if let Some(Alert { name, text, .. }) = next.cloned() {
+            self.messages.known.insert(name);
+            self.toast(&text, Mood::Bad);
         }
     }
 
     pub fn show_news(&mut self) {
-        self.messages.news.update(&self.city);
         let Messages { news, muted, .. } = &self.messages;
         let count = news.heard(muted).count();
         page::write(NEWS_COUNT, &count.to_string());
