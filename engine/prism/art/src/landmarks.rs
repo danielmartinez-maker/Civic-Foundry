@@ -1,12 +1,12 @@
-//! Buildings that a city has only one of. They face south.
+//! Buildings that a city has one or a few of. They face south.
 
 use std::f64::consts::TAU;
 
-use crate::blocks::{Block, Face, Look, Parapet, planter, sign, trees};
+use crate::blocks::{Block, Face, Look, Parapet, mirrored, planter, sign, trees};
 use crate::color::Finish::{Brick, Glow, Matte, Metal, Satin};
 use crate::color::{Rgb, shade};
 use crate::plants::hedge;
-use crate::scene::{Gable, Scene, Spot, THIRD, WHITE, WINDOW, Wall, gable_roof};
+use crate::scene::{Gable, Scene, Spot, THIRD, WHITE, WINDOW, Wall, gable_roof, hip_roof};
 use crate::yard::{CONCRETE, PAVER};
 
 const FACADE: Rgb = 0xee_ebe2;
@@ -432,4 +432,214 @@ fn hall(scene: &mut Scene, look: &mut Look) {
         let ends = (x + 0.004, x + 0.06);
         scene.cuboid(ends, (-0.332, -0.328), (0.255, 0.292), THIRD, 0.0);
     }
+}
+
+/// A hall with tall round windows beside a wing of glass, a garden to read in, and an open
+/// book in front.
+pub fn library(scene: &mut Scene, style: usize) {
+    const WALLS: [Rgb; 3] = [0xb8_6a4e, 0xe3_d3ae, 0x9c_5a4a];
+    const ROOFS: [Rgb; 3] = [SLATE, 0xb0_5a3c, COPPER];
+    let mut look = Look::new("library", style);
+    let flip = look.flip();
+    scene.lawn(970 + style, 0.03);
+    scene.paved((-0.6, 0.6), (-0.6, -0.43), PAVER, Some(0.083));
+    let path = mirrored((-0.3, 0.02), flip);
+    scene.paved(path, (-0.43, -0.12), PAVER, Some(0.055));
+    let brick = Brick.on(look.color(&WALLS));
+
+    let hall = Block {
+        xs: mirrored((-0.42, 0.14), flip),
+        ys: (-0.06, 0.34),
+        z: 0.0,
+        floors: 1,
+        floor: 0.25,
+    };
+    scene.cuboid(hall.xs, hall.ys, (0.0, hall.top()), brick, 0.002);
+    for (wall, (from, to)) in hall.walls() {
+        wall.cuboid(scene, (from, to), (0.0, 0.024), (0.0, 0.007), STONE);
+        wall.cuboid(scene, (from, to), (0.222, 0.236), (0.0, 0.007), STONE);
+        let count = if to - from > 0.5 { 5 } else { 3 };
+        for at in 0..count {
+            let (from, to) = Block::bay((from, to), count, at);
+            let u = f64::midpoint(from, to);
+            let is_door = matches!(wall, Wall::Front(_)) && at == count / 2;
+            if !is_door {
+                round_window(scene, wall, u);
+            }
+        }
+    }
+    let front = Wall::Front(hall.ys.0);
+    porch(scene, &mut look, f64::midpoint(hall.xs.0, hall.xs.1), front);
+    let roof = (look.color(&ROOFS), 0.022);
+    let chance = &mut look.chance;
+    hip_roof(scene, hall.xs, hall.ys, (hall.top(), 0.13), roof, chance);
+
+    // The wing for children, with grass on its roof.
+    let wing = Block {
+        xs: mirrored((0.14, 0.44), flip),
+        ys: (0.0, 0.3),
+        z: 0.0,
+        floors: 1,
+        floor: 0.16,
+    };
+    let glass = Face::Glass {
+        glass: WINDOW,
+        post: Matte.on(WHITE),
+        step: 0.06,
+    };
+    wing.build(scene, glass);
+    let green = Parapet {
+        wall: Matte.on(WHITE),
+        cap: STONE,
+        height: 0.018,
+        deck: 0x7f_b069,
+    };
+    wing.roof(scene, green);
+
+    book(scene, 0.3 * flip, -0.27);
+    for x in [0.2, 0.4] {
+        let xs = mirrored((x - 0.05, x + 0.05), flip);
+        planter(scene, xs, (-0.09, -0.05), 0.0, &mut look);
+    }
+    for x in [-0.4, 0.1] {
+        bench(scene, x * flip, -0.3);
+    }
+    let places = [
+        (-0.47, -0.36),
+        (-0.36, -0.2),
+        (0.12, -0.38),
+        (-0.5, 0.08),
+        (0.38, 0.42),
+        (-0.48, 0.44),
+    ];
+    let places = places.map(|(x, y)| (x * flip, y));
+    trees(scene, &mut look, &places, (0.19, 0.27));
+}
+
+/// A tall window with a round top.
+fn round_window(scene: &mut Scene, wall: Wall, u: f64) {
+    const HALF: f64 = 0.027;
+    let (low, bend) = (0.045, 0.165);
+    for (by, out, paint) in [(0.007, 0.005, Matte.on(STONE)), (0.0, 0.008, WINDOW)] {
+        let half = HALF + by;
+        wall.cuboid(
+            scene,
+            (u - half, u + half),
+            (low - by, bend),
+            (0.0, out),
+            paint,
+        );
+        // The round part in steps, as walls take only boxes.
+        const STEPS: usize = 6;
+        for step in 0..STEPS {
+            let share = |at: usize| at as f64 / STEPS as f64;
+            let wide = half * (1.0 - share(step).powi(2)).sqrt();
+            let zs = (bend + half * share(step), bend + half * share(step + 1));
+            wall.cuboid(scene, (u - wide, u + wide), zs, (0.0, out), paint);
+        }
+    }
+    let bars = Matte.on(WHITE);
+    wall.cuboid(
+        scene,
+        (u - 0.0018, u + 0.0018),
+        (low, bend + HALF),
+        (0.0, 0.01),
+        bars,
+    );
+    for z in [0.085, 0.125, bend] {
+        wall.cuboid(
+            scene,
+            (u - HALF, u + HALF),
+            (z - 0.0018, z + 0.0018),
+            (0.0, 0.01),
+            bars,
+        );
+    }
+}
+
+/// The way in, with steps and a small gable on four columns.
+fn porch(scene: &mut Scene, look: &mut Look, x: f64, wall: Wall) {
+    let Wall::Front(y) = wall else { return };
+    for step in 0..3 {
+        let (out, top) = (0.014 * f64::from(3 - step), 0.009 * f64::from(step + 1));
+        let sides = (x - 0.085 - out * 0.4, x + 0.085 + out * 0.4);
+        scene.cuboid(sides, (y - 0.075 - out, y), (0.0, top), CONCRETE, 0.0);
+    }
+    wall.door(scene, x, 0.027, (0.06, 0.13), THIRD, WHITE);
+    for at in [-0.07, -0.042, 0.042, 0.07] {
+        let at = |z| Spot(x + at, y - 0.06, z);
+        scene.cone(at(0.027), at(0.185), (0.0095, 0.008), Satin.on(WHITE), 14);
+    }
+    let (xs, ys) = ((x - 0.085, x + 0.085), (y - 0.075, y));
+    scene.cuboid(xs, ys, (0.185, 0.212), Matte.on(STONE), 0.002);
+    sign(
+        scene,
+        Wall::Front(ys.0),
+        (x - 0.06, x + 0.06),
+        (0.189, 0.019),
+        THIRD,
+        7,
+    );
+    let gable = Gable {
+        color: SLATE,
+        wall: WHITE.into(),
+        is_deep: true,
+        over: 0.008,
+    };
+    gable_roof(scene, xs, ys, (0.212, 0.045), gable, &mut look.chance);
+}
+
+/// An open book of stone and bronze that stands on a block.
+fn book(scene: &mut Scene, x: f64, y: f64) {
+    scene.cuboid(
+        (x - 0.06, x + 0.06),
+        (y - 0.04, y + 0.04),
+        (0.0, 0.03),
+        CONCRETE,
+        0.003,
+    );
+    for side in [-1.0, 1.0] {
+        // Each half rises from the spine and leans back.
+        let page = |out: f64, up: f64, by: f64| {
+            Spot(
+                x + side * out * 0.09,
+                y - 0.03 + up * 0.05 + by,
+                0.045 + up * 0.1 + out * 0.016,
+            )
+        };
+        for (by, wide, paint) in [(0.008, 1.05, Satin.on(THIRD)), (0.0, 1.0, Satin.on(WHITE))] {
+            let mut corners = vec![
+                page(0.0, 0.0, by),
+                page(wide, 0.0, by),
+                page(wide, 1.0, by),
+                page(0.0, 1.0, by),
+            ];
+            if side < 0.0 {
+                corners.reverse();
+            }
+            scene.slab(&corners, 0.008, paint);
+        }
+        for line in 0..5 {
+            let up = 0.2 + 0.14 * f64::from(line);
+            let ends = (page(0.18, up, -0.0095), page(0.82, up, -0.0095));
+            scene.rod(ends.0, ends.1, 0.0022, Matte.on(0x6b_7780), 4);
+        }
+    }
+}
+
+fn bench(scene: &mut Scene, x: f64, y: f64) {
+    const WOOD: Rgb = 0xa8_7748;
+    for leg in [-0.035, 0.035] {
+        let across = (x + leg - 0.004, x + leg + 0.004);
+        scene.cuboid(
+            across,
+            (y - 0.014, y + 0.014),
+            (0.0, 0.022),
+            Metal.on(STEEL),
+            0.0,
+        );
+    }
+    let across = (x - 0.045, x + 0.045);
+    scene.cuboid(across, (y - 0.015, y + 0.013), (0.022, 0.028), WOOD, 0.0);
+    scene.cuboid(across, (y + 0.012, y + 0.017), (0.034, 0.054), WOOD, 0.0);
 }

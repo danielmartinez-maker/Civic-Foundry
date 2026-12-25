@@ -1159,6 +1159,8 @@ impl Basis {
         let stadium = city.stadium().map(|it| ("stadium".to_owned(), it.cell()));
         let college = city.training().college();
         let college = college.map(|it| ("college".to_owned(), it.cell));
+        let libraries = city.libraries().list();
+        let libraries = libraries.map(|(cell, _)| ("library".to_owned(), cell));
         Self {
             elevation: terrain.elevation.clone(),
             surface_water: terrain.surface_water.clone(),
@@ -1173,6 +1175,7 @@ impl Basis {
                 .chain(hotels)
                 .chain(stadium)
                 .chain(college)
+                .chain(libraries)
                 .collect(),
             crashes: city.crash_markers(),
             controls: controls(city),

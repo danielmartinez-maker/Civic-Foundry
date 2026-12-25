@@ -32,6 +32,7 @@ pub mod hotels;
 pub mod households;
 pub mod junctions;
 pub mod land_prices;
+pub mod libraries;
 pub mod lots;
 pub mod maps;
 pub mod massing;

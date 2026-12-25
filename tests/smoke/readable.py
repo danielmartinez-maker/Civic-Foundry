@@ -74,11 +74,30 @@ OUT_OF_REACH = """() => {
   return missing;
 }"""
 
+# What covers the button that closes the open panel, wherever players scrolled to.
+COVERS_CLOSE = """() => {
+  const button = document.querySelector(".panel-close");
+  const page = document.querySelector(".dock-page:not([hidden])");
+  const box = button.getBoundingClientRect();
+  const covers = new Set();
+  for (let y = 0; y < page.scrollHeight; y += 8) {
+    page.scrollTop = y;
+    const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    if (!button.contains(top)) covers.add(`${top?.tagName} ${top?.textContent.slice(0, 30)}`);
+  }
+  page.scrollTop = 0;
+  return [...covers];
+}"""
+
 PANELS = ("city", "transit", "economy", "housing", "budget", "news", "search")
 
 
 def low_contrast(page, least: float, least_large: float) -> list[str]:
     return page.evaluate(LOW_CONTRAST, [least, least_large])
+
+
+def covers_close(page) -> list[str]:
+    return page.evaluate(COVERS_CLOSE)
 
 
 def out_of_reach(page) -> list[str]:

@@ -365,6 +365,8 @@ pub enum Kind {
     Stadium,
     /// Only the whole set has one.
     College,
+    /// Only the whole set has them.
+    Library,
 }
 
 /// A picture on a sheet.

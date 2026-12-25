@@ -237,7 +237,7 @@ The names of these sheets start with "more", or are Landmarks, Traffic, Fleet an
 | Sheet                                 | Slot size | What is on it                                                                               |
 | ------------------------------------- | --------- | ------------------------------------------------------------------------------------------- |
 | More homes, shops, midrise, and so on | as above  | More designs of each kind of building, with their own lots and shades                       |
-| Landmarks                             | 192×228   | What a city has only one of: the stadium and the college, with their own lots and shades    |
+| Landmarks                             | 192×228   | The stadium, the college and three looks of libraries, with their own lots and shades       |
 | Traffic                               | 102×78    | Private cars of several bodies, in 16 directions                                            |
 | Fleet                                 | 174×126   | Service vehicles, trucks and buses, in 16 directions                                        |
 | People                                | 54×54     | People who walk, cycle, carry, hammer and drill, in 8 directions, with 8 pictures of a step |

@@ -7,7 +7,7 @@ import re
 
 from playwright.sync_api import expect
 
-from readable import PANELS, low_contrast, out_of_reach
+from readable import PANELS, covers_close, low_contrast, out_of_reach
 from rust_game import ROOT, open_game
 
 ROAD = '[data-testid="tool-road-local"]'
@@ -441,6 +441,8 @@ def check_reading() -> None:
                     faint, lost = low_contrast(page, *limits), out_of_reach(page)
                     assert not faint, f"{panel} {where}: {faint}"
                     assert not lost, f"{panel} {where}: {lost}"
+                    covers = covers_close(page)
+                    assert not covers, f"{panel} {where}: {covers} over Close"
                 for group in page.locator(".tool-filters button").all():
                     group.click()
                     name, lost = group.text_content(), out_of_reach(page)
@@ -656,6 +658,37 @@ def check_college() -> None:
         trades, degrees = training["graduates"]
         assert trades == 0 and degrees > 0, training
         expect(page.get_by_test_id("college-course")).to_have_value("Degrees")
+
+
+def check_libraries() -> None:
+    """A player builds a library, chooses its hours, and residents come to read."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        inspector = page.locator("#inspector-content")
+        message = page.locator("#notification")
+        game.call("setSpeed", 0)
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("v")
+        game.call("lookAt", 50, 40)
+        game.click_cell(50, 40)
+        expect(message).to_contain_text("Library placed.")
+        game.call("inspect", 50, 40)
+        expect(inspector).to_contain_text("Open 8 hours a day, with room for 60 people")
+        is_inside = inspector.evaluate("it => it.scrollWidth <= it.clientWidth")
+        assert is_inside, "the form is wider than the Inspector"
+        page.get_by_test_id("library-hours").select_option("Long")
+        page.get_by_test_id("library-set-hours").click()
+        expect(message).to_contain_text("The library is open 12 hours a day now.")
+        save = game.save()
+        assert save["libraries"] == [
+            {"x": 50, "y": 40, "hours": "long", "wanted": 0, "visitors": 0},
+        ], save["libraries"]
+        game.step(200 - save["clock"]["tick"])
+        library = game.save()["libraries"][0]
+        assert 0 < library["visitors"] <= library["wanted"], library
+        game.call("inspect", 50, 40)
+        expect(inspector).to_contain_text("who wanted to come")
+        expect(page.get_by_test_id("library-hours")).to_have_value("Long")
 
 
 def check_heat_wave() -> None:
@@ -1284,6 +1317,7 @@ def main() -> None:
     check_festivals()
     check_stadium()
     check_college()
+    check_libraries()
     check_heat_wave()
     check_drought()
     check_storms()

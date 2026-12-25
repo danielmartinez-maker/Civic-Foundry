@@ -86,7 +86,7 @@ mod tests {
     fn pictures_find_their_models_and_sides() {
         let catalog = Catalog::rich();
         let shelf = Shelf::new(&catalog);
-        assert_eq!(shelf.len(), 694);
+        assert_eq!(shelf.len(), 697);
         for (at, model) in shelf.models.iter().enumerate() {
             assert!(model.sides <= MOST_SIDES);
             for side in 0..model.sides {

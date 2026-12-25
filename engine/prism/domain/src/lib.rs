@@ -18,6 +18,7 @@ pub mod grants;
 pub mod hotels;
 pub mod households;
 pub mod js_math;
+pub mod libraries;
 pub mod math;
 pub mod obstructions;
 pub mod parity;

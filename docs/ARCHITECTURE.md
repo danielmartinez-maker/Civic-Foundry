@@ -385,6 +385,10 @@ The live core registers the `civic-institutions-consistent` kernel invariant in 
 
 `Training` in `engine/prism/city/src/college.rs` is the only authority on where the college is, what it teaches and for how many, how many students came the last time and how many graduates work. A city has at most one college. Who wants to come is derived from residents and graduates. `Travel` has classes as one more event in a round, and returns how many find a way. `Economy` reads the graduates: its labor market counts them as workers with the next higher skill, and firms get more done with the staff they have. It alone decides who gets which job. The monthly settlement takes the upkeep with that of services. See [The college](EDU02_COLLEGE.md).
 
+## Public libraries (LIF-01)
+
+`Libraries` in `engine/prism/city/src/libraries.rs` is the only authority on where libraries are, how long each is open and how many people wanted to come and did the last time. Which homes use which library, and what it is worth to them, is derived from that, the streets and the share of its bills that the city pays. `Travel` has a visit to each library as one more event in a round, and returns how many find a way. The conditions of a lot read what the library is worth, beside parks. `Economy` counts the staff with that of the city, and the monthly settlement takes the cost with that of services. See [Public libraries](LIF01_LIBRARIES.md).
+
 ## Petitions (POL-04)
 
 `Petitions` in `engine/prism/city/src/petitions.rs` is the only authority on the open petition and on how those since the last election ended. What residents ask for is derived each time from public opinion, which stays derived and unsaved. The count of votes reads how petitions ended, and `Elections` still owns the results. After each election the city makes `Petitions` forget the old ones. See [Petitions](POL04_PETITIONS.md).

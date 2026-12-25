@@ -213,6 +213,7 @@ impl City {
                 self.stadium().map(|it| it.saved(width))
             },
             training: self.training.saved(self.world.terrain().grid.width),
+            libraries: self.libraries.saved(self.world.terrain().grid.width),
             utility_condition: Some(utilities.condition).filter(|it| !it.is_empty()),
             water_supply: utilities.stored_water.map(|levels| {
                 let level = |SavedLevel { facility_id, units }| StoredWater {

@@ -453,8 +453,8 @@ mod tests {
         let lots = with.lots();
         let lot = lots.iter().find(|it| it.cell == cell(6, 11)).unwrap();
         let quality = |city: &City| {
-            let parks = city.park_access();
-            city.lot_conditions(lot, 0.3, &parks).neighborhood_quality
+            let leisure = city.leisure();
+            city.lot_conditions(lot, 0.3, &leisure).neighborhood_quality
         };
         assert!(quality(&with) > quality(&without) + 0.1);
         for _ in 0..50 {

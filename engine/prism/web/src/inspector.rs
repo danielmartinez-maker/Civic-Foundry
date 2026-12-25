@@ -9,7 +9,7 @@ use prism_domain::parking::CurbRule;
 use prism_domain::transit::StopKind;
 use prism_game::inspect::editors::{self, EarthworksDraft, SIGNAL_FIELDS};
 use prism_game::inspect::{
-    self, Inspection, college, controls, festival, journey, parcel, property, stadium,
+    self, Inspection, college, controls, festival, journey, library, parcel, property, stadium,
 };
 use prism_game::panels::escape;
 use prism_game::panels::transit::transfers;
@@ -36,6 +36,7 @@ const CARE: &str = "#utility-care-heading";
 const FESTIVAL: &str = "#festival-heading";
 const TICKETS: &str = "#stadium-heading";
 const COURSES: &str = "#college-heading";
+const OPENING: &str = "#library-heading";
 const FEEDER: &str = r#"[data-testid="alternate-feeder-toggle"]"#;
 
 /// What the Inspector offered. If the city has changed since, the player reads the new
@@ -182,6 +183,7 @@ impl App {
         html += &festival::festival(&self.city, at);
         html += &stadium::tickets(&self.city, at);
         html += &college::courses(&self.city, at);
+        html += &library::hours(&self.city, at);
         let services = self.city.services();
         if let Some(service) = services.at(at).map(|it| &services.list()[it]) {
             let quotes = [Asset::Building, Asset::Fleet].map(|asset| service.renewal(asset));
@@ -367,6 +369,11 @@ impl App {
             };
             let result = self.city.plan_courses(course, places);
             self.after_edit(college::planned(course, places, result), &[COURSES]);
+        } else if name == "library-set-hours" {
+            let hours = library::choice(&page::value(r#"[data-testid="library-hours"]"#));
+            let Some(hours) = hours else { return };
+            let result = self.city.set_library_hours(at, hours);
+            self.after_edit(library::opened(hours, result), &[OPENING]);
         } else if name == "alternate-feeder-toggle" {
             self.switch_feeder(at);
         } else if action == "apply-signal-timing" {
