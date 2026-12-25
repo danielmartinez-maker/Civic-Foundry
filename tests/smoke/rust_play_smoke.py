@@ -348,6 +348,34 @@ def check_elections() -> None:
         expect(opinion).to_contain_text("The mayor lost the last election.")
 
 
+def check_grants() -> None:
+    """The region offers a grant, and the mayor takes it but fails."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        status = page.get_by_test_id("grants")
+        accept = page.locator('[data-action="accept-grant"]')
+        expect(status).to_contain_text("The region offers nothing now.")
+        expect(accept).to_be_hidden()
+        game.step(300 - game.save()["clock"]["tick"])
+        expect(status).to_contain_text("The region offers $17,000 for parks nearby")
+        cash = game.save()["treasury"]["balance"]
+        accept.click()
+        expect(page.locator("#notification")).to_contain_text("The city got $8,500 for parks.")
+        expect(status).to_contain_text("$8,500 more comes when it is done")
+        expect(accept).to_be_hidden()
+        save = game.save()
+        assert save["treasury"]["balance"] == cash + 8_500
+        assert save["grants"]["accepted"]["until"] == 900, save["grants"]
+        game.load(save)
+        assert game.save()["grants"] == save["grants"]
+        game.step(600)
+        grants = game.save()["grants"]
+        assert grants["last"] == {"project": "parks", "tick": 900, "isDone": False}, grants
+        assert "accepted" not in grants
+
+
 def check_campaign() -> None:
     """Before an election, the mayor pays to talk about one topic."""
     with open_game(start="play-living") as game:
@@ -1064,6 +1092,7 @@ def main() -> None:
         check_roundabouts(game)
     check_elections()
     check_campaign()
+    check_grants()
     check_sounds()
     check_hotels()
     check_heat_wave()

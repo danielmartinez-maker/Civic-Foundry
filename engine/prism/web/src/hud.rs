@@ -6,8 +6,8 @@ use prism_city::economy::names::Number;
 use prism_game::alerts;
 use prism_game::alerts::Remedy;
 use prism_game::news::{CRASH, Muted, News};
-use prism_game::panels::goals;
 use prism_game::panels::hud::Hud;
+use prism_game::panels::{goals, grants};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use web_sys::{Element, HtmlElement, HtmlSelectElement};
@@ -158,12 +158,15 @@ impl App {
         }
     }
 
-    /// Goals that the page was not there for are old news.
+    /// Goals and grants that the page was not there for are old news.
     pub fn tell_of_goals(&mut self) {
         let tick = self.city.tick;
         let known = self.messages.goals_until.replace(tick).unwrap_or(tick);
         if let Some(text) = goals::reached_after(&self.city, known) {
             self.toast(&text, Mood::Good);
+        }
+        if let Some((text, is_good)) = grants::ended_after(&self.city, known) {
+            self.toast(&text, if is_good { Mood::Good } else { Mood::Bad });
         }
     }
 
