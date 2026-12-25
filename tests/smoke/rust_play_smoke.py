@@ -1194,6 +1194,56 @@ def check_storms() -> None:
         assert not trees()
 
 
+def check_floods() -> None:
+    """A flood is announced, barriers are put up, and deep water closes the road."""
+    with open_game(start="play-valley") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        floods = page.get_by_test_id("floods")
+        status = floods.locator('[role="status"]')
+        expect(status).to_have_text("No flood in sight.")
+        assert "floodBarriers" not in game.save()
+        for _ in range(200):
+            game.step(50)
+            if "flood comes in" in status.text_content():
+                break
+        expect(status).to_contain_text("or have barriers put up")
+
+        # The map shows which ground is at risk.
+        page.get_by_test_id("service-overlay").select_option("floods")
+        expect(page.locator("#overlay-legend")).to_contain_text("without barriers")
+        page.get_by_test_id("service-overlay").select_option("none")
+
+        page.get_by_test_id("flood-barriers").select_option("on-call")
+        expect(page.locator("#notification")).to_contain_text("Barriers are put up in floods")
+        expect(page.get_by_test_id("barrier-status")).to_contain_text("That costs $")
+        expect(status).to_contain_text("Barriers will be put up.")
+        assert game.save()["floodBarriers"] == {"onCall": True, "owed": 0}
+        page.get_by_test_id("flood-barriers").select_option("none")
+        assert "floodBarriers" not in game.save()
+
+        # The road through the valley closes, and opens again.
+        def closed() -> list:
+            incidents = game.save()["transportation3R"]["incidents"]["incidents"]
+            return [it for it in incidents if it["id"].startswith("flood:")]
+
+        for _ in range(100):
+            game.step(1)
+            if closed():
+                break
+        assert closed()
+        expect(status).to_contain_text("lood for another")
+        deep = floods.locator(".economy-row", has_text="Street tiles in deep water")
+        assert re.search(r"[1-9]", deep.text_content())
+        page.get_by_test_id("tab-news").click()
+        expect(page.get_by_test_id("news")).to_contain_text("flood", ignore_case=True)
+        game.load(game.save())
+        assert closed()
+        game.step(100)
+        assert not closed()
+
+
 def check_difficulty() -> None:
     """Players choose how hard a new city is, and the city stays like that."""
     # The usual level is what is offered, and leaves nothing in the save.
@@ -1618,6 +1668,7 @@ def main() -> None:
     check_heat_wave()
     check_drought()
     check_storms()
+    check_floods()
     check_difficulty()
     check_slots()
     check_save_files()

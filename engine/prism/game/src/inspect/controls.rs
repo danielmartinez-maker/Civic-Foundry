@@ -464,6 +464,8 @@ pub fn utility_care(city: &City, cell: usize) -> String {
     let rows = if let Some((price, ready)) = care.rush {
         let detail = format!("A hired crew would be done at tick {ready}.");
         button("utility-rush", "Hire a crew".to_owned(), price, detail)
+    } else if care.health.is_broken() && city.is_flooded(cell) {
+        paragraph("Nobody can work under water. Crews begin once the water is gone.")
     } else if care.health.is_broken() {
         paragraph("The crew is almost done. Nobody could be faster.")
     } else if let Some(price) = care.overhaul {

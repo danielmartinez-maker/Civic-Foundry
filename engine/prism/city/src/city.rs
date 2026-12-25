@@ -48,6 +48,7 @@ use crate::elections::{Elections, InvalidElections, is_within};
 use crate::emergencies::EmergencyKind;
 use crate::festivals::{Festivals, InvalidFestivals};
 use crate::field_services::{FieldServices, InvalidFieldServices, Places};
+use crate::floods::{FloodBarriers, InvalidFloodBarriers};
 use crate::flu::{Flu, InvalidFlu};
 use crate::goals::{Goals, InvalidGoals};
 use crate::grants::{Grants, InvalidGrants};
@@ -114,6 +115,7 @@ pub mod droughts;
 pub mod earthworks;
 mod elections;
 mod festivals;
+mod floods;
 mod flu;
 pub mod founding;
 mod goals;
@@ -236,6 +238,8 @@ pub enum CityError {
     Libraries = 38,
     /// Emissions or policies about them that cannot be.
     Carbon = 39,
+    /// Debts for barriers against floods that cannot be.
+    FloodBarriers = 40,
 }
 
 impl From<P2AError> for CityError {
@@ -397,6 +401,12 @@ impl From<InvalidBonds> for CityError {
 impl From<InvalidCoolingCenters> for CityError {
     fn from(_: InvalidCoolingCenters) -> Self {
         Self::CoolingCenters
+    }
+}
+
+impl From<InvalidFloodBarriers> for CityError {
+    fn from(_: InvalidFloodBarriers) -> Self {
+        Self::FloodBarriers
     }
 }
 
@@ -680,6 +690,7 @@ pub struct City {
     difficulty: Difficulty,
     is_saving_water: bool,
     storm_crews: StormCrews,
+    flood_barriers: FloodBarriers,
     flu: Flu,
     goals: Goals,
     grants: Grants,
@@ -846,6 +857,7 @@ impl City {
         let carbon = Carbon::load(saved.carbon, saved.land.tick)?;
         let cooling_centers = CoolingCenters::load(saved.cooling_centers)?;
         let storm_crews = StormCrews::load(saved.storm_crews)?;
+        let flood_barriers = FloodBarriers::load(saved.flood_barriers)?;
         let flu = Flu::load(saved.flu, &world)?;
         let goals = Goals::load(saved.goals, saved.land.tick)?;
         let grants = Grants::load(saved.grants, saved.land.tick)?;
@@ -970,6 +982,7 @@ impl City {
             difficulty: saved.difficulty,
             is_saving_water: saved.is_saving_water,
             storm_crews,
+            flood_barriers,
             flu,
             goals,
             grants,
@@ -1438,6 +1451,7 @@ impl City {
 
         self.run_cooling_centers();
         self.pay_storm_crews();
+        self.pay_flood_barriers();
         self.spread_flu(tick);
         let unresolved = self.field_services.emergencies.unresolved();
         let unresolved = |cell: usize| unresolved.get(&cell).copied().unwrap_or_default();
@@ -1832,6 +1846,7 @@ impl City {
             services: self.services.total_operating_cost()
                 + self.cooling_centers.settle()
                 + self.storm_crews.settle()
+                + self.flood_barriers.settle()
                 + self.flu.settle()
                 + self.stadium_upkeep()
                 + self.college_upkeep()

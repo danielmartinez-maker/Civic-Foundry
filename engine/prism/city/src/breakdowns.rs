@@ -18,6 +18,8 @@ pub const SAFE_CONDITION: f64 = 80.0;
 const MOST_CHANCE: f64 = 0.05;
 /// How long the city's own crew needs, which costs nothing extra.
 pub const REPAIR_TICKS: u64 = 120;
+/// The same for what stood in a flood, once the water is gone.
+const DRYING_TICKS: u64 = 60;
 /// How long a hired crew needs.
 pub const RUSH_TICKS: u64 = 20;
 /// What a hired crew costs, as a share of a new facility.
@@ -117,6 +119,12 @@ impl Health {
         {
             self.repaired_tick = Some(tick + perils.repair_ticks);
         }
+    }
+
+    /// Stops it because it is under water at a check. Crews begin when that is gone.
+    pub(crate) fn drown(&mut self, tick: u64) {
+        let ready = tick + DRYING_TICKS;
+        self.repaired_tick = Some(self.repaired_tick.map_or(ready, |it| it.max(ready)));
     }
 
     /// When a hired crew would be done, if that is any sooner.

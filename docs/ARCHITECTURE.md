@@ -585,6 +585,10 @@ Nothing stores droughts. `Drought` in `engine/prism/city/src/droughts.rs` works 
 
 Nothing stores storms. `Storm` in `engine/prism/city/src/storms.rs` works out from the seed of the map and the year whether and when one comes, and how strong it is. `Obstructions` stays the only owner of what is in the way on streets and adds fallen trees, and `Health` of the state of stations and plants, which a storm only makes more likely to break. `StormCrews` owns whether crews stand by and what they cost since the last settlement. `Treasury` pays that with the services. See [Storms](RSK01_STORMS.md).
 
+## Floods
+
+Nothing stores floods. `Flood` in `engine/prism/city/src/floods.rs` works out from the seed of the map and the year whether and when one comes, and how high the water gets. `depths` in the same file works out from the `Terrain` of `World` which land is under water, each time that anyone asks, so earthworks count at once. `Obstructions` stays the only owner of what is in the way on streets and closes those in deep water for a round at a time, `Health` of the state of stations and plants, and `Lifecycle` of the condition of buildings. `FloodBarriers` owns whether barriers are put up and what they cost since the last settlement. `Treasury` pays that with the services. Both maps draw the water from `City::flooded` and change nothing. See [Floods](RSK01_FLOODS.md).
+
 ## Flu
 
 `Flu` in `engine/prism/city/src/flu.rs` owns the shares of the residents of each building who are ill or immune, whether the city offers vaccinations, and what those cost since the last settlement. When flu comes follows from the seed of the map and the year. `run_service_round` lets it spread, before the needs of buildings are measured; the sick add to the need for healthcare. `City::attendance` tells the economy how many workers are there. Who lives where still belongs to `Households`, and jobs to the firms.
@@ -615,7 +619,7 @@ Nothing stores storms. `Storm` in `engine/prism/city/src/storms.rs` works out fr
 
 ## Difficulty
 
-`City` owns how hard it is, as a `Difficulty`, which only `City::begin` sets. `engine/prism/city/src/difficulty.rs` has what each level means. `City::fate` joins the level with the seed of the map to a `Fate`, and heat waves, droughts, storms and the flu ask that whether they come, so none of them knows of levels. The treasury only changes with postings, also in the sandbox. See [Difficulty and sandbox](GAM01_DIFFICULTY.md).
+`City` owns how hard it is, as a `Difficulty`, which only `City::begin` sets. `engine/prism/city/src/difficulty.rs` has what each level means. `City::fate` joins the level with the seed of the map to a `Fate`, and heat waves, droughts, storms, floods and the flu ask that whether they come, so none of them knows of levels. The treasury only changes with postings, also in the sandbox. See [Difficulty and sandbox](GAM01_DIFFICULTY.md).
 
 ## Save slots
 

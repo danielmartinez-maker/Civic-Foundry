@@ -201,6 +201,8 @@ pub struct Show {
     moment: Moment,
     ground: Ground,
     zones: Drawing,
+    /// Of a flood.
+    water: Drawing,
     roads: Vec<Placed>,
     plain_roads: Drawing,
     lots: Vec<Placed>,
@@ -276,6 +278,7 @@ impl Default for Show {
             moment: Moment::default(),
             ground: Ground::default(),
             zones: Drawing::default(),
+            water: Drawing::default(),
             roads: Vec::new(),
             plain_roads: Drawing::default(),
             lots: Vec::new(),
@@ -483,6 +486,13 @@ impl Show {
             self.signal(city);
         } else if self.is_ground_old {
             self.renew_ground(city);
+        }
+        if is_later {
+            let water = charts::water(city, lay);
+            if water != self.water {
+                self.version += 1;
+                self.water = water;
+            }
         }
         let look = (wish.overlay, wish.colors);
         if is_later || self.chart.0 != look {
@@ -1052,6 +1062,8 @@ impl Show {
         let shadows = self.shadows.iter().filter(is_visible);
         parts.extend(shadows.map(|it| self.lay_out(it, true)));
         parts.push(whole(&self.plain_shadows));
+        // Buildings and trees stand in it.
+        parts.push(whole(&self.water));
         parts.push(Part::Glows(&self.glows));
         if is_rich {
             parts.extend(self.stand_out());

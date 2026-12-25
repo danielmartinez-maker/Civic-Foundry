@@ -206,6 +206,10 @@
 
 **Storm crews** — crews that stand by in storms for money, so that streets are cleared and repairs are done sooner.
 
+**Flood** — weeks in some springs in which rivers and lakes rise and low ground beside them goes under water.
+
+**Flood barriers** — barriers that crews put up in floods for money. They hold back a meter of water.
+
 **Carbon footprint** — the tonnes of carbon dioxide that power stations and vehicles emitted last month.
 
 **Clean power** — power without emissions. The city pays more for it, and the more the larger its share is.

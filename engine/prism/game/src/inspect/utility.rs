@@ -35,6 +35,9 @@ fn health(city: &City, utility: &Utility) -> Option<String> {
     let care = city.utility_care(utility.cell)?;
     let condition = fixed(care.health.condition, 1);
     let state = match care.health.repaired_tick {
+        Some(_) if city.is_flooded(utility.cell) => {
+            "It stopped under water. Crews begin once the water is gone.".to_owned()
+        }
         Some(ready) => format!("Broken down. The crew is done at tick {ready}."),
         None if care.health.condition < SAFE_CONDITION => {
             "It can break down, and more often the more it is worn.".to_owned()

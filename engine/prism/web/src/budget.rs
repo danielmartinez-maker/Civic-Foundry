@@ -101,6 +101,11 @@ impl App {
             "[data-storm-crews]",
             if is_on_call { ON_CALL } else { "none" },
         );
+        let is_on_call = self.city.flood_barriers().is_on_call();
+        page::set_value(
+            "[data-flood-barriers]",
+            if is_on_call { ON_CALL } else { "none" },
+        );
         let is_offered = self.city.flu().is_vaccinating();
         page::set_value(
             "[data-vaccinations]",
@@ -265,6 +270,8 @@ impl App {
             self.set_water_saving(field);
         } else if field.has_attribute("data-storm-crews") {
             self.set_storm_crews(field);
+        } else if field.has_attribute("data-flood-barriers") {
+            self.set_flood_barriers(field);
         } else if field.has_attribute("data-vaccinations") {
             self.set_vaccinations(field);
         } else {
@@ -366,6 +373,19 @@ impl App {
             "Crews stand by in storms from now on."
         } else {
             "No crews stand by in storms."
+        };
+        self.say(text, Mood::Good);
+    }
+
+    fn set_flood_barriers(&mut self, field: &Element) {
+        let on_call = page::value_of(field) == ON_CALL;
+        self.city.put_up_flood_barriers(on_call);
+        self.edited();
+        self.show_mood();
+        let text = if on_call {
+            "Barriers are put up in floods from now on."
+        } else {
+            "No barriers are put up in floods."
         };
         self.say(text, Mood::Good);
     }

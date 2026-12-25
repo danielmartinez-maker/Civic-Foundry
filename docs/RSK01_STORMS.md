@@ -29,4 +29,4 @@ Crews cost nothing while there is no storm. The city pays them with its services
 
 **In a town that nobody looks after**, seven storms came in 8,000 ticks. Five of them broke one station or plant, and 5 to 8 streets were blocked at once.
 
-**Not there yet.** Rain and wind on the map, trees that players see lying there, damage to homes and firms, floods, and power lines that break.
+**Not there yet.** Rain and wind on the map, trees that players see lying there, damage to homes and firms, and power lines that break.

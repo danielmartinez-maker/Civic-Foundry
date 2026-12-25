@@ -29,6 +29,7 @@ pub fn trouble(difficulty: Difficulty) -> f64 {
 mod tests {
     use super::*;
     use crate::city::City;
+    use crate::floods::Flood;
 
     fn new(difficulty: Difficulty) -> City {
         let mut city = City::living().ok().unwrap();
@@ -41,15 +42,17 @@ mod tests {
     }
 
     /// In how many ticks of a hundred years there is each kind of trouble.
-    fn troubles(difficulty: Difficulty) -> [usize; 4] {
+    fn troubles(difficulty: Difficulty) -> [usize; 5] {
         let mut city = new(difficulty);
-        let mut count = [0; 4];
+        let mut count = [0; 5];
         for tick in 0..60_000 {
             city.tick = tick;
             count[0] += usize::from(city.heat_wave().is_some());
             count[1] += usize::from(city.drought().is_some());
             count[2] += usize::from(city.storm().is_some());
             count[3] += usize::from(city.coming_flu().is_some());
+            // On this map, nothing can rise.
+            count[4] += usize::from(Flood::at(city.fate(), tick).is_some());
         }
         count
     }
@@ -67,8 +70,8 @@ mod tests {
     #[test]
     fn harder_cities_have_trouble_more_often() {
         let [sandbox, easy, usual, hard] = Difficulty::ALL.map(troubles);
-        assert_eq!(sandbox, [0; 4]);
-        for kind in 0..4 {
+        assert_eq!(sandbox, [0; 5]);
+        for kind in 0..5 {
             assert!(0 < easy[kind], "{kind}");
             assert!(easy[kind] < usual[kind], "{kind}: {easy:?} {usual:?}");
             assert!(usual[kind] < hard[kind], "{kind}: {usual:?} {hard:?}");

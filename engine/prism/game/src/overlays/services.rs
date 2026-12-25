@@ -26,6 +26,8 @@ pub enum ServiceView {
     Heat,
     /// Who has the flu.
     Flu,
+    /// What the worst flood puts under water.
+    Floods,
 }
 
 /// How many waste depots the legend describes.
@@ -49,6 +51,7 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
         ServiceView::Parks => return parks(city),
         ServiceView::Heat => return heat(city),
         ServiceView::Flu => return flu(city),
+        ServiceView::Floods => return floods(city),
     };
     let sites = city.sites();
     let marks = sites.iter().map(|site| {
@@ -63,7 +66,8 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
             | ServiceView::Landfills
             | ServiceView::Parks
             | ServiceView::Heat
-            | ServiceView::Flu => it.combined,
+            | ServiceView::Flu
+            | ServiceView::Floods => it.combined,
         });
         Mark::share(site.cell, quality)
     });
@@ -140,6 +144,30 @@ fn flu(city: &City) -> Overlay {
     });
     Overlay {
         legend: "Residents with flu: 0% healthy → 25% or more are ill.".to_owned(),
+        marks: marks.collect(),
+    }
+}
+
+/// Land by how deep the worst flood puts it under water. The color tells how safe it is, as
+/// in the other views.
+fn floods(city: &City) -> Overlay {
+    /// More water is not worse, in meters.
+    const DEEPEST: f64 = 1.5;
+    let legend = if !city.is_by_water() {
+        "There is no river or lake here that could rise."
+    } else if city.flood_barriers().is_on_call() {
+        "Water in the worst flood, with barriers: a little → 1.5 m or more. The rest stays dry."
+    } else {
+        "Water in the worst flood, without barriers: a little → 1.5 m or more. The rest stays dry."
+    };
+    let risks = city.flood_risks();
+    let marks = risks.iter().map(|(&cell, &depth)| Mark {
+        place: Place::Cell(cell),
+        value: known_share(1.0 - depth / DEEPEST),
+        label: format!("{} m", fixed(depth.max(0.1), 1)),
+    });
+    Overlay {
+        legend: legend.to_owned(),
         marks: marks.collect(),
     }
 }

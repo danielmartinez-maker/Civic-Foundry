@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use super::City;
 use crate::breakdowns::{CareRefusal, Health, Perils, UtilityCare, luck, rush_price};
 use crate::difficulty::trouble;
+use crate::floods::DEEP;
 use crate::utilities::WATER_CAPACITY;
 
 impl City {
@@ -16,8 +17,10 @@ impl City {
         let health = utility.health;
         Some(UtilityCare {
             health,
+            // Nobody can work under water.
             rush: health
                 .rushed(self.tick)
+                .filter(|_| !self.is_flooded(cell))
                 .map(|ready| (rush_price(utility.kind), ready)),
             overhaul: health.overhaul_price(utility.kind),
         })
@@ -84,7 +87,12 @@ impl City {
             let load = plant.delivered_units as f64 / WATER_CAPACITY as f64;
             loads.insert(plant.facility_id.clone(), load.min(1.0));
         }
+        let flooded = self.flooded();
         for utility in self.utilities.breakable_mut() {
+            if flooded.get(&utility.cell).is_some_and(|&it| it > DEEP) {
+                utility.health.drown(tick);
+                continue;
+            }
             if trouble == 0.0 && !utility.health.is_broken() {
                 continue;
             }
