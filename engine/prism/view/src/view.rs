@@ -323,6 +323,8 @@ impl View {
                 &self.sizes,
                 &mut frame.things,
             );
+            // Where coarser ground is higher than the one that is seen, it would shade it.
+            let look = Look { simpler: 0, ..look };
             let seen = |plots: &[Plot]| {
                 let plots = plots.iter().enumerate();
                 let plots = plots.filter(|(_, it)| look.sight.sees(it.low, it.high));
@@ -432,6 +434,25 @@ mod tests {
             assert!(from < to && to <= corners && (to - from).is_multiple_of(3));
         }
         assert!(!frame.passes[SHADOWS].plots.is_empty());
+    }
+
+    #[test]
+    fn the_ground_that_casts_shadows_is_the_ground_one_sees() {
+        // Coarser ground would shade the banks of rivers.
+        let mut view = View::new(&City::mountain_valley().ok().expect("the valley"));
+        for distance in [3.0, 12.0, 60.0] {
+            view.camera = Camera::over(on_ground(40.0, 40.0), distance);
+            let frame = view.frame(&Light::at(15.0), Vec2::new(1280.0, 720.0));
+            let [near @ .., seen] = &frame.passes;
+            for pass in near {
+                for (cast, seen) in [(&pass.plots, &seen.plots), (&pass.beyond, &seen.beyond)] {
+                    for (plot, level) in cast {
+                        let same = seen.iter().find(|it| it.0 == *plot);
+                        assert!(same.is_none_or(|it| it.1 == *level));
+                    }
+                }
+            }
+        }
     }
 
     #[test]

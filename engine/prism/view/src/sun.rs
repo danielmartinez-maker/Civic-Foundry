@@ -15,8 +15,10 @@ const FAR: f32 = 160.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Light {
-    /// The way to the sun, or to the moon at night.
+    /// The way to the sun, or to the moon at night. Its light and shadows come from there.
     pub way: Vec3,
+    /// The way to the sun, also while it is below the horizon.
+    pub sun: Vec3,
     pub color: Vec3,
     /// From straight above and from the horizon.
     pub sky: Vec3,
@@ -35,22 +37,34 @@ impl Light {
         let angle = (hour - 6.0) / 12.0 * PI;
         let height = angle.sin();
         let day = smooth(-0.05, 0.3, height);
-        let night = 1.0 - smooth(-0.12, 0.12, height);
-        let dusk = (1.0 - day - night).max(0.0);
+        // The sky stays bright for a while after the sun has gone.
+        let dark = 1.0 - smooth(-0.35, 0.05, height);
+        let dusk = (1.0 - day - dark).max(0.0);
+        // The moon rises when the sun sets, on the other side.
+        let side = if height < 0.0 { -1.0 } else { 1.0 };
+        let way = |up: f32| Vec3::new(angle.cos() * 0.85, -0.5, up);
+        // Neither shines at the horizon, where one takes over from the other.
+        let [sunlight, moonlight] = [height, -height].map(|it| smooth(0.0, 0.3, it));
         let gold = 1.0 - smooth(0.1, 0.6, height);
         let blue = Vec3::new(0.52, 0.65, 0.82).lerp(Vec3::new(0.95, 0.55, 0.3), gold * 0.75);
         Self {
             // From the east in the morning, over the south, to the west.
-            way: Vec3::new(angle.cos() * 0.85, -0.5, height.abs().max(0.12)).normalize(),
-            color: Vec3::new(3.1, 2.85 - gold, 2.5 - gold * 1.75) * day
-                + Vec3::new(0.11, 0.15, 0.24) * night,
+            way: (way(height.abs().max(0.12)) * Vec3::new(side, 1.0, 1.0)).normalize(),
+            sun: way(if height < 0.0 {
+                height
+            } else {
+                height.max(0.12 * sunlight)
+            })
+            .normalize(),
+            color: Vec3::new(3.1, 2.85 - gold, 2.5 - gold * 1.75) * sunlight
+                + Vec3::new(0.17, 0.23, 0.36) * moonlight,
             sky: Vec3::new(0.24, 0.38, 0.68) * day
-                + Vec3::new(0.02, 0.03, 0.06) * night
-                + Vec3::new(0.12, 0.1, 0.16) * dusk,
+                + Vec3::new(0.03, 0.043, 0.085) * dark
+                + Vec3::new(0.27, 0.25, 0.38) * dusk,
             horizon: blue * day
-                + Vec3::new(0.03, 0.045, 0.08) * night
-                + Vec3::new(0.6, 0.3, 0.2) * dusk,
-            night,
+                + Vec3::new(0.035, 0.052, 0.095) * dark
+                + Vec3::new(0.36, 0.27, 0.32) * dusk,
+            night: 1.0 - smooth(-0.12, 0.12, height),
         }
     }
 
@@ -104,6 +118,30 @@ mod tests {
                 .windows(2)
                 .all(|it| (it[0].color - it[1].color).length() < 0.1)
         );
+    }
+
+    #[test]
+    fn the_moon_takes_over_while_neither_gives_light() {
+        // Shadows turn around at once, which must not be seen.
+        for hour in [6.0, 18.0] {
+            assert!(Light::at(hour).color.max_element() < 0.01);
+        }
+        let [evening, morning] = [20.0, 4.0].map(Light::at);
+        assert!(evening.way.x > 0.3 && morning.way.x < -0.3);
+        for light in [evening, morning] {
+            assert!(light.way.z > 0.1 && light.sun.z < 0.0);
+            assert!(light.color.length() > 0.1);
+        }
+        let noon = Light::at(12.0);
+        assert_eq!(noon.sun, noon.way);
+    }
+
+    #[test]
+    fn evenings_grow_dark_slowly() {
+        let brightness = |hour| Light::at(hour).sky.element_sum();
+        let evening: Vec<_> = (170..=200).map(|it| brightness(it as f32 / 10.0)).collect();
+        assert!(evening.windows(2).all(|it| it[1] <= it[0] + 0.005));
+        assert!(brightness(18.6) > 1.5 * brightness(21.0));
     }
 
     #[test]

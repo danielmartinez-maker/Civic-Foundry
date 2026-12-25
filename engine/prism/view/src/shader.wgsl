@@ -8,14 +8,15 @@ struct Globals {
   sky: vec4f,        // light from above
   horizon: vec4f,    // w: haze
   forward: vec4f, right: vec4f, up: vec4f, // of the camera; w of the first two: how wide it sees
-  map: vec4f,        // columns and rows; z: whether cells have edges
-  spans: vec4f,      // half the width of each map of shadows
+  map: vec4f,        // columns and rows; z: whether cells have edges; w: the lowest ground
+  spans: vec4f,      // half the width of each map of shadows; w: how high the ground gets
+  day_star: vec4f,   // the way to the sun, also while it is below the horizon
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var shadow_map: texture_depth_2d_array;
 @group(0) @binding(2) var shadow_near: sampler_comparison;
 @group(0) @binding(3) var covers: texture_2d<u32>;
-@group(0) @binding(4) var wet: texture_2d<f32>;
+@group(0) @binding(4) var relief: texture_2d<f32>; // how wet, two for how high, forest
 @group(0) @binding(5) var soft: sampler;
 @group(0) @binding(6) var<uniform> dyes: array<vec4f, 256>;
 @group(0) @binding(7) var layer: texture_2d<f32>;
@@ -47,17 +48,52 @@ fn lit(at: vec3f, n: vec3f) -> f32 {
   }
   return 1.0;
 }
-fn sky_at(d: vec3f) -> vec3f {
-  let up = clamp(d.z, 0.0, 1.0);
-  var c = mix(g.horizon.rgb, g.sky.rgb * 1.15, pow(up, 0.45));
-  let s = max(dot(d, g.sun.xyz), 0.0);
-  c += g.sun_color.rgb * (pow(s, 900.0) * 6.0 + pow(s, 12.0) * 0.09);
+// How much the sun is near the horizon, above or below it.
+fn twilight() -> f32 { let h = (g.day_star.z + 0.03) / 0.2; return exp(-h * h); }
+// The air without the sun and clouds, which also lies before what is far away.
+fn air(d: vec3f, evening: f32) -> vec3f {
+  let up = clamp(d.z, 0.0, 1.0); let s = max(dot(d, g.sun.xyz), 0.0);
+  // Deeper blue than its light on the ground, which also comes from bright clouds.
+  var c = mix(g.horizon.rgb, g.sky.rgb * vec3f(0.62, 0.82, 1.12), 1.0 - exp(-up * 4.2));
+  c += g.sun_color.rgb * (pow(s, 48.0) * 0.1 + pow(s, 8.0) * 0.06);
+  // Where the sun went, the horizon glows, and rose above it on the other side.
+  let glow = twilight() * evening;
+  if (glow > 0.01) {
+    let side = 0.5 + 0.5 * dot(normalize(d.xy + vec2f(1e-5)), normalize(g.day_star.xy));
+    c += vec3f(1.25, 0.42, 0.1) * glow * exp(-up * 9.0) * pow(side, 5.0);
+    c += vec3f(0.42, 0.14, 0.2) * glow * exp(-up * 4.0) * (0.25 + 0.75 * side) * 0.45;
+  }
   return c;
+}
+// Where a way meets the clouds.
+fn at_clouds(d: vec3f) -> vec2f { return d.xy / (d.z + 0.1) * 1.3 + g.eye.w * vec2f(0.005, 0.002); }
+fn cloudy(p: vec2f) -> f32 { return smoothstep(0.5, 0.7, fbm(p + 0.6 * noise(p * 0.7 + 3.0))); }
+fn cloud_color(p: vec2f, d: vec3f, much: f32) -> vec3f {
+  // Thicker toward the sun is darker here.
+  let thick = fbm(p + normalize(g.sun.xy) * 0.16 + 0.6 * noise(p * 0.7 + 3.0));
+  let light = clamp(1.25 - 1.5 * smoothstep(0.42, 0.85, thick), 0.0, 1.0);
+  let s = max(dot(d, g.sun.xyz), 0.0);
+  let side = 0.5 + 0.5 * dot(normalize(d.xy + vec2f(1e-5)), normalize(g.day_star.xy));
+  return g.sky.rgb * 0.75 + g.horizon.rgb * 0.2 + g.sun_color.rgb * (0.1 + 0.27 * light + pow(s, 10.0) * (1.0 - much) * 0.5)
+    + vec3f(1.1, 0.36, 0.2) * twilight() * light * side * side * 0.8;
+}
+// What water and windows mirror.
+fn sky_at(d: vec3f) -> vec3f {
+  let c = air(d, 1.0); if (d.z < 0.02) { return c; }
+  let p = at_clouds(d); let much = cloudy(p) * smoothstep(0.02, 0.2, d.z);
+  return mix(c, g.sky.rgb * 0.75 + g.horizon.rgb * 0.2 + g.sun_color.rgb * 0.28, much * 0.8);
+}
+// Clouds take some light from the ground below them, while the sun is high enough.
+fn below_clouds(at: vec3f) -> f32 {
+  if (g.day_star.z < 0.15) { return 1.0; }
+  let p = (at.xy + g.sun.xy / g.sun.z * (12.0 - at.z)) * 0.045 + g.eye.w * vec2f(0.012, 0.005);
+  let much = smoothstep(0.5, 0.72, noise(p) * 0.65 + noise(p * 2.3 + 5.0) * 0.35);
+  return 1.0 - 0.42 * much * smoothstep(0.15, 0.4, g.day_star.z);
 }
 fn hazed(c: vec3f, at: vec3f) -> vec3f {
   let d = at - g.eye.xyz; let far = length(d);
   let h = 1.0 - exp(-far * g.horizon.w * exp(-max(at.z, 0.0) * 0.024));
-  return mix(c, sky_at(normalize(vec3f(d.xy, max(d.z, far * 0.04)))), clamp(h, 0.0, 0.93));
+  return mix(c, air(normalize(vec3f(d.xy, max(d.z, far * 0.04))), 0.3) * mix(1.0, 0.6, twilight()), clamp(h, 0.0, 0.93));
 }
 fn shown(c: vec3f) -> vec4f {
   let x = c * 0.6;
@@ -78,7 +114,7 @@ fn layered(c: vec4f, at: vec2f, much: f32) -> vec4f {
 fn shade(color: vec3f, n: vec3f, at: vec3f, rough: f32, shine: f32, cave: f32) -> vec3f {
   let v = normalize(g.eye.xyz - at); let l = g.sun.xyz; let h = normalize(v + l);
   let nl = max(dot(n, l), 0.0);
-  var s = 0.0; if (nl > 0.0) { s = lit(at, n); }
+  var s = 0.0; if (nl > 0.0) { s = lit(at, n) * below_clouds(at); }
   let power = 2.0 / (rough * rough * rough * rough + 0.0005);
   let spec = pow(max(dot(n, h), 0.0), power) * (power + 2.0) * 0.04 * shine;
   let ambient = mix(g.horizon.rgb * 0.32 + vec3f(0.05, 0.045, 0.035) * g.sun_color.g, g.sky.rgb, n.z * 0.5 + 0.5) * cave;
@@ -204,7 +240,12 @@ fn edged(c: vec3f, p: vec2f, far: f32) -> vec3f {
   let dim = mix(c, vec3f(dot(c, vec3f(0.3, 0.59, 0.11))) * 0.75, 0.55 * g.map.z * step(0.0, out));
   return mix(dim, vec3f(0.95, 0.9, 0.75) * (0.3 + 0.7 * (1.0 - g.sun.w)), line * mix(0.18, 0.85, g.map.z));
 }
-fn wet_at(p: vec2f) -> f32 { return textureSampleLevel(wet, soft, (p * 4.0 + 0.5) / (g.map.xy * 4.0 + 1.0), 0.0).r; }
+fn relief_at(p: vec2f) -> vec4f { return textureSampleLevel(relief, soft, (p * 4.0 + 0.5) / (g.map.xy * 4.0 + 1.0), 0.0); }
+fn height_of(it: vec4f) -> f32 { return g.map.w + (it.g * 65280.0 + it.b * 255.0) / 65535.0 * g.spans.w; }
+// Banks are never quite smooth.
+fn banked(wet: f32, p: vec2f) -> f32 {
+  return wet + ((noise(p * 2.1 + 9.0) - 0.5) * 0.16 + (noise(p * 7.0) - 0.5) * 0.07) * smoothstep(0.0, 0.25, wet) * (1.0 - smoothstep(0.6, 0.9, wet));
+}
 // Every other cell of a street has a lamp. Its light reaches one cell far.
 fn lamps(p: vec2f) -> vec3f {
   var sum = 0.12; let cell = floor(p);
@@ -270,7 +311,8 @@ fn road(i: Land, n: vec3f, p: vec2f, cell: vec2i, cover: u32, small: f32, fine: 
     let dy = fbm((p + vec2f(0.0, e)) * 1.7) + 0.35 * fbm((p + vec2f(0.0, e)) * 5.0) - base;
     n = normalize(n + vec3f(-dx, dy, 0.0) / e * 0.16 * bump);
   }
-  var water = wet_at(p); if (is_out) { water = max(i.wild, 0.0); }
+  var water = relief_at(p).r; if (is_out) { water = max(i.wild, 0.0); }
+  water = banked(water, p);
   let meadow = mix(vec3f(0.085, 0.135, 0.035), vec3f(0.19, 0.2, 0.065), smoothstep(0.3, 0.7, big * 0.6 + mid * 0.4));
   let scrub = mix(vec3f(0.17, 0.15, 0.075), vec3f(0.1, 0.115, 0.045), mid);
   let bands = mix(mid, 0.5 + 0.5 * sin(i.at.z * 9.0 + mid * 5.0 + small), 1.0 - smoothstep(12.0, 35.0, far));
@@ -293,33 +335,79 @@ fn road(i: Land, n: vec3f, p: vec2f, cell: vec2i, cover: u32, small: f32, fine: 
   c = mix(c, stone, smoothstep(0.17, 0.27, steep + (small - 0.5) * 0.12 + (mid - 0.5) * 0.08));
   let snow = smoothstep(33.0, 38.0, i.at.z + (mid - 0.5) * 8.0 - steep * 12.0);
   c = mix(c, vec3f(0.78, 0.82, 0.88), snow * smoothstep(0.42, 0.25, steep + (small - 0.5) * 0.2));
-  let shore = smoothstep(0.12, 0.4, water + (mid - 0.5) * 0.2);
-  c = mix(c, gravel, shore * (1.0 - snow));
+  let shore = smoothstep(0.2, 0.38, water + (small - 0.5) * 0.22 + (mid - 0.5) * 0.12) * (1.0 - snow);
+  // Dark where waves reach, and under water with stones and weeds.
+  let bank = gravel * vec3f(0.92, 0.8, 0.62) * mix(0.8, 0.45, smoothstep(0.3, 0.42, water));
+  c = mix(c, mix(bank, vec3f(0.05, 0.06, 0.03), 0.6 * smoothstep(0.45, 0.8, water) * smoothstep(0.4, 0.6, mid)), shore);
   if (cover == LOT) { c = mix(vec3f(0.1, 0.16, 0.045), vec3f(0.15, 0.19, 0.06), small) * (0.7 + 0.6 * fine); }
   c = zoned(c, code);
   return layered(shown(hazed(edged(marked(shade(c, n, i.at, 0.85, 0.12, 1.0), code, p, far), p, far), i.at)), i.at.xy, 0.3);
 }
+// How steep noise is, to the east and to the south.
+fn slope(p: vec2f) -> vec2f {
+  let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f); let du = 6.0 * f * (1.0 - f);
+  let a = hash(i); let b = hash(i + vec2f(1, 0)); let c = hash(i + vec2f(0, 1)); let d = hash(i + vec2f(1, 1));
+  return du * vec2f(mix(b - a, d - c, u.y), mix(c - a, d - b, u.x));
+}
+// What stands in the way of a mirrored view: its color, and how surely it is there.
+fn mirrored(start: vec3f, r: vec3f) -> vec4f {
+  var step = 0.12; var gone = 0.1;
+  for (var k = 0; k < 17; k++) {
+    // The land beyond the map is much like that at its edge.
+    let q = start + r * gone; let p = clamp(on_map(q), vec2f(0.0), g.map.xy);
+    if (q.z > g.map.w + g.spans.w + 0.3) { break; }
+    let it = relief_at(p); let woods = it.a * (0.1 + 0.22 * noise(p * 3.0)); let over = height_of(it) + woods - q.z;
+    if (over > 0.0) {
+      let e = 0.5; let up = height_of(it);
+      let n = normalize(vec3f(up - height_of(relief_at(p + vec2f(e, 0.0))), height_of(relief_at(p + vec2f(0.0, e))) - up, e));
+      var c = mix(vec3f(0.11, 0.14, 0.045), vec3f(0.2, 0.185, 0.165), smoothstep(0.12, 0.35, 1.0 - n.z));
+      c = mix(c, vec3f(0.035, 0.06, 0.02), smoothstep(0.0, 0.05, woods - max(over - 0.05, 0.0)) * it.a);
+      c *= g.sun_color.rgb * max(dot(n, g.sun.xyz), 0.0) + g.sky.rgb;
+      return vec4f(hazed(c, q), smoothstep(0.0, step * 0.2, over));
+    }
+    gone += step; step *= 1.4;
+  }
+  return vec4f(0.0);
+}
 @fragment fn paint_water(i: Land) -> @location(0) vec4f {
-  let p = on_map(i.at); let t = g.eye.w;
-  let is_out = is_beyond(vec2i(floor(p))); var water = wet_at(p); if (is_out) { water = max(i.wild, 0.0); }
-  let far = length(g.eye.xyz - i.at); let calm = 0.11 * (1.0 - smoothstep(20.0, 100.0, far));
-  let a = p * 3.0 + vec2f(t * 0.5, t * 0.22); let b = p * 5.3 - vec2f(t * 0.32, -t * 0.4);
-  let right = vec2f(0.2, 0.0); let down = vec2f(0.0, 0.2);
-  let tilt = vec2f((noise(a) - noise(a + right)) * 5.0 + (noise(b) - noise(b + right)) * 3.0,
-                   (noise(a + down) - noise(a)) * 5.0 + (noise(b + down) - noise(b)) * 3.0);
-  let n = normalize(vec3f(tilt * calm, 1.0));
-  let v = normalize(i.at - g.eye.xyz); let r = reflect(v, n);
-  let f = 0.03 + 0.97 * pow(1.0 - max(dot(-v, n), 0.0), 5.0);
-  let deep = smoothstep(0.45, 0.95, water); let s = lit(i.at, vec3f(0.0, 0.0, 1.0));
-  let body = mix(vec3f(0.12, 0.19, 0.15), vec3f(0.012, 0.055, 0.07), deep) * (g.sky.rgb + g.sun_color.rgb * 0.35 * s);
-  var c = mix(body, sky_at(vec3f(r.xy, abs(r.z) + 0.02)), f);
-  c += g.sun_color.rgb * pow(max(dot(r, g.sun.xyz), 0.0), 220.0) * 3.0 * s;
-  let foam = smoothstep(0.62, 0.8, noise(p * 7.0 + vec2f(t * 0.6, 0.0))) * (1.0 - smoothstep(0.42, 0.58, water));
-  c = mix(c, vec3f(0.7) * (g.sky.rgb + g.sun_color.rgb * s * 0.7), foam * 0.6);
+  let p = on_map(i.at); let t = g.eye.w; let far = length(g.eye.xyz - i.at);
+  let is_out = is_beyond(vec2i(floor(p))); var water = relief_at(p).r; if (is_out) { water = max(i.wild, 0.0); }
+  water = banked(water, p);
+  let shown_water = smoothstep(0.4, 0.4 + max(0.05, min(far * 0.002, 0.15)), water);
+  if (shown_water <= 0.0) { discard; }
+  // Three sizes of waves. Each is gone where it would be smaller than a pixel.
+  let near = 1.0 - smoothstep(4.0, 16.0, far); let middle = 1.0 - smoothstep(12.0, 50.0, far); let wide = 1.0 - smoothstep(40.0, 160.0, far);
+  var tilt = slope(p * 2.2 + vec2f(t * 0.24, t * 0.11)) * 0.035 * wide;
+  if (middle > 0.0) { tilt += (slope(p * 7.0 + vec2f(-t * 0.5, t * 0.42)) + slope(p.yx * 9.0 + vec2f(t * 0.6, t * 0.3)).yx) * 0.032 * middle; }
+  if (near > 0.0) { tilt += (slope(p * 27.0 + vec2f(t * 1.3, -t * 0.9)) + slope(p.yx * 35.0 - vec2f(t * 1.1, t * 1.4)).yx) * 0.03 * near; }
+  tilt *= 0.45 + 0.55 * smoothstep(0.45, 0.8, water);
+  let n = normalize(vec3f(-tilt.x, tilt.y, 1.0)); let v = normalize(i.at - g.eye.xyz);
+  var r = reflect(v, n); r.z = abs(r.z) + 0.01;
+  let f = 0.025 + 0.975 * pow(1.0 - max(dot(-v, n), 0.0), 5.0);
+  let s = lit(i.at, vec3f(0.0, 0.0, 1.0)) * below_clouds(i.at);
+  // The longer the way through it, the less one sees of the bed.
+  let deep = smoothstep(0.38, 1.0, water); let murk = 1.0 - exp(-deep * deep * 2.2 / max(-v.z, 0.25));
+  let cloudy_water = 0.85 + 0.3 * noise(p * 0.9 + t * 0.03);
+  let body = mix(vec3f(0.05, 0.15, 0.115), vec3f(0.012, 0.062, 0.075), deep) * cloudy_water * (g.sky.rgb * 1.1 + g.sun_color.rgb * 0.4 * s * max(g.sun.z, 0.0));
+  var mirror = sky_at(r);
+  if (!is_out && f > 0.03) {
+    let calm = normalize(vec3f(-tilt.x * 0.4, tilt.y * 0.4, 1.0)); var q = reflect(v, calm); q.z = abs(q.z) + 0.005;
+    let hill = mirrored(i.at, normalize(q)); mirror = mix(mirror, hill.rgb, hill.a);
+  }
+  // Waves that are too small to be seen still spread the light of the sun.
+  let h = normalize(normalize(g.sun.xyz) - v); let rough = mix(0.004, 0.02, smoothstep(5.0, 60.0, far));
+  let nh = max(dot(n, h), 0.0); let below = nh * nh * (rough - 1.0) + 1.0;
+  let sparkle = min(rough / (3.14 * below * below) * 0.25, 14.0) * (0.02 + f) * s;
+  // Waves run up the banks and leave a thin line there.
+  let lap = 0.03 * sin(t * 0.8 + noise(p * 1.7) * 9.0);
+  let foam = (1.0 - smoothstep(0.02, 0.12, abs(water - 0.5 - lap))) * smoothstep(0.42, 0.68, noise(p * 13.0 + vec2f(t * 0.25, 0.0))) * (1.0 - smoothstep(10.0, 45.0, far));
+  // Mixed with the bed behind it: what is mirrored must not grow weaker by that.
+  let cover = clamp(max(max(murk, f), foam * 0.85), 0.05, 1.0);
+  var c = body * murk * (1.0 - f) + mirror * f + g.sun_color.rgb * sparkle;
+  c = mix(c / cover, vec3f(0.55) * (g.sky.rgb + g.sun_color.rgb * s * 0.5), foam * 0.85);
   if (!is_out) { c = marked(c, cell_at(vec2i(floor(p))), p, far); }
   c = edged(c, p, far);
-  let cover = smoothstep(0.33, 0.55, water) * mix(0.72, 0.97, max(deep, f));
-  return layered(vec4f(shown(hazed(c, i.at)).rgb, cover), i.at.xy, 0.3);
+  return layered(vec4f(shown(hazed(c, i.at)).rgb, cover * shown_water), i.at.xy, 0.3);
 }
 
 struct Line { @builtin(position) clip: vec4f, @location(0) color: vec4f };
@@ -337,12 +425,37 @@ struct Sky { @builtin(position) clip: vec4f, @location(0) uv: vec2f };
 }
 @fragment fn paint_sky(i: Sky) -> @location(0) vec4f {
   let d = normalize(g.forward.xyz + g.right.xyz * i.uv.x * g.forward.w + g.up.xyz * i.uv.y * g.right.w);
-  var c = sky_at(d);
-  if (d.z > 0.02) {
-    let p = d.xy / (d.z + 0.12) * 1.6 + g.eye.w * 0.004; let k = fbm(p) ;
-    let cover = smoothstep(0.5, 0.78, k) * smoothstep(0.02, 0.2, d.z);
-    c = mix(c, (g.sun_color.rgb * 0.38 + g.sky.rgb * 0.9) * (1.15 - 0.5 * fbm(p * 1.9 + 4.0)), cover * 0.85);
-    let star = hash(floor(d.xy / (d.z + 1.0) * 420.0)); c += vec3f(0.9) * step(0.9985, star) * g.sun.w * (1.0 - cover);
+  var c = air(d, 1.0); let dark = 1.0 - smoothstep(-0.25, -0.02, g.day_star.z);
+  let pixel = length(fwidth(d));
+  // The sun, and its light in the air around it.
+  let s = dot(d, g.day_star.xyz); let off = acos(clamp(s, -1.0, 1.0));
+  let red = mix(vec3f(1.0, 0.42, 0.14), vec3f(1.0, 0.93, 0.8), smoothstep(0.0, 0.45, g.day_star.z));
+  var star_light = red * (1.0 - dark) * (14.0 * (1.0 - smoothstep(0.017 - pixel, 0.017 + pixel, off)) + 0.7 * exp(-off * 22.0) + 0.16 * exp(-off * 5.0));
+  if (dark > 0.0) {
+    let m = g.sun.xyz; let away = d - m * dot(d, m); let m_right = normalize(cross(vec3f(0.0, 0.0, 1.0), m));
+    let q = vec2f(dot(away, m_right), dot(away, cross(m, m_right))) / 0.022; let rim = length(q);
+    if (dot(d, m) > 0.0) {
+      let disc = 1.0 - smoothstep(1.0 - pixel / 0.022, 1.0 + pixel / 0.022, rim);
+      // Some of it is not lit, and it has dark plains.
+      let part = smoothstep(-0.12, 0.2, dot(vec3f(q, sqrt(max(1.0 - rim * rim, 0.0))), normalize(vec3f(0.75, 0.2, 0.6))));
+      star_light += dark * vec3f(0.95, 0.97, 1.0) * (disc * part * (1.15 - 0.6 * smoothstep(0.4, 0.65, fbm(q * 1.6 + 20.0))) + 0.05 * exp(-rim * 0.16));
+      c *= 1.0 - disc * dark * 0.5;
+    }
+    // Round stars, a few of them bright.
+    let at = d.xy / (max(d.z, 0.0) + 1.0) * 90.0; let cell = floor(at);
+    let much = hash(cell + 40.0);
+    if (d.z > 0.0 && much > 0.72 && rim > 1.0) {
+      let middle = 0.2 + 0.6 * vec2f(hash(cell), hash(cell + 17.0)); let size = max(0.045 * (0.5 + much), pixel * 65.0);
+      let shine = pow((much - 0.72) / 0.28, 5.0) * 1.6 + 0.12;
+      let flicker = 0.8 + 0.2 * sin(g.eye.w * (1.0 + 2.0 * hash(cell + 3.0)) + much * 90.0);
+      let tint = mix(vec3f(0.75, 0.85, 1.0), vec3f(1.0, 0.86, 0.7), hash(cell + 9.0));
+      star_light += tint * dark * shine * flicker * (1.0 - smoothstep(size * 0.3, size, length(at - cell - middle))) * smoothstep(0.0, 0.2, d.z);
+    }
   }
-  return shown(c);
+  var much = 0.0;
+  if (d.z > 0.01) {
+    let p = at_clouds(d); much = cloudy(p) * smoothstep(0.01, 0.16, d.z) * 0.94;
+    if (much > 0.0) { c = mix(c, cloud_color(p, d, much), much); }
+  }
+  return shown(c + star_light * (1.0 - much));
 }
