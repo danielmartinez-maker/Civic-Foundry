@@ -206,6 +206,8 @@
 
 **Storm crews** — crews that stand by in storms for money, so that streets are cleared and repairs are done sooner.
 
+**Profit tax** — a share of the profits of firms that the city takes every five months.
+
 **Flood** — weeks in some springs in which rivers and lakes rise and low ground beside them goes under water.
 
 **Flood barriers** — barriers that crews put up in floods for money. They hold back a meter of water.

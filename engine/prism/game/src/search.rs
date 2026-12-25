@@ -82,7 +82,7 @@ const TOOL_WORDS: [(&str, &str); 33] = [
 ];
 
 /// The title, the panel, the part of it and other words.
-const PANELS: [(&str, &str, Option<&str>, &str); 32] = [
+const PANELS: [(&str, &str, Option<&str>, &str); 33] = [
     ("City", "city", None, "overview"),
     (
         "Difficulty",
@@ -195,6 +195,12 @@ const PANELS: [(&str, &str, Option<&str>, &str); 32] = [
         "budget",
         Some("service-budget"),
         "fire police health education money",
+    ),
+    (
+        "Profit tax",
+        "budget",
+        Some("profit-tax"),
+        "business taxes firms companies corporate money income",
     ),
     (
         "Water charges",
@@ -590,6 +596,7 @@ mod tests {
     use prism_city::services::ServiceKind;
 
     use super::*;
+    use crate::alerts::alerts;
     use crate::overlays::{TransitView, View};
 
     const PAGE: &str = include_str!("../../web/src/page.html");
@@ -597,7 +604,7 @@ mod tests {
     fn living() -> (City, News) {
         let city = City::living().ok().unwrap();
         let mut news = News::default();
-        news.update(&city);
+        news.update(&city, &alerts(&city));
         (city, news)
     }
 
@@ -783,7 +790,7 @@ mod tests {
         let (mut city, mut news) = living();
         while news.now().is_empty() {
             city.step().unwrap();
-            news.update(&city);
+            news.update(&city, &alerts(&city));
         }
         let problem = &news.now()[0];
         let found = search(&city, &news, &problem.text).shown;
