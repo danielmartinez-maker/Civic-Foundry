@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use prism_city::city::City;
 
-use crate::alerts::{Remedy, alerts, crash_text};
+use crate::alerts::{Alert, Remedy, crash_text};
 use crate::panels::escape;
 
 /// How many are kept of those that are over.
@@ -138,9 +138,9 @@ impl News {
         self.now.iter().filter(|it| !muted.has(&it.name))
     }
 
-    /// Looks at the city again.
-    pub fn update(&mut self, city: &City) {
-        self.follow(troubles(city), city.tick);
+    /// Looks at the city again, of which `alerts` are all there are now.
+    pub fn update(&mut self, city: &City, alerts: &[Alert]) {
+        self.follow(troubles(city, alerts), city.tick);
     }
 
     fn follow(&mut self, troubles: Vec<Item>, tick: u64) {
@@ -242,11 +242,11 @@ fn past_html(item: &Item) -> String {
 }
 
 /// The troubles there are now, as if they had just come.
-fn troubles(city: &City) -> Vec<Item> {
+fn troubles(city: &City, alerts: &[Alert]) -> Vec<Item> {
     let since = city.tick;
-    let alerts = alerts(city).into_iter().map(|it| Item {
+    let alerts = alerts.iter().map(|it| Item {
         name: it.name.to_owned(),
-        text: it.text,
+        text: it.text.clone(),
         remedy: it.remedy,
         since,
         until: None,
@@ -267,6 +267,7 @@ fn troubles(city: &City) -> Vec<Item> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::alerts::alerts;
     use crate::overlays::{Layer, View};
 
     fn item(name: &str, text: &str) -> Item {
@@ -363,7 +364,7 @@ mod tests {
         let mut seen = std::collections::BTreeSet::new();
         for _ in 0..1_500 {
             city.step().unwrap();
-            news.update(&city);
+            news.update(&city, &alerts(&city));
             for it in news.now() {
                 seen.insert(it.name.split(':').next().unwrap().to_owned());
                 match it.remedy {

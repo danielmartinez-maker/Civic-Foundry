@@ -62,6 +62,10 @@ pub struct App {
     pub reading: Reading,
     /// How often the map was drawn.
     pub frames: u64,
+    /// The tick and the edit after which the page last read the city.
+    read_at: Option<(u64, u64)>,
+    /// How often the page read the city.
+    pub readings: u64,
     /// After a tick failed, until the player opens another city.
     pub is_broken: bool,
     /// The last group of ticks after which the panels were written.
@@ -146,6 +150,8 @@ pub fn start(city: City) -> Result<(), JsValue> {
         sound: Sound::new(storage::volume(), storage::sound_levels()),
         reading: Reading::kept(),
         frames: 0,
+        read_at: None,
+        readings: 0,
         is_broken: false,
         round: None,
         storage: Storage::default(),
@@ -345,20 +351,33 @@ impl App {
                 return;
             }
         }
-        self.show_hud();
         self.choose_map();
         self.draw(time);
         self.show_passersby();
         self.show_round();
         self.refresh_legend();
-        page::write(r#"[data-debug="traffic"]"#, &alerts::traffic(&self.city));
-        page::write("[data-toll-status]", &alerts::tolls(&self.city));
+        self.read_city();
         self.show_bonds();
-        self.tell_of_goals();
         self.tell_of_trouble();
         self.show_news();
-        self.show_undo();
         self.show_preview(time);
+    }
+
+    /// Writes what follows from the city alone. Ticks and edits are all that change it, and
+    /// there are many frames between them.
+    fn read_city(&mut self) {
+        let now = Some((self.city.tick, self.edits));
+        if self.read_at == now {
+            return;
+        }
+        self.read_at = now;
+        self.readings += 1;
+        self.show_hud();
+        page::write(r#"[data-debug="traffic"]"#, &alerts::traffic(&self.city));
+        page::write("[data-toll-status]", &alerts::tolls(&self.city));
+        self.tell_of_goals();
+        self.look_for_trouble();
+        self.show_undo();
     }
 
     /// Whether all went well.
