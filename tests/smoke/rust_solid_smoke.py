@@ -124,6 +124,15 @@ def check_keyboard(game: Game) -> None:
     page.keyboard.press("Enter")
     zones = {(it["x"], it["y"]): it["zone"] for it in game.save()["zoning"]["cells"]}
     assert zones.get((16, 11)) == zones.get((17, 11)) == "commercial", zones
+    # Every other tool marks a cell, too.
+    page.evaluate("document.querySelector('#world').focus()")
+    page.keyboard.press("i")
+    page.keyboard.press("Shift+ArrowRight")
+    x, y = game.state()["marked"]
+    page.keyboard.press("Enter")
+    assert game.state()["selected"] == {"x": x, "y": y} != {"x": 17, "y": 11}
+    page.keyboard.press("Escape")
+    assert game.state()["marked"] is None
 
 
 def check_camera(game: Game) -> None:

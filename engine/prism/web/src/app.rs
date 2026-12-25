@@ -82,6 +82,8 @@ pub struct App {
     /// The cells that the map highlights.
     pub path: Vec<Cell>,
     pub selected: Option<Cell>,
+    /// Where the keyboard would use the tool.
+    pub marked: Option<Cell>,
     /// Where the pointer is on the map, for the view in 3D, which marks that cell.
     pub pointed: Option<Point>,
     pub note: Note,
@@ -156,6 +158,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         gesture: None,
         path: Vec::new(),
         selected: None,
+        marked: None,
         pointed: None,
         note: Note::default(),
         offers: Offers::default(),

@@ -451,6 +451,122 @@ def cell_width(game) -> float:
     return game.on_page(10, 9)[0] - game.on_page(9, 9)[0]
 
 
+def check_keys() -> None:
+    """Players without a mouse build, look around and find out what each key does."""
+    with open_game(1100, 700, start="play-living") as game:
+        page = game.page
+        page.emulate_media(reduced_motion="reduce")
+        game.call("setSpeed", 0)
+        page.evaluate("() => document.activeElement.blur()")
+        name, hint = page.locator("[data-tool-name]"), page.locator("[data-tool-hint]")
+        note = page.get_by_test_id("edit-preview")
+        roads = lambda save: {(it["x"], it["y"]) for it in save["roads"]["cells"]}
+
+        def mark(cell: tuple[int, int]) -> None:
+            """Goes there with the arrows."""
+            page.keyboard.press("Shift+ArrowRight")
+            for _ in range(200):
+                x, y = game.state()["marked"]
+                if (x, y) == cell:
+                    return
+                if x != cell[0]:
+                    key = "ArrowRight" if x < cell[0] else "ArrowLeft"
+                else:
+                    key = "ArrowDown" if y < cell[1] else "ArrowUp"
+                page.keyboard.press(f"Shift+{key}")
+            raise AssertionError(f"{cell} is out of reach")
+
+        # A building: the note says what will come of it, and nothing is built before Enter.
+        before = game.save()
+        page.keyboard.press("h")
+        mark((50, 40))
+        expect(name).to_have_text("Hotel at 50, 40")
+        expect(note).to_contain_text("$45,000")
+        expect(hint).to_contain_text("Enter to go on, Esc to stop.")
+        assert game.save() == before, "marking a cell must not change the city"
+        x, y = game.call("point", 50, 40)
+        box = page.locator("#world").bounding_box()
+        assert 0 < x < box["width"] and 0 < y < box["height"], "the marked cell left the picture"
+        page.keyboard.press("Enter")
+        expect(page.locator("#notification")).to_contain_text("Hotel placed.")
+        assert game.save()["hotels"]["buildings"][0]["x"] == 50
+        page.keyboard.press("Control+z")
+        assert "hotels" not in game.save()
+
+        # A road needs a start and an end. Esc forgets the start first.
+        page.keyboard.press("r")
+        mark((50, 38))
+        old = roads(game.save())
+        page.keyboard.press("Enter")
+        page.keyboard.press("Shift+ArrowRight")
+        page.keyboard.press("Escape")
+        assert game.state()["marked"] == [51, 38]
+        assert roads(game.save()) == old
+        page.keyboard.press("Enter")
+        page.keyboard.press("Shift+ArrowRight")
+        page.keyboard.press("Shift+ArrowRight")
+        expect(hint).to_contain_text("Enter")
+        page.keyboard.press("Enter")
+        assert roads(game.save()) - old == {(51, 38), (52, 38), (53, 38)}, game.notice()
+        page.keyboard.press("Escape")
+        assert game.state()["marked"] is None
+        expect(name).to_have_text("Local road")
+
+        # The Inspector, and the mouse takes over when it moves.
+        page.keyboard.press("i")
+        mark((50, 41))
+        page.keyboard.press("Enter")
+        assert game.state()["selected"] == {"x": 50, "y": 41}
+        page.mouse.move(500, 300)
+        page.mouse.move(520, 310)
+        assert game.state()["marked"] is None
+
+        # Panels, time and the map.
+        page.keyboard.press("Shift+Digit5")
+        expect(page.locator("#dock-budget")).to_be_visible()
+        page.keyboard.press("Shift+Digit5")
+        expect(page.locator("#dock-budget")).to_be_hidden()
+        for key, speed in ((".", 1), (".", 2), (".", 4), (".", 4), (",", 2), (",", 1), (",", 0)):
+            page.keyboard.press(key)
+            assert game.state()["speed"] == speed, (key, speed)
+        zoom = game.state()["zoom"]
+        page.keyboard.press("+")
+        assert game.state()["zoom"] > zoom
+        page.keyboard.press("-")
+        assert abs(game.state()["zoom"] - zoom) < 0.01
+        page.keyboard.press("Control+s")
+        expect(page.locator("#notification")).to_contain_text("aved")
+
+        # Fields keep their keys.
+        page.keyboard.press("/")
+        page.keyboard.type("r.+?")
+        expect(page.locator("#search")).to_have_value("r.+?")
+        assert game.state()["speed"] == 0 and game.state()["tool"] == "inspect"
+        page.evaluate("() => document.activeElement.blur()")
+
+        # The list shows every key at any size, and can be read and closed without a mouse.
+        for percent in ("100", "150"):
+            for strength, limits in (("standard", (4.5, 3)), ("strong", (7, 4.5))):
+                page.get_by_test_id("text-size").select_option(percent)
+                page.get_by_test_id("contrast").select_option(strength)
+                page.evaluate("() => document.activeElement.blur()")
+                page.keyboard.press("?")
+                keys = page.locator("#keys")
+                expect(keys).to_be_visible()
+                box = keys.bounding_box()
+                assert box["x"] >= 0 and box["y"] >= 0, box
+                assert box["x"] + box["width"] <= 1100 and box["y"] + box["height"] <= 700, box
+                assert not low_contrast(page, *limits)
+                listed = page.get_by_test_id("key-list")
+                assert listed.evaluate("it => it.scrollWidth <= it.clientWidth"), percent
+                expect(listed.locator("dt")).to_have_count(58)
+                expect(page.get_by_test_id("close-keys")).to_be_in_viewport()
+                page.keyboard.press("r")
+                assert game.state()["tool"] == "inspect", "keys for the map work in the list"
+                page.keyboard.press("Escape")
+                expect(keys).to_be_hidden()
+
+
 def check_reading() -> None:
     """Players enlarge the texts and make them stand out. Nothing gets out of reach."""
     with open_game(1100, 700, start="play-living") as game:
@@ -1491,6 +1607,7 @@ def main() -> None:
     check_grants()
     check_petitions()
     check_carbon()
+    check_keys()
     check_reading()
     check_sounds()
     check_hotels()

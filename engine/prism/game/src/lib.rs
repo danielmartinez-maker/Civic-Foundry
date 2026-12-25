@@ -2,6 +2,7 @@
 
 pub mod alerts;
 pub mod inspect;
+pub mod keys;
 pub mod news;
 pub mod numbers;
 pub mod overlays;

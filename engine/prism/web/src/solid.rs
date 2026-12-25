@@ -259,6 +259,7 @@ impl App {
             return;
         }
         self.cancel_gesture();
+        self.unmark();
         self.pointed = None;
         if is_solid {
             self.look_from_flat();
@@ -327,7 +328,9 @@ impl App {
     fn marks(&self) -> OwnMarks {
         let builds = self.tool.tool != Tool::Inspect;
         // The camera and the city may move under a pointer that rests.
-        let pointed = self.pointed.filter(|_| builds && self.gesture.is_none());
+        let pointed = self
+            .pointed
+            .filter(|_| builds && self.gesture.is_none() && self.marked.is_none());
         let mut path = self.path.clone();
         if path.is_empty() {
             path = self.show.tracked_cells(&self.city);

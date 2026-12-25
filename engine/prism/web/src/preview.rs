@@ -35,13 +35,13 @@ impl App {
 
     /// Where the tool would be used if the player let go now.
     fn aim(&self) -> Option<(&'static str, [usize; 2], u64)> {
-        let end = self.pointed.and_then(|it| self.cell_on_map(it))?;
+        let pointed = || self.pointed.and_then(|it| self.cell_on_map(it));
+        let end = self.marked.or_else(pointed)?;
         let start = match self.gesture {
             None => end,
-            Some(Gesture::Road { start, .. }) => start,
-            Some(Gesture::Zone { pointer, start, .. }) if pointer.is_some() => start,
-            // The map moves, or the keyboard says where.
-            Some(_) => return None,
+            Some(Gesture::Road { start, .. } | Gesture::Zone { start, .. }) => start,
+            // The map moves.
+            Some(Gesture::Move { .. }) => return None,
         };
         let is_idle = menu::is_menu_open() || self.is_broken;
         (!is_idle).then(|| {
@@ -84,6 +84,11 @@ impl App {
             page::set_hidden(NOTE, preview.is_none());
             if let Some(preview) = preview {
                 page::write(NOTE, &preview.text);
+                if self.marked.is_some() && !matches!(self.gesture, Some(Gesture::Zone { .. })) {
+                    // Those who cannot see the note hear this.
+                    let hint = format!("{}. Enter to go on, Esc to stop.", preview.text);
+                    page::write("[data-tool-hint]", &hint);
+                }
                 if let Some(note) = page::find::<HtmlElement>(NOTE) {
                     page::set_class(&note, "refused", !preview.is_possible);
                 }
@@ -94,9 +99,13 @@ impl App {
         }
     }
 
-    /// On the side of the pointer where there is more room.
+    /// Beside the pointer or the marked cell, on the side where there is more room.
     fn place_note(&self) {
-        let (Some(at), Some(note)) = (self.pointed, page::find::<HtmlElement>(NOTE)) else {
+        let at = match self.marked {
+            Some(cell) => self.point_of(cell),
+            None => self.pointed,
+        };
+        let (Some(at), Some(note)) = (at, page::find::<HtmlElement>(NOTE)) else {
             return;
         };
         let is_left = at.x > self.middle().x;

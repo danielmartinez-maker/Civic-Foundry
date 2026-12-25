@@ -295,8 +295,29 @@
 .filtered .tool-tile[data-group="transit"] { --tile: #552da0; }
 .filtered .tool-tile[data-group="services"] { font-weight: 700; }
 
+/* What each key does */
+#keys {
+  margin: auto;
+  padding: 18px 24px;
+  width: min(1060px, calc(92 * var(--vw) / var(--size)));
+  max-height: calc(92 * var(--vh));
+}
+#keys[open] { display: flex; flex-direction: column; }
+#keys header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#keys header button { padding: 8px 16px; color: white; background: var(--cobalt-deep); border: 1px solid #9bc4da; border-radius: 10px; font: 750 16px/1.25 var(--text); }
+#keys header button:hover { background: var(--yellow); color: var(--ink); }
+#keys :is(button, .key-list):focus-visible { outline: 3px solid #0075ac; outline-offset: 2px; }
+.key-list { min-height: 0; overflow-y: auto; columns: 250px; column-gap: 28px; }
+.key-list section:not(:last-child) { break-inside: avoid; }
+.key-list h3 { margin: 12px 0 4px; font: 750 16px/1.25 var(--text); }
+.key-list dl { margin: 0; }
+.key-list dl div { display: flex; align-items: baseline; gap: 10px; padding: 3px 0; break-inside: avoid; font: 500 14px/1.35 var(--text); }
+.key-list dt { flex: none; min-width: 34px; }
+.key-list dd { margin: 0; }
+.key-list kbd { display: inline-block; box-sizing: border-box; min-width: 24px; padding: 1px 6px; text-align: center; color: var(--ink); background: #e2f1fa; border: 1px solid #9bc4da; border-radius: 4px; font: 700 13px/1.35 var(--text); }
+
 /* First launch and in-city lessons */
-#city-menu, .city-guide {
+#city-menu, #keys, .city-guide {
   background: var(--paper);
   color: var(--ink);
   border: 1px solid #a2d7ee;
@@ -312,8 +333,8 @@
   max-height: calc(92 * var(--vh));
   padding: clamp(20px, calc(4 * var(--vw)), 36px);
 }
-#city-menu::backdrop { background: #052945ba; backdrop-filter: blur(4px); }
-#city-menu h2, .city-guide h2 {
+#city-menu::backdrop, #keys::backdrop { background: #052945ba; backdrop-filter: blur(4px); }
+#city-menu h2, #keys h2, .city-guide h2 {
   margin: 4px 0 10px;
   color: var(--ink);
   font: 850 24px/1.1 var(--text);
@@ -473,7 +494,7 @@
 
 /* Texts and panels as large as the player wants. The map stays as it is. */
 .topbar, .rail, .drawer, .sidecar, .build-dock, .canvas-hint, .map-note, .notification,
-.city-guide, #city-menu { zoom: var(--size); }
+.city-guide, #city-menu, #keys { zoom: var(--size); }
 
 /* Keys stay as large as the tools that they are on. */
 .tool-tile kbd { zoom: calc(1 / var(--size)); }

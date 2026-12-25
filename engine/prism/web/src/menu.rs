@@ -2,6 +2,8 @@
 
 use prism_city::economy::names::Number;
 use prism_domain::transit::TransitMode;
+use prism_game::keys;
+use prism_game::panels::escape;
 use wasm_bindgen::JsCast;
 use web_sys::{
     Element, HtmlButtonElement, HtmlDetailsElement, HtmlDialogElement, HtmlElement,
@@ -113,6 +115,25 @@ pub fn is_menu_open() -> bool {
     page::find::<HtmlDialogElement>(MENU).is_some_and(|it| it.open())
 }
 
+/// Writes all keys into their window, once.
+fn write_keys() -> Option<HtmlDialogElement> {
+    let window = page::find::<HtmlDialogElement>("#keys")?;
+    let list = page::find::<Element>("[data-keys]")?;
+    if list.child_element_count() == 0 {
+        let mut html = String::new();
+        for section in keys::list() {
+            html += &format!("<section><h3>{}</h3><dl>", escape(section.title));
+            for (key, does) in section.keys {
+                let (key, does) = (escape(&key), escape(does));
+                html += &format!("<div><dt><kbd>{key}</kbd></dt><dd>{does}</dd></div>");
+            }
+            html += "</dl></section>";
+        }
+        list.set_inner_html(&html);
+    }
+    Some(window)
+}
+
 fn focus_map() {
     page::focus("#world");
 }
@@ -171,10 +192,24 @@ impl App {
         });
     }
 
+    /// Shows what all keys do. Esc closes it, too.
+    pub fn show_keys(&self) {
+        if let Some(window) = write_keys() {
+            // Fails if it is open already.
+            let _ = window.show_modal();
+        }
+    }
+
     /// What the buttons of the menu, the lessons and the page around the map do.
     pub fn do_action(&mut self, name: &str) {
         match name {
             "menu" => self.open_menu(false),
+            "keys" => self.show_keys(),
+            "close-keys" => {
+                if let Some(window) = page::find::<HtmlDialogElement>("#keys") {
+                    window.close();
+                }
+            }
             "close-panel" => {
                 let panel = self.panel.take();
                 self.open_panel(None);

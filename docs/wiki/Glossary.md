@@ -255,3 +255,5 @@
 **Petition** — what residents of a service district ask of the mayor, with their signatures. They remember until the next election whether a promise was kept.
 
 **Grant** — money from the region for something the city lacks. Half comes when the mayor accepts, half when the city has done it. If it is late, it pays the first half back.
+
+**Marked cell** — the cell that players without a mouse chose with Shift and the arrow keys. Enter uses the tool there.
