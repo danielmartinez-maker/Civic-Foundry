@@ -18,7 +18,7 @@ const FALL: f64 = 0.15;
 const FLOOR_REACH: f64 = 15.0;
 const RIVER_REACH: f64 = 1.1;
 const RIVER_DEPTH: f64 = 2.5;
-/// The column of the road into the valley. Its causeway is the only way over the river.
+/// The column of the road into the valley, which has the first bridge over the river.
 pub const VALLEY_ROAD: usize = 45;
 /// Where that road ends, north of the river.
 pub const VALLEY_ROAD_END: usize = 34;
@@ -171,7 +171,7 @@ pub fn mountain_valley() -> TerrainRaster {
 
     let mut water = vec![SurfaceWaterClass::None; WIDTH * HEIGHT];
     for (cell, &away) in away.iter().enumerate() {
-        if away <= RIVER_REACH && (cell % WIDTH).abs_diff(VALLEY_ROAD) > 1 {
+        if away <= RIVER_REACH {
             water[cell] = SurfaceWaterClass::River;
             elevation[cell] = floor_at(cell % WIDTH) - RIVER_DEPTH;
         } else {
@@ -225,7 +225,7 @@ mod tests {
             .fold(0xcbf2_9ce4_8422_2325_u64, |hash, &byte| {
                 (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
             });
-        assert_eq!(format!("{mark:016x}"), "314b0bce7f104aa4");
+        assert_eq!(format!("{mark:016x}"), "628af8546e43dee4");
     }
 
     #[test]
@@ -255,10 +255,7 @@ mod tests {
         };
         let mut before = f64::INFINITY;
         for x in 0..WIDTH {
-            let Some(level) = level(x) else {
-                assert!(x.abs_diff(VALLEY_ROAD) <= 1, "no river in column {x}");
-                continue;
-            };
+            let level = level(x).unwrap_or_else(|| panic!("no river in column {x}"));
             assert!(level < before, "the river rises in column {x}");
             before = level;
         }
@@ -274,6 +271,11 @@ mod tests {
             let kind = city.roads().cells()[y * WIDTH + VALLEY_ROAD];
             assert_eq!(kind, Some(RoadKind::Arterial), "at {y}");
         }
+        let water = &city.world.terrain().surface_water;
+        let wet = |y: &usize| water[y * WIDTH + VALLEY_ROAD] != 0;
+        let bridge: Vec<_> = (VALLEY_ROAD_END..HEIGHT).filter(wet).collect();
+        assert!((2..=4).contains(&bridge.len()), "{bridge:?}");
+        assert!(bridge[0] > VALLEY_ROAD_END + 1);
     }
 
     /// The road must be of use on both sides of the river.
