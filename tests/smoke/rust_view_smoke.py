@@ -176,6 +176,7 @@ def check_water(view: View) -> None:
 
 def check_bridge(view: View) -> None:
     """The river of the valley is on both sides of the street that crosses it."""
+    view.call("open_valley")
     for method, *values in (
         ("set_hour", 14), ("zoom", 0.45, 0, 0), ("look_at", 45, 46), ("turn", 1.2, -0.15),
     ):
