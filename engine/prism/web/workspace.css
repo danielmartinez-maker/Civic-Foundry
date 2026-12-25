@@ -112,8 +112,10 @@
   font-size: 14px;
   box-shadow: 0 2px 3px #00325266;
 }
+/* Above headings and buttons that scroll by. */
 .drawer .panel-close {
   position: absolute;
+  z-index: 1;
   top: 8px;
   right: 18px;
   width: auto;

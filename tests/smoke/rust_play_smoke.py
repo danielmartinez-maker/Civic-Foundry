@@ -7,7 +7,7 @@ import re
 
 from playwright.sync_api import expect
 
-from readable import PANELS, low_contrast, out_of_reach
+from readable import PANELS, covers_close, low_contrast, out_of_reach
 from rust_game import ROOT, open_game
 
 ROAD = '[data-testid="tool-road-local"]'
@@ -441,6 +441,8 @@ def check_reading() -> None:
                     faint, lost = low_contrast(page, *limits), out_of_reach(page)
                     assert not faint, f"{panel} {where}: {faint}"
                     assert not lost, f"{panel} {where}: {lost}"
+                    covers = covers_close(page)
+                    assert not covers, f"{panel} {where}: {covers} over Close"
                 for group in page.locator(".tool-filters button").all():
                     group.click()
                     name, lost = group.text_content(), out_of_reach(page)
