@@ -27,6 +27,7 @@ mod spatial;
 pub mod stadium;
 pub mod storm_crews;
 pub mod tolls;
+pub mod training;
 pub mod transit;
 pub mod travel;
 pub mod utility_condition;

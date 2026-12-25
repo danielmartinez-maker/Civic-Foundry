@@ -95,6 +95,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **The stadium.** `stadium` has its cell, `x` and `y`, the `price` of a ticket in dollars and, if there were any, up to five `matches`, oldest first: the `tick`, how many `people` watched and the two `goals`, those of the club first. A save without the field has no stadium, and a city without one leaves it out. A save is invalid if the stadium is off the map, on a road, on ground where nothing can be built, on a zone or on something else that stands there, if the price is not 10, 20, 30 or 40, if there are more than five matches, or if a match is not later than the one before, is later than the save, is at a tick that is not a multiple of 200, had more than 1,200 people or had more than five goals for a side. See [The stadium](TOU02_STADIUM.md).
 
+<a id="training"></a>
+
+**The college.** `training` has `graduates`, how many work who learned a trade and how many who have a degree, and `college`, if there is one: its cell, `x` and `y`, the `course`, `trades` or `degrees`, the number of `places` and how many `students` came the last time. Both numbers can have fractions, as a course takes several visits. Without a college but with graduates, only `college` is left out. A save without the field has neither, and a city without both leaves it out. A save is invalid if the college is off the map, on a road, on ground where nothing can be built, on a zone or on something else that stands there, if there are not 20, 40 or 80 places, if there were more students than places, or if a number is negative or above 1,000,000,000. See [The college](EDU02_COLLEGE.md).
+
 ## Road tolls
 
 ```ts

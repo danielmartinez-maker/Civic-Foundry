@@ -2,6 +2,7 @@
 
 use prism_city::bonds::TERMS;
 use prism_city::city::City;
+use prism_city::college::{COURSES, PLACES};
 use prism_city::economy::names::Number;
 use prism_city::festivals::{PRICES, days};
 use prism_city::hotels::HOTELS;
@@ -23,7 +24,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 28] = [
+const EDITS: [(&str, Edit); 29] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -36,6 +37,7 @@ const EDITS: [(&str, Edit); 28] = [
     ("grant", accept_grant),
     ("festival", plan_festival),
     ("stadium", run_stadium),
+    ("college", run_college),
     ("policy", set_policy),
     ("funding", set_funding),
     ("meters", set_meters),
@@ -175,6 +177,17 @@ fn run_stadium(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outco
     }
     let price = pick(random, &stadium::PRICES).ok_or("no price")?;
     city.set_match_price(price).map_err(refusal)
+}
+
+/// Builds it, or changes what it teaches.
+fn run_college(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
+    if city.training().college().is_none() {
+        let (x, y) = site(city, random, cell)?;
+        return city.place_college(x, y).map_err(refusal);
+    }
+    let course = pick(random, &COURSES).ok_or("no course")?;
+    let places = pick(random, &PLACES).ok_or("no places")?;
+    city.plan_courses(course, places).map_err(refusal)
 }
 
 fn build_hotel(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {

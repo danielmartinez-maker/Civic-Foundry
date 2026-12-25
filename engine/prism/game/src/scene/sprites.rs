@@ -474,6 +474,15 @@ impl Stand<'_> {
             let cell = it.cell();
             add("stadium", &self.place(cell), kind, cell, Block::Civic, 24.0);
         }
+        if let Some(it) = self.city.training().college() {
+            let kind = if self.art.is_rich() {
+                Kind::College
+            } else {
+                Kind::Civic(Civic::Service(ServiceKind::ElementarySchool))
+            };
+            let place = self.place(it.cell);
+            add("college", &place, kind, it.cell, Block::Civic, 30.0);
+        }
         for service in self.city.services().list() {
             let kind = Kind::Civic(Civic::Service(service.definition.kind));
             add("civic", &service.id, kind, service.cell, Block::Civic, 30.0);
@@ -556,6 +565,7 @@ impl Stand<'_> {
         taken.extend(city.parks().list().map(|it| it.0));
         taken.extend(city.hotels().list().map(|it| it.0));
         taken.extend(city.stadium().map(|it| it.cell()));
+        taken.extend(city.training().college().map(|it| it.cell));
         let forest = self.art.of(Kind::Plant(Plant::Large));
         let mut all = Vec::new();
         for (cell, road) in city.roads().cells().iter().enumerate() {

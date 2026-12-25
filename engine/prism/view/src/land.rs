@@ -247,6 +247,7 @@ fn built(city: &City) -> impl Iterator<Item = usize> {
         .chain(parks)
         .chain(hotels)
         .chain(city.stadium().map(|it| it.cell()))
+        .chain(city.training().college().map(|it| it.cell))
 }
 
 /// Goes through `b` and `c`, whose neighbors are `a` and `d`, without a bend.
