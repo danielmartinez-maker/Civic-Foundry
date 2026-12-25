@@ -29,6 +29,7 @@ use crate::map::{Cell, Gesture};
 use crate::menu::{self, Guide};
 use crate::page;
 use crate::preview::Note;
+use crate::reading::Reading;
 use crate::slots::{self, Slots};
 use crate::solid::Solid;
 use crate::sound::Sound;
@@ -58,6 +59,7 @@ pub struct App {
     /// The colors of map layers.
     pub colors: Colors,
     pub sound: Sound,
+    pub reading: Reading,
     /// How often the map was drawn.
     pub frames: u64,
     /// After a tick failed, until the player opens another city.
@@ -136,6 +138,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         is_always_day: storage::is_always_day(),
         colors: storage::colors(),
         sound: Sound::new(storage::volume()),
+        reading: Reading::kept(),
         frames: 0,
         is_broken: false,
         round: None,
@@ -293,6 +296,7 @@ impl App {
         if self.colors == Colors::Clear {
             page::set_value("#layer-colors", storage::CLEAR_COLORS);
         }
+        self.reading.show_choices();
         page::set_value("#volume", self.sound.volume().id());
         // Otherwise a menu that stays open replaces the last one with an untouched city.
         self.restart_autosave();

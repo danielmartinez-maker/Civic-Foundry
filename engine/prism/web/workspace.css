@@ -13,7 +13,12 @@
   --tomato: #ff826f;
   --display: var(--text);
   --shadow: 0 3px 10px #062a4859, inset 0 1px #ffffff70;
-  --sea: linear-gradient(#087eb6, #065585);
+  --sea: linear-gradient(#06699a, #054c78);
+  /* Set by the game: how many times as large as usual texts and panels are. */
+  --size: 1;
+  /* A hundredth of the window. Browsers enlarge the units of the window with the panels. */
+  --vw: calc(1vw / var(--size));
+  --vh: calc(1vh / var(--size));
   --glass: linear-gradient(#ffffff, #d9ecf6);
 }
 .topbar::after, .plate::before, .plate::after, .permit-head::after,
@@ -43,6 +48,9 @@
 .counter-money { flex: none; }
 .counter-money strong { color: #a4f7ae; }
 .counter em { font-size: 12px; }
+/* Lighter than the colors of tools, to be read on the bar. */
+.counter em[data-sign="up"] { color: #7ef0a5; }
+.counter em[data-sign="down"], .meter[data-low], .meter[data-low] strong { color: #ffb3a6; }
 .meter strong { font-size: 12px; }
 .meter-track, .meter-fill, .rci-bar { border-radius: 5px; }
 .speed-group, .top-actions { gap: 4px; }
@@ -94,7 +102,7 @@
   box-shadow: var(--shadow);
 }
 .drawer, .sidecar { top: 14px; bottom: 156px; }
-.drawer { left: 94px; width: min(380px, 42vw); }
+.drawer { left: 94px; width: min(380px, calc(42 * var(--vw))); }
 .dock-page { padding: 15px; min-width: 0; overflow-wrap: anywhere; }
 .dock-page h2 { font-size: 23px; text-transform: none; text-shadow: none; color: white; }
 .dock-page h3, .policy-heading, .dashboard-heading { font-size: 16px; }
@@ -163,7 +171,7 @@
   border: none;
   border-radius: 14px;
   white-space: normal;
-  max-width: min(900px, 95vw);
+  max-width: min(900px, calc(95 * var(--vw)));
   align-items: center;
 }
 .tool-caption strong { font-size: 14px; text-transform: none; flex: none; }
@@ -183,19 +191,19 @@
   justify-content: center;
   row-gap: 10px;
 }
-.tool-group { padding: 0 .45vw; }
+.tool-group { padding: 0 calc(.45 * var(--vw)); }
 .tool-group + .tool-group { border-left: 1px solid #ffffff55; }
-.tool-group-tiles { gap: .35vw; }
+.tool-group-tiles { gap: calc(.35 * var(--vw)); }
 .tool-tile {
-  width: clamp(30px, 2.4vw, 50px);
-  height: clamp(30px, 2.4vw, 50px);
+  width: clamp(30px / var(--size), 2.4 * var(--vw), 50px);
+  height: clamp(30px / var(--size), 2.4 * var(--vw), 50px);
   border-radius: 50%;
   background: linear-gradient(#ffffff42, transparent 65%), var(--tile);
   border: 2px solid #ffffffd9;
   box-shadow: inset 0 -3px #00375629, 0 2px 3px #08284866;
 }
 .tool-tile[data-group="demolish"] { background: #ffad3b; color: var(--ink); }
-.tool-tile[data-group="demolish"] svg.glyph { background: transparent; }
+.tool-tile[data-group="demolish"] svg.glyph { background: transparent; width: 60%; height: 60%; padding: 0; }
 .tool-tile svg.glyph { width: 60%; height: 60%; }
 .tool-tile kbd { right: -3px; bottom: -3px; border-radius: 8px; font: 700 10px var(--text); background: #0c3553; color: white; }
 .tool-tile:hover, .tool-tile.active {
@@ -240,7 +248,7 @@
 .tool-group:last-child .tool-tile::after, .tool-group:nth-last-child(2) .tool-tile::after,
 .top-actions [data-tooltip]::after { left: auto; right: 0; transform: none; }
 .game-shell button:focus-visible, .game-shell select:focus-visible { outline: 3px solid #ffea84; outline-offset: -3px; }
-@media (max-width: 1280px) {
+:where(:root[data-room~="width-1280"]) {
   .topbar { gap: 12px; }
   .counters { gap: 14px; }
   .tick-readout { display: block; }
@@ -249,14 +257,17 @@
   .canvas-hint { display: none; }
   .tool-tile kbd { display: block; }
 }
-@media (max-width: 980px) {
+:where(:root[data-room~="width-980"]) {
   .brand-plate { display: none; }
   .topbar { padding: 6px; gap: 6px; }
   .counter strong { font-size: 18px; }
-  .tool-tile { width: 2.8vw; height: 2.8vw; }
+  .tool-tile {
+    width: max(24px / var(--size), 2.4 * var(--vw));
+    height: max(24px / var(--size), 2.4 * var(--vw));
+  }
   .tool-tile kbd { display: none; }
   .filtered .tool-tile { width: 92px; }
-  .drawer { width: calc(100vw - 380px); }
+  .drawer { width: calc(100 * var(--vw) - 380px); }
   .tool-caption span { display: none; }
 }
 
@@ -275,8 +286,8 @@
 .tax-row[data-zone="commercial"] { --marker: var(--zone-c); }
 .tax-row[data-zone="industrial"] { --marker: var(--zone-i); }
 .filtered .tool-tile[data-tool="service-police"] { --tile: #1244a4; }
-.filtered .tool-tile[data-tool="service-hospital"] { --tile: #ae124a; }
-.filtered .tool-tile[data-group="transit"] { --tile: #5f35af; }
+.filtered .tool-tile[data-tool="service-hospital"] { --tile: #a40f44; }
+.filtered .tool-tile[data-group="transit"] { --tile: #552da0; }
 .filtered .tool-tile[data-group="services"] { font-weight: 700; }
 
 /* First launch and in-city lessons */
@@ -292,9 +303,9 @@
 }
 #city-menu {
   margin: auto;
-  width: min(440px, 92vw);
-  max-height: 92vh;
-  padding: clamp(20px, 4vw, 36px);
+  width: min(440px, calc(92 * var(--vw)));
+  max-height: calc(92 * var(--vh));
+  padding: clamp(20px, calc(4 * var(--vw)), 36px);
 }
 #city-menu::backdrop { background: #052945ba; backdrop-filter: blur(4px); }
 #city-menu h2, .city-guide h2 {
@@ -377,19 +388,19 @@
 .guide-actions button { flex: 1 0 auto; font-size: 14px; padding: 8px; max-width: 100%; }
 .guide-actions button:first-child { flex-basis: 100%; }
 .stage:has(.drawer:not([hidden])) .city-guide:not(.panel-guide) { display: none; }
-@media (max-width: 980px) {
+:where(:root[data-room~="width-980"]) {
   .city-guide { width: 245px; padding: 12px; font-size: 14px; }
 }
 
 .city-guide.panel-guide {
   left: auto;
   right: 12px;
-  width: min(278px, 33vw);
+  width: min(278px, calc(33 * var(--vw)));
   max-height: calc(100% - 170px);
 }
 .stage:has(.panel-guide:not([hidden])) .sidecar { visibility: hidden; }
 .drawer .guide-entry { margin: 0 0 12px; background: var(--glass); color: var(--ink); }
-@media (max-height: 700px) {
+:where(:root[data-room~="height-700"]) {
   #city-menu { padding: 18px 24px; }
   #city-menu h2 { font-size: 36px; }
   .menu-actions { margin: 12px 0; gap: 6px; }
@@ -448,3 +459,54 @@
 .goals { margin: 0; padding: 0; list-style: none; }
 .goals .legend { margin: 2px 0 8px; }
 [data-goals] h4 { margin: 10px 0 2px; font-size: 14px; }
+
+/* Texts and panels as large as the player wants. The map stays as it is. */
+.topbar, .rail, .drawer, .sidecar, .build-dock, .canvas-hint, .map-note, .notification,
+.city-guide, #city-menu { zoom: var(--size); }
+
+/* Keys stay as large as the tools that they are on. */
+.tool-tile kbd { zoom: calc(1 / var(--size)); }
+/* What is inspected stays readable beside the map layers. */
+.sidecar:has(#layer-options:not([hidden])) .permit { flex-shrink: 0; max-height: 60%; }
+:where(:root[data-room~="width-800"]) {
+  .tool-row { flex-wrap: wrap; justify-content: center; }
+  .tool-filters button { padding: 5px 8px; font-size: 13px; }
+  .undo { font-size: 0; gap: 0; }
+  .topbar { flex-wrap: wrap; }
+}
+:where(:root[data-room~="height-600"]) {
+  .rail { grid-template-columns: auto auto; border-radius: 24px; gap: 2px; padding: 4px; }
+  .rail-tab { width: 56px; height: 46px; }
+  .drawer { left: 140px; width: min(380px, 100 * var(--vw) - 426px); }
+  .drawer, .sidecar { bottom: 126px; }
+  .filtered.build-bar, .filtered .build-bar { gap: 6px 4px; }
+  .filtered :is(.tool-group:not([hidden]), .tool-group-tiles) { display: contents; }
+  .filtered .tool-tile { width: 92px; height: 40px; grid-template-columns: 20px 1fr; }
+  .stage:has(.filtered) :is(.drawer, .sidecar) { bottom: 184px; }
+}
+
+/* Strong contrast: plain dark or white panels with clear edges, and nothing faded. */
+:root[data-contrast="strong"] {
+  --ink: #001525;
+  --ink-soft: #001525;
+  --cobalt: #00406b;
+  --cobalt-deep: #00304f;
+  --well: #001525;
+  --cream-dim: #fff;
+  --paper: #fff;
+  --paper-rule: #001525;
+  --yellow: #ffec8f;
+  --shadow: 0 0 0 1px #001525;
+  --sea: linear-gradient(#00263d, #00263d);
+  --glass: linear-gradient(#fff, #fff);
+}
+[data-contrast="strong"] :is(.topbar, .rail, .tool-caption, .tool-filters, .canvas-hint, .map-note) {
+  background: #00263d;
+}
+[data-contrast="strong"] :is(.topbar, .rail, .drawer, .permit, .layers, .build-bar, .tool-caption, .city-guide, .map-note) {
+  border: 2px solid #fff;
+}
+[data-contrast="strong"] :is(.permit, .city-guide) { border-color: #001525; }
+[data-contrast="strong"] .rail-count { background: #8c0f0a; }
+[data-contrast="strong"] .filtered .tool-tile { background: #00263d; color: #fff; }
+[data-contrast="strong"] .search-results small { opacity: 1; }

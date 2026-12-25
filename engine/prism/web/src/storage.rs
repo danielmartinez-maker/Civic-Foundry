@@ -4,6 +4,7 @@ use js_sys::futures::{JsFuture, spawn_local};
 use js_sys::{Array, Function, JsString, Reflect, Uint8Array};
 use prism_city::city::{City, CityError};
 use prism_game::news::Muted;
+use prism_game::reading::{Contrast, Size};
 use prism_game::scene::palette::Colors;
 use prism_game::sound::Volume;
 use wasm_bindgen::{JsCast, JsValue};
@@ -21,6 +22,8 @@ const PACKED: &str = "civic-foundry-save-compressed";
 const DAYLIGHT: &str = "civic-foundry-daylight";
 const LAYER_COLORS: &str = "civic-foundry-layer-colors";
 pub const CLEAR_COLORS: &str = "clear";
+const TEXT_SIZE: &str = "civic-foundry-text-size";
+const CONTRAST: &str = "civic-foundry-contrast";
 const MUTED_NEWS: &str = "civic-foundry-muted-news";
 pub const ALWAYS_DAY: &str = "always-day";
 const VOLUME: &str = "civic-foundry-volume";
@@ -124,6 +127,32 @@ pub fn keep_colors(colors: Colors) {
             Colors::Clear => browser.set_item(LAYER_COLORS, CLEAR_COLORS),
             Colors::Usual => browser.remove_item(LAYER_COLORS),
         };
+    }
+}
+
+/// How large the player wants texts and panels.
+pub fn text_size() -> Size {
+    let kept = kept(TEXT_SIZE);
+    kept.and_then(|it| Size::of_id(&it)).unwrap_or_default()
+}
+
+pub fn keep_text_size(size: Size) {
+    keep_choice(TEXT_SIZE, size.id());
+}
+
+/// How much the player wants texts and panels to stand out.
+pub fn contrast(wants_more: bool) -> Contrast {
+    Contrast::chosen(kept(CONTRAST).as_deref(), wants_more)
+}
+
+pub fn keep_contrast(contrast: Contrast) {
+    keep_choice(CONTRAST, contrast.id());
+}
+
+fn keep_choice(name: &str, id: &str) {
+    // Without storage, it holds until the game is closed.
+    if let Some(browser) = browser() {
+        let _ = browser.set_item(name, id);
     }
 }
 

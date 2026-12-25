@@ -10,4 +10,4 @@ Many map layers go from red to green, which a lot of people cannot tell apart. W
 
 **Who owns it.** `Colors` in `engine/prism/game/src/scene/palette.rs` has the colors, the stripes and the words for the legend, and `charts.rs` draws with them. The browser keeps the choice for all cities. Saves and the simulation do not know about it.
 
-**Not there yet.** Larger texts and panels, and more contrast in the panels themselves.
+Texts and panels have [choices of their own](UX05_READABLE_PANELS.md).

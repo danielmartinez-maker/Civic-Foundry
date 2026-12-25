@@ -101,8 +101,14 @@ impl App {
         };
         let is_left = at.x > self.middle().x;
         page::set_class(&note, "before", is_left);
+        // Browsers enlarge its place with it.
+        let factor = self.reading.size.factor();
         // The page may refuse, and then the note stays where it was.
-        let _ = note.style().set_property("left", &format!("{}px", at.x));
-        let _ = note.style().set_property("top", &format!("{}px", at.y));
+        let _ = note
+            .style()
+            .set_property("left", &format!("{}px", at.x / factor));
+        let _ = note
+            .style()
+            .set_property("top", &format!("{}px", at.y / factor));
     }
 }

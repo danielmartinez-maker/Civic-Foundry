@@ -3,6 +3,7 @@
 
 use js_sys::Uint8Array;
 use js_sys::futures::{JsFuture, spawn_local};
+use prism_game::reading::{Contrast, Size};
 use prism_game::scene::palette::Colors;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::convert::FromWasmAbi;
@@ -108,6 +109,15 @@ pub fn wire(app: &Shared) -> Result<(), JsValue> {
         "visibilitychange",
         |app: &mut App, _: &Event| {
             app.sound.follow_page();
+        },
+    )?;
+
+    on(
+        app,
+        &page::window(),
+        "resize",
+        |app: &mut App, _: &Event| {
+            app.reading.show();
         },
     )?;
 
@@ -275,6 +285,18 @@ fn change(app: &mut App, control: &Element) {
         }
         if list.id() == "volume" {
             app.choose_volume(&list.value());
+            return;
+        }
+        if list.id() == "text-size" {
+            app.reading.size = Size::of_id(&list.value()).unwrap_or_default();
+            storage::keep_text_size(app.reading.size);
+            app.reading.show();
+            return;
+        }
+        if list.id() == "contrast" {
+            app.reading.contrast = Contrast::chosen(Some(&list.value()), false);
+            storage::keep_contrast(app.reading.contrast);
+            app.reading.show();
             return;
         }
         if list.id() == "layer-colors" {
