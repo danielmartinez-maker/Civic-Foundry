@@ -474,14 +474,23 @@
   .undo { font-size: 0; gap: 0; }
   .topbar { flex-wrap: wrap; }
 }
+/* The largest group needs two rows, and all panels have to stay in reach above them. */
+:where(:root[data-room~="width-980"]) {
+  .filtered .tool-tile { grid-template-columns: 20px 1fr; }
+}
+:where(:root[data-room~="height-700"]) {
+  .rail-tab { height: 50px; }
+  .filtered.build-bar, .filtered .build-bar { gap: 6px 4px; }
+  .filtered :is(.tool-group:not([hidden]), .tool-group-tiles) { display: contents; }
+  .filtered .tool-tile { height: 40px; }
+  .stage:has(.filtered) :is(.drawer, .sidecar) { bottom: 194px; }
+}
 :where(:root[data-room~="height-600"]) {
   .rail { grid-template-columns: auto auto; border-radius: 24px; gap: 2px; padding: 4px; }
   .rail-tab { width: 56px; height: 46px; }
   .drawer { left: 140px; width: min(380px, 100 * var(--vw) - 426px); }
   .drawer, .sidecar { bottom: 126px; }
-  .filtered.build-bar, .filtered .build-bar { gap: 6px 4px; }
-  .filtered :is(.tool-group:not([hidden]), .tool-group-tiles) { display: contents; }
-  .filtered .tool-tile { width: 92px; height: 40px; grid-template-columns: 20px 1fr; }
+  .filtered .tool-tile { width: 92px; grid-template-columns: 20px 1fr; }
   .stage:has(.filtered) :is(.drawer, .sidecar) { bottom: 184px; }
 }
 

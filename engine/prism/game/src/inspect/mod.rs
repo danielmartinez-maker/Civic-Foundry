@@ -11,6 +11,7 @@ mod ground;
 mod homes;
 mod hotel;
 pub mod journey;
+pub mod library;
 pub mod parcel;
 mod park;
 mod project;
@@ -71,6 +72,9 @@ pub fn cell(city: &mut City, cell: usize) -> Inspection {
     }
     if let Some(it) = city.training().college().filter(|it| it.cell == cell) {
         return college::college(city, it);
+    }
+    if let Some(it) = city.libraries().at(cell).copied() {
+        return library::library(city, cell, &it);
     }
     match city.roads().cells()[cell] {
         Some(road) => ground::road(city, cell, road),

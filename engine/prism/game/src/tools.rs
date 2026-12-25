@@ -38,6 +38,7 @@ pub enum Tool {
     Hotel(HotelKind),
     Stadium,
     College,
+    Library,
     Stop(StopKind),
     Depot(DepotKind),
     Bulldoze,
@@ -62,7 +63,7 @@ const fn spec(tool: Tool, id: &'static str, label: &'static str, key: char) -> T
 }
 
 /// In the order of the toolbar.
-pub const TOOLS: [ToolSpec; 32] = [
+pub const TOOLS: [ToolSpec; 33] = [
     spec(Tool::Inspect, "inspect", "Inspect", 'I'),
     spec(Tool::Road(RoadKind::Local), "road-local", "Local road", 'R'),
     spec(
@@ -159,6 +160,7 @@ pub const TOOLS: [ToolSpec; 32] = [
         '9',
     ),
     spec(Tool::College, "college", "College", 'X'),
+    spec(Tool::Library, "library", "Library", 'V'),
     spec(
         Tool::Park(ParkKind::PocketPark),
         "park-pocket",
@@ -243,6 +245,9 @@ pub fn apply(city: &mut City, tool: Tool, cell: usize) -> Result<(), &'static st
         Tool::College => city
             .place_college(x, y)
             .map_err(|refusal| place_refusal(refusal, "no more colleges")),
+        Tool::Library => city
+            .place_library(x, y)
+            .map_err(|refusal| place_refusal(refusal, "no more libraries")),
         Tool::Stop(kind) => city
             .place_stop(kind, x, y)
             .map_err(|refusal| place_refusal(refusal, "transit stop ID space exhausted")),

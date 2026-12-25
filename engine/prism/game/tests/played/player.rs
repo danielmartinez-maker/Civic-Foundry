@@ -6,6 +6,7 @@ use prism_city::college::{COURSES, PLACES};
 use prism_city::economy::names::Number;
 use prism_city::festivals::{PRICES, days};
 use prism_city::hotels::HOTELS;
+use prism_city::libraries::HOURS;
 use prism_city::parks::PARKS;
 use prism_city::services::DEPARTMENTS;
 use prism_city::stadium;
@@ -24,7 +25,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 30] = [
+const EDITS: [(&str, Edit); 31] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -39,6 +40,7 @@ const EDITS: [(&str, Edit); 30] = [
     ("festival", plan_festival),
     ("stadium", run_stadium),
     ("college", run_college),
+    ("library", run_library),
     ("policy", set_policy),
     ("funding", set_funding),
     ("meters", set_meters),
@@ -198,6 +200,18 @@ fn run_college(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outco
     let course = pick(random, &COURSES).ok_or("no course")?;
     let places = pick(random, &PLACES).ok_or("no places")?;
     city.plan_courses(course, places).map_err(refusal)
+}
+
+/// Builds one, or changes how long one is open.
+fn run_library(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
+    let libraries: Vec<_> = city.libraries().list().map(|it| it.0).collect();
+    if libraries.len() < 2 {
+        let (x, y) = site(city, random, cell)?;
+        return city.place_library(x, y).map_err(refusal);
+    }
+    let library = pick(random, &libraries).ok_or("no library")?;
+    let hours = pick(random, &HOURS).ok_or("no hours")?;
+    city.set_library_hours(library, hours).map_err(refusal)
 }
 
 fn build_hotel(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
