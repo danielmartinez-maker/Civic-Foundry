@@ -36,7 +36,8 @@ pub fn premium(cover: Cover, at_risk: impl IntoIterator<Item = (f64, f64)>) -> f
     let weighed = at_risk
         .into_iter()
         .map(|(floor, depth)| floor * depth.clamp(0.0, 1.0));
-    weighed.sum::<f64>() * PREMIUM * share(cover)
+    // A sum of nothing would be -0.
+    weighed.fold(0.0, |sum, it| sum + it) * PREMIUM * share(cover)
 }
 
 /// Saved insurance that cannot be.

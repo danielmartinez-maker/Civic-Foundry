@@ -32,7 +32,7 @@ pub fn status(city: &City) -> String {
     }
     if let Some((cover, tick)) = insurance.coming() {
         text.push(format!(
-            "In {}, they cover {} the damage for {} a month.",
+            "In {}, insurers cover {} the damage for {} a month.",
             ticks(tick - city.tick),
             part(cover),
             price(cover)
@@ -86,7 +86,7 @@ mod tests {
         }
         let text = status(&city);
         assert!(
-            text.starts_with("In 140 ticks, they cover 50% of the damage for $"),
+            text.starts_with("In 140 ticks, insurers cover 50% of the damage for $0 a month."),
             "{text}"
         );
         while city.tick < 150 {
@@ -100,7 +100,7 @@ mod tests {
         city.insure_against_floods(Cover::Full);
         let text = status(&city);
         assert!(
-            text.contains("In 150 ticks, they cover all the damage"),
+            text.contains("In 150 ticks, insurers cover all the damage"),
             "{text}"
         );
         let dry = City::starter().ok().unwrap();

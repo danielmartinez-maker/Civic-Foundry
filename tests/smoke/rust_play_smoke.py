@@ -1229,7 +1229,7 @@ def check_floods() -> None:
         expect(told).to_contain_text("Insurers would repair")
         insurance.select_option("half")
         expect(page.locator("#notification")).to_contain_text("in 150 ticks")
-        expect(told).to_contain_text("In 150 ticks, they cover 50% of the damage")
+        expect(told).to_contain_text("In 150 ticks, insurers cover 50% of the damage for $0 a month.")
         save = game.save()
         assert save["floodInsurance"]["coming"]["cover"] == "half"
         game.load(save)
