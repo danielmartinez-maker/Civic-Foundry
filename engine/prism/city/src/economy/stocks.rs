@@ -11,6 +11,9 @@ pub const COMMODITIES: [Commodity; 3] = [
     Commodity::ConsumerGoods,
 ];
 
+/// Enough for wages, rent and taxes, also in shops that lack some workers.
+const SHOP_MARKUP: f64 = 1.75;
+
 /// What a unit usually costs.
 pub fn price(commodity: Commodity) -> f64 {
     match commodity {
@@ -18,6 +21,11 @@ pub fn price(commodity: Commodity) -> f64 {
         Commodity::ManufacturedGoods => 16.0,
         Commodity::ConsumerGoods => 24.0,
     }
+}
+
+/// What shops ask for a unit. They live from what is above the price that they pay.
+pub fn shop_price(commodity: Commodity) -> f64 {
+    price(commodity) * SHOP_MARKUP
 }
 
 /// What a firm holds before it opens.
@@ -75,6 +83,12 @@ impl Stocks {
             missing += f64::max(0.0, stock.target_stock - stock.on_hand);
         }
         if target == 0.0 { 0.0 } else { missing / target }
+    }
+
+    /// What the goods cost those who hold them. Work adds no value until they are sold.
+    pub fn cost(&self, trade: &Trade) -> f64 {
+        let units = COMMODITIES.map(|commodity| f64::max(0.0, self.get(commodity).on_hand));
+        units.iter().sum::<f64>() * price(trade.consumes.commodity)
     }
 
     pub fn value(&self) -> f64 {
@@ -261,6 +275,19 @@ mod tests {
         firm.stocks.put(Commodity::ManufacturedGoods, 89.0);
         assert_eq!(firm.work(&GOOD).units, 1.0);
         assert_eq!(firm.stocks.get(Commodity::IndustrialInputs).on_hand, 9.0);
+    }
+
+    #[test]
+    fn work_does_not_change_what_goods_cost() {
+        let mut firm = firm(FirmKind::WholesaleLogistics);
+        firm.stocks.prepare(firm.trade());
+        firm.stocks.put(Commodity::ManufacturedGoods, 10.0);
+        assert_eq!(firm.stocks.cost(firm.trade()), 160.0);
+        assert_eq!(firm.work(&GOOD).units, 2.0);
+        assert_eq!(firm.stocks.cost(firm.trade()), 160.0);
+        assert!(firm.stocks.value() > 160.0);
+        firm.stocks.take(Commodity::ConsumerGoods, 2.0);
+        assert_eq!(firm.stocks.cost(firm.trade()), 128.0);
     }
 
     #[test]

@@ -198,3 +198,12 @@ The current Urban Fabric tranche requires:
 - redevelopment cannot bypass relocation safeguards;
 - Save V9 continuation preserves canonical parcel and building identity;
 - ordinary rendering/UI activity cannot mutate simulation authority.
+
+## Profits of firms
+
+Firms settle their books every 250 ticks. Their profit is what they sold, less the goods that are gone, wages, rent, utilities, water, freight, taxes and interest.
+
+- **Goods in stock are no loss.** A firm that opens fills its store first, often on credit. That costs money, but the goods are still there. They become a cost once they are sold, used up or gone bad. Work adds no value to goods until they are sold.
+- **Shops ask 75% more than they pay.** From that they pay wages, rent and taxes. Other firms sell at fixed prices: $8 for industrial inputs, $16 for manufactured goods and $24 for consumer goods.
+
+A firm of any kind with all workers, good services and enough goods earns more than it spends, before freight. For factories and warehouses little is left, so those with vacancies, poor services or long ways still lose money and close in the end. Shops can stand more.
