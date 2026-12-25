@@ -182,6 +182,8 @@
 
 **Council limit** — what the council imposes when the mayor loses an election: no tax rates above those of that day and no new bonds, until the next election.
 
+**Election campaign** — what the mayor can pay for in the six months before an election: one topic counts twice when people vote.
+
 **City news** — the list of all problems a city has now, and of those that are over.
 
 **Difficulty** — how much money a new city has and how often trouble comes to it: easy, normal or hard. In the sandbox, money does not run out and there is no such trouble.

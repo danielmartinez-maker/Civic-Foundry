@@ -12,7 +12,7 @@ use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
 use crate::cooling_centers::SavedCoolingCenters;
 use crate::difficulty::Difficulty;
 use crate::economy::{Employment, SavedAccounts, SavedEconomy, SavedUnemployment};
-use crate::elections::SavedElection;
+use crate::elections::{SavedCampaign, SavedElection};
 use crate::error::P2AError;
 use crate::flu::SavedFlu;
 use crate::goals::SavedGoals;
@@ -237,6 +237,9 @@ pub struct SavedCity {
     /// Absent if there never was one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub elections: Option<Vec<SavedElection>>,
+    /// Absent unless the mayor campaigns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign: Option<SavedCampaign>,
     #[serde(default)]
     pub water_supply: Option<Levels<StoredWater>>,
     #[serde(default)]
@@ -1375,6 +1378,7 @@ pub struct ImportedCity {
     pub parks: Vec<SavedPark>,
     pub bonds: Vec<SavedBond>,
     pub elections: Vec<SavedElection>,
+    pub campaign: Option<SavedCampaign>,
     pub water_charges: Option<SavedWaterCharges>,
     pub cooling_centers: Option<SavedCoolingCenters>,
     pub difficulty: Difficulty,
@@ -1660,6 +1664,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         parks: save.parks.unwrap_or_default(),
         bonds: save.bonds.unwrap_or_default(),
         elections: save.elections.unwrap_or_default(),
+        campaign: save.campaign,
         water_charges: save.water_charges,
         cooling_centers: save.cooling_centers,
         difficulty: save.difficulty,

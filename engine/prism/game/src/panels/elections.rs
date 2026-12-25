@@ -13,11 +13,11 @@ const TICKS_PER_MONTH: u64 = 50;
 /// The results that the panel shows.
 const SHOWN: usize = 5;
 
-fn share(part: f64, all: f64) -> String {
+pub(super) fn share(part: f64, all: f64) -> String {
     percent(if all > 0.0 { part / all } else { 0.0 })
 }
 
-fn months(ticks: u64) -> String {
+pub(super) fn months(ticks: u64) -> String {
     match ticks.div_ceil(TICKS_PER_MONTH) {
         1 => "1 month".to_owned(),
         months => format!("{months} months"),

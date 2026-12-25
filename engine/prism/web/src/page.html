@@ -118,6 +118,26 @@
         <h2>City</h2>
         <p class="legend" data-difficulty-status data-testid="difficulty-status"></p>
         <section class="economy-summary" aria-label="Public opinion"><h3>Public opinion</h3><div data-opinion data-testid="public-opinion"></div></section>
+        <section class="economy-summary" aria-label="Election campaign"><h3>Election campaign</h3>
+          <p class="legend">Pay to talk about one topic. People then care twice as much about it when they vote, so choose what the city does well.</p>
+          <label class="field-row">
+            <span>Topic</span>
+            <select data-campaign-topic data-testid="campaign-topic">
+              <option value="work">Work</option>
+              <option value="homes">The cost of homes</option>
+              <option value="safety">Safety</option>
+              <option value="health">Healthcare</option>
+              <option value="schools">Schools</option>
+              <option value="waste">Waste collection</option>
+              <option value="supply">Power and water</option>
+              <option value="travel">Getting around</option>
+              <option value="parks">Parks</option>
+              <option value="taxes">Taxes and charges</option>
+            </select>
+          </label>
+          <p data-campaign-offer data-testid="campaign-offer"></p>
+          <button class="action-btn" type="button" data-action="start-campaign">Start campaign</button>
+        </section>
         <section class="economy-summary" aria-label="Goals"><h3>Goals</h3><div data-goals data-testid="goals"></div></section>
         <section class="economy-summary" aria-label="Weather"><h3>Weather</h3><div data-weather data-testid="weather"></div>
           <label class="field-row">
