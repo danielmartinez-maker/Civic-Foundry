@@ -41,8 +41,8 @@ pub struct Painter {
     /// Bytes of vertices and corners that are there.
     loaded: [usize; 2],
     things: wgpu::Buffer,
-    ground: wgpu::Buffer,
-    water: wgpu::Buffer,
+    /// The ground and the water of the map, and beyond it.
+    surfaces: [[wgpu::Buffer; 2]; 2],
     plot: wgpu::Buffer,
     /// Lines and symbols of a layer, and how many corners they have.
     lines: (wgpu::Buffer, u32),
@@ -421,8 +421,8 @@ impl Painter {
             vertices: buffer((&device, &queue), &[], Use::VERTEX),
             corners: buffer((&device, &queue), &[], Use::INDEX),
             things: room(&device, 1 << 16, Use::VERTEX),
-            ground: buffer((&device, &queue), &[], Use::VERTEX),
-            water: buffer((&device, &queue), &[], Use::VERTEX),
+            surfaces: [(); 2]
+                .map(|()| [(); 2].map(|()| buffer((&device, &queue), &[], Use::VERTEX))),
             plot: buffer((&device, &queue), &plot, Use::INDEX),
             lines: (buffer((&device, &queue), &[], Use::VERTEX), 0),
             group: None,
@@ -454,6 +454,7 @@ impl Painter {
     pub fn open(&mut self, view: &View) {
         self.load_models(&view.stock, true);
         self.load_land(view);
+        self.load_surface(1, &view.land.beyond.surface);
         self.load_overlay(view);
     }
 
@@ -461,6 +462,9 @@ impl Painter {
     pub fn load(&mut self, view: &View, changes: Changes) {
         if changes.models {
             self.load_models(&view.stock, false);
+        }
+        if changes.beyond {
+            self.load_surface(1, &view.land.beyond.surface);
         }
         if changes.land {
             self.load_land(view);
@@ -473,21 +477,16 @@ impl Painter {
     }
 
     fn load_land(&mut self, view: &View) {
-        let surface = Surface::of(&view.land, &view.plots);
-        for (old, bytes) in [
-            (&mut self.ground, &surface.ground),
-            (&mut self.water, &surface.water),
-        ] {
-            swap(
-                old,
-                buffer(
-                    (&self.device, &self.queue),
-                    bytes,
-                    wgpu::BufferUsages::VERTEX,
-                ),
-            );
-        }
+        self.load_surface(0, &Surface::of(&view.land, &view.plots));
         self.load_covers(view);
+    }
+
+    fn load_surface(&mut self, which: usize, surface: &Surface) {
+        let card = (&self.device, &self.queue);
+        let olds = self.surfaces[which].iter_mut();
+        for (old, bytes) in olds.zip([&surface.ground, &surface.water]) {
+            swap(old, buffer(card, bytes, wgpu::BufferUsages::VERTEX));
+        }
     }
 
     /// Only what marks the cells of the same land.
@@ -746,19 +745,25 @@ impl Painter {
             } else {
                 &self.pipes.ground
             });
-            on.set_vertex_buffer(0, self.ground.slice(..));
+            let [[ground, water], [ground_beyond, water_beyond]] = &self.surfaces;
             on.set_index_buffer(self.plot.slice(..), wgpu::IndexFormat::Uint16);
             let base = |plot: usize| (plot * CORNERS) as i32;
-            for &(plot, level) in &pass.plots {
-                draw(&mut on, self.triangles.levels[level], base(plot), 0..1);
+            for (surface, plots) in [(ground, &pass.plots), (ground_beyond, &pass.beyond)] {
+                on.set_vertex_buffer(0, surface.slice(..));
+                for &(plot, level) in plots {
+                    draw(&mut on, self.triangles.levels[level], base(plot), 0..1);
+                }
             }
             if shadow.is_none() {
                 on.set_pipeline(&self.pipes.sky);
                 on.draw(0..3, 0..1);
                 on.set_pipeline(&self.pipes.water);
-                on.set_vertex_buffer(0, self.water.slice(..));
-                for &(plot, _) in &pass.plots {
-                    if view.plots[plot].has_water {
+                for (surface, seen, all) in [
+                    (water, &pass.plots, &view.plots),
+                    (water_beyond, &pass.beyond, &view.land.beyond.plots),
+                ] {
+                    on.set_vertex_buffer(0, surface.slice(..));
+                    for &(plot, _) in seen.iter().filter(|(plot, _)| all[*plot].has_water) {
                         draw(&mut on, self.triangles.flat, base(plot), 0..1);
                     }
                 }
