@@ -76,7 +76,7 @@ OFF_SCREEN = """
     return { width, height, row, isBlueFirst: format.startsWith("bgra"), bytes: btoa(text) };
   };
 """
-SHEETS = 35
+SHEETS = 36
 STANDS_STILL = (
     "() => window.__civicApp && !JSON.parse(window.__civicApp.state()).isChanging"
 )
