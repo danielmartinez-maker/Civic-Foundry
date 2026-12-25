@@ -6,7 +6,7 @@ use prism_city::city::{City, CityError};
 use prism_game::news::Muted;
 use prism_game::reading::{Contrast, Size};
 use prism_game::scene::palette::Colors;
-use prism_game::sound::Volume;
+use prism_game::sound::{GROUPS, Group, Levels, Volume};
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::Storage as BrowserStorage;
 
@@ -170,6 +170,22 @@ pub fn keep_volume(volume: Volume) {
             _ => browser.set_item(VOLUME, volume.id()),
         };
     }
+}
+
+/// How loud the player wants each kind of sound.
+pub fn sound_levels() -> Levels {
+    let mut levels = Levels::default();
+    for group in GROUPS {
+        let kept = kept(&format!("{VOLUME}-{}", group.id()));
+        if let Some(volume) = kept.and_then(|it| Volume::of_id(&it)) {
+            levels.set(group, volume);
+        }
+    }
+    levels
+}
+
+pub fn keep_sound_level(group: Group, volume: Volume) {
+    keep_choice(&format!("{VOLUME}-{}", group.id()), volume.id());
 }
 
 /// The kinds of news that the player muted. They go for all cities in this browser.

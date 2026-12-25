@@ -596,6 +596,45 @@
               <option value="loud">Loud</option>
             </select>
           </label>
+          <details class="sound-groups">
+            <summary data-testid="sound-groups">Kinds of sound</summary>
+            <label class="layer-row">
+              <span>Traffic</span>
+              <select data-sound-group="traffic" data-testid="volume-traffic" title="Cars, buses, trucks and trams">
+                <option value="off">Off</option>
+                <option value="quiet">Quiet</option>
+                <option value="medium">Medium</option>
+                <option value="loud" selected>Full</option>
+              </select>
+            </label>
+            <label class="layer-row">
+              <span>Building sites</span>
+              <select data-sound-group="works" data-testid="volume-works" title="Buildings under construction">
+                <option value="off">Off</option>
+                <option value="quiet">Quiet</option>
+                <option value="medium">Medium</option>
+                <option value="loud" selected>Full</option>
+              </select>
+            </label>
+            <label class="layer-row">
+              <span>People</span>
+              <select data-sound-group="people" data-testid="volume-people" title="Everybody who walks">
+                <option value="off">Off</option>
+                <option value="quiet">Quiet</option>
+                <option value="medium">Medium</option>
+                <option value="loud" selected>Full</option>
+              </select>
+            </label>
+            <label class="layer-row">
+              <span>Weather</span>
+              <select data-sound-group="weather" data-testid="volume-weather" title="Rain and wind">
+                <option value="off">Off</option>
+                <option value="quiet">Quiet</option>
+                <option value="medium">Medium</option>
+                <option value="loud" selected>Full</option>
+              </select>
+            </label>
+          </details>
           <label class="layer-row">
             <span>Text size</span>
             <select id="text-size" data-testid="text-size" title="Makes texts and panels larger, and not the map">
