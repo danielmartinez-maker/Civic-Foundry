@@ -206,6 +206,7 @@ impl City {
             flu: self.flu.saved(self.world.terrain().grid.width),
             goals: self.goals.saved(),
             grants: self.grants.saved(),
+            petitions: self.petitions.saved(),
             festivals: self.festivals.saved(self.world.terrain().grid.width),
             stadium: {
                 let width = self.world.terrain().grid.width;

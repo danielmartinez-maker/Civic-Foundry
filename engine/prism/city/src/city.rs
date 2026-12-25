@@ -66,6 +66,7 @@ use crate::old_waste::{self, InvalidWaste, OldWaste};
 use crate::parking::{InvalidParking, Parking};
 use crate::parks::{MisplacedPark, ParkAccess, ParkKind, Parks};
 use crate::pavement::{InvalidPavement, Pavement};
+use crate::petitions::{InvalidPetitions, Petitions};
 use crate::policy::{InvalidPolicy, Policy};
 use crate::power::{BuildingRating, Rating, rate};
 use crate::property::units::Units;
@@ -121,6 +122,7 @@ mod outlook;
 mod parking;
 mod passes;
 pub mod persons;
+mod petitions;
 mod property;
 mod renewal;
 mod saving;
@@ -223,6 +225,8 @@ pub enum CityError {
     Stadium = 35,
     /// A college where none can be, or impossible students or graduates.
     Training = 36,
+    /// Petitions about impossible things, from nowhere or at impossible times.
+    Petitions = 37,
 }
 
 impl From<P2AError> for CityError {
@@ -414,6 +418,12 @@ impl From<InvalidStadium> for CityError {
 impl From<InvalidTraining> for CityError {
     fn from(_: InvalidTraining) -> Self {
         Self::Training
+    }
+}
+
+impl From<InvalidPetitions> for CityError {
+    fn from(_: InvalidPetitions) -> Self {
+        Self::Petitions
     }
 }
 
@@ -650,6 +660,7 @@ pub struct City {
     flu: Flu,
     goals: Goals,
     grants: Grants,
+    petitions: Petitions,
     festivals: Festivals,
     stadium: Option<Stadium>,
     pub(crate) training: Training,
@@ -820,6 +831,8 @@ impl City {
         let mirror = &saved.land.mirror.world;
         let field_services =
             FieldServices::load(saved.field_services, &places, &buildings, mirror)?;
+        let districts = field_services.districts.names.len();
+        let petitions = Petitions::load(saved.petitions, saved.land.tick, districts)?;
         let obstructions = Obstructions::load(saved.obstructions, &network)?;
         let pavement = Pavement::load(&saved.wear.unwrap_or_default(), &network)?;
         if !field_services.fits(&obstructions, &network) {
@@ -931,6 +944,7 @@ impl City {
             flu,
             goals,
             grants,
+            petitions,
             festivals,
             stadium,
             training,

@@ -296,8 +296,10 @@ mod tests {
         let mut city = living_until(TICKS_PER_TERM - 1);
         assert!(city.elections().results().is_empty());
         assert!(!text(&city).contains("\"elections\""));
+        // Residents forget petitions after they voted.
+        let petitions = city.petitions().clone();
         run(&mut city, TICKS_PER_TERM);
-        let opinion = city.public_opinion().city.unwrap();
+        let opinion = city.opinion_with(None, &petitions).city.unwrap();
         let result = city.elections().results()[0];
         assert_eq!(result.votes_for, round(opinion.votes_for) as u64);
         assert_eq!(result.votes_against, round(opinion.votes_against) as u64);
@@ -407,9 +409,11 @@ mod tests {
         assert_eq!((paid.reason.as_str(), paid.amount), (CAMPAIGN, -price));
         assert_eq!(city.public_opinion().city.unwrap(), promised);
 
+        run(&mut city, TICKS_PER_TERM - 1);
+        let petitions = city.petitions().clone();
         run(&mut city, TICKS_PER_TERM);
         // It is over now, so ask how it would be if it were not.
-        let voted = city.opinion_during(Some(topic)).city.unwrap();
+        let voted = city.opinion_with(Some(topic), &petitions).city.unwrap();
         let result = city.elections().results()[0];
         assert_eq!(result.votes_for, round(voted.votes_for) as u64);
         assert_eq!(city.elections().campaign(), None);

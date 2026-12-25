@@ -21,6 +21,7 @@ impl City {
             self.elections.hold(tick, &opinion, self.taxes.rates());
         }
         self.elections.end_campaign();
+        self.petitions.forget();
     }
 
     /// What a campaign about something would cost now, or why there can be none.

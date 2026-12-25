@@ -23,6 +23,7 @@ use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use crate::js_math::MAX_SAFE_INTEGER;
 use crate::obstructions::{SavedObstructions, SavedWear};
 use crate::parking::SavedParking;
+use crate::petitions::SavedPetitions;
 use crate::property::{
     SavedConstructionFinance, SavedDisplacements, SavedHomeMarket, SavedLandMarket, SavedMortgages,
     SavedPlanning, SavedProperty, SavedPropertyLedger,
@@ -242,6 +243,9 @@ pub struct SavedCity {
     /// Absent without an offer, a grant, a debt for one or a past one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grants: Option<SavedGrants>,
+    /// Absent if nobody asks for anything or remembers a petition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub petitions: Option<SavedPetitions>,
     /// Absent if there never was one and none is planned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub festivals: Option<SavedFestivals>,
@@ -1411,6 +1415,7 @@ pub struct ImportedCity {
     pub flu: Option<SavedFlu>,
     pub goals: Option<SavedGoals>,
     pub grants: Option<SavedGrants>,
+    pub petitions: Option<SavedPetitions>,
     pub festivals: Option<SavedFestivals>,
     pub stadium: Option<SavedStadium>,
     pub training: Option<SavedTraining>,
@@ -1702,6 +1707,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         flu: save.flu,
         goals: save.goals,
         grants: save.grants,
+        petitions: save.petitions,
         festivals: save.festivals,
         stadium: save.stadium,
         training: save.training,

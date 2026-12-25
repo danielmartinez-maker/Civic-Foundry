@@ -137,6 +137,8 @@ impl Opinion {
 pub(crate) struct Tally {
     /// What the mayor campaigns about.
     campaign: Option<Concern>,
+    /// The share of voters whom petitions won, or lost if it is below 0.
+    swing: f64,
     pub adults: f64,
     approving: f64,
     votes_for: f64,
@@ -146,10 +148,11 @@ pub(crate) struct Tally {
 }
 
 impl Tally {
-    /// Of people who hear a campaign, if there is one.
-    pub fn during(campaign: Option<Concern>) -> Self {
+    /// Of people who hear a campaign, if there is one, and remember petitions.
+    pub fn during(campaign: Option<Concern>, swing: f64) -> Self {
         Self {
             campaign,
+            swing,
             ..Self::default()
         }
     }
@@ -157,7 +160,7 @@ impl Tally {
     /// The share of people who vote for the mayor, if they would approve with this share.
     fn support(&self, weights: &[f64; 10], known: &Satisfaction, approves: f64) -> f64 {
         let Some(topic) = self.campaign else {
-            return approves;
+            return clamp01(approves + self.swing);
         };
         let (mut all, mut satisfied) = (0.0, 0.0);
         for (concern, (weight, it)) in CONCERNS.iter().zip(weights.iter().zip(known)) {
@@ -171,7 +174,7 @@ impl Tally {
                 satisfied += weight * clamp01(*it);
             }
         }
-        approval(satisfied / all)
+        clamp01(approval(satisfied / all) + self.swing)
     }
 
     /// Adds people of one kind in one place.
@@ -416,7 +419,7 @@ mod tests {
         mixed[Concern::Taxes as usize] = Some(0.0);
         mixed[Concern::Waste as usize] = None;
         let share = |topic| {
-            let mut tally = Tally::during(topic);
+            let mut tally = Tally::during(topic, 0.0);
             tally.add(10.0, PARENT, &mixed);
             let it = tally.opinion().unwrap();
             assert_eq!(it.approval, super::tests::tally(PARENT, &mixed).approval);
