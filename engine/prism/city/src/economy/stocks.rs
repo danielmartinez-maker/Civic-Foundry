@@ -101,6 +101,9 @@ pub struct Conditions {
     /// The share of workers who are not ill.
     pub attendance: f64,
     pub local_demand: f64,
+    /// How much more workers get done because of what they learned, from 1. They cannot do
+    /// more than a full staff.
+    pub know_how: f64,
 }
 
 impl Firm {
@@ -140,7 +143,7 @@ impl Firm {
         self.stocks.prepare(trade);
         let staffing = match self.job_capacity {
             0 => 0.0,
-            jobs => clamp01(f64::from(self.filled_jobs) / f64::from(jobs)),
+            jobs => clamp01(f64::from(self.filled_jobs) / f64::from(jobs) * conditions.know_how),
         };
         let viability = f64::min(
             f64::min(
@@ -200,6 +203,7 @@ mod tests {
         service_ratio: 1.0,
         attendance: 1.0,
         local_demand: 1.0,
+        know_how: 1.0,
     };
 
     fn firm(kind: FirmKind) -> Firm {
@@ -209,6 +213,21 @@ mod tests {
             filled_jobs: firm.job_capacity,
             ..firm
         }
+    }
+
+    #[test]
+    fn those_who_learned_make_up_for_missing_colleagues() {
+        let sold = |filled_jobs, know_how| {
+            let mut shop = Firm {
+                filled_jobs,
+                ..firm(FirmKind::RetailLocal)
+            };
+            shop.stocks.prepare(shop.trade());
+            shop.stocks.at(Commodity::ConsumerGoods).on_hand = 40.0;
+            shop.work(&Conditions { know_how, ..GOOD }).units
+        };
+        assert_eq!(sold(4, 1.25), 1.25 * sold(4, 1.0));
+        assert_eq!(sold(8, 1.25), sold(8, 1.0), "a full staff is enough");
     }
 
     #[test]

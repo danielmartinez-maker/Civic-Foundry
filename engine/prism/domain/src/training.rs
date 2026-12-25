@@ -1,0 +1,31 @@
+//! What workers learned, as saves have it: `training`, absent if there never was a college.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SavedCourse {
+    Trades,
+    Degrees,
+}
+
+/// The numbers are not checked here.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SavedCollege {
+    pub x: f64,
+    pub y: f64,
+    pub course: SavedCourse,
+    pub places: u32,
+    /// How many came the last time.
+    pub students: f64,
+}
+
+/// The numbers are not checked here.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SavedTraining {
+    /// Absent if there is none now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub college: Option<SavedCollege>,
+    /// Workers who learned a trade, and those who have a degree.
+    pub graduates: [f64; 2],
+}

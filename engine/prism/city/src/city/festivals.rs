@@ -21,12 +21,7 @@ impl City {
     /// Who would come to an event in a cell, by where they set off, as far as streets lead
     /// there.
     pub(super) fn event_goers(&self, cell: usize, draw: Draw, places: f64) -> Vec<(usize, f64)> {
-        let streets = self.streets();
-        let near = within(streets, cell, usize::MAX);
-        let is_joined = |from: usize| {
-            let doors = streets.doors(from);
-            doors.iter().any(|it| near.binary_search(it).is_ok())
-        };
+        let is_joined = self.joined_to(cell);
         let residents = self.residents_by_cell().into_iter();
         let guests = self.hotels.list();
         let guests = guests.map(|(cell, it)| (cell, f64::from(it.guests())));
@@ -36,6 +31,16 @@ impl City {
             draw,
             places,
         )
+    }
+
+    /// Tells whether streets lead from other places to a cell.
+    pub(super) fn joined_to(&self, cell: usize) -> impl Fn(usize) -> bool {
+        let streets = self.streets();
+        let near = within(streets, cell, usize::MAX);
+        move |from| {
+            let doors = streets.doors(from);
+            doors.iter().any(|it| near.binary_search(it).is_ok())
+        }
     }
 
     /// How many people would come today, if all of them find a way. `None` without a park.

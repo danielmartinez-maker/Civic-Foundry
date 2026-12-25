@@ -9,6 +9,7 @@ pub mod buildings;
 pub mod calls;
 pub mod city;
 pub mod collection;
+pub mod college;
 pub mod congestion;
 pub mod cooling_centers;
 pub mod coverage;

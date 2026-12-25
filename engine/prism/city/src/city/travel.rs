@@ -39,6 +39,10 @@ impl City {
             cell: it.cell(),
             people: self.match_goers(it.price()),
         });
+        let class = self.training.college().map(|it| Gathering {
+            cell: it.cell,
+            people: self.students(it.course, it.places),
+        });
         let (has_festival, has_match) = (festival.is_some(), game.is_some());
         let places = Places {
             homes: cells(|zone| zone == ZoneKind::Residential),
@@ -49,7 +53,7 @@ impl City {
                 .list()
                 .map(|(cell, it)| (cell, f64::from(it.guests())))
                 .collect(),
-            events: festival.into_iter().chain(game).collect(),
+            events: festival.into_iter().chain(game).chain(class).collect(),
         };
         let people = People {
             population: self.population,
@@ -89,6 +93,7 @@ impl City {
         if has_match {
             self.hold_match(arrived.next().unwrap_or(0.0));
         }
+        self.hold_classes(arrived.next().unwrap_or(0.0));
     }
 
     /// What transit cost and earned since this was last asked.

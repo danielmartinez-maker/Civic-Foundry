@@ -79,6 +79,8 @@ pub struct Clearing {
     pub firms: BTreeMap<Number, Hiring>,
     /// Workers without work, by skill.
     pub idle: [u64; SKILLS],
+    /// The share of all who could work that learned at a college, from 0 to 1.
+    pub graduates: f64,
 }
 
 /// Everyone who could work.
@@ -91,9 +93,12 @@ pub struct Workforce {
     pub availability: f64,
 }
 
-/// Half of all residents.
+/// The share of residents who work or look for work.
+pub const WORKING: f64 = 0.5;
+
+/// How many of a population those are.
 pub fn workforce(population: f64) -> u64 {
-    (population * 0.5).floor() as u64
+    (population * WORKING).floor() as u64
 }
 
 /// A firm that looks for workers.
@@ -116,14 +121,17 @@ pub struct Workers {
     homes: Vec<Option<Place>>,
     /// Of each home, by skill.
     counts: Vec<[u64; SKILLS]>,
+    /// How many of them learned at a college.
+    graduates: u64,
     /// The homes from which people come to work at a place, and how far they are. Nearest
     /// first.
     near: HashMap<Option<Place>, Vec<(usize, u64)>>,
 }
 
 impl Workers {
-    /// `pools` must be in the order of their names.
-    pub fn new(pools: &[Pool], workforce: Workforce) -> Self {
+    /// `pools` must be in the order of their names. `graduates` is how many of the whole
+    /// workforce learned a trade, and how many have a degree.
+    pub fn new(pools: &[Pool], workforce: Workforce, graduates: [f64; 2]) -> Self {
         let willing = (workforce.all as f64 * workforce.availability).floor() as u64;
         let available = willing.min(workforce.all - workforce.civic);
         let is_inhabited = |pool: &&Pool| pool.residents.iter().fold(0.0, |sum, it| sum + it) > 0.0;
@@ -136,12 +144,32 @@ impl Workers {
         }
         let shares: Vec<_> = pools.iter().flat_map(|pool| pool.residents).collect();
         let counts = apportion(available, &shares);
+        let mut counts = counts.as_chunks::<SKILLS>().0.to_vec();
+        let graduates = graduates.map(|it| it * average(available, workforce.all));
         Self {
             homes: pools.iter().map(|pool| pool.at).collect(),
-            counts: counts.as_chunks::<SKILLS>().0.to_vec(),
+            graduates: promote(&mut counts, graduates),
+            counts,
             near: HashMap::new(),
         }
     }
+}
+
+/// Counts graduates among those with the next higher skill: first who has a degree, so that
+/// nobody has both. Returns how many there are.
+fn promote(counts: &mut [[u64; SKILLS]], graduates: [f64; 2]) -> u64 {
+    let mut promoted = 0;
+    for skill in [1, 0] {
+        let able: Vec<_> = counts.iter().map(|it| it[skill] as f64).collect();
+        let all: u64 = counts.iter().map(|it| it[skill]).sum();
+        let count = (graduates[skill].floor() as u64).min(all);
+        for (home, count) in counts.iter_mut().zip(apportion(count, &able)) {
+            home[skill] -= count;
+            home[skill + 1] += count;
+        }
+        promoted += count;
+    }
+    promoted
 }
 
 fn near(homes: &[Option<Place>], place: Option<Place>) -> Vec<(usize, u64)> {
@@ -251,6 +279,7 @@ pub fn clear<'a>(
     tick: u64,
 ) -> Clearing {
     let supply = by_skill(&workers.counts);
+    let graduates = average(workers.graduates, supply.iter().sum());
     let (searches, Idle { all: idle, .. }) = hire(firms, workers, place);
     let jobs = searches
         .iter()
@@ -314,6 +343,7 @@ pub fn clear<'a>(
         },
         firms: hirings,
         idle,
+        graduates,
     }
 }
 
@@ -438,7 +468,7 @@ mod tests {
             civic: 0,
             availability: 1.0,
         };
-        let mut workers = Workers::new(pools, everyone);
+        let mut workers = Workers::new(pools, everyone, [0.0; 2]);
         let clearing = clear(firms.iter(), &mut workers, &place, everyone, 9);
         assert_eq!(idle(firms.iter(), &mut workers, &place), clearing.idle);
         // Nothing is left over from one time to the next.
@@ -480,6 +510,25 @@ mod tests {
         // Nobody knows where the firm is, so everyone gets there.
         let clearing = market(&firms, &pools, |_| None, 9);
         assert_eq!(clearing.employment.employed, 8);
+    }
+
+    #[test]
+    fn graduates_count_among_the_more_skilled() {
+        let everyone = Workforce {
+            all: 20,
+            civic: 0,
+            availability: 0.5,
+        };
+        let pools = [pool(0, [6.0, 0.0, 0.0]), pool(1, [2.0, 2.0, 0.0])];
+        let of = |graduates| {
+            let workers = Workers::new(&pools, everyone, graduates);
+            (by_skill(&workers.counts), workers.graduates)
+        };
+        assert_eq!(of([0.0, 0.0]), ([8, 2, 0], 0));
+        // Half of them can get to work.
+        assert_eq!(of([8.0, 0.0]), ([4, 6, 0], 4));
+        assert_eq!(of([0.0, 2.0]), ([8, 1, 1], 1));
+        assert_eq!(of([99.0, 99.0]), ([0, 8, 2], 10), "nobody learns twice");
     }
 
     #[test]

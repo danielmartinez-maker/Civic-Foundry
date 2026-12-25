@@ -22,6 +22,7 @@ use prism_world::drainage::Grid;
 use serde::{Deserialize, Serialize};
 
 use crate::buildings::Buildings;
+use crate::college::know_how;
 use crate::economy::accounts::{Account, Ledger, Verdict, WAGE_PER_JOB};
 use crate::economy::firms::{
     Climate, FIRM, FailureReason, Firm, OPENING_SCORE, Premises, is_manufacturer, kind_for,
@@ -92,6 +93,8 @@ pub struct Surroundings<'a> {
     pub pools: &'a dyn Fn() -> Vec<Pool>,
     /// Residents who work for the city.
     pub civic_staff: u64,
+    /// Workers who learned a trade at a college, and those who have a degree.
+    pub graduates: [f64; 2],
     /// How much of what a gateway could let in road works allow, by its cell. `None` for
     /// no limit.
     pub import_limits: &'a dyn Fn(usize, f64) -> Option<f64>,
@@ -773,6 +776,7 @@ impl Economy {
             service_ratio: input.service_ratio,
             attendance: input.attendance,
             local_demand: local_demand(around.population) * around.visitor_spending,
+            know_how: self.know_how(),
         };
         let totals = &mut self.totals;
         for firm in self.firms.values_mut().filter(|firm| firm.is_open()) {
@@ -1191,7 +1195,8 @@ fn workforce_of(input: &EconomyInput, around: &Surroundings) -> Workforce {
 }
 
 fn workers_of(input: &EconomyInput, around: &Surroundings) -> Workers {
-    Workers::new(&(around.pools)(), workforce_of(input, around))
+    let pools = (around.pools)();
+    Workers::new(&pools, workforce_of(input, around), around.graduates)
 }
 
 /// The workforce and those of it who work for the city.
@@ -1525,6 +1530,12 @@ impl Economy {
         }
     }
 
+    /// How much more workers get done because some of them learned at a college, from 1.
+    pub fn know_how(&self) -> f64 {
+        let clearing = self.clearing.as_ref();
+        know_how(clearing.map_or(0.0, |clearing| clearing.graduates))
+    }
+
     /// `None` until jobs are filled after loading.
     pub fn labor_report(&self) -> Option<&LaborReport> {
         self.clearing.as_ref().map(|clearing| &clearing.report)
@@ -1676,6 +1687,7 @@ mod supplier_index_tests {
             population: 0.0,
             visitor_spending: 1.0,
             pools: &Vec::new,
+            graduates: [0.0; 2],
             civic_staff: 0,
             import_limits: &|_, _| None,
         };
