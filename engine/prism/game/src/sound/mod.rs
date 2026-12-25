@@ -44,6 +44,15 @@ impl Layer {
         }
     }
 
+    pub fn group(self) -> Group {
+        match self {
+            Self::Traffic | Self::Trams => Group::Traffic,
+            Self::Works => Group::Works,
+            Self::People => Group::People,
+            Self::Rain | Self::Wind => Group::Weather,
+        }
+    }
+
     /// How much there has to be on the screen for half of the loudest sound.
     fn half(self) -> f64 {
         match self {
@@ -88,6 +97,61 @@ impl Volume {
             Self::Medium => 0.5,
             Self::Loud => 1.0,
         }
+    }
+}
+
+/// Sounds with a volume of their own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    /// And transit.
+    Traffic,
+    Works,
+    People,
+    Weather,
+}
+
+pub const GROUPS: [Group; 4] = [Group::Traffic, Group::Works, Group::People, Group::Weather];
+
+impl Group {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Traffic => "traffic",
+            Self::Works => "works",
+            Self::People => "people",
+            Self::Weather => "weather",
+        }
+    }
+
+    pub fn of_id(id: &str) -> Option<Self> {
+        GROUPS.into_iter().find(|it| it.id() == id)
+    }
+}
+
+/// How loud players want each group, as a share of the volume of the game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Levels([Volume; GROUPS.len()]);
+
+impl Default for Levels {
+    fn default() -> Self {
+        Self([Volume::Loud; GROUPS.len()])
+    }
+}
+
+impl Levels {
+    pub fn of(&self, group: Group) -> Volume {
+        self.0[group as usize]
+    }
+
+    pub fn set(&mut self, group: Group, volume: Volume) {
+        self.0[group as usize] = volume;
+    }
+
+    /// What is left of a mix.
+    pub fn apply(&self, mut mix: Mix) -> Mix {
+        for (layer, voice) in LAYERS.into_iter().zip(&mut mix) {
+            voice.volume *= self.of(layer.group()).gain();
+        }
+        mix
     }
 }
 
@@ -300,6 +364,31 @@ mod tests {
             has_been_dry |= rain == 0.0 && !is_frozen;
         }
         assert!(has_rained && has_been_dry);
+    }
+
+    #[test]
+    fn each_kind_of_sound_has_its_own_volume() {
+        let loud = LAYERS.map(|_| Voice {
+            volume: 0.8,
+            side: 0.5,
+        });
+        let mut levels = Levels::default();
+        assert_eq!(
+            levels.apply(loud),
+            loud,
+            "nothing changes unless players choose"
+        );
+        levels.set(Group::Traffic, Volume::Off);
+        levels.set(Group::Weather, Volume::Medium);
+        assert_eq!(levels.of(Group::Traffic), Volume::Off);
+        let left = levels.apply(loud);
+        let volumes = left.map(|it| it.volume);
+        assert_eq!(volumes, [0.0, 0.0, 0.8, 0.8, 0.4, 0.4]);
+        assert!(left.iter().all(|it| it.side == 0.5));
+        for it in GROUPS {
+            assert_eq!(Group::of_id(it.id()), Some(it));
+        }
+        assert_eq!(Group::of_id("music"), None);
     }
 
     #[test]

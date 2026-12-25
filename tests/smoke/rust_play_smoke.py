@@ -561,6 +561,18 @@ def check_sounds() -> None:
             "() => JSON.parse(window.__civicApp.state()).sound.voices.traffic.volume > 0"
         )
         near = volumes()["traffic"]
+        # Each kind of sound has a volume of its own.
+        page.get_by_test_id("sound-groups").click()
+        page.get_by_test_id("volume-weather").select_option("quiet")
+        page.get_by_test_id("volume-traffic").select_option("off")
+        page.wait_for_function(
+            "() => JSON.parse(window.__civicApp.state()).sound.voices.traffic.volume === 0"
+        )
+        assert sound()["isPlaying"], "only one kind of sound is off"
+        page.get_by_test_id("volume-traffic").select_option("loud")
+        page.wait_for_function(
+            "() => JSON.parse(window.__civicApp.state()).sound.voices.traffic.volume > 0"
+        )
         game.call("lookAt", 1, 1)
         page.wait_for_timeout(500)
         far = volumes()["traffic"]
@@ -568,6 +580,14 @@ def check_sounds() -> None:
         page.reload()
         page.wait_for_function("() => window.__civicApp")
         assert choice.input_value() == "medium", "the volume was forgotten"
+        kinds = page.locator("[data-sound-group]")
+        kept = {it.get_attribute("data-sound-group"): it.input_value() for it in kinds.all()}
+        assert kept == {
+            "traffic": "loud",
+            "works": "loud",
+            "people": "loud",
+            "weather": "quiet",
+        }, kept
         choice.select_option("off")
         assert not sound()["isPlaying"] and not any(volumes().values()), sound()
         assert "sound" not in game.save()

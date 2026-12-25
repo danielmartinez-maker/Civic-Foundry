@@ -2,7 +2,7 @@
 
 use prism_game::scene::camera::Point;
 use prism_game::sound::synth::{LENGTH, RATE, round_of};
-use prism_game::sound::{LAYERS, Mix, Volume, mix, sources};
+use prism_game::sound::{GROUPS, Group, LAYERS, Levels, Mix, Volume, mix, sources};
 use wasm_bindgen::JsValue;
 use web_sys::{AudioContext, AudioContextState, GainNode, StereoPannerNode};
 
@@ -65,21 +65,31 @@ impl Speaker {
 #[derive(Default)]
 pub struct Sound {
     volume: Volume,
+    levels: Levels,
     speaker: Option<Speaker>,
     mix: Mix,
     next_ms: f64,
 }
 
 impl Sound {
-    pub fn new(volume: Volume) -> Self {
+    pub fn new(volume: Volume, levels: Levels) -> Self {
         Self {
             volume,
+            levels,
             ..Self::default()
         }
     }
 
     pub fn volume(&self) -> Volume {
         self.volume
+    }
+
+    pub fn show_choices(&self) {
+        page::set_value("#volume", self.volume.id());
+        for group in GROUPS {
+            let list = format!(r#"[data-sound-group="{}"]"#, group.id());
+            page::set_value(&list, self.levels.of(group).id());
+        }
     }
 
     /// Browsers only let pages make sounds after a click or a key, so each of them asks.
@@ -152,6 +162,14 @@ impl App {
         storage::keep_volume(volume);
     }
 
+    /// How loud one kind of sound is.
+    pub fn choose_sound_level(&mut self, group: Group, id: &str) {
+        let volume = Volume::of_id(id).unwrap_or(Volume::Loud);
+        self.sound.levels.set(group, volume);
+        self.sound.next_ms = 0.0;
+        storage::keep_sound_level(group, volume);
+    }
+
     /// Lets sounds follow what is on the screen. It is quiet while the city stands still.
     pub fn play_sounds(&mut self, time: f64) {
         if self.sound.speaker.is_none() || time < self.sound.next_ms {
@@ -162,7 +180,7 @@ impl App {
         let mix = if is_quiet {
             Mix::default()
         } else {
-            self.listen()
+            self.sound.levels.apply(self.listen())
         };
         self.sound.mix = mix;
         let gain = self.sound.volume.gain();

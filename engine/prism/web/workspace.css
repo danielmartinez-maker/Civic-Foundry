@@ -158,6 +158,9 @@
 .disclosure[aria-expanded="true"]::after { transform: rotate(225deg); }
 #layer-options { padding: 0 12px; }
 .layer-row { margin: 0 0 5px; }
+.sound-groups { margin: 0 0 8px; }
+.sound-groups summary { padding: 4px 0; cursor: pointer; font-size: 13px; font-weight: 700; }
+.sound-groups[open] { padding-left: 10px; }
 .layers select { background: #f4fbff; appearance: auto; padding-right: 3px; color: var(--ink); }
 .layers option { background: white; color: var(--ink); }
 .layers .legend { margin: 8px 13px 12px; color: white; }

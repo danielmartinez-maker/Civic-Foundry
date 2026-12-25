@@ -211,7 +211,7 @@ Map layers can go from orange to blue instead of from red to green, with stripes
 
 ### City sounds
 
-Choose a volume under Sound in Map layers to hear traffic, trams, building sites, people, rain and storms on the part of the map that you look at. Sound is off at first. See [City sounds](docs/AUD01_CITY_SOUNDS.md).
+Choose a volume under Sound in Map layers to hear traffic, trams, building sites, people, rain and storms on the part of the map that you look at. Sound is off at first. Under Kinds of sound, traffic, building sites, people and weather each have a volume of their own. See [City sounds](docs/AUD01_CITY_SOUNDS.md).
 
 ### Previews of edits
 

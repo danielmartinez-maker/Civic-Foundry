@@ -141,7 +141,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         followed: None,
         is_always_day: storage::is_always_day(),
         colors: storage::colors(),
-        sound: Sound::new(storage::volume()),
+        sound: Sound::new(storage::volume(), storage::sound_levels()),
         reading: Reading::kept(),
         frames: 0,
         is_broken: false,
@@ -303,7 +303,7 @@ impl App {
             page::set_value("#layer-colors", storage::CLEAR_COLORS);
         }
         self.reading.show_choices();
-        page::set_value("#volume", self.sound.volume().id());
+        self.sound.show_choices();
         // Otherwise a menu that stays open replaces the last one with an untouched city.
         self.restart_autosave();
         self.open_menu(true);

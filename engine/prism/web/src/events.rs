@@ -5,6 +5,7 @@ use js_sys::Uint8Array;
 use js_sys::futures::{JsFuture, spawn_local};
 use prism_game::reading::{Contrast, Size};
 use prism_game::scene::palette::Colors;
+use prism_game::sound::Group;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::convert::FromWasmAbi;
 use wasm_bindgen::{JsCast, JsValue};
@@ -294,6 +295,11 @@ fn change(app: &mut App, control: &Element) {
         }
         if list.id() == "volume" {
             app.choose_volume(&list.value());
+            return;
+        }
+        let group = list.get_attribute("data-sound-group");
+        if let Some(group) = group.and_then(|it| Group::of_id(&it)) {
+            app.choose_sound_level(group, &list.value());
             return;
         }
         if list.id() == "text-size" {
