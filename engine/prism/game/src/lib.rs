@@ -10,6 +10,7 @@ pub mod preview;
 pub mod scene;
 pub mod search;
 pub mod slots;
+pub mod sound;
 pub mod streets;
 pub mod tools;
 pub mod undo;

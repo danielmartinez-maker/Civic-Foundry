@@ -17,6 +17,7 @@ mod preview;
 mod search;
 mod slots;
 mod solid;
+mod sound;
 mod storage;
 mod transit;
 

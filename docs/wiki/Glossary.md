@@ -214,6 +214,8 @@
 
 **Preview of an edit** — the note beside the pointer that says what a tool would do and cost, found by trying it on a copy of the city.
 
+**City sounds** — what the part of the city on the screen sounds like, with six voices: traffic, trams, building sites, people, rain and wind.
+
 **Clear map colors** — colors of map layers from orange to blue, with stripes where it is worst, for people who cannot tell red from green.
 
 **Undo** — taking the whole city back to just before the last edit on the map, with the time that has passed since.

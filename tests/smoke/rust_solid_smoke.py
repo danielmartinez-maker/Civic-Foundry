@@ -278,6 +278,12 @@ def check_traffic(game: Game) -> None:
           return samples;
         }"""
     )
+    # The city can be heard here too.
+    game.page.get_by_test_id("volume").select_option("quiet")
+    game.page.wait_for_function(
+        "() => JSON.parse(window.__civicApp.state()).sound.voices.traffic.volume > 0"
+    )
+    game.page.get_by_test_id("volume").select_option("off")
     game.call("setSpeed", 0)
     between, longest = 0, 0.0
     for (tick, before), (next_tick, after) in zip(samples, samples[1:]):

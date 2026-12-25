@@ -31,6 +31,7 @@ use crate::page;
 use crate::preview::Note;
 use crate::slots::{self, Slots};
 use crate::solid::Solid;
+use crate::sound::Sound;
 use crate::storage::{self, Storage};
 
 /// The longest time between two frames that the city catches up on.
@@ -56,6 +57,7 @@ pub struct App {
     pub is_always_day: bool,
     /// The colors of map layers.
     pub colors: Colors,
+    pub sound: Sound,
     /// How often the map was drawn.
     pub frames: u64,
     /// After a tick failed, until the player opens another city.
@@ -133,6 +135,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         followed: None,
         is_always_day: storage::is_always_day(),
         colors: storage::colors(),
+        sound: Sound::new(storage::volume()),
         frames: 0,
         is_broken: false,
         round: None,
@@ -290,6 +293,7 @@ impl App {
         if self.colors == Colors::Clear {
             page::set_value("#layer-colors", storage::CLEAR_COLORS);
         }
+        page::set_value("#volume", self.sound.volume().id());
         // Otherwise a menu that stays open replaces the last one with an untouched city.
         self.restart_autosave();
         self.open_menu(true);
@@ -318,6 +322,7 @@ impl App {
     fn frame(&mut self, time: f64) {
         let passed = (time - self.last_frame_ms).clamp(0.0, LONGEST_FRAME_MS);
         self.last_frame_ms = time;
+        self.play_sounds(time);
         if self.is_broken {
             return;
         }

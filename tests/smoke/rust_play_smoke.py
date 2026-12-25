@@ -379,6 +379,38 @@ def check_campaign() -> None:
         assert len(game.save()["elections"]) == 1
 
 
+def check_sounds() -> None:
+    """The city sounds like what is on the screen, once the player wants to hear it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        sound = lambda: game.state()["sound"]
+        volumes = lambda: {name: it["volume"] for name, it in sound()["voices"].items()}
+        choice = page.get_by_test_id("volume")
+        assert choice.input_value() == "off" and not sound()["isPlaying"], sound()
+        game.call("setSpeed", 0)
+        game.step(100)
+        choice.select_option("medium")
+        page.locator("#world").click(position={"x": 600, "y": 400})
+        page.wait_for_function("() => JSON.parse(window.__civicApp.state()).sound.isPlaying")
+        page.wait_for_timeout(400)
+        assert not any(volumes().values()), "it is loud while the city stands still"
+        game.call("setSpeed", 1)
+        page.wait_for_function(
+            "() => JSON.parse(window.__civicApp.state()).sound.voices.traffic.volume > 0"
+        )
+        near = volumes()["traffic"]
+        game.call("lookAt", 1, 1)
+        page.wait_for_timeout(500)
+        far = volumes()["traffic"]
+        assert far < near, (near, far)
+        page.reload()
+        page.wait_for_function("() => window.__civicApp")
+        assert choice.input_value() == "medium", "the volume was forgotten"
+        choice.select_option("off")
+        assert not sound()["isPlaying"] and not any(volumes().values()), sound()
+        assert "sound" not in game.save()
+
+
 def check_heat_wave() -> None:
     """A heat wave is announced, comes, and shows who is at risk."""
     with open_game(start="play-living") as game:
@@ -997,6 +1029,7 @@ def main() -> None:
         check_roundabouts(game)
     check_elections()
     check_campaign()
+    check_sounds()
     check_heat_wave()
     check_drought()
     check_storms()
