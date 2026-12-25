@@ -91,14 +91,31 @@ pub fn wire(app: &Shared) -> Result<(), JsValue> {
     })?;
     let keys = |app: &mut App, event: &KeyboardEvent| {
         let target = element_of(event);
-        let menu = target
+        let dialog = target
             .as_ref()
-            .and_then(|it| page::closest::<Element>(it, "#city-menu"));
-        if menu.is_none() {
+            .and_then(|it| page::closest::<Element>(it, "dialog"));
+        if dialog.is_none() {
             app.key_down(event, target.as_ref());
         }
     };
     on(app, &page::window(), "keydown", keys)?;
+    let saved = app.clone();
+    let options = AddEventListenerOptions::new();
+    listen(
+        &page::window(),
+        "keydown",
+        &options,
+        move |event: KeyboardEvent| {
+            let is_command = (event.ctrl_key() || event.meta_key()) && !event.alt_key();
+            if is_command && !event.shift_key() && event.key().eq_ignore_ascii_case("s") {
+                // Not the page of the browser.
+                event.prevent_default();
+                if !event.repeat() {
+                    storage::save(&saved);
+                }
+            }
+        },
+    )?;
 
     for name in ["pointerup", "keydown"] {
         on(app, &page::window(), name, |app: &mut App, _: &Event| {
@@ -251,7 +268,7 @@ fn press(app: &mut App, button: &Element, action: &str, is_key: bool) {
         app.go_to_found(at);
     } else if let Some(name) = get("data-tool") {
         app.pick_tool(&name);
-        if is_key && name.starts_with("zone-") {
+        if is_key {
             app.tool_button = button.clone().dyn_into().ok();
             page::focus_quietly(&app.canvas);
         }

@@ -82,7 +82,7 @@
       <canvas id="solid" data-testid="solid-canvas" aria-hidden="true" hidden></canvas>
       <canvas data-testid="land-housing-overlay-canvas" aria-hidden="true" style="position: absolute; inset: 0px; width: 100%; height: 100%; pointer-events: none;"></canvas>
       <div class="map-note" data-preview data-testid="edit-preview" aria-hidden="true" hidden></div>
-      <div class="canvas-hint"><kbd>Q</kbd><kbd>E</kbd> rotate <kbd>Wheel</kbd> zoom <kbd>Right drag</kbd> pan <span data-hint="solid" hidden><kbd>Middle drag</kbd> turn and tilt</span> <kbd>Space</kbd> pause</div>
+      <div class="canvas-hint"><kbd>Q</kbd><kbd>E</kbd> rotate <kbd>Wheel</kbd> zoom <kbd>Right drag</kbd> pan <span data-hint="solid" hidden><kbd>Middle drag</kbd> turn and tilt</span> <kbd>Space</kbd> pause <kbd>?</kbd> all keys</div>
     </section>
     <nav class="rail" aria-label="City panels">
       <button class="rail-tab" data-dock-tab="city" data-testid="tab-city" aria-controls="dock-city" aria-expanded="false" aria-describedby="tab-help-city" data-tooltip="Open the City panel. Activate again to close it." data-tooltip-placement="right"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 21h18"/><path d="M5 21V10h4v11M10 21V4h5v17M16 21v-8h4v8"/></svg><span>City</span></button>
@@ -917,6 +917,13 @@
     </section>
   </main>
 </div>
+<dialog id="keys" aria-labelledby="keys-title">
+  <header>
+    <h2 id="keys-title">Keys</h2>
+    <button type="button" data-do="close-keys" data-testid="close-keys">Close</button>
+  </header>
+  <div class="key-list" data-keys data-testid="key-list" tabindex="0" role="region" aria-labelledby="keys-title"></div>
+</dialog>
 <dialog id="city-menu" aria-labelledby="menu-title">
   <p class="guide-label">City planning simulator</p>
   <h2 id="menu-title">Civic Foundry</h2>
@@ -940,6 +947,7 @@
     <button type="button" data-do="recover-saved" hidden>Recover another stored copy</button>
     <button type="button" data-do="coach-transit">Plan a bus route</button>
     <button type="button" data-do="coach-budget">Try a tax comparison</button>
+    <button type="button" data-do="keys" data-testid="keys">Show all keys</button>
   </div>
   <small></small>
   <details class="slots">

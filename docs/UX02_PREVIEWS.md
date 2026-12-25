@@ -12,4 +12,4 @@ With a tool in hand, players let the pointer rest on the map, and a note beside 
 
 **Who owns it.** `engine/prism/game/src/preview.rs` tries the tool and finds the words. `engine/prism/web/src/preview.rs` decides when, and places the note. Nothing of it is saved.
 
-**Not there yet.** A note for areas that are zoned with the keyboard, where the line above the tools says how many cells would be zoned. What an edit leads to later, such as traffic, upkeep or how residents like it.
+**Not there yet.** What an edit leads to later, such as traffic, upkeep or how residents like it.

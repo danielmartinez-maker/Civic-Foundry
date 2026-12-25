@@ -54,6 +54,7 @@ impl Handle {
             "height": grid.height,
             "tool": app.tool.id,
             "selected": app.selected.map(|(x, y)| json!({ "x": x, "y": y })),
+            "marked": app.marked,
             "parcel": app.parcel,
             "zoom": app.show.camera.zoom(),
             "turn": app.show.camera.turn(),
@@ -172,12 +173,7 @@ impl Handle {
     /// The middle of a cell, in pixels from the corner of the map.
     pub fn point(&self, x: usize, y: usize) -> Result<Vec<f64>, JsValue> {
         let app = self.app()?;
-        if app.is_solid {
-            let at = app.solid_point((x, y)).ok_or("not in the picture")?;
-            return Ok(vec![at.x, at.y]);
-        }
-        let cell = Point::new(x as f64, y as f64);
-        let Point { x, y } = app.show.camera.on_screen(cell, app.lay());
+        let Point { x, y } = app.point_of((x, y)).ok_or("not in the picture")?;
         Ok(vec![x, y])
     }
 }

@@ -627,6 +627,10 @@ Nothing stores storms. `Storm` in `engine/prism/city/src/storms.rs` works out fr
 
 `preview::of` in `engine/prism/game/src/preview.rs` uses a tool on a clone of the city and reads the outcome and the cost from that. It gets the city read-only, has no rules or prices of its own, and drops the clone. The page decides when to ask and shows the text. See [Previews of edits](UX02_PREVIEWS.md).
 
+## Keys
+
+`engine/prism/game/src/keys.rs` decides what each key does and lists the keys for players. The page keeps the cell that the keyboard marked, asks for the same preview as for the mouse, and builds through the same function as a click. The marked cell is presentation and is never saved. See [Playing with the keyboard](UX03_KEYBOARD.md).
+
 ## Breakdowns
 
 `Utilities` (`engine/prism/city/src/utilities.rs`) owns the `Health` of each power station and water plant: its condition, and when a crew is done if it broke down. The rules are in `city/src/breakdowns.rs`. `check_utilities` in `city/src/city/breakdowns.rs` applies them every ten ticks, after water flowed, with the use that the last passes report. The passes for power, water and sewage read who is broken and stay the only place that decides what arrives. `City` takes money for crews and overhauls through `Treasury`. Luck comes from the seed of the map, the name and the tick, without a saved random state. See [Breakdowns](UTL05_BREAKDOWNS.md).

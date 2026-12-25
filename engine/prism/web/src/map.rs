@@ -1,5 +1,6 @@
 //! What players do on the map with the mouse and the keyboard.
 
+use prism_game::keys::{self, Action};
 use prism_game::scene::camera::Point;
 use prism_game::tools::{self, TOOLS, Tool, ToolSpec};
 use web_sys::{Element, HtmlElement, KeyboardEvent, PointerEvent, WheelEvent};
@@ -32,7 +33,8 @@ pub enum Gesture {
         is_turn: bool,
     },
     Road {
-        pointer: i32,
+        /// `None` for the keyboard.
+        pointer: Option<i32>,
         start: Cell,
     },
     Zone {
@@ -46,8 +48,8 @@ pub enum Gesture {
 impl Gesture {
     fn pointer(self) -> Option<i32> {
         match self {
-            Self::Move { pointer, .. } | Self::Road { pointer, .. } => Some(pointer),
-            Self::Zone { pointer, .. } => pointer,
+            Self::Move { pointer, .. } => Some(pointer),
+            Self::Road { pointer, .. } | Self::Zone { pointer, .. } => pointer,
         }
     }
 }
@@ -93,7 +95,12 @@ impl App {
     }
 
     /// Moves the camera to a cell, at once or in a short flight.
-    pub fn look_at(&mut self, (x, y): Cell, is_flight: bool) {
+    pub fn look_at(&mut self, cell: Cell, is_flight: bool) {
+        self.unmark();
+        self.fly_to(cell, is_flight);
+    }
+
+    fn fly_to(&mut self, (x, y): Cell, is_flight: bool) {
         let start = (is_flight && !self.is_still()).then(crate::app::now);
         if self.is_solid {
             self.solid_look_at((x, y), start);
@@ -126,6 +133,9 @@ impl App {
         self.cancel_gesture();
         self.tool_button = None;
         self.tool = spec;
+        if let Some(cell) = self.marked {
+            self.path = vec![cell];
+        }
         for button in page::all::<Element>("[data-tool]") {
             let is_active = button.get_attribute("data-tool").as_deref() == Some(id);
             page::set_class(&button, "active", is_active);
@@ -150,9 +160,68 @@ impl App {
             // Fails if the pointer is gone.
             let _ = self.canvas.release_pointer_capture(pointer);
         }
-        if let Gesture::Zone { .. } = gesture {
+        if gesture.pointer().is_none() || matches!(gesture, Gesture::Zone { .. }) {
             describe_tool(self.tool);
         }
+    }
+
+    /// Lets go of the cell that the keyboard marked, unless a road or an area starts there.
+    pub fn unmark(&mut self) {
+        if self.gesture.is_none() && self.marked.take().is_some() {
+            self.path.clear();
+            describe_tool(self.tool);
+        }
+    }
+
+    fn mark(&mut self, cell: Cell) {
+        self.marked = Some(cell);
+        match self.gesture {
+            Some(Gesture::Road {
+                pointer: None,
+                start,
+            }) => self.preview_road(start, cell),
+            _ => self.path = vec![cell],
+        }
+        let (x, y) = cell;
+        page::write(
+            "[data-tool-name]",
+            &format!("{} at {x}, {y}", self.tool.label),
+        );
+        let enter = match (self.tool.tool, self.gesture) {
+            (Tool::Road(_), None) => "Enter to start here",
+            (Tool::Road(_), Some(_)) => "Enter to build up to here",
+            (Tool::Inspect, _) => "Enter to inspect",
+            _ => "Enter to use it here",
+        };
+        let hint = format!("Shift + arrows to go on, {enter}, Esc to stop.");
+        page::write("[data-tool-hint]", &hint);
+    }
+
+    /// Whether the middle of a cell is in the picture, and not below a panel.
+    fn is_in_sight(&self, cell: Cell) -> bool {
+        let Some(at) = self.point_of(cell) else {
+            return false;
+        };
+        let place = self.canvas.get_bounding_client_rect();
+        let (x, y) = ((at.x + place.left()) as f32, (at.y + place.top()) as f32);
+        let there = page::document().element_from_point(x, y);
+        there.as_ref() == Some(self.canvas.as_ref())
+    }
+
+    /// Where the middle of a cell is, in pixels from the corner of the map.
+    pub fn point_of(&self, (x, y): Cell) -> Option<Point> {
+        if self.is_solid {
+            return self.solid_point((x, y));
+        }
+        let cell = Point::new(x as f64, y as f64);
+        Some(self.show.camera.on_screen(cell, self.lay()))
+    }
+
+    fn preview_road(&mut self, start: Cell, end: Cell) {
+        let width = self.city.world.terrain().grid.width;
+        let path = tools::path(width, self.index(start), self.index(end));
+        let place = |cell| (cell % width, cell / width);
+        self.path = path.into_iter().map(place).collect();
     }
 
     fn preview_zone(&mut self, pointer: Option<i32>, start: Cell, end: Cell) {
@@ -220,6 +289,7 @@ impl App {
             return;
         }
         self.cancel_gesture();
+        self.unmark();
         self.tool_button = None;
         let (pointer, button) = (event.pointer_id(), event.button());
         if (0..=2).contains(&button) {
@@ -249,7 +319,7 @@ impl App {
             }
             Tool::Road(_) => {
                 self.gesture = Some(Gesture::Road {
-                    pointer,
+                    pointer: Some(pointer),
                     start: cell,
                 });
                 self.path = vec![cell];
@@ -261,7 +331,12 @@ impl App {
     }
 
     pub fn pointer_move(&mut self, event: &PointerEvent) {
+        let before = self.pointed;
         self.point_at(event);
+        // Browsers also tell of a mouse that rests while the page below it changes.
+        if before.is_some() && before != self.pointed {
+            self.unmark();
+        }
         let own = Some(event.pointer_id());
         match self.gesture.filter(|it| it.pointer() == own) {
             Some(Gesture::Move {
@@ -294,10 +369,7 @@ impl App {
             }
             Some(Gesture::Road { start, .. }) => {
                 if let Some(cell) = self.cell_at(event) {
-                    let width = self.city.world.terrain().grid.width;
-                    let path = tools::path(width, self.index(start), self.index(cell));
-                    let place = |cell| (cell % width, cell / width);
-                    self.path = path.into_iter().map(place).collect();
+                    self.preview_road(start, cell);
                 }
             }
             None => {}
@@ -369,7 +441,10 @@ impl App {
         } else {
             ZOOM_OUT
         };
-        let at = self.on_map(event.client_x(), event.client_y());
+        self.zoom(factor, self.on_map(event.client_x(), event.client_y()));
+    }
+
+    fn zoom(&mut self, factor: f64, at: Point) {
         if self.is_solid {
             self.solid_zoom(factor, at);
         } else {
@@ -409,9 +484,16 @@ impl App {
         }
         if key == "Escape" {
             self.stop_flight();
+            let is_road = matches!(self.gesture, Some(Gesture::Road { pointer: None, .. }));
             if !matches!(self.gesture, Some(Gesture::Move { .. })) {
                 self.cancel_gesture();
             }
+            if let Some(cell) = self.marked.filter(|_| is_road) {
+                // The road can start elsewhere.
+                self.mark(cell);
+                return;
+            }
+            self.unmark();
             self.leave_map();
             return;
         }
@@ -431,98 +513,141 @@ impl App {
         if target.is_some_and(|it| page::closest::<Element>(it, CONTROLS).is_some()) {
             return;
         }
-        if self.zone_key(event, &key) {
+        if self.mark_key(event, &key) {
             event.prevent_default();
             return;
         }
-        let mut letters = key.chars();
-        if let (Some(letter), None) = (letters.next(), letters.next()) {
-            let letter = letter.to_ascii_uppercase();
-            if let Some(spec) = TOOLS.iter().find(|it| it.key == letter) {
-                self.pick_tool(spec.id);
-            }
+        if let Some(action) = keys::action(&key, &event.code(), event.shift_key()) {
+            self.act(action, event);
         }
-        match key.as_str() {
-            "Home" => {
-                event.prevent_default();
-                self.look_at_middle(true);
+    }
+
+    /// Does what a key is for.
+    fn act(&mut self, action: Action, event: &KeyboardEvent) {
+        match action {
+            Action::Tool(tool) => self.pick_tool(tool.id),
+            Action::Panel(name) => {
+                let is_open = name != "search" && self.panel.as_deref() == Some(name);
+                self.leave_coach_for(name);
+                self.open_panel((!is_open).then_some(name));
             }
-            "q" | "Q" => self.turn_map(false),
-            "e" | "E" => self.turn_map(true),
-            " " => {
+            Action::Pause => {
                 event.prevent_default();
                 let is_paused = self.city.speed() == 0.0;
                 self.set_speed(if is_paused { 1.0 } else { 0.0 });
             }
-            "ArrowLeft" => self.step(-1.0, 0.0),
-            "ArrowRight" => self.step(1.0, 0.0),
-            "ArrowUp" => self.step(0.0, 1.0),
-            "ArrowDown" => self.step(0.0, -1.0),
-            "PageUp" | "PageDown" => {
-                let by = if key == "PageUp" {
-                    TILT_STEP
-                } else {
-                    -TILT_STEP
-                };
+            Action::Slower | Action::Faster => {
+                let is_faster = matches!(action, Action::Faster);
+                self.set_speed(keys::next_speed(self.city.speed(), is_faster));
+            }
+            Action::Turn(is_clockwise) => self.turn_map(is_clockwise),
+            Action::Zoom(is_nearer) => {
+                self.zoom(if is_nearer { ZOOM_IN } else { ZOOM_OUT }, self.middle());
+            }
+            Action::Tilt(is_up) => {
                 if let Some(solid) = self.in_solid() {
                     event.prevent_default();
-                    solid.tilt(by);
+                    solid.tilt(if is_up { TILT_STEP } else { -TILT_STEP });
                 }
             }
-            _ => {}
+            Action::Move(right, ahead) => {
+                self.unmark();
+                self.step(f32::from(right), f32::from(ahead));
+            }
+            Action::Middle => {
+                event.prevent_default();
+                self.look_at_middle(true);
+            }
+            Action::Help => self.show_keys(),
         }
     }
 
-    /// Zones without a mouse. Returns whether the key was for that.
-    fn zone_key(&mut self, event: &KeyboardEvent, key: &str) -> bool {
-        let drag = match self.gesture {
-            None => None,
-            Some(Gesture::Zone {
-                pointer: None,
-                start,
-                end,
-            }) => Some((start, end)),
-            Some(_) => return false,
-        };
-        if !matches!(self.tool.tool, Tool::Zone(_)) {
+    /// Uses the map without a mouse. Returns whether the key was for that.
+    fn mark_key(&mut self, event: &KeyboardEvent, key: &str) -> bool {
+        if self.gesture.is_some_and(|it| it.pointer().is_some()) {
             return false;
         }
-        if let ("Enter", Some((start, end))) = (key, drag) {
-            self.cancel_gesture();
-            self.use_tool(start, end);
-            self.leave_map();
+        if key == "Enter" {
+            let Some(cell) = self.marked else {
+                return false;
+            };
+            // Who holds the key wants to build once.
+            if !event.repeat() {
+                self.use_marked(cell);
+            }
             return true;
         }
         let arrows = ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"];
-        let Some(arrow) = arrows.iter().position(|it| *it == key) else {
+        let arrow = arrows.iter().position(|it| *it == key);
+        let Some(arrow) = arrow.filter(|_| event.shift_key()) else {
             return false;
         };
-        if !event.shift_key() {
-            return false;
-        }
         let turn = match &self.solid {
             Some(solid) if self.is_solid => solid.quarter(),
             _ => self.show.camera.turn(),
         };
-        let first = || self.cell_on_map(self.middle());
-        let Some((start, end)) = drag.or_else(|| {
-            let cell = self.selected.or_else(first)?;
-            Some((cell, cell))
-        }) else {
+        let selected = || self.selected.filter(|&it| self.is_in_sight(it));
+        let middle = || self.cell_on_map(self.middle());
+        let Some((x, y)) = self.marked.or_else(selected).or_else(middle) else {
             return true;
         };
-        let grid = &self.city.world.terrain().grid;
-        let (x, y) = end;
         let next = match (arrow + 4 - turn) % 4 {
             0 => Some((x + 1, y)),
             1 => Some((x, y + 1)),
             2 => x.checked_sub(1).map(|x| (x, y)),
             _ => y.checked_sub(1).map(|y| (x, y)),
         };
-        if let Some(next) = next.filter(|&(x, y)| x < grid.width && y < grid.height) {
+        let grid = &self.city.world.terrain().grid;
+        let next = next.filter(|&(x, y)| x < grid.width && y < grid.height);
+        let Some(next) = next else { return true };
+        if let Tool::Zone(_) = self.tool.tool {
+            let start = match self.gesture {
+                Some(Gesture::Zone { start, .. }) => start,
+                _ => (x, y),
+            };
             self.preview_zone(None, start, next);
+            self.marked = Some(next);
+        } else {
+            self.mark(next);
+        }
+        if !self.is_in_sight(next) {
+            self.fly_to(next, true);
         }
         true
+    }
+
+    /// Does at the marked cell what a click does, or starts and ends a drag there.
+    fn use_marked(&mut self, cell: Cell) {
+        match (self.tool.tool, self.gesture) {
+            (_, Some(Gesture::Zone { start, .. })) => {
+                self.cancel_gesture();
+                self.unmark();
+                self.use_tool(start, cell);
+                self.leave_map();
+            }
+            // An area starts with the first arrow.
+            (Tool::Zone(_), _) => {}
+            (Tool::Road(_), None) => {
+                self.gesture = Some(Gesture::Road {
+                    pointer: None,
+                    start: cell,
+                });
+                self.mark(cell);
+            }
+            (Tool::Road(_), Some(Gesture::Road { start, .. })) => {
+                self.cancel_gesture();
+                self.use_tool(start, cell);
+                self.mark(cell);
+            }
+            (Tool::Inspect, _) => {
+                self.pick_parcel(Some(cell));
+                self.inspect(cell);
+            }
+            _ => {
+                self.pick_parcel(Some(cell));
+                self.use_tool(cell, cell);
+            }
+        }
     }
 
     /// The next place where the city's roads leave the map.

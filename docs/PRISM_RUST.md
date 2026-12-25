@@ -33,6 +33,7 @@ the ground. `view/src/traffic.rs` moves vehicles between ticks.
 | Wheel | Zooms to the pointer |
 | Q and E, Home, arrows | Turn by a quarter, go to the middle, move |
 | Page Up and Page Down | Tilt |
+| Plus and minus | Zoom to the middle |
 
 `web/src/solid.rs` connects the game with `view`. There is also a page with only the view:
 
@@ -171,6 +172,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Save slots and autosave (only this game has that) | `game/src/slots.rs`, `web/src/slots.rs` | none |
 | Difficulty and sandbox (only this game has that) | `domain/src/difficulty.rs`, `city/src/difficulty.rs`, `city/src/city/difficulty.rs`, `game/src/panels/difficulty.rs` | none |
 | Search (only this game has that) | `game/src/search.rs`, `web/src/search.rs` | none |
+| Keys and their list (only this game has that) | `game/src/keys.rs`, `web/src/map.rs`, `web/src/menu.rs` | none |
 | Previews of edits (only this game has that) | `game/src/preview.rs`, `web/src/preview.rs` | none |
 | Places to park, who has them, what they cost, and rules for kerbs | `city/src/parking.rs`, `city/src/city/parking.rs`, `domain/src/parking.rs` | `ParkingAuthoritySystem` and `deriveParkingFacilities` in `simulation/transportation/`, `advanceParking` in `SimulationCoreBase.ts` |
 | Who goes to work and to shops, whether they walk, cycle, take transit or drive, and where they cross streets | `city/src/travel/`, `city/src/city/travel.rs`, `domain/src/travel.rs` | `simulation/mobility/`, `TripGenerationSystem.ts`, `MultimodalRoutingGraph.ts`, `JourneyPlanner.ts`, and `generalizedTravelCost` in `SimulationCoreBase.ts` |
