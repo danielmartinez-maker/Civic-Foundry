@@ -66,6 +66,7 @@ impl Handle {
             // In 3D nothing bounces, and the flat map waits.
             "isChanging": !app.is_solid && app.show.is_changing(),
             "isBroken": app.is_broken,
+            "sound": app.sound.numbers(),
         });
         Ok(state.to_string())
     }

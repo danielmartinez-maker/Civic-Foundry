@@ -199,6 +199,10 @@ The menu keeps up to five cities and an autosave that is made every five minutes
 
 Map layers can go from orange to blue instead of from red to green, with stripes where it is worst, for players with color blindness. Choose this under Colors in Map layers. See [Clear map colors](docs/UX05_CLEAR_COLORS.md).
 
+### City sounds
+
+Choose a volume under Sound in Map layers to hear traffic, trams, building sites, people, rain and storms on the part of the map that you look at. Sound is off at first. See [City sounds](docs/AUD01_CITY_SOUNDS.md).
+
 ### Previews of edits
 
 Let the pointer rest on the map with a tool, also in the middle of a drag, and a note says what it would do and cost there, or why it cannot be done. See [Previews of edits](docs/UX02_PREVIEWS.md).

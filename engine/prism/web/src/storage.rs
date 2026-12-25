@@ -5,6 +5,7 @@ use js_sys::{Array, Function, JsString, Reflect, Uint8Array};
 use prism_city::city::{City, CityError};
 use prism_game::news::Muted;
 use prism_game::scene::palette::Colors;
+use prism_game::sound::Volume;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::Storage as BrowserStorage;
 
@@ -22,6 +23,7 @@ const LAYER_COLORS: &str = "civic-foundry-layer-colors";
 pub const CLEAR_COLORS: &str = "clear";
 const MUTED_NEWS: &str = "civic-foundry-muted-news";
 pub const ALWAYS_DAY: &str = "always-day";
+const VOLUME: &str = "civic-foundry-volume";
 const PREFIX: &str = "civic-gzip:";
 /// Shorter saves are kept as they are.
 const LEAST_TO_PACK: usize = 900_000;
@@ -121,6 +123,22 @@ pub fn keep_colors(colors: Colors) {
         let _ = match colors {
             Colors::Clear => browser.set_item(LAYER_COLORS, CLEAR_COLORS),
             Colors::Usual => browser.remove_item(LAYER_COLORS),
+        };
+    }
+}
+
+/// How loud the player wants the game.
+pub fn volume() -> Volume {
+    let kept = kept(VOLUME);
+    kept.and_then(|it| Volume::of_id(&it)).unwrap_or_default()
+}
+
+pub fn keep_volume(volume: Volume) {
+    // Without storage, it holds until the game is closed.
+    if let Some(browser) = browser() {
+        let _ = match volume {
+            Volume::Off => browser.remove_item(VOLUME),
+            _ => browser.set_item(VOLUME, volume.id()),
         };
     }
 }

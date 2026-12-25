@@ -571,6 +571,10 @@ Nothing stores storms. `Storm` in `engine/prism/city/src/storms.rs` works out fr
 
 `Undo` in `engine/prism/game/src/undo.rs` keeps the save of the city from before each edit with a tool, for a year of the game. Taking an edit back loads that save, and the page replaces its city with the result, as it does for a save that a player opens. It never changes part of a city, so no system has to know how to reverse an edit. Before that it keeps the city of now in the same way, which redo loads. The steps are not saved. See [Undo](UX02_UNDO.md).
 
+## City sounds
+
+`engine/prism/game/src/sound/` decides what the city sounds like: `sources` reads vehicles, building sites and people, and `mix` turns them and the weather into six voices, each with a volume and a side. The page says where places are on the screen, so that the flat map and 3D share the rules, and plays the voices. Sounds own no state of the city and change nothing in it. The browser keeps the volume. See [City sounds](AUD01_CITY_SOUNDS.md).
+
 ## Clear map colors
 
 `Colors` in `engine/prism/game/src/scene/palette.rs` decides which colors map layers have and which values get stripes. `Overlay` still has only values and labels, so that both ways to draw show the same. The page passes the choice to the flat map and to 3D, and the browser keeps it. See [Clear map colors](UX05_CLEAR_COLORS.md).

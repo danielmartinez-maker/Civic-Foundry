@@ -402,6 +402,12 @@ impl Show {
         &self.travelers
     }
 
+    /// Where people walk, on journeys and around their homes and shops, in cells.
+    pub fn walkers(&self) -> impl Iterator<Item = Point> {
+        let travelers = self.travelers.iter().map(|(_, it)| it.pose.at);
+        travelers.chain(self.strolls.iter().map(|(it, _)| it.from))
+    }
+
     /// Shows the way of a journey.
     pub fn track(&mut self, party: Option<Party>) {
         self.tracked = party;
