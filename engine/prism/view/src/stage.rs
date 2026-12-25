@@ -43,7 +43,7 @@ pub fn thing(sprite: &Sprite, model: usize, turn: f32, land: &Land) -> Thing {
     let at = on_ground(sprite.at.x, sprite.at.y);
     Thing {
         model,
-        at: at.extend(land.height(at)),
+        at: at.extend(land.floor(at)),
         turn: turn.rem_euclid(TAU),
         size: sprite.look.size as f32,
         dyes: sprite.look.dyes,
@@ -82,10 +82,34 @@ mod tests {
                 built += 1;
             }
             for thing in things {
-                assert_eq!(thing.at.z, land.height(thing.at.truncate()));
+                assert_eq!(thing.at.z, land.floor(thing.at.truncate()));
             }
         }
         assert!(built > 100, "{built}");
+    }
+
+    #[test]
+    fn the_first_bridge_of_the_valley_has_no_trees() {
+        let city = City::mountain_valley().ok().expect("the valley");
+        let art = Catalog::rich();
+        let land = Land::of(&city, 1.5);
+        let cells = 0..land.size().0 * land.size().1;
+        let bridge: Vec<_> = cells.filter(|&it| city.is_bridge(it)).collect();
+        assert!(!bridge.is_empty());
+        let things = standing(&city, &art, &Shelf::new(&art), &land);
+        let cell = |it: &Thing| land.cell_at(it.at.truncate());
+        let places: Vec<_> = things.iter().filter_map(cell).collect();
+        let (mut trees, width) = (0, land.size().0);
+        for at in bridge {
+            let (x, y) = (at % width, at / width);
+            assert!(!places.contains(&(x, y)), "{x} {y}");
+            let middle = on_ground(x as f64, y as f64);
+            assert!(land.floor(middle) > land.height(middle) + 0.05);
+        }
+        for (x, y) in places {
+            trees += usize::from(city.roads().cells()[y * width + x].is_some());
+        }
+        assert!(trees > 5, "there are none elsewhere, either");
     }
 
     #[test]

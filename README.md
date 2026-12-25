@@ -12,7 +12,7 @@ Choose **Play starter city** to explore on your own. **Menu** pauses play and le
 
 ### Settle Mountain Valley
 
-Choose **Play Mountain Valley** at launch for an empty valley below a ridge that rises about 800 m above it. One road leads in from the south and crosses the river on a causeway, the only way over it, as there are no bridges yet. The flat land lies along both banks. You start paused with the same funds as in the starter city.
+Choose **Play Mountain Valley** at launch for an empty valley below a ridge that rises about 800 m above it. One road leads in from the south and crosses the river on a bridge. Build more with the road tools: where a road crosses water it is a bridge, at ten times the price of a road on easy ground. See [Road bridges](docs/BLD06_ROAD_BRIDGES.md). The flat land lies along both banks. You start paused with the same funds as in the starter city.
 
 ### Explore a populated city
 

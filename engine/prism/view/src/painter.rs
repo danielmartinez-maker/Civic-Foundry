@@ -43,6 +43,8 @@ pub struct Painter {
     things: wgpu::Buffer,
     /// The ground and the water of the map, and beyond it.
     surfaces: [[wgpu::Buffer; 2]; 2],
+    /// Bridges, and how many corners they have.
+    bridges: (wgpu::Buffer, u32),
     plot: wgpu::Buffer,
     /// Lines and symbols of a layer, and how many corners they have.
     lines: (wgpu::Buffer, u32),
@@ -54,6 +56,7 @@ struct Pipes {
     thing: wgpu::RenderPipeline,
     ground: wgpu::RenderPipeline,
     water: wgpu::RenderPipeline,
+    bridge: wgpu::RenderPipeline,
     sky: wgpu::RenderPipeline,
     /// Where something hides them, and where nothing does.
     lines: [wgpu::RenderPipeline; 2],
@@ -344,6 +347,7 @@ impl Pipes {
             thing: maker.make("thing", &things, Some(("paint_thing", true))),
             ground: maker.make("ground", &ground, Some(("paint_ground", true))),
             water: maker.make("ground", &ground, Some(("paint_water", false))),
+            bridge: maker.make("ground", &ground, Some(("paint_bridge", true))),
             sky: maker.make("sky", &[], Some(("paint_sky", false))),
             thing_shadow: maker.make("thing_shadow", &things, None),
             ground_shadow: maker.make("ground_shadow", &ground, None),
@@ -423,6 +427,7 @@ impl Painter {
             things: room(&device, 1 << 16, Use::VERTEX),
             surfaces: [(); 2]
                 .map(|()| [(); 2].map(|()| buffer((&device, &queue), &[], Use::VERTEX))),
+            bridges: (buffer((&device, &queue), &[], Use::VERTEX), 0),
             plot: buffer((&device, &queue), &plot, Use::INDEX),
             lines: (buffer((&device, &queue), &[], Use::VERTEX), 0),
             group: None,
@@ -478,6 +483,11 @@ impl Painter {
 
     fn load_land(&mut self, view: &View) {
         self.load_surface(0, &Surface::of(&view.land, &view.plots));
+        let bridges = &view.land.bridges.surface;
+        let usage = wgpu::BufferUsages::VERTEX;
+        let new = buffer((&self.device, &self.queue), bridges, usage);
+        swap(&mut self.bridges.0, new);
+        self.bridges.1 = (bridges.len() / CORNER_SIZE) as u32;
         self.load_covers(view);
     }
 
@@ -754,6 +764,13 @@ impl Painter {
                     draw(&mut on, self.triangles.levels[level], base(plot), 0..1);
                 }
             }
+            if self.bridges.1 > 0 {
+                if shadow.is_none() {
+                    on.set_pipeline(&self.pipes.bridge);
+                }
+                on.set_vertex_buffer(0, self.bridges.0.slice(..));
+                on.draw(0..self.bridges.1, 0..1);
+            }
             if shadow.is_none() {
                 on.set_pipeline(&self.pipes.sky);
                 on.draw(0..3, 0..1);
@@ -778,6 +795,7 @@ impl Painter {
                 }
             }
         }
+        work.triangles += u64::from(self.bridges.1 / 3) * frame.passes.len() as u64;
         self.queue.submit([encoder.finish()]);
         work
     }

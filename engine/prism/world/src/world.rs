@@ -7,7 +7,7 @@ use crate::drainage::DrainageError;
 use crate::flood::{self, FloodError, FloodInput, FloodResult, Storm};
 use crate::geography::{Geography, GeographyError};
 use crate::hydrology::Hydrology;
-use crate::terrain::{InvalidTerrain, Terrain, preparation_multiplier};
+use crate::terrain::{InvalidTerrain, SurfaceWater, Terrain, preparation_multiplier};
 use crate::terrain_generator::{self, Preset, Streams};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -193,6 +193,10 @@ impl World {
             .grid
             .cell_at(x, y)
             .filter(|&cell| self.terrain.buildable[cell] != 0)
+    }
+
+    pub fn is_water(&self, cell: usize) -> bool {
+        self.terrain.surface_water[cell] != SurfaceWater::None as u8
     }
 
     /// What building on a cell costs, relative to easy ground.

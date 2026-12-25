@@ -9,6 +9,9 @@ use prism_world::world::World;
 
 use crate::treasury::{InsufficientFunds, Treasury};
 
+/// How many times as much as on easy ground a road costs where it crosses water.
+const BRIDGE_PRICE: f64 = 10.0;
+
 /// Codes are shared with `scripts/prism/`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -122,7 +125,7 @@ impl Roads {
     pub fn load(saved: &SavedRoads, world: &World) -> Result<Self, MisplacedRoad> {
         let mut cells = vec![None; world.terrain().grid.len()];
         for road in &saved.cells {
-            let cell = world.buildable_cell(road.x, road.y).ok_or(MisplacedRoad)?;
+            let cell = open_cell(world, road.x, road.y).ok_or(MisplacedRoad)?;
             cells[cell] = Some(road.kind.into());
         }
         Ok(Self {
@@ -152,7 +155,7 @@ impl Roads {
         let mut added = Vec::new();
         for &(x, y) in path {
             // Off the map nothing can be built, so only cells can repeat.
-            let cell = world.buildable_cell(x, y).ok_or(RoadRefusal::Unbuildable)?;
+            let cell = open_cell(world, x, y).ok_or(RoadRefusal::Unbuildable)?;
             if std::mem::replace(&mut on_path[cell], true) {
                 return Err(RoadRefusal::RepeatedCell);
             }
@@ -164,7 +167,12 @@ impl Roads {
             return Err(RoadRefusal::AlreadyThere);
         }
         let cost = round_currency(added.iter().fold(0.0, |cost, &cell| {
-            cost + kind.cost_per_cell() * world.preparation_multiplier_at(cell)
+            let difficulty = if world.is_water(cell) {
+                BRIDGE_PRICE
+            } else {
+                world.preparation_multiplier_at(cell)
+            };
+            cost + kind.cost_per_cell() * difficulty
         }));
         treasury
             .try_debit(cost, format!("Build {} road", kind.name()))
@@ -193,14 +201,24 @@ impl Roads {
     }
 }
 
+/// The cell at these coordinates, if it can have a road: where one can build, and on water,
+/// where the road is a bridge.
+fn open_cell(world: &World, x: f64, y: f64) -> Option<usize> {
+    let on_water = || {
+        let cell = world.terrain().grid.cell_at(x, y);
+        cell.filter(|&cell| world.is_water(cell))
+    };
+    world.buildable_cell(x, y).or_else(on_water)
+}
+
 fn round_currency(value: f64) -> f64 {
     round((value + f64::EPSILON) * 100.0) / 100.0
 }
 
 #[cfg(test)]
 mod tests {
-    use prism_domain::compat::city_save::SavedTreasury;
-    use prism_world::terrain::Terrain;
+    use prism_domain::compat::city_save::{SavedRoad, SavedTreasury};
+    use prism_world::terrain::{SurfaceWater, Terrain};
 
     use super::*;
 
@@ -211,6 +229,9 @@ mod tests {
         terrain.preparation.fill(1.0);
         terrain.buildable.fill(1);
         terrain.buildable[11] = 0;
+        // Water on the way from (0, 2) to (2, 2).
+        terrain.buildable[9] = 0;
+        terrain.surface_water[9] = SurfaceWater::River as u8;
         let world = World::from_terrain(terrain).unwrap();
         let roads = Roads::load(&SavedRoads::default(), &world).unwrap();
         let treasury = SavedTreasury {
@@ -246,6 +267,28 @@ mod tests {
         assert_eq!(roads.remove(5), Some(RoadKind::Arterial));
         assert_eq!(roads.remove(5), None);
         assert_eq!(roads.revision(), 3);
+    }
+
+    #[test]
+    fn roads_cross_water_at_the_price_of_a_bridge() {
+        let (world, mut roads, mut treasury) = town(1000.0);
+        let path = [(0.0, 2.0), (1.0, 2.0), (2.0, 2.0)];
+        let cost = roads.place(&path, RoadKind::Local, &world, &mut treasury);
+        assert_eq!(cost, Ok(480.0));
+        assert_eq!(treasury.balance(), 520.0);
+        let cell = |x: u32, y: u32| SavedRoad {
+            x: x.into(),
+            y: y.into(),
+            kind: SavedRoadKind::Local,
+        };
+        let load = |cells| {
+            let saved = SavedRoads { revision: 1, cells };
+            Roads::load(&saved, &world)
+        };
+        let loaded = load(vec![cell(0, 2), cell(1, 2), cell(2, 2)]);
+        assert_eq!(loaded.unwrap().cells(), roads.cells());
+        // Still not on cliffs.
+        assert_eq!(load(vec![cell(3, 2)]), Err(MisplacedRoad));
     }
 
     #[test]
