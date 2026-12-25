@@ -791,6 +791,7 @@ impl City {
         };
         let taxes = Taxes::new(finances.tax_rates)?;
         let elections = Elections::load(&saved.elections, tick, &taxes)?;
+        let elections = elections.with_campaign(saved.campaign, tick)?;
         let mut city = Self {
             renewal: RenewalReport::default(),
             papers: Papers {

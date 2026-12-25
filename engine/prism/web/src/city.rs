@@ -5,11 +5,12 @@ use prism_city::city::City;
 use prism_city::city::sights::StormTest;
 use prism_city::difficulty::Difficulty;
 use prism_city::maps::{VALLEY_ROAD, VALLEY_ROAD_END};
+use prism_city::opinion::Concern;
 use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
-    budget, climate, difficulty, drought, escape, flu, goals, opinion, storms, weather,
+    budget, campaign, climate, difficulty, drought, escape, flu, goals, opinion, storms, weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -33,6 +34,7 @@ const DIFFICULTY: &str = "[data-difficulty]";
 const IMPORT_DIFFICULTY: &str = "[data-import-difficulty]";
 const WARMING: &str = r#"[data-testid="climate-scenario-result"]"#;
 const STORM: &str = r#"[data-testid="storm-surface-result"]"#;
+const START_CAMPAIGN: &str = r#"[data-action="start-campaign"]"#;
 const IMPORT_STATUS: &str = "[data-terrain-import-status]";
 const UNDO: &str = r#"[data-do="undo"]"#;
 const REDO: &str = r#"[data-do="redo"]"#;
@@ -105,11 +107,17 @@ fn chosen(field: &str) -> Difficulty {
     choice.unwrap_or_default()
 }
 
+fn campaign_topic() -> Option<Concern> {
+    let field = page::find::<Element>("[data-campaign-topic]")?;
+    campaign::topic_of(&page::value_of(&field))
+}
+
 impl App {
     /// What people think, the weather, droughts, storms and the flu.
     pub fn show_mood(&self) {
         page::write("[data-difficulty-status]", &difficulty::status(&self.city));
         page::write_html("[data-opinion]", &opinion::html(&self.city));
+        self.show_campaign();
         page::write_html("[data-weather]", &weather::html(&self.city));
         page::write("[data-cooling-status]", &weather::centers(&self.city));
         page::write_html("[data-goals]", &goals::html(&self.city));
@@ -119,6 +127,26 @@ impl App {
         page::write("[data-crew-status]", &storms::crews(&self.city));
         page::write_html("[data-flu]", &flu::html(&self.city));
         page::write("[data-vaccination-status]", &flu::vaccinations(&self.city));
+    }
+
+    /// What the campaign that the player looks at would do.
+    pub fn show_campaign(&self) {
+        let offer = campaign_topic().map(|topic| campaign::offer(&self.city, topic));
+        page::set_disabled(START_CAMPAIGN, !matches!(offer, Some(Ok(_))));
+        let text = offer.map(|it| it.unwrap_or_else(|why| why));
+        page::write("[data-campaign-offer]", &text.unwrap_or_default());
+    }
+
+    fn start_campaign(&mut self) {
+        let Some(topic) = campaign_topic() else {
+            return;
+        };
+        let result = self.city.start_campaign(topic);
+        let result = result.map(|price| campaign::begun(topic, price));
+        self.tell(result.map_err(|why| campaign::why_not(&self.city, why)));
+        self.edited();
+        self.show_mood();
+        self.show_books();
     }
 
     pub fn show_street_counts(&self) {
@@ -180,6 +208,7 @@ impl App {
                 page::write_html("[data-road-access-audit]", &html);
             }
             "start-imported-city" => self.start_imported(),
+            "start-campaign" => self.start_campaign(),
             _ => return false,
         }
         true

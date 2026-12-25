@@ -1,26 +1,12 @@
 //! What residents care about, how satisfied they are, and whether they approve of how the
 //! city is run. All of it follows from what the city measures; nothing here is saved.
 
+pub use prism_domain::elections::Concern;
 use prism_domain::households::{Band, HouseholdKind};
 use prism_world::js_math::clamp01;
 
 use crate::elections::{HOMELESS_TURNOUT, turnout};
 use crate::taxes::HIGHEST_RATE;
-
-/// What people judge a city by.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Concern {
-    Work,
-    Homes,
-    Safety,
-    Health,
-    Schools,
-    Waste,
-    Supply,
-    Travel,
-    Parks,
-    Taxes,
-}
 
 pub const CONCERNS: [Concern; 10] = [
     Concern::Work,
@@ -46,6 +32,9 @@ const FULLY_EMPLOYED: f64 = 0.95;
 pub const FAIR_TAX: f64 = 0.1;
 /// Things that people lose less than this over are no issue.
 const SMALLEST_ISSUE: f64 = 0.02;
+
+/// How much more people care about what the mayor campaigns about, when they vote.
+const CAMPAIGN: f64 = 2.0;
 
 /// How much people of a kind care about each concern, in the order of `CONCERNS`.
 fn weights(band: Band, kind: HouseholdKind) -> [f64; 10] {
@@ -146,6 +135,8 @@ impl Opinion {
 /// Adds up what people think.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Tally {
+    /// What the mayor campaigns about.
+    campaign: Option<Concern>,
     pub adults: f64,
     approving: f64,
     votes_for: f64,
@@ -155,6 +146,34 @@ pub(crate) struct Tally {
 }
 
 impl Tally {
+    /// Of people who hear a campaign, if there is one.
+    pub fn during(campaign: Option<Concern>) -> Self {
+        Self {
+            campaign,
+            ..Self::default()
+        }
+    }
+
+    /// The share of people who vote for the mayor, if they would approve with this share.
+    fn support(&self, weights: &[f64; 10], known: &Satisfaction, approves: f64) -> f64 {
+        let Some(topic) = self.campaign else {
+            return approves;
+        };
+        let (mut all, mut satisfied) = (0.0, 0.0);
+        for (concern, (weight, it)) in CONCERNS.iter().zip(weights.iter().zip(known)) {
+            if let Some(it) = it {
+                let weight = if *concern == topic {
+                    weight * CAMPAIGN
+                } else {
+                    *weight
+                };
+                all += weight;
+                satisfied += weight * clamp01(*it);
+            }
+        }
+        approval(satisfied / all)
+    }
+
     /// Adds people of one kind in one place.
     pub fn add(&mut self, adults: f64, who: (Band, HouseholdKind), satisfaction: &Satisfaction) {
         let weights = weights(who.0, who.1);
@@ -176,9 +195,10 @@ impl Tally {
         self.adults += adults;
         let approval = approval(overall);
         self.approving += adults * approval;
-        let votes = adults * turnout(who.0, who.1, approval);
-        self.votes_for += votes * approval;
-        self.votes_against += votes * (1.0 - approval);
+        let support = self.support(&weights, satisfaction, approval);
+        let votes = adults * turnout(who.0, who.1, support);
+        self.votes_for += votes * support;
+        self.votes_against += votes * (1.0 - support);
     }
 
     /// Adds people without a home. They think of nothing else and do not approve.
@@ -387,5 +407,24 @@ mod tests {
             panic!("no city")
         };
         assert_eq!(city.public_opinion(), PublicOpinion::default());
+    }
+
+    #[test]
+    fn a_campaign_moves_votes_and_not_minds() {
+        let mut mixed = [Some(0.5); 10];
+        mixed[Concern::Parks as usize] = Some(1.0);
+        mixed[Concern::Taxes as usize] = Some(0.0);
+        mixed[Concern::Waste as usize] = None;
+        let share = |topic| {
+            let mut tally = Tally::during(topic);
+            tally.add(10.0, PARENT, &mixed);
+            let it = tally.opinion().unwrap();
+            assert_eq!(it.approval, super::tests::tally(PARENT, &mixed).approval);
+            it.votes_for / (it.votes_for + it.votes_against)
+        };
+        let usual = share(None);
+        assert!(share(Some(Concern::Parks)) > usual);
+        assert!(share(Some(Concern::Taxes)) < usual);
+        assert!((share(Some(Concern::Waste)) - usual).abs() < 1e-12);
     }
 }

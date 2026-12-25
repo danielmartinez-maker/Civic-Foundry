@@ -196,6 +196,7 @@ impl City {
             parks: self.parks.saved(width),
             bonds: self.bonds.saved(),
             elections: self.elections.saved(),
+            campaign: self.elections.campaign(),
             water_charges: self.water_charges.saved(),
             cooling_centers: self.cooling_centers.saved(),
             difficulty: self.difficulty,
