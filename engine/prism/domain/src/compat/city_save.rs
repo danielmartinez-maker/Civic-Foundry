@@ -21,6 +21,7 @@ use crate::grants::SavedGrants;
 use crate::hotels::SavedHotels;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use crate::js_math::MAX_SAFE_INTEGER;
+use crate::libraries::SavedLibrary;
 use crate::obstructions::{SavedObstructions, SavedWear};
 use crate::parking::SavedParking;
 use crate::petitions::SavedPetitions;
@@ -255,6 +256,9 @@ pub struct SavedCity {
     /// Absent if there never was a college.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub training: Option<SavedTraining>,
+    /// Absent if there are no libraries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub libraries: Option<Vec<SavedLibrary>>,
     /// Absent if all power stations and water plants are as good as new.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub utility_condition: Option<Vec<SavedUtilityCondition>>,
@@ -1419,6 +1423,7 @@ pub struct ImportedCity {
     pub festivals: Option<SavedFestivals>,
     pub stadium: Option<SavedStadium>,
     pub training: Option<SavedTraining>,
+    pub libraries: Vec<SavedLibrary>,
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
     /// Both by building, from when they were last measured.
@@ -1711,6 +1716,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         festivals: save.festivals,
         stadium: save.stadium,
         training: save.training,
+        libraries: save.libraries.unwrap_or_default(),
         services,
         needs: save.service_cached.demand.per_building,
         access: save.service_cached.access_by_building,

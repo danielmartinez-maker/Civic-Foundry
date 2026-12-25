@@ -44,6 +44,9 @@ impl City {
             people: self.students(it.course, it.places),
         });
         let (has_festival, has_match) = (festival.is_some(), game.is_some());
+        let has_class = class.is_some();
+        let (wanted, visits): (Vec<_>, Vec<_>) = self.library_visits().into_iter().unzip();
+        let libraries: Vec<_> = visits.iter().map(|it| it.cell).collect();
         let places = Places {
             homes: cells(|zone| zone == ZoneKind::Residential),
             workplaces: cells(|zone| zone != ZoneKind::Residential),
@@ -53,7 +56,10 @@ impl City {
                 .list()
                 .map(|(cell, it)| (cell, f64::from(it.guests())))
                 .collect(),
-            events: festival.into_iter().chain(game).chain(class).collect(),
+            events: {
+                let events = festival.into_iter().chain(game).chain(class);
+                events.chain(visits).collect()
+            },
         };
         let people = People {
             population: self.population,
@@ -93,7 +99,11 @@ impl City {
         if has_match {
             self.hold_match(arrived.next().unwrap_or(0.0));
         }
-        self.hold_classes(arrived.next().unwrap_or(0.0));
+        let students = if has_class { arrived.next() } else { None };
+        self.hold_classes(students.unwrap_or(0.0));
+        for (cell, wanted) in libraries.into_iter().zip(wanted) {
+            self.end_library_visit(cell, wanted, arrived.next().unwrap_or(0.0));
+        }
     }
 
     /// What transit cost and earned since this was last asked.

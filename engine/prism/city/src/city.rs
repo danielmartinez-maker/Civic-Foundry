@@ -57,6 +57,7 @@ use crate::junctions::{
     ControlRefusal, InvalidJunctions, Junctions, ROUNDABOUT_COST, controllable,
 };
 use crate::land_prices::{LandPrices, LotConditions, MarketInput};
+use crate::libraries::{InvalidLibraries, Libraries, LibraryAccess};
 use crate::lots::{Lot, Plots, lot_cell};
 use crate::massing::Drafts;
 use crate::neighborhoods::{CallOutcomes, Neighborhoods, neighborhoods};
@@ -97,6 +98,7 @@ use crate::utilities::{Consumer, InvalidUtilities, Utilities, UtilityKind};
 use crate::water::{self, Sources, WaterPass};
 use crate::water_charges::{InvalidWaterCharges, WaterCharges};
 use crate::zones::{MisplacedZone, ZoneKind, Zones};
+use libraries::Leisure;
 use passes::Passes;
 pub use passes::{PlantView, SourceShare, Waterworks};
 pub use saving::watershed_name;
@@ -116,6 +118,7 @@ mod goals;
 mod grants;
 mod heat_waves;
 pub mod insight;
+mod libraries;
 pub mod on_street;
 mod opinion;
 mod outlook;
@@ -227,6 +230,8 @@ pub enum CityError {
     Training = 36,
     /// Petitions about impossible things, from nowhere or at impossible times.
     Petitions = 37,
+    /// A library where none can be, or visitors that cannot have been.
+    Libraries = 38,
 }
 
 impl From<P2AError> for CityError {
@@ -412,6 +417,12 @@ impl From<InvalidFestivals> for CityError {
 impl From<InvalidStadium> for CityError {
     fn from(_: InvalidStadium) -> Self {
         Self::Stadium
+    }
+}
+
+impl From<InvalidLibraries> for CityError {
+    fn from(_: InvalidLibraries) -> Self {
+        Self::Libraries
     }
 }
 
@@ -614,6 +625,7 @@ pub enum Cleared {
     Hotel(HotelKind),
     Stadium,
     College,
+    Library,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -664,6 +676,7 @@ pub struct City {
     festivals: Festivals,
     stadium: Option<Stadium>,
     pub(crate) training: Training,
+    libraries: Libraries,
     /// Zoning rules that parcels have of their own, by parcel.
     parcel_rules: BTreeMap<String, SavedParcelRules>,
     /// Always built from `roads`, as are the groups.
@@ -811,6 +824,9 @@ impl City {
         let is_taken =
             |cell| is_taken(cell) || stadium.as_ref().is_some_and(|it| it.cell() == cell);
         let training = Training::load(saved.training, &world, &roads, &zones, is_taken)?;
+        let is_taken =
+            |cell| is_taken(cell) || training.college().is_some_and(|it| it.cell == cell);
+        let libraries = Libraries::load(&saved.libraries, &world, &roads, &zones, is_taken)?;
         let travel = Travel::load(saved.travel, &network, saved.land.tick)?;
         let travel_report = travel.report(&transit, |line| with_ledgers.contains(&line));
         let parking = Parking::load(saved.parking, grid, roads.cells())?;
@@ -844,7 +860,7 @@ impl City {
             &network,
             &buildings,
             &sites(&buildings, grid.width),
-            services.resident_staff(),
+            services.resident_staff() + libraries.staff(),
             saved.land.tick,
         )?;
         let mut traffic = traffic;
@@ -948,6 +964,7 @@ impl City {
             festivals,
             stadium,
             training,
+            libraries,
             parcel_rules,
             junctions,
             traffic,
@@ -1036,7 +1053,7 @@ impl City {
             && !self.is_occupied(cell)
     }
 
-    /// Bulldozes the road, building, park, hotel, stadium, college or zone at a cell of
+    /// Bulldozes the road, building, park, hotel, stadium, college, library or zone at a cell of
     /// the map, whichever it has first.
     pub fn clear(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
         if self.roads.cells()[cell].is_some() && self.is_required_frontage(cell) {
@@ -1059,6 +1076,9 @@ impl City {
         if self.has_college_at(cell) {
             self.training.close();
             return Ok(Cleared::College);
+        }
+        if self.libraries.close(cell).is_some() {
+            return Ok(Cleared::Library);
         }
         self.edit_land(|city| {
             if let Some(kind) = city.roads.remove(cell) {
@@ -1114,6 +1134,7 @@ impl City {
                 || self.hotels.at(cell).is_some()
                 || self.has_stadium_at(cell)
                 || self.has_college_at(cell)
+                || self.libraries.at(cell).is_some()
                 || self.buildings.on_lots().contains_key(&cell)
         }) {
             return Err(PlaceUtilityRefusal::Occupied);
@@ -1537,7 +1558,7 @@ impl City {
             population: self.population,
             visitor_spending: spending(f64::from(self.hotels.guests()), self.population),
             pools: &|| pools(&self.residents, &self.buildings, width),
-            civic_staff: self.services.resident_staff(),
+            civic_staff: self.services.resident_staff() + self.libraries.staff(),
             graduates: self.training.graduates(),
             import_limits: &|cell, capacity| {
                 obstructions.import_limit(network, grid, cell, capacity, tick)
@@ -1675,11 +1696,20 @@ impl City {
         }
     }
 
+    /// What the library that they use is worth to people who live in a cell, from 0 to 1.
+    fn library_worth(&self, lot: &Lot, libraries: &LibraryAccess) -> f64 {
+        if lot.zone == ZoneKind::Residential {
+            libraries.worth_at(self.streets(), lot.cell)
+        } else {
+            0.0
+        }
+    }
+
     pub fn lot_conditions(
         &self,
         lot: &Lot,
         person_accessibility: f64,
-        parks: &ParkAccess,
+        leisure: &Leisure,
     ) -> LotConditions {
         let has = |kind| self.utilities.list().iter().any(|it| it.kind == kind);
         let has_utilities = has(UtilityKind::Power) && has(UtilityKind::Water);
@@ -1696,7 +1726,8 @@ impl City {
             },
             &self.policy,
         )
-        .with_parks(self.park_worth(lot, parks))
+        .with_parks(self.park_worth(lot, &leisure.parks))
+        .with_library(self.library_worth(lot, &leisure.libraries))
     }
 
     /// Works out what land and homes cost now.
@@ -1712,10 +1743,13 @@ impl City {
         let rent_factor = self.policy.rent_factor();
         let width = self.world.terrain().grid.width;
         let sites = self.sites();
-        let parks = self.park_access();
+        let leisure = self.leisure();
         let quotes = homes(&sites).filter_map(|site| {
-            let lot =
-                self.lot_conditions(self.plots.lot_at(site.cell)?, person_accessibility, &parks);
+            let lot = self.lot_conditions(
+                self.plots.lot_at(site.cell)?,
+                person_accessibility,
+                &leisure,
+            );
             let rent = prices
                 .at(ZoneKind::Residential, &lot)
                 .market_rent_multiplier;
@@ -1785,7 +1819,8 @@ impl City {
                 + self.storm_crews.settle()
                 + self.flu.settle()
                 + self.stadium_upkeep()
-                + self.college_upkeep(),
+                + self.college_upkeep()
+                + self.libraries.operating_cost(),
             transit: input.transit_cost,
             parks: self.parks.operating_cost(),
         };
@@ -1907,6 +1942,7 @@ impl City {
             || self.hotels.at(cell).is_some()
             || self.has_stadium_at(cell)
             || self.has_college_at(cell)
+            || self.libraries.at(cell).is_some()
     }
 
     /// Whether something next to a road has no other road beside it.
