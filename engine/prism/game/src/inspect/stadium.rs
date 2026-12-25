@@ -50,12 +50,15 @@ fn form(matches: &[Match]) -> String {
         let games = matches.iter().map(|it| it.goals[0].cmp(&it.goals[1]));
         games.filter(|it| *it == wanted).count()
     });
-    let matches = match matches.len() {
-        0 => return "The club has not played here yet.".to_owned(),
-        1 => "match".to_owned(),
-        count => format!("{count} matches"),
-    };
-    format!("The club won {won}, drew {drew} and lost {lost} of its last {matches} here.")
+    match (matches.len(), won, drew) {
+        (0, ..) => "The club has not played here yet.".to_owned(),
+        (1, 1, _) => "The club won its first match here.".to_owned(),
+        (1, _, 1) => "The club drew its first match here.".to_owned(),
+        (1, ..) => "The club lost its first match here.".to_owned(),
+        (count, ..) => format!(
+            "The club won {won}, drew {drew} and lost {lost} of its last {count} matches here."
+        ),
+    }
 }
 
 /// The form for the price of a ticket. Empty for other cells.
@@ -158,6 +161,13 @@ mod tests {
             game.goals[0], game.goals[1], game.people
         );
         assert!(shown.contains(&last), "{shown}");
+        let done = match game.goals[0].cmp(&game.goals[1]) {
+            Ordering::Greater => "won",
+            Ordering::Equal => "drew",
+            Ordering::Less => "lost",
+        };
+        let first = format!("The club {done} its first match here.");
+        assert!(shown.contains(&first), "{first}: {shown}");
         run_to(&mut city, 800);
         let matches = city.stadium().unwrap().matches();
         let count = |is: fn(&u8, &u8) -> bool| {
@@ -217,10 +227,15 @@ mod tests {
         let found = search(&city, &News::default(), "stadium");
         let places = found.shown.iter().filter(|it| it.title == "Stadium");
         assert!(places.count() >= 1);
+        let before = City::living().ok().unwrap();
+        let tool = TOOLS.iter().find(|it| it.id == "stadium").expect("a tool");
+        let shown = preview::of(&before, tool, [cell, cell]).unwrap();
+        let people = city.match_forecast(20).unwrap().round();
+        let expected = format!("Stadium, about {people} people would come now: $120,000");
+        assert_eq!(shown.text, expected);
         let bulldoze = TOOLS.iter().find(|it| it.id == "bulldoze").expect("it");
         let shown = format!("{:?}", preview::of(&city, bulldoze, [cell, cell]));
         assert!(shown.contains("Remove stadium: free"), "{shown}");
-        let tool = TOOLS.iter().find(|it| it.id == "stadium").expect("a tool");
         let width = city.world.terrain().grid.width;
         let free = (0..city.world.terrain().grid.len())
             .find(|&cell| {

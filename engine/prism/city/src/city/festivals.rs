@@ -1,8 +1,8 @@
 //! Festivals in the parks of a city.
 
 use super::City;
+use crate::festivals::{Draw, TICKETS, days, draw, places};
 use crate::festivals::{FESTIVAL, Festival, FestivalRefusal, Festivals, PRICES, audience, cost};
-use crate::festivals::{TICKETS, days, places, shares};
 use crate::parks::within;
 
 impl City {
@@ -15,17 +15,12 @@ impl City {
         let Some(kind) = self.parks.at(park) else {
             return Vec::new();
         };
-        self.event_goers(park, shares(price), places(kind))
+        self.event_goers(park, draw(price), places(kind))
     }
 
-    /// Who would come to an event in a cell, by where they set off: these shares of the
-    /// residents and of the guests of hotels, as far as streets lead there.
-    pub(super) fn event_goers(
-        &self,
-        cell: usize,
-        shares: [f64; 2],
-        places: f64,
-    ) -> Vec<(usize, f64)> {
+    /// Who would come to an event in a cell, by where they set off, as far as streets lead
+    /// there.
+    pub(super) fn event_goers(&self, cell: usize, draw: Draw, places: f64) -> Vec<(usize, f64)> {
         let streets = self.streets();
         let near = within(streets, cell, usize::MAX);
         let is_joined = |from: usize| {
@@ -38,7 +33,7 @@ impl City {
         audience(
             residents.filter(|it| is_joined(it.0)),
             guests.filter(|it| is_joined(it.0)),
-            shares,
+            draw,
             places,
         )
     }

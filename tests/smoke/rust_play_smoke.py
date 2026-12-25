@@ -508,6 +508,35 @@ def check_festivals() -> None:
         expect(page.get_by_test_id("festival-plan")).to_be_enabled()
 
 
+def check_stadium() -> None:
+    """A player builds a stadium, sets the price, and people pay for a match."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        inspector = page.locator("#inspector-content")
+        message = page.locator("#notification")
+        game.call("setSpeed", 0)
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("f")
+        game.call("lookAt", 50, 40)
+        game.click_cell(50, 40)
+        expect(message).to_contain_text("Stadium placed.")
+        game.call("inspect", 50, 40)
+        expect(inspector).to_contain_text("Room for 1,200 people")
+        is_inside = inspector.evaluate("it => it.scrollWidth <= it.clientWidth")
+        assert is_inside, "the form is wider than the Inspector"
+        page.get_by_test_id("stadium-price").select_option("10")
+        page.get_by_test_id("stadium-set-price").click()
+        expect(message).to_contain_text("A ticket costs $10 now.")
+        save = game.save()
+        assert save["stadium"] == {"x": 50, "y": 40, "price": 10}, save["stadium"]
+        game.step(200 - save["clock"]["tick"])
+        [match] = game.save()["stadium"]["matches"]
+        assert match["tick"] == 200 and 0 < match["people"] <= 1200, match
+        game.call("inspect", 50, 40)
+        expect(inspector).to_contain_text(f"with {match['people']} people")
+        expect(page.get_by_test_id("stadium-price")).to_have_value("10")
+
+
 def check_heat_wave() -> None:
     """A heat wave is announced, comes, and shows who is at risk."""
     with open_game(start="play-living") as game:
@@ -1130,6 +1159,7 @@ def main() -> None:
     check_sounds()
     check_hotels()
     check_festivals()
+    check_stadium()
     check_heat_wave()
     check_drought()
     check_storms()

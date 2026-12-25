@@ -91,22 +91,34 @@ pub fn days(tick: u64) -> [u64; 3] {
     [0, 1, 2].map(|round| first + round * TICKS_PER_ROUND)
 }
 
-/// The shares of residents and of guests of hotels who want to come at a price.
-pub(crate) fn shares(price: u32) -> [f64; 2] {
-    let ready = clamp01(1.0 - f64::from(price) / TOO_MUCH);
-    [RESIDENTS, GUESTS].map(|share| share * ready)
+/// How many people an event draws.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Draw {
+    /// The shares of residents and of guests of hotels who like to come.
+    pub shares: [f64; 2],
+    /// How many of them come at its price and for what it offers.
+    pub ready: f64,
 }
 
-/// Who would come to an event if they can get there: some of the residents and guests of each place,
-/// and never more than there is room for.
+/// What a festival draws at a price.
+pub(crate) fn draw(price: u32) -> Draw {
+    Draw {
+        shares: [RESIDENTS, GUESTS],
+        ready: clamp01(1.0 - f64::from(price) / TOO_MUCH),
+    }
+}
+
+/// Who would come to an event if they can get there: some of the residents and guests of
+/// each place, and never more than there is room for.
 pub(crate) fn audience(
     residents: impl Iterator<Item = (usize, f64)>,
     guests: impl Iterator<Item = (usize, f64)>,
-    [of_residents, of_guests]: [f64; 2],
+    draw: Draw,
     places: f64,
 ) -> Vec<(usize, f64)> {
-    let residents = residents.map(|(cell, count)| (cell, count * of_residents));
-    let guests = guests.map(|(cell, count)| (cell, count * of_guests));
+    let Draw { shares, ready } = draw;
+    let residents = residents.map(|(cell, count)| (cell, count * shares[0] * ready));
+    let guests = guests.map(|(cell, count)| (cell, count * shares[1] * ready));
     let mut come: Vec<_> = residents.chain(guests).filter(|it| it.1 > 0.0).collect();
     let all: f64 = come.iter().map(|it| it.1).sum();
     if all > places {
@@ -266,7 +278,7 @@ mod tests {
     fn fewer_come_if_tickets_cost_more_and_never_more_than_fit_in() {
         let come = |price, places| {
             let residents = [(1, 100.0), (2, 50.0)].into_iter();
-            audience(residents, [(3, 10.0)].into_iter(), shares(price), places)
+            audience(residents, [(3, 10.0)].into_iter(), draw(price), places)
         };
         let is_about = |come: Vec<(usize, f64)>, expected: [(usize, f64); 3]| {
             assert_eq!(come.len(), 3);
@@ -278,7 +290,7 @@ mod tests {
         assert!(is_about(come(0, 500.0), [(1, 40.0), (2, 20.0), (3, 8.0)]));
         assert!(is_about(come(10, 500.0), [(1, 24.0), (2, 12.0), (3, 4.8)]));
         assert!(is_about(come(0, 34.0), [(1, 20.0), (2, 10.0), (3, 4.0)]));
-        let nobody = audience([].into_iter(), [].into_iter(), shares(0), 10.0);
+        let nobody = audience([].into_iter(), [].into_iter(), draw(0), 10.0);
         assert!(nobody.is_empty());
     }
 

@@ -5,6 +5,7 @@ use prism_domain::stadium::{SavedMatch, SavedStadium};
 use prism_world::js_math::clamp01;
 use prism_world::world::World;
 
+use crate::festivals::Draw;
 use crate::roads::Roads;
 use crate::weather::hash_unit;
 use crate::zones::Zones;
@@ -184,10 +185,13 @@ impl Stadium {
         points.sum::<f64>() / self.matches.len() as f64
     }
 
-    /// The shares of residents and of guests of hotels who want to watch.
-    pub(crate) fn fans(&self, price: u32) -> [f64; 2] {
+    /// Who wants to watch at a price.
+    pub(crate) fn fans(&self, price: u32) -> Draw {
         let ready = clamp01(1.0 - f64::from(price) / TOO_MUCH) * (0.5 + self.form());
-        [RESIDENTS, GUESTS].map(|share| share * ready)
+        Draw {
+            shares: [RESIDENTS, GUESTS],
+            ready,
+        }
     }
 
     /// Plays a match before so many people.
@@ -274,8 +278,9 @@ mod tests {
         assert_eq!(with(&[[2, 0], [1, 1], [0, 3]]).form(), 0.5);
         assert_eq!(with(&[[2, 1], [1, 0]]).form(), 1.0);
         assert_eq!(with(&[[0, 1]]).form(), 0.0);
-        let near = |all: [f64; 2], expected: [f64; 2]| {
-            (all[0] - expected[0]).abs() + (all[1] - expected[1]).abs() < 1e-9
+        let near = |draw: Draw, expected: [f64; 2]| {
+            let [residents, guests] = draw.shares.map(|it| it * draw.ready);
+            (residents - expected[0]).abs() + (guests - expected[1]).abs() < 1e-9
         };
         assert!(near(with(&[]).fans(20), [0.09, 0.18]));
         assert!(near(with(&[]).fans(40), [0.03, 0.06]));
