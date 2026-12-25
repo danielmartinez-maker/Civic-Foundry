@@ -234,7 +234,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | HLT-06 | AVAILABLE | - | - | - | - | public health surveillance | - |
 | TOU-01 | AVAILABLE | - | - | - | - | Remaining: arrivals by train or plane, visitors who go to parks, hotels that use power, water and workers, and a room tax that players set. Hotels, visitors who come by car, their spending and the room tax are done. | Claim #815; implementation #818; see completed claims. |
 | TOU-02 | AVAILABLE | - | - | - | - | conventions; stadiums and clubs | - |
-| TOU-03 | AVAILABLE | - | - | - | - | event calendars; ticket pricing | - |
+| TOU-03 | CLAIMED | 54542 | Claude | 2026-12-25T03:43:50Z | feature/tou-03-54542-festivals | Festivals in parks of the Rust game. The mayor plans a festival in a park for a date and sets a ticket price. Residents and guests of hotels come by what a ticket costs and how well they can get there, travel through real traffic and buy tickets. A festival coming up brings more visitors to hotels. It costs money to hold, and players see before what to expect. Saves get optional fields only, without a new format. Out of scope: stadiums, clubs, conventions, venues and seasonal peaks. | - |
 | TOU-04 | AVAILABLE | - | - | - | - | venue economics; seasonal peaks | - |
 | TOU-05 | AVAILABLE | - | - | - | - | destination accessibility; crowd management | - |
 | HIS-01 | AVAILABLE | - | - | - | - | Historical start years; technology availability | - |
