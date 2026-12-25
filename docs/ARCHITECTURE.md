@@ -617,6 +617,8 @@ Nothing stores storms. `Storm` in `engine/prism/city/src/storms.rs` works out fr
 
 `engine/prism/web/src/slots.rs` is the only code that touches the database `civic-foundry` of the browser. It keeps saves as `City::save_file` writes them and opens them with `City::load`. `engine/prism/game/src/slots.rs` decides what a click does and has no access to the city other than to read its numbers for the list. The regular save stays with `web/src/storage.rs`. See [Save slots](GAM01_SAVE_SLOTS.md).
 
+`engine/prism/web/src/save_files.rs` turns cities into files and back, with the same `City::save_file` and `City::load`. It opens a file completely before it replaces the city on the map, and never writes to a slot. A file is no second authority: it is a copy, like a slot.
+
 ## Previews of edits
 
 `preview::of` in `engine/prism/game/src/preview.rs` uses a tool on a clone of the city and reads the outcome and the cost from that. It gets the city read-only, has no rules or prices of its own, and drops the clone. The page decides when to ask and shows the text. See [Previews of edits](UX02_PREVIEWS.md).

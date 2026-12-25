@@ -348,7 +348,7 @@
 .slots li span, .slots li div { grid-column: 1 / -1; }
 .slots li div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .slots li em { font-style: normal; font-weight: 750; }
-.slots li button {
+.slots li button, .city-files button, [data-file-question] button {
   padding: 5px 10px;
   color: var(--ink);
   background: #e2f1fa;
@@ -356,8 +356,13 @@
   border-radius: 8px;
   font: 750 14px/1.25 var(--text);
 }
-.slots li button:hover { background: var(--yellow); }
+.slots li button:hover, .city-files button:hover, [data-file-question] button:hover { background: var(--yellow); }
 .slots [data-slots-note]:empty { display: none; }
+.city-files { display: flex; flex-wrap: wrap; gap: 6px; }
+[data-file-question] button { margin-right: 6px; }
+.slots [data-file-question] p { margin: 8px 0; overflow-wrap: anywhere; }
+[data-file-question]:not(:empty) { padding-bottom: 10px; }
+[data-file-question] em { font-style: normal; font-weight: 750; }
 [data-referendum-answers]:empty { display: none; }
 .slots [data-slots-note] { font-weight: 750; }
 .menu-actions button, .guide-actions button {

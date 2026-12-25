@@ -928,8 +928,14 @@
   <small></small>
   <details class="slots">
     <summary data-slots-count data-testid="slots">Saved cities</summary>
+    <div class="city-files">
+      <button type="button" data-action="download-city">Download this city</button>
+      <button type="button" data-action="choose-city-file">Open a city file</button>
+      <input id="city-file" type="file" accept=".json,.gz,application/json,application/gzip" aria-label="City file" hidden>
+    </div>
+    <div data-file-question></div>
     <p data-slots-note role="status"></p>
     <ul data-slots></ul>
-    <p>The game saves by itself every five minutes of play. Loading replaces unsaved progress.</p>
+    <p>The game saves by itself every five minutes of play. Loading replaces unsaved progress. Files stay if you clear the data of this browser, and open on other computers.</p>
   </details>
 </dialog>

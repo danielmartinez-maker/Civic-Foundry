@@ -214,6 +214,8 @@
 
 **Save slot** — one of five places in the menu that keep a city. The autosave has a sixth, which only the game itself writes to.
 
+**City file** — a city that a player downloaded. It holds a usual save, packed, and opens in any browser with the game.
+
 **Preview of an edit** — the note beside the pointer that says what a tool would do and cost, found by trying it on a copy of the city.
 
 **Kind of sound** — traffic, building sites, people or weather. Each has a volume of its own, below that of the game.

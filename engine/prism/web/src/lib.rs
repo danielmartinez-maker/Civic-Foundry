@@ -15,6 +15,7 @@ mod menu;
 mod page;
 mod preview;
 mod reading;
+mod save_files;
 mod search;
 mod slots;
 mod solid;

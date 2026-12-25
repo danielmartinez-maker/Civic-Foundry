@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 import re
 
@@ -785,6 +786,87 @@ def check_heat_wave() -> None:
         assert game.save()["coolingCenters"]["owed"] > 0
 
 
+def check_save_files() -> None:
+    """A city becomes a file, and the file a city, without losing anything unasked."""
+    with open_game() as game:
+        page = game.page
+        note = page.locator("[data-slots-note]")
+        question = page.locator("[data-file-question]")
+        told = page.locator("#notification")
+        menu = page.locator("#city-menu")
+
+        def open_menu() -> None:
+            page.locator('[data-do="menu"]').click()
+            if not page.locator("details.slots").evaluate("it => it.open"):
+                page.get_by_test_id("slots").click()
+
+        def choose(name: str, data: bytes) -> None:
+            with page.expect_file_chooser() as chooser:
+                page.locator('[data-action="choose-city-file"]').click()
+            chooser.value.set_files({"name": name, "mimeType": "", "buffer": data})
+
+        def download(button: str) -> tuple[str, bytes]:
+            with page.expect_download() as started:
+                page.locator(button).click()
+            return started.value.suggested_filename, started.value.path().read_bytes()
+
+        game.call("setSpeed", 0)
+        game.step(30)
+        first = game.save()
+        tick = first["clock"]["tick"]
+        open_menu()
+        name, packed = download('[data-action="download-city"]')
+        assert name == f"civic-foundry-tick-{tick}.json.gz", name
+        assert json.loads(gzip.decompress(packed)) == first
+        expect(note).to_have_text(f"Downloaded as {name}.")
+        page.locator('[data-slot="2"][data-slot-do="save"]').click()
+        expect(note).to_have_text("City saved in slot 2.")
+        name, kept = download('[data-slot="2"][data-slot-do="download"]')
+        assert name == f"civic-foundry-slot-2-tick-{tick}.json.gz", name
+        assert json.loads(gzip.decompress(kept)) == first
+
+        # Nothing is lost, so nobody is asked.
+        choose("city.json.gz", packed)
+        expect(told).to_contain_text(f"City from the file opened at tick {tick}.")
+        expect(menu).to_be_hidden()
+
+        game.step(20)
+        second = game.save()
+        open_menu()
+        choose("city.json.gz", packed)
+        expect(question).to_contain_text("city.json.gz")
+        expect(question).to_contain_text("What you have not saved is lost.")
+        page.locator('[data-file-do="keep"]').click()
+        expect(question).to_be_empty()
+        assert game.save() == second
+        # Names do not matter, and files need not be packed.
+        choose("my town.txt", json.dumps(first).encode())
+        page.locator('[data-file-do="open"]').click()
+        expect(menu).to_be_hidden()
+        assert game.save() == first
+
+        # What is no city changes nothing.
+        open_menu()
+        for data, why in [
+            (b"", "This save cannot be opened."),
+            (b"hello", "This save cannot be opened."),
+            (packed[:-2_000], "This file could not be read."),
+            (json.dumps(first | {"saveFormat": 99}).encode(), "newer version"),
+            (gzip.compress(bytes(200 * 1024 * 1024)), "This file is too large for a city."),
+            (bytes(33 * 1024 * 1024), "This file is too large for a city."),
+        ]:
+            choose("city.json.gz", data)
+            expect(note).to_contain_text(why)
+            assert game.save() == first, why
+        # The oldest save that the game opens.
+        old = (ROOT / "engine/prism/game/tests/saves/formats.jsonl").open().readline()
+        choose("old.json", json.dumps(json.loads(old)["save"]).encode())
+        expect(menu).to_be_hidden()
+        assert game.save() != first
+        open_menu()
+        expect(page.get_by_test_id("slots")).to_have_text("Saved cities (1)")
+
+
 def check_slots() -> None:
     """Several cities stay in the browser, and none is lost without a question."""
     with open_game() as game:
@@ -1387,6 +1469,7 @@ def main() -> None:
     check_storms()
     check_difficulty()
     check_slots()
+    check_save_files()
     check_flu()
     check_news()
     check_search()
