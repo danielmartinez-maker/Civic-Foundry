@@ -10,7 +10,8 @@ use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
-    budget, campaign, climate, difficulty, drought, escape, flu, goals, opinion, storms, weather,
+    budget, campaign, climate, difficulty, drought, escape, flu, goals, grants, opinion, storms,
+    weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -34,6 +35,7 @@ const DIFFICULTY: &str = "[data-difficulty]";
 const IMPORT_DIFFICULTY: &str = "[data-import-difficulty]";
 const WARMING: &str = r#"[data-testid="climate-scenario-result"]"#;
 const STORM: &str = r#"[data-testid="storm-surface-result"]"#;
+const ACCEPT_GRANT: &str = r#"[data-action="accept-grant"]"#;
 const START_CAMPAIGN: &str = r#"[data-action="start-campaign"]"#;
 const IMPORT_STATUS: &str = "[data-terrain-import-status]";
 const UNDO: &str = r#"[data-do="undo"]"#;
@@ -121,6 +123,8 @@ impl App {
         page::write_html("[data-weather]", &weather::html(&self.city));
         page::write("[data-cooling-status]", &weather::centers(&self.city));
         page::write_html("[data-goals]", &goals::html(&self.city));
+        page::write("[data-grants]", &grants::status(&self.city));
+        page::set_hidden(ACCEPT_GRANT, !grants::is_offered(&self.city));
         page::write_html("[data-drought]", &drought::html(&self.city));
         page::write("[data-saving-status]", drought::saving(&self.city));
         page::write_html("[data-storms]", &storms::html(&self.city));
@@ -135,6 +139,15 @@ impl App {
         page::set_disabled(START_CAMPAIGN, !matches!(offer, Some(Ok(_))));
         let text = offer.map(|it| it.unwrap_or_else(|why| why));
         page::write("[data-campaign-offer]", &text.unwrap_or_default());
+    }
+
+    fn accept_grant(&mut self) {
+        let result = self.city.accept_grant();
+        let result = result.map(|grant| grants::accepted(&grant));
+        self.tell(result.map_err(|_| grants::status(&self.city)));
+        self.edited();
+        self.show_mood();
+        self.show_books();
     }
 
     fn start_campaign(&mut self) {
@@ -209,6 +222,7 @@ impl App {
             }
             "start-imported-city" => self.start_imported(),
             "start-campaign" => self.start_campaign(),
+            "accept-grant" => self.accept_grant(),
             _ => return false,
         }
         true

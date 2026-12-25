@@ -4,6 +4,7 @@ use prism_city::bonds::{BOND_ISSUE, EARLY_REPAYMENT};
 use prism_city::budget::{DEBT_SERVICE, Grade, operating_credit};
 use prism_city::city::City;
 use prism_city::elections::CAMPAIGN;
+use prism_city::grants::{FIRST_PART, PAID_BACK, SECOND_PART};
 use prism_city::hotels::HOTELS;
 use prism_city::parks::PARKS;
 use prism_city::roads::RoadKind;
@@ -167,7 +168,10 @@ impl Category {
             "Operating costs" | CAMPAIGN if is_debit => Self::Operations,
             BOND_ISSUE if is_credit => Self::Borrowing,
             DEBT_SERVICE | EARLY_REPAYMENT if is_debit => Self::Borrowing,
-            "Regional starter roads grant" if is_credit => Self::CapitalReceipts,
+            "Regional starter roads grant" | FIRST_PART | SECOND_PART if is_credit => {
+                Self::CapitalReceipts
+            }
+            PAID_BACK if is_debit => Self::CapitalReceipts,
             _ if is_debit && is_construction(reason) => Self::CapitalWorks,
             _ if is_debit && is_renewal(reason) => Self::Renewals,
             _ => Self::Unclassified,

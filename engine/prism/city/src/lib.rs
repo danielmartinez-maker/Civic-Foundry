@@ -23,6 +23,7 @@ pub mod emergencies;
 pub mod field_services;
 pub mod flu;
 pub mod goals;
+pub mod grants;
 pub mod heat_waves;
 pub mod homes;
 pub mod hotels;

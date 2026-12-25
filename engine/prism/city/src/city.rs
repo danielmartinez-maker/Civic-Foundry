@@ -47,6 +47,7 @@ use crate::emergencies::EmergencyKind;
 use crate::field_services::{FieldServices, InvalidFieldServices, Places};
 use crate::flu::{Flu, InvalidFlu};
 use crate::goals::{Goals, InvalidGoals};
+use crate::grants::{Grants, InvalidGrants};
 use crate::homes::{Address, LivingQuality, Market, Quote, Room};
 use crate::hotels::{HotelKind, Hotels, InvalidHotels, spending};
 use crate::households::{Households, InvalidHouseholds};
@@ -106,6 +107,7 @@ mod elections;
 mod flu;
 pub mod founding;
 mod goals;
+mod grants;
 mod heat_waves;
 pub mod insight;
 pub mod on_street;
@@ -207,6 +209,8 @@ pub enum CityError {
     StormCrews = 31,
     /// Hotels where none can be, or with impossible guests or amounts.
     Hotels = 32,
+    /// Grants with impossible amounts, targets or dates, or more than one at once.
+    Grants = 33,
 }
 
 impl From<P2AError> for CityError {
@@ -380,6 +384,12 @@ impl From<InvalidStormCrews> for CityError {
 impl From<InvalidGoals> for CityError {
     fn from(_: InvalidGoals) -> Self {
         Self::Goals
+    }
+}
+
+impl From<InvalidGrants> for CityError {
+    fn from(_: InvalidGrants) -> Self {
+        Self::Grants
     }
 }
 
@@ -605,6 +615,7 @@ pub struct City {
     storm_crews: StormCrews,
     flu: Flu,
     goals: Goals,
+    grants: Grants,
     /// Zoning rules that parcels have of their own, by parcel.
     parcel_rules: BTreeMap<String, SavedParcelRules>,
     /// Always built from `roads`, as are the groups.
@@ -748,6 +759,7 @@ impl City {
         let storm_crews = StormCrews::load(saved.storm_crews)?;
         let flu = Flu::load(saved.flu, &world)?;
         let goals = Goals::load(saved.goals, saved.land.tick)?;
+        let grants = Grants::load(saved.grants, saved.land.tick)?;
         let tolls = Tolls::load(saved.tolls, grid, roads.cells())?;
         let places = Places {
             grid,
@@ -867,6 +879,7 @@ impl City {
             storm_crews,
             flu,
             goals,
+            grants,
             parcel_rules,
             junctions,
             traffic,

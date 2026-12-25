@@ -11,6 +11,7 @@ pub mod elections;
 pub mod finance;
 pub mod flu;
 pub mod goals;
+pub mod grants;
 pub mod housing;
 pub mod hud;
 pub mod lines;

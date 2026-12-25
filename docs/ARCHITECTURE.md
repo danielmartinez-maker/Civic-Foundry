@@ -361,6 +361,10 @@ The live core registers the `civic-institutions-consistent` kernel invariant in 
 
 `Bonds` in `engine/prism/city/src/bonds.rs` is the only authority on what the city owes. The monthly settlement in `budget.rs` lets it charge the lenders' part, and `Treasury` moves the cash. The limit and the rate of a new bond are worked out from the last settlement and are not stored. See [Municipal bonds](GOV02_BONDS.md).
 
+## Grants from the region (GOV-03)
+
+`Grants` in `engine/prism/city/src/grants.rs` is the only authority on what the region offers, what the mayor accepted and what the city owes the region. It reviews that each month. How the city does is asked each time from the owners of work, services, healthcare and parks, and not stored. `Treasury` moves the cash. See [Grants](GOV03_GRANTS.md).
+
 ## Parks (PUB-01)
 
 `Parks` in `engine/prism/city/src/parks.rs` is the only authority on where parks are. Who walks to them and what they are worth is derived each time from the parks, the streets, the residents and the share of the bills that is paid. Land prices, homes and the monthly settlement read that; nothing else writes to it. See [Parks](PUB01_PARKS.md).

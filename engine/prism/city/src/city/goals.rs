@@ -24,7 +24,7 @@ impl City {
     }
 
     /// How well healthcare reaches residents on average.
-    fn healthcare_reach(&self) -> f64 {
+    pub(super) fn healthcare_reach(&self) -> f64 {
         let (mut reached, mut residents) = (0.0, 0.0);
         for (home, count) in self.residents.housed() {
             let access = self.access.get(&home.address.cell);

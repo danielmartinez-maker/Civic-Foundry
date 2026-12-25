@@ -227,3 +227,5 @@
 **Sight** — a reason to visit the city. An open shop is one, a park is three, and every 100 residents are one.
 
 **Room tax** — what the city gets for each guest of a hotel, with the monthly settlement.
+
+**Grant** — money from the region for something the city lacks. Half comes when the mayor accepts, half when the city has done it. If it is late, it pays the first half back.

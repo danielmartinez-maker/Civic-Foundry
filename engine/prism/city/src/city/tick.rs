@@ -66,6 +66,7 @@ impl City {
             self.run_life_cycle(tick, self.graduates());
             self.hold_election(tick);
             self.review_goals(tick);
+            self.review_grants(tick);
         }
         if is_round {
             self.supply_water();
