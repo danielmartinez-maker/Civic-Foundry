@@ -1,5 +1,6 @@
 //! Draws triangles with the graphics card.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -14,6 +15,10 @@ use web_sys::{
     WebGlPowerPreference, WebGlProgram, WebGlTexture, WebGlUniformLocation,
 };
 
+/// WebGL 2 guarantees at least 16 fragment texture units. Each atlas uses a
+/// picture and a dye sheet. Keep each original texture and its mipmaps.
+const ATLAS_SLOTS: usize = 8;
+const SHEET_COUNT: usize = Sheet::ALL.len();
 /// Behind the map.
 const BACKGROUND: [f32; 3] = [16.0 / 255.0, 31.0 / 255.0, 45.0 / 255.0];
 
@@ -28,8 +33,14 @@ uniform vec2 screen;
 uniform vec2 pan;
 uniform float zoom;
 uniform vec3 palette[COLORS];
+#ifdef MULTI_ATLAS
+uniform int slots[SHEET_COUNT];
+#endif
 out vec2 point;
 flat out float has_sheet;
+#ifdef MULTI_ATLAS
+flat out highp int atlas_slot;
+#endif
 out vec4 tint;
 flat out mat3 paints;
 flat out vec3 is_dyed;
@@ -39,14 +50,17 @@ void main() {
     gl_Position = vec4(place.x * 2.0 - 1.0, 1.0 - place.y * 2.0, 0.0, 1.0);
     point = on_sheet;
     has_sheet = number < 0.0 ? 0.0 : 1.0;
+#ifdef MULTI_ATLAS
+    atlas_slot = number < 0.0 ? -1 : slots[int(number)];
+#endif
     tint = vec4(color.rgb * color.a, color.a);
     paints = mat3(palette[int(dyes.x)], palette[int(dyes.y)], palette[int(dyes.z)]);
     is_dyed = step(0.5, dyes.xyz);
     night = dyes.w;
 }";
 
-/// Colors are multiplied by their opacity already. Plain shapes have no sheet, but look at
-/// one anyway: how fast a point moves over it must be known before any choice. Dyed parts keep
+/// Colors are multiplied by their opacity already. Gradients are taken before
+/// selecting an atlas; plain shapes need no texture sample. Dyed parts keep
 /// how light they are and nothing else of their color.
 ///
 /// White on a sheet of marks says that a lamp or a window shines after dark, and how light it
@@ -56,6 +70,9 @@ const FRAGMENT: &str = r"#version 300 es
 precision mediump float;
 in highp vec2 point;
 flat in float has_sheet;
+#ifdef MULTI_ATLAS
+flat in highp int atlas_slot;
+#endif
 in vec4 tint;
 flat in mat3 paints;
 flat in vec3 is_dyed;
@@ -63,10 +80,30 @@ flat in float night;
 uniform vec3 ambient;
 uniform float lamps;
 uniform float late;
+#ifdef MULTI_ATLAS
+uniform sampler2D sheets[ATLAS_SLOTS];
+uniform sampler2D masks[ATLAS_SLOTS];
+#else
 uniform sampler2D sheet;
 uniform sampler2D marks;
+#endif
 out vec4 result;
+#ifdef MULTI_ATLAS
+void readAtlas(sampler2D sheet, sampler2D marks, highp vec2 dx, highp vec2 dy,
+               out vec4 found, out vec3 mark) {
+    highp vec2 size = vec2(textureSize(sheet, 0));
+    highp vec2 place = point / size;
+    found = textureGrad(sheet, place, dx / size, dy / size);
+    mark = textureGrad(marks, place, dx / size, dy / size).rgb;
+}
+#endif
 void main() {
+#ifdef MULTI_ATLAS
+    // Take derivatives before any per-primitive branch. The sampler in each
+    // branch is a constant index (required by GLSL ES 3.00).
+    highp vec2 dx = dFdx(point);
+    highp vec2 dy = dFdy(point);
+#endif
     if (night > 1.5) {
         float near = max(0.0, 1.0 - dot(point, point));
         vec3 light = tint.rgb * near * near * lamps;
@@ -74,9 +111,18 @@ void main() {
         result = vec4(light, max(light.r, max(light.g, light.b)) * 1.25);
         return;
     }
+#ifdef MULTI_ATLAS
+    vec4 found = vec4(1.0);
+    vec3 mark = vec3(0.0);
+    switch (atlas_slot) {
+READ_ATLASES
+        default: break;
+    }
+#else
     highp vec2 place = point / vec2(textureSize(sheet, 0));
     vec4 found = texture(sheet, place);
     vec3 mark = texture(marks, place).rgb;
+#endif
     float shine = min(mark.r, min(mark.g, mark.b));
     mark = (mark - shine) / max(1.0 - shine, 0.01) * is_dyed;
     float light = dot(found.rgb, vec3(0.3, 0.59, 0.11));
@@ -100,7 +146,7 @@ struct Loaded {
 }
 
 /// What is on the graphics card. It is lost with the context.
-struct Card {
+struct Program {
     program: WebGlProgram,
     pan: Option<WebGlUniformLocation>,
     screen: Option<WebGlUniformLocation>,
@@ -108,6 +154,20 @@ struct Card {
     ambient: Option<WebGlUniformLocation>,
     lamps: Option<WebGlUniformLocation>,
     late: Option<WebGlUniformLocation>,
+    slots: Option<WebGlUniformLocation>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    Pending,
+    Legacy,
+    Batched,
+}
+
+struct Card {
+    legacy: Program,
+    batched: Option<Program>,
+    mode: Cell<Mode>,
     /// The pictures of each sheet and their marks.
     textures: HashMap<i32, [Option<WebGlTexture>; 2]>,
     /// For sheets without marks.
@@ -132,7 +192,7 @@ impl Painter {
         let gl: Gl = context
             .ok_or("This browser cannot draw the map with WebGL 2.")?
             .dyn_into()?;
-        let card = Card::new(&gl)?;
+        let card = Card::new(&gl, canvas.get_attribute("data-atlas-mode").as_deref())?;
         Ok(Self {
             canvas,
             gl,
@@ -143,7 +203,10 @@ impl Painter {
 
     /// After the browser gave the context back.
     pub fn restore(&mut self) -> Result<(), JsValue> {
-        self.card = Card::new(&self.gl)?;
+        self.card = Card::new(
+            &self.gl,
+            self.canvas.get_attribute("data-atlas-mode").as_deref(),
+        )?;
         for loaded in &self.sheets {
             self.card.upload(&self.gl, loaded)?;
         }
@@ -191,43 +254,58 @@ impl Painter {
         }
         let gl = &self.gl;
         gl.viewport(0, 0, width as i32, height as i32);
+        gl.buffer_data_with_u8_array(Gl::ARRAY_BUFFER, bytes(mesh), Gl::DYNAMIC_DRAW);
+        self.card
+            .draw(gl, mesh, camera, daylight, size, (width, height));
+    }
+}
+
+impl Program {
+    fn prepare(&self, gl: &Gl, camera: &Camera, daylight: Daylight, size: (f64, f64)) {
         let [red, green, blue] = BACKGROUND;
         gl.clear_color(red, green, blue, 1.0);
         gl.clear(Gl::COLOR_BUFFER_BIT);
-        gl.use_program(Some(&self.card.program));
-        gl.uniform2f(self.card.screen.as_ref(), size.0 as f32, size.1 as f32);
+        gl.use_program(Some(&self.program));
+        gl.uniform2f(self.screen.as_ref(), size.0 as f32, size.1 as f32);
         let pan = camera.pan();
-        gl.uniform2f(self.card.pan.as_ref(), pan.x as f32, pan.y as f32);
-        gl.uniform1f(self.card.zoom.as_ref(), camera.zoom() as f32);
+        gl.uniform2f(self.pan.as_ref(), pan.x as f32, pan.y as f32);
+        gl.uniform1f(self.zoom.as_ref(), camera.zoom() as f32);
         let Daylight {
             ambient: [red, green, blue],
             lamps,
             late,
         } = daylight;
-        gl.uniform3f(self.card.ambient.as_ref(), red, green, blue);
-        gl.uniform1f(self.card.lamps.as_ref(), lamps);
-        gl.uniform1f(self.card.late.as_ref(), late);
-        gl.buffer_data_with_u8_array(Gl::ARRAY_BUFFER, bytes(mesh), Gl::DYNAMIC_DRAW);
-        for (sheet, corners) in runs(mesh) {
-            if let Some(textures) = sheet.and_then(|it| self.card.textures.get(&it)) {
-                for (unit, texture) in (0..).zip(textures) {
-                    gl.active_texture(Gl::TEXTURE0 + unit);
-                    gl.bind_texture(Gl::TEXTURE_2D, texture.as_ref());
-                }
-            }
-            gl.draw_arrays(Gl::TRIANGLES, corners.start as i32, corners.len() as i32);
-        }
+        gl.uniform3f(self.ambient.as_ref(), red, green, blue);
+        gl.uniform1f(self.lamps.as_ref(), lamps);
+        gl.uniform1f(self.late.as_ref(), late);
     }
-}
 
-impl Card {
-    fn new(gl: &Gl) -> Result<Self, JsValue> {
+    fn new(gl: &Gl, multi: bool) -> Result<Self, JsValue> {
         let program = gl.create_program().ok_or("no program")?;
         let palette: Vec<_> = palette().iter().flat_map(|it| it.factor()).collect();
-        let vertex = VERTEX.replace("COLORS", &(palette.len() / 3).to_string());
+        let define = |source: String| {
+            if multi {
+                source.replacen("#version 300 es", "#version 300 es\n#define MULTI_ATLAS", 1)
+            } else {
+                source
+            }
+        };
+        let vertex = define(
+            VERTEX
+                .replace("COLORS", &(palette.len() / 3).to_string())
+                .replace("SHEET_COUNT", &SHEET_COUNT.to_string()),
+        );
+        let cases: String = (0..ATLAS_SLOTS)
+            .map(|slot| format!("        case {slot}: readAtlas(sheets[{slot}], masks[{slot}], dx, dy, found, mark); break;\n"))
+            .collect();
+        let fragment = define(
+            FRAGMENT
+                .replace("ATLAS_SLOTS", &ATLAS_SLOTS.to_string())
+                .replace("READ_ATLASES", &cases),
+        );
         for (kind, source) in [
             (Gl::VERTEX_SHADER, &*vertex),
-            (Gl::FRAGMENT_SHADER, FRAGMENT),
+            (Gl::FRAGMENT_SHADER, &*fragment),
         ] {
             let shader = gl.create_shader(kind).ok_or("no shader")?;
             gl.shader_source(&shader, source);
@@ -245,6 +323,52 @@ impl Card {
             return Err(log.unwrap_or_default().into());
         }
         gl.use_program(Some(&program));
+        let find = |name| gl.get_uniform_location(&program, name);
+        gl.uniform3fv_with_f32_array(find("palette").as_ref(), &palette);
+        if multi {
+            let pictures: [i32; ATLAS_SLOTS] = std::array::from_fn(|slot| (2 * slot) as i32);
+            let masks = pictures.map(|it| it + 1);
+            gl.uniform1iv_with_i32_array(find("sheets[0]").as_ref(), &pictures);
+            gl.uniform1iv_with_i32_array(find("masks[0]").as_ref(), &masks);
+        } else {
+            gl.uniform1i(find("sheet").as_ref(), 0);
+            gl.uniform1i(find("marks").as_ref(), 1);
+        }
+        Ok(Self {
+            ambient: gl.get_uniform_location(&program, "ambient"),
+            lamps: gl.get_uniform_location(&program, "lamps"),
+            late: gl.get_uniform_location(&program, "late"),
+            slots: find("slots[0]"),
+            pan: gl.get_uniform_location(&program, "pan"),
+            screen: gl.get_uniform_location(&program, "screen"),
+            zoom: gl.get_uniform_location(&program, "zoom"),
+            program,
+        })
+    }
+}
+
+impl Card {
+    fn new(gl: &Gl, requested: Option<&str>) -> Result<Self, JsValue> {
+        // Emulated graphics cards were measurably slower with the wider shader.
+        // Don't compile or calibrate that shader on a known software renderer.
+        let requested = requested.or_else(|| software_card(gl).then_some("legacy"));
+        let legacy = Program::new(gl, false)?;
+        // If a particular graphics driver rejects the larger shader, the original
+        // program remains available. Both programs use the same vertex buffer and textures.
+        let batched = (requested != Some("legacy"))
+            .then(|| {
+                Program::new(gl, true)
+                    .inspect_err(web_sys::console::warn_1)
+                    .ok()
+            })
+            .flatten();
+        // The canvas attribute is an explicit diagnostic override for reproducible
+        // tests and profiling. The shipped page leaves it unset (automatic).
+        let mode = match (batched.is_some(), requested) {
+            (false, _) => Mode::Legacy,
+            (true, Some("batched")) => Mode::Batched,
+            _ => Mode::Pending,
+        };
         gl.bind_buffer(Gl::ARRAY_BUFFER, gl.create_buffer().as_ref());
         let stride = size_of::<Vertex>() as i32;
         let mut offset = 0;
@@ -268,10 +392,6 @@ impl Card {
         }
         gl.enable(Gl::BLEND);
         gl.blend_func(Gl::ONE, Gl::ONE_MINUS_SRC_ALPHA);
-        let find = |name| gl.get_uniform_location(&program, name);
-        gl.uniform3fv_with_f32_array(find("palette").as_ref(), &palette);
-        gl.uniform1i(find("sheet").as_ref(), 0);
-        gl.uniform1i(find("marks").as_ref(), 1);
         let no_marks = gl.create_texture();
         gl.active_texture(Gl::TEXTURE1);
         gl.bind_texture(Gl::TEXTURE_2D, no_marks.as_ref());
@@ -287,36 +407,255 @@ impl Card {
             Some(&[0; 4]),
         )?;
         smooth(gl);
+        // Unused sampler units still need complete textures. Bind the shared
+        // one-pixel texture to them, including after context restoration.
+        for unit in 0..(ATLAS_SLOTS * 2) as u32 {
+            gl.active_texture(Gl::TEXTURE0 + unit);
+            gl.bind_texture(Gl::TEXTURE_2D, no_marks.as_ref());
+        }
         Ok(Self {
-            ambient: gl.get_uniform_location(&program, "ambient"),
-            lamps: gl.get_uniform_location(&program, "lamps"),
-            late: gl.get_uniform_location(&program, "late"),
-            pan: gl.get_uniform_location(&program, "pan"),
+            legacy,
+            batched,
+            mode: Cell::new(mode),
             textures: HashMap::new(),
             no_marks,
-            screen: gl.get_uniform_location(&program, "screen"),
-            zoom: gl.get_uniform_location(&program, "zoom"),
-            program,
         })
+    }
+
+    fn bind(&self, gl: &Gl, slot: usize, sheet: i32) {
+        let textures = self
+            .textures
+            .get(&sheet)
+            .map_or([&self.no_marks; 2], |it| [&it[0], &it[1]]);
+        for (offset, texture) in textures.into_iter().enumerate() {
+            gl.active_texture(Gl::TEXTURE0 + (slot * 2 + offset) as u32);
+            gl.bind_texture(Gl::TEXTURE_2D, texture.as_ref());
+        }
+    }
+
+    fn draw_legacy(
+        &self,
+        gl: &Gl,
+        camera: &Camera,
+        light: Daylight,
+        size: (f64, f64),
+        runs: &[(Option<i32>, Range<usize>)],
+    ) {
+        self.legacy.prepare(gl, camera, light, size);
+        for (sheet, corners) in runs {
+            if let Some(sheet) = sheet {
+                self.bind(gl, 0, *sheet);
+            }
+            gl.draw_arrays(Gl::TRIANGLES, corners.start as i32, corners.len() as i32);
+        }
+    }
+
+    fn draw_batched(
+        &self,
+        gl: &Gl,
+        program: &Program,
+        camera: &Camera,
+        light: Daylight,
+        size: (f64, f64),
+        batch: &[Batch],
+    ) {
+        program.prepare(gl, camera, light, size);
+        for batch in batch {
+            gl.uniform1iv_with_i32_array(program.slots.as_ref(), &batch.slots);
+            for (slot, &sheet) in batch.sheets.iter().enumerate() {
+                self.bind(gl, slot, sheet);
+            }
+            let corners = &batch.corners;
+            gl.draw_arrays(Gl::TRIANGLES, corners.start as i32, corners.len() as i32);
+        }
+    }
+
+    // The CPU submission savings depend on the GPU: a larger fragment shader can
+    // cost more time than drawing separate atlases. Compare the same frame once.
+    // The blocking GPU measurements are bounded to a modest, atlas-heavy scene,
+    // never repeated after a decision, and never part of ordinary rendering.
+    fn draw(
+        &self,
+        gl: &Gl,
+        mesh: &Mesh,
+        camera: &Camera,
+        light: Daylight,
+        size: (f64, f64),
+        physical: (u32, u32),
+    ) {
+        let Some(program) = self
+            .batched
+            .as_ref()
+            .filter(|_| self.mode.get() != Mode::Legacy)
+        else {
+            self.draw_legacy(gl, camera, light, size, &runs(mesh));
+            return;
+        };
+        if self.mode.get() == Mode::Batched {
+            self.draw_batched(gl, program, camera, light, size, &batches(mesh));
+            return;
+        }
+        let old = runs(mesh);
+        if !calibration_scene(old.len(), mesh.0.len(), physical.0, physical.1) {
+            self.draw_legacy(gl, camera, light, size, &old);
+            return;
+        }
+        let Some(clock) = web_sys::window().and_then(|it| it.performance()) else {
+            self.mode.set(Mode::Legacy);
+            self.draw_legacy(gl, camera, light, size, &old);
+            return;
+        };
+        let grouped = batches(mesh);
+        if grouped.len().saturating_mul(4) > old.len() {
+            self.draw_legacy(gl, camera, light, size, &old);
+            return;
+        }
+        // A busy or lost GPU should not leave a queue of calibration frames.
+        gl.finish();
+        let old_draw = || self.draw_legacy(gl, camera, light, size, &old);
+        let new_draw = || self.draw_batched(gl, program, camera, light, size, &grouped);
+        let time = |draw: &dyn Fn()| {
+            let start = clock.now();
+            draw();
+            gl.finish();
+            clock.now() - start
+        };
+        let previous = time(&old_draw);
+        if previous > 80.0 || gl.is_context_lost() {
+            self.mode.set(Mode::Legacy);
+            return;
+        }
+        let next = time(&new_draw);
+        let first = best_mode(previous, next);
+        let mut mode = Mode::Legacy;
+        if first == Mode::Batched && !gl.is_context_lost() {
+            // Reverse the second pair to reject changes due merely to warm-up
+            // or order. Choose batching only if both pairs agree.
+            let second_batch = time(&new_draw);
+            let second_old = time(&old_draw);
+            mode = best_mode(second_old, second_batch);
+            if mode == Mode::Batched {
+                new_draw();
+            }
+        } else {
+            old_draw();
+        }
+        web_sys::console::info_1(
+            &format!("Atlas renderer: {mode:?} (first pair: {previous:.2} ms legacy, {next:.2} ms batched)").into(),
+        );
+        self.mode.set(mode);
     }
 }
 
-/// Corners one after another that need no more than one sheet.
+fn software_card(gl: &Gl) -> bool {
+    const UNMASKED_RENDERER_WEBGL: u32 = 0x9246;
+    let unmasked = gl
+        .get_extension("WEBGL_debug_renderer_info")
+        .ok()
+        .flatten()
+        .and_then(|_| gl.get_parameter(UNMASKED_RENDERER_WEBGL).ok())
+        .and_then(|it| it.as_string());
+    let name = unmasked.or_else(|| {
+        gl.get_parameter(Gl::RENDERER)
+            .ok()
+            .and_then(|it| it.as_string())
+    });
+    name.is_some_and(|it| software_name(&it))
+}
+
+fn software_name(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    [
+        "swiftshader",
+        "llvmpipe",
+        "softpipe",
+        "software rasterizer",
+        "basic render driver",
+    ]
+    .iter()
+    .any(|it| name.contains(it))
+}
+
+fn calibration_scene(runs: usize, vertices: usize, width: u32, height: u32) -> bool {
+    runs >= 300 && vertices <= 200_000 && u64::from(width) * u64::from(height) <= 4_000_000
+}
+
+fn best_mode(single: f64, batch: f64) -> Mode {
+    if single.is_finite()
+        && batch.is_finite()
+        && batch > 0.0
+        && batch <= single * 0.85
+        && single - batch >= 0.2
+    {
+        Mode::Batched
+    } else {
+        Mode::Legacy
+    }
+}
+
+/// Original one-atlas draw path, now visiting one vertex per triangle instead of three.
 fn runs(mesh: &Mesh) -> Vec<(Option<i32>, Range<usize>)> {
-    let mut runs: Vec<(Option<f32>, Range<usize>)> = Vec::new();
-    for (at, corner) in mesh.0.iter().enumerate() {
-        let sheet = Some(corner.sheet).filter(|&it| it != NO_SHEET);
-        match runs.last_mut() {
+    let mut result: Vec<(Option<i32>, Range<usize>)> = Vec::new();
+    for (i, triangle) in mesh.0.as_chunks::<3>().0.iter().enumerate() {
+        let start = i * 3;
+        let sheet = (triangle[0].sheet != NO_SHEET).then_some(triangle[0].sheet as i32);
+        match result.last_mut() {
             Some((own, corners)) if sheet.is_none() || own.is_none() || *own == sheet => {
                 *own = own.or(sheet);
-                corners.end = at + 1;
+                corners.end = start + 3;
             }
-            _ => runs.push((sheet, at..at + 1)),
+            _ => result.push((sheet, start..start + 3)),
         }
     }
-    let runs = runs.into_iter();
-    runs.map(|(sheet, corners)| (sheet.map(|it| it as i32), corners))
-        .collect()
+    result
+}
+
+/// A consecutive run of triangles whose atlases fit in the texture units.
+#[derive(Debug, PartialEq, Eq)]
+struct Batch {
+    corners: Range<usize>,
+    sheets: Vec<i32>,
+    slots: [i32; SHEET_COUNT],
+}
+
+impl Batch {
+    fn new(start: usize) -> Self {
+        Self {
+            corners: start..start,
+            sheets: Vec::with_capacity(ATLAS_SLOTS),
+            slots: [-1; SHEET_COUNT],
+        }
+    }
+
+    fn add(&mut self, sheet: usize) {
+        self.slots[sheet] = self.sheets.len() as i32;
+        self.sheets.push(sheet as i32);
+    }
+}
+
+fn batches(mesh: &Mesh) -> Vec<Batch> {
+    let mut result = Vec::new();
+    let mut batch = Batch::new(0);
+    // Every triangle has a single atlas ID; plain colors and glows have none.
+    for (triangle, corners) in mesh.0.as_chunks::<3>().0.iter().enumerate() {
+        let first = triangle * 3;
+        let sheet = corners[0].sheet;
+        if sheet != NO_SHEET {
+            let sheet = sheet as usize;
+            if batch.slots[sheet] == -1 {
+                if batch.sheets.len() == ATLAS_SLOTS {
+                    result.push(batch);
+                    batch = Batch::new(first);
+                }
+                batch.add(sheet);
+            }
+        }
+        batch.corners.end = first + 3;
+    }
+    if !batch.corners.is_empty() {
+        result.push(batch);
+    }
+    result
 }
 
 impl Card {
@@ -378,4 +717,114 @@ fn bytes(mesh: &Mesh) -> &[u8] {
     let corners = mesh.0.as_slice();
     // SAFETY: a `Vertex` has no padding and no pointers, and the bytes live as long.
     unsafe { std::slice::from_raw_parts(corners.as_ptr().cast(), size_of_val(corners)) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mesh(sheets: impl IntoIterator<Item = i32>) -> Mesh {
+        Mesh(
+            sheets
+                .into_iter()
+                .flat_map(|sheet| {
+                    [Vertex {
+                        at: [0.0; 2],
+                        on_sheet: [0.0; 2],
+                        sheet: sheet as f32,
+                        color: [255; 4],
+                        dyes: [0; 4],
+                    }; 3]
+                })
+                .collect(),
+        )
+    }
+
+    fn check(original: &Mesh, expected_batches: usize) {
+        let result = batches(original);
+        assert_eq!(result.len(), expected_batches);
+        let mut next = 0;
+        for batch in result {
+            assert_eq!(batch.corners.start, next);
+            assert!(batch.sheets.len() <= ATLAS_SLOTS);
+            assert!(batch.corners.len().is_multiple_of(3));
+            for corner in &original.0[batch.corners.clone()] {
+                if corner.sheet == NO_SHEET {
+                    continue;
+                }
+                let sheet = corner.sheet as usize;
+                let slot = batch.slots[sheet] as usize;
+                assert_eq!(batch.sheets[slot], sheet as i32);
+            }
+            next = batch.corners.end;
+        }
+        assert_eq!(next, original.0.len());
+    }
+
+    #[test]
+    fn software_renderer_detection_is_conservative() {
+        assert!(software_name(
+            "ANGLE (Google, SwiftShader Device (Subzero))"
+        ));
+        assert!(software_name("llvmpipe (LLVM)"));
+        assert!(software_name("Microsoft Basic Render Driver"));
+        assert!(!software_name("ANGLE (NVIDIA GeForce RTX 4050 Laptop GPU)"));
+        assert!(!software_name("ANGLE (Intel Iris Xe Graphics)"));
+        assert!(!software_name("WebKit WebGL"));
+    }
+
+    #[test]
+    fn calibration_is_bounded_and_rejects_slow_or_uncertain_results() {
+        assert!(calibration_scene(300, 200_000, 2000, 2000));
+        assert!(!calibration_scene(299, 200_000, 2000, 2000));
+        assert!(!calibration_scene(300, 200_001, 2000, 2000));
+        assert!(!calibration_scene(300, 200_000, 2000, 2001));
+        assert_eq!(best_mode(4.0, 2.0), Mode::Batched);
+        assert_eq!(best_mode(4.0, 3.8), Mode::Legacy);
+        assert_eq!(best_mode(4.0, 8.0), Mode::Legacy);
+        assert_eq!(best_mode(f64::NAN, 0.1), Mode::Legacy);
+        assert_eq!(best_mode(0.1, 0.01), Mode::Legacy);
+        assert_eq!(best_mode(4.0, 0.0), Mode::Legacy);
+    }
+
+    #[test]
+    fn legacy_still_groups_plain_triangles_with_the_adjacent_atlas() {
+        let data = mesh([-1, 2, -1, 2, 1, -1, 2]);
+        assert_eq!(
+            runs(&data),
+            vec![(Some(2), 0..12), (Some(1), 12..18), (Some(2), 18..21)]
+        );
+    }
+
+    #[test]
+    fn plain_and_empty_meshes_do_not_need_atlases() {
+        check(&mesh([]), 0);
+        let plain = mesh([-1; 100]);
+        check(&plain, 1);
+        assert!(batches(&plain)[0].sheets.is_empty());
+    }
+
+    #[test]
+    fn overlapping_atlases_and_plain_triangles_share_one_ordered_submission() {
+        let order = (0..1024).flat_map(|i| [i % 8, -1, (i + 3) % 8]);
+        check(&mesh(order), 1);
+    }
+
+    #[test]
+    fn ninth_atlas_splits_only_on_a_triangle_boundary() {
+        let order = (0..8).chain([-1, 0, 7, -1, 8, 0, 8, -1]);
+        let original = mesh(order);
+        check(&original, 2);
+        let result = batches(&original);
+        assert_eq!(result[0].corners, 0..36);
+        assert_eq!(result[1].corners.start, 36);
+        assert_eq!(result[1].sheets, vec![8, 0]);
+        assert_eq!(result[1].slots[7], -1);
+    }
+
+    #[test]
+    fn no_sheet_can_be_reordered_or_dropped_across_many_batches() {
+        let order = (0..1024).flat_map(|i| [i % SHEET_COUNT as i32, -1]);
+        check(&mesh(order), 128);
+    }
 }
