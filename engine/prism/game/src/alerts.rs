@@ -29,6 +29,8 @@ pub enum Remedy {
     Place(usize),
     /// A transit line, by the number in its name.
     Line(u64),
+    /// A land-parcel layer, by the value of its choice in Map layers.
+    Parcels(&'static str),
 }
 
 fn percent(share: f64) -> String {

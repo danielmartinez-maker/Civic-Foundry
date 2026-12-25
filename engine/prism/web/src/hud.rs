@@ -10,7 +10,7 @@ use prism_game::panels::goals;
 use prism_game::panels::hud::Hud;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
-use web_sys::{Element, HtmlElement};
+use web_sys::{Element, HtmlElement, HtmlSelectElement};
 
 use crate::app::App;
 use crate::{page, storage};
@@ -253,6 +253,13 @@ impl App {
                 }
             }
             Remedy::Layer(layer, view) => self.choose_layer(layer, view),
+            Remedy::Parcels(name) => {
+                let list = page::find::<HtmlSelectElement>("#urban-fabric-overlay");
+                if let Some(list) = list {
+                    list.set_value(name);
+                    self.layer_change(&list);
+                }
+            }
             Remedy::Place(cell) => self.go_to_cell(cell),
             Remedy::Line(number) => {
                 self.leave_coach_for("transit");

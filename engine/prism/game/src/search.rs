@@ -1,4 +1,4 @@
-//! Finds tools, panels, map layers, problems, places, homes, streets, districts, lines and people.
+//! Finds tools, panels, map layers, land parcels, problems, places, homes, streets, districts, lines and people.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -327,6 +327,17 @@ const LAYERS: [(&str, Layer, &str, &str); 37] = [
     ),
 ];
 
+/// The title as the page has it, the value of the Land parcels choice, and other words.
+const PARCEL_LAYERS: [(&str, &str, &str); 3] = [
+    ("Cadastre", "cadastre", "land parcels boundaries frontage"),
+    (
+        "Zoning envelope",
+        "zoning-envelope",
+        "land parcels setback height",
+    ),
+    ("Redevelopment", "redevelopment", "land parcels pressure"),
+];
+
 fn words(text: &str) -> Vec<String> {
     let words = text.split(|it: char| !it.is_alphanumeric());
     let words = words.filter(|it| !it.is_empty());
@@ -427,6 +438,10 @@ pub fn search(city: &City, news: &News, typed: &str) -> Results {
     for (title, layer, name, other) in LAYERS {
         let target = Target::Go(Remedy::Layer(layer, name));
         offer("Map layer", title, other, target);
+    }
+    for (title, name, other) in PARCEL_LAYERS {
+        let target = Target::Go(Remedy::Parcels(name));
+        offer("Land parcels", title, other, target);
     }
     for item in news.now() {
         offer("Problem", &item.text, "", Target::Go(item.remedy));
@@ -567,6 +582,24 @@ mod tests {
             assert!(PAGE.contains(&option), "{option}");
             wanted.push((title, Target::Go(Remedy::Layer(layer, name))));
         }
+        for (title, name, _) in PARCEL_LAYERS {
+            let option = format!(r#"<option value="{name}">{title}</option>"#);
+            assert!(PAGE.contains(&option), "{option}");
+            wanted.push((title, Target::Go(Remedy::Parcels(name))));
+        }
+        let fabric = PAGE.split(r#"id="urban-fabric-overlay""#).nth(1).unwrap();
+        let fabric = fabric.split("</select>").next().unwrap();
+        for line in fabric.lines() {
+            let Some(value) = line.split("value=\"").nth(1) else {
+                continue;
+            };
+            let value = value.split('"').next().unwrap();
+            if value == "none" {
+                continue;
+            }
+            let known = PARCEL_LAYERS.iter().any(|it| it.1 == value);
+            assert!(known, "{value}");
+        }
         for (title, target) in wanted {
             let found = search(&city, &news, title);
             assert!(found.shown.iter().any(|it| it.target == target), "{title}");
@@ -669,6 +702,34 @@ mod tests {
         let found = search(&city, &news, "district 1").shown;
         assert_eq!(found[0].kind, "District");
         assert!(matches!(found[0].target, Target::Go(Remedy::Place(_))));
+    }
+
+    #[test]
+    fn land_parcel_layers_can_be_found() {
+        let (city, news) = living();
+        let found = search(&city, &news, "cadastre").shown;
+        assert_eq!(found[0].kind, "Land parcels");
+        assert_eq!(found[0].title, "Cadastre");
+        assert_eq!(found[0].target, Target::Go(Remedy::Parcels("cadastre")));
+
+        let found = search(&city, &news, "zoning envelope").shown;
+        assert_eq!(
+            found[0].target,
+            Target::Go(Remedy::Parcels("zoning-envelope"))
+        );
+
+        let found = search(&city, &news, "redevelopment").shown;
+        assert_eq!(found[0].title, "Redevelopment");
+        assert_eq!(
+            found[0].target,
+            Target::Go(Remedy::Parcels("redevelopment"))
+        );
+
+        let found = search(&city, &news, "land parcels").shown;
+        let titles: Vec<_> = found.iter().map(|it| it.title.as_str()).collect();
+        assert!(titles.contains(&"Cadastre"), "{titles:?}");
+        assert!(titles.contains(&"Zoning envelope"), "{titles:?}");
+        assert!(titles.contains(&"Redevelopment"), "{titles:?}");
     }
 
     #[test]
