@@ -226,7 +226,7 @@ impl Beyond {
         }
         let natural = self.basis.natural(source.x, source.y) + lift;
         let level = self.basis.level(source.x, source.y) + lift;
-        let wet = self.basis.share_of(Cover::Water, source.x, source.y);
+        let wet = self.basis.water_share(source.x, source.y);
         let wet = wet * (1.0 - smooth(DRY, away));
         let forest = self.basis.share_of(Cover::Forest, source.x, source.y);
         Wild {

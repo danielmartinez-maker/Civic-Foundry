@@ -133,8 +133,25 @@ impl Land {
         &self.basis.cover
     }
 
-    pub fn wetness(&self) -> &[f32] {
-        &self.wet
+    /// The lowest and the highest ground.
+    pub fn ends(&self) -> (f32, f32) {
+        self.ends
+    }
+
+    /// What water mirrors, for each step four bytes: how wet it is, two for how high between
+    /// both ends, and how much forest is there.
+    pub fn relief(&self) -> Vec<u8> {
+        let (low, high) = self.ends;
+        let scale = 65535.0 / (high - low).max(1e-6);
+        let (columns, _) = self.steps();
+        let steps = self.heights.iter().zip(&self.wet).enumerate();
+        let bytes = steps.flat_map(|(at, (height, wet))| {
+            let [up, rest] = (((height - low) * scale).round() as u16).to_be_bytes();
+            let (column, row) = Basis::place(at % columns, at / columns);
+            let forest = self.basis.share_of(Cover::Forest, column, row);
+            [(wet * 255.0) as u8, up, rest, (forest * 255.0) as u8]
+        });
+        bytes.collect()
     }
 
     fn step(&self, column: usize, row: usize) -> usize {
@@ -409,7 +426,7 @@ impl Basis {
             return 0.0;
         }
         let (column, row) = Self::place(column, row);
-        self.share_of(Cover::Water, column, row)
+        self.water_share(column, row)
     }
 
     /// From 0 to 1, how much of the ground around has some cover.
@@ -418,6 +435,27 @@ impl Basis {
         let has = |dx, dy| f32::from(self.cover[self.cell(x + dx, y + dy)] == cover);
         let row = |dy| has(0, dy) * (1.0 - right) + has(1, dy) * right;
         row(0) * (1.0 - down) + row(1) * down
+    }
+
+    /// The same for water, without corners where cells meet aslant.
+    pub fn water_share(&self, column: f32, row: f32) -> f32 {
+        let near = |at: f32| {
+            let middle = at.round();
+            let off = at - middle;
+            let far = |off: f32| 0.5 * (0.5 + off) * (0.5 + off);
+            (middle as isize, [far(-off), 0.75 - off * off, far(off)])
+        };
+        let ((x, across), (y, down)) = (near(column), near(row));
+        let mut share = 0.0;
+        for (dy, down) in (-1..).zip(down) {
+            for (dx, across) in (-1..).zip(across) {
+                if self.cover[self.cell(x + dx, y + dy)] == Cover::Water {
+                    share += across * down;
+                }
+            }
+        }
+        // Banks are where they would be without this, but steeper.
+        ((share - SHORE) * 1.8 + SHORE).clamp(0.0, 1.0)
     }
 
     /// Whether water must stay away.
@@ -513,6 +551,52 @@ mod tests {
         ] {
             let height = land.height(on_ground(6.0 + dx, 4.0 + dy));
             assert!((height - up).abs() < 1e-5, "{dx} {dy}");
+        }
+    }
+
+    #[test]
+    fn rivers_have_no_corners() {
+        // One that runs aslant, cell by cell.
+        let mut basis = basis((20, 20), |_, _| 0.0, Cover::Grass);
+        for at in 1..19 {
+            basis.cover[at * 20 + at] = Cover::Water;
+            basis.cover[at * 20 + at + 1] = Cover::Water;
+        }
+        let land = made(basis);
+        // How wide it is, across its way, all along it.
+        let widths = (0..40).map(|step| {
+            let middle = Vec2::splat(6.0 + step as f32 / 5.0) + Vec2::new(0.5, 0.0);
+            let wet = (-200..200).filter(|it| {
+                let at = middle + Vec2::new(1.0, -1.0) * (*it as f32 / 100.0);
+                land.between(&land.wet, Vec2::new(at.x, -at.y)) >= SHORE
+            });
+            wet.count() as f32 / 100.0 * std::f32::consts::SQRT_2
+        });
+        let widths: Vec<_> = widths.collect();
+        let (narrow, wide) = widths.iter().fold((f32::MAX, 0.0_f32), |(low, high), &it| {
+            (low.min(it), high.max(it))
+        });
+        assert!(narrow > 1.0 && wide - narrow < 0.25, "{narrow} {wide}");
+    }
+
+    #[test]
+    fn a_single_wet_cell_is_a_pond() {
+        let mut basis = basis((9, 9), |_, _| 0.0, Cover::Grass);
+        basis.cover[4 * 9 + 4] = Cover::Water;
+        let land = made(basis);
+        assert!(land.wet(4 * FINE + 2, 4 * FINE + 2) > SHORE);
+        assert_eq!(land.wet(2 * FINE + 2, 4 * FINE + 2), 0.0);
+    }
+
+    #[test]
+    fn the_card_knows_heights_well() {
+        let land = land(12, 9);
+        let (low, high) = land.ends();
+        let relief = land.relief();
+        assert_eq!(relief.len(), land.heights.len() * 4);
+        for (bytes, height) in relief.chunks(4).zip(&land.heights) {
+            let share = (f32::from(bytes[1]) * 256.0 + f32::from(bytes[2])) / 65535.0;
+            assert!((low + share * (high - low) - height).abs() < 1e-3);
         }
     }
 
