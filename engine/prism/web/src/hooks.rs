@@ -59,6 +59,7 @@ impl Handle {
             "zoom": app.show.camera.zoom(),
             "turn": app.show.camera.turn(),
             "frames": app.frames,
+            "readings": app.readings,
             "isSolid": app.is_solid,
             "wantsSolid": app.wants_solid,
             "solid": app.solid.as_ref().map(crate::solid::Solid::numbers),
