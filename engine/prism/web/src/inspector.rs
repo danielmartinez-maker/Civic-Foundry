@@ -8,7 +8,7 @@ use prism_city::upkeep::{Asset, RenewalQuote};
 use prism_domain::parking::CurbRule;
 use prism_domain::transit::StopKind;
 use prism_game::inspect::editors::{self, EarthworksDraft, SIGNAL_FIELDS};
-use prism_game::inspect::{self, Inspection, controls, journey, parcel, property};
+use prism_game::inspect::{self, Inspection, controls, festival, journey, parcel, property};
 use prism_game::panels::escape;
 use prism_game::panels::transit::transfers;
 use prism_game::streets;
@@ -31,6 +31,7 @@ const DISTRICTS: &str = r#"[data-testid="service-districts"]"#;
 const LOANS: &str = r#"[data-testid="mortgage-refinance"]"#;
 const AUCTION: &str = r#"[data-testid="development-auction"]"#;
 const CARE: &str = "#utility-care-heading";
+const FESTIVAL: &str = "#festival-heading";
 const FEEDER: &str = r#"[data-testid="alternate-feeder-toggle"]"#;
 
 /// What the Inspector offered. If the city has changed since, the player reads the new
@@ -174,6 +175,7 @@ impl App {
         }
         html += &controls::stop_journey(&self.city, at);
         html += &controls::renewals(&self.city, at);
+        html += &festival::festival(&self.city, at);
         let services = self.city.services();
         if let Some(service) = services.at(at).map(|it| &services.list()[it]) {
             let quotes = [Asset::Building, Asset::Fleet].map(|asset| service.renewal(asset));
@@ -337,6 +339,15 @@ impl App {
             };
             let result = self.city.overhaul_utility(at, price);
             self.after_edit(controls::cared("Overhauled", result), &[CARE]);
+        } else if name == "festival-plan" {
+            let chosen = |name: &str| page::value(&format!(r#"[data-testid="{name}"]"#));
+            let date = chosen("festival-date").parse();
+            let price = chosen("festival-price").parse();
+            let (Ok(date), Ok(price)) = (date, price) else {
+                return;
+            };
+            let result = self.city.plan_festival(at, date, price);
+            self.after_edit(festival::planned(result), &[FESTIVAL]);
         } else if name == "alternate-feeder-toggle" {
             self.switch_feeder(at);
         } else if action == "apply-signal-timing" {

@@ -8,7 +8,8 @@
   font-style: normal;
   font-display: swap;
   font-weight: 100 900;
-  src: url("./fonts/big-shoulders-display-latin-wght-normal.woff2") format("woff2-variations");
+  src: url("./fonts/big-shoulders-display-latin-wght-normal.woff2")
+    format("woff2-variations");
 }
 
 @font-face {
@@ -16,7 +17,8 @@
   font-style: normal;
   font-display: swap;
   font-weight: 200 800;
-  src: url("./fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2") format("woff2-variations");
+  src: url("./fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2")
+    format("woff2-variations");
 }
 
 :root {
@@ -36,11 +38,26 @@
   --zone-i: #ff9b1f;
   --violet: #9a5cff;
   --asphalt: #2a2f45;
-  --display: "Big Shoulders Display Variable", "Big Shoulders Display", Bahnschrift, "Arial Narrow", sans-serif;
-  --text: "Atkinson Hyperlegible Next Variable", "Atkinson Hyperlegible Next", "Segoe UI", system-ui, sans-serif;
+  --display:
+    "Big Shoulders Display Variable", "Big Shoulders Display", Bahnschrift,
+    "Arial Narrow", sans-serif;
+  --text:
+    "Atkinson Hyperlegible Next Variable", "Atkinson Hyperlegible Next",
+    "Segoe UI", system-ui, sans-serif;
   --cut: 14px;
-  --chamfer: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
-  --hazard: repeating-linear-gradient(-45deg, var(--yellow) 0 12px, var(--ink) 12px 24px);
+  --chamfer: polygon(
+    var(--cut) 0,
+    100% 0,
+    100% calc(100% - var(--cut)),
+    calc(100% - var(--cut)) 100%,
+    0 100%,
+    0 var(--cut)
+  );
+  --hazard: repeating-linear-gradient(
+    -45deg,
+    var(--yellow) 0 12px,
+    var(--ink) 12px 24px
+  );
   font-family: var(--text);
   font-synthesis: none;
   color: var(--cream);
@@ -349,7 +366,9 @@ kbd {
   color: var(--cream);
   border: 3px solid var(--cream);
   box-shadow: 0 4px 0 var(--cobalt-deep);
-  transition: transform 0.08s ease, box-shadow 0.08s ease;
+  transition:
+    transform 0.08s ease,
+    box-shadow 0.08s ease;
 }
 
 .speed-btn svg.glyph {
@@ -402,7 +421,9 @@ kbd {
   font-size: 19px;
   text-transform: uppercase;
   box-shadow: 0 4px 0 #b9a77a;
-  transition: transform 0.08s ease, box-shadow 0.08s ease;
+  transition:
+    transform 0.08s ease,
+    box-shadow 0.08s ease;
 }
 
 .plate-btn svg.glyph {
@@ -505,7 +526,9 @@ kbd {
   box-shadow: 5px 5px 0 var(--ink);
   font-size: 11px;
   font-weight: 800;
-  transition: transform 0.1s ease, box-shadow 0.1s ease;
+  transition:
+    transform 0.1s ease,
+    box-shadow 0.1s ease;
 }
 
 .rail-tab:hover {
@@ -638,7 +661,7 @@ kbd {
   margin: 0;
   font-weight: 800;
   font-size: 12px;
-  letter-spacing: .04em;
+  letter-spacing: 0.04em;
 }
 
 .economy-advisor > .economy-advisor-label,
@@ -653,8 +676,13 @@ kbd {
   font: 800 23px/1.15 var(--text);
 }
 
-.economy-advisor-intro { margin: 0 0 14px; }
-.economy-advisor-cadence { margin: 12px 0 0; font-size: 12px; }
+.economy-advisor-intro {
+  margin: 0 0 14px;
+}
+.economy-advisor-cadence {
+  margin: 12px 0 0;
+  font-size: 12px;
+}
 
 .economy-advisor ol {
   display: grid;
@@ -675,13 +703,33 @@ kbd {
   counter-increment: economic-priority;
 }
 
-.economy-advice-priority::before { content: counter(economic-priority) " · "; }
-.economy-advisor .economy-advice-priority { color: var(--cobalt-deep); }
-.economy-advisor h4 { margin: 6px 0 8px; color: var(--ink); font: 800 18px/1.25 var(--text); }
-.economy-advice-evidence { margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--paper-rule); font-weight: 700; }
-.economy-advice dl { margin: 12px 0 0; }
-.economy-advice dt { margin: 10px 0 2px; font-weight: 800; }
-.economy-advice dd { margin: 0; }
+.economy-advice-priority::before {
+  content: counter(economic-priority) " · ";
+}
+.economy-advisor .economy-advice-priority {
+  color: var(--cobalt-deep);
+}
+.economy-advisor h4 {
+  margin: 6px 0 8px;
+  color: var(--ink);
+  font: 800 18px/1.25 var(--text);
+}
+.economy-advice-evidence {
+  margin: 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--paper-rule);
+  font-weight: 700;
+}
+.economy-advice dl {
+  margin: 12px 0 0;
+}
+.economy-advice dt {
+  margin: 10px 0 2px;
+  font-weight: 800;
+}
+.economy-advice dd {
+  margin: 0;
+}
 
 .debug {
   margin-top: 18px;
@@ -716,8 +764,12 @@ kbd {
 .layers select {
   appearance: none;
   padding-right: 30px;
-  background-image: linear-gradient(45deg, transparent 50%, var(--yellow) 50%), linear-gradient(135deg, var(--yellow) 50%, transparent 50%);
-  background-position: calc(100% - 16px) 50%, calc(100% - 10px) 50%;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--yellow) 50%),
+    linear-gradient(135deg, var(--yellow) 50%, transparent 50%);
+  background-position:
+    calc(100% - 16px) 50%,
+    calc(100% - 10px) 50%;
   background-size: 6px 6px;
   background-repeat: no-repeat;
 }
@@ -742,7 +794,9 @@ kbd {
   text-transform: uppercase;
   letter-spacing: 0.02em;
   box-shadow: 0 4px 0 var(--ink);
-  transition: transform 0.08s ease, box-shadow 0.08s ease;
+  transition:
+    transform 0.08s ease,
+    box-shadow 0.08s ease;
 }
 
 .drawer button:active {
@@ -1087,6 +1141,11 @@ kbd {
   border-top: 1px dashed var(--paper-rule);
 }
 
+/* Its choices are long. */
+.festival-editor {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .signal-timing-editor h4,
 .curb-regulation-editor h4,
 .facility-renewal-editor h4 {
@@ -1110,7 +1169,14 @@ kbd {
   color: #4a4f70;
 }
 
+.festival-editor .field-row {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  color: #4a4f70;
+}
+
 .signal-timing-row input,
+.festival-editor select,
 .curb-regulation-row select {
   width: 100%;
   min-width: 0;
@@ -1251,7 +1317,9 @@ kbd {
   color: var(--tile-ink);
   border: 3px solid var(--ink);
   box-shadow: 0 5px 0 var(--ink);
-  transition: transform 0.1s ease, box-shadow 0.1s ease;
+  transition:
+    transform 0.1s ease,
+    box-shadow 0.1s ease;
 }
 
 .tool-tile svg.glyph {
@@ -1390,7 +1458,9 @@ kbd {
   color: var(--cream);
   opacity: 0;
   transform: translate(-50%, -16px);
-  transition: opacity 0.16s ease, transform 0.2s cubic-bezier(0.2, 1.4, 0.4, 1);
+  transition:
+    opacity 0.16s ease,
+    transform 0.2s cubic-bezier(0.2, 1.4, 0.4, 1);
   pointer-events: none;
 }
 
@@ -1485,7 +1555,6 @@ kbd {
     bottom: 130px;
   }
 }
-
 
 /* UX-06: Focusable, descriptive tooltips. The off-screen span is the
  * accessible description; the visual popup is a presentation-only mirror.

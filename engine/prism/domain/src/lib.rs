@@ -11,6 +11,7 @@ pub mod difficulty;
 pub mod economy;
 pub mod elections;
 pub mod error;
+pub mod festivals;
 pub mod flu;
 pub mod goals;
 pub mod grants;

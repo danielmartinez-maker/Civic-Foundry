@@ -6,7 +6,9 @@ use prism_domain::travel::SavedTravel;
 
 use super::{City, Streets, sites};
 use crate::planner::Planner;
-use crate::travel::{Demand, People, Places, Scene, StreetJourney, Travel, TravelReport};
+use crate::travel::{
+    Demand, Gathering, People, Places, Scene, StreetJourney, Travel, TravelReport,
+};
 use crate::zones::ZoneKind;
 
 impl City {
@@ -29,6 +31,7 @@ impl City {
             let sites = sites.filter(|site| is_wanted(site.definition.zone));
             sites.map(|site| site.cell).collect()
         };
+        let festival = self.festivals.held(self.tick);
         let places = Places {
             homes: cells(|zone| zone == ZoneKind::Residential),
             workplaces: cells(|zone| zone != ZoneKind::Residential),
@@ -38,6 +41,10 @@ impl City {
                 .list()
                 .map(|(cell, it)| (cell, f64::from(it.guests())))
                 .collect(),
+            festival: festival.map(|it| Gathering {
+                cell: it.cell,
+                people: self.festival_goers(it.cell, it.price),
+            }),
         };
         let people = People {
             population: self.population,
@@ -69,7 +76,10 @@ impl City {
             tolls: &tolls,
         };
         let demand = Demand::of(&self.residents, &self.households);
-        self.travel.run(self.tick, &places, &demand, people, scene);
+        let goers = self.travel.run(self.tick, &places, &demand, people, scene);
+        if festival.is_some() {
+            self.end_festival(goers);
+        }
     }
 
     /// What transit cost and earned since this was last asked.

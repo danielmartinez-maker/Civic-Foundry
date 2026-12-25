@@ -474,6 +474,40 @@ def check_hotels() -> None:
         assert not game.save().get("hotels", {}).get("buildings")
 
 
+def check_festivals() -> None:
+    """A player plans a festival in a park, and people come and pay."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        inspector = page.locator("#inspector-content")
+        message = page.locator("#notification")
+        game.call("setSpeed", 0)
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("k")
+        game.call("lookAt", 50, 40)
+        game.click_cell(50, 40)
+        expect(message).to_contain_text("Pocket park placed.")
+        cash = game.save()["treasury"]["balance"]
+        game.call("inspect", 50, 40)
+        expect(inspector).to_contain_text("There is room for 120 people.")
+        is_inside = inspector.evaluate("it => it.scrollWidth <= it.clientWidth")
+        assert is_inside, "the form is wider than the Inspector"
+        page.get_by_test_id("festival-date").select_option("300")
+        page.get_by_test_id("festival-price").select_option("10")
+        page.get_by_test_id("festival-plan").click()
+        expect(message).to_contain_text("Festival planned for $740.")
+        expect(inspector).to_contain_text("A ticket costs $10.")
+        save = game.save()
+        assert save["festivals"] == {"planned": {"x": 50, "y": 40, "tick": 300, "price": 10}}
+        assert save["treasury"]["balance"] == cash - 740
+        game.step(300 - save["clock"]["tick"])
+        last = game.save()["festivals"]["last"]
+        assert last["tick"] == 300 and 0 < last["people"] <= 120, last
+        expect(message).to_contain_text(f"{last['people']} people came to the festival")
+        game.call("inspect", 50, 40)
+        expect(inspector).to_contain_text("The last one: ")
+        expect(page.get_by_test_id("festival-plan")).to_be_enabled()
+
+
 def check_heat_wave() -> None:
     """A heat wave is announced, comes, and shows who is at risk."""
     with open_game(start="play-living") as game:
@@ -1095,6 +1129,7 @@ def main() -> None:
     check_grants()
     check_sounds()
     check_hotels()
+    check_festivals()
     check_heat_wave()
     check_drought()
     check_storms()

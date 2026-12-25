@@ -14,6 +14,7 @@ use crate::difficulty::Difficulty;
 use crate::economy::{Employment, SavedAccounts, SavedEconomy, SavedUnemployment};
 use crate::elections::{SavedCampaign, SavedElection};
 use crate::error::P2AError;
+use crate::festivals::SavedFestivals;
 use crate::flu::SavedFlu;
 use crate::goals::SavedGoals;
 use crate::grants::SavedGrants;
@@ -239,6 +240,9 @@ pub struct SavedCity {
     /// Absent without an offer, a grant, a debt for one or a past one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grants: Option<SavedGrants>,
+    /// Absent if there never was one and none is planned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub festivals: Option<SavedFestivals>,
     /// Absent if all power stations and water plants are as good as new.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub utility_condition: Option<Vec<SavedUtilityCondition>>,
@@ -1399,6 +1403,7 @@ pub struct ImportedCity {
     pub flu: Option<SavedFlu>,
     pub goals: Option<SavedGoals>,
     pub grants: Option<SavedGrants>,
+    pub festivals: Option<SavedFestivals>,
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
     /// Both by building, from when they were last measured.
@@ -1687,6 +1692,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         flu: save.flu,
         goals: save.goals,
         grants: save.grants,
+        festivals: save.festivals,
         services,
         needs: save.service_cached.demand.per_building,
         access: save.service_cached.access_by_building,

@@ -20,6 +20,7 @@ pub mod droughts;
 pub mod economy;
 pub mod elections;
 pub mod emergencies;
+pub mod festivals;
 pub mod field_services;
 pub mod flu;
 pub mod goals;

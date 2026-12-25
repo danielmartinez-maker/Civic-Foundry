@@ -87,6 +87,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Hotels.** `hotels` has the `buildings` that players built, by cell: `x`, `y`, `kind` (`hotel` or `grand-hotel`) and `guests`, two whole numbers: who came in the latest 10 ticks, and who came in the 10 before and leaves next. `collected` is the room tax since the last settlement. A save without the field has no hotels, and a city without hotels and without tax to settle leaves it out. A save is invalid if a hotel is off the map, on a road, on ground where nothing can be built, on a zone, on something else that stands there or in the same cell as another hotel, if it has more guests than room, or if the tax is negative or not a finite number. A settlement has `roomTaxRevenue` only if there was any. See [Hotels and visitors](TOU01_HOTELS.md).
 
+<a id="festivals"></a>
+
+**Festivals.** `festivals` has `planned` and `last`, each only if there is one. `planned` has the cell of the park, `x` and `y`, the `tick` when it is and the `price` of a ticket in dollars. `last` has the `tick` and `price` of the last festival and how many `people` came. A save without the field never had a festival, and a city with neither leaves it out. A save is invalid if a festival is planned where no park is, not later than the save, later than players can choose or at a tick that is not a multiple of 100, if a price is not 0, 5, 10 or 20, or if the last festival was after the save, at a tick that is not a multiple of 100 or with more than 420 people. See [Festivals in parks](TOU03_FESTIVALS.md).
+
 ## Road tolls
 
 ```ts

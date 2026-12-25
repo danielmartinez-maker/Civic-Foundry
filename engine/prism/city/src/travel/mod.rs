@@ -35,7 +35,7 @@ mod demand;
 pub mod journeys;
 
 /// People travel this often.
-const TICKS_PER_ROUND: u64 = 100;
+pub(crate) const TICKS_PER_ROUND: u64 = 100;
 /// Share of the residents who go shopping in a round.
 const SHOPPERS: f64 = 0.25;
 /// Decisions and journeys that are remembered.
@@ -159,6 +159,24 @@ pub(crate) struct Places {
     pub shops: Vec<usize>,
     /// With their guests, by cell.
     pub hotels: Vec<(usize, f64)>,
+    pub festival: Option<Gathering>,
+}
+
+/// Many people who go to one place.
+pub(crate) struct Gathering {
+    pub cell: usize,
+    /// How many set off from where.
+    pub people: Vec<(usize, f64)>,
+}
+
+/// Why someone travels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Occasion {
+    /// Residents who go to work or shopping. Reports are about them only.
+    Everyday,
+    /// Guests of hotels.
+    Visit,
+    Festival,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -170,8 +188,7 @@ struct PersonTrip {
     weight: f64,
     purpose: Purpose,
     departed: u64,
-    /// Reports are about residents only.
-    is_visitor: bool,
+    occasion: Occasion,
 }
 
 impl PersonTrip {
@@ -506,7 +523,8 @@ impl Travel {
         self.crossings.retain(|crossing| crossing.end > tick);
     }
 
-    /// Sends out everyone who travels in a round.
+    /// Sends out everyone who travels in a round. Returns how many of those who go to the
+    /// festival find a way.
     pub(crate) fn run(
         &mut self,
         tick: u64,
@@ -514,15 +532,20 @@ impl Travel {
         demand: &Demand,
         people: People,
         mut scene: Scene,
-    ) {
+    ) -> f64 {
         let trips = self.trips(tick, places, demand, people);
         if trips.is_empty() {
-            return;
+            return 0.0;
         }
         let map = TransitMap::of(scene.transit, &scene.streets, scene.terrain);
+        let mut at_festival = 0.0;
         for trip in trips {
-            self.travel(trip, demand, &map, &mut scene);
+            let arrived = self.travel(trip, demand, &map, &mut scene);
+            if trip.occasion == Occasion::Festival {
+                at_festival += arrived;
+            }
         }
+        at_festival
     }
 
     /// One trip from each home for each purpose, in the order of their names.
@@ -549,7 +572,7 @@ impl Travel {
                 weight,
                 purpose,
                 departed: tick,
-                is_visitor: false,
+                occasion: Occasion::Everyday,
             });
             self.next_trip += 1;
         };
@@ -588,7 +611,24 @@ impl Travel {
                     weight: guests,
                     purpose: Purpose::Shopping,
                     departed: tick,
-                    is_visitor: true,
+                    occasion: Occasion::Visit,
+                });
+                self.next_trip += 1;
+            }
+        }
+        if let Some(festival) = &places.festival {
+            for &(origin, weight) in &festival.people {
+                if weight <= 0.0 || self.next_trip >= MAX_SAFE_INTEGER as u64 {
+                    continue;
+                }
+                trips.push(PersonTrip {
+                    number: Number(self.next_trip),
+                    origin,
+                    destination: festival.cell,
+                    weight,
+                    purpose: Purpose::Shopping,
+                    departed: tick,
+                    occasion: Occasion::Festival,
                 });
                 self.next_trip += 1;
             }
@@ -597,7 +637,14 @@ impl Travel {
         trips
     }
 
-    fn travel(&mut self, trip: PersonTrip, demand: &Demand, map: &TransitMap, scene: &mut Scene) {
+    /// Returns how many of them find a way.
+    fn travel(
+        &mut self,
+        trip: PersonTrip,
+        demand: &Demand,
+        map: &TransitMap,
+        scene: &mut Scene,
+    ) -> f64 {
         let doors = [trip.origin, trip.destination].map(|cell| scene.streets.doors(cell));
         let ends = scene.streets.network.connect(&doors[0], &doors[1]);
         let mut decide = |mode, cost| {
@@ -614,11 +661,11 @@ impl Travel {
         };
         let Some([start, end]) = ends else {
             decide(TravelMode::Unmet, f64::INFINITY);
-            return;
+            return 0.0;
         };
         if start == end {
             decide(TravelMode::Walk, 0.0);
-            return;
+            return trip.weight;
         }
 
         let segments = demand.segments(trip.origin);
@@ -628,6 +675,7 @@ impl Travel {
         let picks = ways.settle(&trip, &choices, &weights, scene);
 
         let network = scene.streets.network;
+        let mut arrived = 0.0;
         for mode in [
             TravelMode::Car,
             TravelMode::Transit,
@@ -642,6 +690,9 @@ impl Travel {
             let weight = picks().fold(0.0, |sum, (_, weight)| sum + weight);
             if weight <= 0.0 {
                 continue;
+            }
+            if mode != TravelMode::Unmet {
+                arrived += weight;
             }
             let route = match mode {
                 TravelMode::Walk => ways.walk.as_ref(),
@@ -683,10 +734,11 @@ impl Travel {
                 },
             );
         }
+        arrived
     }
 
     fn note(&mut self, trip: &PersonTrip, decision: SavedDecision) {
-        if trip.is_visitor {
+        if trip.occasion != Occasion::Everyday {
             return;
         }
         self.decisions.push_back(decision);

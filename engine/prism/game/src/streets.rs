@@ -89,6 +89,15 @@ fn nearest(vehicle: &OnStreet) -> Cell {
     (vehicle.x.round() as usize, vehicle.y.round() as usize)
 }
 
+/// Why someone goes to a cell.
+pub(crate) fn errand(city: &City, purpose: Purpose, to: usize) -> &'static str {
+    if city.parks().at(to).is_some() {
+        // Nobody travels to a park for anything else.
+        return "festival";
+    }
+    purpose_name(purpose)
+}
+
 /// The end of its street that a car is closer to.
 fn junction_near(car: &OnStreet, width: usize) -> Cell {
     match car.ahead {
@@ -152,7 +161,8 @@ pub fn targets(city: &City, travelers: &[(Party, Traveler)], kind: Kind) -> Vec<
         let own = own.filter(|(journey, _)| journey.is_cycling == (kind == Kind::Cycle));
         let target = |(journey, traveler): (&StreetJourney, &Traveler)| {
             let cell = *journey.cells.get(traveler.step)?;
-            let (purpose, doing) = (purpose_name(journey.purpose), traveler.doing.name());
+            let purpose = errand(city, journey.purpose, journey.destination);
+            let doing = traveler.doing.name();
             Some(Target {
                 cell: (cell % width, cell / width),
                 label: format!("{purpose} · {doing}"),
@@ -171,11 +181,18 @@ pub fn targets(city: &City, travelers: &[(Party, Traveler)], kind: Kind) -> Vec<
         let cars = vehicles.iter().filter(|it| it.fleet == Fleet::Private);
         // Both have the order in which the cars left.
         let cars = cars.zip(city.traffic().trips());
+        let parks = city.parks().list();
+        let parks: Vec<_> = parks.map(|it| city.address(it.0).building_id()).collect();
         let target = |(car, trip): (&OnStreet, &prism_city::traffic::Trip)| {
+            let purpose = if parks.contains(&trip.destination) {
+                "festival"
+            } else {
+                purpose_name(trip.purpose)
+            };
             let status = if car.is_queued { "queued" } else { "moving" };
             Target {
                 cell: junction_near(car, width),
-                label: format!("Car · {} · {status}", purpose_name(trip.purpose)),
+                label: format!("Car · {purpose} · {status}"),
                 trip: None,
             }
         };
@@ -234,7 +251,7 @@ pub fn passersby(city: &City, travelers: &[(Party, Traveler)], cell: usize) -> V
             label: format!("{mode} - person-trip:{}", journey.trip),
             detail: format!(
                 "{} · {from} → {to} · weight {weight} · {} · cell {}/{}",
-                purpose_name(journey.purpose),
+                errand(city, journey.purpose, journey.destination),
                 traveler.doing.name(),
                 traveler.step + 1,
                 journey.cells.len()

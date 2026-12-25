@@ -44,6 +44,7 @@ use crate::economy::names::Place;
 use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
 use crate::elections::{Elections, InvalidElections, is_within};
 use crate::emergencies::EmergencyKind;
+use crate::festivals::{Festivals, InvalidFestivals};
 use crate::field_services::{FieldServices, InvalidFieldServices, Places};
 use crate::flu::{Flu, InvalidFlu};
 use crate::goals::{Goals, InvalidGoals};
@@ -104,6 +105,7 @@ mod difficulty;
 pub mod droughts;
 pub mod earthworks;
 mod elections;
+mod festivals;
 mod flu;
 pub mod founding;
 mod goals;
@@ -211,6 +213,8 @@ pub enum CityError {
     Hotels = 32,
     /// Grants with impossible amounts, targets or dates, or more than one at once.
     Grants = 33,
+    /// Festivals without a park, on impossible days or with impossible tickets or people.
+    Festivals = 34,
 }
 
 impl From<P2AError> for CityError {
@@ -384,6 +388,12 @@ impl From<InvalidStormCrews> for CityError {
 impl From<InvalidGoals> for CityError {
     fn from(_: InvalidGoals) -> Self {
         Self::Goals
+    }
+}
+
+impl From<InvalidFestivals> for CityError {
+    fn from(_: InvalidFestivals) -> Self {
+        Self::Festivals
     }
 }
 
@@ -616,6 +626,7 @@ pub struct City {
     flu: Flu,
     goals: Goals,
     grants: Grants,
+    festivals: Festivals,
     /// Zoning rules that parcels have of their own, by parcel.
     parcel_rules: BTreeMap<String, SavedParcelRules>,
     /// Always built from `roads`, as are the groups.
@@ -760,6 +771,7 @@ impl City {
         let flu = Flu::load(saved.flu, &world)?;
         let goals = Goals::load(saved.goals, saved.land.tick)?;
         let grants = Grants::load(saved.grants, saved.land.tick)?;
+        let festivals = Festivals::load(saved.festivals, &parks, &world, saved.land.tick)?;
         let tolls = Tolls::load(saved.tolls, grid, roads.cells())?;
         let places = Places {
             grid,
@@ -880,6 +892,7 @@ impl City {
             flu,
             goals,
             grants,
+            festivals,
             parcel_rules,
             junctions,
             traffic,
@@ -978,6 +991,7 @@ impl City {
             return self.clear_building(cell);
         }
         if let Some(kind) = self.parks.remove(cell) {
+            self.festivals.cancel_at(cell);
             return Ok(Cleared::Park(kind));
         }
         if let Some(kind) = self.hotels.remove(cell) {
@@ -1572,13 +1586,18 @@ impl City {
 
     /// Who can walk to which parks now.
     pub fn park_access(&self) -> ParkAccess {
+        let residents = self.residents_by_cell();
+        let upkeep = self.services.payment_ratio();
+        ParkAccess::of(&self.parks, self.streets(), &residents, upkeep)
+    }
+
+    /// How many live in each cell, in the order of the cells.
+    fn residents_by_cell(&self) -> Vec<(usize, f64)> {
         let mut residents: BTreeMap<usize, f64> = BTreeMap::new();
         for (home, count) in self.residents.housed() {
             *residents.entry(home.address.cell).or_default() += count;
         }
-        let residents: Vec<_> = residents.into_iter().collect();
-        let upkeep = self.services.payment_ratio();
-        ParkAccess::of(&self.parks, self.streets(), &residents, upkeep)
+        residents.into_iter().collect()
     }
 
     /// What parks nearby are worth to people who live in a cell, from 0 to 1.
