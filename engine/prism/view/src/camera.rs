@@ -128,10 +128,10 @@ impl Camera {
     /// The eye for a picture that is `aspect` times as wide as high.
     pub fn eye(&self, land: &Land, aspect: f32) -> Eye {
         let ((sin, cos), (high, level)) = (self.turn.sin_cos(), self.tilt.sin_cos());
-        let focus = self.focus.extend(land.height(self.focus));
+        let focus = self.focus.extend(land.floor(self.focus));
         let mut at = focus + Vec3::new(sin * level, -cos * level, high) * self.distance;
         let clear = CLEAR.max(self.distance * CLEAR_SHARE);
-        at.z = at.z.max(land.height(at.truncate()) + clear);
+        at.z = at.z.max(land.floor(at.truncate()) + clear);
         let forward = (focus - at).normalize();
         let right = Vec3::new(cos, sin, 0.0);
         let half = HALF_ANGLE.tan();

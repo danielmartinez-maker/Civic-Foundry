@@ -43,7 +43,7 @@ pub fn thing(sprite: &Sprite, model: usize, turn: f32, land: &Land) -> Thing {
     let at = on_ground(sprite.at.x, sprite.at.y);
     Thing {
         model,
-        at: at.extend(land.height(at)),
+        at: at.extend(land.floor(at)),
         turn: turn.rem_euclid(TAU),
         size: sprite.look.size as f32,
         dyes: sprite.look.dyes,
@@ -82,7 +82,7 @@ mod tests {
                 built += 1;
             }
             for thing in things {
-                assert_eq!(thing.at.z, land.height(thing.at.truncate()));
+                assert_eq!(thing.at.z, land.floor(thing.at.truncate()));
             }
         }
         assert!(built > 100, "{built}");

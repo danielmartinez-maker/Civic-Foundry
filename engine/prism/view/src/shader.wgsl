@@ -290,11 +290,26 @@ fn road(i: Land, n: vec3f, p: vec2f, cell: vec2i, cover: u32, small: f32, fine: 
   c *= 1.0 - 0.45 * smoothstep(0.022, 0.0, abs(edge - half));
   return shade(c, n, i.at, 0.75, 0.3, 1.0) + c * lamps(p) * 3.0;
 }
+// Where a street crosses water, the ground is the bed of the river and the street is above it.
+fn is_bridge(cell: vec2i) -> bool { return is_street(cell) && relief_at(vec2f(cell) + 0.5).r > 0.3; }
+@fragment fn paint_bridge(i: Land) -> @location(0) vec4f {
+  let n = normalize(i.normal); let p = on_map(i.at); let far = length(g.eye.xyz - i.at); let cell = vec2i(floor(p));
+  let small = mix(fbm(p * 5.0), 0.5, smoothstep(80.0, 200.0, far)); let fine = mix(fbm(p * 31.0), 0.5, smoothstep(6.0, 30.0, far));
+  if (i.wild > 0.75) {
+    let is_out = is_beyond(cell); var code = cell_at(cell); if (is_out) { code &= 7u; }
+    return layered(shown(hazed(edged(marked(road(i, n, p, cell, code & 7u, small, fine, far), code, p, far), p, far), i.at)), i.at.xy, 0.3);
+  }
+  // Concrete, and steel that is red or green.
+  var c = vec3f(0.34, 0.33, 0.31) * (0.8 + 0.4 * small); var rough = 0.8;
+  if (i.wild < -0.75) { c = vec3f(0.1, 0.2, 0.17); rough = 0.45; } else if (i.wild < -0.25) { c = vec3f(0.42, 0.075, 0.03); rough = 0.45; }
+  c *= 0.85 + 0.3 * fine;
+  return layered(shown(hazed(shade(c, n, i.at, rough, 0.4, 0.8) + c * lamps(p) * 1.2, i.at)), i.at.xy, 1.0);
+}
 @fragment fn paint_ground(i: Land) -> @location(0) vec4f {
   var n = normalize(i.normal); let p = on_map(i.at); let far = length(g.eye.xyz - i.at);
   let steep = 1.0 - n.z; let cell = vec2i(floor(p)); let is_out = is_beyond(cell);
-  var code = cell_at(cell); if (is_out) { code = select(0u, code & 7u, is_road(cell)); }
-  let cover = code & 7u;
+  var code = cell_at(cell); if (is_out) { code = select(0u, code & 7u, is_road(cell) && i.wild < 0.15); }
+  var cover = code & 7u; if (!is_out && is_bridge(cell)) { cover = WATER; }
   // Far away, all that is smaller than a pixel would only flicker, and take time.
   var big = 0.5; if (far < 3000.0) { big = mix(fbm(p * 0.14), 0.5, smoothstep(900.0, 3000.0, far)); }
   var mid = 0.5; if (far < 700.0) { mid = mix(fbm(p * 1.1 + 11.0), 0.5, smoothstep(200.0, 700.0, far)); }

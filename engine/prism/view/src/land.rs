@@ -8,6 +8,7 @@ use prism_city::roads::RoadKind;
 use prism_domain::world::types::Biome;
 
 use crate::beyond::Beyond;
+use crate::bridges::{Bridges, Cell, Site};
 
 /// How many steps of the ground a cell is wide. Even, so that one is at its middle.
 pub const FINE: usize = 4;
@@ -17,6 +18,10 @@ pub const DEPTH: f32 = 0.12;
 pub const DRAFT: f32 = 0.02;
 /// From which wetness on one sees water, about the same as in the shader.
 const SHORE: f32 = 0.45;
+/// From which wetness on streets beyond the map need a bridge, as in the shader.
+const CROSSED: f32 = 0.15;
+/// How many cells beyond the map streets still have bridges.
+const OUTSIDE: i32 = 40;
 
 /// What covers a cell, as the graphics card knows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd)]
@@ -34,6 +39,10 @@ pub enum Cover {
 }
 
 impl Cover {
+    pub fn is_street(self) -> bool {
+        matches!(self, Self::Local | Self::Collector | Self::Arterial)
+    }
+
     fn of(biome: Biome) -> Self {
         match biome {
             Biome::Grass => Self::Grass,
@@ -52,6 +61,8 @@ pub struct Basis {
     /// In cells above the lowest one.
     pub elevation: Vec<f32>,
     pub cover: Vec<Cover>,
+    /// Whether a street crosses water there.
+    pub crossed: Vec<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -66,6 +77,7 @@ pub struct Land {
     /// From 0 to 1, how much of the ground around is under water.
     wet: Vec<f32>,
     pub beyond: Rc<Beyond>,
+    pub bridges: Bridges,
 }
 
 impl Land {
@@ -99,6 +111,7 @@ impl Land {
             ends: (0.0, 0.0),
             basis,
             beyond,
+            bridges: Bridges::default(),
         };
         for row in 0..rows {
             for column in 0..columns {
@@ -116,7 +129,57 @@ impl Land {
             heights().fold(land.beyond.ends.0, f32::min),
             heights().fold(land.beyond.ends.1, f32::max),
         );
+        land.bridges = land.bridge();
         land
+    }
+
+    fn bridge(&self) -> Bridges {
+        let (width, height) = (self.basis.size.0 as i32, self.basis.size.1 as i32);
+        let index = |(x, y): Cell| {
+            let is_on = x >= 0 && y >= 0 && x < width && y < height;
+            is_on.then(|| (y * width + x) as usize)
+        };
+        let crossed = (0..width * height).filter(|&it| self.basis.crossed[it as usize]);
+        let mut cells: Vec<Cell> = crossed.map(|it| (it % width, it / width)).collect();
+        // Streets that leave the map go on over the rivers there.
+        let exits = self.exits();
+        let is_out = |cell: Cell| {
+            exits.iter().find_map(|&((x, y), (dx, dy))| {
+                let (ahead, down) = (cell.0 - x, cell.1 - y);
+                let is_on = ahead * dy == down * dx && ahead * dx + down * dy > 0;
+                let rim = index((x, y)).filter(|_| is_on)?;
+                Some(self.basis.cover[rim])
+            })
+        };
+        for &((x, y), (dx, dy)) in &exits {
+            let out = (1..=OUTSIDE).map(|step| (x + dx * step, y + dy * step));
+            cells.extend(out.filter(|&(x, y)| {
+                let middle = Vec2::new(x as f32, -y as f32);
+                let along = Vec2::new(dx as f32, -dy as f32);
+                let mut places = (-4..=4).map(|it| middle + along * (it as f32 / 8.0));
+                places.any(|it| self.beyond.at(it).wet > CROSSED)
+            }));
+        }
+        let street = |cell: Cell| match index(cell) {
+            Some(at) => {
+                let cover = self.basis.cover[at];
+                cover.is_street().then_some(cover)
+            }
+            None => is_out(cell),
+        };
+        let water = |at: Vec2| {
+            if self.is_beyond(at) {
+                self.beyond.at(at).water
+            } else {
+                self.between(&self.levels, at)
+            }
+        };
+        let site = Site {
+            street: &street,
+            ground: &|at| self.height(at),
+            water: &water,
+        };
+        Bridges::over(&cells, &site)
     }
 
     /// In cells, to the east and to the south.
@@ -210,8 +273,17 @@ impl Land {
         self.between(&self.heights, at)
     }
 
-    /// How high what one sees there is, which is the water where there is some.
+    /// How high things stand and drive there: on the ground, or on a bridge.
+    pub fn floor(&self, at: Vec2) -> f32 {
+        let deck = self.bridges.height(at);
+        deck.unwrap_or_else(|| self.height(at))
+    }
+
+    /// How high what one sees there is, which is a bridge or the water where there is some.
     pub fn top(&self, at: Vec2) -> f32 {
+        if let Some(deck) = self.bridges.height(at) {
+            return deck;
+        }
         if self.is_beyond(at) {
             let wild = self.beyond.at(at);
             let is_wet = wild.wet >= SHORE;
@@ -244,8 +316,7 @@ impl Land {
         let (width, height) = (self.basis.size.0 as i32, self.basis.size.1 as i32);
         let is_street = |x: i32, y: i32| {
             let is_on = x >= 0 && y >= 0 && x < width && y < height;
-            let streets = Cover::Local..=Cover::Arterial;
-            is_on && streets.contains(&self.basis.cover[(y * width + x) as usize])
+            is_on && self.basis.cover[(y * width + x) as usize].is_street()
         };
         let rows = (0..height).flat_map(|y| [((0, y), (-1, 0)), ((width - 1, y), (1, 0))]);
         let columns = (0..width).flat_map(|x| [((x, 0), (0, -1)), ((x, height - 1), (0, 1))]);
@@ -266,7 +337,7 @@ impl Land {
         let (width, height) = (self.basis.size.0 as f32, self.basis.size.1 as f32);
         let far = 1.7 * width.max(height);
         let low = Vec3::new(-far, -height - far, self.ends.0 - 0.01);
-        let high = Vec3::new(width + far, far, self.ends.1 + DEPTH);
+        let high = Vec3::new(width + far, far, self.ends.1.max(self.bridges.top) + DEPTH);
         let (mut start, mut end) = (0.0_f32, f32::INFINITY);
         for axis in 0..3 {
             if way[axis].abs() < 1e-9 {
@@ -338,6 +409,7 @@ impl Basis {
         for (cell, cover) in basis.cover.iter_mut().enumerate() {
             *cover = Cover::of(city.biome(cell));
         }
+        basis.crossed.fill(false);
         basis
     }
 
@@ -355,7 +427,10 @@ impl Basis {
         for cell in built(city) {
             cover[cell] = Cover::Lot;
         }
+        let crossed = cover.iter().enumerate();
+        let crossed = crossed.map(|(cell, it)| it.is_street() && city.biome(cell) == Biome::Water);
         Self {
+            crossed: crossed.collect(),
             size: (terrain.grid.width, terrain.grid.height),
             elevation: terrain.elevation.iter().map(up).collect(),
             cover,
@@ -449,7 +524,7 @@ impl Basis {
         let mut share = 0.0;
         for (dy, down) in (-1..).zip(down) {
             for (dx, across) in (-1..).zip(across) {
-                if self.cover[self.cell(x + dx, y + dy)] == Cover::Water {
+                if self.has_water(self.cell(x + dx, y + dy)) {
                     share += across * down;
                 }
             }
@@ -458,12 +533,18 @@ impl Basis {
         ((share - SHORE) * 1.8 + SHORE).clamp(0.0, 1.0)
     }
 
+    /// Also below bridges.
+    fn has_water(&self, cell: usize) -> bool {
+        self.cover[cell] == Cover::Water || self.crossed[cell]
+    }
+
     /// Whether water must stay away.
     fn is_dry(&self, cell: usize) -> bool {
-        !matches!(
-            self.cover[cell],
-            Cover::Grass | Cover::Forest | Cover::Rock | Cover::Water
-        )
+        !self.crossed[cell]
+            && !matches!(
+                self.cover[cell],
+                Cover::Grass | Cover::Forest | Cover::Rock | Cover::Water
+            )
     }
 
     /// How high water is, from the cells nearby that have some.
@@ -473,7 +554,7 @@ impl Basis {
         for dy in -1..=2 {
             for dx in -1..=2 {
                 let cell = self.cell(x + dx, y + dy);
-                if self.cover[cell] == Cover::Water {
+                if self.has_water(cell) {
                     let away = Vec2::new(dx as f32 - right, dy as f32 - down);
                     let weight = 1.0 / (away.length_squared() + 0.05);
                     sum += self.elevation[cell] * weight;
@@ -516,6 +597,7 @@ mod tests {
             size,
             elevation: cells.map(|(x, y)| up(x, y)).collect(),
             cover: vec![cover; size.0 * size.1],
+            crossed: vec![false; size.0 * size.1],
         }
     }
 
@@ -552,6 +634,44 @@ mod tests {
             let height = land.height(on_ground(6.0 + dx, 4.0 + dy));
             assert!((height - up).abs() < 1e-5, "{dx} {dy}");
         }
+    }
+
+    #[test]
+    fn rivers_flow_below_bridges() {
+        // A street from west to east over a river, which also leaves the map.
+        let mut basis = basis((12, 9), |_, _| 1.0, Cover::Grass);
+        for row in 0..9 {
+            for column in [4, 5, 11] {
+                basis.cover[row * 12 + column] = Cover::Water;
+            }
+        }
+        let (dry, mut crossed) = (made(basis.clone()), basis);
+        for column in 0..12 {
+            let cell = 4 * 12 + column;
+            crossed.crossed[cell] = crossed.cover[cell] == Cover::Water;
+            crossed.cover[cell] = Cover::Collector;
+        }
+        let beyond = Rc::clone(&dry.beyond);
+        let land = Land::from(crossed, beyond);
+        let middle = on_ground(4.5, 4.0);
+        assert!(land.between(&land.wet, middle) > 0.9);
+        assert_eq!(land.height(middle), dry.height(middle));
+        let level = land.between(&land.levels, middle);
+        assert!(land.floor(middle) > level + 0.05);
+        assert_eq!(land.top(middle), land.floor(middle));
+        // Beside the deck one sees the water.
+        assert!(land.top(on_ground(4.5, 4.45)) < level + 1e-4);
+        // On land, the street lies on the ground.
+        let street = on_ground(2.0, 4.0);
+        assert_eq!(land.floor(street), land.height(street));
+        assert_eq!(land.wet(2 * FINE + 2, 4 * FINE + 2), 0.0);
+        // The river at the edge goes on outside, and so does the bridge.
+        let outside = on_ground(11.8, 4.0);
+        assert!(land.floor(outside) > land.beyond.at(outside).water + 0.03);
+        // One points at the bridge, not at the river below it.
+        let eye = middle.extend(9.0) + Vec3::new(0.0, -6.0, 0.0);
+        let hit = land.hit(eye, (middle.extend(land.floor(middle)) - eye).normalize());
+        assert!((hit.expect("the deck") - middle.extend(land.floor(middle))).length() < 0.02);
     }
 
     #[test]
