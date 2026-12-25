@@ -351,6 +351,8 @@ pub struct Climate {
     pub accessibility: f64,
     pub local_demand: f64,
     pub tax_rate: f64,
+    /// How much the tax on profits deters, from 0 to 1.
+    pub profit_tax: f64,
 }
 
 /// How likely a firm is to do well, from 0 to 1.
@@ -362,7 +364,8 @@ pub fn opening_score(climate: &Climate, opportunity: f64) -> f64 {
             + 0.2 * clamp01(climate.accessibility)
             + 0.2 * clamp01(climate.local_demand)
             + 0.15 * clamp01(opportunity)
-            - 0.15 * tax,
+            - 0.15 * tax
+            - 0.1 * climate.profit_tax,
     )
 }
 

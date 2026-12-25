@@ -549,7 +549,30 @@
           <input data-service-budget="garbage" data-testid="budget-garbage" type="number" min="50" max="150" step="5" value="100">
           <b>%</b>
         </label>
-      </div> <section class="panel-section" aria-labelledby="water-heading">
+      </div> <section class="panel-section" aria-labelledby="profit-tax-heading">
+        <h3 id="profit-tax-heading">Profit tax</h3>
+        <p class="legend">Firms pay a share of their profit every five months, when they settle their books. Those with a loss pay nothing.</p>
+        <label class="field-row">
+          <span>Share of the profit</span>
+          <select data-profit-tax data-testid="profit-tax">
+            <option value="0" selected>None</option>
+            <option value="0.05">5%</option>
+            <option value="0.1">10%</option>
+            <option value="0.15">15%</option>
+            <option value="0.2">20%</option>
+            <option value="0.25">25%</option>
+            <option value="0.3">30%</option>
+          </select>
+        </label>
+        <label class="field-row">
+          <span>New firms</span>
+          <select data-profit-relief data-testid="profit-relief">
+            <option value="none" selected>Pay like others</option>
+            <option value="spared">Pay nothing for 10 months</option>
+          </select>
+        </label>
+        <p data-profit-status data-testid="profit-status" role="status"></p>
+      </section> <section class="panel-section" aria-labelledby="water-heading">
         <h3 id="water-heading">Water charges</h3>
         <p class="legend">Residents and businesses pay for the water that their meter shows. Those who lack the money borrow it.</p>
         <label class="field-row">

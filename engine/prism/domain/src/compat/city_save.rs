@@ -27,6 +27,7 @@ use crate::libraries::SavedLibrary;
 use crate::obstructions::{SavedObstructions, SavedWear};
 use crate::parking::SavedParking;
 use crate::petitions::SavedPetitions;
+use crate::profit_tax::SavedProfitTax;
 use crate::property::{
     SavedConstructionFinance, SavedDisplacements, SavedHomeMarket, SavedLandMarket, SavedMortgages,
     SavedPlanning, SavedProperty, SavedPropertyLedger,
@@ -265,6 +266,9 @@ pub struct SavedCity {
     /// Absent if there never were any barriers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flood_barriers: Option<SavedFloodBarriers>,
+    /// Absent if firms pay no tax on profits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profit_tax: Option<SavedProfitTax>,
     /// Absent if there are no libraries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub libraries: Option<Vec<SavedLibrary>>,
@@ -791,6 +795,9 @@ pub struct Settlement {
     /// Absent if there was none.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub room_tax_revenue: f64,
+    /// Absent if there was none.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub profit_tax_revenue: f64,
     /// What the region paid for low emissions. Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub climate_revenue: f64,
@@ -1445,6 +1452,7 @@ pub struct ImportedCity {
     pub training: Option<SavedTraining>,
     pub carbon: Option<SavedCarbon>,
     pub flood_barriers: Option<SavedFloodBarriers>,
+    pub profit_tax: Option<SavedProfitTax>,
     pub libraries: Vec<SavedLibrary>,
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
@@ -1729,6 +1737,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         referendums: save.referendums.unwrap_or_default(),
         carbon: save.carbon,
         flood_barriers: save.flood_barriers,
+        profit_tax: save.profit_tax,
         water_charges: save.water_charges,
         cooling_centers: save.cooling_centers,
         difficulty: save.difficulty,

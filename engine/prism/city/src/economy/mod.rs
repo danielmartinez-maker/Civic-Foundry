@@ -38,6 +38,7 @@ use crate::economy::trucks::{Bay, Ending, Shipment, Truck, Trucks, shipment_id, 
 use crate::homes::Address;
 use crate::network::Network;
 use crate::planner::Planner;
+use crate::profit_tax::{Forecast, ProfitRate};
 use crate::road_groups::RoadGroups;
 use crate::routes::{Ends, Reach, Route};
 use crate::service_demand::Site;
@@ -95,6 +96,8 @@ pub struct Surroundings<'a> {
     pub civic_staff: u64,
     /// Workers who learned a trade at a college, and those who have a degree.
     pub graduates: [f64; 2],
+    /// What firms pay of their profits.
+    pub profit_rate: ProfitRate,
     /// How much of what a gateway could let in road works allow, by its cell. `None` for
     /// no limit.
     pub import_limits: &'a dyn Fn(usize, f64) -> Option<f64>,
@@ -441,13 +444,15 @@ impl Economy {
 
     /// Everything that happens in a tick.
     /// `unload` is given the cell of a firm and the name of a truck that wants a bay.
+    /// Returns the cents that firms paid as tax on their profits.
     pub fn run(
         &mut self,
         tick: u64,
         input: &EconomyInput,
         around: &Surroundings,
         unload: impl FnMut(usize, &str) -> Bay,
-    ) {
+    ) -> i64 {
+        let paid = self.ledger.flows.profit_tax;
         let is_shift = tick.is_multiple_of(TICKS_PER_SHIFT);
         if is_shift && tick > 0 {
             self.firms.values_mut().for_each(Firm::spoil);
@@ -462,7 +467,7 @@ impl Economy {
             let due = due.filter(|firm| firm.is_open() && firm.formation_tick < tick);
             let due = due.map(|firm| firm.number).collect();
             self.open_firms(input, around);
-            self.settle_firms(due, tick, input.tax_rate);
+            self.settle_firms(due, tick, input.tax_rate, &around.profit_rate);
         }
         if is_shift {
             self.fill_jobs(tick, input, around);
@@ -476,6 +481,23 @@ impl Economy {
             self.offer_exports(tick, around);
             self.send_trucks(tick, around);
         }
+        self.ledger.flows.profit_tax - paid
+    }
+
+    /// What firms would pay at this rate if their next books are like the last.
+    pub(crate) fn forecast_profit_tax(&self, rate: ProfitRate) -> Forecast {
+        let accounts = self.firms.values().filter_map(|firm| firm.account.as_ref());
+        let settled = accounts.filter(|account| account.settlements > 0);
+        let mut forecast = Forecast::default();
+        for account in settled {
+            let mut lines = account.last;
+            lines.profit_tax = 0;
+            let due = rate.due(&lines, account.settlements);
+            forecast.firms += 1;
+            forecast.payers += usize::from(due > 0);
+            forecast.amount += due as f64 / 100.0;
+        }
+        forecast
     }
 
     /// Repairs what the roads have changed for firms.
@@ -650,6 +672,7 @@ impl Economy {
             accessibility: input.person_accessibility,
             local_demand: local_demand(around.population) * around.visitor_spending,
             tax_rate: input.tax_rate,
+            profit_tax: around.profit_rate.deterrence(),
         };
         let founders = self.firms.values();
         let founders = founders.filter(|firm| firm.status == FirmStatus::Forming);
@@ -687,7 +710,13 @@ impl Economy {
         }
     }
 
-    fn settle_firms(&mut self, due: Vec<Number>, tick: u64, tax_rate: f64) {
+    fn settle_firms(
+        &mut self,
+        due: Vec<Number>,
+        tick: u64,
+        tax_rate: f64,
+        profit_rate: &ProfitRate,
+    ) {
         for number in due {
             let Some(firm) = self.firms.get_mut(&number) else {
                 continue;
@@ -705,7 +734,11 @@ impl Economy {
                 - values.tax_cost
                 - values.logistics_cost
                 - values.shortage_penalty;
-            let verdict = self.ledger.settle(firm, &bought, tax_rate);
+            let settlements = firm.account.map_or(0, |account| account.settlements);
+            if values.operating_margin > 0.0 {
+                values.operating_margin *= 1.0 - profit_rate.share_after(settlements);
+            }
+            let verdict = self.ledger.settle(firm, &bought, tax_rate, profit_rate);
             firm.judge(&values, tick);
             match verdict {
                 Verdict::Insolvent => firm.close(tick, Trouble::Insolvent),
@@ -1715,6 +1748,7 @@ mod supplier_index_tests {
         let buildings = Buildings::default();
         let costs = vec![1.0; network.carriageways().len()];
         let around = Surroundings {
+            profit_rate: ProfitRate::default(),
             network: &network,
             groups: &groups,
             road_revision: 0,

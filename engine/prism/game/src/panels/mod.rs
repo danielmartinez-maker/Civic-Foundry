@@ -21,6 +21,7 @@ pub mod opinion;
 pub mod people;
 pub mod petitions;
 pub mod policy;
+pub mod profit_tax;
 pub mod referendum;
 pub mod rows;
 pub mod storms;

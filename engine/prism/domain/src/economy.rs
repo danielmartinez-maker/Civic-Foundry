@@ -397,6 +397,9 @@ pub struct Statement {
     pub water: i64,
     pub logistics: i64,
     pub taxes: i64,
+    /// Absent if it is nothing.
+    #[serde(default, rename = "profitTax", skip_serializing_if = "is_no_money")]
+    pub profit_tax: i64,
     pub interest: i64,
     pub capex: i64,
 }

@@ -51,6 +51,7 @@ pub mod petitions;
 mod planner;
 pub mod policy;
 pub mod power;
+pub mod profit_tax;
 pub mod projects;
 pub mod property;
 mod records;

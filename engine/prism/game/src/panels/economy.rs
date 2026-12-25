@@ -417,6 +417,9 @@ fn account_rows(economy: &Economy) -> Vec<Row> {
         ),
         ("Insolvencies", insolvencies.to_string()),
     ]);
+    if flows.profit_tax > 0 {
+        rows.push(("Profit tax", format!("${}", cents(flows.profit_tax))));
+    }
     rows
 }
 
