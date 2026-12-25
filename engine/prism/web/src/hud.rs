@@ -8,7 +8,7 @@ use prism_game::alerts::Remedy;
 use prism_game::inspect::festival;
 use prism_game::news::{CRASH, Muted, News};
 use prism_game::panels::hud::Hud;
-use prism_game::panels::{goals, grants};
+use prism_game::panels::{goals, grants, petitions};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use web_sys::{Element, HtmlElement, HtmlSelectElement};
@@ -159,7 +159,7 @@ impl App {
         }
     }
 
-    /// Goals, grants and festivals that the page was not there for are old news.
+    /// Goals, grants, petitions and festivals that the page was not there for are old news.
     pub fn tell_of_goals(&mut self) {
         let tick = self.city.tick;
         let known = self.messages.goals_until.replace(tick).unwrap_or(tick);
@@ -167,6 +167,9 @@ impl App {
             self.toast(&text, Mood::Good);
         }
         if let Some((text, is_good)) = grants::ended_after(&self.city, known) {
+            self.toast(&text, if is_good { Mood::Good } else { Mood::Bad });
+        }
+        if let Some((text, is_good)) = petitions::ended_after(&self.city, known) {
             self.toast(&text, if is_good { Mood::Good } else { Mood::Bad });
         }
         if let Some((text, is_good)) = festival::held_after(&self.city, known) {

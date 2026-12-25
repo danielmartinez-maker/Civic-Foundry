@@ -24,7 +24,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 29] = [
+const EDITS: [(&str, Edit); 30] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -35,6 +35,7 @@ const EDITS: [(&str, Edit); 29] = [
     ("line service", serve_line),
     ("taxes", set_taxes),
     ("grant", accept_grant),
+    ("petition", answer_petition),
     ("festival", plan_festival),
     ("stadium", run_stadium),
     ("college", run_college),
@@ -152,6 +153,15 @@ fn site(city: &City, random: &mut SeededRandom, cell: usize) -> Result<(f64, f64
 
 fn accept_grant(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
     city.accept_grant().map(|_| ()).map_err(refusal)
+}
+
+fn answer_petition(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let result = if random.next_below(2) == 0 {
+        city.promise_petition()
+    } else {
+        city.decline_petition()
+    };
+    result.map(|_| ()).map_err(refusal)
 }
 
 fn build_park(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {

@@ -10,7 +10,7 @@ use crate::numbers::{fixed, plain, whole};
 use crate::overlays::Layer;
 use crate::panels::rows::money;
 use crate::panels::weather::heat_wave;
-use crate::panels::{drought, flu, grants, storms};
+use crate::panels::{drought, flu, grants, petitions, storms};
 
 /// Trouble that players should know about. The page tells of each once, until it is over.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -199,6 +199,9 @@ pub fn alerts(city: &City) -> Vec<Alert> {
         remedy,
         news.unwrap_or_default(),
     );
+    let news = petitions::news(city);
+    let remedy = Remedy::Panel("city", Some("petitions"));
+    tell(news.is_some(), "petition", remedy, news.unwrap_or_default());
     alerts
 }
 

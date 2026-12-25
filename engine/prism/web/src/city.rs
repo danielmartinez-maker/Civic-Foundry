@@ -10,8 +10,8 @@ use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
-    budget, campaign, climate, difficulty, drought, escape, flu, goals, grants, opinion, storms,
-    weather,
+    budget, campaign, climate, difficulty, drought, escape, flu, goals, grants, opinion, petitions,
+    storms, weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -36,6 +36,7 @@ const IMPORT_DIFFICULTY: &str = "[data-import-difficulty]";
 const WARMING: &str = r#"[data-testid="climate-scenario-result"]"#;
 const STORM: &str = r#"[data-testid="storm-surface-result"]"#;
 const ACCEPT_GRANT: &str = r#"[data-action="accept-grant"]"#;
+const PETITION_ANSWERS: &str = "[data-petition-answers]";
 const START_CAMPAIGN: &str = r#"[data-action="start-campaign"]"#;
 const IMPORT_STATUS: &str = "[data-terrain-import-status]";
 const UNDO: &str = r#"[data-do="undo"]"#;
@@ -125,6 +126,11 @@ impl App {
         page::write_html("[data-goals]", &goals::html(&self.city));
         page::write("[data-grants]", &grants::status(&self.city));
         page::set_hidden(ACCEPT_GRANT, !grants::is_offered(&self.city));
+        page::write("[data-petitions]", &petitions::status(&self.city));
+        page::write_html("[data-petition-votes]", &petitions::votes(&self.city));
+        page::set_hidden(PETITION_ANSWERS, !petitions::can_answer(&self.city));
+        let past = petitions::past(&self.city).unwrap_or_default();
+        page::write("[data-past-petitions]", &past);
         page::write_html("[data-drought]", &drought::html(&self.city));
         page::write("[data-saving-status]", drought::saving(&self.city));
         page::write_html("[data-storms]", &storms::html(&self.city));
@@ -148,6 +154,19 @@ impl App {
         self.edited();
         self.show_mood();
         self.show_books();
+    }
+
+    fn answer_petition(&mut self, is_promise: bool) {
+        let result = if is_promise {
+            let result = self.city.promise_petition();
+            result.map(|it| petitions::promised(&it))
+        } else {
+            let result = self.city.decline_petition();
+            result.map(|it| petitions::declined(&it))
+        };
+        self.tell(result.map_err(|_| petitions::status(&self.city)));
+        self.edited();
+        self.show_mood();
     }
 
     fn start_campaign(&mut self) {
@@ -223,6 +242,8 @@ impl App {
             "start-imported-city" => self.start_imported(),
             "start-campaign" => self.start_campaign(),
             "accept-grant" => self.accept_grant(),
+            "promise-petition" => self.answer_petition(true),
+            "decline-petition" => self.answer_petition(false),
             _ => return false,
         }
         true

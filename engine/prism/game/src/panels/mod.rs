@@ -17,6 +17,7 @@ pub mod hud;
 pub mod lines;
 pub mod opinion;
 pub mod people;
+pub mod petitions;
 pub mod policy;
 pub mod rows;
 pub mod storms;
