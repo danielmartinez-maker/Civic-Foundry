@@ -167,7 +167,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | IDN-04 | AVAILABLE | - | - | - | - | path dependence; city specialization | - |
 | IDN-05 | AVAILABLE | - | - | - | - | business networks; urban amenities | - |
 | SOC-01 | AVAILABLE | - | - | - | - | Income and wealth distribution; poverty | - |
-| SOC-02 | AVAILABLE | - | - | - | - | homelessness; segregation | - |
+| SOC-02 | CLAIMED | 43689 | Claude | 2026-12-25T23:39:31Z | feature/soc-02-43689-shelters | Homelessness. Shelters that players build, with a number of beds and a monthly cost. People who lost their home and found no other can stay in the city while they have a bed and look for a home. Today they leave within a month. Players see how many people have no home, how many have a bed, and what that costs. Rust `domain`, `city`, `game` and `web`, optional field in save format 1. Not included: segregation, and what makes single households lose their home. | Claim: this row. |
 | SOC-03 | AVAILABLE | - | - | - | - | access to jobs and services; disability access | - |
 | SOC-04 | AVAILABLE | - | - | - | - | social mobility; household stress | - |
 | SOC-05 | CLAIMED | 99229 | Claude | 2026-12-25T22:37:02Z | feature/soc-05-99229-rent-assistance | Affordable housing programs. Rent assistance that the city can offer to renters with low incomes: it pays a part of the rent above what they can afford, up to a limit. This changes which homes they can choose, what they have left, and what the city spends, and players see who gets it and what it costs. Rust `domain`, `city`, `game` and `web`, optional field in save format 1. Not included: inequality measures, homes that the city builds, and rules for rents. | Claim: this row. |
