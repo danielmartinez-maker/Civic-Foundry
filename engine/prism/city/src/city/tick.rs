@@ -39,6 +39,9 @@ impl City {
             self.run_service_round(tick, &input);
             self.build(tick, self.person_accessibility())?;
         }
+        if is_round {
+            self.host_visitors(tick);
+        }
         if is_month {
             let [transit_cost, transit_fares] = self.settle_transit();
             let input = CityInput {

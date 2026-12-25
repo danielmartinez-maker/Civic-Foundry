@@ -150,7 +150,7 @@ struct Basis {
     zones: Vec<Option<ZoneKind>>,
     /// With what is built there and how far it is.
     buildings: Vec<(usize, &'static str, Option<Stage>)>,
-    /// The names and cells of services, utilities, depots and parks.
+    /// The names and cells of services, utilities, depots, parks and hotels.
     facilities: Vec<(String, usize)>,
     crashes: Vec<CrashMarker>,
     controls: BTreeMap<usize, JunctionControl>,
@@ -1154,6 +1154,8 @@ impl Basis {
         let depots = depots.map(|(number, it)| (number.to_string(), it.cell));
         let parks = city.parks().list();
         let parks = parks.map(|(cell, kind)| (format!("{kind:?}"), cell));
+        let hotels = city.hotels().list();
+        let hotels = hotels.map(|(cell, it)| (format!("{:?}", it.kind), cell));
         Self {
             elevation: terrain.elevation.clone(),
             surface_water: terrain.surface_water.clone(),
@@ -1165,6 +1167,7 @@ impl Basis {
                 .chain(utilities)
                 .chain(depots)
                 .chain(parks)
+                .chain(hotels)
                 .collect(),
             crashes: city.crash_markers(),
             controls: controls(city),

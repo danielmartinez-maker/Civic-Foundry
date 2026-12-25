@@ -194,6 +194,7 @@ impl City {
                 next_id: utilities.next_id,
             },
             parks: self.parks.saved(width),
+            hotels: self.hotels.saved(width),
             bonds: self.bonds.saved(),
             elections: self.elections.saved(),
             campaign: self.elections.campaign(),

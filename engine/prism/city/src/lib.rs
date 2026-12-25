@@ -25,6 +25,7 @@ pub mod flu;
 pub mod goals;
 pub mod heat_waves;
 pub mod homes;
+pub mod hotels;
 pub mod households;
 pub mod junctions;
 pub mod land_prices;

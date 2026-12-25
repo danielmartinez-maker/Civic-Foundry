@@ -1,6 +1,7 @@
 //! The pictures of the city and where they are on the sheets.
 
 use prism_city::building_types::Intensity;
+use prism_city::hotels::HotelKind;
 use prism_city::parks::ParkKind;
 use prism_city::roads::RoadKind;
 use prism_city::services::ServiceKind;
@@ -350,6 +351,7 @@ pub enum Kind {
     /// Small things to do beside streets, which nobody built.
     Recreation,
     Park(ParkKind),
+    Hotel(HotelKind),
 }
 
 /// A picture on a sheet.
@@ -772,7 +774,12 @@ impl Catalog {
         let turnless = |name: &str, style| styled(name, style) + "_o0";
         for style in 0..STYLES {
             for (at, (name, zone, intensity)) in BUILDINGS.into_iter().enumerate() {
-                let kind = Kind::Building(zone, intensity);
+                // What looks like a hotel is one.
+                let kind = match name {
+                    "com_mid_hotel_01" => Kind::Hotel(HotelKind::Hotel),
+                    "com_high_hotel_01" => Kind::Hotel(HotelKind::GrandHotel),
+                    _ => Kind::Building(zone, intensity),
+                };
                 let sheet = match (zone, intensity) {
                     (Residential, Low) => Sheet::Homes,
                     (Commercial, Low) => Sheet::Shops,

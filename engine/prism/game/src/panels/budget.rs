@@ -4,6 +4,7 @@ use prism_city::bonds::{BOND_ISSUE, EARLY_REPAYMENT};
 use prism_city::budget::{DEBT_SERVICE, Grade, operating_credit};
 use prism_city::city::City;
 use prism_city::elections::CAMPAIGN;
+use prism_city::hotels::HOTELS;
 use prism_city::parks::PARKS;
 use prism_city::roads::RoadKind;
 use prism_city::services::ServiceKind;
@@ -41,7 +42,7 @@ fn status(text: impl AsRef<str>) -> String {
     format!(r#"<p role="status">{}</p>"#, escape(text.as_ref()))
 }
 
-fn plural(count: usize, one: &str, more: &str) -> String {
+pub fn plural(count: usize, one: &str, more: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { more })
 }
 
@@ -158,6 +159,7 @@ impl Category {
             | "Transit fare revenue"
             | "Road toll revenue"
             | "Water charges"
+            | "Room tax"
                 if is_credit =>
             {
                 Self::Operations
@@ -181,6 +183,7 @@ fn is_construction(reason: &str) -> bool {
     built == "toll point"
         || ROADS.iter().any(|it| road == Some(it.name()))
         || PARKS.iter().any(|it| built == it.definition().label)
+        || HOTELS.iter().any(|it| built == it.definition().label)
         || UTILITIES.iter().any(|it| built == it.name())
         || ServiceKind::all().any(|it| built == it.label)
         || DEPOTS.iter().any(|&it| built == modes::depot(it).label)
@@ -233,9 +236,10 @@ pub fn cash_statement(city: &City) -> String {
         money(settlement.unpaid_operating_cost)
     ));
     format!(
-        "{}<dl>{rows}</dl>{operating}{}{}",
+        "{}<dl>{rows}</dl>{operating}{}{}{}",
         paragraph(window(&audit)),
         parks(city),
+        hotels(city),
         paragraph(credit(city))
     )
 }
@@ -251,6 +255,22 @@ fn parks(city: &City) -> String {
         plural(access.list().len(), "park", "parks"),
         money(city.parks().operating_cost()),
         grouped(access.served().round(), 0, 0)
+    ))
+}
+
+/// What hotels earn, if there are any.
+fn hotels(city: &City) -> String {
+    let hotels = city.hotels();
+    let count = hotels.list().count();
+    if count == 0 {
+        return String::new();
+    }
+    paragraph(format!(
+        "{}: {} of {} guests. Room tax in the latest settlement: {}.",
+        plural(count, "hotel", "hotels"),
+        hotels.guests(),
+        hotels.capacity(),
+        money(city.last_settlement().room_tax_revenue)
     ))
 }
 

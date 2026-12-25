@@ -48,6 +48,7 @@ use crate::field_services::{FieldServices, InvalidFieldServices, Places};
 use crate::flu::{Flu, InvalidFlu};
 use crate::goals::{Goals, InvalidGoals};
 use crate::homes::{Address, LivingQuality, Market, Quote, Room};
+use crate::hotels::{HotelKind, Hotels, InvalidHotels, spending};
 use crate::households::{Households, InvalidHouseholds};
 use crate::junctions::{
     ControlRefusal, InvalidJunctions, Junctions, ROUNDABOUT_COST, controllable,
@@ -122,6 +123,7 @@ pub mod streets;
 mod tick;
 mod transit;
 mod travel;
+mod visitors;
 mod water_charges;
 
 pub use renewal::RenewalReport;
@@ -203,6 +205,8 @@ pub enum CityError {
     Goals = 30,
     /// Debts for storm crews that cannot be.
     StormCrews = 31,
+    /// Hotels where none can be, or with impossible guests or amounts.
+    Hotels = 32,
 }
 
 impl From<P2AError> for CityError {
@@ -217,6 +221,12 @@ impl From<P2AError> for CityError {
 impl From<InvalidObstructions> for CityError {
     fn from(_: InvalidObstructions) -> Self {
         Self::Obstructions
+    }
+}
+
+impl From<InvalidHotels> for CityError {
+    fn from(_: InvalidHotels) -> Self {
+        Self::Hotels
     }
 }
 
@@ -549,6 +559,7 @@ pub enum Cleared {
     Building(ZoneKind),
     Zone(ZoneKind),
     Park(ParkKind),
+    Hotel(HotelKind),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -581,6 +592,7 @@ pub struct City {
     utilities: Utilities,
     services: Services,
     parks: Parks,
+    hotels: Hotels,
     transit: Transit,
     parking: Parking,
     tolls: Tolls,
@@ -720,6 +732,13 @@ impl City {
                 || utilities.is_at(cell)
                 || transit.is_at(cell)
         })?;
+        let hotels = Hotels::load(saved.hotels, &world, &roads, &zones, |cell| {
+            buildings.on_lots().contains_key(&cell)
+                || services.at(cell).is_some()
+                || utilities.is_at(cell)
+                || transit.is_at(cell)
+                || parks.at(cell).is_some()
+        })?;
         let travel = Travel::load(saved.travel, &network, saved.land.tick)?;
         let travel_report = travel.report(&transit, |line| with_ledgers.contains(&line));
         let parking = Parking::load(saved.parking, grid, roads.cells())?;
@@ -835,6 +854,7 @@ impl City {
             utilities,
             services,
             parks,
+            hotels,
             transit,
             parking,
             tolls,
@@ -935,7 +955,7 @@ impl City {
             && !self.is_occupied(cell)
     }
 
-    /// Bulldozes the road, building, park or zone at a cell of the map, whichever it
+    /// Bulldozes the road, building, park, hotel or zone at a cell of the map, whichever it
     /// has first.
     pub fn clear(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
         if self.roads.cells()[cell].is_some() && self.is_required_frontage(cell) {
@@ -946,6 +966,9 @@ impl City {
         }
         if let Some(kind) = self.parks.remove(cell) {
             return Ok(Cleared::Park(kind));
+        }
+        if let Some(kind) = self.hotels.remove(cell) {
+            return Ok(Cleared::Hotel(kind));
         }
         self.edit_land(|city| {
             if let Some(kind) = city.roads.remove(cell) {
@@ -998,6 +1021,7 @@ impl City {
             self.transit.is_at(cell)
                 || self.services.at(cell).is_some()
                 || self.parks.at(cell).is_some()
+                || self.hotels.at(cell).is_some()
                 || self.buildings.on_lots().contains_key(&cell)
         }) {
             return Err(PlaceUtilityRefusal::Occupied);
@@ -1419,6 +1443,7 @@ impl City {
             sites: &sites(&self.buildings, width),
             buildings: &self.buildings,
             population: self.population,
+            visitor_spending: spending(f64::from(self.hotels.guests()), self.population),
             pools: &|| pools(&self.residents, &self.buildings, width),
             civic_staff: self.services.resident_staff(),
             import_limits: &|cell, capacity| {
@@ -1655,6 +1680,7 @@ impl City {
             fares: input.transit_fares,
             tolls: self.tolls.settle(),
             water: self.water_charges.settle(),
+            rooms: self.hotels.settle(),
             utilities: self.utilities.operating_cost(),
             services: self.services.total_operating_cost()
                 + self.cooling_centers.settle()
@@ -1778,6 +1804,7 @@ impl City {
             || self.buildings.on_lots().contains_key(&cell)
             || self.utilities.is_at(cell)
             || self.parks.at(cell).is_some()
+            || self.hotels.at(cell).is_some()
     }
 
     /// Whether something next to a road has no other road beside it.

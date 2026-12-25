@@ -221,3 +221,9 @@
 **Undo** — taking the whole city back to just before the last edit on the map, with the time that has passed since.
 
 **Redo** — bringing the city back to how it was when the last edit was undone.
+
+**Visitor** — someone from outside the city who stays in a hotel for some time and leaves again. Not a resident.
+
+**Sight** — a reason to visit the city. An open shop is one, a park is three, and every 100 residents are one.
+
+**Room tax** — what the city gets for each guest of a hotel, with the monthly settlement.

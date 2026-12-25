@@ -411,6 +411,41 @@ def check_sounds() -> None:
         assert "sound" not in game.save()
 
 
+def check_hotels() -> None:
+    """Visitors come to a hotel, and players see them and what they pay."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        inspector = page.locator("#inspector-content")
+        game.call("setSpeed", 0)
+        cash = game.save()["treasury"]["balance"]
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("h")
+        game.call("lookAt", 50, 40)
+        game.click_cell(50, 40)
+        expect(page.locator("#notification")).to_contain_text("Hotel placed.")
+        save = game.save()
+        assert save["hotels"]["buildings"] == [
+            {"x": 50, "y": 40, "kind": "hotel", "guests": [0, 0]}
+        ]
+        assert save["treasury"]["balance"] == cash - 45_000
+        residents = game.save()["population"]
+        game.step(100)
+        save = game.save()
+        guests = sum(save["hotels"]["buildings"][0]["guests"])
+        assert 0 < guests <= 40, guests
+        assert save["population"] - residents <= 4, "visitors count as residents"
+        game.call("inspect", 50, 40)
+        expect(inspector).to_contain_text(f"Guests: {guests} of 40")
+        page.get_by_test_id("tab-budget").click()
+        statement = page.locator("[data-municipal-cash-statement]")
+        expect(statement).to_contain_text(f"1 hotel: {guests} of 40 guests.")
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("b")
+        game.call("lookAt", 50, 40)
+        game.click_cell(50, 40)
+        assert not game.save().get("hotels", {}).get("buildings")
+
+
 def check_heat_wave() -> None:
     """A heat wave is announced, comes, and shows who is at risk."""
     with open_game(start="play-living") as game:
@@ -1030,6 +1065,7 @@ def main() -> None:
     check_elections()
     check_campaign()
     check_sounds()
+    check_hotels()
     check_heat_wave()
     check_drought()
     check_storms()
