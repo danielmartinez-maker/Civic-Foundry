@@ -147,9 +147,10 @@ impl Crowd {
     }
 }
 
+/// `standing` is what stands on the map, and around it, where simpler shadows are enough.
 /// Adds all that is seen to `all`, sorted by what it is drawn with. Returns where it is.
 pub fn choose(
-    standing: &Crowd,
+    standing: [&Crowd; 2],
     moving: &[Thing],
     look: Look,
     sizes: &[Size],
@@ -160,10 +161,19 @@ pub fn choose(
         look.sight.sees(low, high)
     };
     let moving = moving.iter().filter(is_seen);
+    let around = Look {
+        simpler: look.simpler + usize::from(look.simpler > 0),
+        ..look
+    };
+    let looks = [look, around];
+    let standing = standing.into_iter().zip(looks).flat_map(|(crowd, look)| {
+        let seen = crowd.seen(look, sizes);
+        seen.map(move |it| (look.level(it, &sizes[it.model]), it))
+    });
+    let moving = moving.map(|it| (look.level(it, &sizes[it.model]), it));
     let mut seen: Vec<_> = standing
-        .seen(look, sizes)
         .chain(moving)
-        .map(|it| ((it.model, look.level(it, &sizes[it.model])), it))
+        .map(|(level, it)| ((it.model, level), it))
         .collect();
     seen.sort_by_key(|(what, _)| *what);
     let mut batches: Vec<Batch> = Vec::new();
@@ -185,11 +195,13 @@ pub fn choose(
 /// A square of the ground.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plot {
-    /// Its first column and row in [`SQUARE`]s.
+    /// Its first column and row in [`SQUARE`]s, if it is on the map.
     pub at: (usize, usize),
     pub low: Vec3,
     pub high: Vec3,
     pub has_water: bool,
+    /// How wide the steps of its ground are.
+    pub step: f32,
 }
 
 /// How far the sides of a plot reach down, which hides gaps between simpler ones.
@@ -206,6 +218,7 @@ pub fn plots(land: &Land) -> Vec<Plot> {
             low: Vec3::INFINITY,
             high: Vec3::NEG_INFINITY,
             has_water: false,
+            step: 1.0 / FINE as f32,
         };
         for y in row * side..=(row + 1) * side {
             for x in column * side..=(column + 1) * side {
@@ -228,12 +241,14 @@ impl Plot {
     pub fn level(&self, look: &Look) -> usize {
         let away = (look.eye.clamp(self.low, self.high) - look.eye).length();
         // At this distance, a step of the ground is 10 pixels wide.
-        let first = look.focal / FINE as f32 / 10.0;
+        let first = look.focal * self.step / 10.0;
         let level = [1.0, 2.2, 4.5]
             .iter()
             .filter(|&&it| away > first * it)
             .count();
-        (level + look.simpler).min(LEVELS - 1)
+        // Coarser ground would rise above rivers.
+        let coarsest = if self.has_water { 1 } else { LEVELS - 1 };
+        (level + look.simpler).min(coarsest)
     }
 }
 
@@ -298,7 +313,7 @@ mod tests {
             camera.tilt_by(if turn % 2 == 0 { -0.3 } else { 0.5 });
             let (look, matrix) = look(&camera, &land);
             let mut all = Vec::new();
-            let batches = choose(&crowd, &[], look, &SIZES, &mut all);
+            let batches = choose([&crowd, &Crowd::default()], &[], look, &SIZES, &mut all);
             for thing in &things {
                 let there = matrix * thing.at.extend(1.0);
                 let is_in = there.w > 0.0 && there.x.abs() < there.w && there.y.abs() < there.w;
@@ -325,7 +340,7 @@ mod tests {
         let camera = Camera::over(on_ground(40.0, 70.0), 2.0);
         let (look, _) = look(&camera, &land);
         let mut all = Vec::new();
-        let batches = choose(&crowd, &[], look, &SIZES, &mut all);
+        let batches = choose([&crowd, &Crowd::default()], &[], look, &SIZES, &mut all);
         for model in 0..SIZES.len() {
             let mut nearest = [f32::INFINITY; LEVELS];
             for batch in batches.iter().filter(|it| it.model == model) {

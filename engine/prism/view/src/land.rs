@@ -1,21 +1,25 @@
 //! The ground as it is drawn: heights between the middles of cells, pads and water.
 
+use std::rc::Rc;
+
 use glam::{Vec2, Vec3};
 use prism_city::city::City;
 use prism_city::roads::RoadKind;
 use prism_domain::world::types::Biome;
 
+use crate::beyond::Beyond;
+
 /// How many steps of the ground a cell is wide. Even, so that one is at its middle.
 pub const FINE: usize = 4;
 /// How much deeper the bed of a river is than its banks, in cells.
-const DEPTH: f32 = 0.12;
+pub const DEPTH: f32 = 0.12;
 /// How far below the banks its water is.
-const DRAFT: f32 = 0.02;
+pub const DRAFT: f32 = 0.02;
 /// From which wetness on one sees water, about the same as in the shader.
 const SHORE: f32 = 0.45;
 
 /// What covers a cell, as the graphics card knows it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd)]
 #[repr(u8)]
 pub enum Cover {
     Grass,
@@ -29,13 +33,25 @@ pub enum Cover {
     Lot,
 }
 
+impl Cover {
+    fn of(biome: Biome) -> Self {
+        match biome {
+            Biome::Grass => Self::Grass,
+            Biome::Forest => Self::Forest,
+            Biome::Rock => Self::Rock,
+            Biome::Water => Self::Water,
+        }
+    }
+}
+
 /// All that it is made from, to see whether it is still the same.
 #[derive(Clone, Debug, PartialEq)]
-struct Basis {
-    size: (usize, usize),
+pub struct Basis {
+    /// In cells, to the east and to the south.
+    pub size: (usize, usize),
     /// In cells above the lowest one.
-    elevation: Vec<f32>,
-    cover: Vec<Cover>,
+    pub elevation: Vec<f32>,
+    pub cover: Vec<Cover>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -49,21 +65,32 @@ pub struct Land {
     levels: Vec<f32>,
     /// From 0 to 1, how much of the ground around is under water.
     wet: Vec<f32>,
+    pub beyond: Rc<Beyond>,
 }
 
 impl Land {
     /// The heights are true to scale, times `exaggeration`.
     pub fn of(city: &City, exaggeration: f32) -> Self {
-        Self::from(Basis::of(city, exaggeration))
+        let beyond = Rc::new(Beyond::of(Basis::natural_of(city, exaggeration)));
+        Self::from(Basis::of(city, exaggeration), beyond)
     }
 
     /// The ground of the city now, or `None` if it is still this one.
     pub fn renewed(&self, city: &City, exaggeration: f32) -> Option<Self> {
         let basis = Basis::of(city, exaggeration);
-        (basis != self.basis).then(|| Self::from(basis))
+        if basis == self.basis {
+            return None;
+        }
+        let natural = Basis::natural_of(city, exaggeration);
+        let beyond = if self.beyond.fits(&natural) {
+            Rc::clone(&self.beyond)
+        } else {
+            Rc::new(Beyond::of(natural))
+        };
+        Some(Self::from(basis, beyond))
     }
 
-    fn from(basis: Basis) -> Self {
+    fn from(basis: Basis, beyond: Rc<Beyond>) -> Self {
         let (columns, rows) = (basis.size.0 * FINE + 1, basis.size.1 * FINE + 1);
         let mut land = Self {
             heights: Vec::with_capacity(columns * rows),
@@ -71,11 +98,13 @@ impl Land {
             wet: Vec::with_capacity(columns * rows),
             ends: (0.0, 0.0),
             basis,
+            beyond,
         };
         for row in 0..rows {
             for column in 0..columns {
                 let wet = land.basis.wetness(column, row);
-                let level = land.basis.level(column, row);
+                let (x, y) = Basis::place(column, row);
+                let level = land.basis.level(x, y);
                 let ground = land.basis.height(column, row);
                 land.wet.push(wet);
                 land.levels.push(level - DRAFT);
@@ -84,8 +113,8 @@ impl Land {
         }
         let heights = || land.heights.iter().copied();
         land.ends = (
-            heights().fold(f32::INFINITY, f32::min),
-            heights().fold(f32::NEG_INFINITY, f32::max),
+            heights().fold(land.beyond.ends.0, f32::min),
+            heights().fold(land.beyond.ends.1, f32::max),
         );
         land
     }
@@ -152,13 +181,25 @@ impl Land {
         is_on.then_some((column as usize, row as usize))
     }
 
+    fn is_beyond(&self, at: Vec2) -> bool {
+        self.nearest(at) != at
+    }
+
     /// How high the ground is, exactly as it is drawn from nearby.
     pub fn height(&self, at: Vec2) -> f32 {
+        if self.is_beyond(at) {
+            return self.beyond.at(at).ground;
+        }
         self.between(&self.heights, at)
     }
 
     /// How high what one sees there is, which is the water where there is some.
     pub fn top(&self, at: Vec2) -> f32 {
+        if self.is_beyond(at) {
+            let wild = self.beyond.at(at);
+            let is_wet = wild.wet >= SHORE;
+            return wild.ground.max(if is_wet { wild.water } else { f32::MIN });
+        }
         let ground = self.height(at);
         if self.between(&self.wet, at) < SHORE {
             return ground;
@@ -180,18 +221,35 @@ impl Land {
         }
     }
 
-    pub fn highest(&self) -> f32 {
-        self.ends.1
+    /// The columns and rows of cells at the edge from where a street leaves the map, each
+    /// with the way there.
+    pub fn exits(&self) -> Vec<((i32, i32), (i32, i32))> {
+        let (width, height) = (self.basis.size.0 as i32, self.basis.size.1 as i32);
+        let is_street = |x: i32, y: i32| {
+            let is_on = x >= 0 && y >= 0 && x < width && y < height;
+            let streets = Cover::Local..=Cover::Arterial;
+            is_on && streets.contains(&self.basis.cover[(y * width + x) as usize])
+        };
+        let rows = (0..height).flat_map(|y| [((0, y), (-1, 0)), ((width - 1, y), (1, 0))]);
+        let columns = (0..width).flat_map(|x| [((x, 0), (0, -1)), ((x, height - 1), (0, 1))]);
+        // A street along the edge does not lead anywhere else.
+        let leaves = |&((x, y), (dx, dy)): &((i32, i32), (i32, i32))| {
+            is_street(x, y) && is_street(x - dx, y - dy)
+        };
+        rows.chain(columns).filter(leaves).collect()
     }
 
-    /// Where a line first meets the ground or the water. `way` is as long as 1.
+    /// Where a line first meets the ground or the water, also beyond the map but not far from
+    /// it. `way` is as long as 1.
     pub fn hit(&self, from: Vec3, way: Vec3) -> Option<Vec3> {
         const STEP: f32 = 0.1;
         let above = |at: Vec3| at.z - self.top(at.truncate());
-        // Only the part of the line over the map, between its highest point and its lowest.
-        let (width, height) = self.basis.size;
-        let low = Vec3::new(-0.5, 0.5 - height as f32, self.ends.0 - 0.01);
-        let high = Vec3::new(width as f32 - 0.5, 0.5, self.highest() + DEPTH);
+        // Only the part of the line between the highest place and the lowest. No camera is
+        // farther from the map than this.
+        let (width, height) = (self.basis.size.0 as f32, self.basis.size.1 as f32);
+        let far = 1.7 * width.max(height);
+        let low = Vec3::new(-far, -height - far, self.ends.0 - 0.01);
+        let high = Vec3::new(width + far, far, self.ends.1 + DEPTH);
         let (mut start, mut end) = (0.0_f32, f32::INFINITY);
         for axis in 0..3 {
             if way[axis].abs() < 1e-9 {
@@ -208,8 +266,7 @@ impl Land {
             return None;
         }
         if above(from + way * start) < 0.0 {
-            // The map is cut off there, unless the line starts under the ground.
-            return (start > 0.0).then(|| from + way * start);
+            return None;
         }
         let mut last = start;
         while last < end {
@@ -258,18 +315,24 @@ fn curve([a, b, c, d]: [f32; 4], t: f32) -> f32 {
 }
 
 impl Basis {
+    /// Only what nature made.
+    fn natural_of(city: &City, exaggeration: f32) -> Self {
+        let mut basis = Self::of(city, exaggeration);
+        for (cell, cover) in basis.cover.iter_mut().enumerate() {
+            *cover = Cover::of(city.biome(cell));
+        }
+        basis
+    }
+
     fn of(city: &City, exaggeration: f32) -> Self {
         let terrain = city.world.terrain();
         let lowest = terrain.elevation.iter().copied().fold(f64::MAX, f64::min);
         let up = |it: &f64| ((it - lowest) / terrain.meters_per_cell) as f32 * exaggeration;
-        let cover = |cell: usize| match (city.roads().cells()[cell], city.biome(cell)) {
-            (Some(RoadKind::Local), _) => Cover::Local,
-            (Some(RoadKind::Collector), _) => Cover::Collector,
-            (Some(RoadKind::Arterial), _) => Cover::Arterial,
-            (None, Biome::Grass) => Cover::Grass,
-            (None, Biome::Forest) => Cover::Forest,
-            (None, Biome::Rock) => Cover::Rock,
-            (None, Biome::Water) => Cover::Water,
+        let cover = |cell: usize| match city.roads().cells()[cell] {
+            Some(RoadKind::Local) => Cover::Local,
+            Some(RoadKind::Collector) => Cover::Collector,
+            Some(RoadKind::Arterial) => Cover::Arterial,
+            None => Cover::of(city.biome(cell)),
         };
         let mut cover: Vec<_> = (0..terrain.grid.len()).map(cover).collect();
         for cell in built(city) {
@@ -288,13 +351,16 @@ impl Basis {
         on(row, self.size.1) * self.size.0 + on(column, self.size.0)
     }
 
-    /// The cell whose middle is at or before a step, and how far the step is from there to
+    /// The column and row where a step is. Those of a cell are at its middle.
+    fn place(column: usize, row: usize) -> (f32, f32) {
+        let place = |step: usize| step as f32 / FINE as f32 - 0.5;
+        (place(column), place(row))
+    }
+
+    /// The cell whose middle is at or before a place, and how far the place is from there to
     /// the next one.
-    fn before(step: usize) -> (isize, f32) {
-        let from_middle = step as isize - FINE as isize / 2;
-        let cell = from_middle.div_euclid(FINE as isize);
-        let rest = from_middle.rem_euclid(FINE as isize);
-        (cell, rest as f32 / FINE as f32)
+    fn before(at: f32) -> (isize, f32) {
+        (at.floor() as isize, at - at.floor())
     }
 
     /// The cells that a step belongs to: one, or up to four at their corner.
@@ -313,7 +379,8 @@ impl Basis {
         sides(row, height).flat_map(move |row| columns.clone().map(move |it| row * width + it))
     }
 
-    fn natural(&self, column: usize, row: usize) -> f32 {
+    /// How high the ground is at a column and row, and between them.
+    pub fn natural(&self, column: f32, row: f32) -> f32 {
         let ((x, right), (y, down)) = (Self::before(column), Self::before(row));
         let across = [-1, 0, 1, 2].map(|dy| {
             let four = [-1, 0, 1, 2].map(|dx| self.elevation[self.cell(x + dx, y + dy)]);
@@ -332,6 +399,7 @@ impl Basis {
             // Neighbors meet halfway.
             sum / count as f32
         } else {
+            let (column, row) = Self::place(column, row);
             self.natural(column, row)
         }
     }
@@ -340,9 +408,15 @@ impl Basis {
         if self.around(column, row).any(|it| self.is_dry(it)) {
             return 0.0;
         }
+        let (column, row) = Self::place(column, row);
+        self.share_of(Cover::Water, column, row)
+    }
+
+    /// From 0 to 1, how much of the ground around has some cover.
+    pub fn share_of(&self, cover: Cover, column: f32, row: f32) -> f32 {
         let ((x, right), (y, down)) = (Self::before(column), Self::before(row));
-        let wet = |dx, dy| f32::from(self.cover[self.cell(x + dx, y + dy)] == Cover::Water);
-        let row = |dy| wet(0, dy) * (1.0 - right) + wet(1, dy) * right;
+        let has = |dx, dy| f32::from(self.cover[self.cell(x + dx, y + dy)] == cover);
+        let row = |dy| has(0, dy) * (1.0 - right) + has(1, dy) * right;
         row(0) * (1.0 - down) + row(1) * down
     }
 
@@ -355,7 +429,7 @@ impl Basis {
     }
 
     /// How high water is, from the cells nearby that have some.
-    fn level(&self, column: usize, row: usize) -> f32 {
+    pub fn level(&self, column: f32, row: f32) -> f32 {
         let ((x, right), (y, down)) = (Self::before(column), Self::before(row));
         let (mut sum, mut weights) = (0.0, 0.0);
         for dy in -1..=2 {
@@ -389,8 +463,13 @@ mod tests {
     use super::*;
     use crate::on_ground;
 
+    fn made(basis: Basis) -> Land {
+        let beyond = Rc::new(Beyond::of(basis.clone()));
+        Land::from(basis, beyond)
+    }
+
     pub fn land(width: usize, height: usize) -> Land {
-        Land::from(basis((width, height), hills, Cover::Grass))
+        made(basis((width, height), hills, Cover::Grass))
     }
 
     fn basis(size: (usize, usize), up: impl Fn(usize, usize) -> f32, cover: Cover) -> Basis {
@@ -409,7 +488,7 @@ mod tests {
     #[test]
     fn cells_keep_their_height() {
         let basis = basis((13, 9), hills, Cover::Grass);
-        let land = Land::from(basis.clone());
+        let land = made(basis.clone());
         for y in 0..9 {
             for x in 0..13 {
                 let height = land.height(on_ground(x as f64, y as f64));
@@ -424,7 +503,7 @@ mod tests {
         let cell = 4 * 13 + 6;
         basis.cover[cell] = Cover::Lot;
         let up = basis.elevation[cell];
-        let land = Land::from(basis);
+        let land = made(basis);
         for (dx, dy) in [
             (0.0, 0.0),
             (0.5, 0.5),
@@ -444,7 +523,7 @@ mod tests {
             basis.cover[row * 9 + 4] = Cover::Water;
         }
         basis.cover[4 * 9 + 5] = Cover::Local;
-        let land = Land::from(basis);
+        let land = made(basis);
         let middle = (4 * FINE + 2, 2 * FINE + 2);
         assert!(land.water(middle.0, middle.1).z > land.point(middle.0, middle.1).z);
         let meadow = (FINE, FINE);
@@ -456,7 +535,7 @@ mod tests {
 
     #[test]
     fn lines_meet_the_ground_that_is_drawn() {
-        let land = Land::from(basis((20, 15), hills, Cover::Grass));
+        let land = made(basis((20, 15), hills, Cover::Grass));
         for turn in 0..16 {
             for tilt in [0.25_f32, 0.7, 1.5] {
                 let turn = turn as f32 / 16.0 * std::f32::consts::TAU;
@@ -467,23 +546,28 @@ mod tests {
                 );
                 let aim = Vec2::new(9.3, -7.1);
                 let aim = aim.extend(land.height(aim));
-                let hit = land.hit(aim - way * 30.0, way).expect("it is over the map");
+                let from = aim - way * 30.0;
+                if from.z < land.height(from.truncate()) {
+                    continue;
+                }
+                let hit = land.hit(from, way).expect("there is ground");
                 let above = hit.z - land.height(hit.truncate());
-                let is_at_edge = land.nearest(hit.truncate() * 1.001) != hit.truncate() * 1.001;
-                assert!(above.abs() < 1e-3 || is_at_edge && above < 0.0);
+                assert!(above.abs() < 1e-3, "{above}");
                 // A hill may be in front of it.
                 assert!((hit - aim).dot(way) < 1e-3, "{hit} {aim}");
             }
         }
         let sky = Vec3::new(0.6, 0.0, 0.8);
         assert_eq!(land.hit(Vec3::new(3.0, -3.0, 9.0), sky), None);
-        let beside = Vec3::new(-40.0, 30.0, 9.0);
-        assert_eq!(land.hit(beside, Vec3::new(-0.6, 0.0, -0.8)), None);
+        let beside = Vec3::new(-10.0, 4.0, 12.0);
+        let hit = land.hit(beside, Vec3::new(-0.6, 0.0, -0.8));
+        let hit = hit.expect("there is land beyond the map").truncate();
+        assert_eq!(land.cell_at(hit), None);
     }
 
     #[test]
     fn places_belong_to_their_cells() {
-        let land = Land::from(basis((7, 5), hills, Cover::Grass));
+        let land = made(basis((7, 5), hills, Cover::Grass));
         assert_eq!(land.cell_at(on_ground(6.4, 4.4)), Some((6, 4)));
         assert_eq!(land.cell_at(on_ground(-0.4, 0.0)), Some((0, 0)));
         assert_eq!(land.cell_at(on_ground(6.6, 1.0)), None);
@@ -493,7 +577,7 @@ mod tests {
     #[test]
     fn the_foot_of_a_cliff_can_be_hit() {
         // The curve of the ground goes below the lowest cell there.
-        let land = Land::from(basis(
+        let land = made(basis(
             (12, 8),
             |x, _| if x < 6 { 0.0 } else { 20.0 },
             Cover::Grass,
@@ -505,5 +589,23 @@ mod tests {
                 .expect("there is ground");
             assert!((hit.z - land.height(at)).abs() < 1e-3, "{hit}");
         }
+    }
+
+    #[test]
+    fn streets_leave_the_map_only_straight_on() {
+        let mut basis = basis((9, 7), hills, Cover::Grass);
+        for x in 0..9 {
+            // Along the northern edge, and from side to side.
+            basis.cover[x] = Cover::Local;
+            basis.cover[3 * 9 + x] = Cover::Arterial;
+        }
+        let land = made(basis);
+        let exits = [
+            ((0, 0), (-1, 0)),
+            ((8, 0), (1, 0)),
+            ((0, 3), (-1, 0)),
+            ((8, 3), (1, 0)),
+        ];
+        assert_eq!(land.exits(), exits);
     }
 }

@@ -364,6 +364,9 @@ pub struct SavedAccount {
     pub cumulative_revenue: i64,
     pub cumulative_profit: i64,
     pub cycles: u64,
+    /// What the goods in stock cost at the last settlement. Absent if nobody counted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stock: Option<i64>,
 }
 
 /// What everyone but the firms has. Below zero, they have paid more than they got.
@@ -382,6 +385,10 @@ pub struct Balances {
 pub struct Statement {
     pub revenue: i64,
     pub inputs: i64,
+    /// How much more the goods in stock cost than before. Below zero if there are fewer.
+    /// Absent if it is nothing.
+    #[serde(default, skip_serializing_if = "is_no_money")]
+    pub stocked: i64,
     pub payroll: i64,
     pub rent: i64,
     pub utilities: i64,

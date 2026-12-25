@@ -7,12 +7,12 @@ use crate::land::{FINE, Land};
 use crate::lists::{Plot, SKIRT, SQUARE};
 
 /// How many steps of the ground a plot is wide.
-const SIDE: usize = SQUARE * FINE;
+pub const SIDE: usize = SQUARE * FINE;
 /// Corners of a plot along one side.
-const EDGE: usize = SIDE + 1;
+pub const EDGE: usize = SIDE + 1;
 /// Corners of a plot, with a second row along each side that reaches down.
 pub const CORNERS: usize = EDGE * EDGE + 4 * EDGE;
-/// Bytes of a corner: its place, and which way it faces.
+/// Bytes of a corner: its place, which way it faces, and beyond the map what is there.
 pub const CORNER_SIZE: usize = 16;
 
 /// Of all plots, one after the other.
@@ -43,11 +43,36 @@ fn corner(at: Heights, column: usize, row: usize, down: f32, out: &mut Vec<u8>) 
         (b.z - a.z) / away.max(1e-6)
     };
     let normal = Vec3::new(-rise(west, east), -rise(south, north), 1.0).normalize();
-    for value in (middle - Vec3::Z * down).to_array() {
+    write_corner(middle - Vec3::Z * down, normal, 0.0, out);
+}
+
+/// `kind` is between -1 and 1.
+pub fn write_corner(at: Vec3, normal: Vec3, kind: f32, out: &mut Vec<u8>) {
+    for value in at.to_array() {
         out.extend(value.to_le_bytes());
     }
-    let [x, y, z] = (normal * 127.0).to_array().map(|it| it.round() as i8);
-    out.extend([x, y, z, 0].map(|it| it.to_le_bytes()[0]));
+    let looks = (normal.extend(kind) * 127.0).to_array();
+    out.extend(looks.map(|it| (it.round() as i8).to_le_bytes()[0]));
+}
+
+/// Goes through the corners of a plot, by column and row. Those that reach down come last.
+pub fn write_plot(mut write: impl FnMut(usize, usize, bool)) {
+    for row in 0..EDGE {
+        for column in 0..EDGE {
+            write(column, row, false);
+        }
+    }
+    for side in 0..4 {
+        for step in 0..EDGE {
+            let (column, row) = match side {
+                0 => (step, 0),
+                1 => (step, SIDE),
+                2 => (0, step),
+                _ => (SIDE, step),
+            };
+            write(column, row, true);
+        }
+    }
 }
 
 impl Surface {
@@ -57,21 +82,13 @@ impl Surface {
         let water = |column: usize, row: usize| land.water(column, row);
         for plot in plots {
             let first = (plot.at.0 * SIDE, plot.at.1 * SIDE);
-            let whole = (0..EDGE).flat_map(|row| (0..EDGE).map(move |column| (column, row, 0.0)));
-            let around = (0..4).flat_map(|side| {
-                (0..EDGE).map(move |step| match side {
-                    0 => (step, 0, SKIRT),
-                    1 => (step, SIDE, SKIRT),
-                    2 => (0, step, SKIRT),
-                    _ => (SIDE, step, SKIRT),
-                })
-            });
-            for (column, row, down) in whole.chain(around) {
+            write_plot(|column, row, is_skirt| {
+                let down = if is_skirt { SKIRT } else { 0.0 };
                 let (column, row) = (first.0 + column, first.1 + row);
                 corner(&ground, column, row, down, &mut surface.ground);
                 // Only as many corners as the ground has, so that both count alike.
                 corner(&water, column, row, 0.0, &mut surface.water);
-            }
+            });
         }
         surface
     }

@@ -1,5 +1,7 @@
 //! All that is shown of a city, kept from one picture to the next.
 
+use std::rc::Rc;
+
 use glam::{Vec2, Vec3};
 use prism_city::city::City;
 use prism_city::zones::ZoneKind;
@@ -53,6 +55,7 @@ pub struct Changes {
     pub land: bool,
     pub cells: bool,
     pub overlay: bool,
+    pub beyond: bool,
 }
 
 pub struct View {
@@ -68,6 +71,9 @@ pub struct View {
     plan: Option<Plan>,
     pub overlay: Overlay,
     standing: Crowd,
+    /// The trees around the map, and the streets that they make room for.
+    trees: Crowd,
+    exits: Vec<((i32, i32), (i32, i32))>,
     traffic: Traffic,
     /// The vehicles where they are now.
     moving: Vec<Thing>,
@@ -80,6 +86,8 @@ pub struct Pass {
     pub batches: Vec<Batch>,
     /// Plots and their versions.
     pub plots: Vec<(usize, usize)>,
+    /// The same beyond the map.
+    pub beyond: Vec<(usize, usize)>,
 }
 
 /// All to draw for one picture.
@@ -107,6 +115,8 @@ impl View {
             plan: None,
             overlay: Overlay::default(),
             standing: Crowd::default(),
+            trees: Crowd::default(),
+            exits: Vec::new(),
             traffic: Traffic::default(),
             moving: Vec::new(),
             camera: Camera::over(Vec2::ZERO, 1.0),
@@ -115,6 +125,7 @@ impl View {
             land,
         };
         view.show(city, Marks::default());
+        view.plant();
         view.lay_out();
         view.look_at_city(city);
         view
@@ -138,8 +149,12 @@ impl View {
     pub fn show(&mut self, city: &City, marks: Marks) -> Changes {
         let mut changes = Changes::default();
         if let Some(land) = self.land.renewed(city, EXAGGERATION) {
+            changes.beyond = !Rc::ptr_eq(&land.beyond, &self.land.beyond);
             self.plots = plots(&land);
             self.land = land;
+            if changes.beyond || self.exits != self.land.exits() {
+                changes.models |= self.plant();
+            }
             changes.land = true;
             // What lay on the old land comes again with the next plan.
             self.plan = None;
@@ -160,6 +175,27 @@ impl View {
         }
         self.standing = Crowd::new(things, &self.sizes);
         changes
+    }
+
+    /// Lets trees grow around the map, but not on streets that leave it. Returns whether that
+    /// needs new models.
+    fn plant(&mut self) -> bool {
+        self.exits = self.land.exits();
+        let mut trees = self.land.beyond.trees(&self.art, &self.shelf);
+        trees.retain(|tree| {
+            let (x, y) = (tree.at.x.round() as i32, -tree.at.y.round() as i32);
+            let is_on = |&((column, row), (dx, dy)): &((i32, i32), (i32, i32))| {
+                let (ahead, down) = (x - column, y - row);
+                ahead * dy == down * dx && ahead * dx + down * dy > 0
+            };
+            !self.exits.iter().any(is_on)
+        });
+        let mut is_new = false;
+        for tree in &trees {
+            is_new |= self.stock.need(&self.shelf, &mut self.sizes, tree.model);
+        }
+        self.trees = Crowd::new(trees, &self.sizes);
+        is_new
     }
 
     /// Puts vehicles where they are after a share of the last tick.
@@ -273,16 +309,27 @@ impl View {
                     _ => 0,
                 },
             };
+            // In the widest map of shadows, those of trees are a few pixels large.
+            let none = Crowd::default();
+            let trees = if at == SHADOWS - 1 {
+                &none
+            } else {
+                &self.trees
+            };
             pass.batches = choose(
-                &self.standing,
+                [&self.standing, trees],
                 &self.moving,
                 look,
                 &self.sizes,
                 &mut frame.things,
             );
-            let plots = self.plots.iter().enumerate();
-            let plots = plots.filter(|(_, it)| look.sight.sees(it.low, it.high));
-            pass.plots = plots.map(|(at, it)| (at, it.level(&look))).collect();
+            let seen = |plots: &[Plot]| {
+                let plots = plots.iter().enumerate();
+                let plots = plots.filter(|(_, it)| look.sight.sees(it.low, it.high));
+                plots.map(|(at, it)| (at, it.level(&look))).collect()
+            };
+            pass.plots = seen(&self.plots);
+            pass.beyond = seen(&self.land.beyond.plots);
         }
         frame
     }

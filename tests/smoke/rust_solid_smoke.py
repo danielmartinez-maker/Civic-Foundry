@@ -360,6 +360,37 @@ def check_edge(game: Game) -> None:
     open_solid(game)
 
 
+def check_beyond(game: Game) -> None:
+    """There is land around the map, and nobody can build there."""
+    page = game.page
+    game.call("setSpeed", 0)
+    page.get_by_test_id("daylight").select_option("always-day")
+    image = shot(game, "beyond")
+    # The corner of the map is in the middle of the picture, and the map to the left of it.
+    column, row = camera(game)["focus"]
+    assert column < 0 and row < 0, (column, row)
+    box = page.get_by_test_id("world-canvas").bounding_box()
+    middle = (int(box["width"] / 2), int(box["height"] / 2))
+    places = [(middle[0] + 90, middle[1] - 20), (middle[0] + 180, middle[1] - 30)]
+    for x, y in places:
+        patch = image.crop((x - 6, y - 4, x + 6, y + 4))
+        red, green, blue = ImageStat.Stat(patch).mean[:3]
+        assert green > 60 and green > blue, (x, y, red, green, blue)
+    before = game.save()
+    page.get_by_test_id("tool-road-local").click()
+    (x, y), end = [(box["x"] + x, box["y"] + y) for x, y in places]
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(*end, steps=4)
+    page.mouse.up()
+    game.settle()
+    assert camera(game)["pointed"] is None, camera(game)
+    assert game.save() == before, "something was built beyond the map"
+    page.get_by_test_id("tool-inspect").click()
+    page.get_by_test_id("daylight").select_option("day-and-night")
+    page.evaluate("document.querySelector('#world').focus()")
+
+
 def check_resting_pointer(game: Game) -> None:
     """What is marked is what a click would use, also after the camera moved."""
     page = game.page
@@ -417,6 +448,7 @@ def main() -> None:
         check_saves(game)
         check_return(game)
         check_edge(game)
+        check_beyond(game)
         check_resting_pointer(game)
         check_lost_card(game)
         check_layers(game)
