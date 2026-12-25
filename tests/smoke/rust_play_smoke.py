@@ -376,6 +376,42 @@ def check_grants() -> None:
         assert "accepted" not in grants
 
 
+def check_petitions() -> None:
+    """Residents ask for parks. The mayor promises them, and breaks the promise."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        status = page.get_by_test_id("petitions")
+        promise = page.locator('[data-action="promise-petition"]')
+        decline = page.locator('[data-action="decline-petition"]')
+        expect(status).to_contain_text("Nobody asks for anything now.")
+        expect(promise).to_be_hidden()
+        game.step(200 - game.save()["clock"]["tick"])
+        expect(status).to_contain_text("residents of district 1 signed a petition")
+        expect(decline).to_be_visible()
+        promise.click()
+        expect(page.locator("#notification")).to_contain_text(
+            "You promised district 1 to do something about parks."
+        )
+        expect(status).to_contain_text("You have 8 months left.")
+        expect(promise).to_be_hidden()
+        save = game.save()
+        petition = save["petitions"]["open"]
+        assert petition["until"] == 600 and petition["isPromised"], petition
+        game.load(save)
+        assert game.save()["petitions"] == save["petitions"]
+        game.step(400)
+        [memory] = game.save()["petitions"]["remembered"]
+        assert memory == {
+            "district": 1, "about": "parks", "tick": 600, "ending": "broken",
+        }, memory
+        page.get_by_test_id("tab-city").click()
+        if not page.get_by_test_id("past-petitions").is_visible():
+            page.get_by_test_id("tab-city").click()
+        expect(page.get_by_test_id("past-petitions")).to_contain_text("promise broken")
+
+
 def check_campaign() -> None:
     """Before an election, the mayor pays to talk about one topic."""
     with open_game(start="play-living") as game:
@@ -1189,6 +1225,7 @@ def main() -> None:
     check_elections()
     check_campaign()
     check_grants()
+    check_petitions()
     check_sounds()
     check_hotels()
     check_festivals()

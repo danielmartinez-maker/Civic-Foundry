@@ -2,7 +2,7 @@
 
 Every 24 city months, which is 1,200 ticks, adults vote for or against the mayor. A place with fewer than 100 adults does not vote.
 
-**Who votes for you.** People vote by whether they approve of the city, as [public opinion](POL01_PUBLIC_OPINION.md) works it out on that day. Of each group of households, the share that approves votes for the mayor and the rest against.
+**Who votes for you.** People vote by whether they approve of the city, as [public opinion](POL01_PUBLIC_OPINION.md) works it out on that day, and by what became of their [petitions](POL04_PETITIONS.md). Of each group of households, the share that approves votes for the mayor and the rest against.
 
 **Who votes at all.** Not everybody does:
 

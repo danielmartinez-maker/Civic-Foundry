@@ -44,6 +44,7 @@ pub mod parking;
 pub mod parks;
 pub mod patients;
 pub mod pavement;
+pub mod petitions;
 mod planner;
 pub mod policy;
 pub mod power;

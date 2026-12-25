@@ -8,6 +8,7 @@ use crate::homes::{BandProfile, Home};
 use crate::households::members;
 use crate::opinion::{Concern, PublicOpinion, Satisfaction, Tally, with_taxes, with_work};
 use crate::parks::ParkAccess;
+use crate::petitions::Petitions;
 
 impl City {
     /// What everyone thinks of the city as it is now.
@@ -17,6 +18,16 @@ impl City {
 
     /// What everyone would think, and vote, with a campaign about something.
     pub fn opinion_during(&self, campaign: Option<Concern>) -> PublicOpinion {
+        self.opinion_with(campaign, &self.petitions)
+    }
+
+    /// The same, if these were the petitions.
+    pub(crate) fn opinion_with(
+        &self,
+        campaign: Option<Concern>,
+        petitions: &Petitions,
+    ) -> PublicOpinion {
+        let places = &self.field_services.districts;
         let parks = self.park_access();
         let mut homes: BTreeMap<usize, Tally> = BTreeMap::new();
         let mut people = 0.0;
@@ -31,12 +42,14 @@ impl City {
                 _ => self.satisfaction(home, &parks),
             };
             last = Some((home, satisfaction));
-            let tally = homes.entry(home.address.cell);
-            let tally = tally.or_insert_with(|| Tally::during(campaign));
+            let cell = home.address.cell;
+            let tally = homes.entry(cell).or_insert_with(|| {
+                let swing = places.by_cell[cell].map_or(0.0, |it| petitions.swing_in(it));
+                Tally::during(campaign, swing)
+            });
             tally.add(adults, (home.band, kind), &satisfaction);
         }
 
-        let places = &self.field_services.districts;
         let mut all = Tally::default();
         let mut districts = vec![Tally::default(); places.names.len()];
         for (&cell, tally) in &homes {

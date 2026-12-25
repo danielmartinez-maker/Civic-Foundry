@@ -23,4 +23,4 @@ Residents judge the city by ten things, and approve of it if it gives them what 
 
 **Who owns it.** Nobody: `engine/prism/city/src/city/opinion.rs` works it out from what other systems own, whenever someone asks. Opinion itself changes nothing and is not saved. Residents vote by it in [elections](POL02_ELECTIONS.md).
 
-**Not there yet.** There are no parties or petitions. [Campaigns](POL03_CAMPAIGNS.md) change votes and not opinions. People do not remember what a city was like before, or hear what others think.
+**Not there yet.** There are no parties. [Campaigns](POL03_CAMPAIGNS.md) and [petitions](POL04_PETITIONS.md) change votes and not opinions. People do not remember what a city was like before, or hear what others think.
