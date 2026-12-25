@@ -81,6 +81,7 @@ use crate::service_reports::{
 use crate::services::{Department, InvalidServices, Service, ServiceKind, Services};
 use crate::sewage::{self, SewagePass};
 use crate::signals::{Control, SignalTiming};
+use crate::stadium::{InvalidStadium, Stadium};
 use crate::storms::{InvalidStormCrews, StormCrews};
 use crate::taxes::{Comparison, InvalidRate, TaxRefusal, Taxes};
 use crate::tolls::{InvalidTollRate, InvalidTolls, TOLL_POINT_COST, TollRefusal, Tolls};
@@ -122,6 +123,7 @@ mod property;
 mod renewal;
 mod saving;
 pub mod sights;
+mod stadium;
 mod storms;
 pub mod streets;
 mod tick;
@@ -215,6 +217,8 @@ pub enum CityError {
     Grants = 33,
     /// Festivals without a park, on impossible days or with impossible tickets or people.
     Festivals = 34,
+    /// A stadium where none can be, or matches that cannot have been.
+    Stadium = 35,
 }
 
 impl From<P2AError> for CityError {
@@ -397,6 +401,12 @@ impl From<InvalidFestivals> for CityError {
     }
 }
 
+impl From<InvalidStadium> for CityError {
+    fn from(_: InvalidStadium) -> Self {
+        Self::Stadium
+    }
+}
+
 impl From<InvalidGrants> for CityError {
     fn from(_: InvalidGrants) -> Self {
         Self::Grants
@@ -483,6 +493,8 @@ pub enum PlaceRefusal {
     Occupied,
     NoRoadBeside,
     InsufficientFunds,
+    /// The city has one already.
+    OnlyOne,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -580,6 +592,7 @@ pub enum Cleared {
     Zone(ZoneKind),
     Park(ParkKind),
     Hotel(HotelKind),
+    Stadium,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -627,6 +640,7 @@ pub struct City {
     goals: Goals,
     grants: Grants,
     festivals: Festivals,
+    stadium: Option<Stadium>,
     /// Zoning rules that parcels have of their own, by parcel.
     parcel_rules: BTreeMap<String, SavedParcelRules>,
     /// Always built from `roads`, as are the groups.
@@ -761,6 +775,16 @@ impl City {
                 || transit.is_at(cell)
                 || parks.at(cell).is_some()
         })?;
+        let is_taken = |cell| {
+            buildings.on_lots().contains_key(&cell)
+                || services.at(cell).is_some()
+                || utilities.is_at(cell)
+                || transit.is_at(cell)
+                || parks.at(cell).is_some()
+                || hotels.at(cell).is_some()
+        };
+        let tick = saved.land.tick;
+        let stadium = Stadium::load(saved.stadium, &world, &roads, &zones, is_taken, tick)?;
         let travel = Travel::load(saved.travel, &network, saved.land.tick)?;
         let travel_report = travel.report(&transit, |line| with_ledgers.contains(&line));
         let parking = Parking::load(saved.parking, grid, roads.cells())?;
@@ -893,6 +917,7 @@ impl City {
             goals,
             grants,
             festivals,
+            stadium,
             parcel_rules,
             junctions,
             traffic,
@@ -981,8 +1006,8 @@ impl City {
             && !self.is_occupied(cell)
     }
 
-    /// Bulldozes the road, building, park, hotel or zone at a cell of the map, whichever it
-    /// has first.
+    /// Bulldozes the road, building, park, hotel, stadium or zone at a cell of the map,
+    /// whichever it has first.
     pub fn clear(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
         if self.roads.cells()[cell].is_some() && self.is_required_frontage(cell) {
             return Err(ClearRefusal::RequiredFrontage);
@@ -996,6 +1021,10 @@ impl City {
         }
         if let Some(kind) = self.hotels.remove(cell) {
             return Ok(Cleared::Hotel(kind));
+        }
+        if self.has_stadium_at(cell) {
+            self.stadium = None;
+            return Ok(Cleared::Stadium);
         }
         self.edit_land(|city| {
             if let Some(kind) = city.roads.remove(cell) {
@@ -1049,6 +1078,7 @@ impl City {
                 || self.services.at(cell).is_some()
                 || self.parks.at(cell).is_some()
                 || self.hotels.at(cell).is_some()
+                || self.has_stadium_at(cell)
                 || self.buildings.on_lots().contains_key(&cell)
         }) {
             return Err(PlaceUtilityRefusal::Occupied);
@@ -1717,7 +1747,8 @@ impl City {
             services: self.services.total_operating_cost()
                 + self.cooling_centers.settle()
                 + self.storm_crews.settle()
-                + self.flu.settle(),
+                + self.flu.settle()
+                + self.stadium_upkeep(),
             transit: input.transit_cost,
             parks: self.parks.operating_cost(),
         };
@@ -1837,6 +1868,7 @@ impl City {
             || self.utilities.is_at(cell)
             || self.parks.at(cell).is_some()
             || self.hotels.at(cell).is_some()
+            || self.has_stadium_at(cell)
     }
 
     /// Whether something next to a road has no other road beside it.

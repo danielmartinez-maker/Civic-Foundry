@@ -231,6 +231,8 @@ pub struct Interest {
     pub residents: f64,
     /// How many shops a festival that is near is worth.
     pub festival: f64,
+    /// The same for a match in the stadium.
+    pub matches: f64,
     /// How well streets and utilities work, from 0 to 1.
     pub comfort: f64,
 }
@@ -239,8 +241,11 @@ impl Interest {
     /// How many want to come in a round.
     pub fn visitors(&self) -> u32 {
         let parks = SIGHTS_PER_PARK * self.parks as f64;
-        let sights =
-            self.shops as f64 + parks + self.residents / RESIDENTS_PER_SIGHT + self.festival;
+        let sights = self.shops as f64
+            + parks
+            + self.residents / RESIDENTS_PER_SIGHT
+            + self.festival
+            + self.matches;
         (PER_SIGHT * sights * clamp01(self.comfort)).floor() as u32
     }
 }
@@ -323,6 +328,7 @@ mod tests {
             parks: 0,
             residents: 200.0,
             festival: 0.0,
+            matches: 0.0,
             comfort: 0.5,
         };
         assert_eq!(usual.visitors(), 9);

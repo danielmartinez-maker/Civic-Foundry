@@ -48,6 +48,7 @@ impl City {
             parks: self.parks.list().count(),
             residents: self.population,
             festival: self.festivals.sights(&self.parks, self.tick),
+            matches: self.stadium.as_ref().map_or(0.0, |it| it.sights(self.tick)),
             comfort: clamp01(self.supply.ratio()) * clamp01(self.person_accessibility()),
         }
     }
