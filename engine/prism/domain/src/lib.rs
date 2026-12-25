@@ -3,6 +3,7 @@
 pub mod buildings;
 pub mod cadastre;
 pub mod canonical;
+pub mod carbon;
 pub mod chrono;
 mod clipper;
 pub mod compat;

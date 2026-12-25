@@ -26,7 +26,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 32] = [
+const EDITS: [(&str, Edit); 34] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -59,6 +59,8 @@ const EDITS: [(&str, Edit); 32] = [
     ("bond", use_bonds),
     ("water price", set_water_price),
     ("referendum", ask_voters),
+    ("clean power", buy_clean_power),
+    ("climate agreement", change_agreement),
 ];
 const EARTHWORKS: (&str, Edit) = ("earthworks", sculpt);
 
@@ -452,6 +454,19 @@ fn use_bonds(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
 fn set_water_price(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let price = pick(random, &[0.0, 0.1, 0.25, 0.5, 1.0, 1.5]).unwrap_or_default();
     city.set_water_price(price).map_err(refusal)
+}
+
+fn buy_clean_power(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let share = pick(random, &[0.0, 0.25, 0.5, 0.75, 1.0, 1.25]).unwrap_or_default();
+    city.set_clean_power(share).map_err(refusal)
+}
+
+fn change_agreement(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
+    if city.carbon().is_in_agreement() {
+        city.leave_climate_agreement().map_err(refusal)
+    } else {
+        city.join_climate_agreement().map_err(refusal)
+    }
 }
 
 /// Hires a crew for a power station or water plant, or overhauls it.

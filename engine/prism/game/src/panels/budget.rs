@@ -167,6 +167,7 @@ impl Category {
             | "Road toll revenue"
             | "Water charges"
             | "Room tax"
+            | "Climate agreement"
             | TICKETS
             | stadium::TICKETS
                 if is_credit =>

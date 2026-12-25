@@ -165,6 +165,22 @@
         <section class="economy-summary" aria-label="Grants"><h3>Grants from the region</h3><p data-grants data-testid="grants"></p>
           <button class="action-btn" type="button" data-action="accept-grant" hidden>Accept the grant</button>
         </section>
+        <section class="economy-summary" aria-label="Carbon footprint"><h3>Carbon footprint</h3><p data-carbon data-testid="carbon"></p>
+          <label class="field-row">
+            <span>Clean power</span>
+            <select data-clean-power data-testid="clean-power">
+              <option value="0" selected>None</option>
+              <option value="0.25">25%</option>
+              <option value="0.5">50%</option>
+              <option value="0.75">75%</option>
+              <option value="1">All</option>
+            </select>
+          </label>
+          <p class="legend" data-clean-power-status data-testid="clean-power-status"></p>
+          <p data-climate-agreement data-testid="climate-agreement"></p>
+          <button class="action-btn" type="button" data-action="join-agreement">Join the agreement</button>
+          <button class="action-btn" type="button" data-action="leave-agreement" hidden>Leave the agreement</button>
+        </section>
         <section class="economy-summary" aria-label="Weather"><h3>Weather</h3><div data-weather data-testid="weather"></div>
           <label class="field-row">
             <span>Cooling centers</span>

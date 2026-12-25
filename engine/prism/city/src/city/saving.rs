@@ -200,6 +200,7 @@ impl City {
             campaign: self.elections.campaign(),
             referendums: self.elections.referendums().saved(),
             water_charges: self.water_charges.saved(),
+            carbon: self.carbon.saved(),
             cooling_centers: self.cooling_centers.saved(),
             difficulty: self.difficulty,
             is_saving_water: self.is_saving_water,

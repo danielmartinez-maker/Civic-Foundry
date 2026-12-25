@@ -378,6 +378,39 @@ def check_grants() -> None:
         assert "accepted" not in grants
 
 
+def check_carbon() -> None:
+    """The city measures what it emits, buys clean power and joins the agreement."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        footprint = page.get_by_test_id("carbon")
+        agreement = page.get_by_test_id("climate-agreement")
+        notice = page.locator("#notification")
+        join = page.locator('[data-action="join-agreement"]')
+        leave = page.locator('[data-action="leave-agreement"]')
+        game.step(150 - game.save()["clock"]["tick"])
+        expect(footprint).to_contain_text("240 t from power stations")
+        expect(agreement).to_contain_text("Last month it would have")
+        page.get_by_test_id("clean-power").select_option("0.5")
+        expect(notice).to_contain_text("50% of the power is clean now.")
+        join.click()
+        expect(notice).to_contain_text("The city joined the agreement.")
+        expect(join).to_be_hidden()
+        leave.click()
+        expect(notice).to_contain_text("The city can leave the agreement in 12 months.")
+        game.step(50)
+        expect(footprint).to_contain_text("120 t from power stations")
+        expect(agreement).to_contain_text("The region paid $")
+        save = game.save()
+        assert save["carbon"]["cleanShare"] == 0.5 and save["carbon"]["joined"] == 150, save
+        assert save["economy"]["lastSettlement"]["climateRevenue"] > 0
+        game.load(save)
+        expect(page.get_by_test_id("clean-power")).to_have_value("0.5")
+        expect(leave).to_be_visible()
+        assert game.save() == save
+
+
 def check_petitions() -> None:
     """Residents ask for parks. The mayor promises them, and breaks the promise."""
     with open_game(start="play-living") as game:
@@ -1457,6 +1490,7 @@ def main() -> None:
     check_referendum()
     check_grants()
     check_petitions()
+    check_carbon()
     check_reading()
     check_sounds()
     check_hotels()

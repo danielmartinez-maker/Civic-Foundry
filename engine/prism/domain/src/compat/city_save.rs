@@ -8,6 +8,7 @@ use serde_json::Value;
 use crate::buildings::{Building, SavedLotBuilding};
 use crate::cadastre::types::CadastralSnapshot;
 use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
+use crate::carbon::SavedCarbon;
 use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
 use crate::cooling_centers::SavedCoolingCenters;
 use crate::difficulty::Difficulty;
@@ -257,6 +258,9 @@ pub struct SavedCity {
     /// Absent if there never was a college.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub training: Option<SavedTraining>,
+    /// Absent if nobody drove yet and there is no policy about emissions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carbon: Option<SavedCarbon>,
     /// Absent if there are no libraries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub libraries: Option<Vec<SavedLibrary>>,
@@ -765,7 +769,7 @@ pub enum SavedParkKind {
 #[serde(rename_all = "camelCase")]
 pub struct Settlement {
     pub tax_revenue: f64,
-    /// Of utilities, services, transit and parks together.
+    /// Of utilities, services, transit, parks and the climate charge together.
     pub facility_operating_cost: f64,
     pub utility_operating_cost: f64,
     pub service_operating_cost: f64,
@@ -783,6 +787,13 @@ pub struct Settlement {
     /// Absent if there was none.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub room_tax_revenue: f64,
+    /// What the region paid for low emissions. Absent if it was nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub climate_revenue: f64,
+    /// What the city paid the region for high emissions, a part of the operating cost.
+    /// Absent if it was nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub climate_charge: f64,
     pub paid_operating_cost: f64,
     pub unpaid_operating_cost: f64,
     /// What was due on bonds. Absent if it was nothing.
@@ -1428,6 +1439,7 @@ pub struct ImportedCity {
     pub festivals: Option<SavedFestivals>,
     pub stadium: Option<SavedStadium>,
     pub training: Option<SavedTraining>,
+    pub carbon: Option<SavedCarbon>,
     pub libraries: Vec<SavedLibrary>,
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
@@ -1710,6 +1722,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         elections: save.elections.unwrap_or_default(),
         campaign: save.campaign,
         referendums: save.referendums.unwrap_or_default(),
+        carbon: save.carbon,
         water_charges: save.water_charges,
         cooling_centers: save.cooling_centers,
         difficulty: save.difficulty,

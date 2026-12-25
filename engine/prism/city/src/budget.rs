@@ -18,10 +18,14 @@ pub struct Bill {
     pub water: f64,
     /// Tax on the guests of hotels.
     pub rooms: f64,
+    /// What the region pays for low emissions.
+    pub climate: f64,
     pub utilities: f64,
     pub services: f64,
     pub transit: f64,
     pub parks: f64,
+    /// What the region asks for high emissions.
+    pub climate_charge: f64,
 }
 
 /// Collects taxes, fares, tolls, water charges and room tax, then pays as much of the bill as the
@@ -40,7 +44,10 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
     if bill.rooms > 0.0 {
         treasury.credit(bill.rooms, "Room tax".into());
     }
-    let cost = bill.utilities + bill.services + bill.transit + bill.parks;
+    if bill.climate > 0.0 {
+        treasury.credit(bill.climate, "Climate agreement".into());
+    }
+    let cost = bill.utilities + bill.services + bill.transit + bill.parks + bill.climate_charge;
     let paid = f64::min(cost, treasury.balance());
     if paid > 0.0 {
         treasury
@@ -64,11 +71,18 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
         toll_revenue: bill.tolls,
         water_revenue: bill.water,
         room_tax_revenue: bill.rooms,
+        climate_revenue: bill.climate,
+        climate_charge: bill.climate_charge,
         paid_operating_cost: paid,
         unpaid_operating_cost: cost - paid,
         debt_service_cost: debt.due,
         unpaid_debt_service: debt.due - debt.paid,
-        net_recurring_balance: bill.taxes + bill.fares + bill.tolls + bill.water + bill.rooms
+        net_recurring_balance: bill.taxes
+            + bill.fares
+            + bill.tolls
+            + bill.water
+            + bill.rooms
+            + bill.climate
             - cost
             - debt.due,
         cash_balance: treasury.balance(),
@@ -145,6 +159,7 @@ fn operating_grade(settlement: &Settlement) -> Grade {
         settlement.toll_revenue,
         settlement.water_revenue,
         settlement.room_tax_revenue,
+        settlement.climate_revenue,
     ];
     if [due, unpaid, cash, paid, debt, unpaid_debt]
         .into_iter()
@@ -153,7 +168,7 @@ fn operating_grade(settlement: &Settlement) -> Grade {
         || !net.is_finite()
         || due - paid != unpaid
         || unpaid_debt > debt
-        || income[0] + income[1] + income[2] + income[3] + income[4] - due - debt != net
+        || income[0] + income[1] + income[2] + income[3] + income[4] + income[5] - due - debt != net
     {
         Grade::Invalid
     } else if unpaid > 0.0 || unpaid_debt > 0.0 {
@@ -226,6 +241,8 @@ mod tests {
             tolls: 0.0,
             water: 0.0,
             rooms: 0.0,
+            climate: 0.0,
+            climate_charge: 0.0,
             utilities: 0.0,
             services: 0.0,
             transit: 0.0,
@@ -305,6 +322,8 @@ mod tests {
             tolls: 0.0,
             water: 0.0,
             rooms: 0.0,
+            climate: 0.0,
+            climate_charge: 0.0,
             utilities: 60.0,
             services: 20.0,
             transit: 0.0,

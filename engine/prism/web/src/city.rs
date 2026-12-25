@@ -11,8 +11,8 @@ use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
-    budget, campaign, climate, difficulty, drought, escape, flu, goals, grants, opinion, petitions,
-    referendum, storms, weather,
+    budget, campaign, carbon, climate, difficulty, drought, escape, flu, goals, grants, opinion,
+    petitions, referendum, storms, weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -36,6 +36,8 @@ const DIFFICULTY: &str = "[data-difficulty]";
 const IMPORT_DIFFICULTY: &str = "[data-import-difficulty]";
 const WARMING: &str = r#"[data-testid="climate-scenario-result"]"#;
 const STORM: &str = r#"[data-testid="storm-surface-result"]"#;
+const JOIN_AGREEMENT: &str = r#"[data-action="join-agreement"]"#;
+const LEAVE_AGREEMENT: &str = r#"[data-action="leave-agreement"]"#;
 const ACCEPT_GRANT: &str = r#"[data-action="accept-grant"]"#;
 const PETITION_ANSWERS: &str = "[data-petition-answers]";
 const START_CAMPAIGN: &str = r#"[data-action="start-campaign"]"#;
@@ -132,6 +134,7 @@ impl App {
         page::write_html("[data-weather]", &weather::html(&self.city));
         page::write("[data-cooling-status]", &weather::centers(&self.city));
         page::write_html("[data-goals]", &goals::html(&self.city));
+        self.show_carbon();
         page::write("[data-grants]", &grants::status(&self.city));
         page::set_hidden(ACCEPT_GRANT, !grants::is_offered(&self.city));
         page::write("[data-petitions]", &petitions::status(&self.city));
@@ -177,6 +180,51 @@ impl App {
         self.edited();
         self.show_mood();
         self.show_books();
+    }
+
+    fn show_carbon(&self) {
+        let city = &self.city;
+        page::write("[data-carbon]", &carbon::footprint(city));
+        page::set_value("[data-clean-power]", &plain(city.carbon().clean_share()));
+        page::write("[data-clean-power-status]", &carbon::clean_power(city));
+        page::write("[data-climate-agreement]", &carbon::agreement(city));
+        let is_in = city.carbon().is_in_agreement();
+        page::set_hidden(JOIN_AGREEMENT, is_in);
+        page::set_hidden(LEAVE_AGREEMENT, !is_in);
+    }
+
+    pub fn set_clean_power(&mut self, field: &Element) {
+        let Ok(share) = page::value_of(field).parse::<f64>() else {
+            return;
+        };
+        let result = match self.city.set_clean_power(share) {
+            Err(_) => Err("Share of clean power rejected"),
+            Ok(()) if share == 0.0 => Ok("The city buys no clean power.".to_owned()),
+            Ok(()) => Ok(format!(
+                "{}% of the power is clean now.",
+                plain(share * 100.0)
+            )),
+        };
+        self.edited();
+        self.show_mood();
+        self.tell(result);
+    }
+
+    fn change_agreement(&mut self, joins: bool) {
+        let (result, done, next) = if joins {
+            let result = self.city.join_climate_agreement();
+            (result, "The city joined the agreement.", LEAVE_AGREEMENT)
+        } else {
+            let result = self.city.leave_climate_agreement();
+            (result, "The city left the agreement.", JOIN_AGREEMENT)
+        };
+        let is_done = result.is_ok();
+        self.tell(result.map(|()| done.to_owned()).map_err(carbon::why_not));
+        self.edited();
+        self.show_mood();
+        if is_done {
+            page::focus(next);
+        }
     }
 
     fn accept_grant(&mut self) {
@@ -275,6 +323,8 @@ impl App {
             "start-campaign" => self.start_campaign(),
             "call-referendum" => self.call_referendum(),
             "accept-grant" => self.accept_grant(),
+            "join-agreement" => self.change_agreement(true),
+            "leave-agreement" => self.change_agreement(false),
             "promise-petition" => self.answer_petition(true),
             "decline-petition" => self.answer_petition(false),
             _ => return false,

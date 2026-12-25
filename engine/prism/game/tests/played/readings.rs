@@ -11,8 +11,8 @@ use prism_game::overlays::{Overlay, View};
 use prism_game::panels::housing::Sample;
 use prism_game::panels::hud::Hud;
 use prism_game::panels::{
-    bonds, budget, climate, drought, economy, finance, flu, goals, housing, lines, opinion, people,
-    policy, storms, transit, water, weather,
+    bonds, budget, carbon, climate, drought, economy, finance, flu, goals, housing, lines, opinion,
+    people, policy, storms, transit, water, weather,
 };
 use prism_game::scene;
 use prism_game::scene::art::Sheet;
@@ -51,6 +51,9 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         budget::cash_audit(city),
         budget::cash_statement(city),
         water::status(city),
+        carbon::footprint(city),
+        carbon::clean_power(city),
+        carbon::agreement(city),
         bonds::status(city),
         bonds::list(city),
         format!("{:?}", bonds::offer(city, 25_000.0, 60)),
