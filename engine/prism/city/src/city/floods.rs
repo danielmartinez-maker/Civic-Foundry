@@ -81,7 +81,9 @@ impl City {
             .collect();
         for (at, depth) in wet {
             let building = &mut self.buildings.standing_mut()[at];
-            building.lifecycle = soak(&building.lifecycle, depth);
+            let after = soak(&building.lifecycle, depth);
+            let before = std::mem::replace(&mut building.lifecycle, after);
+            self.report_flood_damage(at, &before);
         }
     }
 
@@ -103,7 +105,7 @@ impl City {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use prism_domain::buildings::Lifecycle;
     use prism_world::earthworks::{Earthworks, Operation};
 
@@ -123,7 +125,7 @@ mod tests {
 
     /// A town in the valley with a street, homes, a power station and a water plant beside
     /// the river, just before a high flood. Only its clock moved.
-    fn before_flood() -> City {
+    pub fn before_flood() -> City {
         let mut city = City::mountain_valley().ok().unwrap();
         let low: Vec<usize> = city.flood_risks().into_iter().map(|it| it.0).collect();
         // A row of low land that a street from the road into the valley can follow.
@@ -166,7 +168,7 @@ mod tests {
         effects.iter().filter(|it| it.is_closed()).count()
     }
 
-    fn worst_condition(city: &City) -> f64 {
+    pub fn worst_condition(city: &City) -> f64 {
         let all = city.buildings().standing().iter();
         let all = all.map(|it| it.lifecycle.condition);
         all.fold(100.0, f64::min)

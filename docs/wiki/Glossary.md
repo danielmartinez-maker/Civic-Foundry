@@ -208,6 +208,8 @@
 
 **Profit tax** — a share of the profits of firms that the city takes every five months.
 
+**Flood insurance** — a monthly premium of the city, for which insurers repair buildings after floods.
+
 **Flood** — weeks in some springs in which rivers and lakes rise and low ground beside them goes under water.
 
 **Flood barriers** — barriers that crews put up in floods for money. They hold back a meter of water.

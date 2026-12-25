@@ -2,6 +2,7 @@
 
 use std::str::FromStr;
 
+use prism_city::flood_insurance::Cover;
 use prism_city::profit_tax::ProfitRate;
 use prism_city::services::Department;
 use prism_domain::compat::city_save::ByZone;
@@ -22,6 +23,7 @@ const OPEN: &str = "open";
 const ON_CALL: &str = "on-call";
 /// The choice that vaccinates people.
 const OFFERED: &str = "offered";
+const INSURANCE: &str = "[data-flood-insurance]";
 /// The choice that spares new firms the tax on profits.
 const SPARED: &str = "spared";
 const ZONES: [&str; 3] = ["residential", "commercial", "industrial"];
@@ -108,6 +110,14 @@ impl App {
         page::set_value(
             "[data-flood-barriers]",
             if is_on_call { ON_CALL } else { "none" },
+        );
+        page::set_value(
+            INSURANCE,
+            match self.city.flood_insurance().chosen() {
+                Cover::None => "none",
+                Cover::Half => "half",
+                Cover::Full => "full",
+            },
         );
         let is_offered = self.city.flu().is_vaccinating();
         page::set_value(
@@ -284,6 +294,8 @@ impl App {
             self.set_storm_crews(field);
         } else if field.has_attribute("data-flood-barriers") {
             self.set_flood_barriers(field);
+        } else if field.has_attribute("data-flood-insurance") {
+            self.set_flood_insurance(field);
         } else if field.has_attribute("data-vaccinations") {
             self.set_vaccinations(field);
         } else {
@@ -400,6 +412,26 @@ impl App {
             "No barriers are put up in floods."
         };
         self.say(text, Mood::Good);
+    }
+
+    fn set_flood_insurance(&mut self, field: &Element) {
+        let (cover, text) = match page::value_of(field).as_str() {
+            "half" => (Cover::Half, "half of the damage of floods"),
+            "full" => (Cover::Full, "all damage of floods"),
+            _ => (Cover::None, ""),
+        };
+        self.city.insure_against_floods(cover);
+        self.edited();
+        self.show_mood();
+        let text = match self.city.flood_insurance().coming() {
+            _ if cover == Cover::None => "Buildings are not insured against floods.".to_owned(),
+            Some((_, tick)) => format!(
+                "Insurers will cover {text} in {} ticks.",
+                tick - self.city.tick
+            ),
+            None => format!("Insurers cover {text}."),
+        };
+        self.say(&text, Mood::Good);
     }
 
     fn set_cooling_centers(&mut self, field: &Element) {

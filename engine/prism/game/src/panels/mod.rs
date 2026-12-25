@@ -10,6 +10,7 @@ pub mod drought;
 pub mod economy;
 pub mod elections;
 pub mod finance;
+pub mod flood_insurance;
 pub mod floods;
 pub mod flu;
 pub mod goals;

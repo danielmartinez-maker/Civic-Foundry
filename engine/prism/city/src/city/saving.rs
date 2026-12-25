@@ -206,6 +206,11 @@ impl City {
             is_saving_water: self.is_saving_water,
             storm_crews: self.storm_crews.saved(),
             flood_barriers: self.flood_barriers.saved(),
+            flood_insurance: {
+                let standing = self.buildings.standing().iter();
+                let names: HashSet<_> = standing.map(|it| it.id.as_str()).collect();
+                self.flood_insurance.saved(|id| names.contains(id))
+            },
             profit_tax: self.profit_tax.saved(),
             flu: self.flu.saved(self.world.terrain().grid.width),
             goals: self.goals.saved(),
