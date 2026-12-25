@@ -21,7 +21,7 @@ pub mod stadium;
 pub mod transit;
 mod utility;
 
-use crate::panels::floods;
+use crate::panels::{flood_insurance, floods};
 use prism_city::city::City;
 
 pub use ground::season_name;
@@ -45,6 +45,7 @@ impl Inspection {
 pub fn cell(city: &mut City, cell: usize) -> Inspection {
     let mut inspection = describe(city, cell);
     inspection.lines.extend(floods::at(city, cell));
+    inspection.lines.extend(flood_insurance::at(city, cell));
     inspection
 }
 

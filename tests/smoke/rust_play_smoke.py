@@ -1223,6 +1223,21 @@ def check_floods() -> None:
         page.get_by_test_id("flood-barriers").select_option("none")
         assert "floodBarriers" not in game.save()
 
+        # Insurance costs nothing until it begins, and players can end it.
+        insurance = page.get_by_test_id("flood-insurance")
+        told = page.get_by_test_id("insurance-status")
+        expect(told).to_contain_text("Insurers would repair")
+        insurance.select_option("half")
+        expect(page.locator("#notification")).to_contain_text("in 150 ticks")
+        expect(told).to_contain_text("In 150 ticks, insurers cover 50% of the damage for $0 a month.")
+        save = game.save()
+        assert save["floodInsurance"]["coming"]["cover"] == "half"
+        game.load(save)
+        expect(insurance).to_have_value("half")
+        insurance.select_option("none")
+        expect(page.locator("#notification")).to_contain_text("not insured")
+        assert "floodInsurance" not in game.save()
+
         # The road through the valley closes, and opens again.
         def closed() -> list:
             incidents = game.save()["transportation3R"]["incidents"]["incidents"]
