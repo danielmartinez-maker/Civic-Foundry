@@ -7,6 +7,7 @@ use prism_city::city::City;
 use prism_city::signals::Control;
 use prism_city::zones::ZoneKind;
 
+use crate::numbers::whole;
 use crate::panels::rows::money;
 use crate::tools::{self, Tool, ToolSpec};
 
@@ -99,6 +100,11 @@ fn what(before: &City, after: &City, spec: &ToolSpec, cells: [usize; 2]) -> Stri
         Tool::Signal if control(after) != Some(Control::Signal) => {
             "Stop signs instead of traffic signal".to_owned()
         }
+        Tool::Stadium => {
+            let price = after.stadium().map_or(0, |it| it.price());
+            let people = after.match_forecast(price).unwrap_or(0.0);
+            format!("{label}, about {} people would come now", whole(people))
+        }
         Tool::Bulldoze => format!("Remove {}", removed(before, after, at)),
         _ => label.to_owned(),
     }
@@ -134,6 +140,9 @@ fn removed(before: &City, after: &City, cell: usize) -> String {
     }
     if let (Some(hotel), None) = (before.hotels().at(cell), after.hotels().at(cell)) {
         return hotel.kind.definition().label.to_lowercase();
+    }
+    if after.stadium() != before.stadium() {
+        return "stadium".to_owned();
     }
     match before.zones().cells()[cell] {
         Some(kind) => format!("{} zone", use_of(kind)),

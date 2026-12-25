@@ -7,6 +7,7 @@ use prism_city::festivals::{PRICES, days};
 use prism_city::hotels::HOTELS;
 use prism_city::parks::PARKS;
 use prism_city::services::DEPARTMENTS;
+use prism_city::stadium;
 use prism_city::utilities::UtilityKind;
 use prism_domain::compat::city_save::{ByZone, SavedPolicy};
 use prism_domain::parking::CurbRule;
@@ -22,7 +23,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 27] = [
+const EDITS: [(&str, Edit); 28] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -34,6 +35,7 @@ const EDITS: [(&str, Edit); 27] = [
     ("taxes", set_taxes),
     ("grant", accept_grant),
     ("festival", plan_festival),
+    ("stadium", run_stadium),
     ("policy", set_policy),
     ("funding", set_funding),
     ("meters", set_meters),
@@ -163,6 +165,16 @@ fn plan_festival(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcom
     let price = pick(random, &PRICES).ok_or("no price")?;
     let done = city.plan_festival(park, date, price);
     done.map(|_| ()).map_err(refusal)
+}
+
+/// Builds it, or changes what a ticket costs.
+fn run_stadium(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
+    if city.stadium().is_none() {
+        let (x, y) = site(city, random, cell)?;
+        return city.place_stadium(x, y).map_err(refusal);
+    }
+    let price = pick(random, &stadium::PRICES).ok_or("no price")?;
+    city.set_match_price(price).map_err(refusal)
 }
 
 fn build_hotel(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {

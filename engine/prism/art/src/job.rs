@@ -19,7 +19,7 @@ use crate::paint::Image;
 use crate::people::{Work, cyclist, walker, worker};
 use crate::plants::plant;
 use crate::scene::{Dye, Part, Scene, Skin, Spot};
-use crate::{designs, flats, homes, industry, offices, public, shops, sites, traffic};
+use crate::{designs, flats, homes, industry, landmarks, offices, public, shops, sites, traffic};
 
 /// Pixels of the map without zoom that a cell is wide.
 const CELL: f64 = 64.0;
@@ -194,6 +194,7 @@ impl Model {
             (_, "factory") => designs::factory(into, design),
             (_, "tower") => designs::tower(into, design),
             (_, "office") => designs::office(into, design),
+            (_, "stadium") => landmarks::stadium(into),
             (_, name) => unreachable!("there is no design {name}"),
         }
         scene
@@ -634,6 +635,7 @@ mod tests {
             Sheet::MoreOffices,
             Sheet::MoreLots,
             Sheet::MoreShades,
+            Sheet::Landmarks,
         ];
         let mut taken = Vec::new();
         for model in models(&catalog) {

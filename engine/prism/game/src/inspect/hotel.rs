@@ -54,11 +54,13 @@ fn brings(interest: &Interest) -> String {
         parks,
         residents,
         festival,
+        matches,
         comfort,
     } = *interest;
     let festival = if festival > 0.0 { ", a festival" } else { "" };
+    let game = if matches > 0.0 { ", a match" } else { "" };
     format!(
-        "Visitors who want to come: {} each week, for {}, {}{festival} and {} residents, with streets and utilities at {}%",
+        "Visitors who want to come: {} each week, for {}, {}{festival}{game} and {} residents, with streets and utilities at {}%",
         interest.visitors(),
         plural(shops, "shop", "shops"),
         plural(parks, "park", "parks"),

@@ -676,7 +676,7 @@
           <button type="button" data-filter="utilities" aria-pressed="false">Utilities</button>
           <button type="button" data-filter="services" aria-pressed="false">Services</button>
           <button type="button" data-filter="parks" aria-pressed="false">Parks</button>
-          <button type="button" data-filter="hotels" aria-pressed="false">Hotels</button>
+          <button type="button" data-filter="hotels" aria-pressed="false">Leisure</button>
           <button type="button" data-filter="transit" aria-pressed="false">Transit</button>
         </div>
         <button type="button" class="plate-btn undo" data-do="undo" data-testid="undo" aria-label="Nothing to undo (Ctrl+Z)" data-tooltip="Nothing to undo (Ctrl+Z)" disabled><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 4L3 9l5 5"/><path d="M3 9h11a6 6 0 0 1 0 12h-3"/></svg>Undo</button>
@@ -765,8 +765,10 @@
             <span id="tool-help-hotel" class="sr-only">$45,000. Rooms for 40 visitors, who spend money in shops and pay room tax.</span>
             <button class="tool-tile" data-tool="hotel-grand" data-group="hotels" data-testid="tool-hotel-grand" aria-label="Grand hotel (N)" aria-describedby="tool-help-hotel-grand" data-tooltip="Grand hotel (N). $110,000. Rooms for 120 visitors." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 21V4h12v17M4 21h16"/><path d="M9.5 8h1M13.5 8h1M9.5 12h1M13.5 12h1M10.5 21v-4h3v4"/></svg><kbd>N</kbd><span class="tool-label">Grand hotel</span></button>
             <span id="tool-help-hotel-grand" class="sr-only">$110,000. Rooms for 120 visitors.</span>
+            <button class="tool-tile" data-tool="stadium" data-group="hotels" data-testid="tool-stadium" aria-label="Stadium (F)" aria-describedby="tool-help-stadium" data-tooltip="Stadium (F). $120,000. Room for 1,200 people, who buy tickets for a match every four months." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><ellipse cx="12" cy="10" rx="9.5" ry="5"/><ellipse cx="12" cy="10" rx="5" ry="2.2"/><path d="M2.5 10v5c0 2.8 4.3 5 9.5 5s9.5-2.2 9.5-5v-5"/></svg><kbd>F</kbd><span class="tool-label">Stadium</span></button>
+            <span id="tool-help-stadium" class="sr-only">$120,000. Room for 1,200 people, who buy tickets for a match every four months.</span>
           </div>
-          <span class="tool-group-label">Hotels</span>
+          <span class="tool-group-label">Leisure</span>
         </div>
         <div class="tool-group" data-group="transit">
           <div class="tool-group-tiles">
@@ -783,8 +785,8 @@
         </div>
         <div class="tool-group" data-group="demolish">
           <div class="tool-group-tiles">
-            <button class="tool-tile" data-tool="bulldoze" data-group="demolish" data-testid="tool-bulldoze" aria-label="Bulldoze (B)" aria-describedby="tool-help-bulldoze" data-tooltip="Bulldoze (B). Click to clear a road, zone, building, park or hotel." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 15h9v-5H7l-2 3"/><path d="M12 12h3l5-5.5"/><path d="M17.5 4.5l4 3.5-2.5 2.6"/><rect x="2.5" y="15.5" width="11" height="4.5" rx="2.25"/></svg><kbd>B</kbd><span class="tool-label">Bulldoze</span></button>
-            <span id="tool-help-bulldoze" class="sr-only">Click to clear a road, zone, building, park or hotel.</span>
+            <button class="tool-tile" data-tool="bulldoze" data-group="demolish" data-testid="tool-bulldoze" aria-label="Bulldoze (B)" aria-describedby="tool-help-bulldoze" data-tooltip="Bulldoze (B). Click to clear a road, zone, building, park, hotel or stadium." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 15h9v-5H7l-2 3"/><path d="M12 12h3l5-5.5"/><path d="M17.5 4.5l4 3.5-2.5 2.6"/><rect x="2.5" y="15.5" width="11" height="4.5" rx="2.25"/></svg><kbd>B</kbd><span class="tool-label">Bulldoze</span></button>
+            <span id="tool-help-bulldoze" class="sr-only">Click to clear a road, zone, building, park, hotel or stadium.</span>
           </div>
           <span class="tool-group-label">Clear</span>
         </div>

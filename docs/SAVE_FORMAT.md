@@ -91,6 +91,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Festivals.** `festivals` has `planned` and `last`, each only if there is one. `planned` has the cell of the park, `x` and `y`, the `tick` when it is and the `price` of a ticket in dollars. `last` has the `tick` and `price` of the last festival and how many `people` came. A save without the field never had a festival, and a city with neither leaves it out. A save is invalid if a festival is planned where no park is, not later than the save, later than players can choose or at a tick that is not a multiple of 100, if a price is not 0, 5, 10 or 20, or if the last festival was after the save, at a tick that is not a multiple of 100 or with more than 420 people. See [Festivals in parks](TOU03_FESTIVALS.md).
 
+<a id="stadium"></a>
+
+**The stadium.** `stadium` has its cell, `x` and `y`, the `price` of a ticket in dollars and, if there were any, up to five `matches`, oldest first: the `tick`, how many `people` watched and the two `goals`, those of the club first. A save without the field has no stadium, and a city without one leaves it out. A save is invalid if the stadium is off the map, on a road, on ground where nothing can be built, on a zone or on something else that stands there, if the price is not 10, 20, 30 or 40, if there are more than five matches, or if a match is not later than the one before, is later than the save, is at a tick that is not a multiple of 200, had more than 1,200 people or had more than five goals for a side. See [The stadium](TOU02_STADIUM.md).
+
 ## Road tolls
 
 ```ts

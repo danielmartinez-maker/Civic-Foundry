@@ -42,7 +42,7 @@ pub struct Results {
 }
 
 /// Other words for tools, by the name of the tool in the page.
-const TOOL_WORDS: [(&str, &str); 30] = [
+const TOOL_WORDS: [(&str, &str); 31] = [
     ("inspect", "look select click"),
     ("road-local", "street"),
     ("road-collector", "street"),
@@ -68,6 +68,7 @@ const TOOL_WORDS: [(&str, &str); 30] = [
     ("park-court", "park festival"),
     ("hotel", "visitors guests tourists rooms"),
     ("hotel-grand", "visitors guests tourists rooms"),
+    ("stadium", "sport football match club tickets"),
     ("transit-stop", "bus"),
     ("transit-metro-station", "transit rail train subway"),
     ("transit-bus-depot", "transit garage vehicles"),
@@ -388,6 +389,9 @@ fn places(city: &City) -> BTreeMap<&'static str, BTreeSet<usize>> {
     }
     for (cell, hotel) in city.hotels().list() {
         add(label(Tool::Hotel(hotel.kind)), cell);
+    }
+    if let Some(it) = city.stadium() {
+        add(label(Tool::Stadium), it.cell());
     }
     for it in city.transit().stops().values() {
         add(label(Tool::Stop(it.kind)), it.cell);

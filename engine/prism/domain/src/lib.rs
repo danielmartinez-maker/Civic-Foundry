@@ -24,6 +24,7 @@ pub mod parity;
 pub mod parking;
 pub mod property;
 mod spatial;
+pub mod stadium;
 pub mod storm_crews;
 pub mod tolls;
 pub mod transit;

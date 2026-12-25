@@ -159,7 +159,8 @@ pub(crate) struct Places {
     pub shops: Vec<usize>,
     /// With their guests, by cell.
     pub hotels: Vec<(usize, f64)>,
-    pub festival: Option<Gathering>,
+    /// Events in this round.
+    pub events: Vec<Gathering>,
 }
 
 /// Many people who go to one place.
@@ -176,7 +177,8 @@ enum Occasion {
     Everyday,
     /// Guests of hotels.
     Visit,
-    Festival,
+    /// The one at this position.
+    Event(usize),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -523,8 +525,8 @@ impl Travel {
         self.crossings.retain(|crossing| crossing.end > tick);
     }
 
-    /// Sends out everyone who travels in a round. Returns how many of those who go to the
-    /// festival find a way.
+    /// Sends out everyone who travels in a round. Returns for each event how many of those
+    /// who go there find a way.
     pub(crate) fn run(
         &mut self,
         tick: u64,
@@ -532,20 +534,20 @@ impl Travel {
         demand: &Demand,
         people: People,
         mut scene: Scene,
-    ) -> f64 {
+    ) -> Vec<f64> {
+        let mut arrived = vec![0.0; places.events.len()];
         let trips = self.trips(tick, places, demand, people);
         if trips.is_empty() {
-            return 0.0;
+            return arrived;
         }
         let map = TransitMap::of(scene.transit, &scene.streets, scene.terrain);
-        let mut at_festival = 0.0;
         for trip in trips {
-            let arrived = self.travel(trip, demand, &map, &mut scene);
-            if trip.occasion == Occasion::Festival {
-                at_festival += arrived;
+            let count = self.travel(trip, demand, &map, &mut scene);
+            if let Occasion::Event(event) = trip.occasion {
+                arrived[event] += count;
             }
         }
-        at_festival
+        arrived
     }
 
     /// One trip from each home for each purpose, in the order of their names.
@@ -616,19 +618,19 @@ impl Travel {
                 self.next_trip += 1;
             }
         }
-        if let Some(festival) = &places.festival {
-            for &(origin, weight) in &festival.people {
+        for (at, event) in places.events.iter().enumerate() {
+            for &(origin, weight) in &event.people {
                 if weight <= 0.0 || self.next_trip >= MAX_SAFE_INTEGER as u64 {
                     continue;
                 }
                 trips.push(PersonTrip {
                     number: Number(self.next_trip),
                     origin,
-                    destination: festival.cell,
+                    destination: event.cell,
                     weight,
                     purpose: Purpose::Shopping,
                     departed: tick,
-                    occasion: Occasion::Festival,
+                    occasion: Occasion::Event(at),
                 });
                 self.next_trip += 1;
             }

@@ -10,6 +10,7 @@ use prism_city::hotels::HOTELS;
 use prism_city::parks::PARKS;
 use prism_city::roads::RoadKind;
 use prism_city::services::ServiceKind;
+use prism_city::stadium;
 use prism_city::transit::modes;
 use prism_city::treasury::{CashAudit, Posting};
 use prism_city::utilities::UtilityKind;
@@ -18,6 +19,7 @@ use prism_domain::transit::{DepotKind, StopKind};
 use prism_world::js_math::max;
 
 use super::escape;
+use crate::inspect::stadium::accounts;
 use crate::numbers::{dollars, grouped};
 
 /// Taxes and bills are settled every so many ticks.
@@ -163,6 +165,7 @@ impl Category {
             | "Water charges"
             | "Room tax"
             | TICKETS
+            | stadium::TICKETS
                 if is_credit =>
             {
                 Self::Operations
@@ -190,6 +193,7 @@ fn is_construction(reason: &str) -> bool {
         || ROADS.iter().any(|it| road == Some(it.name()))
         || PARKS.iter().any(|it| built == it.definition().label)
         || HOTELS.iter().any(|it| built == it.definition().label)
+        || built == stadium::LABEL
         || UTILITIES.iter().any(|it| built == it.name())
         || ServiceKind::all().any(|it| built == it.label)
         || DEPOTS.iter().any(|&it| built == modes::depot(it).label)
@@ -242,10 +246,11 @@ pub fn cash_statement(city: &City) -> String {
         money(settlement.unpaid_operating_cost)
     ));
     format!(
-        "{}<dl>{rows}</dl>{operating}{}{}{}",
+        "{}<dl>{rows}</dl>{operating}{}{}{}{}",
         paragraph(window(&audit)),
         parks(city),
         hotels(city),
+        accounts(city).map(paragraph).unwrap_or_default(),
         paragraph(credit(city))
     )
 }

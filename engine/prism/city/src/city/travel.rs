@@ -31,7 +31,15 @@ impl City {
             let sites = sites.filter(|site| is_wanted(site.definition.zone));
             sites.map(|site| site.cell).collect()
         };
-        let festival = self.festivals.held(self.tick);
+        let festival = self.festivals.held(self.tick).map(|it| Gathering {
+            cell: it.cell,
+            people: self.festival_goers(it.cell, it.price),
+        });
+        let game = self.match_at(self.tick).map(|it| Gathering {
+            cell: it.cell(),
+            people: self.match_goers(it.price()),
+        });
+        let (has_festival, has_match) = (festival.is_some(), game.is_some());
         let places = Places {
             homes: cells(|zone| zone == ZoneKind::Residential),
             workplaces: cells(|zone| zone != ZoneKind::Residential),
@@ -41,10 +49,7 @@ impl City {
                 .list()
                 .map(|(cell, it)| (cell, f64::from(it.guests())))
                 .collect(),
-            festival: festival.map(|it| Gathering {
-                cell: it.cell,
-                people: self.festival_goers(it.cell, it.price),
-            }),
+            events: festival.into_iter().chain(game).collect(),
         };
         let people = People {
             population: self.population,
@@ -76,9 +81,13 @@ impl City {
             tolls: &tolls,
         };
         let demand = Demand::of(&self.residents, &self.households);
-        let goers = self.travel.run(self.tick, &places, &demand, people, scene);
-        if festival.is_some() {
-            self.end_festival(goers);
+        let arrived = self.travel.run(self.tick, &places, &demand, people, scene);
+        let mut arrived = arrived.into_iter();
+        if has_festival {
+            self.end_festival(arrived.next().unwrap_or(0.0));
+        }
+        if has_match {
+            self.hold_match(arrived.next().unwrap_or(0.0));
         }
     }
 

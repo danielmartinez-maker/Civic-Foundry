@@ -95,6 +95,9 @@ pub(crate) fn errand(city: &City, purpose: Purpose, to: usize) -> &'static str {
         // Nobody travels to a park for anything else.
         return "festival";
     }
+    if city.stadium().is_some_and(|it| it.cell() == to) {
+        return "match";
+    }
     purpose_name(purpose)
 }
 
@@ -183,9 +186,13 @@ pub fn targets(city: &City, travelers: &[(Party, Traveler)], kind: Kind) -> Vec<
         let cars = cars.zip(city.traffic().trips());
         let parks = city.parks().list();
         let parks: Vec<_> = parks.map(|it| city.address(it.0).building_id()).collect();
+        let stadium = city.stadium();
+        let stadium = stadium.map(|it| city.address(it.cell()).building_id());
         let target = |(car, trip): (&OnStreet, &prism_city::traffic::Trip)| {
             let purpose = if parks.contains(&trip.destination) {
                 "festival"
+            } else if stadium.as_ref() == Some(&trip.destination) {
+                "match"
             } else {
                 purpose_name(trip.purpose)
             };

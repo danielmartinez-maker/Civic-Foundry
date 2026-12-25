@@ -27,6 +27,7 @@ use crate::property::{
     SavedConstructionFinance, SavedDisplacements, SavedHomeMarket, SavedLandMarket, SavedMortgages,
     SavedPlanning, SavedProperty, SavedPropertyLedger,
 };
+use crate::stadium::SavedStadium;
 use crate::storm_crews::SavedStormCrews;
 use crate::tolls::SavedTolls;
 use crate::transit::{
@@ -243,6 +244,9 @@ pub struct SavedCity {
     /// Absent if there never was one and none is planned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub festivals: Option<SavedFestivals>,
+    /// Absent if there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stadium: Option<SavedStadium>,
     /// Absent if all power stations and water plants are as good as new.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub utility_condition: Option<Vec<SavedUtilityCondition>>,
@@ -1404,6 +1408,7 @@ pub struct ImportedCity {
     pub goals: Option<SavedGoals>,
     pub grants: Option<SavedGrants>,
     pub festivals: Option<SavedFestivals>,
+    pub stadium: Option<SavedStadium>,
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
     /// Both by building, from when they were last measured.
@@ -1693,6 +1698,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         goals: save.goals,
         grants: save.grants,
         festivals: save.festivals,
+        stadium: save.stadium,
         services,
         needs: save.service_cached.demand.per_building,
         access: save.service_cached.access_by_building,
