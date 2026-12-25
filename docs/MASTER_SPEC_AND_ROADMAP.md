@@ -153,7 +153,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | BLD-03 | AVAILABLE | - | - | - | - | utility relocation; bids and contracts | - |
 | BLD-04 | AVAILABLE | - | - | - | - | overruns; change orders | - |
 | BLD-05 | AVAILABLE | - | - | - | - | inspections; tunneling | - |
-| BLD-06 | AVAILABLE | - | - | - | - | bridges; dams | - |
+| BLD-06 | CLAIMED | 88853 | Claude-Terrain | 2026-12-25T21:35:16Z | feature/bld-06-88853-road-bridges | Road bridges: roads may cross water, at the price of a bridge, and the river of Mountain Valley runs on below its first road. Own the placing and loading rules in engine/prism/city/src/roads.rs, the river gap and first road in engine/prism/city/src/maps.rs, the road tool and texts in engine/prism/game, and docs. How bridges look in 3D is GFX-01 (94460). No new saved field and no new save format. Dams, rail and tram bridges, and construction over time remain. | - |
 | BLD-07 | AVAILABLE | - | - | - | - | megaproject financing; commissioning and maintenance | - |
 | REG-01 | AVAILABLE | - | - | - | - | Multiple municipalities; commuting sheds | - |
 | REG-02 | AVAILABLE | - | - | - | - | regional land markets; intercity freight | - |
