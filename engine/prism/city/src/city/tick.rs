@@ -65,6 +65,7 @@ impl City {
             self.settle_households(tick, self.employment_rate());
             self.run_life_cycle(tick, self.graduates());
             self.hold_election(tick);
+            self.hold_referendum(tick);
             self.review_goals(tick);
             self.review_grants(tick);
             self.review_petitions(tick);

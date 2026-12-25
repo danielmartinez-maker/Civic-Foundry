@@ -22,6 +22,8 @@ Lower incomes vote 5 points less, higher ones 5 points more. Up to 25 points com
 - No tax rate can be above what it was on election day. Players can lower rates and raise them again up to that.
 - The city can issue no new bonds. It goes on paying those that it has, and can repay them early.
 
+Voters can lift either of these in a [referendum](POL05_REFERENDUMS.md).
+
 This ends on the next election day, whatever its result: another defeat sets a new limit. It also ends if the city has become too small to vote.
 
 **What players see.** The City panel shows when the next election is, how it would end today, the last five results, and what the council allows. A message tells of a defeat. The Budget panel explains why it refuses a rate or a bond.

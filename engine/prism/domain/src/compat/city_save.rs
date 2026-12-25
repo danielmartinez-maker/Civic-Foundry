@@ -29,6 +29,7 @@ use crate::property::{
     SavedConstructionFinance, SavedDisplacements, SavedHomeMarket, SavedLandMarket, SavedMortgages,
     SavedPlanning, SavedProperty, SavedPropertyLedger,
 };
+use crate::referendums::SavedReferendum;
 use crate::stadium::SavedStadium;
 use crate::storm_crews::SavedStormCrews;
 use crate::tolls::SavedTolls;
@@ -268,6 +269,9 @@ pub struct SavedCity {
     /// Absent unless the mayor campaigns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub campaign: Option<SavedCampaign>,
+    /// Absent unless the mayor asked voters since the last election.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub referendums: Option<Vec<SavedReferendum>>,
     #[serde(default)]
     pub water_supply: Option<Levels<StoredWater>>,
     #[serde(default)]
@@ -1411,6 +1415,7 @@ pub struct ImportedCity {
     pub bonds: Vec<SavedBond>,
     pub elections: Vec<SavedElection>,
     pub campaign: Option<SavedCampaign>,
+    pub referendums: Vec<SavedReferendum>,
     pub water_charges: Option<SavedWaterCharges>,
     pub cooling_centers: Option<SavedCoolingCenters>,
     pub difficulty: Difficulty,
@@ -1704,6 +1709,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         bonds: save.bonds.unwrap_or_default(),
         elections: save.elections.unwrap_or_default(),
         campaign: save.campaign,
+        referendums: save.referendums.unwrap_or_default(),
         water_charges: save.water_charges,
         cooling_centers: save.cooling_centers,
         difficulty: save.difficulty,

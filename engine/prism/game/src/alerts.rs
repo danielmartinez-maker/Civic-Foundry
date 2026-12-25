@@ -10,7 +10,7 @@ use crate::numbers::{fixed, plain, whole};
 use crate::overlays::Layer;
 use crate::panels::rows::money;
 use crate::panels::weather::heat_wave;
-use crate::panels::{drought, flu, grants, petitions, storms};
+use crate::panels::{drought, flu, grants, petitions, referendum, storms};
 
 /// Trouble that players should know about. The page tells of each once, until it is over.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,7 +62,15 @@ pub fn alerts(city: &City) -> Vec<Alert> {
         city.is_watched(),
         "election-lost",
         Remedy::Panel("city", Some("opinion")),
-        "The mayor lost the election. Until the next one, the council allows no new bonds and no higher taxes. The City panel shows what residents want.".to_owned(),
+        "The mayor lost the election. Until the next one, the council allows no new bonds and no higher taxes. The City panel shows what residents want, and lets you ask them to allow it.".to_owned(),
+    );
+    let news = referendum::news(city);
+    let remedy = Remedy::Panel("city", Some("referendum"));
+    tell(
+        news.is_some(),
+        "referendum",
+        remedy,
+        news.unwrap_or_default(),
     );
     let name = if city.heat_wave().is_some() {
         "heat-wave"

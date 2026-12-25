@@ -2,6 +2,7 @@
 //!
 //! The player stays mayor after a defeat, but the council then watches the money: until the
 //! next election it allows no tax rates above those of election day, and no new bonds.
+//! Voters can lift that, see `referendums`.
 
 use prism_domain::compat::city_save::ByZone;
 use prism_domain::elections::{SavedCampaign, SavedElection};
@@ -9,6 +10,7 @@ use prism_domain::households::{Band, HouseholdKind};
 use prism_world::js_math::{clamp01, round};
 
 use crate::opinion::Opinion;
+use crate::referendums::{Referendum, Referendums, raised};
 use crate::taxes::Taxes;
 
 /// Two years of twelve months.
@@ -92,12 +94,15 @@ pub struct Elections {
     results: Vec<Election>,
     /// For the next election.
     campaign: Option<Campaign>,
+    /// Since the last election.
+    referendums: Referendums,
 }
 
 impl Elections {
     /// `tick` and `taxes` are those of the city.
     pub(crate) fn load(
         saved: &[SavedElection],
+        referendums: Vec<Referendum>,
         tick: u64,
         taxes: &Taxes,
     ) -> Result<Self, InvalidElections> {
@@ -120,10 +125,12 @@ impl Elections {
             last = it.tick;
         }
         let results = saved.to_vec();
-        let loaded = Self {
+        let mut loaded = Self {
             results,
-            campaign: None,
+            ..Self::default()
         };
+        let since = loaded.defeat(tick).map(|it| it.tick);
+        loaded.referendums = Referendums::load(referendums, since, tick)?;
         let limit = loaded.tax_limit(tick);
         let is_allowed = limit.is_none_or(|limit| is_within(taxes.rates(), &limit));
         is_allowed.then_some(loaded).ok_or(InvalidElections)
@@ -164,10 +171,34 @@ impl Elections {
         &self.results
     }
 
-    /// The highest tax rates that the council allows. `None` if it does not interfere.
-    pub fn tax_limit(&self, tick: u64) -> Option<ByZone> {
+    /// The last election, if the mayor lost it and the council watches the money since then.
+    fn defeat(&self, tick: u64) -> Option<&Election> {
         let last = self.results.last()?;
-        last.tax_limit.filter(|_| tick < next_after(last.tick))
+        (!is_won(last) && tick < next_after(last.tick)).then_some(last)
+    }
+
+    /// Whether the council watches the money, after a defeat.
+    pub fn is_defeated(&self, tick: u64) -> bool {
+        self.defeat(tick).is_some()
+    }
+
+    /// The highest tax rates that the council and voters allow. `None` if it does not
+    /// interfere.
+    pub fn tax_limit(&self, tick: u64) -> Option<ByZone> {
+        let limit = self.defeat(tick)?.tax_limit?;
+        Some(raised(&limit, self.referendums.points()))
+    }
+
+    pub fn allow_bonds(&self, tick: u64) -> bool {
+        !self.is_defeated(tick) || self.referendums.allow_bonds()
+    }
+
+    pub fn referendums(&self) -> &Referendums {
+        &self.referendums
+    }
+
+    pub(crate) fn referendums_mut(&mut self) -> &mut Referendums {
+        &mut self.referendums
     }
 
     /// Counts the votes, unless too few people live here.

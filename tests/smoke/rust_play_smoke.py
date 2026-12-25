@@ -497,6 +497,49 @@ def check_campaign() -> None:
         assert len(game.save()["elections"]) == 1
 
 
+def check_referendum() -> None:
+    """After a lost election, the mayor asks voters to allow higher taxes."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        offer = page.get_by_test_id("referendum-offer")
+        call = page.locator('[data-action="call-referendum"]')
+        expect(offer).to_contain_text("The council forbids nothing now")
+        expect(call).to_be_disabled()
+        game.step(1_200 - game.save()["clock"]["tick"])
+        save = game.save()
+        rates = {"residential": 0.1, "commercial": 0.1, "industrial": 0.1}
+        save["elections"][0] |= {"votesFor": 0, "taxLimit": rates}
+        game.load(save)
+        question = page.get_by_test_id("referendum-question")
+        for name in question.locator("option").evaluate_all("all => all.map(it => it.value)"):
+            question.select_option(name)
+            expect(offer).to_contain_text("The vote is in 3 months. If they voted today:")
+        question.select_option("taxes-5")
+        cash = game.save()["treasury"]["balance"]
+        call.click()
+        told = page.locator("#notification")
+        expect(told).to_contain_text("Residents will vote on taxes up to 5 points higher at tick 1,350.")
+        expect(offer).to_contain_text("Residents vote on taxes up to 5 points higher in 3 months.")
+        expect(call).to_be_disabled()
+        save = game.save()
+        assert save["referendums"] == [{"tick": 1_200, "question": {"taxes": {"points": 5}}}]
+        assert save["treasury"]["balance"] < cash
+        game.load(save)
+        assert game.save()["referendums"] == save["referendums"]
+        game.step(150)
+        expect(page.get_by_test_id("referendum-answers")).to_contain_text("Residents said")
+        save = game.save()
+        save["referendums"][0]["result"] = {"eligible": 122, "yes": 40, "no": 20}
+        game.load(save)
+        expect(page.get_by_test_id("public-opinion")).to_contain_text("at most 15% for homes")
+        page.get_by_test_id("tab-news").click()
+        expect(page.get_by_test_id("news")).to_contain_text("Residents said yes")
+        game.step(1_050)
+        assert "referendums" not in game.save()
+
+
 def check_sounds() -> None:
     """The city sounds like what is on the screen, once the player wants to hear it."""
     with open_game(start="play-living") as game:
@@ -1309,6 +1352,7 @@ def main() -> None:
         check_roundabouts(game)
     check_elections()
     check_campaign()
+    check_referendum()
     check_grants()
     check_petitions()
     check_reading()

@@ -29,8 +29,13 @@ pub fn council(city: &City) -> Option<String> {
     let limit = city.elections().tax_limit(city.tick)?;
     let rate = |rate: f64| plain((rate * 1e4).round() / 100.0) + "%";
     let left = months(next_after(city.tick) - city.tick);
+    let (bonds, allowed) = if city.elections().allow_bonds(city.tick) {
+        ("", " Voters allowed new bonds.")
+    } else {
+        ("no new bonds, and ", "")
+    };
     Some(format!(
-        "The mayor lost the last election. For {left}, the council allows no new bonds, and taxes of at most {} for homes, {} for shops and {} for industry.",
+        "The mayor lost the last election. For {left}, the council allows {bonds}taxes of at most {} for homes, {} for shops and {} for industry.{allowed}",
         rate(limit.residential),
         rate(limit.commercial),
         rate(limit.industrial)

@@ -71,7 +71,7 @@ pub fn offer(city: &City, amount: f64, months: u32) -> Result<String, String> {
 pub fn why_not(city: &City, refusal: BondRefusal) -> String {
     match refusal {
         BondRefusal::Amount => format!("Borrow whole dollars, at least {}.", money(LEAST)),
-        BondRefusal::Council => "The council allows no new debt until the next election, because the mayor lost the last one.".to_owned(),
+        BondRefusal::Council => "The council allows no new debt until the next election, because the mayor lost the last one. Voters can allow it in a referendum, see the City panel.".to_owned(),
         BondRefusal::Term => "No lender offers this term.".to_owned(),
         BondRefusal::Limit => format!(
             "Lenders offer {} more at most. More income raises the limit.",

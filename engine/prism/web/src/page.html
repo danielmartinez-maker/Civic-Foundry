@@ -138,6 +138,21 @@
           <p data-campaign-offer data-testid="campaign-offer"></p>
           <button class="action-btn" type="button" data-action="start-campaign">Start campaign</button>
         </section>
+        <section class="economy-summary" aria-label="Referendum" data-referendum data-testid="referendum"><h3>Referendum</h3>
+          <p class="legend">After a lost election, ask voters to allow what the council forbids. It takes more yes than no, and lasts until the next election. People who miss services say yes more, and fewer do the more you ask for.</p>
+          <label class="field-row">
+            <span>Question</span>
+            <select data-referendum-question data-testid="referendum-question">
+              <option value="taxes-2">Taxes up to 2 points higher</option>
+              <option value="taxes-5">Taxes up to 5 points higher</option>
+              <option value="taxes-10">Taxes up to 10 points higher</option>
+              <option value="bonds">New bonds</option>
+            </select>
+          </label>
+          <p data-referendum-offer data-testid="referendum-offer"></p>
+          <p data-referendum-answers data-testid="referendum-answers"></p>
+          <button class="action-btn" type="button" data-action="call-referendum">Call the vote</button>
+        </section>
         <section class="economy-summary" aria-label="Petitions"><h3>Petitions</h3><p data-petitions data-testid="petitions"></p>
           <div data-petition-votes data-testid="petition-votes"></div>
           <div data-petition-answers hidden>

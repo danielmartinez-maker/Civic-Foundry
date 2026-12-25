@@ -901,7 +901,7 @@ impl City {
             freight_accessibility: traffic_report.job_accessibility,
         };
         let taxes = Taxes::new(finances.tax_rates)?;
-        let elections = Elections::load(&saved.elections, tick, &taxes)?;
+        let elections = Elections::load(&saved.elections, saved.referendums, tick, &taxes)?;
         let elections = elections.with_campaign(saved.campaign, tick)?;
         let mut city = Self {
             renewal: RenewalReport::default(),
@@ -2185,7 +2185,7 @@ impl City {
 
     /// What lenders ask for a new bond now.
     pub fn bond_offer(&self, amount: f64, months: u32) -> Result<Offer, BondRefusal> {
-        if self.is_watched() {
+        if !self.elections.allow_bonds(self.tick) {
             return Err(BondRefusal::Council);
         }
         let settlement = &self.conditions.settlement;

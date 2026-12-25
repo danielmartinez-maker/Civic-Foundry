@@ -8,6 +8,7 @@ use prism_city::festivals::{PRICES, days};
 use prism_city::hotels::HOTELS;
 use prism_city::libraries::HOURS;
 use prism_city::parks::PARKS;
+use prism_city::referendums::{POINTS, Question};
 use prism_city::services::DEPARTMENTS;
 use prism_city::stadium;
 use prism_city::utilities::UtilityKind;
@@ -25,7 +26,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 31] = [
+const EDITS: [(&str, Edit); 32] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -57,6 +58,7 @@ const EDITS: [(&str, Edit); 31] = [
     ("loan", replace_loan),
     ("bond", use_bonds),
     ("water price", set_water_price),
+    ("referendum", ask_voters),
 ];
 const EARTHWORKS: (&str, Edit) = ("earthworks", sculpt);
 
@@ -422,6 +424,17 @@ fn replace_loan(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outc
     let offers: Vec<_> = offers.iter().filter(|it| it.terms.is_ok()).collect();
     let offer = pick(random, &offers).ok_or("no offer")?;
     city.accept_loan(at, offer).map_err(refusal)
+}
+
+/// Asks for new bonds or higher taxes, which only works after a lost election.
+fn ask_voters(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let question = if random.next_below(2) == 0 {
+        Question::Bonds
+    } else {
+        let points = pick(random, &POINTS).ok_or("no points")?;
+        Question::Taxes { points }
+    };
+    city.call_referendum(question).map(|_| ()).map_err(refusal)
 }
 
 /// Borrows for the city, or pays a bond back.

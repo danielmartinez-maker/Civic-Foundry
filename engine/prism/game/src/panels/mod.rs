@@ -19,6 +19,7 @@ pub mod opinion;
 pub mod people;
 pub mod petitions;
 pub mod policy;
+pub mod referendum;
 pub mod rows;
 pub mod storms;
 pub mod transit;
