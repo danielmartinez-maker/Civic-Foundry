@@ -204,10 +204,12 @@ fn save(app: &Shared, state: &mut App, slot: &str) {
     if state.is_broken {
         let text = "The slots were kept unchanged, as this city has stopped. Load another one.";
         page::write(NOTE, text);
+        state.note_edit(text);
         return;
     }
     let Some(city) = state.city.save_file() else {
         page::write(NOTE, NOT_SAVED);
+        state.note_edit(NOT_SAVED);
         return;
     };
     let about = About::of(&state.city, Date::now()).text();
@@ -245,7 +247,9 @@ fn run(
             return;
         };
         state.slots.is_busy = false;
-        page::write(NOTE, result.as_ref().map_or_else(|it| *it, |it| it));
+        let text = result.as_ref().map_or_else(|it| *it, |it| it.as_str());
+        page::write(NOTE, text);
+        state.note_edit(text);
         state.show_found(found);
     });
 }
@@ -271,7 +275,10 @@ fn load(app: &Shared, state: &mut App, slot: &str) {
                 let (name, tick) = (slots::name(&slot), state.city.tick);
                 state.say(&format!("{name} loaded at tick {tick}."), Mood::Good);
             }
-            Err(text) => page::write(NOTE, &text),
+            Err(text) => {
+                page::write(NOTE, &text);
+                state.note_edit(&text);
+            }
         }
     });
 }

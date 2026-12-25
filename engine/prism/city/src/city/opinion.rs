@@ -12,6 +12,11 @@ use crate::parks::ParkAccess;
 impl City {
     /// What everyone thinks of the city as it is now.
     pub fn public_opinion(&self) -> PublicOpinion {
+        self.opinion_during(self.elections.campaign().map(|it| it.topic))
+    }
+
+    /// What everyone would think, and vote, with a campaign about something.
+    pub fn opinion_during(&self, campaign: Option<Concern>) -> PublicOpinion {
         let parks = self.park_access();
         let mut homes: BTreeMap<usize, Tally> = BTreeMap::new();
         let mut people = 0.0;
@@ -26,7 +31,8 @@ impl City {
                 _ => self.satisfaction(home, &parks),
             };
             last = Some((home, satisfaction));
-            let tally = homes.entry(home.address.cell).or_default();
+            let tally = homes.entry(home.address.cell);
+            let tally = tally.or_insert_with(|| Tally::during(campaign));
             tally.add(adults, (home.band, kind), &satisfaction);
         }
 

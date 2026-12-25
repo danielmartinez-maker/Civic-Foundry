@@ -4,7 +4,7 @@
 //! next election it allows no tax rates above those of election day, and no new bonds.
 
 use prism_domain::compat::city_save::ByZone;
-use prism_domain::elections::SavedElection;
+use prism_domain::elections::{SavedCampaign, SavedElection};
 use prism_domain::households::{Band, HouseholdKind};
 use prism_world::js_math::{clamp01, round};
 
@@ -22,7 +22,39 @@ pub const HOMELESS_TURNOUT: f64 = 0.2;
 /// How many more vote if all of them agree.
 const FEELING: f64 = 0.25;
 
+/// Campaigns begin in the last six months before an election.
+pub const CAMPAIGN_TICKS: u64 = 300;
+/// What it costs to reach each adult.
+const PRICE_PER_ADULT: f64 = 40.0;
+/// Prices are multiples of this.
+const PRICE_STEP: f64 = 100.0;
+pub const CAMPAIGN: &str = "Election campaign";
+
 pub type Election = SavedElection;
+pub type Campaign = SavedCampaign;
+
+/// Why there can be no campaign.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CampaignRefusal {
+    /// The city is too small to vote.
+    NoVote,
+    TooEarly,
+    /// There is one already.
+    Underway,
+    /// Nobody can judge the city by this yet.
+    NotKnown,
+    InsufficientFunds,
+}
+
+/// What a campaign costs in a city with so many adults.
+pub fn campaign_price(adults: f64) -> f64 {
+    (adults * PRICE_PER_ADULT / PRICE_STEP).ceil() * PRICE_STEP
+}
+
+/// Whether the next election is close enough for campaigns.
+pub fn is_season(tick: u64) -> bool {
+    next_after(tick) - tick <= CAMPAIGN_TICKS
+}
 
 /// Saved elections that cannot be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +90,8 @@ pub fn is_won(election: &Election) -> bool {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Elections {
     results: Vec<Election>,
+    /// For the next election.
+    campaign: Option<Campaign>,
 }
 
 impl Elections {
@@ -86,10 +120,38 @@ impl Elections {
             last = it.tick;
         }
         let results = saved.to_vec();
-        let loaded = Self { results };
+        let loaded = Self {
+            results,
+            campaign: None,
+        };
         let limit = loaded.tax_limit(tick);
         let is_allowed = limit.is_none_or(|limit| is_within(taxes.rates(), &limit));
         is_allowed.then_some(loaded).ok_or(InvalidElections)
+    }
+
+    /// `tick` is that of the city.
+    pub(crate) fn with_campaign(
+        self,
+        campaign: Option<Campaign>,
+        tick: u64,
+    ) -> Result<Self, InvalidElections> {
+        let is_valid = campaign.is_none_or(|it| {
+            it.tick <= tick && is_season(it.tick) && next_after(it.tick) == next_after(tick)
+        });
+        let campaigning = Self { campaign, ..self };
+        is_valid.then_some(campaigning).ok_or(InvalidElections)
+    }
+
+    pub fn campaign(&self) -> Option<Campaign> {
+        self.campaign
+    }
+
+    pub(crate) fn begin_campaign(&mut self, campaign: Campaign) {
+        self.campaign = Some(campaign);
+    }
+
+    pub(crate) fn end_campaign(&mut self) {
+        self.campaign = None;
     }
 
     /// Nothing if there never was one.
@@ -143,7 +205,7 @@ mod tests {
     use super::*;
     use crate::bonds::BondRefusal;
     use crate::city::City;
-    use crate::opinion::Judgment;
+    use crate::opinion::{Concern, Judgment};
     use crate::taxes::TaxRefusal;
 
     fn rates(rate: f64) -> ByZone {
@@ -323,5 +385,98 @@ mod tests {
             let again = save["elections"][0].clone();
             save["elections"].as_array_mut().unwrap().push(again);
         }));
+    }
+
+    const SEASON: u64 = TICKS_PER_TERM - CAMPAIGN_TICKS;
+
+    #[test]
+    fn a_campaign_costs_money_and_changes_the_vote() {
+        let mut city = living_until(SEASON);
+        let usual = city.public_opinion().city.unwrap();
+        let topic = Concern::Taxes;
+        assert_eq!(usual.of(topic).satisfaction, 1.0);
+        let promised = city.opinion_during(Some(topic)).city.unwrap();
+        assert!(promised.votes_for > usual.votes_for);
+
+        let price = campaign_price(usual.adults);
+        assert!(price >= 40.0 * usual.adults && price < 40.0 * usual.adults + 100.0);
+        let before = city.treasury.balance();
+        assert_eq!(city.start_campaign(topic), Ok(price));
+        assert_eq!(city.treasury.balance(), before - price);
+        let paid = city.treasury.postings().last().unwrap();
+        assert_eq!((paid.reason.as_str(), paid.amount), (CAMPAIGN, -price));
+        assert_eq!(city.public_opinion().city.unwrap(), promised);
+
+        run(&mut city, TICKS_PER_TERM);
+        // It is over now, so ask how it would be if it were not.
+        let voted = city.opinion_during(Some(topic)).city.unwrap();
+        let result = city.elections().results()[0];
+        assert_eq!(result.votes_for, round(voted.votes_for) as u64);
+        assert_eq!(city.elections().campaign(), None);
+    }
+
+    #[test]
+    fn a_campaign_that_cannot_be_changes_nothing() {
+        let refused = |city: &mut City, topic, why| {
+            let before = text(city);
+            assert_eq!(city.start_campaign(topic), Err(why));
+            assert_eq!(text(city), before);
+        };
+        let mut empty = City::starter().ok().unwrap();
+        empty.tick = SEASON;
+        refused(&mut empty, Concern::Parks, CampaignRefusal::NoVote);
+
+        let mut city = living_until(SEASON - 1);
+        refused(&mut city, Concern::Parks, CampaignRefusal::TooEarly);
+        run(&mut city, SEASON);
+        let cash = city.treasury.balance();
+        let rest = cash - 1.0;
+        city.treasury.try_debit(rest, "Test".to_owned()).unwrap();
+        refused(
+            &mut city,
+            Concern::Parks,
+            CampaignRefusal::InsufficientFunds,
+        );
+        city.treasury.credit(rest, "Test".to_owned());
+        city.start_campaign(Concern::Parks).unwrap();
+        refused(&mut city, Concern::Taxes, CampaignRefusal::Underway);
+        run(&mut city, TICKS_PER_TERM);
+        refused(&mut city, Concern::Taxes, CampaignRefusal::TooEarly);
+    }
+
+    #[test]
+    fn a_save_keeps_the_campaign() {
+        let mut city = living_until(SEASON + 20);
+        assert!(!text(&city).contains("\"campaign\""));
+        city.start_campaign(Concern::Schools).unwrap();
+        let mut loaded = load(&text(&city)).ok().unwrap();
+        assert_eq!(text(&loaded), text(&city));
+        run(&mut city, TICKS_PER_TERM + 60);
+        run(&mut loaded, TICKS_PER_TERM + 60);
+        assert_eq!(loaded.elections(), city.elections());
+        assert!(!text(&city).contains("\"campaign\""));
+    }
+
+    #[test]
+    fn saves_with_impossible_campaigns_are_refused() {
+        let mut city = living_until(SEASON + 20);
+        city.start_campaign(Concern::Schools).unwrap();
+        let save: serde_json::Value = serde_json::from_str(&text(&city)).unwrap();
+        assert!(load(&save.to_string()).is_ok());
+        for (field, value) in [
+            ("tick", (SEASON - 1).into()),
+            ("tick", (SEASON + 21).into()),
+            ("tick", 0.into()),
+            ("topic", serde_json::Value::from("weather")),
+        ] {
+            let mut save = save.clone();
+            save["campaign"][field] = value;
+            assert!(load(&save.to_string()).is_err(), "{field}");
+        }
+        // One from before the last election.
+        run(&mut city, TICKS_PER_TERM);
+        let mut later: serde_json::Value = serde_json::from_str(&text(&city)).unwrap();
+        later["campaign"] = save["campaign"].clone();
+        assert!(load(&later.to_string()).is_err());
     }
 }

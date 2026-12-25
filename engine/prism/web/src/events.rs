@@ -276,6 +276,10 @@ fn change(app: &mut App, control: &Element) {
             app.begin_starter();
             return;
         }
+        if list.has_attribute("data-campaign-topic") {
+            app.show_campaign();
+            return;
+        }
         if list.has_attribute("data-transit-line") {
             app.show_line();
             return;

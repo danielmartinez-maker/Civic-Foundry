@@ -1,4 +1,5 @@
-//! Past elections, as saves have them: `elections`, oldest first.
+//! Past elections, as saves have them: `elections`, oldest first. And `campaign`, the one
+//! before the next election.
 
 use serde::{Deserialize, Serialize};
 
@@ -16,4 +17,28 @@ pub struct SavedElection {
     /// The highest tax rates that the council allows after a defeat. Absent after a win.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tax_limit: Option<ByZone>,
+}
+
+/// What people judge a city by.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Concern {
+    Work,
+    Homes,
+    Safety,
+    Health,
+    Schools,
+    Waste,
+    Supply,
+    Travel,
+    Parks,
+    Taxes,
+}
+
+/// The mayor's campaign for the next election.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SavedCampaign {
+    /// When it began. Not checked here.
+    pub tick: u64,
+    pub topic: Concern,
 }
