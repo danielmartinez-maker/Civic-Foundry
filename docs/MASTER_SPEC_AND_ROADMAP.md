@@ -211,7 +211,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | EDU-06 | AVAILABLE | - | - | - | - | educational access | - |
 | RES-01 | AVAILABLE | - | - | - | - | Soil fertility; crop rotation | - |
 | RES-02 | AVAILABLE | - | - | - | - | livestock; forestry regrowth | - |
-| RES-03 | AVAILABLE | - | - | - | - | mines and quarries; extraction depletion | - |
+| RES-03 | CLAIMED | 81315 | Claude-Orchestrator | 2026-12-25T21:33:13Z | feature/res-03-81315-quarries | Quarries and depletion: a player opens a quarry on rocky ground, it earns money from a finite deposit until it runs out; optional save field, no new format. Owns a new city module, its game tool, inspector and budget texts, tests and docs. | - |
 | RES-04 | AVAILABLE | - | - | - | - | water rights; irrigation | - |
 | RES-05 | AVAILABLE | - | - | - | - | food processing; rural labor and logistics | - |
 | RES-06 | AVAILABLE | - | - | - | - | reclamation | - |
