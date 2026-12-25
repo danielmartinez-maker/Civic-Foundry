@@ -105,7 +105,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | HOU-02 | AVAILABLE | - | - | - | - | household income and spending linked to ledger; age-specific housing preferences | - |
 | HOU-03 | AVAILABLE | - | - | - | - | labor and service demand; monthly histories | - |
 | HOU-04 | AVAILABLE | - | - | - | - | childcare; retirement | - |
-| HOU-05 | AVAILABLE | - | - | - | - | inheritance; demographic projections | - |
+| HOU-05 | CLAIMED | 93175 | Claude-Orchestrator | 2026-12-25T21:33:07Z | feature/hou-05-93175-projections | Demographic projections: a read-only forecast of population by age from the households that live in the city, in the Housing drawer; inheritance stays for later. Owns a new read module in engine/prism/city, its drawer text, tests and docs. No saved state. | - |
 | PER-01 | AVAILABLE | - | - | - | - | P2 persistent person identity and authoritative household membership; P3 employment and commute assignments | - |
 | PER-02 | AVAILABLE | - | - | - | - | P4 activity schedules and trip generation; P5 individual health, education and needs | - |
 | PER-03 | AVAILABLE | - | - | - | - | social ties; privacy-safe fictional identities | - |
