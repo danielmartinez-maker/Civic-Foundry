@@ -207,6 +207,11 @@ impl Scene {
         self.parts.last_mut().expect("one was just added")
     }
 
+    /// Two rings of corners, the second above the first, with walls between them.
+    pub fn solid(&mut self, corners: Vec<Spot>, paint: impl Into<Paint>) {
+        self.prism(corners, paint.into());
+    }
+
     /// The side of `corners` joined with that of a second ring above them.
     fn prism(&mut self, corners: Vec<Spot>, paint: Paint) -> &mut Part {
         let count = corners.len() / 2;

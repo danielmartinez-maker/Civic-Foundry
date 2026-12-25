@@ -36,6 +36,7 @@ pub enum Tool {
     Service(ServiceKind),
     Park(ParkKind),
     Hotel(HotelKind),
+    Stadium,
     Stop(StopKind),
     Depot(DepotKind),
     Bulldoze,
@@ -60,7 +61,7 @@ const fn spec(tool: Tool, id: &'static str, label: &'static str, key: char) -> T
 }
 
 /// In the order of the toolbar.
-pub const TOOLS: [ToolSpec; 30] = [
+pub const TOOLS: [ToolSpec; 31] = [
     spec(Tool::Inspect, "inspect", "Inspect", 'I'),
     spec(Tool::Road(RoadKind::Local), "road-local", "Local road", 'R'),
     spec(
@@ -181,6 +182,7 @@ pub const TOOLS: [ToolSpec; 30] = [
         "Grand hotel",
         'N',
     ),
+    spec(Tool::Stadium, "stadium", "Stadium", 'F'),
     spec(
         Tool::Stop(StopKind::SurfaceStop),
         "transit-stop",
@@ -233,6 +235,9 @@ pub fn apply(city: &mut City, tool: Tool, cell: usize) -> Result<(), &'static st
         Tool::Hotel(kind) => city
             .place_hotel(kind, x, y)
             .map_err(|refusal| place_refusal(refusal, "no more hotels")),
+        Tool::Stadium => city
+            .place_stadium(x, y)
+            .map_err(|refusal| place_refusal(refusal, "no more stadiums")),
         Tool::Stop(kind) => city
             .place_stop(kind, x, y)
             .map_err(|refusal| place_refusal(refusal, "transit stop ID space exhausted")),
@@ -416,6 +421,7 @@ fn place_refusal(refusal: PlaceRefusal, no_names_left: &'static str) -> &'static
         PlaceRefusal::Occupied => "cell occupied",
         PlaceRefusal::NoRoadBeside => "road access required",
         PlaceRefusal::InsufficientFunds => "insufficient funds",
+        PlaceRefusal::OnlyOne => "the city has one already",
     }
 }
 

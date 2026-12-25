@@ -1156,6 +1156,7 @@ impl Basis {
         let parks = parks.map(|(cell, kind)| (format!("{kind:?}"), cell));
         let hotels = city.hotels().list();
         let hotels = hotels.map(|(cell, it)| (format!("{:?}", it.kind), cell));
+        let stadium = city.stadium().map(|it| ("stadium".to_owned(), it.cell()));
         Self {
             elevation: terrain.elevation.clone(),
             surface_water: terrain.surface_water.clone(),
@@ -1168,6 +1169,7 @@ impl Basis {
                 .chain(depots)
                 .chain(parks)
                 .chain(hotels)
+                .chain(stadium)
                 .collect(),
             crashes: city.crash_markers(),
             controls: controls(city),

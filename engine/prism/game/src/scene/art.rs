@@ -65,6 +65,8 @@ pub enum Sheet {
     MoreShades,
     Avenues,
     Nature,
+    /// What a city has only one of.
+    Landmarks,
 }
 
 /// How pictures lie on a sheet, in pixels.
@@ -90,7 +92,7 @@ const fn layout(columns: usize, size: (usize, usize), anchor: (usize, usize)) ->
 }
 
 impl Sheet {
-    pub const ALL: [Self; 35] = [
+    pub const ALL: [Self; 36] = [
         Self::Terrain,
         Self::Roads,
         Self::Utilities,
@@ -126,6 +128,7 @@ impl Sheet {
         Self::MoreShades,
         Self::Avenues,
         Self::Nature,
+        Self::Landmarks,
     ];
 
     pub fn name(self) -> &'static str {
@@ -165,6 +168,7 @@ impl Sheet {
             Self::MoreShades => "moreshades",
             Self::Avenues => "avenues",
             Self::Nature => "nature",
+            Self::Landmarks => "landmarks",
         }
     }
 
@@ -191,6 +195,7 @@ impl Sheet {
             Self::MoreFactories => "morefactoriesdyes",
             Self::MoreTowers => "moretowersdyes",
             Self::MoreOffices => "moreofficesdyes",
+            Self::Landmarks => "landmarksdyes",
             _ => return None,
         })
     }
@@ -258,6 +263,10 @@ impl Sheet {
             | Self::Public
             | Self::MoreMidrise
             | Self::MoreWorkshops => rendered((192, 228), (96, 174), RENDERED),
+            Self::Landmarks => Layout {
+                columns: 4,
+                ..rendered((192, 228), (96, 174), RENDERED)
+            },
             Self::Factories | Self::MoreFactories => rendered((192, 276), (96, 222), RENDERED),
             Self::Towers | Self::Offices | Self::Sites | Self::MoreTowers | Self::MoreOffices => {
                 rendered((192, 336), (96, 282), RENDERED)
@@ -352,6 +361,8 @@ pub enum Kind {
     Recreation,
     Park(ParkKind),
     Hotel(HotelKind),
+    /// Only the whole set has one.
+    Stadium,
 }
 
 /// A picture on a sheet.

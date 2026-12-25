@@ -12,6 +12,7 @@ pub mod homes;
 pub mod industry;
 pub mod job;
 pub mod kits;
+pub mod landmarks;
 pub mod nature;
 pub mod offices;
 pub mod paint;

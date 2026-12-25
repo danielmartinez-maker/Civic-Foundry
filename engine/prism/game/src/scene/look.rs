@@ -182,6 +182,9 @@ pub fn of_building(picture: Picture, thing: &str) -> Dyes {
         [GlassTints, WallTints, AccentTints]
     } else if picture.sheet == Sheet::MoreOffices && matches!(picture.slot / 4, 0 | 2 | 4 | 7 | 9) {
         [Glass, Roofs, Accents]
+    } else if picture.sheet == Sheet::Landmarks {
+        // The colors of the club.
+        return [0, 0, Accents.pick(accent)];
     } else if picture.sheet.is_extra() {
         [Walls, Roofs, Accents]
     } else if matches!(

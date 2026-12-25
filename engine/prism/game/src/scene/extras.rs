@@ -161,8 +161,7 @@ pub fn angle((dx, dy): (f64, f64), turn: usize, count: usize) -> usize {
 /// Buildings of a kind that are on a sheet of their own, after those of others there.
 struct More {
     sheet: Sheet,
-    zone: ZoneKind,
-    intensity: Intensity,
+    kind: Kind,
     name: &'static str,
     count: usize,
 }
@@ -176,14 +175,13 @@ const fn more(
 ) -> More {
     More {
         sheet,
-        zone,
-        intensity,
+        kind: Kind::Building(zone, intensity),
         name,
         count,
     }
 }
 
-const MORE: [More; 9] = [
+const MORE: [More; 10] = [
     more(Sheet::MoreHomes, Residential, Low, "more_house", 24),
     more(Sheet::MoreShops, Commercial, Low, "more_shop", 12),
     more(Sheet::MoreMidrise, Residential, Medium, "more_flats", 10),
@@ -193,6 +191,12 @@ const MORE: [More; 9] = [
     more(Sheet::MoreFactories, Industrial, High, "more_factory", 8),
     more(Sheet::MoreTowers, Residential, High, "more_tower", 10),
     more(Sheet::MoreOffices, Commercial, High, "more_office", 10),
+    More {
+        sheet: Sheet::Landmarks,
+        kind: Kind::Stadium,
+        name: "landmark_stadium",
+        count: 1,
+    },
 ];
 
 /// How many pictures the sheets before one have on `MoreLots` and `MoreShades`. `None` for
@@ -360,14 +364,13 @@ pub fn entries() -> Vec<(Option<Kind>, Entry)> {
                     sheet: more.sheet,
                     slot: (first + design) * 4 + side,
                 };
-                let kind = Kind::Building(more.zone, more.intensity);
                 let name = format!("{}_v{:02}_o{side}", more.name, design + 1);
                 let below = [("lot", picture.lot()), ("shadow", picture.shadow())];
                 for (what, picture) in below {
                     let picture = picture.expect("buildings have both");
                     add(None, format!("{what}_{name}"), picture);
                 }
-                add((side == 0).then_some(kind), name, picture);
+                add((side == 0).then_some(more.kind), name, picture);
             }
         }
     }

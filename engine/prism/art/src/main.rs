@@ -24,6 +24,7 @@ mod homes;
 mod industry;
 mod job;
 mod kits;
+mod landmarks;
 mod nature;
 mod offices;
 mod paint;
@@ -45,7 +46,7 @@ use prism_game::scene::art::{Catalog, Sheet};
 
 use crate::job::{Layer, Model};
 
-const SHEETS: [Sheet; 31] = [
+const SHEETS: [Sheet; 32] = [
     Sheet::Ground,
     Sheet::Streets,
     Sheet::Homes,
@@ -77,6 +78,7 @@ const SHEETS: [Sheet; 31] = [
     Sheet::MoreShades,
     Sheet::Avenues,
     Sheet::Nature,
+    Sheet::Landmarks,
 ];
 
 struct Options {

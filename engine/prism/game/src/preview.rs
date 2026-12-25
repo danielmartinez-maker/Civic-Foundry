@@ -135,6 +135,9 @@ fn removed(before: &City, after: &City, cell: usize) -> String {
     if let (Some(hotel), None) = (before.hotels().at(cell), after.hotels().at(cell)) {
         return hotel.kind.definition().label.to_lowercase();
     }
+    if after.stadium() != before.stadium() {
+        return "stadium".to_owned();
+    }
     match before.zones().cells()[cell] {
         Some(kind) => format!("{} zone", use_of(kind)),
         None => "what is here".to_owned(),

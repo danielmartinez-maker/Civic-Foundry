@@ -15,6 +15,7 @@ mod park;
 mod project;
 pub mod property;
 mod service;
+pub mod stadium;
 pub mod transit;
 mod utility;
 
@@ -63,6 +64,9 @@ pub fn cell(city: &mut City, cell: usize) -> Inspection {
     }
     if city.hotels().at(cell).is_some() {
         return hotel::hotel(city, cell);
+    }
+    if let Some(it) = city.stadium().filter(|it| it.cell() == cell) {
+        return stadium::stadium(city, it);
     }
     match city.roads().cells()[cell] {
         Some(road) => ground::road(city, cell, road),
