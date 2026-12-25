@@ -24,4 +24,4 @@ The mayor can hold a festival in any park. Click a park with Inspect to plan one
 
 **Saves.** An optional field, without a new format. See [the save format](SAVE_FORMAT.md#festivals).
 
-**Not there yet.** People buy tickets when they set off, not when they arrive, and nobody sees them in the park. There are no stadiums, clubs, conventions or other venues, no seasons, no series of events, no refunds, and a festival does not change what residents think of the mayor.
+**Not there yet.** People buy tickets when they set off, not when they arrive, and nobody sees them in the park. There are no conventions or other venues, no seasons, no series of events, no refunds, and a festival does not change what residents think of the mayor.

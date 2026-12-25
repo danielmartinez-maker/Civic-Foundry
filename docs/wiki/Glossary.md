@@ -230,4 +230,8 @@
 
 **Festival** — an event in a park on a date and for a ticket price that the mayor chooses. Residents and guests of hotels travel there.
 
+**Match** — a game that the club of the city plays in its stadium every four months. Those who watch buy a ticket.
+
+**Form** — how well the club did in its last five matches. The better it is, the more people come to the next one.
+
 **Grant** — money from the region for something the city lacks. Half comes when the mayor accepts, half when the city has done it. If it is late, it pays the first half back.
