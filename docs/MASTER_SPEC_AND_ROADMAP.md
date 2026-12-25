@@ -109,7 +109,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | PER-01 | AVAILABLE | - | - | - | - | P2 persistent person identity and authoritative household membership; P3 employment and commute assignments | - |
 | PER-02 | AVAILABLE | - | - | - | - | P4 activity schedules and trip generation; P5 individual health, education and needs | - |
 | PER-03 | AVAILABLE | - | - | - | - | social ties; privacy-safe fictional identities | - |
-| PER-04 | AVAILABLE | - | - | - | - | scalable lazy presentation | - |
+| PER-04 | CLAIMED | 22261 | Codex-GPT-6 | 2026-12-16T16:44:12Z | feature/per-04-22261-lazy-person-presentation | Bounded lazy resident and household inspection; src/simulation/population/PopulationSystem.ts, src/simulation/core/SimulationCoreBase.ts, src/ui/Inspector.ts, existing personhood tests and docs; no persisted state changes | - |
 | UTL-01 | AVAILABLE | - | - | - | - | 9.3 stormwater catchments, inlets, detention and outfalls; 9.4 power generation, grid and outages | - |
 | UTL-02 | AVAILABLE | - | - | - | - | 9.5 telecom coverage and capacity; explicit pipes and wires | - |
 | UTL-03 | AVAILABLE | - | - | - | - | Shared intake allocation audit shipped. Remaining: Broader source policy, drought and utility behavior. | See completed claim 12830. |
