@@ -136,17 +136,28 @@ mod tests {
         ProfitRate::new(share, false).unwrap()
     }
 
-    /// The same city with and without the tax, after the next settlement of all books.
+    /// The same city with and without the tax, after the first settlement in which a firm
+    /// has a profit.
     fn both() -> [City; 2] {
-        [0.2, 0.0].map(|share| {
-            let mut city = City::living().ok().unwrap();
-            city.set_profit_tax(rate(share));
-            let end = (city.tick / 250 + 1) * 250;
-            while city.tick < end {
-                city.step().unwrap();
+        let mut free = City::living().ok().unwrap();
+        loop {
+            while !(free.tick + 1).is_multiple_of(250) {
+                free.step().unwrap();
             }
-            city
-        })
+            let mut taxed = again(&free);
+            taxed.set_profit_tax(rate(0.2));
+            free.step().unwrap();
+            let books = free.economy().firms().filter_map(|firm| firm.account);
+            if books.map(|account| profit(&account.last)).any(|it| it > 0) {
+                taxed.step().unwrap();
+                return [taxed, free];
+            }
+            assert!(free.tick < 3_000, "no firm has a profit");
+        }
+    }
+
+    fn again(city: &City) -> City {
+        City::load(&serde_json::to_vec(&city.saved()).unwrap()).unwrap()
     }
 
     #[test]
@@ -225,12 +236,12 @@ mod tests {
         let mut city = City::living().ok().unwrap();
         assert!(city.saved().city.profit_tax.is_none());
         city.set_profit_tax(ProfitRate::new(0.1, true).unwrap());
-        for _ in 0..60 {
+        for _ in 0..1_500 {
             city.step().unwrap();
         }
-        let mut loaded = City::load(&serde_json::to_vec(&city.saved()).unwrap()).unwrap();
+        let mut loaded = again(&city);
         assert_eq!(loaded.profit_tax(), city.profit_tax());
-        for _ in 0..500 {
+        for _ in 0..1_000 {
             city.step().unwrap();
             loaded.step().unwrap();
         }

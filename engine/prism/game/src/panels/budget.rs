@@ -167,6 +167,7 @@ impl Category {
             | "Road toll revenue"
             | "Water charges"
             | "Room tax"
+            | "Profit tax"
             | "Climate agreement"
             | TICKETS
             | stadium::TICKETS

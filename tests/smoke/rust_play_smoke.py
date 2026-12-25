@@ -1504,6 +1504,30 @@ def check_bonds(game) -> None:
     page.get_by_test_id("tab-budget").click()
 
 
+def check_profit_tax(game) -> None:
+    """Players set a tax on profits and see who would pay."""
+    page = game.page
+    page.get_by_test_id("tab-budget").click()
+    status = page.get_by_test_id("profit-status")
+    assert "profitTax" not in game.save()
+    share = page.get_by_test_id("profit-tax")
+    share.select_option("0.2")
+    expect(page.locator("#notification")).to_contain_text("Firms pay 20% of their profits.")
+    page.get_by_test_id("profit-relief").select_option("spared")
+    expect(page.locator("#notification")).to_contain_text("New firms pay no profit tax at first.")
+    expect(status).to_contain_text("New firms pay nothing for 10 months.")
+    save = game.save()
+    assert save["profitTax"] == {"rate": 0.2, "sparesNew": True, "collected": 0}
+    game.load(save)
+    expect(share).to_have_value("0.2")
+    expect(page.get_by_test_id("profit-relief")).to_have_value("spared")
+    page.get_by_test_id("profit-relief").select_option("none")
+    share.select_option("0")
+    expect(page.locator("#notification")).to_contain_text("Firms pay no tax on profits.")
+    assert "profitTax" not in game.save()
+    page.get_by_test_id("tab-budget").click()
+
+
 def check_water_charges(game) -> None:
     """Homes pay for their water, and the city gets the money each month."""
     page = game.page
@@ -1647,6 +1671,7 @@ def main() -> None:
         check_opinion(game)
         check_bonds(game)
         check_water_charges(game)
+        check_profit_tax(game)
         check_breakdowns(game)
         check_saves(game)
         check_road_alerts(game)

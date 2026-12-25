@@ -2,11 +2,12 @@
 
 use std::str::FromStr;
 
+use prism_city::profit_tax::ProfitRate;
 use prism_city::services::Department;
 use prism_domain::compat::city_save::ByZone;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
-use prism_game::panels::{bonds, budget, elections, water};
+use prism_game::panels::{bonds, budget, elections, profit_tax, water};
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
 use crate::app::App;
@@ -21,6 +22,8 @@ const OPEN: &str = "open";
 const ON_CALL: &str = "on-call";
 /// The choice that vaccinates people.
 const OFFERED: &str = "offered";
+/// The choice that spares new firms the tax on profits.
+const SPARED: &str = "spared";
 const ZONES: [&str; 3] = ["residential", "commercial", "industrial"];
 const COMPARISON: &str = "[data-tax-scenario]";
 const STATUS: &str = "[data-tax-scenario-status]";
@@ -113,6 +116,10 @@ impl App {
         );
         let price = self.city.water_charges().price();
         page::set_value("[data-water-price]", &plain(price));
+        let rate = self.city.profit_tax().rate();
+        page::set_value("[data-profit-tax]", &plain(rate.share()));
+        let relief = if rate.spares_new() { SPARED } else { "none" };
+        page::set_value("[data-profit-relief]", relief);
         for (zone, rate) in rates_by_name(self.city.taxes().rates()) {
             page::set_value(&format!(r#"[data-tax="{zone}"]"#), &percent(rate));
         }
@@ -145,6 +152,7 @@ impl App {
         }
         let city = &self.city;
         page::write("[data-water-status]", &water::status(city));
+        page::write("[data-profit-status]", &profit_tax::status(city));
         page::write("[data-bond-status]", &bonds::status(city));
         let (amount, months) = bond_wish();
         let offer = bonds::offer(city, amount, months);
@@ -262,6 +270,10 @@ impl App {
             self.set_toll(field);
         } else if field.has_attribute("data-water-price") {
             self.set_water_price(field);
+        } else if field.has_attribute("data-profit-tax") {
+            self.set_profit_rate(field);
+        } else if field.has_attribute("data-profit-relief") {
+            self.set_profit_relief(field);
         } else if field.has_attribute("data-cooling-centers") {
             self.set_cooling_centers(field);
         } else if field.has_attribute("data-clean-power") {
@@ -413,6 +425,43 @@ impl App {
             Ok(()) => Ok(format!(
                 "Everyone now pays ${price:.2} for each unit of water."
             )),
+        };
+        self.edited();
+        self.show_bonds();
+        self.tell(result);
+    }
+
+    fn set_profit_rate(&mut self, field: &Element) {
+        let Ok(share) = page::value_of(field).parse::<f64>() else {
+            return;
+        };
+        let spares_new = self.city.profit_tax().rate().spares_new();
+        let text = if share == 0.0 {
+            "Firms pay no tax on profits.".to_owned()
+        } else {
+            format!("Firms pay {}% of their profits.", percent(share))
+        };
+        self.set_profit_tax(share, spares_new, text);
+    }
+
+    fn set_profit_relief(&mut self, field: &Element) {
+        let spares_new = page::value_of(field) == SPARED;
+        let share = self.city.profit_tax().rate().share();
+        let text = if spares_new {
+            "New firms pay no profit tax at first."
+        } else {
+            "New firms pay profit tax like all others."
+        };
+        self.set_profit_tax(share, spares_new, text.to_owned());
+    }
+
+    fn set_profit_tax(&mut self, share: f64, spares_new: bool, text: String) {
+        let result = match ProfitRate::new(share, spares_new) {
+            Err(_) => Err("Profit tax rejected"),
+            Ok(rate) => {
+                self.city.set_profit_tax(rate);
+                Ok(text)
+            }
         };
         self.edited();
         self.show_bonds();

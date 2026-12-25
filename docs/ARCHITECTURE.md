@@ -553,6 +553,14 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `Carbon` (`engine/prism/city/src/carbon.rs`) owns the count of traffic since the last settlement, the footprint of the last month, the share of clean power and the climate agreement. It has no power or traffic of its own: `city/src/city/carbon.rs` reads how full `Traffic` says that streets are after each tick, and what `Supply` served when a month ends. `budget::settle` posts what the region pays as "Climate agreement"; clean power and what the city pays the region are operating costs. See [Carbon policies](ENV06_CARBON_POLICIES.md).
 
+## Profits of firms
+
+`Stocks` of a firm says what its goods cost, and `Ledger` in `engine/prism/city/src/economy/accounts.rs` compares that at each settlement with the settlement before, which `Account::stock` remembers. Only goods that are gone are a cost, for the profit and for the health of the firm. Money still moves when goods arrive. Shops sell at `shop_price`, which only `stocks.rs` knows. See [Profits of firms](SIMULATION.md#profits-of-firms).
+
+## Profit tax
+
+`ProfitTax` in `engine/prism/city/src/profit_tax.rs` owns the rate, whether new firms are spared, and the money that the treasury has not got yet. `Ledger` takes the tax when it settles the books of a firm, and returns the sum to the city, which hands it to the treasury at the end of the month. The panel reads `City::forecast_profit_tax` and changes nothing. See [Profit tax](ECO04_PROFIT_TAX.md).
+
 ## Water charges
 
 `WaterCharges` (`engine/prism/city/src/water_charges.rs`) owns the price of water and the money that the treasury has not got yet. The water pass owns what each building gets, and stays the only record of it. After each pass, `city/src/city/water_charges.rs` multiplies readings by the price. `Households` takes the money from savings, and `Ledger` from the cash of firms; both lend what lacks. `budget::settle` credits the sum as "Water charges" once a month. See [Water charges](UTL09_WATER_CHARGES.md).
