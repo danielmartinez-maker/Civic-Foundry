@@ -3,6 +3,7 @@
 //! 1 is a cell of the map. `x` runs east, `y` north and `z` up, and the middle of the cell in
 //! column 3 and row 5 is at 3 and -5.
 
+pub mod beyond;
 pub mod camera;
 pub mod land;
 pub mod lists;
