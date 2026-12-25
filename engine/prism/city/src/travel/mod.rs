@@ -157,6 +157,8 @@ pub(crate) struct Places {
     pub homes: Vec<usize>,
     pub workplaces: Vec<usize>,
     pub shops: Vec<usize>,
+    /// With their guests, by cell.
+    pub hotels: Vec<(usize, f64)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -168,6 +170,8 @@ struct PersonTrip {
     weight: f64,
     purpose: Purpose,
     departed: u64,
+    /// Reports are about residents only.
+    is_visitor: bool,
 }
 
 impl PersonTrip {
@@ -545,6 +549,7 @@ impl Travel {
                 weight,
                 purpose,
                 departed: tick,
+                is_visitor: false,
             });
             self.next_trip += 1;
         };
@@ -570,6 +575,24 @@ impl Travel {
                 add(home, &places.shops, weight, Purpose::Shopping);
             }
         }
+        if !places.shops.is_empty() {
+            for &(hotel, guests) in &places.hotels {
+                let shop = self.random.next_below(places.shops.len() as u32);
+                if guests <= 0.0 || self.next_trip >= MAX_SAFE_INTEGER as u64 {
+                    continue;
+                }
+                trips.push(PersonTrip {
+                    number: Number(self.next_trip),
+                    origin: hotel,
+                    destination: places.shops[shop],
+                    weight: guests,
+                    purpose: Purpose::Shopping,
+                    departed: tick,
+                    is_visitor: true,
+                });
+                self.next_trip += 1;
+            }
+        }
         trips.sort_by_key(|trip| trip.number);
         trips
     }
@@ -578,13 +601,16 @@ impl Travel {
         let doors = [trip.origin, trip.destination].map(|cell| scene.streets.doors(cell));
         let ends = scene.streets.network.connect(&doors[0], &doors[1]);
         let mut decide = |mode, cost| {
-            self.note(SavedDecision {
-                mode,
-                traveler_weight: trip.weight,
-                purpose: trip.purpose.into(),
-                chosen_cost: cost,
-                expected_wait_ticks: 0.0,
-            });
+            self.note(
+                &trip,
+                SavedDecision {
+                    mode,
+                    traveler_weight: trip.weight,
+                    purpose: trip.purpose.into(),
+                    chosen_cost: cost,
+                    expected_wait_ticks: 0.0,
+                },
+            );
         };
         let Some([start, end]) = ends else {
             decide(TravelMode::Unmet, f64::INFINITY);
@@ -642,21 +668,27 @@ impl Travel {
             let average = |value: fn(&Choice) -> f64| {
                 picks().fold(0.0, |sum, (pick, weight)| sum + value(pick) * weight) / weight
             };
-            self.note(SavedDecision {
-                mode,
-                traveler_weight: weight,
-                purpose: trip.purpose.into(),
-                chosen_cost: if mode == TravelMode::Unmet {
-                    f64::INFINITY
-                } else {
-                    average(|pick| pick.cost)
+            self.note(
+                &trip,
+                SavedDecision {
+                    mode,
+                    traveler_weight: weight,
+                    purpose: trip.purpose.into(),
+                    chosen_cost: if mode == TravelMode::Unmet {
+                        f64::INFINITY
+                    } else {
+                        average(|pick| pick.cost)
+                    },
+                    expected_wait_ticks: average(|pick| pick.wait),
                 },
-                expected_wait_ticks: average(|pick| pick.wait),
-            });
+            );
         }
     }
 
-    fn note(&mut self, decision: SavedDecision) {
+    fn note(&mut self, trip: &PersonTrip, decision: SavedDecision) {
+        if trip.is_visitor {
+            return;
+        }
         self.decisions.push_back(decision);
         while self.decisions.len() > MEMORY {
             self.decisions.pop_front();

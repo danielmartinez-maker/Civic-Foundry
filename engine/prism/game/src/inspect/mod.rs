@@ -7,6 +7,7 @@ pub mod district;
 pub mod editors;
 mod ground;
 mod homes;
+mod hotel;
 pub mod journey;
 pub mod parcel;
 mod park;
@@ -58,6 +59,9 @@ pub fn cell(city: &mut City, cell: usize) -> Inspection {
     }
     if city.parks().at(cell).is_some() {
         return park::park(city, cell);
+    }
+    if city.hotels().at(cell).is_some() {
+        return hotel::hotel(city, cell);
     }
     match city.roads().cells()[cell] {
         Some(road) => ground::road(city, cell, road),

@@ -285,6 +285,7 @@ impl City {
             || self.services.at(cell).is_some()
             || self.transit.is_at(cell)
             || self.parks.at(cell).is_some()
+            || self.hotels.at(cell).is_some()
     }
 
     fn plot(

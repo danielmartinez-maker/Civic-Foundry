@@ -16,6 +16,7 @@ use crate::elections::{SavedCampaign, SavedElection};
 use crate::error::P2AError;
 use crate::flu::SavedFlu;
 use crate::goals::SavedGoals;
+use crate::hotels::SavedHotels;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use crate::js_math::MAX_SAFE_INTEGER;
 use crate::obstructions::{SavedObstructions, SavedWear};
@@ -203,6 +204,9 @@ pub struct SavedCity {
     /// Absent if there are no parks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parks: Option<Vec<SavedPark>>,
+    /// Absent if there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hotels: Option<SavedHotels>,
     /// Absent if the city owes nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bonds: Option<Vec<SavedBond>>,
@@ -748,6 +752,9 @@ pub struct Settlement {
     /// Absent if there was none.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub water_revenue: f64,
+    /// Absent if there was none.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub room_tax_revenue: f64,
     pub paid_operating_cost: f64,
     pub unpaid_operating_cost: f64,
     /// What was due on bonds. Absent if it was nothing.
@@ -1376,6 +1383,7 @@ pub struct ImportedCity {
     pub buildings: Vec<Building>,
     pub utilities: SavedUtilities,
     pub parks: Vec<SavedPark>,
+    pub hotels: Option<SavedHotels>,
     pub bonds: Vec<SavedBond>,
     pub elections: Vec<SavedElection>,
     pub campaign: Option<SavedCampaign>,
@@ -1662,6 +1670,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         buildings: save.buildings_v2,
         utilities,
         parks: save.parks.unwrap_or_default(),
+        hotels: save.hotels,
         bonds: save.bonds.unwrap_or_default(),
         elections: save.elections.unwrap_or_default(),
         campaign: save.campaign,

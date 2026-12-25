@@ -5,6 +5,7 @@ use std::ops::RangeInclusive;
 use prism_city::city::{
     BuildRoadRefusal, City, ClearRefusal, PlaceDepotRefusal, PlaceRefusal, PlaceUtilityRefusal,
 };
+use prism_city::hotels::HotelKind;
 use prism_city::junctions::{ControlRefusal, controllable};
 use prism_city::parks::ParkKind;
 use prism_city::roads::{RoadKind, RoadRefusal};
@@ -34,6 +35,7 @@ pub enum Tool {
     Utility(UtilityKind),
     Service(ServiceKind),
     Park(ParkKind),
+    Hotel(HotelKind),
     Stop(StopKind),
     Depot(DepotKind),
     Bulldoze,
@@ -58,7 +60,7 @@ const fn spec(tool: Tool, id: &'static str, label: &'static str, key: char) -> T
 }
 
 /// In the order of the toolbar.
-pub const TOOLS: [ToolSpec; 28] = [
+pub const TOOLS: [ToolSpec; 30] = [
     spec(Tool::Inspect, "inspect", "Inspect", 'I'),
     spec(Tool::Road(RoadKind::Local), "road-local", "Local road", 'R'),
     spec(
@@ -172,6 +174,13 @@ pub const TOOLS: [ToolSpec; 28] = [
         "Sports court",
         'O',
     ),
+    spec(Tool::Hotel(HotelKind::Hotel), "hotel", "Hotel", 'H'),
+    spec(
+        Tool::Hotel(HotelKind::GrandHotel),
+        "hotel-grand",
+        "Grand hotel",
+        'N',
+    ),
     spec(
         Tool::Stop(StopKind::SurfaceStop),
         "transit-stop",
@@ -221,6 +230,9 @@ pub fn apply(city: &mut City, tool: Tool, cell: usize) -> Result<(), &'static st
         Tool::Park(kind) => city
             .place_park(kind, x, y)
             .map_err(|refusal| place_refusal(refusal, "no more parks")),
+        Tool::Hotel(kind) => city
+            .place_hotel(kind, x, y)
+            .map_err(|refusal| place_refusal(refusal, "no more hotels")),
         Tool::Stop(kind) => city
             .place_stop(kind, x, y)
             .map_err(|refusal| place_refusal(refusal, "transit stop ID space exhausted")),

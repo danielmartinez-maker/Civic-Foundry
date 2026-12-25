@@ -232,7 +232,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | HLT-04 | AVAILABLE | - | - | - | - | pharmaceuticals; staffing credentials | - |
 | HLT-05 | AVAILABLE | - | - | - | - | insurance/coverage; mental health | - |
 | HLT-06 | AVAILABLE | - | - | - | - | public health surveillance | - |
-| TOU-01 | CLAIMED | 97985 | Claude | 2026-12-25T00:56:31Z | feature/tou-01-97985-hotels-visitors | Hotels and visitors in the Rust game. Players build hotels beside roads. Visitors arrive by road from outside the city, by how much there is to see and how well streets and utilities work, stay for some days in the rooms, travel between hotel and city, and spend money in shops. The city gets a tax on rooms. Visitors are never counted as residents. Saves get optional fields only, without a new format. Out of scope: events, conventions, stadiums, venues and arrivals by train or plane. | - |
+| TOU-01 | IN_PROGRESS | 97985 | Claude | 2026-12-25T00:56:31Z | feature/tou-01-97985-hotels-visitors | Hotels and visitors in the Rust game. Players build hotels beside roads. Visitors arrive by road from outside the city, by how much there is to see and how well streets and utilities work, stay for some days in the rooms, travel between hotel and city, and spend money in shops. The city gets a tax on rooms. Visitors are never counted as residents. Saves get optional fields only, without a new format. Out of scope: events, conventions, stadiums, venues and arrivals by train or plane. | - |
 | TOU-02 | AVAILABLE | - | - | - | - | conventions; stadiums and clubs | - |
 | TOU-03 | AVAILABLE | - | - | - | - | event calendars; ticket pricing | - |
 | TOU-04 | AVAILABLE | - | - | - | - | venue economics; seasonal peaks | - |

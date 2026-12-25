@@ -1353,6 +1353,10 @@ kbd {
   --tile: #6fd06a;
 }
 
+.tool-tile[data-group="hotels"] {
+  --tile: #ffc7a0;
+}
+
 .tool-tile[data-group="transit"] {
   --tile: var(--violet);
   --tile-ink: var(--cream);

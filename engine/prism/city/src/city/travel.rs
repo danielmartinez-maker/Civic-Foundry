@@ -33,6 +33,11 @@ impl City {
             homes: cells(|zone| zone == ZoneKind::Residential),
             workplaces: cells(|zone| zone != ZoneKind::Residential),
             shops: cells(|zone| zone == ZoneKind::Commercial),
+            hotels: self
+                .hotels
+                .list()
+                .map(|(cell, it)| (cell, f64::from(it.guests())))
+                .collect(),
         };
         let people = People {
             population: self.population,

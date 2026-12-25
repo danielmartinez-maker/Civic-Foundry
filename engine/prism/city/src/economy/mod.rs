@@ -86,6 +86,8 @@ pub struct Surroundings<'a> {
     pub sites: &'a [Site],
     pub buildings: &'a Buildings,
     pub population: f64,
+    /// How much more shops can sell because of visitors, from 1.
+    pub visitor_spending: f64,
     /// Everyone who has a home, by building in the order of names.
     pub pools: &'a dyn Fn() -> Vec<Pool>,
     /// Residents who work for the city.
@@ -462,7 +464,7 @@ impl Economy {
         if is_shift {
             self.fill_jobs(tick, input, around);
             self.unemployment.observe(tick, self.employment.unemployed);
-            self.work(input, around.population);
+            self.work(input, around);
         } else if self.civic_staff != civic(around).civic {
             self.fill_jobs(tick, input, around);
         }
@@ -643,7 +645,7 @@ impl Economy {
                 _ => f64::max(0.0, 1.0 - self.employment.unemployment_rate),
             },
             accessibility: input.person_accessibility,
-            local_demand: local_demand(around.population),
+            local_demand: local_demand(around.population) * around.visitor_spending,
             tax_rate: input.tax_rate,
         };
         let founders = self.firms.values();
@@ -765,12 +767,12 @@ impl Economy {
         self.clearing = Some(clearing);
     }
 
-    fn work(&mut self, input: &EconomyInput, population: f64) {
+    fn work(&mut self, input: &EconomyInput, around: &Surroundings) {
         let conditions = Conditions {
             utility_ratio: input.utility_ratio,
             service_ratio: input.service_ratio,
             attendance: input.attendance,
-            local_demand: local_demand(population),
+            local_demand: local_demand(around.population) * around.visitor_spending,
         };
         let totals = &mut self.totals;
         for firm in self.firms.values_mut().filter(|firm| firm.is_open()) {
@@ -1672,6 +1674,7 @@ mod supplier_index_tests {
             sites: &[],
             buildings: &buildings,
             population: 0.0,
+            visitor_spending: 1.0,
             pools: &Vec::new,
             civic_staff: 0,
             import_limits: &|_, _| None,

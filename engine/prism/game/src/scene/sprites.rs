@@ -6,6 +6,7 @@ use prism_city::building_types::{Definition, Intensity};
 use prism_city::buildings::LotBuilding;
 use prism_city::city::City;
 use prism_city::city::on_street::{Ahead, Fleet, OnStreet};
+use prism_city::hotels::HotelKind;
 use prism_city::obstructions::Severity;
 use prism_city::roads::RoadKind;
 use prism_city::signals::Control;
@@ -455,6 +456,14 @@ impl Stand<'_> {
             }
             all.push((false, name.to_owned(), sprite));
         };
+        for (cell, hotel) in self.city.hotels().list() {
+            let height = match hotel.kind {
+                HotelKind::Hotel => 27.0,
+                HotelKind::GrandHotel => 38.0,
+            };
+            let kind = Kind::Hotel(hotel.kind);
+            add("hotel", &self.place(cell), kind, cell, Block::Civic, height);
+        }
         for service in self.city.services().list() {
             let kind = Kind::Civic(Civic::Service(service.definition.kind));
             add("civic", &service.id, kind, service.cell, Block::Civic, 30.0);
@@ -535,6 +544,7 @@ impl Stand<'_> {
         taken.extend(city.utilities().list().iter().map(|it| it.cell));
         taken.extend(city.transit().fleet().depots().values().map(|it| it.cell));
         taken.extend(city.parks().list().map(|it| it.0));
+        taken.extend(city.hotels().list().map(|it| it.0));
         let forest = self.art.of(Kind::Plant(Plant::Large));
         let mut all = Vec::new();
         for (cell, road) in city.roads().cells().iter().enumerate() {

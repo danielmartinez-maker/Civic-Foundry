@@ -3,6 +3,7 @@
 use prism_city::bonds::TERMS;
 use prism_city::city::City;
 use prism_city::economy::names::Number;
+use prism_city::hotels::HOTELS;
 use prism_city::parks::PARKS;
 use prism_city::services::DEPARTMENTS;
 use prism_city::utilities::UtilityKind;
@@ -20,11 +21,12 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 24] = [
+const EDITS: [(&str, Edit); 25] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
     ("park", build_park),
+    ("hotel", build_hotel),
     ("line", add_line),
     ("line stop", change_line),
     ("line service", serve_line),
@@ -125,8 +127,8 @@ fn use_tool(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome 
 }
 
 /// Where there is room, or none for the wrong places that players try.
-fn build_park(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
-    let kind = pick(random, &PARKS).ok_or("no kind")?;
+/// A cell beside a road where something can stand, or now and then any cell.
+fn site(city: &City, random: &mut SeededRandom, cell: usize) -> Result<(f64, f64), String> {
     let is_free = |it: usize| {
         let mut sides = city.world.terrain().grid.sides(it);
         let is_road = |it: usize| city.roads().cells()[it].is_some();
@@ -138,8 +140,19 @@ fn build_park(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcom
         next(city, cell, is_free)?
     };
     let width = city.world.terrain().grid.width;
-    let (x, y) = ((at % width) as f64, (at / width) as f64);
+    Ok(((at % width) as f64, (at / width) as f64))
+}
+
+fn build_park(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
+    let kind = pick(random, &PARKS).ok_or("no kind")?;
+    let (x, y) = site(city, random, cell)?;
     city.place_park(kind, x, y).map_err(refusal)
+}
+
+fn build_hotel(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
+    let kind = pick(random, &HOTELS).ok_or("no kind")?;
+    let (x, y) = site(city, random, cell)?;
+    city.place_hotel(kind, x, y).map_err(refusal)
 }
 
 fn sculpt(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {

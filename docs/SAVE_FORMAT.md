@@ -79,6 +79,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Campaigns.** `campaign` is the mayor's campaign for the next election: the `tick` when it began and its `topic`, one of `work`, `homes`, `safety`, `health`, `schools`, `waste`, `supply`, `travel`, `parks` and `taxes`. A city without one leaves it out, and it ends on election day. A save is invalid if the topic is another, or if the tick is later than that of the save, before the last election day, or more than 300 ticks before the next one. See [Election campaigns](POL03_CAMPAIGNS.md).
 
+<a id="hotels"></a>
+
+**Hotels.** `hotels` has the `buildings` that players built, by cell: `x`, `y`, `kind` (`hotel` or `grand-hotel`) and `guests`, two whole numbers: who came in the latest 10 ticks, and who came in the 10 before and leaves next. `collected` is the room tax since the last settlement. A save without the field has no hotels, and a city without hotels and without tax to settle leaves it out. A save is invalid if a hotel is off the map, on a road, on ground where nothing can be built, on a zone, on something else that stands there or in the same cell as another hotel, if it has more guests than room, or if the tax is negative or not a finite number. A settlement has `roomTaxRevenue` only if there was any. See [Hotels and visitors](TOU01_HOTELS.md).
+
 ## Road tolls
 
 ```ts

@@ -365,6 +365,10 @@ The live core registers the `civic-institutions-consistent` kernel invariant in 
 
 `Parks` in `engine/prism/city/src/parks.rs` is the only authority on where parks are. Who walks to them and what they are worth is derived each time from the parks, the streets, the residents and the share of the bills that is paid. Land prices, homes and the monthly settlement read that; nothing else writes to it. See [Parks](PUB01_PARKS.md).
 
+## Hotels and visitors (TOU-01)
+
+`Hotels` in `engine/prism/city/src/hotels.rs` is the only authority on where hotels are, how many guests they have and the room tax they owe. How many visitors want to come is derived each time from shops, parks, residents, utilities and how well people get around. `city/src/city/visitors.rs` does that and hands their cars to `Traffic`. The economy gets one factor for what guests buy, and the monthly settlement takes the tax. Visitors are never part of the population or its households. See [Hotels and visitors](TOU01_HOTELS.md).
+
 ## Fire prevention (CIV-03)
 
 Fire risk is a derived read model owned by `ServiceDemandSystem` (in `src/simulation/services/ServiceDemandSystem.ts`), because that system owns the fire-load inputs it is derived from. `assessFireRisk` scores one building 0..1 from existing authoritative state only: zone/use (weight 0.35; zone base blended with the building definition's `riskWeight`), residential occupancy (0.20, the same occupancy factor the fire load uses; non-residential use intensity rides the zone/use term), building age (0.20, saturating at 40 years on the life-cycle calendar of 50-tick months, 600 ticks/year — not the development-finance amortization convention), unresolved fire severity (0.15, saturating at 1), and fire-access gap (0.10). Bands are low below 0.30, moderate below 0.55, high from 0.55, and every assessment names its factor contributions in descending order. `assessFireRisks` derives the citywide map for occupied buildings in code-unit id order; `rankFireInspectionPriorities` is the prevention queue — score descending, ties by building id in code-unit order — with no persisted inspection state.

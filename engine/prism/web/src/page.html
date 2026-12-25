@@ -673,6 +673,7 @@
           <button type="button" data-filter="utilities" aria-pressed="false">Utilities</button>
           <button type="button" data-filter="services" aria-pressed="false">Services</button>
           <button type="button" data-filter="parks" aria-pressed="false">Parks</button>
+          <button type="button" data-filter="hotels" aria-pressed="false">Hotels</button>
           <button type="button" data-filter="transit" aria-pressed="false">Transit</button>
         </div>
         <button type="button" class="plate-btn undo" data-do="undo" data-testid="undo" aria-label="Nothing to undo (Ctrl+Z)" data-tooltip="Nothing to undo (Ctrl+Z)" disabled><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 4L3 9l5 5"/><path d="M3 9h11a6 6 0 0 1 0 12h-3"/></svg>Undo</button>
@@ -755,6 +756,15 @@
           </div>
           <span class="tool-group-label">Parks</span>
         </div>
+        <div class="tool-group" data-group="hotels">
+          <div class="tool-group-tiles">
+            <button class="tool-tile" data-tool="hotel" data-group="hotels" data-testid="tool-hotel" aria-label="Hotel (H)" aria-describedby="tool-help-hotel" data-tooltip="Hotel (H). $45,000. Rooms for 40 visitors, who spend money in shops and pay room tax." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 18V6M3 15h18v3M21 15v-2a3 3 0 00-3-3h-8v5"/><circle cx="6.5" cy="11.5" r="1.8"/></svg><kbd>H</kbd><span class="tool-label">Hotel</span></button>
+            <span id="tool-help-hotel" class="sr-only">$45,000. Rooms for 40 visitors, who spend money in shops and pay room tax.</span>
+            <button class="tool-tile" data-tool="hotel-grand" data-group="hotels" data-testid="tool-hotel-grand" aria-label="Grand hotel (N)" aria-describedby="tool-help-hotel-grand" data-tooltip="Grand hotel (N). $110,000. Rooms for 120 visitors." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 21V4h12v17M4 21h16"/><path d="M9.5 8h1M13.5 8h1M9.5 12h1M13.5 12h1M10.5 21v-4h3v4"/></svg><kbd>N</kbd><span class="tool-label">Grand hotel</span></button>
+            <span id="tool-help-hotel-grand" class="sr-only">$110,000. Rooms for 120 visitors.</span>
+          </div>
+          <span class="tool-group-label">Hotels</span>
+        </div>
         <div class="tool-group" data-group="transit">
           <div class="tool-group-tiles">
             <button class="tool-tile" data-tool="transit-stop" data-group="transit" data-testid="tool-transit-stop" aria-label="Transit stop (T)" aria-describedby="tool-help-transit-stop" data-tooltip="Transit stop (T). Place a bus, BRT or tram stop on a vacant buildable tile next to a road." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="3" width="16" height="14" rx="3"/><path d="M4 10h16M8 17v3M16 17v3"/><circle cx="8" cy="13.5" r=".6"/><circle cx="16" cy="13.5" r=".6"/></svg><kbd>T</kbd><span class="tool-label">Transit stop</span></button>
@@ -770,8 +780,8 @@
         </div>
         <div class="tool-group" data-group="demolish">
           <div class="tool-group-tiles">
-            <button class="tool-tile" data-tool="bulldoze" data-group="demolish" data-testid="tool-bulldoze" aria-label="Bulldoze (B)" aria-describedby="tool-help-bulldoze" data-tooltip="Bulldoze (B). Click to clear a road, zone, building or park." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 15h9v-5H7l-2 3"/><path d="M12 12h3l5-5.5"/><path d="M17.5 4.5l4 3.5-2.5 2.6"/><rect x="2.5" y="15.5" width="11" height="4.5" rx="2.25"/></svg><kbd>B</kbd><span class="tool-label">Bulldoze</span></button>
-            <span id="tool-help-bulldoze" class="sr-only">Click to clear a road, zone, building or park.</span>
+            <button class="tool-tile" data-tool="bulldoze" data-group="demolish" data-testid="tool-bulldoze" aria-label="Bulldoze (B)" aria-describedby="tool-help-bulldoze" data-tooltip="Bulldoze (B). Click to clear a road, zone, building, park or hotel." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 15h9v-5H7l-2 3"/><path d="M12 12h3l5-5.5"/><path d="M17.5 4.5l4 3.5-2.5 2.6"/><rect x="2.5" y="15.5" width="11" height="4.5" rx="2.25"/></svg><kbd>B</kbd><span class="tool-label">Bulldoze</span></button>
+            <span id="tool-help-bulldoze" class="sr-only">Click to clear a road, zone, building, park or hotel.</span>
           </div>
           <span class="tool-group-label">Clear</span>
         </div>

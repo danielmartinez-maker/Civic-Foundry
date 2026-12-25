@@ -240,10 +240,12 @@ fn built(city: &City) -> impl Iterator<Item = usize> {
     let plants = city.utilities().list().iter().map(|it| it.cell);
     let depots = city.transit().fleet().depots().values().map(|it| it.cell);
     let parks = city.parks().list().map(|(cell, _)| cell);
+    let hotels = city.hotels().list().map(|(cell, _)| cell);
     lots.chain(services)
         .chain(plants)
         .chain(depots)
         .chain(parks)
+        .chain(hotels)
 }
 
 /// Goes through `b` and `c`, whose neighbors are `a` and `d`, without a bend.
