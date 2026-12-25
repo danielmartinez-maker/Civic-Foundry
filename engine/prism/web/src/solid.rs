@@ -162,6 +162,11 @@ impl Solid {
     }
 }
 
+/// The zoom at which the flat map shows things as large as a camera in 3D.
+fn flat_zoom(middle: Point, distance: f32) -> f64 {
+    middle.y * 2.0 / (CELL_PIXELS * f64::from(distance))
+}
+
 /// Changes between the flat map and 3D.
 pub fn toggle(app: &Shared) {
     let Ok(mut state) = app.try_borrow_mut() else {
@@ -308,7 +313,7 @@ impl App {
         for _ in 0..(to.quarter() + 4 - at.turn()) % 4 {
             self.show.rotate(true, middle);
         }
-        let zoom = middle.y * 2.0 / (CELL_PIXELS * f64::from(to.distance()));
+        let zoom = flat_zoom(middle, to.distance());
         self.show.camera.zoom_by(zoom / at.zoom(), middle);
         let target = Point::new(f64::from(focus.x), f64::from(-focus.y));
         let lay = self.lay();
@@ -429,6 +434,22 @@ impl App {
     pub fn solid_camera(&self) -> Option<Camera> {
         let solid = self.solid.as_ref().filter(|_| self.is_solid);
         solid.map(Solid::camera)
+    }
+
+    /// The zoom at which the flat map is about as near as the city in 3D, while that shows.
+    pub fn solid_nearness(&self) -> Option<f64> {
+        let camera = self.solid_camera()?;
+        Some(flat_zoom(self.middle(), camera.distance()))
+    }
+
+    /// Finds where places are in the picture, from -1 on the left and at the top to 1.
+    pub fn solid_finder(&self) -> Option<impl Fn(Point) -> Option<(f64, f64)>> {
+        let solid = self.solid.as_ref().filter(|_| self.is_solid)?;
+        let find = solid.view.finder(solid.screen.aspect());
+        Some(move |at: Point| {
+            let at = find(at.x, at.y)?;
+            Some((f64::from(at.x), f64::from(-at.y)))
+        })
     }
 
     /// Finds where the label of a cell goes, and how wide the cell is there.

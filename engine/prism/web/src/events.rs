@@ -97,6 +97,20 @@ pub fn wire(app: &Shared) -> Result<(), JsValue> {
     };
     on(app, &page::window(), "keydown", keys)?;
 
+    for name in ["pointerup", "keydown"] {
+        on(app, &page::window(), name, |app: &mut App, _: &Event| {
+            app.sound.wake();
+        })?;
+    }
+    on(
+        app,
+        &page::document(),
+        "visibilitychange",
+        |app: &mut App, _: &Event| {
+            app.sound.follow_page();
+        },
+    )?;
+
     let root: Element = page::find("#app").ok_or("no place for the game")?;
     let clicked = app.clone();
     let options = AddEventListenerOptions::new();
@@ -257,6 +271,10 @@ fn change(app: &mut App, control: &Element) {
         if list.id() == "daylight" {
             app.is_always_day = list.value() == storage::ALWAYS_DAY;
             storage::keep_daylight(app.is_always_day);
+            return;
+        }
+        if list.id() == "volume" {
+            app.choose_volume(&list.value());
             return;
         }
         if list.id() == "layer-colors" {
