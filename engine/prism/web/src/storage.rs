@@ -8,7 +8,7 @@ use prism_game::reading::{Contrast, Size};
 use prism_game::scene::palette::Colors;
 use prism_game::sound::Volume;
 use wasm_bindgen::{JsCast, JsValue};
-use web_sys::Storage as BrowserStorage;
+use web_sys::{ReadableStream, ReadableStreamDefaultReader, Storage as BrowserStorage};
 
 use crate::app::Shared;
 use crate::hud::Mood;
@@ -186,6 +186,33 @@ pub fn keep_muted_news(muted: &Muted) {
 
 /// Sends bytes through a `CompressionStream` or `DecompressionStream`.
 pub async fn through(bytes: &[u8], stream: &str) -> Result<Vec<u8>, JsValue> {
+    let out = web_sys::Response::new_with_opt_readable_stream(Some(&pipe(bytes, stream)?))?;
+    let buffer = JsFuture::from(out.array_buffer()?).await?;
+    Ok(Uint8Array::new(&buffer).to_vec())
+}
+
+/// Unpacks bytes that anyone may have made. `None` if more than `most` bytes come out, of
+/// which it reads no more: a small file can hold more than the browser has room for.
+pub async fn unpack_at_most(bytes: &[u8], most: usize) -> Result<Option<Vec<u8>>, JsValue> {
+    let out = pipe(bytes, "DecompressionStream")?;
+    let reader: ReadableStreamDefaultReader = out.get_reader().dyn_into()?;
+    let mut all = Vec::new();
+    loop {
+        let part = JsFuture::from(reader.read()).await?;
+        if Reflect::get(&part, &"done".into())?.is_truthy() {
+            return Ok(Some(all));
+        }
+        let part: Uint8Array = Reflect::get(&part, &"value".into())?.dyn_into()?;
+        if all.len() + part.length() as usize > most {
+            // Whether it stops well does not matter, as nobody reads on.
+            let _ = JsFuture::from(reader.cancel()).await;
+            return Ok(None);
+        }
+        all.extend(part.to_vec());
+    }
+}
+
+fn pipe(bytes: &[u8], stream: &str) -> Result<ReadableStream, JsValue> {
     let global = js_sys::global();
     let maker: Function = Reflect::get(&global, &stream.into())?.dyn_into()?;
     let stream = Reflect::construct(&maker, &Array::of1(&"gzip".into()))?;
@@ -193,9 +220,7 @@ pub async fn through(bytes: &[u8], stream: &str) -> Result<Vec<u8>, JsValue> {
     let body = source.body().ok_or("no bytes")?;
     let pipe: Function = Reflect::get(&body, &"pipeThrough".into())?.dyn_into()?;
     let out = pipe.call1(&body, &stream)?;
-    let response = web_sys::Response::new_with_opt_readable_stream(Some(&out.dyn_into()?))?;
-    let buffer = JsFuture::from(response.array_buffer()?).await?;
-    Ok(Uint8Array::new(&buffer).to_vec())
+    out.dyn_into()
 }
 
 async fn pack(json: &str) -> Result<String, JsValue> {
@@ -244,7 +269,7 @@ pub fn save(app: &Shared) {
         state.say("The city could not be saved.", Mood::Bad);
         return;
     };
-    let tick = state.city.tick;
+    let (tick, moment) = (state.city.tick, state.moment());
     state.storage.recovery = None;
     state.storage.saves += 1;
     let own = state.storage.saves;
@@ -267,6 +292,7 @@ pub fn save(app: &Shared) {
         let packed = packed.filter(|it| it.len() < json.len());
         if keep(packed.as_ref().unwrap_or(&json)).is_ok() {
             state.storage.is_only_here = false;
+            state.kept_at = moment;
             state.say(&format!("City saved at tick {tick}."), Mood::Good);
         } else {
             state.say(NOT_KEPT, Mood::Bad);

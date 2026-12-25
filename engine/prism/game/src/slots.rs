@@ -83,6 +83,8 @@ pub enum Question {
 pub enum Deed {
     Save,
     Load,
+    /// Makes a file of it.
+    Download,
     Empty,
     /// Shows the question first.
     Ask(Question),
@@ -105,6 +107,7 @@ pub fn deed(kept: &[Kept], slot: &str, button: &str) -> Option<Deed> {
         "save" if is_own && is_full => Some(Deed::Ask(Question::Replace)),
         "save" | "replace" if is_own => Some(Deed::Save),
         "load" if is_full => Some(Deed::Load),
+        "download" if is_full => Some(Deed::Download),
         "empty" if is_own && is_full => Some(Deed::Ask(Question::Empty)),
         "remove" if is_own => Some(Deed::Empty),
         "keep" => Some(Deed::Keep),
@@ -161,9 +164,12 @@ fn row(slot: &str, kept: Option<&Kept>, question: Option<Question>) -> String {
         (None, None) if is_own => button("save", "Save here"),
         (None, None) => String::new(),
         (None, Some(_)) if is_own => {
-            button("load", "Load") + &button("save", "Save here") + &button("empty", "Delete")
+            button("load", "Load")
+                + &button("save", "Save here")
+                + &button("download", "Download")
+                + &button("empty", "Delete")
         }
-        (None, Some(_)) => button("load", "Load"),
+        (None, Some(_)) => button("load", "Load") + &button("download", "Download"),
     };
     format!(
         r#"<li data-slot-row="{slot}"><strong>{name}</strong><time>{}</time><span>{}</span><div>{buttons}</div></li>"#,
@@ -172,7 +178,7 @@ fn row(slot: &str, kept: Option<&Kept>, question: Option<Question>) -> String {
     )
 }
 
-fn told(about: About) -> String {
+pub(crate) fn told(about: About) -> String {
     let citizens = grouped(about.citizens, 0, 0);
     let sign = if about.funds < 0.0 { "-" } else { "" };
     let funds = money(about.funds.abs());
@@ -240,6 +246,9 @@ mod tests {
         assert_eq!(click("2", "remove"), Some(Deed::Empty));
         assert_eq!(click("2", "load"), Some(Deed::Load));
         assert_eq!(click("2", "keep"), Some(Deed::Keep));
+        assert_eq!(click("2", "download"), Some(Deed::Download));
+        assert_eq!(click(AUTOSAVE, "download"), Some(Deed::Download));
+        assert_eq!(click("1", "download"), None);
         // There is nothing in it.
         assert_eq!(click("1", "load"), None);
         assert_eq!(click("1", "empty"), None);
@@ -266,6 +275,7 @@ mod tests {
         assert!(page.contains("Cannot be read"));
         assert!(page.contains("No autosave yet"));
         assert_eq!(page.matches(">Load<").count(), 2);
+        assert_eq!(page.matches(">Download<").count(), 2);
         assert!(!page.contains("Replace"));
 
         let page = html(&list, Some(("2", Question::Replace)));

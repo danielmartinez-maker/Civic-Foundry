@@ -88,6 +88,10 @@ pub struct App {
     pub offers: Offers,
     pub undo: Undo,
     pub slots: Slots,
+    /// The moment at which the player last saved this city or opened it.
+    pub kept_at: (u64, u64),
+    /// A city from a file, while the player is asked whether to open it.
+    pub opening: Option<City>,
 
     /// The city in 3D, after the player asked for it once.
     pub solid: Option<Solid>,
@@ -157,6 +161,8 @@ pub fn start(city: City) -> Result<(), JsValue> {
         offers: Offers::default(),
         undo: Undo::default(),
         slots: Slots::default(),
+        kept_at: (0, 0),
+        opening: None,
         solid: None,
         is_solid_starting: false,
         wants_solid: false,
