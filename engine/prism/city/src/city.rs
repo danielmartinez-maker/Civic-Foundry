@@ -31,6 +31,7 @@ use crate::bonds::{
 use crate::budget::{Appeal, Bill, interest_rate, paid_share, settle};
 use crate::building_types::Definition;
 use crate::buildings::{Buildings, InvalidBuilding, LotBuilding};
+use crate::carbon::{Carbon, InvalidCarbon};
 use crate::college::{InvalidTraining, Training};
 use crate::congestion::TrafficReport;
 use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
@@ -106,6 +107,7 @@ use saving::{MapOrigin, Papers};
 
 mod breakdowns;
 pub mod building;
+mod carbon;
 mod college;
 mod difficulty;
 pub mod droughts;
@@ -232,6 +234,8 @@ pub enum CityError {
     Petitions = 37,
     /// A library where none can be, or visitors that cannot have been.
     Libraries = 38,
+    /// Emissions or policies about them that cannot be.
+    Carbon = 39,
 }
 
 impl From<P2AError> for CityError {
@@ -417,6 +421,12 @@ impl From<InvalidFestivals> for CityError {
 impl From<InvalidStadium> for CityError {
     fn from(_: InvalidStadium) -> Self {
         Self::Stadium
+    }
+}
+
+impl From<InvalidCarbon> for CityError {
+    fn from(_: InvalidCarbon) -> Self {
+        Self::Carbon
     }
 }
 
@@ -665,6 +675,7 @@ pub struct City {
     bonds: Bonds,
     elections: Elections,
     water_charges: WaterCharges,
+    carbon: Carbon,
     cooling_centers: CoolingCenters,
     difficulty: Difficulty,
     is_saving_water: bool,
@@ -832,6 +843,7 @@ impl City {
         let parking = Parking::load(saved.parking, grid, roads.cells())?;
         let bonds = Bonds::load(&saved.bonds)?;
         let water_charges = WaterCharges::load(saved.water_charges)?;
+        let carbon = Carbon::load(saved.carbon, saved.land.tick)?;
         let cooling_centers = CoolingCenters::load(saved.cooling_centers)?;
         let storm_crews = StormCrews::load(saved.storm_crews)?;
         let flu = Flu::load(saved.flu, &world)?;
@@ -953,6 +965,7 @@ impl City {
             bonds,
             elections,
             water_charges,
+            carbon,
             cooling_centers,
             difficulty: saved.difficulty,
             is_saving_water: saved.is_saving_water,
@@ -1807,13 +1820,15 @@ impl City {
             shops_quality: self.service_quality(ZoneKind::Commercial),
         });
 
+        let climate = self.settle_carbon();
         let bill = Bill {
             taxes: self.conditions.revenue.total,
             fares: input.transit_fares,
             tolls: self.tolls.settle(),
             water: self.water_charges.settle(),
             rooms: self.hotels.settle(),
-            utilities: self.utilities.operating_cost(),
+            climate: climate.revenue,
+            utilities: self.utilities.operating_cost() + climate.clean_power,
             services: self.services.total_operating_cost()
                 + self.cooling_centers.settle()
                 + self.storm_crews.settle()
@@ -1823,6 +1838,7 @@ impl City {
                 + self.libraries.operating_cost(),
             transit: input.transit_cost,
             parks: self.parks.operating_cost(),
+            climate_charge: climate.charge,
         };
         let settlement = settle(&mut self.treasury, &bill, &mut self.bonds);
         self.conditions.settlement = settlement;
@@ -2177,6 +2193,7 @@ impl City {
         self.conditions.freight_accessibility = report.job_accessibility;
         self.traffic_report = report;
         self.measure_streets();
+        self.count_traffic();
     }
 
     pub fn bonds(&self) -> &Bonds {

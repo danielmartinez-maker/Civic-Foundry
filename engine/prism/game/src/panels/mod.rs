@@ -3,6 +3,7 @@
 pub mod bonds;
 pub mod budget;
 pub mod campaign;
+pub mod carbon;
 pub mod climate;
 pub mod difficulty;
 pub mod drought;

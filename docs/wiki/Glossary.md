@@ -206,6 +206,12 @@
 
 **Storm crews** — crews that stand by in storms for money, so that streets are cleared and repairs are done sooner.
 
+**Carbon footprint** — the tonnes of carbon dioxide that power stations and vehicles emitted last month.
+
+**Clean power** — power without emissions. The city pays more for it, and the more the larger its share is.
+
+**Climate agreement** — a deal with the region. It pays the city for emissions below 1.5 tonnes for each resident in a month, and the city pays for those above.
+
 **Water charges** — what residents and firms pay for the water that their meter shows: a price that the player sets for the whole city, times each reading, times the share of the building that is in use.
 
 **Worth of a park** — how much a park adds for each resident who can walk to it along streets: less when it is crowded or the city does not pay its bills.

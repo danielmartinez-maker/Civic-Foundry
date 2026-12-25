@@ -1,0 +1,158 @@
+//! What the city emits, and what it can do about it.
+
+use prism_city::carbon::{
+    AgreementRefusal, LEAST_RESIDENTS, LEAST_STAY, PRICE, TARGET, clean_power_cost,
+};
+use prism_city::city::City;
+
+use super::elections::months;
+use super::rows::{money, percent};
+use crate::numbers::{fixed, grouped};
+
+fn tonnes(value: f64) -> String {
+    format!("{} t", grouped(value, 0, 0))
+}
+
+/// Where emissions come from.
+pub fn footprint(city: &City) -> String {
+    let Some(month) = city.carbon().last_month() else {
+        return "The city measures its emissions once a month.".to_owned();
+    };
+    let sum = format!(
+        "Last month the city emitted {} of carbon dioxide: {} from power stations and {} from driving.",
+        tonnes(month.total()),
+        tonnes(month.power),
+        tonnes(month.driving)
+    );
+    let residents = city.population();
+    if residents <= 0.0 {
+        return sum;
+    }
+    let each = fixed(month.total() / residents, 2);
+    format!("{sum} That is {each} t for each resident.")
+}
+
+/// What clean power costs at the present demand.
+pub fn clean_power(city: &City) -> String {
+    let share = city.carbon().clean_share();
+    let cost = |share| money(clean_power_cost(city.supply().power.served, share));
+    if share == 0.0 {
+        return format!(
+            "All power is from the usual fuel. A quarter of clean power would cost about {} more each month, and all of it {}.",
+            cost(0.25),
+            cost(1.0)
+        );
+    }
+    format!(
+        "{} of the power is clean, for about {} more each month. The larger the share, the more each unit costs.",
+        percent(share),
+        cost(share)
+    )
+}
+
+/// What the agreement asks for, and what came of it.
+pub fn agreement(city: &City) -> String {
+    let carbon = city.carbon();
+    let rules = format!(
+        "The region allows {} t for each resident in a month. It pays {} for each tonne below that, and the city pays as much for each tonne above.",
+        fixed(TARGET, 1),
+        money(PRICE)
+    );
+    if carbon.is_in_agreement() {
+        let last = city.last_settlement();
+        let result = if last.climate_revenue > 0.0 {
+            format!(
+                "The region paid {} in the last settlement.",
+                money(last.climate_revenue)
+            )
+        } else if last.climate_charge > 0.0 {
+            format!(
+                "The city paid {} in the last settlement.",
+                money(last.climate_charge)
+            )
+        } else {
+            "Nothing was paid yet.".to_owned()
+        };
+        return format!("The city is in the climate agreement. {rules} {result}");
+    }
+    let stay = months(LEAST_STAY);
+    let start = format!("The city can join a climate agreement, for {stay} at least. {rules}");
+    let Some(month) = carbon.last_month() else {
+        return start;
+    };
+    let payment = month.payment(city.population());
+    if payment >= 0.0 {
+        format!("{start} Last month it would have got {}.", money(payment))
+    } else {
+        format!("{start} Last month it would have paid {}.", money(-payment))
+    }
+}
+
+pub fn why_not(refusal: AgreementRefusal) -> String {
+    match refusal {
+        AgreementRefusal::TooSmall => {
+            format!("The agreement is for cities with {LEAST_RESIDENTS} residents or more.")
+        }
+        AgreementRefusal::Joined => "The city is in the agreement already.".to_owned(),
+        AgreementRefusal::NotJoined => "The city is not in the agreement.".to_owned(),
+        AgreementRefusal::TooEarly(left) => {
+            format!("The city can leave the agreement in {}.", months(left))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn after_a_month(city: &mut City) {
+        for _ in 0..50 {
+            city.step().unwrap();
+        }
+    }
+
+    #[test]
+    fn players_see_where_emissions_come_from() {
+        let mut city = City::starter().ok().unwrap();
+        assert_eq!(
+            footprint(&city),
+            "The city measures its emissions once a month."
+        );
+        after_a_month(&mut city);
+        // Nobody lives there, so there is no share for each.
+        assert!(footprint(&city).ends_with("0 t from driving."));
+        let mut city = City::living().ok().unwrap();
+        after_a_month(&mut city);
+        let text = footprint(&city);
+        assert!(text.contains("240 t from power stations"), "{text}");
+        assert!(text.ends_with("t for each resident."), "{text}");
+        assert!(clean_power(&city).contains("$150 more each month, and all of it $2,400"));
+        city.set_clean_power(0.5).unwrap();
+        assert!(clean_power(&city).starts_with("50% of the power is clean, for about $600 more"));
+        after_a_month(&mut city);
+        assert!(footprint(&city).contains("120 t from power stations"));
+    }
+
+    #[test]
+    fn players_know_what_the_agreement_brings() {
+        let mut city = City::living().ok().unwrap();
+        assert!(agreement(&city).starts_with("The city can join a climate agreement, for 12 months at least. The region allows 1.5 t for each resident"));
+        after_a_month(&mut city);
+        let before = agreement(&city);
+        assert!(before.contains("Last month it would have"), "{before}");
+        city.join_climate_agreement().unwrap();
+        assert!(agreement(&city).ends_with("Nothing was paid yet."));
+        after_a_month(&mut city);
+        let dirty = agreement(&city);
+        assert!(dirty.contains("The city paid $"), "{dirty}");
+        city.set_clean_power(1.0).unwrap();
+        after_a_month(&mut city);
+        let clean = agreement(&city);
+        assert!(clean.contains("The region paid $"), "{clean}");
+        let refusal = city.leave_climate_agreement().unwrap_err();
+        assert_eq!(
+            why_not(refusal),
+            "The city can leave the agreement in 10 months."
+        );
+    }
+}

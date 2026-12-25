@@ -259,6 +259,8 @@ impl App {
             self.set_water_price(field);
         } else if field.has_attribute("data-cooling-centers") {
             self.set_cooling_centers(field);
+        } else if field.has_attribute("data-clean-power") {
+            self.set_clean_power(field);
         } else if field.has_attribute("data-water-saving") {
             self.set_water_saving(field);
         } else if field.has_attribute("data-storm-crews") {

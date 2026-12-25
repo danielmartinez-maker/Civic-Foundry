@@ -549,6 +549,10 @@ Planned times decide where people go, not whether or how. The cost that mode cho
 
 Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-tolls).
 
+## Emissions
+
+`Carbon` (`engine/prism/city/src/carbon.rs`) owns the count of traffic since the last settlement, the footprint of the last month, the share of clean power and the climate agreement. It has no power or traffic of its own: `city/src/city/carbon.rs` reads how full `Traffic` says that streets are after each tick, and what `Supply` served when a month ends. `budget::settle` posts what the region pays as "Climate agreement"; clean power and what the city pays the region are operating costs. See [Carbon policies](ENV06_CARBON_POLICIES.md).
+
 ## Water charges
 
 `WaterCharges` (`engine/prism/city/src/water_charges.rs`) owns the price of water and the money that the treasury has not got yet. The water pass owns what each building gets, and stays the only record of it. After each pass, `city/src/city/water_charges.rs` multiplies readings by the price. `Households` takes the money from savings, and `Ledger` from the cash of firms; both lend what lacks. `budget::settle` credits the sum as "Water charges" once a month. See [Water charges](UTL09_WATER_CHARGES.md).

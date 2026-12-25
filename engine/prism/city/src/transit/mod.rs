@@ -273,6 +273,14 @@ impl Transit {
         vehicles.filter(|vehicle| vehicle.line == line).count()
     }
 
+    /// How much the vehicles of a kind add to the traffic on all streets.
+    pub(crate) fn load_of(&self, mode: TransitMode, network: &Network) -> f64 {
+        let vehicles = self.vehicles.values();
+        let of_mode = vehicles.filter(|it| self.lines[&it.line].mode == mode);
+        let driving = of_mode.filter(|it| it.way(network).is_some());
+        driving.count() as f64 * modes::mode(mode).load
+    }
+
     /// How much vehicles add to the traffic on each carriageway.
     pub fn loads(&self, network: &Network) -> Vec<f64> {
         let mut loads = vec![0.0; network.carriageways().len()];
