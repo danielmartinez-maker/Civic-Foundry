@@ -1087,6 +1087,11 @@ kbd {
   border-top: 1px dashed var(--paper-rule);
 }
 
+/* Its choices are long. */
+.festival-editor {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .signal-timing-editor h4,
 .curb-regulation-editor h4,
 .facility-renewal-editor h4 {
@@ -1110,7 +1115,14 @@ kbd {
   color: #4a4f70;
 }
 
+.festival-editor .field-row {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  color: #4a4f70;
+}
+
 .signal-timing-row input,
+.festival-editor select,
 .curb-regulation-row select {
   width: 100%;
   min-width: 0;

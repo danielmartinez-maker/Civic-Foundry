@@ -3,6 +3,7 @@
 use prism_city::bonds::TERMS;
 use prism_city::city::City;
 use prism_city::economy::names::Number;
+use prism_city::festivals::{PRICES, days};
 use prism_city::hotels::HOTELS;
 use prism_city::parks::PARKS;
 use prism_city::services::DEPARTMENTS;
@@ -21,7 +22,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 26] = [
+const EDITS: [(&str, Edit); 27] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -32,6 +33,7 @@ const EDITS: [(&str, Edit); 26] = [
     ("line service", serve_line),
     ("taxes", set_taxes),
     ("grant", accept_grant),
+    ("festival", plan_festival),
     ("policy", set_policy),
     ("funding", set_funding),
     ("meters", set_meters),
@@ -152,6 +154,15 @@ fn build_park(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcom
     let kind = pick(random, &PARKS).ok_or("no kind")?;
     let (x, y) = site(city, random, cell)?;
     city.place_park(kind, x, y).map_err(refusal)
+}
+
+fn plan_festival(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let parks: Vec<_> = city.parks().list().map(|it| it.0).collect();
+    let park = pick(random, &parks).ok_or("no park")?;
+    let date = pick(random, &days(city.tick)).ok_or("no date")?;
+    let price = pick(random, &PRICES).ok_or("no price")?;
+    let done = city.plan_festival(park, date, price);
+    done.map(|_| ()).map_err(refusal)
 }
 
 fn build_hotel(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {

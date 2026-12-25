@@ -5,6 +5,7 @@ mod business;
 pub mod controls;
 pub mod district;
 pub mod editors;
+pub mod festival;
 mod ground;
 mod homes;
 mod hotel;

@@ -228,4 +228,6 @@
 
 **Room tax** — what the city gets for each guest of a hotel, with the monthly settlement.
 
+**Festival** — an event in a park on a date and for a ticket price that the mayor chooses. Residents and guests of hotels travel there.
+
 **Grant** — money from the region for something the city lacks. Half comes when the mayor accepts, half when the city has done it. If it is late, it pays the first half back.

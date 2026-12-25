@@ -22,15 +22,15 @@ const WORK_TICKS: [u32; 4] = [10, 30, 60, 120];
 /// What is chosen at first.
 const USUAL_WORK_TICKS: u32 = 30;
 
-fn paragraph(text: impl AsRef<str>) -> String {
+pub(super) fn paragraph(text: impl AsRef<str>) -> String {
     format!("<p>{}</p>", escape(text.as_ref()))
 }
 
-fn off(is_off: bool) -> &'static str {
+pub(super) fn off(is_off: bool) -> &'static str {
     if is_off { r#" disabled="""# } else { "" }
 }
 
-fn option(value: &str, label: &str, is_chosen: bool) -> String {
+pub(super) fn option(value: &str, label: &str, is_chosen: bool) -> String {
     let chosen = if is_chosen { r#" selected="""# } else { "" };
     let (value, label) = (escape(value), escape(label));
     format!(r#"<option value="{value}"{chosen}>{label}</option>"#)
