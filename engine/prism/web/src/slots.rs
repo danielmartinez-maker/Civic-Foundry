@@ -6,6 +6,7 @@
 use js_sys::futures::{JsFuture, spawn_local};
 use js_sys::{Array, Date, Object, Promise, Uint8Array};
 use prism_city::city::City;
+use prism_game::save_files::{Source, is_packed, name};
 use prism_game::slots::{self, AUTOSAVE, About, Deed, Kept, Question, SLOTS};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
@@ -16,19 +17,18 @@ use web_sys::{
 use crate::app::{App, Shared, now};
 use crate::hud::Mood;
 use crate::page;
+use crate::save_files::{QUESTION, hand_over};
 use crate::storage::{load_error, through};
 
 const DATABASE: &str = "civic-foundry";
 const VERSION: u32 = 1;
 const CITIES: &str = "cities";
 const ABOUTS: &str = "abouts";
-/// How packed bytes begin.
-const PACKED: [u8; 2] = [0x1f, 0x8b];
 
 const AUTOSAVE_MS: f64 = 5.0 * 60_000.0;
 
 const LIST: &str = "[data-slots]";
-const NOTE: &str = "[data-slots-note]";
+pub(crate) const NOTE: &str = "[data-slots-note]";
 const NO_SLOTS: &str = "This browser keeps no save slots. Use Save in the top bar.";
 const NOT_SAVED: &str = "The city could not be saved here. The browser may be out of room.";
 const NOT_AUTOSAVED: &str = "The browser could not keep an autosave. Save the city yourself.";
@@ -39,7 +39,7 @@ pub struct Slots {
     kept: Vec<Kept>,
     asked: Option<(String, Question)>,
     /// One thing after another, so that the last click wins.
-    is_busy: bool,
+    pub(crate) is_busy: bool,
     is_autosaving: bool,
     /// Said once, and not every few minutes.
     has_failed: bool,
@@ -121,13 +121,18 @@ async fn remove(slot: &str) -> Result<(), JsValue> {
     result
 }
 
-async fn get(slot: &str) -> Result<Vec<u8>, JsValue> {
+/// As it is kept, whether packed or not.
+async fn get_kept(slot: &str) -> Result<Vec<u8>, JsValue> {
     let database = open().await?;
     let (_, [cities, _]) = begin(&database, IdbTransactionMode::Readonly)?;
     let found = answer(&cities.get(&slot.into())?).await;
     database.close();
-    let bytes = found?.dyn_into::<Uint8Array>()?.to_vec();
-    if bytes.starts_with(&PACKED) {
+    Ok(found?.dyn_into::<Uint8Array>()?.to_vec())
+}
+
+async fn get(slot: &str) -> Result<Vec<u8>, JsValue> {
+    let bytes = get_kept(slot).await?;
+    if is_packed(&bytes) {
         through(&bytes, "DecompressionStream").await
     } else {
         Ok(bytes)
@@ -187,13 +192,13 @@ pub fn press(app: &Shared, slot: &str, button: &str) {
     let Some(deed) = slots::deed(&state.slots.kept, slot, button) else {
         return;
     };
-    page::write(NOTE, "");
-    state.slots.asked = None;
+    state.reset_slots();
     match deed {
         Deed::Ask(question) => state.slots.asked = Some((slot.to_owned(), question)),
         Deed::Keep => {}
         Deed::Save => save(app, &mut state, slot),
         Deed::Load => load(app, &mut state, slot),
+        Deed::Download => download(app, &mut state, slot),
         Deed::Empty => empty(app, &mut state, slot),
     }
     state.show_slots();
@@ -214,12 +219,27 @@ fn save(app: &Shared, state: &mut App, slot: &str) {
     };
     let about = About::of(&state.city, Date::now()).text();
     let done = format!("City saved in slot {slot}.");
+    let (slot, moment, saved) = (slot.to_owned(), state.moment(), app.clone());
+    run(app, state, async move {
+        put(&slot, &city, &about).await.map_err(|_| NOT_SAVED)?;
+        if let Ok(mut state) = saved.try_borrow_mut() {
+            state.kept_at = moment;
+        }
+        Ok(done)
+    });
+}
+
+/// Makes a file of what is in a slot, even if the game cannot open it.
+fn download(app: &Shared, state: &mut App, slot: &str) {
+    let kept = state.slots.kept.iter().find(|it| it.slot == slot);
+    let tick = kept.and_then(|it| it.about).map(|it| it.tick);
     let slot = slot.to_owned();
     run(app, state, async move {
-        put(&slot, &city, &about)
-            .await
-            .map(|()| done)
-            .map_err(|_| NOT_SAVED)
+        let failed = "The city could not be downloaded.";
+        let bytes = get_kept(&slot).await.map_err(|_| failed)?;
+        let file = name(Source::Slot(&slot), tick, is_packed(&bytes));
+        hand_over(&file, &bytes).map_err(|_| failed)?;
+        Ok(format!("Downloaded as {file}."))
     });
 }
 
@@ -356,21 +376,30 @@ impl App {
     /// Forgets what the player was asked and told when the menu was open before.
     pub fn reset_slots(&mut self) {
         self.slots.asked = None;
+        self.opening = None;
+        page::write_html(QUESTION, "");
         page::write(NOTE, "");
     }
 
     /// A city that was just opened needs no autosave yet.
     pub fn restart_autosave(&mut self) {
         self.slots.since = now();
-        self.slots.seen = (self.city.tick, self.edits);
+        self.slots.seen = self.moment();
+        self.kept_at = self.moment();
+    }
+
+    /// Changes with each tick and each edit.
+    pub fn moment(&self) -> (u64, u64) {
+        (self.city.tick, self.edits)
     }
 
     fn is_autosave_due(&mut self) -> bool {
+        let moment = self.moment();
         let is_time = now() - self.slots.since >= AUTOSAVE_MS;
         if !is_time || self.is_broken || self.slots.is_autosaving {
             return false;
         }
-        let seen = std::mem::replace(&mut self.slots.seen, (self.city.tick, self.edits));
+        let seen = std::mem::replace(&mut self.slots.seen, moment);
         self.slots.since = now();
         seen != self.slots.seen
     }

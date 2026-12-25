@@ -17,6 +17,7 @@ use crate::app::{App, Shared};
 use crate::layers;
 use crate::menu;
 use crate::page;
+use crate::save_files;
 use crate::slots;
 use crate::solid;
 use crate::storage;
@@ -137,6 +138,9 @@ pub fn wire(app: &Shared) -> Result<(), JsValue> {
         if let Some(field) = element_of(&event).filter(|it| it.id() == "local-terrain-raster") {
             read_ground(&picked, &field);
         }
+        if let Some(field) = element_of(&event).filter(|it| it.id() == "city-file") {
+            save_files::read(&picked, &field);
+        }
     })?;
     on(app, &root, "input", |app: &mut App, event: &Event| {
         if let Some(field) = element_of(event) {
@@ -179,6 +183,8 @@ fn click(app: &Shared, event: &MouseEvent) {
     match action.as_str() {
         "save" => return storage::save(app),
         "load" => return storage::load(app),
+        "download-city" => return save_files::download(app),
+        "choose-city-file" => return save_files::choose(),
         "download-terrain-example" => {
             if let Err(error) = menu::download_example() {
                 web_sys::console::error_1(&error);
@@ -194,6 +200,9 @@ fn click(app: &Shared, event: &MouseEvent) {
             page::focus("#world");
         }
         return;
+    }
+    if let Some(answer) = button.get_attribute("data-file-do") {
+        return save_files::answer(app, &answer);
     }
     if let Some((slot, deed)) = slots::target(&button) {
         return slots::press(app, &slot, &deed);

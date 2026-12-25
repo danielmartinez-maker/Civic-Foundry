@@ -8,6 +8,7 @@ pub mod overlays;
 pub mod panels;
 pub mod preview;
 pub mod reading;
+pub mod save_files;
 pub mod scene;
 pub mod search;
 pub mod slots;
