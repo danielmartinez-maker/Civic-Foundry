@@ -72,6 +72,7 @@ use crate::pavement::{InvalidPavement, Pavement};
 use crate::petitions::{InvalidPetitions, Petitions};
 use crate::policy::{InvalidPolicy, Policy};
 use crate::power::{BuildingRating, Rating, rate};
+use crate::profit_tax::{InvalidProfitTax, ProfitTax};
 use crate::property::units::Units;
 use crate::property::{InvalidProperty, Property};
 use crate::residents::{InvalidResidents, Moves, Residents};
@@ -130,6 +131,7 @@ mod parking;
 mod passes;
 pub mod persons;
 mod petitions;
+mod profit_tax;
 mod property;
 mod renewal;
 mod saving;
@@ -240,6 +242,8 @@ pub enum CityError {
     Carbon = 39,
     /// Debts for barriers against floods that cannot be.
     FloodBarriers = 40,
+    /// A tax on profits that cannot be.
+    ProfitTax = 41,
 }
 
 impl From<P2AError> for CityError {
@@ -401,6 +405,12 @@ impl From<InvalidBonds> for CityError {
 impl From<InvalidCoolingCenters> for CityError {
     fn from(_: InvalidCoolingCenters) -> Self {
         Self::CoolingCenters
+    }
+}
+
+impl From<InvalidProfitTax> for CityError {
+    fn from(_: InvalidProfitTax) -> Self {
+        Self::ProfitTax
     }
 }
 
@@ -691,6 +701,7 @@ pub struct City {
     is_saving_water: bool,
     storm_crews: StormCrews,
     flood_barriers: FloodBarriers,
+    profit_tax: ProfitTax,
     flu: Flu,
     goals: Goals,
     grants: Grants,
@@ -858,6 +869,7 @@ impl City {
         let cooling_centers = CoolingCenters::load(saved.cooling_centers)?;
         let storm_crews = StormCrews::load(saved.storm_crews)?;
         let flood_barriers = FloodBarriers::load(saved.flood_barriers)?;
+        let profit_tax = ProfitTax::load(saved.profit_tax)?;
         let flu = Flu::load(saved.flu, &world)?;
         let goals = Goals::load(saved.goals, saved.land.tick)?;
         let grants = Grants::load(saved.grants, saved.land.tick)?;
@@ -983,6 +995,7 @@ impl City {
             is_saving_water: saved.is_saving_water,
             storm_crews,
             flood_barriers,
+            profit_tax,
             flu,
             goals,
             grants,
@@ -1587,13 +1600,15 @@ impl City {
             pools: &|| pools(&self.residents, &self.buildings, width),
             civic_staff: self.services.resident_staff() + self.libraries.staff(),
             graduates: self.training.graduates(),
+            profit_rate: self.profit_tax.rate(),
             import_limits: &|cell, capacity| {
                 obstructions.import_limit(network, grid, cell, capacity, tick)
             },
         };
-        self.economy.run(tick, input, &around, |firm, truck| {
+        let paid = self.economy.run(tick, input, &around, |firm, truck| {
             self.parking.unload(firm, width, truck, tick)
         });
+        self.profit_tax.collect(paid as f64 / 100.0);
     }
 
     pub fn market(&self) -> &Market {
@@ -1841,6 +1856,7 @@ impl City {
             tolls: self.tolls.settle(),
             water: self.water_charges.settle(),
             rooms: self.hotels.settle(),
+            profits: self.profit_tax.settle(),
             climate: climate.revenue,
             utilities: self.utilities.operating_cost() + climate.clean_power,
             services: self.services.total_operating_cost()

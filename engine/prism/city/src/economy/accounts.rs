@@ -9,6 +9,7 @@ use prism_domain::js_math::{MAX_SAFE_INTEGER, round};
 use crate::economy::firms::{FIRM, Firm};
 use crate::economy::names::Number;
 use crate::economy::sectors::Profile;
+use crate::profit_tax::ProfitRate;
 
 pub const WAGE_PER_JOB: f64 = 0.35;
 /// Cycles of work between two settlements.
@@ -158,13 +159,19 @@ impl Ledger {
     }
 
     /// Books what a firm earned and spent, and lends it what it lacks.
-    pub fn settle(&mut self, firm: &mut Firm, values: &Financials, tax_rate: f64) -> Verdict {
+    pub fn settle(
+        &mut self,
+        firm: &mut Firm,
+        values: &Financials,
+        tax_rate: f64,
+        profit_rate: &ProfitRate,
+    ) -> Verdict {
         let sector = firm.sector();
         let mut account = firm.account.unwrap_or_else(|| Account::open(sector));
         let profile = Profile::of(account.sector);
         let jobs = f64::from(firm.job_capacity);
         let revenue = cents(values.revenue * profile.price_multiplier);
-        let lines = Statement {
+        let mut lines = Statement {
             revenue,
             inputs: cents(values.input_cost),
             payroll: cents(values.wage_cost * profile.wage_multiplier),
@@ -173,9 +180,11 @@ impl Ledger {
             water: cents(values.water_cost),
             logistics: cents(values.logistics_cost),
             taxes: round(revenue as f64 * f64::max(0.0, tax_rate)) as i64,
+            profit_tax: 0,
             interest: round(account.debt as f64 * INTEREST) as i64,
             capex: cents(jobs * profile.capex_per_job * CYCLES_PER_SETTLEMENT),
         };
+        lines.profit_tax = profit_rate.due(&lines, account.settlements);
         let balances = &mut self.balances;
         *match firm.kind {
             FirmKind::RetailLocal => &mut balances.households,
@@ -185,7 +194,7 @@ impl Ledger {
         balances.households += lines.payroll;
         balances.landlords += lines.rent;
         balances.utilities += lines.utilities;
-        balances.municipal += lines.taxes;
+        balances.municipal += lines.taxes + lines.profit_tax;
         balances.lenders += lines.interest;
         // Water is paid already.
         account.cash += profit(&lines) + lines.water - lines.capex;
@@ -313,11 +322,12 @@ pub fn profit(lines: &Statement) -> i64 {
         + lines.water
         + lines.logistics
         + lines.taxes
+        + lines.profit_tax
         + lines.interest;
     lines.revenue - costs
 }
 
-fn lines(statement: &Statement) -> [i64; 10] {
+fn lines(statement: &Statement) -> [i64; 11] {
     let Statement {
         revenue,
         inputs,
@@ -327,11 +337,13 @@ fn lines(statement: &Statement) -> [i64; 10] {
         water,
         logistics,
         taxes,
+        profit_tax,
         interest,
         capex,
     } = *statement;
     [
-        revenue, inputs, payroll, rent, utilities, water, logistics, taxes, interest, capex,
+        revenue, inputs, payroll, rent, utilities, water, logistics, taxes, profit_tax, interest,
+        capex,
     ]
 }
 
@@ -344,6 +356,7 @@ fn add(sum: &mut Statement, lines: &Statement) {
     sum.water += lines.water;
     sum.logistics += lines.logistics;
     sum.taxes += lines.taxes;
+    sum.profit_tax += lines.profit_tax;
     sum.interest += lines.interest;
     sum.capex += lines.capex;
 }
@@ -378,13 +391,19 @@ mod tests {
             wage_cost: 14.0,
             ..Financials::default()
         };
-        assert_eq!(ledger.settle(&mut firm, &good, 0.1), Verdict::Solvent(10));
+        assert_eq!(
+            ledger.settle(&mut firm, &good, 0.1, &ProfitRate::default()),
+            Verdict::Solvent(10)
+        );
         assert_eq!(total(&ledger, &firm), 0);
         let bad = Financials {
             input_cost: 1200.0,
             ..Financials::default()
         };
-        assert_eq!(ledger.settle(&mut firm, &bad, 0.1), Verdict::Insolvent);
+        assert_eq!(
+            ledger.settle(&mut firm, &bad, 0.1, &ProfitRate::default()),
+            Verdict::Insolvent
+        );
         let account = firm.account.unwrap();
         assert_eq!(account.cash, 0);
         assert!(account.debt > 0);
@@ -402,9 +421,15 @@ mod tests {
         firm.filled_jobs = 4;
         firm.vacancies = 4;
         let nothing = Financials::default();
-        assert_eq!(ledger.settle(&mut firm, &nothing, 0.0), Verdict::Solvent(6));
+        assert_eq!(
+            ledger.settle(&mut firm, &nothing, 0.0, &ProfitRate::default()),
+            Verdict::Solvent(6)
+        );
         firm.job_capacity = 4;
-        assert_eq!(ledger.settle(&mut firm, &nothing, 0.0), Verdict::Solvent(4));
+        assert_eq!(
+            ledger.settle(&mut firm, &nothing, 0.0, &ProfitRate::default()),
+            Verdict::Solvent(4)
+        );
     }
 
     #[test]
