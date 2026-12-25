@@ -170,7 +170,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | SOC-02 | AVAILABLE | - | - | - | - | homelessness; segregation | - |
 | SOC-03 | AVAILABLE | - | - | - | - | access to jobs and services; disability access | - |
 | SOC-04 | AVAILABLE | - | - | - | - | social mobility; household stress | - |
-| SOC-05 | AVAILABLE | - | - | - | - | affordable housing programs; inequality measures | - |
+| SOC-05 | CLAIMED | 99229 | Claude | 2026-12-25T22:37:02Z | feature/soc-05-99229-rent-assistance | Affordable housing programs. Rent assistance that the city can offer to renters with low incomes: it pays a part of the rent above what they can afford, up to a limit. This changes which homes they can choose, what they have left, and what the city spends, and players see who gets it and what it costs. Rust `domain`, `city`, `game` and `web`, optional field in save format 1. Not included: inequality measures, homes that the city builds, and rules for rents. | Claim: this row. |
 | SOC-06 | AVAILABLE | - | - | - | - | social networks; community organizations | - |
 | INS-01 | AVAILABLE | - | - | - | - | Independent utility boards; transit authorities | - |
 | INS-02 | AVAILABLE | - | - | - | - | school boards; hospitals | - |
