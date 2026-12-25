@@ -7,6 +7,7 @@ import re
 
 from playwright.sync_api import expect
 
+from readable import PANELS, low_contrast, out_of_reach
 from rust_game import ROOT, open_game
 
 ROAD = '[data-testid="tool-road-local"]'
@@ -410,6 +411,57 @@ def check_petitions() -> None:
         if not page.get_by_test_id("past-petitions").is_visible():
             page.get_by_test_id("tab-city").click()
         expect(page.get_by_test_id("past-petitions")).to_contain_text("promise broken")
+
+
+def cell_width(game) -> float:
+    return game.on_page(10, 9)[0] - game.on_page(9, 9)[0]
+
+
+def check_reading() -> None:
+    """Players enlarge the texts and make them stand out. Nothing gets out of reach."""
+    with open_game(1100, 700, start="play-living") as game:
+        page = game.page
+        # Messages that fade are faint on purpose.
+        page.emulate_media(reduced_motion="reduce")
+        game.call("setSpeed", 0)
+        root, size = page.locator("html"), page.get_by_test_id("text-size")
+        contrast = page.get_by_test_id("contrast")
+        tab = page.get_by_test_id("tab-city")
+        cell = cell_width(game)
+        saved = game.save()
+        for strength, limits in (("standard", (4.5, 3)), ("strong", (7, 4.5))):
+            contrast.select_option(strength)
+            for percent in ("100", "115", "130", "150"):
+                size.select_option(percent)
+                expect(root).to_have_attribute("style", f"--size: {int(percent) / 100:g};")
+                where = f"at {percent}% with {strength} contrast"
+                for panel in PANELS:
+                    page.get_by_test_id(f"tab-{panel}").click()
+                    expect(page.locator(f"#dock-{panel}")).to_be_visible()
+                    faint, lost = low_contrast(page, *limits), out_of_reach(page)
+                    assert not faint, f"{panel} {where}: {faint}"
+                    assert not lost, f"{panel} {where}: {lost}"
+                for group in page.locator(".tool-filters button").all():
+                    group.click()
+                    name, lost = group.text_content(), out_of_reach(page)
+                    faint = low_contrast(page, *limits)
+                    assert not faint, f"{name} {where}: {faint}"
+                    assert not lost, f"{name} {where}: {lost}"
+        assert game.save() == saved
+        assert tab.locator("svg").bounding_box()["width"] > 24, "the panels did not grow"
+        assert abs(cell_width(game) - cell) < 0.01, "the map got another size"
+
+        page.reload()
+        expect(root).to_have_attribute("data-contrast", "strong")
+        expect(size).to_have_value("150")
+        expect(contrast).to_have_value("strong")
+    with open_game(start=None) as game:
+        page = game.page
+        assert not low_contrast(page, 4.5, 3)
+        page.emulate_media(contrast="more")
+        page.reload()
+        expect(page.locator("html")).to_have_attribute("data-contrast", "strong")
+        assert not low_contrast(page, 7, 4.5)
 
 
 def check_campaign() -> None:
@@ -1226,6 +1278,7 @@ def main() -> None:
     check_campaign()
     check_grants()
     check_petitions()
+    check_reading()
     check_sounds()
     check_hotels()
     check_festivals()

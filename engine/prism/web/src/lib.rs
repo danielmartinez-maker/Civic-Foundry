@@ -14,6 +14,7 @@ mod map;
 mod menu;
 mod page;
 mod preview;
+mod reading;
 mod search;
 mod slots;
 mod solid;
@@ -32,6 +33,7 @@ pub fn start() -> Result<(), JsValue> {
         hud::show_stopped();
     }));
     let root: web_sys::Element = page::find("#app").ok_or("no place for the game")?;
+    reading::Reading::kept().show();
     root.set_inner_html(include_str!("page.html"));
     let city = City::starter().map_err(|error| error.0)?;
     app::start(city).inspect_err(|error| {
