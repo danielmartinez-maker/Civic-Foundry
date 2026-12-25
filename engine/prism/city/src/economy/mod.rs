@@ -1637,7 +1637,7 @@ mod supplier_index_tests {
         let mut winners = 0;
         while city.tick < 2_500 {
             city.step().unwrap();
-            if city.tick % TICKS_PER_SETTLEMENT != 0 {
+            if !city.tick.is_multiple_of(TICKS_PER_SETTLEMENT) {
                 continue;
             }
             let shops = city.economy().firms();
