@@ -210,6 +210,8 @@
 
 **Flood insurance** — a monthly premium of the city, for which insurers repair buildings after floods.
 
+**Rent assistance** — money for renters with low incomes, for a part of what their rent is above a fair share of their income.
+
 **Flood** — weeks in some springs in which rivers and lakes rise and low ground beside them goes under water.
 
 **Flood barriers** — barriers that crews put up in floods for money. They hold back a meter of water.

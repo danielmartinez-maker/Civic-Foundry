@@ -507,12 +507,7 @@ impl Households {
     /// Income pays for a home and other things. What is left pays off debts and is
     /// then saved, and what lacks comes from savings and is then borrowed.
     /// `home_cost` is for a month.
-    pub fn settle_month(
-        &mut self,
-        tick: u64,
-        employment: f64,
-        home_cost: impl Fn(Address, Tenure) -> f64,
-    ) {
+    pub fn settle_month(&mut self, tick: u64, employment: f64, home_cost: impl Fn(Home) -> f64) {
         for ((Named { home, .. }, kind), cohort) in &mut self.cohorts {
             let is_retired = members(*kind).youths + members(*kind).adults == 0.0;
             let share = if is_retired {
@@ -520,7 +515,7 @@ impl Households {
             } else {
                 JOBLESS_INCOME + (1.0 - JOBLESS_INCOME) * employment.clamp(0.0, 1.0)
             };
-            let cost = f64::max(0.0, home_cost(home.address, home.tenure));
+            let cost = f64::max(0.0, home_cost(*home));
             let left = round((spare_income(home.band, share) - cost) * 100.0);
             if left >= 0.0 {
                 let repaid = f64::min(cohort.debt, left);

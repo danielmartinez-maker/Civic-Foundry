@@ -454,7 +454,7 @@ impl Residents {
                 continue;
             };
             let fair = BandProfile::of(home.band).fair_burden;
-            if BandProfile::of(home.band).burden(offer.monthly_cost) <= 2.0 * fair {
+            if BandProfile::of(home.band).burden(offer.cost_for(home.band)) <= 2.0 * fair {
                 continue;
             }
             let score = offer.score(home.band, home.tenure);
@@ -578,7 +578,7 @@ impl Residents {
             let (band, tenure) = (home.band as usize, home.tenure as usize);
             housed[band][tenure] += amount;
             by_tenure[tenure] += amount;
-            if offer.is_some_and(|it| BandProfile::of(home.band).is_burdened(it.monthly_cost)) {
+            if offer.is_some_and(|it| it.burdens(home.band)) {
                 burdened[band] += amount;
             }
         }
@@ -606,7 +606,7 @@ impl Residents {
                 let tenure = home.tenure as usize;
                 living[tenure] += amount;
                 let offer = [rental, owned][tenure];
-                if BandProfile::of(home.band).is_burdened(offer.monthly_cost) {
+                if offer.burdens(home.band) {
                     cost_burdened_residents += amount;
                 }
             }
@@ -671,8 +671,7 @@ impl Residents {
     pub fn affordability(&self, population: f64, market: &Market) -> Affordability {
         let affordable = |offer: &Offer| {
             let shares = BANDS.iter().fold(0.0, |sum, &band| {
-                sum + BandProfile::of(band).share
-                    * BandProfile::of(band).affordability(offer.monthly_cost)
+                sum + BandProfile::of(band).share * offer.affordability(band)
             });
             offer.capacity * clamp01(shares)
         };
@@ -774,8 +773,8 @@ impl Spending {
         self.assigned += residents;
         if let Some(offer) = offer {
             let profile = BandProfile::of(home.band);
-            self.burden += profile.burden(offer.monthly_cost) * residents;
-            if profile.is_burdened(offer.monthly_cost) {
+            self.burden += profile.burden(offer.cost_for(home.band)) * residents;
+            if offer.burdens(home.band) {
                 self.burdened += residents;
             }
         }

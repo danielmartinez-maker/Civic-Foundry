@@ -189,11 +189,10 @@ fn tenure_rows(city: &City) -> Vec<Row> {
     let owned = average(&mut market.buildings().map(|(_, owned, _)| owned.monthly_cost));
 
     let living: BTreeMap<_, _> = report.by_building.iter().map(|it| (it.cell, it)).collect();
-    let poor = BandProfile::of(Band::Lower);
     let offers = market
         .buildings()
         .flat_map(|(rental, owned, _)| [owned, rental]);
-    let affordable = offers.filter(|offer| poor.affordability(offer.monthly_cost) > 0.0);
+    let affordable = offers.filter(|offer| offer.affordability(Band::Lower) > 0.0);
     let slack = affordable.fold(0.0, |sum, offer| {
         let taken = living
             .get(&offer.address.cell)
@@ -288,23 +287,24 @@ fn supply_rows(city: &City, units: &[Units]) -> Vec<Row> {
     let market = city.market();
     let prices = |building: &Units| {
         let offer = |tenure| market.offer(building.address, tenure);
-        let rental = offer(Tenure::Renter)?.monthly_cost;
+        let rental = offer(Tenure::Renter)?;
         Some((rental, offer(Tenure::Owner)?.monthly_cost))
     };
     let (mut unknown_rents, mut unknown_costs) = (0, 0);
-    let mut within_budget = BANDS.map(|band| (budget(band), 0, 0));
+    let mut within_budget = BANDS.map(|band| (band, 0, 0));
     for building in units {
         let (rentals, for_sale) = (building.listed_for_rent, building.listed_for_sale);
-        let Some((rent, cost)) = prices(building) else {
+        let Some((rental, cost)) = prices(building) else {
             unknown_rents += rentals;
             unknown_costs += for_sale;
             continue;
         };
-        for (budget, affordable_rentals, affordable_homes) in &mut within_budget {
-            if rent <= *budget {
+        for (band, affordable_rentals, affordable_homes) in &mut within_budget {
+            let budget = budget(*band);
+            if rental.cost_for(*band) <= budget {
                 *affordable_rentals += rentals;
             }
-            if cost <= *budget {
+            if cost <= budget {
                 *affordable_homes += for_sale;
             }
         }
@@ -340,13 +340,12 @@ fn supply_rows(city: &City, units: &[Units]) -> Vec<Row> {
             format!("{unknown_rents} rental listings · {unknown_costs} sale listings"),
         ),
     ];
-    let budgets = BANDS.iter().zip(within_budget);
-    rows.extend(budgets.map(|(&band, (budget, rentals, homes))| {
+    rows.extend(within_budget.map(|(band, rentals, homes)| {
         Row::new(
             format!(
                 "{} income budget ({}/mo)",
                 capitalized(band_name(band)),
-                money(budget)
+                money(budget(band))
             ),
             format!("{rentals} rentals · {homes} for sale within estimated monthly budget"),
         )

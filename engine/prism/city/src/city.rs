@@ -76,6 +76,7 @@ use crate::power::{BuildingRating, Rating, rate};
 use crate::profit_tax::{InvalidProfitTax, ProfitTax};
 use crate::property::units::Units;
 use crate::property::{InvalidProperty, Property};
+use crate::rent_assistance::{InvalidRentAssistance, RentAssistance};
 use crate::residents::{InvalidResidents, Moves, Residents};
 use crate::road_groups::RoadGroups;
 use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
@@ -136,6 +137,7 @@ mod petitions;
 mod profit_tax;
 mod property;
 mod renewal;
+mod rent_assistance;
 mod saving;
 pub mod sights;
 mod stadium;
@@ -248,6 +250,8 @@ pub enum CityError {
     ProfitTax = 41,
     /// Insurance against floods that cannot be.
     FloodInsurance = 42,
+    /// Debts for help with the rent that cannot be.
+    RentAssistance = 43,
 }
 
 impl From<P2AError> for CityError {
@@ -415,6 +419,12 @@ impl From<InvalidCoolingCenters> for CityError {
 impl From<InvalidProfitTax> for CityError {
     fn from(_: InvalidProfitTax) -> Self {
         Self::ProfitTax
+    }
+}
+
+impl From<InvalidRentAssistance> for CityError {
+    fn from(_: InvalidRentAssistance) -> Self {
+        Self::RentAssistance
     }
 }
 
@@ -713,6 +723,7 @@ pub struct City {
     flood_barriers: FloodBarriers,
     flood_insurance: FloodInsurance,
     profit_tax: ProfitTax,
+    rent_assistance: RentAssistance,
     flu: Flu,
     goals: Goals,
     grants: Grants,
@@ -887,6 +898,7 @@ impl City {
             FloodInsurance::load(saved.flood_insurance, saved.land.tick, is_building)?
         };
         let profit_tax = ProfitTax::load(saved.profit_tax)?;
+        let rent_assistance = RentAssistance::load(saved.rent_assistance)?;
         let flu = Flu::load(saved.flu, &world)?;
         let goals = Goals::load(saved.goals, saved.land.tick)?;
         let grants = Grants::load(saved.grants, saved.land.tick)?;
@@ -1014,6 +1026,7 @@ impl City {
             flood_barriers,
             flood_insurance,
             profit_tax,
+            rent_assistance,
             flu,
             goals,
             grants,
@@ -1837,7 +1850,9 @@ impl City {
             Some((address, site.definition, quote))
         });
         let rate = interest_rate(&self.conditions.settlement);
-        self.market = Market::new(rate, quotes.collect()).expect("all prices are numbers");
+        let help = self.rent_help();
+        self.market =
+            Market::with_aid(rate, quotes.collect(), help).expect("all prices are numbers");
     }
 
     /// What the city does every fifty ticks: collects taxes, pays its bills, finds out
@@ -1888,6 +1903,7 @@ impl City {
                 + self.flood_barriers.settle()
                 + self.flood_premium(self.flood_insurance.in_force())
                 + self.flu.settle()
+                + self.rent_assistance.settle()
                 + self.stadium_upkeep()
                 + self.college_upkeep()
                 + self.libraries.operating_cost(),
@@ -1939,10 +1955,12 @@ impl City {
     pub fn settle_households(&mut self, tick: u64, employment: f64) {
         self.tick = tick;
         let market = &self.market;
-        let cost = |address: Address, tenure| {
-            let offer = market.offer(address, tenure);
-            offer.map_or(0.0, |offer| offer.monthly_cost)
+        let cost = |home: crate::homes::Home| {
+            let offer = market.offer(home.address, home.tenure);
+            offer.map_or(0.0, |offer| offer.cost_for(home.band))
         };
+        let aided = self.rent_aid(self.rent_help());
+        self.rent_assistance.owe(aided.cost());
         self.households.settle_month(tick, employment, cost);
     }
 

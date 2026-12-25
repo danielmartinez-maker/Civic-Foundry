@@ -14,7 +14,7 @@ use crate::budget::interest_rate;
 use crate::building_types::{DEFINITIONS, Definition, Typology};
 use crate::buildings::LotBuilding;
 use crate::developers::{Award, Bid, Developers, MAX_LEVERAGE, Opportunity};
-use crate::homes::{Address, Band, BandProfile};
+use crate::homes::{Address, Band};
 use crate::land_prices::LandPrices;
 use crate::lots::{Lot, lot_id};
 use crate::massing::Drafts;
@@ -358,9 +358,8 @@ impl City {
 
         let pairs = self.market.buildings();
         let offers = pairs.flat_map(|(rental, owned, _)| [owned, rental]);
-        let poor = BandProfile::of(Band::Lower);
         let spare: Vec<_> = offers
-            .filter(|offer| poor.affordability(offer.monthly_cost) > 0.0)
+            .filter(|offer| offer.affordability(Band::Lower) > 0.0)
             .map(|offer| {
                 let taken = self.residents.residents_of(offer.address, offer.tenure);
                 (offer.address.cell, f64::max(0.0, offer.capacity - taken))
