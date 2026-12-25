@@ -210,7 +210,7 @@ fn edits_html(edits: &[(u64, String)]) -> String {
 fn now_html((at, item): (usize, &Item)) -> String {
     let button = match item.remedy {
         Remedy::Panel(..) => "Open the panel",
-        Remedy::Layer(..) => "Show on the map",
+        Remedy::Layer(..) | Remedy::Parcels(_) => "Show on the map",
         Remedy::Place(_) | Remedy::Line(_) => "Go there",
     };
     let kind = kind(&item.name);
@@ -365,7 +365,7 @@ mod tests {
                 match it.remedy {
                     Remedy::Layer(layer, name) => assert!(View::named(layer, name).is_some()),
                     Remedy::Place(cell) => assert!(cell < city.world.terrain().grid.len()),
-                    Remedy::Panel(..) | Remedy::Line(_) => {}
+                    Remedy::Panel(..) | Remedy::Line(_) | Remedy::Parcels(_) => {}
                 }
                 assert!(it.since <= city.tick);
                 assert!(title(kind(&it.name)).is_some(), "{}", it.name);

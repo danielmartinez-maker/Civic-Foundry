@@ -7,6 +7,7 @@ The **Search** button at the left, or the key `/`, opens a field that finds thin
 | Tools              | Picks the tool                                                                                  |
 | Panels, and parts  | Opens the panel at that part                                                                    |
 | Map layers         | Shows the layer                                                                                 |
+| Land parcels       | Shows that layer: Cadastre, Zoning envelope or Redevelopment                                    |
 | Problems of now    | Goes where players can act, as from the [news](UX04_CITY_NEWS.md)                               |
 | What is on the map | Goes there and selects it: utilities, services, parks, stops, depots, and firms by what they do |
 | Homes              | Goes there. Only homes people live in                                                           |
@@ -19,4 +20,4 @@ The **Search** button at the left, or the key `/`, opens a field that finds thin
 
 **Who owns it.** `engine/prism/game/src/search.rs` has the names and the words, and only reads the city. Tests check that each tool, part and layer in it is in the page, and that no layer is missing. `engine/prism/web/src/search.rs` is the panel. Nothing is saved.
 
-**Not there yet.** Land parcel layers are not in the list. The list does not change by itself while the city runs, only when players type or open the panel again.
+**While the city runs.** The list does not change by itself. It changes when players type or open the panel again.
