@@ -64,9 +64,11 @@ fn shown(c: vec3f) -> vec4f {
   let m = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
   return vec4f(pow(m, vec3f(1.0 / 2.2)), 1.0);
 }
+fn is_beyond(cell: vec2i) -> bool { return any(cell < vec2i(0)) || any(cell >= vec2i(g.map.xy)); }
 // Layers look the same in any light. What stands on a cell also has its color.
 fn layered(c: vec4f, at: vec2f, much: f32) -> vec4f {
   let cell = vec2i(floor(vec2f(at.x + 0.5, 0.5 - at.y)));
+  if (is_beyond(cell)) { return c; }
   let color = textureLoad(layer, clamp(cell, vec2i(0), vec2i(g.map.xy) - 1), 0);
   // Where the player is about to build stays easy to see.
   let share = color.a * select(1.0, 0.4, much < 1.0 && (cell_at(cell) & 160u) > 0u);
@@ -151,9 +153,12 @@ fn linear(c: vec3f) -> vec3f { return pow(max(c, vec3f(0.0)), vec3f(2.2)); }
   return layered(shown(hazed(out, i.at)), i.stand, 1.0);
 }
 
-struct Land { @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) normal: vec3f };
+struct Land {
+  @builtin(position) clip: vec4f, @location(0) at: vec3f, @location(1) normal: vec3f,
+  @location(2) wild: f32, // Beyond the map, above 0 how wet it is and below how much forest.
+};
 @vertex fn ground(@location(0) at: vec3f, @location(1) normal: vec4f) -> Land {
-  var o: Land; o.at = at; o.normal = normal.xyz; o.clip = g.view * vec4f(at, 1.0); return o;
+  var o: Land; o.at = at; o.normal = normal.xyz; o.wild = normal.w; o.clip = g.view * vec4f(at, 1.0); return o;
 }
 @vertex fn ground_shadow(@location(0) at: vec3f, @location(1) normal: vec4f) -> @builtin(position) vec4f {
   return sun_view * vec4f(at, 1.0);
@@ -185,7 +190,20 @@ fn marked(c: vec3f, cell: u32, p: vec2f, far: f32) -> vec3f {
   if ((cell & 64u) > 0u) { out = mix(mix(out, vec3f(1.0), 0.1), vec3f(1.8), line); }
   return out;
 }
-fn is_road(cell: vec2i) -> bool { let c = cover_at(cell); return c >= LOCAL && c <= ARTERIAL; }
+fn is_street(cell: vec2i) -> bool { let c = cover_at(cell); return c >= LOCAL && c <= ARTERIAL; }
+// Streets that leave the map go straight on. Those along its edge do not.
+fn is_road(cell: vec2i) -> bool {
+  let rim = clamp(cell, vec2i(0), vec2i(g.map.xy) - 1); let out = cell - rim;
+  if (out.x != 0 && out.y != 0) { return false; }
+  return is_street(rim) && (all(out == vec2i(0)) || is_street(rim - sign(out)));
+}
+// The edge of the map shines a little, and clearly while the player builds.
+fn edged(c: vec3f, p: vec2f, far: f32) -> vec3f {
+  let q = max(-p, p - g.map.xy); let out = max(q.x, q.y); let wide = 0.02 + far / 900.0;
+  let line = (1.0 - smoothstep(wide, 1.6 * wide, abs(out))) * step(min(q.x, q.y), wide);
+  let dim = mix(c, vec3f(dot(c, vec3f(0.3, 0.59, 0.11))) * 0.75, 0.55 * g.map.z * step(0.0, out));
+  return mix(dim, vec3f(0.95, 0.9, 0.75) * (0.3 + 0.7 * (1.0 - g.sun.w)), line * mix(0.18, 0.85, g.map.z));
+}
 fn wet_at(p: vec2f) -> f32 { return textureSampleLevel(wet, soft, (p * 4.0 + 0.5) / (g.map.xy * 4.0 + 1.0), 0.0).r; }
 // Every other cell of a street has a lamp. Its light reaches one cell far.
 fn lamps(p: vec2f) -> vec3f {
@@ -196,11 +214,12 @@ fn lamps(p: vec2f) -> vec3f {
       let d = length(p - at - 0.5); sum += max(1.2 / (1.0 + d * d * 9.0) - 0.12, 0.0);
     }
   } }
-  return vec3f(1.5, 0.95, 0.5) * g.sun.w * sum;
+  // Beyond the map, the lamps soon end.
+  let out = length(max(max(-p, p - g.map.xy), vec2f(0.0)));
+  return vec3f(1.5, 0.95, 0.5) * g.sun.w * sum * (1.0 - smoothstep(6.0, 30.0, out));
 }
 fn road(i: Land, n: vec3f, p: vec2f, cell: vec2i, cover: u32, small: f32, fine: f32, far: f32) -> vec3f {
   let f = fract(p) - 0.5; let aa = far / 900.0 + 0.004;
-  // Roads lead on at the edges of the map, as cells beyond them repeat the last one.
   let e = is_road(cell + vec2i(1, 0)); let w = is_road(cell - vec2i(1, 0));
   let s = is_road(cell + vec2i(0, 1)); let u = is_road(cell - vec2i(0, 1));
   let runs_east = e || w; let is_crossing = runs_east && (s || u);
@@ -232,26 +251,26 @@ fn road(i: Land, n: vec3f, p: vec2f, cell: vec2i, cover: u32, small: f32, fine: 
 }
 @fragment fn paint_ground(i: Land) -> @location(0) vec4f {
   var n = normalize(i.normal); let p = on_map(i.at); let far = length(g.eye.xyz - i.at);
-  let steep = 1.0 - n.z; let cell = vec2i(floor(p)); let code = cell_at(cell); let cover = code & 7u;
-  let big = fbm(p * 0.14); let mid = fbm(p * 1.1 + 11.0); let small = fbm(p * 5.0);
-  let fine = mix(0.5, fbm(p * 31.0), 1.0 - smoothstep(6.0, 30.0, far));
-  // Where the map ends, the ground is cut open.
-  let rim = min(min(p.x, p.y), min(g.map.x - p.x, g.map.y - p.y));
-  if (rim < 0.002) {
-    let layer = fbm(vec2f((p.x + p.y) * 1.3, i.at.z * 7.0));
-    let earth = mix(vec3f(0.13, 0.085, 0.05), vec3f(0.24, 0.17, 0.11), layer);
-    return shown(hazed(shade(earth, n, i.at, 0.95, 0.05, 1.0), i.at));
-  }
+  let steep = 1.0 - n.z; let cell = vec2i(floor(p)); let is_out = is_beyond(cell);
+  var code = cell_at(cell); if (is_out) { code = select(0u, code & 7u, is_road(cell)); }
+  let cover = code & 7u;
+  // Far away, all that is smaller than a pixel would only flicker, and take time.
+  var big = 0.5; if (far < 3000.0) { big = mix(fbm(p * 0.14), 0.5, smoothstep(900.0, 3000.0, far)); }
+  var mid = 0.5; if (far < 700.0) { mid = mix(fbm(p * 1.1 + 11.0), 0.5, smoothstep(200.0, 700.0, far)); }
+  var small = 0.5; if (far < 200.0) { small = mix(fbm(p * 5.0), 0.5, smoothstep(80.0, 200.0, far)); }
+  var fine = 0.5; if (far < 30.0) { fine = mix(fbm(p * 31.0), 0.5, smoothstep(6.0, 30.0, far)); }
   if (cover >= LOCAL && cover <= ARTERIAL) {
-    return layered(shown(hazed(marked(road(i, n, p, cell, cover, small, fine, far), code, p, far), i.at)), i.at.xy, 0.3);
+    return layered(shown(hazed(edged(marked(road(i, n, p, cell, cover, small, fine, far), code, p, far), p, far), i.at)), i.at.xy, 0.3);
   }
   // Fine relief that the triangles are too large for.
   let bump = mix(0.5, 1.6, smoothstep(0.1, 0.4, steep)) * (1.0 - smoothstep(30.0, 130.0, far));
-  let e = 0.06; let base = fbm(p * 1.7) + 0.35 * small;
-  let dx = fbm((p + vec2f(e, 0.0)) * 1.7) + 0.35 * fbm((p + vec2f(e, 0.0)) * 5.0) - base;
-  let dy = fbm((p + vec2f(0.0, e)) * 1.7) + 0.35 * fbm((p + vec2f(0.0, e)) * 5.0) - base;
-  n = normalize(n + vec3f(-dx, dy, 0.0) / e * 0.16 * bump);
-  let water = wet_at(p);
+  if (far < 130.0) {
+    let e = 0.06; let base = fbm(p * 1.7) + 0.35 * small;
+    let dx = fbm((p + vec2f(e, 0.0)) * 1.7) + 0.35 * fbm((p + vec2f(e, 0.0)) * 5.0) - base;
+    let dy = fbm((p + vec2f(0.0, e)) * 1.7) + 0.35 * fbm((p + vec2f(0.0, e)) * 5.0) - base;
+    n = normalize(n + vec3f(-dx, dy, 0.0) / e * 0.16 * bump);
+  }
+  var water = wet_at(p); if (is_out) { water = max(i.wild, 0.0); }
   let meadow = mix(vec3f(0.085, 0.135, 0.035), vec3f(0.19, 0.2, 0.065), smoothstep(0.3, 0.7, big * 0.6 + mid * 0.4));
   let scrub = mix(vec3f(0.17, 0.15, 0.075), vec3f(0.1, 0.115, 0.045), mid);
   let bands = mix(mid, 0.5 + 0.5 * sin(i.at.z * 9.0 + mid * 5.0 + small), 1.0 - smoothstep(12.0, 35.0, far));
@@ -260,9 +279,16 @@ fn road(i: Land, n: vec3f, p: vec2f, cell: vec2i, cover: u32, small: f32, fine: 
   var c = mix(meadow, scrub, smoothstep(0.12, 0.3, steep + (mid - 0.5) * 0.12));
   c = mix(c, scrub * 0.95 + 0.03, smoothstep(13.0, 30.0, i.at.z + (big - 0.5) * 15.0));
   // The floor of a forest has no straight edges.
-  let bent = p + (vec2f(fbm(p * 1.9 + 5.0), fbm(p * 1.9 + 17.0)) - 0.5) * 1.6;
+  var bent = p;
+  if (far < 200.0) { bent += (vec2f(fbm(p * 1.9 + 5.0), fbm(p * 1.9 + 17.0)) - 0.5) * 1.6; }
   let shade_of_trees = smoothstep(0.62, 0.3, length(fract(bent) - 0.5));
-  if (cover_at(vec2i(floor(bent))) == FOREST) { c = mix(c, vec3f(0.07, 0.085, 0.03), 0.6 * shade_of_trees); }
+  if (is_out) {
+    let woods = smoothstep(0.25, 0.75, -i.wild + (mid - 0.5) * 0.5);
+    c = mix(c, vec3f(0.07, 0.085, 0.03), 0.6 * shade_of_trees * woods);
+    // Where no trees stand any more, the ground has the color of their leaves.
+    let q = max(max(-p, p - g.map.xy), vec2f(0.0));
+    c = mix(c, vec3f(0.028, 0.05, 0.016) * (0.7 + 0.6 * small), 0.85 * woods * smoothstep(12.0, 28.0, length(q)));
+  } else if (cover_at(vec2i(floor(bent))) == FOREST) { c = mix(c, vec3f(0.07, 0.085, 0.03), 0.6 * shade_of_trees); }
   c *= 0.72 + 0.56 * fine;
   c = mix(c, stone, smoothstep(0.17, 0.27, steep + (small - 0.5) * 0.12 + (mid - 0.5) * 0.08));
   let snow = smoothstep(33.0, 38.0, i.at.z + (mid - 0.5) * 8.0 - steep * 12.0);
@@ -271,10 +297,11 @@ fn road(i: Land, n: vec3f, p: vec2f, cell: vec2i, cover: u32, small: f32, fine: 
   c = mix(c, gravel, shore * (1.0 - snow));
   if (cover == LOT) { c = mix(vec3f(0.1, 0.16, 0.045), vec3f(0.15, 0.19, 0.06), small) * (0.7 + 0.6 * fine); }
   c = zoned(c, code);
-  return layered(shown(hazed(marked(shade(c, n, i.at, 0.85, 0.12, 1.0), code, p, far), i.at)), i.at.xy, 0.3);
+  return layered(shown(hazed(edged(marked(shade(c, n, i.at, 0.85, 0.12, 1.0), code, p, far), p, far), i.at)), i.at.xy, 0.3);
 }
 @fragment fn paint_water(i: Land) -> @location(0) vec4f {
-  let p = on_map(i.at); let t = g.eye.w; let water = wet_at(p);
+  let p = on_map(i.at); let t = g.eye.w;
+  let is_out = is_beyond(vec2i(floor(p))); var water = wet_at(p); if (is_out) { water = max(i.wild, 0.0); }
   let far = length(g.eye.xyz - i.at); let calm = 0.11 * (1.0 - smoothstep(20.0, 100.0, far));
   let a = p * 3.0 + vec2f(t * 0.5, t * 0.22); let b = p * 5.3 - vec2f(t * 0.32, -t * 0.4);
   let right = vec2f(0.2, 0.0); let down = vec2f(0.0, 0.2);
@@ -289,7 +316,8 @@ fn road(i: Land, n: vec3f, p: vec2f, cell: vec2i, cover: u32, small: f32, fine: 
   c += g.sun_color.rgb * pow(max(dot(r, g.sun.xyz), 0.0), 220.0) * 3.0 * s;
   let foam = smoothstep(0.62, 0.8, noise(p * 7.0 + vec2f(t * 0.6, 0.0))) * (1.0 - smoothstep(0.42, 0.58, water));
   c = mix(c, vec3f(0.7) * (g.sky.rgb + g.sun_color.rgb * s * 0.7), foam * 0.6);
-  c = marked(c, cell_at(vec2i(floor(p))), p, far);
+  if (!is_out) { c = marked(c, cell_at(vec2i(floor(p))), p, far); }
+  c = edged(c, p, far);
   let cover = smoothstep(0.33, 0.55, water) * mix(0.72, 0.97, max(deep, f));
   return layered(vec4f(shown(hazed(c, i.at)).rgb, cover), i.at.xy, 0.3);
 }

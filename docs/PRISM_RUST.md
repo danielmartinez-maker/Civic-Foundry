@@ -24,7 +24,8 @@ The button "3D" in the game shows the city in real 3D ([ADR 0006](adr/0006-real-
 WebGPU. All tools, the Inspector, panels and saves work as on the flat map, which stays the default.
 A tracked journey shows as its cells, without the ring around the traveler. Layers show in
 3D, too: `game/src/scene/charts.rs` draws them for both maps, and `view/src/overlay.rs` lays them on
-the ground. `view/src/traffic.rs` moves vehicles between ticks.
+the ground. `view/src/traffic.rs` moves vehicles between ticks, and
+`view/src/beyond.rs` makes the land around the map, where nobody can build.
 
 | In 3D | What it does |
 | --- | --- |
