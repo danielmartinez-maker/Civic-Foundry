@@ -204,7 +204,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | RSK-03 | AVAILABLE | - | - | - | - | insurance and recovery; resilience standards | - |
 | RSK-04 | AVAILABLE | - | - | - | - | reconstruction | - |
 | EDU-01 | AVAILABLE | - | - | - | - | Enrollment and attendance; progression | - |
-| EDU-02 | AVAILABLE | - | - | - | - | vocational training; universities | - |
+| EDU-02 | CLAIMED | 98486 | Claude | 2026-12-25T06:39:29Z | feature/edu-02-98486-college | A college in the Rust game that trains workers without work. Players build it beside a road, choose what it teaches (a trade or a degree) and for how many. Students are residents who find no work; they travel there through real traffic, and only those who arrive learn. Graduates count as workers with the next higher skill on the labor market, so that they can take jobs that stay open for want of skills. Building, upkeep and places cost money, and players see before what to expect. It gets a picture of its own. Saves get optional fields only, without a new format. Out of scope: universities with research, tuition fees, students from outside the city, and higher incomes or other homes for graduates. | Claim: this row |
 | EDU-03 | AVAILABLE | - | - | - | - | research funding; patents | - |
 | EDU-04 | AVAILABLE | - | - | - | - | commercialization; skilled migration | - |
 | EDU-05 | AVAILABLE | - | - | - | - | research hospitals; innovation clusters | - |
