@@ -18,8 +18,10 @@ const WAYS: [Cell; 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 const THICK: f32 = 0.05;
 const RAIL: f32 = 0.036;
 const EDGE: f32 = 0.018;
+/// Half of how wide decks are. With the rails they are as wide as streets with pavements.
+const WIDE: f32 = 0.48;
 /// How far decks are above the water, one, two and more cells from the shore.
-const CLEAR: [f32; 3] = [0.09, 0.15, 0.2];
+const CLEAR: [f32; 3] = [0.1, 0.16, 0.2];
 /// Straight bridges from so many cells on have arches, and longer ones hang on cables.
 const ARCH: usize = 3;
 const CABLE: usize = 8;
@@ -61,8 +63,6 @@ struct Deck {
     /// At the sides that a street goes to, how high the left and the right end of the side are,
     /// to the east and to the south or the other way round.
     arms: [Option<(f32, f32)>; 4],
-    /// Half of how wide the deck is.
-    wide: f32,
     kind: Cover,
 }
 
@@ -102,7 +102,7 @@ impl Deck {
 
     /// Whether the deck is there, at a place from the middle of the cell.
     fn is_on(&self, at: Vec2) -> bool {
-        let wide = self.wide + 1e-4;
+        let wide = WIDE + 1e-4;
         let is_in = |it: f32| it.abs() <= wide;
         let along = |it: f32, ahead: usize, back: usize| {
             it.abs() <= 0.5 + 1e-4 && self.arms[if it > 0.0 { ahead } else { back }].is_some()
@@ -114,7 +114,7 @@ impl Deck {
 
     fn end(&self, way: usize, across: f32) -> Option<f32> {
         let (left, right) = self.arms[way]?;
-        Some(left + (right - left) * (across + self.wide) / (2.0 * self.wide))
+        Some(left + (right - left) * (across + WIDE) / (2.0 * WIDE))
     }
 
     fn height(&self, at: Vec2) -> f32 {
@@ -145,14 +145,6 @@ impl Deck {
     }
 }
 
-fn width(kind: Cover) -> f32 {
-    match kind {
-        Cover::Arterial => 0.46,
-        Cover::Collector => 0.37,
-        _ => 0.32,
-    }
-}
-
 impl Bridges {
     /// `cells` are those where a street crosses water.
     pub fn over(cells: &[Cell], site: &Site) -> Self {
@@ -162,7 +154,6 @@ impl Bridges {
                 let deck = Deck {
                     up: 0.0,
                     arms: [None; 4],
-                    wide: width(kind),
                     kind,
                 };
                 decks.insert(cell, deck);
@@ -182,7 +173,7 @@ impl Bridges {
                 } else if (site.street)(beside).is_some() {
                     let (middle, right) = side(way);
                     let end = |it: f32| (site.ground)(place(cell, middle + right * it));
-                    Some((end(-deck.wide), end(deck.wide)))
+                    Some((end(-WIDE), end(WIDE)))
                 } else {
                     None
                 };
@@ -268,7 +259,7 @@ impl Bridges {
         } else {
             (Vec2::Y, Vec2::X)
         };
-        let wide = self.decks[&cells[0]].wide + EDGE + 0.016;
+        let wide = WIDE + EDGE + 0.016;
         let deck = |along: f32| {
             let at = (along.floor() as usize).min(cells.len() - 1);
             let deck = &self.decks[&cells[at]];
@@ -407,7 +398,7 @@ fn heights(decks: &BTreeMap<Cell, Deck>, site: &Site) -> BTreeMap<Cell, f32> {
 
 /// The street, its sides and its rails.
 fn deck_of(cell: Cell, deck: &Deck, out: &mut Builder) {
-    let wide = deck.wide;
+    let wide = WIDE;
     let mut lines = vec![-0.5, -(0.5 + wide) / 2.0];
     lines.extend((0..=6).map(|it| wide * (it as f32 / 3.0 - 1.0)));
     lines.extend([f32::midpoint(0.5, wide), 0.5]);
@@ -476,7 +467,7 @@ fn deck_of(cell: Cell, deck: &Deck, out: &mut Builder) {
 fn pillars(cell: Cell, deck: &Deck, on: Vec2, run: Vec2, site: &Site, out: &mut Builder) {
     let across = Vec2::new(run.y, run.x);
     let top = deck.height(on) - THICK;
-    let ends = [-0.8, 0.8].map(|it| place(cell, on + across * deck.wide * it));
+    let ends = [-0.8, 0.8].map(|it| place(cell, on + across * WIDE * it));
     let level = top - 0.012;
     if ends.iter().all(|&it| (site.ground)(it) > level - 0.02) {
         return;
@@ -624,8 +615,8 @@ mod tests {
         }
         // The end of the pier, but nothing beside it.
         assert!(bridges.height(Vec2::new(3.0, -4.2)).is_some());
-        assert!(bridges.height(Vec2::new(3.45, -4.0)).is_none());
-        assert!(bridges.height(Vec2::new(3.0, -4.45)).is_none());
+        assert!(bridges.height(Vec2::new(3.49, -4.0)).is_none());
+        assert!(bridges.height(Vec2::new(3.0, -4.49)).is_none());
     }
 
     #[test]

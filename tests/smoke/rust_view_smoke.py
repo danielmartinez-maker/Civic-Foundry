@@ -174,6 +174,23 @@ def check_water(view: View) -> None:
     assert evening[2] / evening[0] < 0.85 * blue / red, "the evening is not on the water"
 
 
+def check_bridge(view: View) -> None:
+    """The river of the valley is on both sides of the street that crosses it."""
+    for method, *values in (
+        ("set_hour", 14), ("zoom", 0.45, 0, 0), ("look_at", 45, 46), ("turn", 1.2, -0.15),
+    ):
+        view.call(method, *values)
+    image = view.picture("bridge")
+
+    def is_blue(x: float, y: float) -> bool:
+        box = (x - 0.02, y - 0.015, x + 0.02, y + 0.015)
+        part = image.crop(tuple(int(at * size) for at, size in zip(box, image.size * 2)))
+        red, _, blue = ImageStat.Stat(part).mean
+        return blue > 1.25 * red
+
+    assert [is_blue(0.38, 0.73), is_blue(0.54, 0.51), is_blue(0.61, 0.43)] == [True, False, True]
+
+
 def check_sky(view: View) -> None:
     """There is a sun, and at night a moon on the other side and stars."""
     view.call("open_starter")
@@ -277,6 +294,7 @@ def main() -> None:
         view = View(page)
         check_starter(view)
         check_water(view)
+        check_bridge(view)
         check_sky(view)
         check_page(view)
         check_pixels(view)

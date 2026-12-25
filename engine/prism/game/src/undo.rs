@@ -157,6 +157,12 @@ mod tests {
         }
     }
 
+    /// Where no other road can be built, as there is one.
+    fn old_road(city: &City) -> usize {
+        let mut roads = city.roads().cells().iter();
+        roads.position(Option::is_some).unwrap()
+    }
+
     /// Zones one free cell after another, and returns how often that worked.
     fn zone(undo: &mut Undo, city: &mut City, count: usize) -> usize {
         let cells = 0..city.world.terrain().grid.width * city.world.terrain().grid.height;
@@ -208,9 +214,8 @@ mod tests {
         zone(&mut undo, &mut city, 1);
         let zoned = save(&city);
         undo.use_tool(&mut city, spec("inspect"), [0, 0]).unwrap();
-        // A road from corner to corner costs more than there is.
-        let last = city.world.terrain().grid.width * city.world.terrain().grid.height - 1;
-        let road = undo.use_tool(&mut city, spec("road-arterial"), [0, last]);
+        let old = old_road(&city);
+        let road = undo.use_tool(&mut city, spec("road-arterial"), [old; 2]);
         assert!(road.is_err());
         assert_eq!(save(&city), zoned);
 
@@ -329,8 +334,8 @@ mod tests {
         zone(&mut undo, &mut city, 1);
         city = undo.take_back(&city).unwrap().0;
         // One that is refused does not.
-        let last = city.world.terrain().grid.len() - 1;
-        let road = undo.use_tool(&mut city, spec("road-arterial"), [0, last]);
+        let old = old_road(&city);
+        let road = undo.use_tool(&mut city, spec("road-arterial"), [old; 2]);
         assert!(road.is_err());
         assert!(undo.offer_redo(city.tick).is_some());
         zone(&mut undo, &mut city, 1);

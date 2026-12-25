@@ -660,7 +660,7 @@ mod tests {
         assert!(land.floor(middle) > level + 0.05);
         assert_eq!(land.top(middle), land.floor(middle));
         // Beside the deck one sees the water.
-        assert!(land.top(on_ground(4.5, 4.45)) < level + 1e-4);
+        assert!(land.top(on_ground(4.5, 4.49)) < level + 1e-4);
         // On land, the street lies on the ground.
         let street = on_ground(2.0, 4.0);
         assert_eq!(land.floor(street), land.height(street));

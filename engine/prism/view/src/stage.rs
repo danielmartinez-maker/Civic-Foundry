@@ -89,6 +89,30 @@ mod tests {
     }
 
     #[test]
+    fn the_first_bridge_of_the_valley_has_no_trees() {
+        let city = City::mountain_valley().ok().expect("the valley");
+        let art = Catalog::rich();
+        let land = Land::of(&city, 1.5);
+        let cells = 0..land.size().0 * land.size().1;
+        let bridge: Vec<_> = cells.filter(|&it| city.is_bridge(it)).collect();
+        assert!(!bridge.is_empty());
+        let things = standing(&city, &art, &Shelf::new(&art), &land);
+        let cell = |it: &Thing| land.cell_at(it.at.truncate());
+        let places: Vec<_> = things.iter().filter_map(cell).collect();
+        let (mut trees, width) = (0, land.size().0);
+        for at in bridge {
+            let (x, y) = (at % width, at / width);
+            assert!(!places.contains(&(x, y)), "{x} {y}");
+            let middle = on_ground(x as f64, y as f64);
+            assert!(land.floor(middle) > land.height(middle) + 0.05);
+        }
+        for (x, y) in places {
+            trees += usize::from(city.roads().cells()[y * width + x].is_some());
+        }
+        assert!(trees > 5, "there are none elsewhere, either");
+    }
+
+    #[test]
     fn houses_look_at_their_streets() {
         let art = Catalog::rich();
         let shelf = Shelf::new(&art);

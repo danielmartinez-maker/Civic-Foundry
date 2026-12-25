@@ -280,7 +280,10 @@ fn road(i: Land, n: vec3f, p: vec2f, cell: vec2i, cover: u32, small: f32, fine: 
     if (cover == ARTERIAL) {
       mark = 1.0 - smoothstep(0.008, 0.008 + aa, abs(abs(across) - 0.215));
       mark *= dash;
-      c = mix(vec3f(0.08, 0.13, 0.04) * (0.7 + 0.6 * small), c, smoothstep(0.045, 0.05 + aa, abs(across)));
+      // Grass between the lanes, but a wall of concrete on bridges.
+      let is_deck = i.wild > 0.75; let middle = select(vec3f(0.08, 0.13, 0.04), vec3f(0.3, 0.29, 0.27), is_deck);
+      let wide = select(0.045, 0.018, is_deck);
+      c = mix(middle * (0.7 + 0.6 * small), c, smoothstep(wide, wide + 0.005 + aa, abs(across)));
     } else { mark = (1.0 - smoothstep(0.006, 0.006 + aa, abs(across))) * dash; }
   }
   c = mix(c, vec3f(0.75, 0.7, 0.55), mark * 0.8);

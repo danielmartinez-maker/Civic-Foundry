@@ -27,6 +27,9 @@ pub fn position(city: &City, cell: usize) -> String {
 
 pub fn road(city: &City, cell: usize, road: RoadKind) -> Inspection {
     let mut lines = Vec::new();
+    if city.is_bridge(cell) {
+        lines.push("Bridge over water".to_owned());
+    }
     if let Some(capacity) = city.economy().gateway_capacity(cell) {
         let capacity = plain(capacity);
         lines.push(format!(

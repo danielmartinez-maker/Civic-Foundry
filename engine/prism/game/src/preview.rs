@@ -83,8 +83,12 @@ fn what(before: &City, after: &City, spec: &ToolSpec, cells: [usize; 2]) -> Stri
     match spec.tool {
         Tool::Road(_) => {
             let width = before.world.terrain().grid.width;
-            let count = tools::path(width, cells[0], at).len();
-            format!("{label}, {}", counted(count))
+            let path = tools::path(width, cells[0], at);
+            let bridges = path.iter().filter(|&&it| after.is_bridge(it)).count();
+            match bridges {
+                0 => format!("{label}, {}", counted(path.len())),
+                _ => format!("{label}, {}, {bridges} on a bridge", counted(path.len())),
+            }
         }
         Tool::Zone(kind) => {
             let (new, skipped) = tools::zone_area(before, kind, cells);
@@ -245,6 +249,34 @@ mod tests {
             .unwrap();
         assert_eq!(text(&city, "park-pocket", road), "Road occupies cell");
         assert_eq!(of(&city, spec("inspect"), [road, road]), None);
+    }
+
+    #[test]
+    fn a_road_across_the_river_says_that_it_has_a_bridge() {
+        let mut city = City::mountain_valley().ok().unwrap();
+        let width = city.world.terrain().grid.width;
+        let column = 60;
+        let wet: Vec<_> = (0..city.world.terrain().grid.height)
+            .map(|y| y * width + column)
+            .filter(|&it| city.world.is_water(it))
+            .collect();
+        let ends = [wet[0] - width, wet[wet.len() - 1] + width];
+        let cells = tools::path(width, ends[0], ends[1]).len();
+        let preview = of(&city, spec("road-local"), ends).unwrap();
+        assert!(preview.is_possible);
+        assert!(preview.cost >= 400.0 * wet.len() as f64);
+        let start = format!("Local road, {cells} cells, {} on a bridge: $", wet.len());
+        assert!(preview.text.starts_with(&start), "{}", preview.text);
+        tools::drag(&mut city, spec("road-local"), ends).unwrap();
+        let lines = crate::inspect::cell(&mut city, wet[0]).lines;
+        assert!(lines.contains(&"Bridge over water".to_owned()));
+        // Nothing else can stand on water.
+        let mut others = 0..city.world.terrain().grid.len();
+        let other = others.find(|&it| city.world.is_water(it) && !city.is_bridge(it));
+        let other = other.unwrap();
+        assert_eq!(text(&city, "power", other), "Unbuildable terrain");
+        let (cells, _) = tools::zone_area(&city, ZoneKind::Residential, [other, other]);
+        assert!(cells.is_empty());
     }
 
     #[test]
