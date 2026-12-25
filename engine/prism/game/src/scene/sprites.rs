@@ -633,7 +633,8 @@ impl Stand<'_> {
     /// A tree between the lanes of an avenue. Only this game has them.
     fn median_tree(&self, cell: usize, kind: RoadKind) -> Option<Named> {
         let arms = self.arms(cell, kind);
-        let is_planted = self.art.is_rich() && Paving { kind, arms }.straight().is_some();
+        let is_straight = Paving { kind, arms }.straight().is_some();
+        let is_planted = self.art.is_rich() && is_straight && !self.city.is_bridge(cell);
         let (x, y) = self.position(cell);
         // Every other cell has one, so that crossings stay in view.
         if !is_planted || (x + y) % 2 == 1 {

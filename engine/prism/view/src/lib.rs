@@ -4,6 +4,7 @@
 //! column 3 and row 5 is at 3 and -5.
 
 pub mod beyond;
+pub mod bridges;
 pub mod camera;
 pub mod land;
 pub mod lists;

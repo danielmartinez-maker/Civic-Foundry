@@ -1080,6 +1080,11 @@ impl City {
         })
     }
 
+    /// Whether the road there crosses water.
+    pub fn is_bridge(&self, cell: usize) -> bool {
+        self.roads.cells()[cell].is_some() && self.world.is_water(cell)
+    }
+
     /// Zones the cells where that is possible, and returns how many, counting
     /// ones that already had this zone and cells listed twice.
     pub fn paint_zone(

@@ -106,7 +106,7 @@ impl Traffic {
             }
             let at = on_ground(spot.at.x, spot.at.y);
             Thing {
-                at: at.extend(land.height(at)),
+                at: at.extend(land.floor(at)),
                 turn: (-spot.facing as f32).rem_euclid(TAU),
                 ..it.look
             }
@@ -194,7 +194,7 @@ mod tests {
                     let share = f64::from(picture) / f64::from(pictures);
                     let mut now = HashMap::new();
                     for (name, thing) in traffic.names().zip(traffic.now(share, &land)) {
-                        assert_eq!(thing.at.z, land.height(thing.at.truncate()));
+                        assert_eq!(thing.at.z, land.floor(thing.at.truncate()));
                         if let Some(last) = last.get(name) {
                             let step = (thing.at - last.at).truncate().length();
                             // Those that finish one trip and start another are elsewhere.

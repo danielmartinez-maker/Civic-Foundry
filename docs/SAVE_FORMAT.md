@@ -51,6 +51,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Bonds.** `bonds` lists what the city owes, oldest first: `number`, `principal`, `balance`, `rate` for a year, `months` and `monthsLeft`. A save without it has no debt, and a city without debt leaves it out. A settlement has `debtServiceCost` and `unpaidDebtService` if they are not 0. A save is invalid if numbers do not rise, if there are more than 12 bonds, if `principal` is below 10,000, if `balance` is not above 0, if `rate` is not above 0 and at most 0.2, if `months` is not 24, 60 or 120, or if `monthsLeft` is not from 1 to `months`. See [Municipal bonds](GOV02_BONDS.md).
 
+<a id="bridges"></a>
+
+**Bridges.** `roads.cells` can have cells with water, where the road is a bridge. Such a road was refused before, so older versions of the game do not open a city with one. Roads anywhere else where nothing can be built still make a save invalid. No field was added or has another meaning. See [Road bridges](BLD06_ROAD_BRIDGES.md).
+
 <a id="roundabouts"></a>
 
 **Roundabouts.** `transportation3R.intersections.roundabouts` lists the names of the intersections with a roundabout, in the order of the network. A save without it has none, and a city without roundabouts leaves it out. They are not in `controls`, whose meaning stays as it was. A save is invalid if a name is not that of an intersection, is there twice or is in `controls` as well. See [Roundabouts](TRN03_ROUNDABOUTS.md).
