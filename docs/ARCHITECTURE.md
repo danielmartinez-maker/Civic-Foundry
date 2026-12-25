@@ -565,6 +565,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `ProfitTax` in `engine/prism/city/src/profit_tax.rs` owns the rate, whether new firms are spared, and the money that the treasury has not got yet. `Ledger` takes the tax when it settles the books of a firm, and returns the sum to the city, which hands it to the treasury at the end of the month. The panel reads `City::forecast_profit_tax` and changes nothing. See [Profit tax](ECO04_PROFIT_TAX.md).
 
+## Rent assistance
+
+`RentAssistance` in `engine/prism/city/src/rent_assistance.rs` owns the help that players chose and what the treasury still owes for it. `Market` works out what people of each income pay for each home, and everything that asks what a home costs someone goes through `Offer::cost_for`. Rents themselves stay the same. `Households` pay what is left, and the treasury pays its share with the bills of the next month. See [Rent assistance](SOC05_RENT_ASSISTANCE.md).
+
 ## Water charges
 
 `WaterCharges` (`engine/prism/city/src/water_charges.rs`) owns the price of water and the money that the treasury has not got yet. The water pass owns what each building gets, and stays the only record of it. After each pass, `city/src/city/water_charges.rs` multiplies readings by the price. `Households` takes the money from savings, and `Ledger` from the cash of firms; both lend what lacks. `budget::settle` credits the sum as "Water charges" once a month. See [Water charges](UTL09_WATER_CHARGES.md).

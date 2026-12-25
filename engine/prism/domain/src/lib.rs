@@ -30,6 +30,7 @@ pub mod petitions;
 pub mod profit_tax;
 pub mod property;
 pub mod referendums;
+pub mod rent_assistance;
 mod spatial;
 pub mod stadium;
 pub mod storm_crews;

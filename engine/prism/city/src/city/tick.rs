@@ -98,11 +98,16 @@ impl City {
     /// Changes the policy between two ticks. That changes what homes cost.
     pub fn change_policy(&mut self, policy: SavedPolicy) -> Result<(), InvalidPolicy> {
         self.set_policy(policy)?;
+        self.reprice_homes();
+        Ok(())
+    }
+
+    /// Looks for homes again after something changed what they cost.
+    pub(super) fn reprice_homes(&mut self) {
         self.appraise_homes(self.person_accessibility(), true);
         self.settle_residents(Moves::IfNeeded);
         self.review_homes(self.person_accessibility());
         self.follow_residents();
-        Ok(())
     }
 
     /// How well people get around, from 0 to 1.

@@ -212,6 +212,7 @@ impl City {
                 self.flood_insurance.saved(|id| names.contains(id))
             },
             profit_tax: self.profit_tax.saved(),
+            rent_assistance: self.rent_assistance.saved(),
             flu: self.flu.saved(self.world.terrain().grid.width),
             goals: self.goals.saved(),
             grants: self.grants.saved(),

@@ -4,6 +4,7 @@ use std::str::FromStr;
 
 use prism_city::flood_insurance::Cover;
 use prism_city::profit_tax::ProfitRate;
+use prism_city::rent_assistance::Help;
 use prism_city::services::Department;
 use prism_domain::compat::city_save::ByZone;
 use prism_domain::js_math::round;
@@ -117,6 +118,14 @@ impl App {
                 Cover::None => "none",
                 Cover::Half => "half",
                 Cover::Full => "full",
+            },
+        );
+        page::set_value(
+            "[data-rent-assistance]",
+            match self.city.rent_assistance().help() {
+                Help::None => "none",
+                Help::Half => "half",
+                Help::Full => "full",
             },
         );
         let is_offered = self.city.flu().is_vaccinating();
@@ -296,6 +305,8 @@ impl App {
             self.set_flood_barriers(field);
         } else if field.has_attribute("data-flood-insurance") {
             self.set_flood_insurance(field);
+        } else if field.has_attribute("data-rent-assistance") {
+            self.set_rent_assistance(field);
         } else if field.has_attribute("data-vaccinations") {
             self.set_vaccinations(field);
         } else {

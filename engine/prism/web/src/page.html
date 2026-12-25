@@ -484,6 +484,18 @@
         <h2>Housing</h2>
         <div data-dock-host="housing">
           <div data-testid="land-housing-panel" class="economy-summary"></div>
+          <section class="economy-summary" aria-label="Rent assistance"><h3>Rent assistance</h3>
+            <p class="legend">Renters with low incomes get a part of what their rent is above a fair share of their income. The country pays most of it, and the city the rest.</p>
+            <label class="field-row">
+              <span>Help</span>
+              <select data-rent-assistance data-testid="rent-assistance">
+                <option value="none" selected>None</option>
+                <option value="half">Half, up to $200</option>
+                <option value="full">All, up to $400</option>
+              </select>
+            </label>
+            <p class="legend" data-rent-status data-testid="rent-status"></p>
+          </section>
           <section class="economy-summary" aria-label="Housing comparison">
             <h3>Housing comparison</h3>
             <button type="button" data-testid="pin-housing-baseline">Pin baseline</button>
