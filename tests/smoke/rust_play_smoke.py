@@ -1472,6 +1472,46 @@ def check_flu() -> None:
         assert game.save()["flu"]["owed"] > 0
 
 
+def check_readings() -> None:
+    """The page reads the city again after ticks and edits, but not with every frame."""
+    with open_game() as game:
+        page = game.page
+        game.open_plain(40, 24, seed=6060, funds=2_000_000)
+        treasury = page.locator('[data-hud="treasury"]').first
+        tick = page.locator('.tick-readout [data-hud="tick"]')
+
+        def wait(frames: int) -> int:
+            """How often the city was read in that many frames."""
+            before = game.state()["readings"]
+            page.evaluate(
+                """count => new Promise(done => {
+                  const next = () => count-- > 0 ? requestAnimationFrame(next) : done();
+                  next();
+                })""",
+                frames,
+            )
+            return game.state()["readings"] - before
+
+        assert wait(30) == 0, "nothing happened to the city"
+
+        before, funds = game.state()["readings"], treasury.text_content()
+        game.use("road-local", (4, 4), (12, 4))
+        wait(2)
+        assert game.state()["readings"] == before + 1
+        assert treasury.text_content() != funds, "the bar must show what the edit cost"
+
+        before = game.state()
+        game.call("step", 1)
+        wait(2)
+        assert game.state()["readings"] == before["readings"] + 1
+        assert tick.text_content().replace(",", "") == str(before["tick"] + 1)
+
+        # Another city at the same tick is another city.
+        save, before = game.save(), game.state()["readings"]
+        game.load(save)
+        assert game.state()["readings"] == before + 1
+
+
 def check_bonds(game) -> None:
     """The city borrows, pays each month and repays early."""
     page = game.page
@@ -1698,6 +1738,7 @@ def main() -> None:
     check_slots()
     check_save_files()
     check_flu()
+    check_readings()
     check_news()
     check_search()
     check_muted_news()
