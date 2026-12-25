@@ -17,6 +17,7 @@ use crate::elections::{SavedCampaign, SavedElection};
 use crate::error::P2AError;
 use crate::festivals::SavedFestivals;
 use crate::flood_barriers::SavedFloodBarriers;
+use crate::flood_insurance::SavedFloodInsurance;
 use crate::flu::SavedFlu;
 use crate::goals::SavedGoals;
 use crate::grants::SavedGrants;
@@ -266,6 +267,9 @@ pub struct SavedCity {
     /// Absent if there never were any barriers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flood_barriers: Option<SavedFloodBarriers>,
+    /// Absent if there never was any insurance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flood_insurance: Option<SavedFloodInsurance>,
     /// Absent if firms pay no tax on profits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profit_tax: Option<SavedProfitTax>,
@@ -1452,6 +1456,7 @@ pub struct ImportedCity {
     pub training: Option<SavedTraining>,
     pub carbon: Option<SavedCarbon>,
     pub flood_barriers: Option<SavedFloodBarriers>,
+    pub flood_insurance: Option<SavedFloodInsurance>,
     pub profit_tax: Option<SavedProfitTax>,
     pub libraries: Vec<SavedLibrary>,
     pub services: SavedServices,
@@ -1737,6 +1742,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         referendums: save.referendums.unwrap_or_default(),
         carbon: save.carbon,
         flood_barriers: save.flood_barriers,
+        flood_insurance: save.flood_insurance,
         profit_tax: save.profit_tax,
         water_charges: save.water_charges,
         cooling_centers: save.cooling_centers,

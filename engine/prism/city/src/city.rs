@@ -48,6 +48,7 @@ use crate::elections::{Elections, InvalidElections, is_within};
 use crate::emergencies::EmergencyKind;
 use crate::festivals::{Festivals, InvalidFestivals};
 use crate::field_services::{FieldServices, InvalidFieldServices, Places};
+use crate::flood_insurance::{FloodInsurance, InvalidFloodInsurance};
 use crate::floods::{FloodBarriers, InvalidFloodBarriers};
 use crate::flu::{Flu, InvalidFlu};
 use crate::goals::{Goals, InvalidGoals};
@@ -116,6 +117,7 @@ pub mod droughts;
 pub mod earthworks;
 mod elections;
 mod festivals;
+mod flood_insurance;
 mod floods;
 mod flu;
 pub mod founding;
@@ -244,6 +246,8 @@ pub enum CityError {
     FloodBarriers = 40,
     /// A tax on profits that cannot be.
     ProfitTax = 41,
+    /// Insurance against floods that cannot be.
+    FloodInsurance = 42,
 }
 
 impl From<P2AError> for CityError {
@@ -411,6 +415,12 @@ impl From<InvalidCoolingCenters> for CityError {
 impl From<InvalidProfitTax> for CityError {
     fn from(_: InvalidProfitTax) -> Self {
         Self::ProfitTax
+    }
+}
+
+impl From<InvalidFloodInsurance> for CityError {
+    fn from(_: InvalidFloodInsurance) -> Self {
+        Self::FloodInsurance
     }
 }
 
@@ -701,6 +711,7 @@ pub struct City {
     is_saving_water: bool,
     storm_crews: StormCrews,
     flood_barriers: FloodBarriers,
+    flood_insurance: FloodInsurance,
     profit_tax: ProfitTax,
     flu: Flu,
     goals: Goals,
@@ -869,6 +880,12 @@ impl City {
         let cooling_centers = CoolingCenters::load(saved.cooling_centers)?;
         let storm_crews = StormCrews::load(saved.storm_crews)?;
         let flood_barriers = FloodBarriers::load(saved.flood_barriers)?;
+        let flood_insurance = {
+            let standing = buildings.standing().iter();
+            let names: HashSet<_> = standing.map(|it| it.id.as_str()).collect();
+            let is_building = |id: &str| names.contains(id);
+            FloodInsurance::load(saved.flood_insurance, saved.land.tick, is_building)?
+        };
         let profit_tax = ProfitTax::load(saved.profit_tax)?;
         let flu = Flu::load(saved.flu, &world)?;
         let goals = Goals::load(saved.goals, saved.land.tick)?;
@@ -995,6 +1012,7 @@ impl City {
             is_saving_water: saved.is_saving_water,
             storm_crews,
             flood_barriers,
+            flood_insurance,
             profit_tax,
             flu,
             goals,
@@ -1863,6 +1881,7 @@ impl City {
                 + self.cooling_centers.settle()
                 + self.storm_crews.settle()
                 + self.flood_barriers.settle()
+                + self.flood_premium(self.flood_insurance.in_force())
                 + self.flu.settle()
                 + self.stadium_upkeep()
                 + self.college_upkeep()
@@ -1874,6 +1893,7 @@ impl City {
         let settlement = settle(&mut self.treasury, &bill, &mut self.bonds);
         self.conditions.settlement = settlement;
         self.papers.last_settlement = settlement;
+        self.check_flood_insurance(&settlement);
         let paid_share = paid_share(&settlement);
         self.set_payment_ratio(paid_share);
 

@@ -14,6 +14,7 @@ pub mod elections;
 pub mod error;
 pub mod festivals;
 pub mod flood_barriers;
+pub mod flood_insurance;
 pub mod flu;
 pub mod goals;
 pub mod grants;

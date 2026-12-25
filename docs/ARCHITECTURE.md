@@ -557,6 +557,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `Stocks` of a firm says what its goods cost, and `Ledger` in `engine/prism/city/src/economy/accounts.rs` compares that at each settlement with the settlement before, which `Account::stock` remembers. Only goods that are gone are a cost, for the profit and for the health of the firm. Money still moves when goods arrive. Shops sell at `shop_price`, which only `stocks.rs` knows. See [Profits of firms](SIMULATION.md#profits-of-firms).
 
+## Flood insurance
+
+`FloodInsurance` in `engine/prism/city/src/flood_insurance.rs` owns the cover of the city and what insurers still have to repair. `City::soak_buildings` tells it what buildings lost, and `City::repair_flood_damage` lets it give that back through `wear::restore`, once in each round without a flood. The premium is worked out from the buildings and the flood risks each month and is not kept. See [Flood insurance](RSK03_FLOOD_INSURANCE.md).
+
 ## Profit tax
 
 `ProfitTax` in `engine/prism/city/src/profit_tax.rs` owns the rate, whether new firms are spared, and the money that the treasury has not got yet. `Ledger` takes the tax when it settles the books of a firm, and returns the sum to the city, which hands it to the treasury at the end of the month. The panel reads `City::forecast_profit_tax` and changes nothing. See [Profit tax](ECO04_PROFIT_TAX.md).

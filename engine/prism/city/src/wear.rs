@@ -55,6 +55,22 @@ pub fn soak(before: &Lifecycle, depth: f64) -> Lifecycle {
     }
 }
 
+/// The state of a building after so many points of its structure, systems and exterior
+/// were repaired.
+pub fn restore(before: &Lifecycle, points: [f64; 3]) -> Lifecycle {
+    let [structure, systems, exterior] = points;
+    let structural_condition = min(100.0, before.structural_condition + structure);
+    let systems_condition = min(100.0, before.systems_condition + systems);
+    let exterior_condition = min(100.0, before.exterior_condition + exterior);
+    Lifecycle {
+        condition: overall(structural_condition, systems_condition, exterior_condition),
+        structural_condition,
+        systems_condition,
+        exterior_condition,
+        ..before.clone()
+    }
+}
+
 /// The condition of a building from that of its parts.
 fn overall(structure: f64, systems: f64, exterior: f64) -> f64 {
     clamp(
