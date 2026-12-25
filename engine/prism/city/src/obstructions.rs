@@ -11,6 +11,7 @@ use serde::Serialize;
 
 use crate::calls::{CallKind, CrashSite};
 use crate::congestion::Congestion;
+use crate::floods;
 use crate::junctions::Junctions;
 use crate::network::Network;
 use crate::pavement::Pavement;
@@ -39,6 +40,9 @@ const STREETS_PER_TREE: usize = 15;
 const TREE_DELAY: f64 = 20.0;
 /// What the names of fallen trees start with.
 const TREE: &str = "tree:";
+/// What the names of flooded streets start with.
+const FLOOD: &str = "flood:";
+const FLOOD_DELAY: f64 = 20.0;
 
 /// A detour is only looked for along this many streets.
 const MOST_STREETS_EXAMINED: usize = 2048;
@@ -438,6 +442,35 @@ impl Obstructions {
         }
     }
 
+    /// Closes streets with too much water at one of their ends until the next round, when
+    /// the water may be higher or lower. Forgets those that are open again.
+    pub(crate) fn drown(&mut self, network: &Network, tick: u64, depths: &BTreeMap<usize, f64>) {
+        self.0.retain(|it| !is_flood(it) || it.end_tick > tick);
+        if depths.is_empty() || !tick.is_multiple_of(floods::TICKS_PER_ROUND) {
+            return;
+        }
+        for &way in network.ways_by_ends() {
+            let ends = network.ends_of(way);
+            let is_deep = |cell| depths.get(cell).is_some_and(|&it| it > floods::DEEP);
+            // Both directions of a street have the same name, so one of them is enough.
+            if way > network.opposite(way) || !ends.iter().any(is_deep) {
+                continue;
+            }
+            let segment_id = network.segment_name(way);
+            self.insert(Obstruction {
+                id: format!("{FLOOD}{segment_id}"),
+                kind: ObstructionKind::Hazard,
+                segment_id,
+                lane_ids: Vec::new(),
+                start_tick: tick,
+                end_tick: tick + floods::TICKS_PER_ROUND,
+                capacity_multiplier: 0.0,
+                traversal_penalty_ticks: FLOOD_DELAY,
+                required_response: NeededHelp::None,
+            });
+        }
+    }
+
     /// Whether a call is for a crash that is known, and says the same about it.
     pub(crate) fn has_crash(&self, site: &CrashSite, kind: CallKind) -> bool {
         let mut lanes = site.lanes.clone();
@@ -740,6 +773,11 @@ fn works_name(segment: &str) -> String {
 /// Whether a storm threw it there.
 fn is_tree(it: &Obstruction) -> bool {
     it.kind == ObstructionKind::Hazard && it.id.starts_with(TREE)
+}
+
+/// Whether it is the water on a street.
+fn is_flood(it: &Obstruction) -> bool {
+    it.kind == ObstructionKind::Hazard && it.id.starts_with(FLOOD)
 }
 
 /// Whether the player had it put there.

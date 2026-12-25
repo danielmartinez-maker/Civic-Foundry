@@ -24,6 +24,7 @@ pub mod elections;
 pub mod emergencies;
 pub mod festivals;
 pub mod field_services;
+pub mod floods;
 pub mod flu;
 pub mod goals;
 pub mod grants;

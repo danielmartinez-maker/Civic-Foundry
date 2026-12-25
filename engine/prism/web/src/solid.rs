@@ -6,7 +6,7 @@ use prism_city::city::City;
 use prism_game::overlays::View as Layer;
 use prism_game::scene::camera::{Camera as FlatCamera, Point};
 use prism_game::scene::charts::plan;
-use prism_game::scene::daylight::hour;
+use prism_game::scene::daylight::{Daylight, hour};
 use prism_game::scene::palette::Colors;
 use prism_game::tools::Tool;
 use prism_view::camera::Camera;
@@ -69,6 +69,7 @@ struct OwnLayer {
     parcel: Option<String>,
     /// Also without a parcel, the division of land is a layer.
     is_on: bool,
+    is_always_day: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -119,7 +120,12 @@ impl Solid {
         let plan = layer.is_on.then(|| {
             let parcel = layer.parcel.as_deref();
             let parcel = parcel.and_then(|it| city.parcels().get_parcel(it));
-            plan(city, layer.view, parcel, layer.colors)
+            let light = if layer.is_always_day {
+                Daylight::NOON
+            } else {
+                Daylight::at_hour(hour(city.tick))
+            };
+            plan(city, layer.view, parcel, layer.colors, light)
         });
         if self.view.lay_over(plan) {
             self.screen.painter.load_overlay(&self.view);
@@ -350,13 +356,15 @@ impl App {
             solid.advance(time, is_still);
         }
         let marks = self.marks();
+        let has_view = self.view.is_some() || self.fabric.is_some();
         let layer = OwnLayer {
             view: self.view,
             colors: self.colors,
             parcel: self.parcel.clone(),
-            is_on: self.view.is_some() || self.fabric.is_some(),
+            is_on: has_view || self.city.flood().is_some(),
+            is_always_day: self.is_always_day || has_view,
         };
-        let hour = if self.is_always_day || layer.is_on {
+        let hour = if layer.is_always_day {
             ALWAYS_DAY_HOUR
         } else {
             hour(self.city.tick) as f32

@@ -205,6 +205,7 @@ impl City {
             difficulty: self.difficulty,
             is_saving_water: self.is_saving_water,
             storm_crews: self.storm_crews.saved(),
+            flood_barriers: self.flood_barriers.saved(),
             flu: self.flu.saved(self.world.terrain().grid.width),
             goals: self.goals.saved(),
             grants: self.grants.saved(),

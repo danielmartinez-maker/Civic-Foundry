@@ -505,18 +505,22 @@ impl City {
         share(1.0 - (0.6 * share(utilities) + 0.4 * share(services)))
     }
 
-    /// How much a building suffers from its surroundings, from 0 to 1.
-    fn environmental_stress(&self, building: &Building) -> f64 {
-        let id = building.parcel_ids.first();
-        let Some(parcel) = id.and_then(|id| self.parcels.get_parcel(id)) else {
-            return 0.05;
-        };
+    /// The cell in the middle of the first parcel of a building.
+    pub(super) fn cell_of(&self, building: &Building) -> Option<usize> {
+        let parcel = self.parcels.get_parcel(building.parcel_ids.first()?)?;
         let grid = &self.world.terrain().grid;
         let at = |meters: f64, size: usize| {
             clamp((meters / CELL_METERS).floor(), 0.0, size as f64 - 1.0) as usize
         };
         let x = at(parcel.centroid.x, grid.width);
-        let cell = x + at(parcel.centroid.y, grid.height) * grid.width;
+        Some(x + at(parcel.centroid.y, grid.height) * grid.width)
+    }
+
+    /// How much a building suffers from its surroundings, from 0 to 1.
+    fn environmental_stress(&self, building: &Building) -> f64 {
+        let Some(cell) = self.cell_of(building) else {
+            return 0.05;
+        };
         let risk = share(self.world.hydrology().susceptibility[cell]);
         let flood = self.papers.map.last_flood.as_ref();
         let depth = flood.and_then(|flood| flood.depth_meters.get(cell));

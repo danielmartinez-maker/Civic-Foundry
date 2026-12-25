@@ -6,7 +6,7 @@ use prism_city::roads::RoadKind;
 use prism_domain::js_math::round;
 
 use super::camera::{Lay, Point};
-use super::drawing::{Drawing, Outline, see_through, solid, stroke};
+use super::drawing::{Drawing, Outline, Paint, see_through, solid, stroke};
 use super::rides::RISE;
 
 /// Four minutes at normal speed.
@@ -36,6 +36,17 @@ impl Daylight {
         lamps: 0.0,
         late: 0.0,
     };
+
+    /// A color as it looks in this light.
+    pub fn on(self, paint: Paint) -> Paint {
+        let [_, red, green, blue] = paint.color.to_be_bytes();
+        let [red, green, blue] = [(red, 0), (green, 1), (blue, 2)]
+            .map(|(it, at)| (f32::from(it) * self.ambient[at]).round() as u8);
+        Paint {
+            color: u32::from_be_bytes([0, red, green, blue]),
+            ..paint
+        }
+    }
 
     pub fn at_hour(hour: f64) -> Self {
         const NIGHT: [f64; 3] = [0.34, 0.41, 0.66];

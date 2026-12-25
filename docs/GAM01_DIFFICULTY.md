@@ -2,18 +2,18 @@
 
 Who starts a new city chooses how hard it is, in the menu that opens with the game. The same choice is there for maps of the player's own.
 
-| Level   | Money at the start                    | Heat waves, droughts, storms, flu | Breakdowns of worn power stations and water plants |
-| ------- | ------------------------------------- | --------------------------------- | -------------------------------------------------- |
-| Sandbox | $100,000,000, and it does not run out | none                              | none, and nothing wears down                       |
-| Easy    | twice the usual                       | half as often                     | half as likely                                     |
-| Normal  | the usual                             | as usual                          | as usual                                           |
-| Hard    | half the usual                        | 1.4 times as often                | 1.4 times as likely                                |
+| Level   | Money at the start                    | Heat waves, droughts, storms, floods, flu | Breakdowns of worn power stations and water plants |
+| ------- | ------------------------------------- | ----------------------------------------- | -------------------------------------------------- |
+| Sandbox | $100,000,000, and it does not run out | none                                      | none, and nothing wears down                       |
+| Easy    | twice the usual                       | half as often                             | half as likely                                     |
+| Normal  | the usual                             | as usual                                  | as usual                                           |
+| Hard    | half the usual                        | 1.4 times as often                        | 1.4 times as likely                                |
 
 **Normal is the game as it was.** Cities from before are at this level and develop in the same way.
 
 **The sandbox** fills the treasury up to $100,000,000 again whenever less than half of that is left. All payments still show in the Budget panel. Everything else goes on as usual: people have opinions and vote, buildings burn and cars crash.
 
-**The same map brings the same trouble.** What comes to an easy city also comes to a harder one on the same map in the same year, which then gets more on top. Levels do not change how strong a heat wave, drought or storm is, or how likely a storm breaks something.
+**The same map brings the same trouble.** What comes to an easy city also comes to a harder one on the same map in the same year, which then gets more on top. Only a flood can stay away, if a drought comes in its place. Levels do not change how strong a heat wave, drought, storm or flood is, or how likely a storm breaks something.
 
 **What players see.** The menu says what the chosen level means. The City panel says at which level the city is. The level cannot be changed later.
 

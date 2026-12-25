@@ -39,7 +39,7 @@ pub struct Drought {
 
 impl Drought {
     /// The drought of a year, if there is one. A new city has a year to get ready.
-    fn of_year(fate: impl Into<Fate>, year: u64) -> Option<Self> {
+    pub(crate) fn of_year(fate: impl Into<Fate>, year: u64) -> Option<Self> {
         let fate = fate.into();
         let roll = |what| hash_unit(fate.seed, year, what);
         if year == 0 || !fate.brings("drought", year, FREQUENCY) {

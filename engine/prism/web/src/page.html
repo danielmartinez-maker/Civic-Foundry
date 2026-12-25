@@ -211,6 +211,16 @@
           </label>
           <p class="legend" data-crew-status data-testid="crew-status"></p>
         </section>
+        <section class="economy-summary" aria-label="Floods"><h3>Floods</h3><div data-floods data-testid="floods"></div>
+          <label class="field-row">
+            <span>Barriers</span>
+            <select data-flood-barriers data-testid="flood-barriers">
+              <option value="none" selected>None</option>
+              <option value="on-call">Put up in floods</option>
+            </select>
+          </label>
+          <p class="legend" data-barrier-status data-testid="barrier-status"></p>
+        </section>
         <section class="economy-summary" aria-label="Flu"><h3>Flu</h3><div data-flu data-testid="flu"></div>
           <label class="field-row">
             <span>Vaccines</span>
@@ -698,6 +708,7 @@
               <option value="parks">Parks within a walk</option>
               <option value="heat">Heat risk</option>
               <option value="flu">Flu</option>
+              <option value="floods">Flood risk</option>
             </select>
           </label>
           <label class="layer-row">

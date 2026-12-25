@@ -166,6 +166,7 @@ mod tests {
     use prism_game::overlays::View;
     use prism_game::scene::camera::Point;
     use prism_game::scene::charts::plan;
+    use prism_game::scene::daylight::Daylight;
     use prism_game::scene::drawing::{Outline, see_through, solid, stroke};
     use prism_game::scene::palette::Colors;
 
@@ -236,7 +237,7 @@ mod tests {
                 // The same view twice in a row, as in a game, and then another one.
                 for _ in 0..2 {
                     city.step().expect("a good tick");
-                    let plan = plan(&city, Some(view), None, Colors::Clear);
+                    let plan = plan(&city, Some(view), None, Colors::Clear, Daylight::NOON);
                     last = last.renewed(&plan, &land);
                     assert!(last == Overlay::of(&plan, &land), "{view:?}");
                 }

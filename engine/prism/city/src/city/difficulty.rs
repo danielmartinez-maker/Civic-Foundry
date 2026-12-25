@@ -48,7 +48,7 @@ impl City {
     }
 
     /// What decides which troubles come to this city.
-    pub(super) fn fate(&self) -> Fate {
+    pub(crate) fn fate(&self) -> Fate {
         Fate {
             seed: self.world.climate().seed,
             trouble: trouble(self.difficulty),

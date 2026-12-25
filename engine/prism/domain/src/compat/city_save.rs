@@ -16,6 +16,7 @@ use crate::economy::{Employment, SavedAccounts, SavedEconomy, SavedUnemployment}
 use crate::elections::{SavedCampaign, SavedElection};
 use crate::error::P2AError;
 use crate::festivals::SavedFestivals;
+use crate::flood_barriers::SavedFloodBarriers;
 use crate::flu::SavedFlu;
 use crate::goals::SavedGoals;
 use crate::grants::SavedGrants;
@@ -261,6 +262,9 @@ pub struct SavedCity {
     /// Absent if nobody drove yet and there is no policy about emissions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub carbon: Option<SavedCarbon>,
+    /// Absent if there never were any barriers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flood_barriers: Option<SavedFloodBarriers>,
     /// Absent if there are no libraries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub libraries: Option<Vec<SavedLibrary>>,
@@ -1440,6 +1444,7 @@ pub struct ImportedCity {
     pub stadium: Option<SavedStadium>,
     pub training: Option<SavedTraining>,
     pub carbon: Option<SavedCarbon>,
+    pub flood_barriers: Option<SavedFloodBarriers>,
     pub libraries: Vec<SavedLibrary>,
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
@@ -1723,6 +1728,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         campaign: save.campaign,
         referendums: save.referendums.unwrap_or_default(),
         carbon: save.carbon,
+        flood_barriers: save.flood_barriers,
         water_charges: save.water_charges,
         cooling_centers: save.cooling_centers,
         difficulty: save.difficulty,

@@ -29,7 +29,7 @@ pub enum View {
 }
 
 /// All views and what the page calls them within their kind. The position is the code.
-const VIEWS: [(&str, View); 38] = [
+const VIEWS: [(&str, View); 39] = [
     ("congestion", View::Traffic(TrafficView::Congestion)),
     ("speed", View::Traffic(TrafficView::Speed)),
     ("volume", View::Traffic(TrafficView::Volume)),
@@ -77,6 +77,7 @@ const VIEWS: [(&str, View); 38] = [
     ("approval", View::Housing(HousingView::Approval)),
     ("heat", View::Service(ServiceView::Heat)),
     ("flu", View::Service(ServiceView::Flu)),
+    ("floods", View::Service(ServiceView::Floods)),
 ];
 
 /// What the player chooses a view from.

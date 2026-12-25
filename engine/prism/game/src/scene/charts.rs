@@ -1,6 +1,7 @@
 //! Overlays as they are drawn on the map.
 
 use prism_city::city::City;
+use prism_city::floods::waters;
 use prism_city::transit::Line;
 use prism_domain::cadastre::types::Parcel;
 use prism_domain::js_math::round;
@@ -9,6 +10,7 @@ use prism_domain::transit::{StopKind, TransitMode};
 use prism_world::js_math::max;
 
 use super::camera::{Camera, Lay, Point};
+use super::daylight::Daylight;
 use super::drawing::{Drawing, Outline, Paint, hue, see_through, solid, stroke};
 use super::palette::{COVER, Colors, FRAME, STRIPES, stripe};
 use crate::overlays::{
@@ -49,6 +51,31 @@ impl Map<'_> {
     }
 }
 
+/// The water of a flood and of the rivers and lakes that it comes from, by cell. One still
+/// sees what is below.
+fn flood(city: &City) -> Vec<(usize, Paint)> {
+    let flooded = city.flooded();
+    if flooded.is_empty() {
+        return Vec::new();
+    }
+    let paint = |depth: f64| see_through(0x3f_7fa8, 0.6 + 0.25 * depth.clamp(0.0, 1.0));
+    let rivers = waters(city.world.terrain()).map(|it| (it, paint(1.0)));
+    let land = flooded
+        .into_iter()
+        .map(|(cell, depth)| (cell, paint(depth)));
+    rivers.chain(land).collect()
+}
+
+/// The same on the flat map.
+pub fn water(city: &City, lay: Lay) -> Drawing {
+    let mut drawing = Drawing::default();
+    for (cell, paint) in flood(city) {
+        let (x, y) = (cell % lay.width, cell / lay.width);
+        drawing.polygon(&lay.diamond(Point::new(x as f64, y as f64)), paint);
+    }
+    drawing
+}
+
 /// What an overlay shows on the map. Those about homes have a layer of their own.
 pub fn chart(city: &City, lay: Lay, view: View, colors: Colors) -> Drawing {
     let map = Map {
@@ -70,8 +97,15 @@ pub fn chart(city: &City, lay: Lay, view: View, colors: Colors) -> Drawing {
     drawing
 }
 
-/// The same from straight above, with homes, too, and with the edge of a parcel.
-pub fn plan(city: &City, view: Option<View>, parcel: Option<&Parcel>, colors: Colors) -> Plan {
+/// The same from straight above, with homes, too, and with the edge of a parcel. Colors of
+/// an overlay hide the water of a flood, which is as bright as the daylight.
+pub fn plan(
+    city: &City,
+    view: Option<View>,
+    parcel: Option<&Parcel>,
+    colors: Colors,
+    light: Daylight,
+) -> Plan {
     let map = Map {
         city,
         lay: None,
@@ -79,9 +113,11 @@ pub fn plan(city: &City, view: Option<View>, parcel: Option<&Parcel>, colors: Co
         colors,
     };
     let mut plan = Plan::default();
+    let flood = flood(city).into_iter();
+    plan.cells = flood.map(|(cell, it)| (cell, light.on(it))).collect();
     if let Some(view) = view {
         let marks = Overlay::of(city, view).marks;
-        plan.cells = tints(view, &marks, colors);
+        plan.cells.extend(tints(view, &marks, colors));
         draw(map, view, &marks, &mut plan.shapes);
     }
     if let Some(parcel) = parcel {
@@ -504,6 +540,30 @@ pub fn selection(
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_flood_covers_the_river_and_the_land_on_both_maps() {
+        let mut city = City::mountain_valley().ok().unwrap();
+        let grid = city.world.terrain().grid;
+        let lay = Lay {
+            width: grid.width,
+            height: grid.height,
+            turn: 0,
+        };
+        let see = |city: &City, light| plan(city, None, None, Colors::Usual, light).cells;
+        assert!(water(&city, lay).0.is_empty() && see(&city, Daylight::NOON).is_empty());
+        while city.flooded().is_empty() {
+            city.tick += 10;
+        }
+        let rivers = waters(city.world.terrain()).count();
+        let day = see(&city, Daylight::NOON);
+        assert_eq!(day.len(), rivers + city.flooded().len());
+        assert_eq!(water(&city, lay).0.len(), day.len());
+        // At night, it is as dark as the land.
+        let night = see(&city, Daylight::at_hour(0.0));
+        let blue = |it: &(usize, Paint)| it.1.color & 0xff;
+        assert!(day.iter().zip(&night).all(|(a, b)| blue(b) < blue(a)));
+    }
+
     /// Every view in every city: the same colors, widths and places.
     #[test]
     fn a_plan_shows_the_same_as_the_flat_map() {
@@ -525,8 +585,8 @@ mod tests {
             let looks = [Colors::Usual, Colors::Clear];
             for (view, colors) in views.flat_map(|it| looks.map(|colors| (it, colors))) {
                 let flat = chart(&city, lay, view, colors).0;
-                let plan = plan(&city, Some(view), None, colors);
-                let plain = super::plan(&city, Some(view), None, Colors::Usual);
+                let plan = plan(&city, Some(view), None, colors, Daylight::NOON);
+                let plain = super::plan(&city, Some(view), None, Colors::Usual, Daylight::NOON);
                 let more = plan.shapes.0.len() - plain.shapes.0.len();
                 assert!(more <= 1 && (more == 0 || colors == Colors::Clear));
                 striped += more;

@@ -9,6 +9,12 @@ use crate::projects::TICKS_PER_YEAR;
 /// Buildings age this often.
 pub const TICKS: f64 = 50.0;
 const YEARS: f64 = TICKS / TICKS_PER_YEAR;
+/// What a building loses in each round under a meter of water or more, in percent.
+const SOAKED_STRUCTURE: f64 = 0.5;
+const SOAKED_SYSTEMS: f64 = 2.5;
+const SOAKED_EXTERIOR: f64 = 1.5;
+/// In meters. More water is not worse.
+const FULL_DAMAGE_DEPTH: f64 = 1.0;
 /// Costs below this are none.
 const NOTHING: f64 = 1e-9;
 
@@ -31,6 +37,31 @@ pub fn maintenance_cost(building: &Building, typology: &Typology) -> f64 {
         * typology.maintenance_cost_per_m2
         * age_factor
         * max(0.5, typology.complexity_factor)
+}
+
+/// The state of a building after it stood in water of this depth for a round.
+pub fn soak(before: &Lifecycle, depth: f64) -> Lifecycle {
+    let share = clamp(depth / FULL_DAMAGE_DEPTH, 0.0, 1.0);
+    let left = |condition: f64, loss: f64| max(0.0, condition - loss * share);
+    let structural_condition = left(before.structural_condition, SOAKED_STRUCTURE);
+    let systems_condition = left(before.systems_condition, SOAKED_SYSTEMS);
+    let exterior_condition = left(before.exterior_condition, SOAKED_EXTERIOR);
+    Lifecycle {
+        condition: overall(structural_condition, systems_condition, exterior_condition),
+        structural_condition,
+        systems_condition,
+        exterior_condition,
+        ..before.clone()
+    }
+}
+
+/// The condition of a building from that of its parts.
+fn overall(structure: f64, systems: f64, exterior: f64) -> f64 {
+    clamp(
+        structure * 0.4 + systems * 0.35 + exterior * 0.25,
+        0.0,
+        100.0,
+    )
 }
 
 /// The state of a building after it was used like this.
@@ -108,8 +139,7 @@ pub fn age(building: &Building, typology: &Typology, care: &Care) -> Lifecycle {
             - environment * 1.15
             + repair * 0.75,
     );
-    let condition =
-        percent(structural_condition * 0.4 + systems_condition * 0.35 + exterior_condition * 0.25);
+    let condition = overall(structural_condition, systems_condition, exterior_condition);
     let distress = (100.0 - condition) * 0.62
         + min(20.0, vacant_ticks / TICKS_PER_YEAR * 5.0)
         + min(18.0, backlog_stress * 6.0)

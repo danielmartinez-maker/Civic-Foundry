@@ -10,7 +10,7 @@ use crate::numbers::{fixed, plain, whole};
 use crate::overlays::Layer;
 use crate::panels::rows::money;
 use crate::panels::weather::heat_wave;
-use crate::panels::{drought, flu, grants, petitions, referendum, storms};
+use crate::panels::{drought, floods, flu, grants, petitions, referendum, storms};
 
 /// Trouble that players should know about. The page tells of each once, until it is over.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -96,6 +96,14 @@ pub fn alerts(city: &City) -> Vec<Alert> {
     let news = storms::news(city);
     let remedy = Remedy::Panel("city", Some("storms"));
     tell(news.is_some(), name, remedy, news.unwrap_or_default());
+    let name = if city.flood().is_some() {
+        "flood"
+    } else {
+        "flood-forecast"
+    };
+    let news = floods::news(city);
+    let remedy = Remedy::Panel("city", Some("floods"));
+    tell(news.is_some(), name, remedy, news.unwrap_or_default());
     if let Some((cell, text)) = storms::blocked(city) {
         tell(true, "fallen-trees", Remedy::Place(cell), text);
     }
@@ -118,20 +126,20 @@ pub fn alerts(city: &City) -> Vec<Alert> {
     ];
     for (name, kind) in failures {
         let cells = broken(kind);
-        let Some(&first) = cells.first() else {
+        // Players can only help those that are not under water.
+        let dry = cells.iter().find(|&&it| !city.is_flooded(it));
+        let Some(&first) = dry.or(cells.first()) else {
             continue;
         };
         let count = cells.len();
         let plural = if count == 1 { "" } else { "s" };
-        tell(
-            true,
-            name,
-            Remedy::Place(first),
-            format!(
-                "{count} {}{plural} broken down. Click it on the map to hire a faster crew.",
-                kind.label()
-            ),
-        );
+        let what = if dry.is_some() {
+            "broken down. Click it on the map to hire a faster crew."
+        } else {
+            "stopped under water. Crews begin once the water is gone."
+        };
+        let text = format!("{count} {}{plural} {what}", kind.label());
+        tell(true, name, Remedy::Place(first), text);
     }
     let calls = city.field_services().calls().open().into_iter();
     let waiting = calls.filter(|it| it.status == SavedCallStatus::Waiting);
