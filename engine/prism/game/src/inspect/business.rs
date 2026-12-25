@@ -97,8 +97,9 @@ fn money(firm: &Firm, account: &Account) -> [String; 3] {
             dollars(credit_limit(firm, account.sector))
         ),
         format!(
-            "Last cycle: revenue {} · payroll {} · rent {}{water} · profit {}",
+            "Last cycle: revenue {} · goods {} · payroll {} · rent {}{water} · profit {}",
             dollars(last.revenue),
+            dollars(i64::max(0, last.inputs - last.stocked)),
             dollars(last.payroll),
             dollars(last.rent),
             dollars(profit(last))

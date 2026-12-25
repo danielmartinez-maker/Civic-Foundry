@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::buildings::Buildings;
 use crate::college::know_how;
-use crate::economy::accounts::{Account, Ledger, Verdict, WAGE_PER_JOB};
+use crate::economy::accounts::{Account, Ledger, Verdict, WAGE_PER_JOB, stocked};
 use crate::economy::firms::{
     Climate, FIRM, FailureReason, Firm, OPENING_SCORE, Premises, is_manufacturer, kind_for,
     opening_score, opportunity, zone_of,
@@ -33,7 +33,7 @@ use crate::economy::labor::{
 };
 use crate::economy::names::{Number, Partner, Place};
 use crate::economy::orders::{Offer, Order, Orders, Supplier, save_partner};
-use crate::economy::stocks::{COMMODITIES, Conditions, price};
+use crate::economy::stocks::{COMMODITIES, Conditions, price, shop_price};
 use crate::economy::trucks::{Bay, Ending, Shipment, Truck, Trucks, shipment_id, truck_id};
 use crate::homes::Address;
 use crate::network::Network;
@@ -693,6 +693,9 @@ impl Economy {
                 continue;
             };
             let mut values = firm.financials.unwrap_or_default();
+            let bought = values;
+            // Only goods that are gone are a cost.
+            values.input_cost -= stocked(firm) as f64 / 100.0;
             values.tax_cost = values.revenue * f64::max(0.0, tax_rate);
             values.operating_margin = values.revenue
                 - values.input_cost
@@ -702,7 +705,7 @@ impl Economy {
                 - values.tax_cost
                 - values.logistics_cost
                 - values.shortage_penalty;
-            let verdict = self.ledger.settle(firm, &values, tax_rate);
+            let verdict = self.ledger.settle(firm, &bought, tax_rate);
             firm.judge(&values, tick);
             match verdict {
                 Verdict::Insolvent => firm.close(tick, Trouble::Insolvent),
@@ -783,7 +786,7 @@ impl Economy {
             let output = firm.work(&conditions);
             let jobs = f64::from(firm.filled_jobs);
             let sales = match firm.trade().produces {
-                None => output.units * price(firm.trade().consumes.commodity),
+                None => output.units * shop_price(firm.trade().consumes.commodity),
                 Some(_) => 0.0,
             };
             if is_manufacturer(firm.kind) {
@@ -1623,6 +1626,40 @@ mod supplier_index_tests {
                 )
             })
             .collect()
+    }
+
+    #[test]
+    fn shops_make_a_profit_in_a_city() {
+        use crate::city::City;
+        use crate::economy::accounts::profit;
+
+        let mut city = City::living().ok().unwrap();
+        let mut winners = 0;
+        while city.tick < 2_500 {
+            city.step().unwrap();
+            if !city.tick.is_multiple_of(TICKS_PER_SETTLEMENT) {
+                continue;
+            }
+            let shops = city.economy().firms();
+            let shops = shops.filter(|firm| firm.kind == FirmKind::RetailLocal);
+            let last = shops.filter_map(|firm| Some(firm.account?.last));
+            winners += last.filter(|last| profit(last) > 0).count();
+            let ledger = city.economy().ledger().balances;
+            let cash = city.economy().firms().filter_map(|firm| firm.account);
+            let cash: i64 = cash.map(|account| account.cash).sum();
+            let others = ledger.households + ledger.landlords + ledger.utilities;
+            let sum = others + ledger.lenders + ledger.municipal + ledger.region + cash;
+            assert_eq!(sum, 0, "money only moves");
+        }
+        assert!(winners > 0);
+        let saved = serde_json::to_vec(&city.saved()).unwrap();
+        let mut loaded = City::load(&saved).unwrap();
+        for _ in 0..300 {
+            city.step().unwrap();
+            loaded.step().unwrap();
+        }
+        let texts = [&city, &loaded].map(|it| serde_json::to_string(&it.saved()).unwrap());
+        assert!(texts[0] == texts[1], "saves keep what was in stock");
     }
 
     #[test]

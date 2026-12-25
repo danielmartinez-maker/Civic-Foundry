@@ -35,6 +35,8 @@ pub struct Account {
     pub revenue: i64,
     pub profit: i64,
     pub settlements: u64,
+    /// What the goods in stock cost at the last settlement, if anyone counted.
+    pub stock: Option<i64>,
 }
 
 impl Account {
@@ -48,6 +50,7 @@ impl Account {
             revenue: 0,
             profit: 0,
             settlements: 0,
+            stock: Some(0),
         }
     }
 }
@@ -93,6 +96,8 @@ impl Ledger {
                     .all(is_amount)
                 && lines(&saved.last).into_iter().all(is_amount)
                 && is_safe(saved.cumulative_profit)
+                && is_safe(saved.last.stocked)
+                && saved.stock.is_none_or(is_amount)
                 && saved.cycles <= MAX_SAFE_INTEGER as u64;
             if !is_valid {
                 return Err(InvalidAccounts);
@@ -106,6 +111,7 @@ impl Ledger {
                 revenue: saved.cumulative_revenue,
                 profit: saved.cumulative_profit,
                 settlements: saved.cycles,
+                stock: saved.stock,
             });
         }
         let Balances {
@@ -121,6 +127,7 @@ impl Ledger {
         let is_valid = total == 0
             && balances.into_iter().all(is_safe)
             && lines(&saved.flows).into_iter().all(is_amount)
+            && is_safe(saved.flows.stocked)
             && is_amount(saved.written_off)
             && saved.insolvencies <= MAX_SAFE_INTEGER as u64;
         if !is_valid {
@@ -146,6 +153,7 @@ impl Ledger {
                 cumulative_revenue: account.revenue,
                 cumulative_profit: account.profit,
                 cycles: account.settlements,
+                stock: account.stock,
             })
         });
         SavedAccounts {
@@ -167,6 +175,7 @@ impl Ledger {
         let lines = Statement {
             revenue,
             inputs: cents(values.input_cost),
+            stocked: stocked(firm),
             payroll: cents(values.wage_cost * profile.wage_multiplier),
             rent: cents(jobs * profile.rent_per_job * CYCLES_PER_SETTLEMENT),
             utilities: cents(values.utility_cost * profile.energy_intensity),
@@ -187,8 +196,9 @@ impl Ledger {
         balances.utilities += lines.utilities;
         balances.municipal += lines.taxes;
         balances.lenders += lines.interest;
-        // Water is paid already.
-        account.cash += profit(&lines) + lines.water - lines.capex;
+        // Water is paid already, and goods in stock are no money.
+        account.cash += profit(&lines) + lines.water - lines.stocked - lines.capex;
+        account.stock = Some(cost_of_stock(firm));
         add(&mut self.flows, &lines);
 
         let payroll = |jobs, cycles| payroll(jobs, profile, cycles);
@@ -304,7 +314,18 @@ fn payroll(jobs: u32, profile: &Profile, settlements: f64) -> i64 {
     )
 }
 
-/// Investments do not count.
+fn cost_of_stock(firm: &Firm) -> i64 {
+    cents(firm.stocks.cost(firm.trade()))
+}
+
+/// How much more the goods in stock cost than at the last settlement, in cents. Nothing if
+/// nobody counted then.
+pub fn stocked(firm: &Firm) -> i64 {
+    let before = firm.account.map_or(Some(0), |account| account.stock);
+    before.map_or(0, |before| cost_of_stock(firm) - before)
+}
+
+/// Goods that are still in stock are no costs. Investments do not count.
 pub fn profit(lines: &Statement) -> i64 {
     let costs = lines.inputs
         + lines.payroll
@@ -314,13 +335,15 @@ pub fn profit(lines: &Statement) -> i64 {
         + lines.logistics
         + lines.taxes
         + lines.interest;
-    lines.revenue - costs
+    lines.revenue + lines.stocked - costs
 }
 
+/// All that cannot be below zero.
 fn lines(statement: &Statement) -> [i64; 10] {
     let Statement {
         revenue,
         inputs,
+        stocked: _,
         payroll,
         rent,
         utilities,
@@ -338,6 +361,7 @@ fn lines(statement: &Statement) -> [i64; 10] {
 fn add(sum: &mut Statement, lines: &Statement) {
     sum.revenue += lines.revenue;
     sum.inputs += lines.inputs;
+    sum.stocked += lines.stocked;
     sum.payroll += lines.payroll;
     sum.rent += lines.rent;
     sum.utilities += lines.utilities;
@@ -351,7 +375,7 @@ fn add(sum: &mut Statement, lines: &Statement) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use prism_domain::economy::FirmStatus;
+    use prism_domain::economy::{Commodity, FirmStatus};
 
     fn shop() -> Firm {
         Firm {
@@ -393,6 +417,114 @@ mod tests {
         ledger.close(firm.account.take().unwrap());
         assert_eq!(ledger.written_off, account.debt);
         assert_eq!(total(&ledger, &firm), 0);
+    }
+
+    #[test]
+    fn goods_in_stock_are_no_loss() {
+        let mut ledger = Ledger::default();
+        let mut firm = shop();
+        firm.stocks.put(Commodity::ConsumerGoods, 20.0);
+        let bought = Financials {
+            input_cost: 480.0,
+            ..Financials::default()
+        };
+        assert_eq!(stocked(&firm), 48_000);
+        ledger.settle(&mut firm, &bought, 0.1);
+        let account = firm.account.unwrap();
+        let rent = account.last.rent;
+        assert_eq!(profit(&account.last), -rent);
+        assert_eq!(account.debt, 48_000 + rent + account.last.capex);
+        assert_eq!(total(&ledger, &firm), 0);
+
+        // What they sell is a cost, also if they buy nothing.
+        firm.stocks.take(Commodity::ConsumerGoods, 5.0);
+        assert_eq!(stocked(&firm), -12_000);
+        ledger.settle(&mut firm, &Financials::default(), 0.1);
+        let last = firm.account.unwrap().last;
+        assert_eq!(profit(&last), -12_000 - last.rent - last.interest);
+        assert_eq!(total(&ledger, &firm), 0);
+    }
+
+    #[test]
+    fn saves_only_have_stock_that_can_be() {
+        use crate::city::City;
+
+        let mut city = City::living().ok().unwrap();
+        while city.tick < 750 {
+            city.step().unwrap();
+        }
+        let save = serde_json::to_value(city.saved()).unwrap();
+        let load = |stock: serde_json::Value| {
+            let mut save = save.clone();
+            save["firmAccounts"]["accounts"][0]["stock"] = stock;
+            City::load(&serde_json::to_vec(&save).unwrap())
+        };
+        assert!(save["firmAccounts"]["accounts"][0]["stock"].is_i64());
+        assert!(load(12.into()).is_ok());
+        assert!(load(serde_json::Value::Null).is_ok(), "as in older saves");
+        assert!(load((-1).into()).is_err());
+        assert!(load(0.5.into()).is_err());
+    }
+
+    /// With all workers, enough goods and usual taxes, over one settlement.
+    #[test]
+    fn every_kind_of_firm_can_live_from_its_work() {
+        use crate::economy::stocks::{Conditions, price, shop_price};
+
+        let ideal = Conditions {
+            utility_ratio: 1.0,
+            service_ratio: 1.0,
+            attendance: 1.0,
+            local_demand: 1.0,
+            know_how: 1.0,
+        };
+        for kind in [
+            FirmKind::RetailLocal,
+            FirmKind::WholesaleLogistics,
+            FirmKind::LightManufacturing,
+            FirmKind::AssemblyManufacturing,
+        ] {
+            let mut firm = Firm::forming(Number(1), 0, kind, 0);
+            firm.status = FirmStatus::Operating;
+            firm.filled_jobs = firm.job_capacity;
+            let trade = firm.trade();
+            firm.stocks.prepare(trade);
+            let bought = 20.0;
+            firm.stocks.put(trade.consumes.commodity, bought);
+            let jobs = f64::from(firm.filled_jobs);
+            let mut values = Financials {
+                input_cost: bought * price(trade.consumes.commodity),
+                wage_cost: jobs * WAGE_PER_JOB * CYCLES_PER_SETTLEMENT,
+                utility_cost: jobs * 0.08 * CYCLES_PER_SETTLEMENT,
+                ..Financials::default()
+            };
+            for _ in 0..CYCLES_PER_SETTLEMENT as usize {
+                let units = firm.work(&ideal).units;
+                values.revenue += match trade.produces {
+                    None => units * shop_price(trade.consumes.commodity),
+                    Some(output) => {
+                        firm.stocks.take(output.commodity, units);
+                        units * price(output.commodity)
+                    }
+                };
+            }
+            Ledger::default().settle(&mut firm, &values, 0.1);
+            let last = firm.account.unwrap().last;
+            assert!(profit(&last) > 0, "{kind:?}: {last:?}");
+        }
+    }
+
+    #[test]
+    fn stock_that_nobody_counted_is_neither_gain_nor_loss() {
+        let mut firm = shop();
+        firm.stocks.put(Commodity::ConsumerGoods, 20.0);
+        firm.account = Some(Account {
+            stock: None,
+            ..Account::open(firm.sector())
+        });
+        assert_eq!(stocked(&firm), 0);
+        Ledger::default().settle(&mut firm, &Financials::default(), 0.0);
+        assert_eq!(firm.account.unwrap().stock, Some(48_000));
     }
 
     #[test]
