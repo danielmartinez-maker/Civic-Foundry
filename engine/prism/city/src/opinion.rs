@@ -6,6 +6,7 @@ use prism_domain::households::{Band, HouseholdKind};
 use prism_world::js_math::clamp01;
 
 use crate::elections::{HOMELESS_TURNOUT, turnout};
+use crate::referendums::{NEED, Question, burden};
 use crate::taxes::HIGHEST_RATE;
 
 pub const CONCERNS: [Concern; 10] = [
@@ -69,6 +70,31 @@ fn weights(band: Band, kind: HouseholdKind) -> [f64; 10] {
     ]
 }
 
+/// What the city could do something about with more money.
+const SERVICES: [Concern; 7] = [
+    Concern::Safety,
+    Concern::Health,
+    Concern::Schools,
+    Concern::Waste,
+    Concern::Supply,
+    Concern::Travel,
+    Concern::Parks,
+];
+
+/// How much of what people care about are services that they miss.
+fn unmet_need(weights: &[f64; 10], known: &Satisfaction) -> f64 {
+    let (mut all, mut missed) = (0.0, 0.0);
+    for (concern, (weight, it)) in CONCERNS.iter().zip(weights.iter().zip(known)) {
+        if let Some(it) = it {
+            all += weight;
+            if SERVICES.contains(concern) {
+                missed += weight * (1.0 - clamp01(*it));
+            }
+        }
+    }
+    if all > 0.0 { missed / all } else { 0.0 }
+}
+
 /// The share of people with this satisfaction who approve.
 pub fn approval(satisfaction: f64) -> f64 {
     clamp01((satisfaction - DISMAL) / (PLEASING - DISMAL))
@@ -104,7 +130,7 @@ pub struct Opinion {
     pub adults: f64,
     /// The share of them who approve.
     pub approval: f64,
-    /// How many would vote for the mayor today, and against.
+    /// How many would vote for the mayor today, or for what the mayor asks, and against.
     pub votes_for: f64,
     pub votes_against: f64,
     /// In the order of `CONCERNS`.
@@ -132,11 +158,24 @@ impl Opinion {
     }
 }
 
+/// What people vote on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Ballot {
+    /// The mayor, who may campaign about something.
+    Mayor(Option<Concern>),
+    Question(Question),
+}
+
+impl Default for Ballot {
+    fn default() -> Self {
+        Self::Mayor(None)
+    }
+}
+
 /// Adds up what people think.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Tally {
-    /// What the mayor campaigns about.
-    campaign: Option<Concern>,
+    ballot: Ballot,
     /// The share of voters whom petitions won, or lost if it is below 0.
     swing: f64,
     pub adults: f64,
@@ -148,19 +187,24 @@ pub(crate) struct Tally {
 }
 
 impl Tally {
-    /// Of people who hear a campaign, if there is one, and remember petitions.
-    pub fn during(campaign: Option<Concern>, swing: f64) -> Self {
+    /// Of people who vote on something, and remember petitions.
+    pub fn during(ballot: Ballot, swing: f64) -> Self {
         Self {
-            campaign,
+            ballot,
             swing,
             ..Self::default()
         }
     }
 
-    /// The share of people who vote for the mayor, if they would approve with this share.
+    /// The share of people who vote for the mayor or say yes, if they would approve with this share.
     fn support(&self, weights: &[f64; 10], known: &Satisfaction, approves: f64) -> f64 {
-        let Some(topic) = self.campaign else {
-            return clamp01(approves + self.swing);
+        let topic = match self.ballot {
+            Ballot::Mayor(None) => return clamp01(approves + self.swing),
+            Ballot::Mayor(Some(topic)) => topic,
+            Ballot::Question(question) => {
+                let gain = NEED * unmet_need(weights, known) - burden(question);
+                return clamp01(approves + gain + self.swing);
+            }
         };
         let (mut all, mut satisfied) = (0.0, 0.0);
         for (concern, (weight, it)) in CONCERNS.iter().zip(weights.iter().zip(known)) {
@@ -419,7 +463,7 @@ mod tests {
         mixed[Concern::Taxes as usize] = Some(0.0);
         mixed[Concern::Waste as usize] = None;
         let share = |topic| {
-            let mut tally = Tally::during(topic, 0.0);
+            let mut tally = Tally::during(Ballot::Mayor(topic), 0.0);
             tally.add(10.0, PARENT, &mixed);
             let it = tally.opinion().unwrap();
             assert_eq!(it.approval, super::tests::tally(PARENT, &mixed).approval);
@@ -429,5 +473,29 @@ mod tests {
         assert!(share(Some(Concern::Parks)) > usual);
         assert!(share(Some(Concern::Taxes)) < usual);
         assert!((share(Some(Concern::Waste)) - usual).abs() < 1e-12);
+    }
+
+    #[test]
+    fn those_who_miss_services_say_yes_more_than_others_who_are_as_unhappy() {
+        let who = (Band::Middle, HouseholdKind::Couple);
+        let yes = |concern: Concern, satisfaction| {
+            let mut known = [Some(0.6); 10];
+            known[concern as usize] = Some(satisfaction);
+            let vote = Ballot::Question(Question::Taxes { points: 5 });
+            let mut tally = Tally::during(vote, 0.0);
+            tally.add(100.0, who, &known);
+            let it = tally.opinion().unwrap();
+            (
+                it.approval,
+                it.votes_for / (it.votes_for + it.votes_against),
+            )
+        };
+        // They care as much about safety, by 1.2, as about homes, by 1.5.
+        let (unsafe_approval, unsafe_yes) = yes(Concern::Safety, 0.0);
+        let (dear_approval, dear_yes) = yes(Concern::Homes, 0.6 - 0.6 * 1.2 / 1.5);
+        assert!((unsafe_approval - dear_approval).abs() < 1e-9);
+        assert!(unsafe_yes > dear_yes + 0.05, "{unsafe_yes} {dear_yes}");
+        // It is still better to serve people well.
+        assert!(yes(Concern::Safety, 1.0).1 > unsafe_yes);
     }
 }

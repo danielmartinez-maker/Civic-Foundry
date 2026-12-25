@@ -25,6 +25,7 @@ pub mod parity;
 pub mod parking;
 pub mod petitions;
 pub mod property;
+pub mod referendums;
 mod spatial;
 pub mod stadium;
 pub mod storm_crews;

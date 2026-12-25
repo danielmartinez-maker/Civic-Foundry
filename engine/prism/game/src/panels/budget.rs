@@ -10,6 +10,7 @@ use prism_city::grants::{FIRST_PART, PAID_BACK, SECOND_PART};
 use prism_city::hotels::HOTELS;
 use prism_city::libraries;
 use prism_city::parks::PARKS;
+use prism_city::referendums::REFERENDUM;
 use prism_city::roads::RoadKind;
 use prism_city::services::ServiceKind;
 use prism_city::stadium;
@@ -172,7 +173,7 @@ impl Category {
             {
                 Self::Operations
             }
-            "Operating costs" | CAMPAIGN | FESTIVAL if is_debit => Self::Operations,
+            "Operating costs" | CAMPAIGN | REFERENDUM | FESTIVAL if is_debit => Self::Operations,
             BOND_ISSUE if is_credit => Self::Borrowing,
             DEBT_SERVICE | EARLY_REPAYMENT if is_debit => Self::Borrowing,
             "Regional starter roads grant" | FIRST_PART | SECOND_PART if is_credit => {

@@ -6,12 +6,13 @@ use prism_city::city::sights::StormTest;
 use prism_city::difficulty::Difficulty;
 use prism_city::maps::{VALLEY_ROAD, VALLEY_ROAD_END};
 use prism_city::opinion::Concern;
+use prism_city::referendums::Question;
 use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
     budget, campaign, climate, difficulty, drought, escape, flu, goals, grants, opinion, petitions,
-    storms, weather,
+    referendum, storms, weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -38,6 +39,7 @@ const STORM: &str = r#"[data-testid="storm-surface-result"]"#;
 const ACCEPT_GRANT: &str = r#"[data-action="accept-grant"]"#;
 const PETITION_ANSWERS: &str = "[data-petition-answers]";
 const START_CAMPAIGN: &str = r#"[data-action="start-campaign"]"#;
+const CALL_REFERENDUM: &str = r#"[data-action="call-referendum"]"#;
 const IMPORT_STATUS: &str = "[data-terrain-import-status]";
 const UNDO: &str = r#"[data-do="undo"]"#;
 const REDO: &str = r#"[data-do="redo"]"#;
@@ -115,12 +117,18 @@ fn campaign_topic() -> Option<Concern> {
     campaign::topic_of(&page::value_of(&field))
 }
 
+fn referendum_question() -> Option<Question> {
+    let field = page::find::<Element>("[data-referendum-question]")?;
+    referendum::question_of(&page::value_of(&field))
+}
+
 impl App {
     /// What people think, the weather, droughts, storms and the flu.
     pub fn show_mood(&self) {
         page::write("[data-difficulty-status]", &difficulty::status(&self.city));
         page::write_html("[data-opinion]", &opinion::html(&self.city));
         self.show_campaign();
+        self.show_referendum();
         page::write_html("[data-weather]", &weather::html(&self.city));
         page::write("[data-cooling-status]", &weather::centers(&self.city));
         page::write_html("[data-goals]", &goals::html(&self.city));
@@ -145,6 +153,30 @@ impl App {
         page::set_disabled(START_CAMPAIGN, !matches!(offer, Some(Ok(_))));
         let text = offer.map(|it| it.unwrap_or_else(|why| why));
         page::write("[data-campaign-offer]", &text.unwrap_or_default());
+    }
+
+    /// What the vote that the player looks at would bring.
+    pub fn show_referendum(&self) {
+        let offer = referendum_question().map(|it| referendum::offer(&self.city, it));
+        page::set_disabled(CALL_REFERENDUM, !matches!(offer, Some(Ok(_))));
+        let text = offer.map(|it| it.unwrap_or_else(|why| why));
+        page::write("[data-referendum-offer]", &text.unwrap_or_default());
+        page::write(
+            "[data-referendum-answers]",
+            &referendum::answers(&self.city),
+        );
+    }
+
+    fn call_referendum(&mut self) {
+        let Some(question) = referendum_question() else {
+            return;
+        };
+        let result = self.city.call_referendum(question);
+        let result = result.map(|price| referendum::called(&self.city, question, price));
+        self.tell(result.map_err(|why| referendum::why_not(&self.city, question, why)));
+        self.edited();
+        self.show_mood();
+        self.show_books();
     }
 
     fn accept_grant(&mut self) {
@@ -241,6 +273,7 @@ impl App {
             }
             "start-imported-city" => self.start_imported(),
             "start-campaign" => self.start_campaign(),
+            "call-referendum" => self.call_referendum(),
             "accept-grant" => self.accept_grant(),
             "promise-petition" => self.answer_petition(true),
             "decline-petition" => self.answer_petition(false),

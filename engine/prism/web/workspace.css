@@ -355,6 +355,7 @@
 }
 .slots li button:hover { background: var(--yellow); }
 .slots [data-slots-note]:empty { display: none; }
+[data-referendum-answers]:empty { display: none; }
 .slots [data-slots-note] { font-weight: 750; }
 .menu-actions button, .guide-actions button {
   background: #e2f1fa;

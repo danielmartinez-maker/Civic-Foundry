@@ -563,6 +563,8 @@ Nothing owns public opinion, because nothing stores it. `City::public_opinion` i
 
 `Elections` also owns the campaign for the next election, if there is one. `City::start_campaign` checks everything before `Treasury` pays, and `City::hold_election` ends the campaign after the votes are counted. `City::public_opinion` gives its topic more weight in the votes and nowhere else, and `City::opinion_during` answers the same for a campaign that does not exist, for the panel.
 
+`Elections` also owns the `Referendums` since the last election, in `engine/prism/city/src/referendums.rs`. `City::call_referendum` checks everything before `Treasury` pays. `City::hold_referendum` runs at the end of each month, after elections, and counts the votes that `City::opinion_on` works out. `Elections::tax_limit` and `Elections::allow_bonds` then take the answers into account, so `Taxes` and `Bonds` ask the same authority as before. `City::hold_election` forgets all referendums.
+
 ## Heat waves
 
 Nothing stores heat waves. `HeatWave` in `engine/prism/city/src/heat_waves.rs` works out from the seed of the map and the year whether and when one comes. `City::weather_at` adds its degrees to the regional air, so that cooling, the Inspector and the outlook all see the same temperature. While one lasts, `run_service_round` gives the risk of each home to the need for healthcare. `City::heat_risks` works that risk out from the local air, the ages of the households and the power that arrives.

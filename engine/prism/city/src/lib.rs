@@ -53,6 +53,7 @@ pub mod projects;
 pub mod property;
 mod records;
 pub mod redevelopment;
+pub mod referendums;
 pub mod renovation;
 pub mod residents;
 pub mod responders;
