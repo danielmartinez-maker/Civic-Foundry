@@ -187,8 +187,8 @@
 .tool-group + .tool-group { border-left: 1px solid #ffffff55; }
 .tool-group-tiles { gap: .35vw; }
 .tool-tile {
-  width: clamp(32px, 2.55vw, 50px);
-  height: clamp(32px, 2.55vw, 50px);
+  width: clamp(30px, 2.4vw, 50px);
+  height: clamp(30px, 2.4vw, 50px);
   border-radius: 50%;
   background: linear-gradient(#ffffff42, transparent 65%), var(--tile);
   border: 2px solid #ffffffd9;

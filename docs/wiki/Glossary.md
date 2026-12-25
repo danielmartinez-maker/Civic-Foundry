@@ -234,4 +234,8 @@
 
 **Form** — how well the club did in its last five matches. The better it is, the more people come to the next one.
 
+**College** — a place where workers learn what better jobs need, a trade or a degree. They travel there every two months.
+
+**Graduate** — a worker who learned at the college. Graduates count as workers with the next higher skill, and firms that lack staff get more done with them.
+
 **Grant** — money from the region for something the city lacks. Half comes when the mayor accepts, half when the city has done it. If it is late, it pays the first half back.

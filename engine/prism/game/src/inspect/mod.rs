@@ -2,6 +2,7 @@
 
 mod building;
 mod business;
+pub mod college;
 pub mod controls;
 pub mod district;
 pub mod editors;
@@ -67,6 +68,9 @@ pub fn cell(city: &mut City, cell: usize) -> Inspection {
     }
     if let Some(it) = city.stadium().filter(|it| it.cell() == cell) {
         return stadium::stadium(city, it);
+    }
+    if let Some(it) = city.training().college().filter(|it| it.cell == cell) {
+        return college::college(city, it);
     }
     match city.roads().cells()[cell] {
         Some(road) => ground::road(city, cell, road),

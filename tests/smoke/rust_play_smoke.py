@@ -537,6 +537,39 @@ def check_stadium() -> None:
         expect(page.get_by_test_id("stadium-price")).to_have_value("10")
 
 
+def check_college() -> None:
+    """A player builds a college, plans its courses, and workers come to learn."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        inspector = page.locator("#inspector-content")
+        message = page.locator("#notification")
+        game.call("setSpeed", 0)
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("x")
+        game.call("lookAt", 50, 40)
+        game.click_cell(50, 40)
+        expect(message).to_contain_text("College placed.")
+        game.call("inspect", 50, 40)
+        expect(inspector).to_contain_text("Teaches: trades, with 20 places")
+        is_inside = inspector.evaluate("it => it.scrollWidth <= it.clientWidth")
+        assert is_inside, "the form is wider than the Inspector"
+        page.get_by_test_id("college-course").select_option("Degrees")
+        page.get_by_test_id("college-places").select_option("40")
+        page.get_by_test_id("college-set-courses").click()
+        expect(message).to_contain_text("The college teaches degrees now, with 40 places.")
+        save = game.save()
+        college = save["training"]["college"]
+        assert college == {
+            "x": 50, "y": 40, "course": "degrees", "places": 40, "students": 0,
+        }, college
+        game.step(200 - save["clock"]["tick"])
+        training = game.save()["training"]
+        assert 0 < training["college"]["students"] <= 40, training
+        trades, degrees = training["graduates"]
+        assert trades == 0 and degrees > 0, training
+        expect(page.get_by_test_id("college-course")).to_have_value("Degrees")
+
+
 def check_heat_wave() -> None:
     """A heat wave is announced, comes, and shows who is at risk."""
     with open_game(start="play-living") as game:
@@ -1160,6 +1193,7 @@ def main() -> None:
     check_hotels()
     check_festivals()
     check_stadium()
+    check_college()
     check_heat_wave()
     check_drought()
     check_storms()

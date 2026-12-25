@@ -3,6 +3,7 @@
 use prism_city::bonds::{BOND_ISSUE, EARLY_REPAYMENT};
 use prism_city::budget::{DEBT_SERVICE, Grade, operating_credit};
 use prism_city::city::City;
+use prism_city::college;
 use prism_city::elections::CAMPAIGN;
 use prism_city::festivals::{FESTIVAL, TICKETS};
 use prism_city::grants::{FIRST_PART, PAID_BACK, SECOND_PART};
@@ -19,7 +20,7 @@ use prism_domain::transit::{DepotKind, StopKind};
 use prism_world::js_math::max;
 
 use super::escape;
-use crate::inspect::stadium::accounts;
+use crate::inspect::{college as courses, stadium as club};
 use crate::numbers::{dollars, grouped};
 
 /// Taxes and bills are settled every so many ticks.
@@ -194,6 +195,7 @@ fn is_construction(reason: &str) -> bool {
         || PARKS.iter().any(|it| built == it.definition().label)
         || HOTELS.iter().any(|it| built == it.definition().label)
         || built == stadium::LABEL
+        || built == college::LABEL
         || UTILITIES.iter().any(|it| built == it.name())
         || ServiceKind::all().any(|it| built == it.label)
         || DEPOTS.iter().any(|&it| built == modes::depot(it).label)
@@ -246,11 +248,12 @@ pub fn cash_statement(city: &City) -> String {
         money(settlement.unpaid_operating_cost)
     ));
     format!(
-        "{}<dl>{rows}</dl>{operating}{}{}{}{}",
+        "{}<dl>{rows}</dl>{operating}{}{}{}{}{}",
         paragraph(window(&audit)),
         parks(city),
         hotels(city),
-        accounts(city).map(paragraph).unwrap_or_default(),
+        club::accounts(city).map(paragraph).unwrap_or_default(),
+        courses::accounts(city).map(paragraph).unwrap_or_default(),
         paragraph(credit(city))
     )
 }

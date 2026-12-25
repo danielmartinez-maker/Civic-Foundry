@@ -129,7 +129,7 @@ fn labor_advice(labor: &LaborReport) -> impl Iterator<Item = Advice> {
             "{} low / {} mid / {} high-skill jobs lack available qualified workers · labor snapshot at tick {}.",
             missing.low, missing.mid, missing.high, labor.tick
         ),
-        action: "Compare Low-skill, Mid-skill and High-skill labor below. Inspect the job mix before zoning more workplaces of the same type.".into(),
+        action: "Compare Low-skill, Mid-skill and High-skill labor below. A college teaches workers the next higher skill. Inspect the job mix before zoning more workplaces of the same type.".into(),
         watch: "Skill shortages falling and more jobs filled in the affected tier.",
     });
     far.into_iter().chain(unskilled)

@@ -9,7 +9,7 @@ use prism_domain::parking::CurbRule;
 use prism_domain::transit::StopKind;
 use prism_game::inspect::editors::{self, EarthworksDraft, SIGNAL_FIELDS};
 use prism_game::inspect::{
-    self, Inspection, controls, festival, journey, parcel, property, stadium,
+    self, Inspection, college, controls, festival, journey, parcel, property, stadium,
 };
 use prism_game::panels::escape;
 use prism_game::panels::transit::transfers;
@@ -35,6 +35,7 @@ const AUCTION: &str = r#"[data-testid="development-auction"]"#;
 const CARE: &str = "#utility-care-heading";
 const FESTIVAL: &str = "#festival-heading";
 const TICKETS: &str = "#stadium-heading";
+const COURSES: &str = "#college-heading";
 const FEEDER: &str = r#"[data-testid="alternate-feeder-toggle"]"#;
 
 /// What the Inspector offered. If the city has changed since, the player reads the new
@@ -180,6 +181,7 @@ impl App {
         html += &controls::renewals(&self.city, at);
         html += &festival::festival(&self.city, at);
         html += &stadium::tickets(&self.city, at);
+        html += &college::courses(&self.city, at);
         let services = self.city.services();
         if let Some(service) = services.at(at).map(|it| &services.list()[it]) {
             let quotes = [Asset::Building, Asset::Fleet].map(|asset| service.renewal(asset));
@@ -357,6 +359,14 @@ impl App {
             let Ok(price) = price.parse() else { return };
             let result = self.city.set_match_price(price);
             self.after_edit(stadium::priced(price, result), &[TICKETS]);
+        } else if name == "college-set-courses" {
+            let course = college::course(&page::value(r#"[data-testid="college-course"]"#));
+            let places = page::value(r#"[data-testid="college-places"]"#).parse();
+            let (Some(course), Ok(places)) = (course, places) else {
+                return;
+            };
+            let result = self.city.plan_courses(course, places);
+            self.after_edit(college::planned(course, places, result), &[COURSES]);
         } else if name == "alternate-feeder-toggle" {
             self.switch_feeder(at);
         } else if action == "apply-signal-timing" {

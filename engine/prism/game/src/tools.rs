@@ -37,6 +37,7 @@ pub enum Tool {
     Park(ParkKind),
     Hotel(HotelKind),
     Stadium,
+    College,
     Stop(StopKind),
     Depot(DepotKind),
     Bulldoze,
@@ -61,7 +62,7 @@ const fn spec(tool: Tool, id: &'static str, label: &'static str, key: char) -> T
 }
 
 /// In the order of the toolbar.
-pub const TOOLS: [ToolSpec; 31] = [
+pub const TOOLS: [ToolSpec; 32] = [
     spec(Tool::Inspect, "inspect", "Inspect", 'I'),
     spec(Tool::Road(RoadKind::Local), "road-local", "Local road", 'R'),
     spec(
@@ -157,6 +158,7 @@ pub const TOOLS: [ToolSpec; 31] = [
         "Recycling center",
         '9',
     ),
+    spec(Tool::College, "college", "College", 'X'),
     spec(
         Tool::Park(ParkKind::PocketPark),
         "park-pocket",
@@ -238,6 +240,9 @@ pub fn apply(city: &mut City, tool: Tool, cell: usize) -> Result<(), &'static st
         Tool::Stadium => city
             .place_stadium(x, y)
             .map_err(|refusal| place_refusal(refusal, "no more stadiums")),
+        Tool::College => city
+            .place_college(x, y)
+            .map_err(|refusal| place_refusal(refusal, "no more colleges")),
         Tool::Stop(kind) => city
             .place_stop(kind, x, y)
             .map_err(|refusal| place_refusal(refusal, "transit stop ID space exhausted")),
@@ -428,6 +433,17 @@ fn place_refusal(refusal: PlaceRefusal, no_names_left: &'static str) -> &'static
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_tool_has_its_own_name_and_key() {
+        let mut names = std::collections::BTreeSet::new();
+        // These turn the map.
+        let mut keys = std::collections::BTreeSet::from(['Q', 'E']);
+        for tool in &TOOLS {
+            assert!(names.insert(tool.id), "{} is there twice", tool.id);
+            assert!(keys.insert(tool.key), "{} needs another key", tool.id);
+        }
+    }
 
     #[test]
     fn a_path_goes_along_the_row_first() {

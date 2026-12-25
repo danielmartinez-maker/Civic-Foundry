@@ -2,11 +2,11 @@
 
 use std::f64::consts::TAU;
 
-use crate::blocks::{Look, planter, sign, trees};
-use crate::color::Finish::{Glow, Matte, Metal, Satin};
+use crate::blocks::{Block, Face, Look, Parapet, planter, sign, trees};
+use crate::color::Finish::{Brick, Glow, Matte, Metal, Satin};
 use crate::color::{Rgb, shade};
 use crate::plants::hedge;
-use crate::scene::{Scene, Spot, THIRD, WHITE, WINDOW, Wall};
+use crate::scene::{Gable, Scene, Spot, THIRD, WHITE, WINDOW, Wall, gable_roof};
 use crate::yard::{CONCRETE, PAVER};
 
 const FACADE: Rgb = 0xee_ebe2;
@@ -271,5 +271,165 @@ fn entrance(scene: &mut Scene) {
             THIRD,
             0.0,
         );
+    }
+}
+
+const STONE: Rgb = 0xe9_e1cf;
+const SLATE: Rgb = 0x55_6470;
+const COPPER: Rgb = 0x6f_ab97;
+
+/// Two wings of brick beside a hall with columns and a dome, around a green yard.
+pub fn college(scene: &mut Scene) {
+    let mut look = Look::new("college", 0);
+    scene.lawn(960, 0.03);
+    scene.paved((-0.6, 0.6), (-0.6, -0.43), PAVER, Some(0.083));
+    scene.paved((-0.055, 0.055), (-0.43, 0.02), PAVER, Some(0.055));
+    scene.paved((-0.2, 0.2), (-0.2, -0.13), PAVER, Some(0.055));
+    let brick = Brick.on(0xad_5f48);
+    let face = Face::Windows {
+        wall: brick,
+        trim: STONE,
+        step: 0.1,
+        size: (0.05, 0.085),
+    };
+    let block = |xs, ys| Block {
+        xs,
+        ys,
+        z: 0.0,
+        floors: 2,
+        floor: 0.13,
+    };
+    let wings = [
+        block((-0.45, -0.24), (-0.17, 0.38)),
+        block((0.24, 0.45), (-0.17, 0.38)),
+        block((-0.24, 0.24), (0.14, 0.38)),
+    ];
+    for wing in wings {
+        wing.build(scene, face);
+        for (wall, along) in wing.walls() {
+            wall.cuboid(scene, along, (0.0, 0.018), (0.0, 0.006), STONE);
+            wall.cuboid(scene, along, (0.125, 0.135), (0.0, 0.006), STONE);
+        }
+        wing.roof(
+            scene,
+            Parapet {
+                wall: brick,
+                cap: STONE,
+                height: 0.022,
+                deck: SLATE,
+            },
+        );
+    }
+    hall(scene, &mut look);
+    for (x, y) in [(-0.13, -0.02), (0.13, -0.02), (-0.13, -0.3), (0.13, -0.3)] {
+        planter(
+            scene,
+            (x - 0.045, x + 0.045),
+            (y - 0.02, y + 0.02),
+            0.0,
+            &mut look,
+        );
+    }
+    for x in [-0.33, 0.33] {
+        hedge(
+            scene,
+            (x - 0.09, x + 0.09),
+            (-0.4, -0.37),
+            0.04,
+            &mut look.chance,
+        );
+    }
+    trees(
+        scene,
+        &mut look,
+        &[
+            (-0.17, -0.38),
+            (0.17, -0.38),
+            (-0.17, -0.09),
+            (0.17, -0.09),
+            (-0.3, 0.45),
+            (0.3, 0.45),
+        ],
+        (0.22, 0.3),
+    );
+}
+
+/// The way in: steps, columns below a gable, and a dome of copper behind it.
+fn hall(scene: &mut Scene, look: &mut Look) {
+    let stone = Matte.on(STONE);
+    let (xs, ys) = ((-0.16, 0.16), (0.06, 0.3));
+    scene.cuboid(xs, ys, (0.0, 0.33), stone, 0.002);
+    for step in 0..4 {
+        let (out, top) = (0.012 * f64::from(4 - step), 0.009 * f64::from(step + 1));
+        let sides = (-0.15 - out * 0.4, 0.15 + out * 0.4);
+        scene.cuboid(sides, (0.0 - out, 0.07), (0.0, top), CONCRETE, 0.0);
+    }
+    let (floor, top) = (0.036, 0.236);
+    for column in 0..6 {
+        let x = -0.13 + 0.052 * f64::from(column);
+        let at = |z| Spot(x, 0.012, z);
+        scene.cone(at(floor), at(top), (0.0125, 0.0105), Satin.on(WHITE), 16);
+        for zs in [(floor, floor + 0.01), (top - 0.01, top)] {
+            scene.cuboid((x - 0.016, x + 0.016), (-0.004, 0.028), zs, WHITE, 0.0);
+        }
+    }
+    let wall = Wall::Front(ys.0);
+    wall.door(scene, 0.0, floor, (0.058, 0.138), THIRD, WHITE);
+    for x in [-0.104, -0.052, 0.052, 0.104] {
+        wall.cuboid(
+            scene,
+            (x - 0.014, x + 0.014),
+            (0.075, 0.2),
+            (0.0, 0.004),
+            WINDOW,
+        );
+    }
+    let porch = ((-0.15, 0.15), (-0.008, 0.07));
+    scene.cuboid(porch.0, porch.1, (top, 0.268), stone, 0.002);
+    let front = Wall::Front(porch.1.0);
+    front.cuboid(scene, (-0.1, 0.1), (0.246, 0.258), (0.0, 0.003), THIRD);
+    let gable = Gable {
+        color: SLATE,
+        wall: WHITE.into(),
+        is_deep: true,
+        over: 0.01,
+    };
+    gable_roof(
+        scene,
+        porch.0,
+        porch.1,
+        (0.268, 0.07),
+        gable,
+        &mut look.chance,
+    );
+    scene.cuboid((-0.166, 0.166), (0.054, 0.306), (0.33, 0.342), WHITE, 0.002);
+
+    // The dome stands on a ring of windows.
+    let middle = |z| Spot(0.0, 0.18, z);
+    scene.rod(middle(0.342), middle(0.42), 0.098, stone, 32);
+    for window in 0..12 {
+        let (sine, cosine) = (f64::from(window) / 12.0 * TAU).sin_cos();
+        let at = |z| middle(z) + Spot(0.094 * cosine, 0.094 * sine, 0.0);
+        scene.rod(at(0.36), at(0.405), 0.0085, WINDOW, 8);
+    }
+    scene.rod(middle(0.42), middle(0.43), 0.106, WHITE, 32);
+    const RINGS: usize = 8;
+    let ring = |at: usize| {
+        let (rise, half) = (at as f64 / RINGS as f64 * TAU / 4.0).sin_cos();
+        (0.098 * half.max(0.12), 0.43 + 0.105 * rise)
+    };
+    for at in 0..RINGS {
+        let ((wide, low), (narrow, high)) = (ring(at), ring(at + 1));
+        let copper = Satin.on(COPPER);
+        scene.cone(middle(low), middle(high), (wide, narrow), copper, 32);
+    }
+    scene.rod(middle(0.533), middle(0.57), 0.015, WHITE, 12);
+    let tip = (middle(0.57), middle(0.6));
+    scene.cone(tip.0, tip.1, (0.018, 0.001), Satin.on(COPPER), 12);
+    for x in [-0.215, 0.215] {
+        let at = |z| Spot(x, -0.33, z);
+        scene.rod(at(0.0), at(0.3), 0.004, Metal.on(STEEL), 8);
+        let ends = (x + 0.004, x + 0.06);
+        scene.cuboid(ends, (-0.332, -0.328), (0.255, 0.292), THIRD, 0.0);
     }
 }

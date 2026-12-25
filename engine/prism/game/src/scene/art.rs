@@ -363,6 +363,8 @@ pub enum Kind {
     Hotel(HotelKind),
     /// Only the whole set has one.
     Stadium,
+    /// Only the whole set has one.
+    College,
 }
 
 /// A picture on a sheet.

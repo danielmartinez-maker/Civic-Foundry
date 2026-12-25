@@ -195,6 +195,7 @@ impl Model {
             (_, "tower") => designs::tower(into, design),
             (_, "office") => designs::office(into, design),
             (_, "stadium") => landmarks::stadium(into),
+            (_, "college") => landmarks::college(into),
             (_, name) => unreachable!("there is no design {name}"),
         }
         scene

@@ -105,6 +105,12 @@ fn what(before: &City, after: &City, spec: &ToolSpec, cells: [usize; 2]) -> Stri
             let people = after.match_forecast(price).unwrap_or(0.0);
             format!("{label}, about {} people would come now", whole(people))
         }
+        Tool::College => {
+            let college = after.training().college();
+            let people = college.and_then(|it| after.student_forecast(it.course, it.places));
+            let people = whole(people.unwrap_or(0.0));
+            format!("{label}, about {people} workers would come now")
+        }
         Tool::Bulldoze => format!("Remove {}", removed(before, after, at)),
         _ => label.to_owned(),
     }
@@ -143,6 +149,9 @@ fn removed(before: &City, after: &City, cell: usize) -> String {
     }
     if after.stadium() != before.stadium() {
         return "stadium".to_owned();
+    }
+    if after.training().college() != before.training().college() {
+        return "college".to_owned();
     }
     match before.zones().cells()[cell] {
         Some(kind) => format!("{} zone", use_of(kind)),

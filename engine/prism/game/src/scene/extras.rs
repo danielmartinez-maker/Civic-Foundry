@@ -181,7 +181,7 @@ const fn more(
     }
 }
 
-const MORE: [More; 10] = [
+const MORE: [More; 11] = [
     more(Sheet::MoreHomes, Residential, Low, "more_house", 24),
     more(Sheet::MoreShops, Commercial, Low, "more_shop", 12),
     more(Sheet::MoreMidrise, Residential, Medium, "more_flats", 10),
@@ -195,6 +195,12 @@ const MORE: [More; 10] = [
         sheet: Sheet::Landmarks,
         kind: Kind::Stadium,
         name: "landmark_stadium",
+        count: 1,
+    },
+    More {
+        sheet: Sheet::Landmarks,
+        kind: Kind::College,
+        name: "landmark_college",
         count: 1,
     },
 ];
