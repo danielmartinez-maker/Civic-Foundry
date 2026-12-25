@@ -26,7 +26,7 @@ pub struct Painter {
     pipes: Pipes,
     layout: wgpu::BindGroupLayout,
     group: Option<wgpu::BindGroup>,
-    /// The covers of cells, how wet the ground is and the colors of a layer.
+    /// The covers of cells, the relief and the colors of a layer.
     covers: Option<[wgpu::TextureView; 3]>,
     suns: [wgpu::BindGroup; SHADOWS],
     globals: wgpu::Buffer,
@@ -583,10 +583,8 @@ impl Painter {
             picture.create_view(&Default::default())
         };
         let covers = picture(land.size(), wgpu::TextureFormat::R8Uint, &view.cells);
-        let wet = land.wetness().iter().map(|it| (it * 255.0) as u8);
-        let wet: Vec<_> = wet.collect();
-        let wet = picture(land.steps(), wgpu::TextureFormat::R8Unorm, &wet);
         let colors = wgpu::TextureFormat::Rgba8Unorm;
+        let wet = picture(land.steps(), colors, &land.relief());
         let colors = picture(land.size(), colors, &view.overlay.cells);
         let resources = [
             self.globals.as_entire_binding(),
@@ -640,6 +638,7 @@ impl Painter {
         }
         let spans = shadows.map(|it| 1.0 / it.row(0).truncate().length());
         let (columns, rows) = view.land.size();
+        let (low, high) = view.land.ends();
         let vectors = [
             eye.at.extend(seconds),
             light.way.extend(light.night),
@@ -653,9 +652,10 @@ impl Painter {
                 columns as f32,
                 rows as f32,
                 f32::from(u8::from(view.has_grid)),
-                0.0,
+                low,
             ),
-            Vec3::from(spans).extend(0.0),
+            Vec3::from(spans).extend(high - low),
+            light.sun.extend(0.0),
         ];
         let globals = globals(&eye.matrix(), &shadows, &vectors);
         self.queue.write_buffer(&self.globals, 0, &globals);
@@ -819,9 +819,9 @@ impl Painter {
 }
 
 /// Bytes of what all parts of the shader share.
-const GLOBALS: usize = 4 * 16 * (1 + SHADOWS) + 16 * 10;
+const GLOBALS: usize = 4 * 16 * (1 + SHADOWS) + 16 * 11;
 
-fn globals(view: &Mat4, shadows: &[Mat4; SHADOWS], vectors: &[Vec4; 10]) -> Vec<u8> {
+fn globals(view: &Mat4, shadows: &[Mat4; SHADOWS], vectors: &[Vec4; 11]) -> Vec<u8> {
     let matrices = std::iter::once(view).chain(shadows);
     let matrices = matrices.flat_map(|it| it.to_cols_array());
     let all = bytes(matrices.chain(vectors.iter().flat_map(|it| it.to_array())));

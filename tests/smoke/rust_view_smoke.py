@@ -24,8 +24,8 @@ GAME = Path(os.environ.get("CIVIC_FOUNDRY_GAME", ROOT / "dist")).resolve()
 OUTPUT = ROOT / "test-artifacts" / "view"
 SIZE = {"width": 640, "height": 360}
 # Read back, so that it does not depend on how the browser shows the page.
-PICTURE = """async () => {
-  const pixels = new Uint8ClampedArray(await window.__cityView.picture(3));
+PICTURE = """async (seconds) => {
+  const pixels = new Uint8ClampedArray(await window.__cityView.picture(seconds));
   const { width, height } = document.querySelector("canvas");
   const canvas = new OffscreenCanvas(width, height);
   canvas.getContext("2d").putImageData(new ImageData(pixels, width, height), 0, 0);
@@ -64,8 +64,8 @@ class View:
         )
         return result
 
-    def picture(self, name: str) -> Image.Image:
-        data = base64.b64decode(self.page.evaluate(PICTURE))
+    def picture(self, name: str, seconds: float = 3) -> Image.Image:
+        data = base64.b64decode(self.page.evaluate(PICTURE, seconds))
         image = Image.open(io.BytesIO(data)).convert("RGB")
         image.save(OUTPUT / f"{name}.png")
         return image
@@ -148,6 +148,61 @@ def check_starter(view: View) -> None:
     assert brightness(night) < 0.5 * brightness(view.picture("starter-later"))
 
 
+def check_water(view: View) -> None:
+    """Waves move while the ground rests, and water has the color of the sky."""
+    view.call("open_valley")
+    for method, *values in (
+        ("set_hour", 15), ("zoom", 0.4, 0, 0), ("look_at", 4, 40), ("turn", 1.2, -0.15),
+    ):
+        view.call(method, *values)
+
+    def parts(name: str, seconds: float = 3) -> list[Image.Image]:
+        image = view.picture(name, seconds)
+        boxes = [(0.58, 0.6, 0.68, 0.85), (0.08, 0.8, 0.25, 0.95)]
+        width, height = image.size
+        return [
+            image.crop((int(a * width), int(b * height), int(c * width), int(d * height)))
+            for a, b, c, d in boxes
+        ]
+
+    (river, meadow), (later, same) = parts("river"), parts("river-later", 5)
+    red, green, blue = ImageStat.Stat(river).mean
+    assert blue > 1.3 * red, (red, green, blue)
+    assert difference(river, later) > 4 * difference(meadow, same), "the water stands still"
+    view.call("set_hour", 18)
+    evening = ImageStat.Stat(parts("river-evening")[0]).mean
+    assert evening[2] / evening[0] < 0.85 * blue / red, "the evening is not on the water"
+
+
+def check_sky(view: View) -> None:
+    """There is a sun, and at night a moon on the other side and stars."""
+    view.call("open_starter")
+    view.call("set_hour", 17.3)
+    view.call("turn", 1.2, -2)
+
+    def sky(name: str) -> Image.Image:
+        image = view.picture(name)
+        return image.crop((0, 0, image.width, image.height // 5))
+
+    def is_white(it) -> bool:
+        return min(it) > 235
+
+    evening = sky("sky-evening")
+    assert 0.0005 < share(evening, is_white) < 0.05, share(evening, is_white)
+    view.call("set_hour", 21)
+    night = sky("sky-night")
+    middle = ImageStat.Stat(night).median
+    stars = share(night, lambda it: it[2] > middle[2] + 50)
+    assert 0.0002 < stars < 0.05 and brightness(night) < 80, (stars, brightness(night))
+    # Little is left of the evening on the side where the moon rises.
+    view.call("set_hour", 18.55)
+    west = ImageStat.Stat(sky("sky-west")).mean
+    view.call("turn", 2.6, 0)
+    east = ImageStat.Stat(sky("sky-east")).mean
+    assert west[0] > 1.1 * east[0], (west, east)
+    view.call("set_hour", 14)
+
+
 def check_page(view: View) -> None:
     page = view.page
     say = page.locator("#say")
@@ -221,6 +276,8 @@ def main() -> None:
         expect(page.locator("#say")).to_contain_text("Drag to move")
         view = View(page)
         check_starter(view)
+        check_water(view)
+        check_sky(view)
         check_page(view)
         check_pixels(view)
         page.close()
