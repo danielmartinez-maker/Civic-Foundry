@@ -342,7 +342,7 @@ impl Parking {
             .collect();
         let capacity: u64 = legal.iter().map(|it| it.capacity).sum();
         let occupied: u64 = legal.iter().map(|it| it.occupied).sum();
-        let prices = legal.iter().map(|it| it.price);
+        let prices = legal.iter().filter(|it| it.has_room()).map(|it| it.price);
         let (mut search_ticks, mut full) = (0.0, 1.0);
         if capacity > 0 {
             let total = legal

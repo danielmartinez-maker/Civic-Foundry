@@ -73,6 +73,7 @@ pub struct App {
     /// The last group of ticks after which the panels were written.
     pub round: Option<u64>,
     pub storage: Storage,
+    pub has_started_city: bool,
     pub messages: Messages,
     /// What the player last searched for.
     pub results: Results,
@@ -162,6 +163,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         is_broken: false,
         round: None,
         storage: Storage::default(),
+        has_started_city: false,
         messages: Messages::new(storage::muted_news()),
         results: Results::default(),
         panel: None,
@@ -515,7 +517,7 @@ impl App {
             // Homes have a picture of their own.
             overlay: self.view.filter(|it| it.layer() != Layer::Housing),
             colors: self.colors,
-            parcel: self.parcel.as_deref(),
+            parcel: self.parcel.as_deref().zip(self.fabric),
             selected: self.selected,
             path: &self.path,
             speed: self.city.speed(),
