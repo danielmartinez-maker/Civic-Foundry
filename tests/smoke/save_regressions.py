@@ -130,6 +130,27 @@ def check(game) -> None:
     frames()
     assert width() == 24, "late named slot won over the newer load"
 
+    # A list that arrives late leaves the focus on the same button.
+    menu()
+    if not slot("empty").is_visible():
+        page.get_by_test_id("slots").click()
+    page.keyboard.press("Escape")
+    page.evaluate("""() => {
+      const real = IDBDatabase.prototype.close;
+      IDBDatabase.prototype.close = function () {
+        IDBDatabase.prototype.close = real;
+        window.slotsListed = true;
+        return real.call(this);
+      };
+      document.querySelector('[data-do="menu"]').click();
+      document.querySelector('[data-slot="1"][data-slot-do="empty"]').focus();
+    }""")
+    expect(slot("empty")).to_be_focused()
+    page.wait_for_function("window.slotsListed")
+    frames()
+    expect(slot("empty")).to_be_focused()
+    page.keyboard.press("Escape")
+
     # A held key is one decision, never both confirmation steps.
     menu()
     if not slot("empty").is_visible():
