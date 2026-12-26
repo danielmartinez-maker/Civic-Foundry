@@ -2,12 +2,12 @@
 
 Who starts a new city chooses how hard it is, in the menu that opens with the game. The same choice is there for maps of the player's own.
 
-| Level   | Money at the start                    | Heat waves, droughts, storms, floods, flu | Breakdowns of worn power stations and water plants |
-| ------- | ------------------------------------- | ----------------------------------------- | -------------------------------------------------- |
-| Sandbox | $100,000,000, and it does not run out | none                                      | none, and nothing wears down                       |
-| Easy    | twice the usual                       | half as often                             | half as likely                                     |
-| Normal  | the usual                             | as usual                                  | as usual                                           |
-| Hard    | half the usual                        | 1.4 times as often                        | 1.4 times as likely                                |
+| Level   | Money at the start                    | Heat waves, droughts, storms, floods, earthquakes, flu | Breakdowns of worn power stations and water plants |
+| ------- | ------------------------------------- | ------------------------------------------------------ | -------------------------------------------------- |
+| Sandbox | $100,000,000, and it does not run out | none                                                   | none, and nothing wears down                       |
+| Easy    | twice the usual                       | half as often                                          | half as likely                                     |
+| Normal  | the usual                             | as usual                                               | as usual                                           |
+| Hard    | half the usual                        | 1.4 times as often                                     | 1.4 times as likely                                |
 
 **Normal is the game as it was.** Cities from before are at this level and develop in the same way.
 

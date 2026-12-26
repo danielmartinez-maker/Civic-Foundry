@@ -43,10 +43,18 @@ pub fn maintenance_cost(building: &Building, typology: &Typology) -> f64 {
 /// share of the usual damage, which is its `weakness`.
 pub fn soak(before: &Lifecycle, depth: f64, weakness: f64) -> Lifecycle {
     let share = clamp(depth / FULL_DAMAGE_DEPTH, 0.0, 1.0) * weakness;
-    let left = |condition: f64, loss: f64| max(0.0, condition - loss * share);
-    let structural_condition = left(before.structural_condition, SOAKED_STRUCTURE);
-    let systems_condition = left(before.systems_condition, SOAKED_SYSTEMS);
-    let exterior_condition = left(before.exterior_condition, SOAKED_EXTERIOR);
+    damage(
+        before,
+        [SOAKED_STRUCTURE, SOAKED_SYSTEMS, SOAKED_EXTERIOR].map(|loss| loss * share),
+    )
+}
+
+/// The state of a building that lost so many points of its structure, systems and exterior.
+pub fn damage(before: &Lifecycle, points: [f64; 3]) -> Lifecycle {
+    let [structure, systems, exterior] = points;
+    let structural_condition = max(0.0, before.structural_condition - structure);
+    let systems_condition = max(0.0, before.systems_condition - systems);
+    let exterior_condition = max(0.0, before.exterior_condition - exterior);
     Lifecycle {
         condition: overall(structural_condition, systems_condition, exterior_condition),
         structural_condition,

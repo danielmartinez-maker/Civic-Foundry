@@ -20,6 +20,7 @@ pub mod developers;
 pub mod difficulty;
 pub mod dispatch;
 pub mod droughts;
+pub mod earthquakes;
 pub mod economy;
 pub mod elections;
 pub mod emergencies;

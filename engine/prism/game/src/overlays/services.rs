@@ -28,6 +28,8 @@ pub enum ServiceView {
     Flu,
     /// What the worst flood puts under water.
     Floods,
+    /// Which buildings an earthquake would harm the most.
+    Earthquakes,
 }
 
 /// How many waste depots the legend describes.
@@ -52,6 +54,7 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
         ServiceView::Heat => return heat(city),
         ServiceView::Flu => return flu(city),
         ServiceView::Floods => return floods(city),
+        ServiceView::Earthquakes => return earthquakes(city),
     };
     let sites = city.sites();
     let marks = sites.iter().map(|site| {
@@ -67,7 +70,8 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
             | ServiceView::Parks
             | ServiceView::Heat
             | ServiceView::Flu
-            | ServiceView::Floods => it.combined,
+            | ServiceView::Floods
+            | ServiceView::Earthquakes => it.combined,
         });
         Mark::share(site.cell, quality)
     });
@@ -168,6 +172,26 @@ fn floods(city: &City) -> Overlay {
     });
     Overlay {
         legend: legend.to_owned(),
+        marks: marks.collect(),
+    }
+}
+
+/// Buildings by how much harm an earthquake would do to them, compared with a new one on
+/// firm soil.
+fn earthquakes(city: &City) -> Overlay {
+    /// More harm than this is not worse.
+    const MOST: f64 = 2.5;
+    let cells = city.buildings().on_lots().keys();
+    let marks = cells.filter_map(|&cell| {
+        let risk = city.quake_risk(city.standing_at(cell)?);
+        Some(Mark {
+            place: Place::Cell(cell),
+            value: known_share(1.0 - risk / MOST),
+            label: format!("{}×", fixed(risk, 1)),
+        })
+    });
+    Overlay {
+        legend: "Harm by earthquakes: 1.0× is a new building on usual ground. Soft ground and bad condition do more harm, and safer buildings take half.".to_owned(),
         marks: marks.collect(),
     }
 }

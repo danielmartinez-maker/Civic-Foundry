@@ -127,6 +127,12 @@ impl Health {
         self.repaired_tick = Some(self.repaired_tick.map_or(ready, |it| it.max(ready)));
     }
 
+    /// Stops it because an earthquake broke it at a check.
+    pub(crate) fn shatter(&mut self, tick: u64) {
+        let ready = tick + REPAIR_TICKS;
+        self.repaired_tick = Some(self.repaired_tick.map_or(ready, |it| it.max(ready)));
+    }
+
     /// When a hired crew would be done, if that is any sooner.
     pub fn rushed(&self, tick: u64) -> Option<u64> {
         let ready = (tick + RUSH_TICKS).next_multiple_of(TICKS_PER_CHECK);

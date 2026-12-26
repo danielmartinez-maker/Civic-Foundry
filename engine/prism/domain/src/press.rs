@@ -11,6 +11,7 @@ use crate::elections::Concern;
 pub enum Event {
     Elected,
     Defeated,
+    Earthquake,
     Flood,
     Storm,
     HeatWave,

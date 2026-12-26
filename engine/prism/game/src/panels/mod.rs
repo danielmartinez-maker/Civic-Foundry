@@ -7,6 +7,7 @@ pub mod carbon;
 pub mod climate;
 pub mod difficulty;
 pub mod drought;
+pub mod earthquakes;
 pub mod economy;
 pub mod elections;
 pub mod evictions;
