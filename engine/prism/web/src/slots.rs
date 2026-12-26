@@ -345,9 +345,13 @@ pub fn autosave(app: &Shared) {
     });
 }
 
+fn button_of(slot: &str, deed: &str) -> String {
+    format!(r#"{LIST} [data-slot="{slot}"][data-slot-do="{deed}"]"#)
+}
+
 /// The first button of a slot, as the one that was clicked is gone.
 fn focus_on(slot: &str) {
-    let keep = format!(r#"{LIST} [data-slot="{slot}"][data-slot-do="keep"]"#);
+    let keep = button_of(slot, "keep");
     if page::find::<Element>(&keep).is_some() {
         page::focus(&keep);
     } else {
@@ -366,13 +370,19 @@ pub fn target(button: &Element) -> Option<(String, String)> {
 impl App {
     fn show_found(&mut self, found: Result<Vec<Kept>, JsValue>) {
         let before = page::document().active_element();
-        let before = before.and_then(|it| it.get_attribute("data-slot"));
+        let before = before.and_then(|it| target(&it));
         match found {
             Ok(kept) => {
                 self.slots.kept = kept;
                 self.show_slots();
-                if let Some(slot) = before {
-                    focus_on(&slot);
+                if let Some((slot, deed)) = before {
+                    // The same button, or the next key does something else.
+                    let same = button_of(&slot, &deed);
+                    if page::find::<Element>(&same).is_some() {
+                        page::focus(&same);
+                    } else {
+                        focus_on(&slot);
+                    }
                 }
             }
             Err(_) => {
