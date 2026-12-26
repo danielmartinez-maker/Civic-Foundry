@@ -153,6 +153,7 @@ mod profit_tax;
 mod property;
 mod public_homes;
 mod reconstruction;
+mod renewables;
 mod renewal;
 mod rent_assistance;
 pub mod rent_limit;
@@ -1466,7 +1467,13 @@ impl City {
     }
 
     fn rate_utilities(&mut self, consumers: &[Consumer]) -> Rating {
-        let rating = rate(&self.utilities, &self.road_groups, consumers, self.tick);
+        let rating = rate(
+            &self.utilities,
+            &self.road_groups,
+            consumers,
+            self.tick,
+            self.skies(),
+        );
         let buildings = rating.buildings.iter().map(|building| {
             let &BuildingRating { cell, power, water } = building;
             (cell, Supplied { power, water })

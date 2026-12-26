@@ -6,8 +6,9 @@ use serde::Serialize;
 use prism_domain::compat::city_save::SupplyTotals;
 use prism_domain::js_math::{round, total};
 
+use crate::renewables::Skies;
 use crate::road_groups::{RoadGroups, largest};
-use crate::utilities::{Consumer, POWER_CAPACITY, Utilities, Utility, UtilityKind, WATER_CAPACITY};
+use crate::utilities::{Consumer, Utilities, Utility, UtilityKind, WATER_CAPACITY};
 
 /// Each station needs maintenance once in this many ticks.
 const MAINTENANCE_CYCLE: u64 = 2_400;
@@ -65,13 +66,17 @@ pub fn rate(
     groups: &RoadGroups,
     consumers: &[Consumer],
     tick: u64,
+    skies: Skies,
 ) -> Rating {
-    let mut stations = maintain(&utilities.of_kind(UtilityKind::Power), groups, tick);
+    let mut stations = maintain(&utilities.of_kind(UtilityKind::Power), groups, tick, skies);
     let mut power = Network::new(groups);
     let mut water = Network::new(groups);
     for (station, row) in &stations {
         if let Some(&group) = groups.beside(station.cell).first() {
             power.capacity[group] += row.capacity;
+            if station.source.is_clean() {
+                power.clean[group] += row.capacity;
+            }
         }
     }
     for plant in utilities.of_kind(UtilityKind::Water) {
@@ -93,7 +98,7 @@ pub fn rate(
     share_spare_power(&mut stations, groups, &mut power);
     for (station, row) in &mut stations {
         if let Some(&group) = groups.beside(station.cell).first() {
-            row.load = power.load(group, row);
+            row.load = power.load(group, row, station.source.is_clean());
         }
     }
 
@@ -125,6 +130,7 @@ fn maintain<'a>(
     stations: &[&'a Utility],
     groups: &RoadGroups,
     tick: u64,
+    skies: Skies,
 ) -> Vec<(&'a Utility, Station)> {
     let placed: Vec<_> = stations
         .iter()
@@ -168,7 +174,7 @@ fn maintain<'a>(
                     Some(since) => start + (since / MAINTENANCE_CYCLE + 1) * MAINTENANCE_CYCLE,
                 }),
                 capacity: match status {
-                    StationStatus::Online | StationStatus::Deferred => POWER_CAPACITY,
+                    StationStatus::Online | StationStatus::Deferred => skies.output(station.source),
                     StationStatus::Offline
                     | StationStatus::Disconnected
                     | StationStatus::Broken => 0.0,
@@ -210,7 +216,7 @@ fn share_spare_power(
         for &group in others {
             let units = spare[home]
                 .min(short[group])
-                .min(POWER_CAPACITY * 100.0 - sent);
+                .min(row.capacity * 100.0 - sent);
             spare[home] -= units;
             short[group] -= units;
             power.backup[group] += units;
@@ -223,6 +229,8 @@ fn share_spare_power(
 /// What is supplied and needed in each group of roads.
 struct Network {
     capacity: Vec<f64>,
+    /// The part of it from wind and sun.
+    clean: Vec<f64>,
     demand: Vec<f64>,
     /// Hundredths from elsewhere.
     backup: Vec<f64>,
@@ -235,6 +243,7 @@ impl Network {
         let zeros = vec![0.0; groups.count()];
         Self {
             capacity: zeros.clone(),
+            clean: zeros.clone(),
             demand: zeros.clone(),
             backup: zeros,
             total_demand: 0.0,
@@ -249,13 +258,21 @@ impl Network {
         Some(group)
     }
 
-    /// How much a station gives, if all of the group give the same share. What it sends
-    /// to others comes on top.
-    fn load(&self, group: usize, station: &Station) -> f64 {
+    /// How much a station gives. Wind and sun go first, and all of a kind give the same
+    /// share. What it sends to others comes on top.
+    fn load(&self, group: usize, station: &Station, is_clean: bool) -> f64 {
         if station.capacity == 0.0 {
             return 0.0;
         }
-        let own = f64::min(1.0, self.demand[group] / self.capacity[group]);
+        let (demand, clean) = (self.demand[group], self.clean[group]);
+        let own = if is_clean {
+            f64::min(1.0, demand / clean)
+        } else {
+            f64::min(
+                1.0,
+                f64::max(0.0, demand - clean) / (self.capacity[group] - clean),
+            )
+        };
         f64::min(1.0, own + station.backup / station.capacity)
     }
 

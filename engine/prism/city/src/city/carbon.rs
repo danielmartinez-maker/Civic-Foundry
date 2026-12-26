@@ -32,7 +32,8 @@ impl City {
     }
 
     pub(super) fn settle_carbon(&mut self) -> Month {
+        let own = self.own_clean_power();
         self.carbon
-            .settle(self.supply.power.served, self.population)
+            .settle(self.supply.power.served, own, self.population)
     }
 }

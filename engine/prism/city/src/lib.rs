@@ -64,6 +64,7 @@ pub mod reconstruction;
 mod records;
 pub mod redevelopment;
 pub mod referendums;
+pub mod renewables;
 pub mod renovation;
 pub mod rent_assistance;
 pub mod rent_limit;

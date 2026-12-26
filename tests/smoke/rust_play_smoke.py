@@ -989,6 +989,48 @@ def check_compensation() -> None:
         assert game.save() == before, "undo did not bring the home and the money back"
 
 
+def check_wind_and_sun() -> None:
+    """A player rebuilds a power station for wind and then for sun, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        inspector = page.locator("#inspector-content")
+        message = page.locator("#notification")
+        game.call("setSpeed", 0)
+        save = game.save()
+        save["treasury"]["balance"] += 100_000
+        game.load(save)
+
+        def station() -> dict:
+            items = game.save()["utilities"]["facilities"]
+            return next(it for it in items if it["type"] == "power")
+
+        plant = station()
+        assert "source" not in plant, plant
+        x, y = int(plant["x"]), int(plant["y"])
+        game.call("inspect", x, y)
+        expect(page.get_by_test_id("power-source")).to_contain_text("This station runs on gas")
+        is_inside = inspector.evaluate("it => it.scrollWidth <= it.clientWidth")
+        assert is_inside, "the form is wider than the Inspector"
+        balance = game.save()["treasury"]["balance"]
+        page.get_by_test_id("power-source-select").select_option("Wind")
+        page.get_by_test_id("power-source-build").click()
+        expect(message).to_contain_text("The station runs on wind now. That cost $14,000.")
+        expect(inspector).to_contain_text("Wind park")
+        expect(inspector).to_contain_text("In this weather it can give")
+        assert station()["source"] == "wind"
+        assert balance - game.save()["treasury"]["balance"] == 14_000
+        game.step(50)
+        page.get_by_test_id("tab-city").click()
+        expect(page.locator("body")).to_contain_text("from the city's wind and sun")
+        game.load(game.save())
+        assert station()["source"] == "wind"
+        game.call("inspect", x, y)
+        page.get_by_test_id("power-source-select").select_option("Sun")
+        page.get_by_test_id("power-source-build").click()
+        expect(inspector).to_contain_text("Solar park")
+        assert station()["source"] == "sun"
+
+
 def check_heritage() -> None:
     """A player protects an old building, cannot tear it down, and ends the protection."""
     with open_game(start="play-living") as game:
@@ -2099,6 +2141,7 @@ def main() -> None:
     check_rescue()
     check_newspapers()
     check_compensation()
+    check_wind_and_sun()
     check_heat_wave()
     check_drought()
     check_storms()

@@ -134,6 +134,7 @@ Current milestone status:
 - Land: **compensation** — tearing down a private building costs what it is worth, and help with moving. See [Compensation](docs/LAW03_COMPENSATION.md).
 - Saves: **cities as files** — download a city or a save slot, and open the file in this browser or on another computer.
 - Environment: **carbon footprint** — see what power stations and driving emit, buy clean power, and join a climate agreement that pays or charges the city. See [Carbon policies](docs/ENV06_CARBON_POLICIES.md).
+- Environment: **wind and solar parks** — rebuild power stations for wind or sun, which emit nothing but depend on the weather. See [Wind and solar parks](docs/ENV06_WIND_SUN.md).
 - Controls: **playing with the keyboard** — every tool works without a mouse, and `?` lists all keys. See [Playing with the keyboard](docs/UX03_KEYBOARD.md).
 - Risks: **floods** — rivers and lakes rise in some springs, a map layer shows what goes under water, and barriers hold some of it back. See [Floods](docs/RSK01_FLOODS.md).
 - Risks: **flood insurance** — pay a monthly premium, and insurers repair what floods damage. Barriers make it cheaper. See [Flood insurance](docs/RSK03_FLOOD_INSURANCE.md).

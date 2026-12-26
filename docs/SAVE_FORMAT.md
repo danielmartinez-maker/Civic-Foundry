@@ -59,6 +59,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Roundabouts.** `transportation3R.intersections.roundabouts` lists the names of the intersections with a roundabout, in the order of the network. A save without it has none, and a city without roundabouts leaves it out. They are not in `controls`, whose meaning stays as it was. A save is invalid if a name is not that of an intersection, is there twice or is in `controls` as well. See [Roundabouts](TRN03_ROUNDABOUTS.md).
 
+<a id="energy-source"></a>
+
+**Energy sources.** A power station in `utilities.facilities` has a `source`, which is `wind` or `sun`, if it does not run on gas. Without the field it runs on gas, as in all cities before. A source on anything that is no power station, `gas` written down, or an unknown word makes a save invalid. What a station gives follows from the seed of the map and the tick, and is not saved. See [Wind and solar parks](ENV06_WIND_SUN.md).
+
 <a id="carbon"></a>
 
 **Emissions.** `carbon` has the `traffic` since the last settlement, the `cleanShare` of power from 0 to 1 if it is not 0, the tick when the city `joined` the climate agreement if it did, and the tonnes of the `lastMonth` from `power` and `driving` once there was one. Amounts below 0, other shares and a tick in the future make a save invalid. Without the field nothing was counted and there is no policy, as in all cities before; the count starts with the next tick. A settlement has `climateRevenue` and `climateCharge` if they are not 0. See [Carbon policies](ENV06_CARBON_POLICIES.md).

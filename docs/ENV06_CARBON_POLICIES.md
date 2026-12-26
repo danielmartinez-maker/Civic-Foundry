@@ -11,6 +11,8 @@ The panel says how much comes from each, and how much that is for each resident.
 
 **Clean power.** The city can buy a quarter, half, three quarters or all of its power as clean power, which emits nothing. All of it costs $5 more for each unit. A part costs less than its share, as the cheapest sources come first: half costs a quarter of that. It counts as an operating cost of utilities.
 
+The city can also make clean power itself, with [wind and solar parks](ENV06_WIND_SUN.md).
+
 **Climate agreement.** A city with 100 residents or more can join, and stays for 12 months at least. The region allows 1.5 tonnes for each resident in a month. It pays $5 for each tonne below, and the city pays $5 for each tonne above. Before joining, the panel says what the last month would have brought. A lot of clean power costs more than the agreement pays for it, so better streets and transit matter too.
 
 **Who owns it.** `Carbon` in `engine/prism/city/src/carbon.rs` owns the count, the policies and the rules. It reads power from the last supply and traffic from the streets, and changes neither.
@@ -19,4 +21,4 @@ The panel says how much comes from each, and how much that is for each resident.
 
 **Saves.** An optional field, without a new format. See [the save format](SAVE_FORMAT.md#carbon).
 
-**Not there yet.** Emissions of heating, factories and waste, the power that trams use, wind and solar plants, air quality, effects on the climate, and taxes on emissions of firms. Lenders do not count what the region pays as income.
+**Not there yet.** Emissions of heating, factories and waste, the power that trams use, air quality, effects on the climate, and taxes on emissions of firms. Lenders do not count what the region pays as income.

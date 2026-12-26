@@ -240,6 +240,8 @@
 
 **Flood barriers** — barriers that crews put up in floods for money. They hold back a meter of water.
 
+**Energy source** — what a power station runs on: gas, wind or sun.
+
 **Carbon footprint** — the tonnes of carbon dioxide that power stations and vehicles emitted last month.
 
 **Clean power** — power without emissions. The city pays more for it, and the more the larger its share is.

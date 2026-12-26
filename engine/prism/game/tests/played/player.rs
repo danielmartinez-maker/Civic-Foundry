@@ -11,6 +11,7 @@ use prism_city::libraries::HOURS;
 use prism_city::parks::PARKS;
 use prism_city::reconstruction::First;
 use prism_city::referendums::{POINTS, Question};
+use prism_city::renewables::SOURCES;
 use prism_city::rent_limit::Rise;
 use prism_city::services::DEPARTMENTS;
 use prism_city::shelters::BEDS;
@@ -30,7 +31,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 43] = [
+const EDITS: [(&str, Edit); 44] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -65,6 +66,7 @@ const EDITS: [(&str, Edit); 43] = [
     ("closing", close_landfill),
     ("feeder", isolate),
     ("utility care", care_for_utility),
+    ("energy source", change_source),
     ("loan", replace_loan),
     ("bond", use_bonds),
     ("rescue", use_rescue),
@@ -251,6 +253,15 @@ fn protect(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
         return city.end_protection(cell).map(|_| ()).map_err(refusal);
     }
     city.protect(cell).map_err(refusal)
+}
+
+/// Rebuilds a power station for gas, wind or sun.
+fn change_source(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let stations = city.utilities().of_kind(UtilityKind::Power).into_iter();
+    let stations: Vec<_> = stations.map(|it| it.cell).collect();
+    let cell = pick(random, &stations).ok_or("no station")?;
+    let source = pick(random, &SOURCES).ok_or("no source")?;
+    city.change_source(cell, source).map_err(refusal)
 }
 
 fn limit_rents(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {

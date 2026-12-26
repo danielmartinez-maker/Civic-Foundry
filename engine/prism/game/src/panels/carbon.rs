@@ -24,6 +24,13 @@ pub fn footprint(city: &City) -> String {
         tonnes(month.power),
         tonnes(month.driving)
     );
+    let own = city.own_clean_power();
+    let sum = if own > 0.0 {
+        let share = percent(own / city.supply().power.served);
+        format!("{sum} Now {share} of the power is from the city's wind and sun.")
+    } else {
+        sum
+    };
     let residents = city.population();
     if residents <= 0.0 {
         return sum;
@@ -35,7 +42,9 @@ pub fn footprint(city: &City) -> String {
 /// What clean power costs at the present demand.
 pub fn clean_power(city: &City) -> String {
     let share = city.carbon().clean_share();
-    let cost = |share| money(clean_power_cost(city.supply().power.served, share));
+    // Wind parks and solar parks of the city are clean already.
+    let dirty = f64::max(0.0, city.supply().power.served - city.own_clean_power());
+    let cost = |share| money(clean_power_cost(dirty, share));
     if share == 0.0 {
         return format!(
             "All power is from the usual fuel. A quarter of clean power would cost about {} more each month, and all of it {}.",

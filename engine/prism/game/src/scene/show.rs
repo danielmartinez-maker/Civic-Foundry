@@ -1161,7 +1161,7 @@ impl Basis {
             .utilities()
             .list()
             .iter()
-            .map(|it| (it.id.clone(), it.cell));
+            .map(|it| (format!("{}{:?}", it.id, it.source), it.cell));
         let depots = city.transit().fleet().depots().iter();
         let depots = depots.map(|(number, it)| (number.to_string(), it.cell));
         let parks = city.parks().list();

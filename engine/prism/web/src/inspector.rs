@@ -10,7 +10,7 @@ use prism_domain::transit::StopKind;
 use prism_game::inspect::editors::{self, EarthworksDraft, SIGNAL_FIELDS};
 use prism_game::inspect::{
     self, Inspection, college, controls, festival, heritage, journey, library, parcel, property,
-    public_homes, shelter, stadium,
+    public_homes, shelter, source, stadium,
 };
 use prism_game::panels::escape;
 use prism_game::panels::transit::transfers;
@@ -39,6 +39,7 @@ const TICKETS: &str = "#stadium-heading";
 const COURSES: &str = "#college-heading";
 const HERITAGE: &str = "#heritage-heading";
 const OPENING: &str = "#library-heading";
+const SOURCE: &str = "#power-source-heading";
 const BEDS: &str = "#shelter-heading";
 const FEEDER: &str = r#"[data-testid="alternate-feeder-toggle"]"#;
 
@@ -188,6 +189,7 @@ impl App {
         html += &college::courses(&self.city, at);
         html += &library::hours(&self.city, at);
         html += &shelter::beds(&self.city, at);
+        html += &source::form(&self.city, at);
         html += &public_homes::form(&self.city, at);
         html += &heritage::form(&self.city, at);
         let services = self.city.services();
@@ -385,6 +387,11 @@ impl App {
             let Ok(beds) = beds else { return };
             let result = self.city.set_shelter_beds(at, beds);
             self.after_edit(shelter::changed(beds, result), &[BEDS]);
+        } else if name == "power-source-build" {
+            let source = source::choice(&page::value(r#"[data-testid="power-source-select"]"#));
+            let Some(source) = source else { return };
+            let result = self.city.change_source(at, source);
+            self.after_edit(source::rebuilt(source, result), &[SOURCE]);
         } else if name == "heritage-protect" {
             let result = self.city.protect(at);
             self.after_edit(heritage::protected(result), &[HERITAGE]);

@@ -548,6 +548,18 @@ pub struct SavedUtility {
     pub kind: SavedUtilityKind,
     pub x: f64,
     pub y: f64,
+    /// Absent for gas, and for what is no power station.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<SavedSource>,
+}
+
+/// What a power station runs on.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SavedSource {
+    Gas,
+    Wind,
+    Sun,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
