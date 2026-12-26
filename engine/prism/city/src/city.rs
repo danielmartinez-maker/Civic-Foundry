@@ -2032,13 +2032,13 @@ impl City {
     /// Works out what land and homes cost now.
     pub fn price_homes(&mut self, person_accessibility: f64) {
         self.outlook.prices = self.land_prices(person_accessibility);
-        self.appraise_homes(person_accessibility, true);
+        self.appraise_homes(person_accessibility);
         self.follow_rents();
     }
 
-    /// Works out what homes cost at the last prices for land. Landlords can ask for the
+    /// Works out what homes cost at the last prices for land. Landlords ask for the
     /// premiums that they found.
-    fn appraise_homes(&mut self, person_accessibility: f64, has_premiums: bool) {
+    fn appraise_homes(&mut self, person_accessibility: f64) {
         let prices = self.outlook.prices;
         let rent_factor = self.policy.rent_factor();
         let width = self.world.terrain().grid.width;
@@ -2054,11 +2054,7 @@ impl City {
                 .at(ZoneKind::Residential, &lot)
                 .market_rent_multiplier;
             let address = Address::new(site.cell, width);
-            let premium = if has_premiums {
-                self.property.home_market.rent_premium(address)
-            } else {
-                1.0
-            };
+            let premium = self.property.home_market.rent_premium(address);
             let quote = Quote {
                 cell: site.cell,
                 asking_rent: site.definition.base_rent * rent * rent_factor * premium,
