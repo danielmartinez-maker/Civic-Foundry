@@ -55,7 +55,8 @@ pub struct RenewalReport {
 struct Tenancy {
     /// From 0 to 1.
     occupancy: f64,
-    /// The part of it by people who are far behind with their rent.
+    /// The part of it for which owners get nothing: people who do not pay, and what a limit
+    /// takes off the rents.
     unpaid: f64,
     is_empty: bool,
     /// The lot of the building in the market. None if it is not there.
@@ -123,7 +124,7 @@ impl City {
             if !can_age || building.gross_floor_area_m2 <= 0.0 {
                 continue;
             }
-            let paying = tenancy.occupancy - tenancy.unpaid * NEGLECT;
+            let paying = tenancy.occupancy - tenancy.unpaid;
             let paid = clamp(0.4 + 0.6 * paying, 0.0, 1.0);
             let care = Care {
                 maintenance: wear::maintenance_cost(building, typology) * paid,
@@ -416,6 +417,7 @@ impl City {
             }
         };
         let far_behind = self.far_behind();
+        let held_upkeep = self.held_upkeep();
         let jobs = self.economy.employment();
         let usual_residents = ratio(self.population, self.homes_room());
         let usual_workers = ratio(jobs.employed as f64, jobs.total_jobs as f64);
@@ -448,7 +450,8 @@ impl City {
                     room += f64::from(building.definition.resident_capacity);
                     let here = residents.get(cell).copied().unwrap_or(0.0);
                     taken += here;
-                    unpaid += far_behind.get(cell).copied().unwrap_or(0.0);
+                    unpaid += far_behind.get(cell).copied().unwrap_or(0.0) * NEGLECT;
+                    unpaid += held_upkeep.get(cell).copied().unwrap_or(0.0);
                     is_empty &= here <= 0.0;
                 } else {
                     room += f64::from(building.definition.job_capacity);

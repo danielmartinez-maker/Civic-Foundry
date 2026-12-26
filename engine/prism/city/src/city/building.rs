@@ -308,6 +308,7 @@ impl City {
             interest_rate: interest_rate(&self.conditions.settlement),
             policy: &self.policy,
             ground: self.world.preparation_multiplier_at(lot.cell),
+            rent_outlook: self.rent_limit.outlook(),
             rejections: self.world.suitability(lot.cell).rejections,
         }
     }

@@ -1032,6 +1032,7 @@ mod report_tests {
                 Quote {
                     cell: address.cell,
                     asking_rent: 800.0,
+                    most_rent: None,
                     quality,
                 },
             )
@@ -1147,6 +1148,7 @@ mod report_tests {
                     Quote {
                         cell,
                         asking_rent: ((cell % 37) * 79) as f64,
+                        most_rent: None,
                         quality,
                     },
                 ));

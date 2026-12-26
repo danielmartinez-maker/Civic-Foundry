@@ -38,6 +38,7 @@ use crate::public_homes::SavedPublicHomes;
 use crate::reconstruction::SavedReconstruction;
 use crate::referendums::SavedReferendum;
 use crate::rent_assistance::SavedRentAssistance;
+use crate::rent_limit::SavedRentLimit;
 use crate::sewage_charges::SavedSewageCharges;
 use crate::shelters::SavedShelter;
 use crate::stadium::SavedStadium;
@@ -295,6 +296,9 @@ pub struct SavedCity {
     /// Absent if the city does not help with rents.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rent_assistance: Option<SavedRentAssistance>,
+    /// Absent if owners can ask for what the market pays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rent_limit: Option<SavedRentLimit>,
     /// Absent if the city has no homes and no rent is on its way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_homes: Option<SavedPublicHomes>,
@@ -1497,6 +1501,7 @@ pub struct ImportedCity {
     pub wealth: Vec<SavedWealthYear>,
     pub profit_tax: Option<SavedProfitTax>,
     pub rent_assistance: Option<SavedRentAssistance>,
+    pub rent_limit: Option<SavedRentLimit>,
     pub public_homes: Option<SavedPublicHomes>,
     pub libraries: Vec<SavedLibrary>,
     pub shelters: Vec<SavedShelter>,
@@ -1789,6 +1794,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         wealth: save.wealth,
         profit_tax: save.profit_tax,
         rent_assistance: save.rent_assistance,
+        rent_limit: save.rent_limit,
         public_homes: save.public_homes,
         water_charges: save.water_charges,
         sewage_charges: save.sewage_charges,

@@ -2,11 +2,12 @@
 
 use prism_city::evictions::Rule;
 use prism_city::rent_assistance::Help;
+use prism_city::rent_limit::Rise;
 use prism_domain::compat::city_save::SavedPolicy;
 use prism_domain::js_math::round;
 use prism_game::numbers::plain;
 use prism_game::panels::housing::{self, Sample};
-use prism_game::panels::{evictions, finance, people, policy, rent_assistance, wealth};
+use prism_game::panels::{evictions, finance, people, policy, rent_assistance, rent_limit, wealth};
 use web_sys::{Element, HtmlInputElement};
 
 use crate::app::App;
@@ -34,8 +35,26 @@ impl App {
         let html = finance::html(&self.city);
         page::write_html(r#"[data-testid="real-estate-finance-panel"]"#, &html);
         page::write("[data-rent-status]", &rent_assistance::status(&self.city));
+        page::write("[data-rent-limit-status]", &rent_limit::status(&self.city));
         page::write("[data-evictions-status]", &evictions::status(&self.city));
         self.compare_housing();
+    }
+
+    /// Changes how much rents may rise to what a field says.
+    pub fn limit_rents(&mut self, field: &Element) {
+        let rise = match page::value_of(field).as_str() {
+            "five" => Some(Rise::FivePercent),
+            "two" => Some(Rise::TwoPercent),
+            "frozen" => Some(Rise::None),
+            _ => None,
+        };
+        let text = rise.map_or("Owners can ask for any rent.".to_owned(), |rise| {
+            format!("Rents {}.", rent_limit::rule(rise))
+        });
+        self.city.limit_rents(rise);
+        self.edited();
+        self.show_housing();
+        self.say(&text, Mood::Good);
     }
 
     /// Changes when owners can evict renters to what a field says.

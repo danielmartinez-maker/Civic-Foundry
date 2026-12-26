@@ -80,6 +80,7 @@ use crate::property::{InvalidProperty, Property};
 use crate::public_homes::{InvalidPublicHomes, PublicHomes};
 use crate::reconstruction::{InvalidReconstruction, Reconstruction};
 use crate::rent_assistance::{InvalidRentAssistance, RentAssistance};
+use crate::rent_limit::{InvalidRentLimit, RentLimit};
 use crate::residents::{InvalidResidents, Moves, Residents};
 use crate::road_groups::RoadGroups;
 use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
@@ -147,6 +148,7 @@ mod public_homes;
 mod reconstruction;
 mod renewal;
 mod rent_assistance;
+pub mod rent_limit;
 mod saving;
 mod sewage_charges;
 mod shelters;
@@ -276,6 +278,8 @@ pub enum CityError {
     Evictions = 48,
     /// Years that cannot be, or impossible numbers of who was poor.
     Wealth = 49,
+    /// Rents under a limit that cannot be, or of buildings that cannot be.
+    RentLimit = 50,
 }
 
 impl From<P2AError> for CityError {
@@ -443,6 +447,12 @@ impl From<InvalidCoolingCenters> for CityError {
 impl From<InvalidProfitTax> for CityError {
     fn from(_: InvalidProfitTax) -> Self {
         Self::ProfitTax
+    }
+}
+
+impl From<InvalidRentLimit> for CityError {
+    fn from(_: InvalidRentLimit) -> Self {
+        Self::RentLimit
     }
 }
 
@@ -789,6 +799,7 @@ pub struct City {
     wealth_years: WealthYears,
     profit_tax: ProfitTax,
     rent_assistance: RentAssistance,
+    rent_limit: RentLimit,
     public_homes: PublicHomes,
     flu: Flu,
     goals: Goals,
@@ -972,6 +983,7 @@ impl City {
         };
         let profit_tax = ProfitTax::load(saved.profit_tax)?;
         let rent_assistance = RentAssistance::load(saved.rent_assistance)?;
+        let rent_limit = RentLimit::load(saved.rent_limit, grid, saved.land.tick)?;
         let flu = Flu::load(saved.flu, &world)?;
         let goals = Goals::load(saved.goals, saved.land.tick)?;
         let grants = Grants::load(saved.grants, saved.land.tick)?;
@@ -1112,6 +1124,7 @@ impl City {
             wealth_years: WealthYears::load(saved.wealth, saved.land.tick)?,
             profit_tax,
             rent_assistance,
+            rent_limit,
             public_homes,
             flu,
             goals,
@@ -1908,6 +1921,7 @@ impl City {
     pub fn price_homes(&mut self, person_accessibility: f64) {
         self.outlook.prices = self.land_prices(person_accessibility);
         self.appraise_homes(person_accessibility, true);
+        self.follow_rents();
     }
 
     /// Works out what homes cost at the last prices for land. Landlords can ask for the
@@ -1936,6 +1950,7 @@ impl City {
             let quote = Quote {
                 cell: site.cell,
                 asking_rent: site.definition.base_rent * rent * rent_factor * premium,
+                most_rent: self.rent_limit.most(address, self.tick),
                 quality: LivingQuality {
                     person_accessibility: lot.person_accessibility,
                     service_quality: lot.service_quality,

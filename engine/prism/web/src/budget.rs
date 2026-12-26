@@ -7,6 +7,7 @@ use prism_city::flood_insurance::Cover;
 use prism_city::profit_tax::ProfitRate;
 use prism_city::reconstruction::First;
 use prism_city::rent_assistance::Help;
+use prism_city::rent_limit::Rise;
 use prism_city::services::Department;
 use prism_domain::compat::city_save::ByZone;
 use prism_domain::js_math::round;
@@ -135,6 +136,15 @@ impl App {
         );
         let is_stronger = self.city.reconstruction().is_stronger();
         page::set_value(REBUILT, if is_stronger { STRONGER } else { "same" });
+        page::set_value(
+            "[data-rent-limit]",
+            match self.city.rent_limit().rise() {
+                None => "none",
+                Some(Rise::FivePercent) => "five",
+                Some(Rise::TwoPercent) => "two",
+                Some(Rise::None) => "frozen",
+            },
+        );
         page::set_value(
             "[data-evictions]",
             match self.city.evictions().rule() {
@@ -337,6 +347,8 @@ impl App {
             self.plan_rebuilding();
         } else if field.has_attribute("data-rent-assistance") {
             self.set_rent_assistance(field);
+        } else if field.has_attribute("data-rent-limit") {
+            self.limit_rents(field);
         } else if field.has_attribute("data-evictions") {
             self.rule_evictions(field);
         } else if field.has_attribute("data-vaccinations") {

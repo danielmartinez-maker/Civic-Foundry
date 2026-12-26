@@ -178,6 +178,9 @@ impl LivingQuality {
 pub struct Quote {
     pub cell: usize,
     pub asking_rent: f64,
+    /// The most that the owner may ask for, if the city has a limit.
+    #[serde(default)]
+    pub most_rent: Option<f64>,
     #[serde(flatten)]
     pub quality: LivingQuality,
 }
@@ -232,6 +235,8 @@ pub struct Offer {
     /// What the city pays of it for people with low incomes.
     aid: f64,
     quality: f64,
+    /// What a limit takes off the rent of the market.
+    pub held_back: f64,
     /// Whether the city owns the building.
     is_public: bool,
 }
@@ -371,7 +376,8 @@ impl Market {
                 let rent = f64::min(quote.asking_rent, public_homes::RENT);
                 (Room::of_public(definition), rent)
             } else {
-                (Room::of(definition), quote.asking_rent)
+                let most = quote.most_rent.unwrap_or(f64::INFINITY);
+                (Room::of(definition), f64::min(quote.asking_rent, most))
             };
             TENURES.map(|tenure| Offer {
                 address: *address,
@@ -384,6 +390,10 @@ impl Market {
                 aid: match tenure {
                     Tenure::Renter => aid(help, rent),
                     Tenure::Owner => 0.0,
+                },
+                held_back: match tenure {
+                    Tenure::Renter if !is_public => quote.asking_rent - rent,
+                    _ => 0.0,
                 },
                 quality: quote.quality.score(),
                 is_public,
