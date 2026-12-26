@@ -277,6 +277,10 @@ mod tests {
         months(&mut city, 1);
         let settlement = *city.last_settlement();
         assert_eq!(settlement.public_rent_revenue, expected);
+        assert_ne!(
+            crate::budget::operating_credit(&settlement).grade,
+            crate::budget::Grade::Invalid
+        );
         assert!((settlement.service_operating_cost - services).abs() < 1.0);
         let homes = city.buildings().on_lots().iter();
         let homes = homes.filter(|(at, _)| !city.public_homes().is_at(**at));

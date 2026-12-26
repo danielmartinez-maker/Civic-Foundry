@@ -192,6 +192,20 @@ impl App {
         });
     }
 
+    /// The starter is only a preview until the player starts or loads a city.
+    pub fn is_choosing_city(&self) -> bool {
+        !self.has_started_city
+    }
+
+    /// Playing or dismissing the startup chooser is an explicit choice of the starter.
+    pub fn start_preview_city(&mut self) {
+        if !self.has_started_city {
+            self.storage.forget_loads();
+            self.reset_slots();
+            self.has_started_city = true;
+        }
+    }
+
     /// Shows what all keys do. Esc closes it, too.
     pub fn show_keys(&self) {
         if let Some(window) = write_keys() {
@@ -231,6 +245,7 @@ impl App {
                 }
             }
             "tutorial" => {
+                self.start_preview_city();
                 close_menu();
                 self.hide_coach();
                 self.open_panel(None);
@@ -259,6 +274,7 @@ impl App {
                 }
             }
             "play" => {
+                self.start_preview_city();
                 close_menu();
                 focus_map();
             }

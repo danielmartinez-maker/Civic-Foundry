@@ -205,7 +205,7 @@ fn is_construction(reason: &str) -> bool {
         return reason == "Terrain earthworks";
     };
     let road = built.strip_suffix(" road");
-    built == "toll point"
+    matches!(built, "toll point" | "roundabout")
         || ROADS.iter().any(|it| road == Some(it.name()))
         || PARKS.iter().any(|it| built == it.definition().label)
         || HOTELS.iter().any(|it| built == it.definition().label)
@@ -226,7 +226,7 @@ fn is_renewal(reason: &str) -> bool {
         UTILITIES.iter().any(|it| kind == Some(it.label()))
     };
     let service = part("Overhaul ", " building").or_else(|| part("Replace ", " fleet"));
-    reason == "road resurfacing"
+    matches!(reason, "road resurfacing" | "Rebuild power station")
         || is_utility("Overhaul ")
         || is_utility("Rush repair of ")
         || ServiceKind::all().any(|it| service == Some(it.label))

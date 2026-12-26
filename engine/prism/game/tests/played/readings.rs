@@ -225,7 +225,7 @@ pub fn picture(city: &City, show: &mut Show, random: &mut SeededRandom, edits: u
     let wish = Wish {
         overlay: view,
         colors: Colors::Usual,
-        parcel: parcel.map(|it| it.id.as_str()),
+        parcel: parcel.map(|it| (it.id.as_str(), prism_game::scene::charts::Fabric::Cadastre)),
         selected: Some(selected),
         path: &path,
         speed: 1.0,

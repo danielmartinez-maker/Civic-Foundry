@@ -33,11 +33,12 @@ impl City {
     }
 
     fn find_refuge(&self, risks: &BTreeMap<usize, HeatRisk>) -> Refuge {
+        let people = self.households.people_by_cell();
         let homes: Vec<_> = risks
             .iter()
             .map(|(&cell, risk)| Home {
                 cell,
-                people: self.households.people_at(cell),
+                people: people.get(&cell).copied().unwrap_or_default(),
                 risk: risk.score,
             })
             .collect();
@@ -109,5 +110,39 @@ impl City {
     #[cfg(test)]
     pub(crate) fn needs_at(&self, cell: usize) -> Option<&crate::service_demand::Needs> {
         self.needs.get(&cell)
+    }
+}
+
+#[cfg(test)]
+mod utility_audit_tests {
+    use super::*;
+    #[test]
+    fn refuge_matches_the_previous_per_home_lookup() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..50 {
+            city.step().unwrap();
+        }
+        let risks = city.risks_at_home();
+        assert!(!risks.is_empty());
+        let homes: Vec<_> = risks
+            .iter()
+            .map(|(&cell, risk)| Home {
+                cell,
+                people: city.households.people_at(cell),
+                risk: risk.score,
+            })
+            .collect();
+        let services = city
+            .services
+            .list()
+            .iter()
+            .map(|it| (it.cell, it.definition.kind));
+        let old = Refuge::find(
+            services,
+            &homes,
+            city.streets(),
+            city.supply.power.service_ratio,
+        );
+        assert_eq!(city.refuge(), old);
     }
 }

@@ -78,7 +78,7 @@ use crate::parks::{MisplacedPark, ParkAccess, ParkKind, Parks};
 use crate::pavement::{InvalidPavement, Pavement};
 use crate::petitions::{InvalidPetitions, Petitions};
 use crate::policy::{InvalidPolicy, Policy};
-use crate::power::{BuildingRating, Rating, rate};
+use crate::power::{BuildingRating, rate};
 use crate::press::{InvalidPress, Press};
 use crate::profit_tax::{InvalidProfitTax, ProfitTax};
 use crate::property::units::Units;
@@ -1407,6 +1407,8 @@ impl City {
             .map_err(SurveyRefusal::Invalid)?;
         self.compensate(cell)?;
         self.buildings = buildings;
+        // Bulldozing can change homes while the city stays on the same tick.
+        self.units = None;
         self.public_homes.remove(cell);
         self.release_land();
         self.field_services
@@ -1521,8 +1523,13 @@ impl City {
     fn supply_water(&mut self) {
         let consumers = self.consumers();
         let (water, sewage) = self.pump(&consumers);
-        let needs = consumers.iter().map(|it| it.water_demand as f64);
-        let demand = total(needs);
+        self.apply_water_rating(&water);
+        self.remember_water(water, sewage);
+    }
+
+    /// Records the water delivered by an authoritative plan or committed pass.
+    fn apply_water_rating(&mut self, water: &WaterPass) {
+        let demand = total(water.buildings.iter().map(|it| it.demand_units as f64));
         let served = water.delivered_units as f64;
         self.supply.water = SupplyTotals {
             production: water.production_units as f64,
@@ -1538,10 +1545,11 @@ impl City {
             (building.cell, Supplied { power, water })
         });
         self.supply.buildings = buildings.collect();
-        self.remember_water(water, sewage);
     }
 
-    fn rate_utilities(&mut self, consumers: &[Consumer]) -> Rating {
+    /// Rates power and previews the same water allocator used by the next pumping pass.
+    /// Planning changes no tanks, wastewater queues or bills.
+    fn rate_utilities(&mut self, consumers: &[Consumer]) -> WaterPass {
         let rating = rate(
             &self.utilities,
             &self.road_groups,
@@ -1558,8 +1566,10 @@ impl City {
             water: rating.water,
             buildings: buildings.collect(),
         };
-        self.remember_stations(rating.stations.clone());
-        rating
+        self.remember_stations(rating.stations);
+        let water = self.plan_water(consumers);
+        self.apply_water_rating(&water);
+        water
     }
 
     /// The cell at these coordinates, if it is empty and beside a road.
