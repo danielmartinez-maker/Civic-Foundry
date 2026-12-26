@@ -138,6 +138,7 @@ Current milestone status:
 - Economy: **profit tax** — take a share of what firms earn, and spare new ones if you like. Firms that pay are weaker, and fewer start. See [Profit tax](docs/ECO04_PROFIT_TAX.md).
 - Housing: **rent assistance** — help renters with low incomes, who then keep more money and can choose better homes. The country pays most of it. See [Rent assistance](docs/SOC05_RENT_ASSISTANCE.md).
 - Housing: **rent limit** — choose how much private owners may raise rents in a year. They repair and build less for it. See [Limits on rents](docs/SOC05_RENT_LIMIT.md).
+- Buildings: **heritage** — protect old buildings from being replaced. The city pays for a part of their repairs. See [Heritage](docs/LAW04_HERITAGE.md).
 - Housing: **evictions** — see who is behind with the rent, and choose when owners can evict them. See [Rent arrears and evictions](docs/REA02_EVICTIONS.md).
 - Housing: **incomes and poverty** — see who is poor and where, how unequal incomes and savings are, and what would help. See [Incomes, savings and poverty](docs/SOC01_POVERTY.md).
 - Housing: **shelters** — people who lost their home stay in the city while they have a bed, and move into the next home that they can have. See [Shelters](docs/SOC02_SHELTERS.md).

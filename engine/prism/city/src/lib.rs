@@ -31,6 +31,7 @@ pub mod flu;
 pub mod goals;
 pub mod grants;
 pub mod heat_waves;
+pub mod heritage;
 pub mod homes;
 pub mod hotels;
 pub mod households;

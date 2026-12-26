@@ -25,7 +25,7 @@ use prism_world::js_math::max;
 
 use super::escape;
 use crate::inspect::{
-    college as courses, library, public_homes as homes, shelter, stadium as club,
+    college as courses, heritage, library, public_homes as homes, shelter, stadium as club,
 };
 use crate::numbers::{dollars, grouped};
 
@@ -261,7 +261,7 @@ pub fn cash_statement(city: &City) -> String {
         money(settlement.unpaid_operating_cost)
     ));
     format!(
-        "{}<dl>{rows}</dl>{operating}{}{}{}{}{}{}{}{}",
+        "{}<dl>{rows}</dl>{operating}{}{}{}{}{}{}{}{}{}",
         paragraph(window(&audit)),
         parks(city),
         hotels(city),
@@ -270,6 +270,7 @@ pub fn cash_statement(city: &City) -> String {
         library::accounts(city).map(paragraph).unwrap_or_default(),
         shelter::accounts(city).map(paragraph).unwrap_or_default(),
         homes::accounts(city).map(paragraph).unwrap_or_default(),
+        heritage::accounts(city).map(paragraph).unwrap_or_default(),
         paragraph(credit(city))
     )
 }

@@ -233,6 +233,8 @@ pub struct Interest {
     pub festival: f64,
     /// The same for a match in the stadium.
     pub matches: f64,
+    /// The same for protected buildings.
+    pub heritage: f64,
     /// How well streets and utilities work, from 0 to 1.
     pub comfort: f64,
 }
@@ -245,7 +247,8 @@ impl Interest {
             + parks
             + self.residents / RESIDENTS_PER_SIGHT
             + self.festival
-            + self.matches;
+            + self.matches
+            + self.heritage;
         (PER_SIGHT * sights * clamp01(self.comfort)).floor() as u32
     }
 }
@@ -329,6 +332,7 @@ mod tests {
             residents: 200.0,
             festival: 0.0,
             matches: 0.0,
+            heritage: 0.0,
             comfort: 0.5,
         };
         assert_eq!(usual.visitors(), 9);
