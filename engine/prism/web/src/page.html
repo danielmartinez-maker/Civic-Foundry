@@ -512,6 +512,18 @@
             </label>
             <p class="legend" data-rent-status data-testid="rent-status"></p>
           </section>
+          <section class="economy-summary" aria-label="Evictions"><h3>Evictions</h3>
+            <p class="legend">Renters without savings fall behind with their rent. Courts decide a tenth of all cases each month. Those who lose their home need one that they can pay, or a bed in a shelter, or they leave the city.</p>
+            <label class="field-row">
+              <span>Allowed</span>
+              <select data-evictions data-testid="evictions">
+                <option value="none" selected>Never</option>
+                <option value="six">After 6 months of rent</option>
+                <option value="three">After 3 months of rent</option>
+              </select>
+            </label>
+            <p class="legend" data-evictions-status data-testid="evictions-status"></p>
+          </section>
           <section class="economy-summary" aria-label="Housing comparison">
             <h3>Housing comparison</h3>
             <button type="button" data-testid="pin-housing-baseline">Pin baseline</button>

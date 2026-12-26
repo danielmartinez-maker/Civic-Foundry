@@ -22,6 +22,7 @@ pub mod droughts;
 pub mod economy;
 pub mod elections;
 pub mod emergencies;
+pub mod evictions;
 pub mod festivals;
 pub mod field_services;
 pub mod flood_insurance;

@@ -12,6 +12,7 @@ pub mod difficulty;
 pub mod economy;
 pub mod elections;
 pub mod error;
+pub mod evictions;
 pub mod festivals;
 pub mod flood_barriers;
 pub mod flood_insurance;

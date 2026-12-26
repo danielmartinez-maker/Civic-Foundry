@@ -46,6 +46,7 @@ use crate::economy::names::Place;
 use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
 use crate::elections::{Elections, InvalidElections, is_within};
 use crate::emergencies::EmergencyKind;
+use crate::evictions::{Evictions, InvalidEvictions};
 use crate::festivals::{Festivals, InvalidFestivals};
 use crate::field_services::{FieldServices, InvalidFieldServices, Places};
 use crate::flood_insurance::{FloodInsurance, InvalidFloodInsurance};
@@ -120,6 +121,7 @@ mod difficulty;
 pub mod droughts;
 pub mod earthworks;
 mod elections;
+mod evictions;
 mod festivals;
 mod flood_insurance;
 mod floods;
@@ -264,6 +266,8 @@ pub enum CityError {
     PublicHomes = 45,
     /// Damage that cannot be, or of buildings that are not there.
     Reconstruction = 46,
+    /// A rule for evictions that begins too late, or impossible numbers.
+    Evictions = 47,
 }
 
 impl From<P2AError> for CityError {
@@ -431,6 +435,12 @@ impl From<InvalidCoolingCenters> for CityError {
 impl From<InvalidProfitTax> for CityError {
     fn from(_: InvalidProfitTax) -> Self {
         Self::ProfitTax
+    }
+}
+
+impl From<InvalidEvictions> for CityError {
+    fn from(_: InvalidEvictions) -> Self {
+        Self::Evictions
     }
 }
 
@@ -754,6 +764,7 @@ pub struct City {
     flood_barriers: FloodBarriers,
     flood_insurance: FloodInsurance,
     reconstruction: Reconstruction,
+    evictions: Evictions,
     profit_tax: ProfitTax,
     rent_assistance: RentAssistance,
     public_homes: PublicHomes,
@@ -1073,6 +1084,7 @@ impl City {
             flood_barriers,
             flood_insurance,
             reconstruction,
+            evictions: Evictions::load(saved.evictions, saved.land.tick)?,
             profit_tax,
             rent_assistance,
             public_homes,
@@ -2031,6 +2043,7 @@ impl City {
         self.rent_assistance.owe(aided.cost());
         self.public_homes.collect(self.public_rents(None));
         self.households.settle_month(tick, employment, cost);
+        self.hold_court();
     }
 
     /// A month of births, deaths and other events. `schooling` is as in

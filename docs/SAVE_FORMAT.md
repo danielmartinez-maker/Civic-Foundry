@@ -77,6 +77,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Rent assistance.** `rentAssistance` has the `help` that players chose, which is `none`, `half` or `full`, and what the city `owed` for it at the time of the save, in dollars and not below 0. Other values make a save invalid. Without the field there is no help and nothing is owed, as in all cities before, and a city like that leaves it out. See [Rent assistance](SOC05_RENT_ASSISTANCE.md).
 
+<a id="evictions"></a>
+
+**Evictions.** `evictions` has the `rule`, which is `threeMonths` or `sixMonths`, the tick `from` which it counts, at most 50 ticks ahead, and how many people were `evicted` in the last month, absent if none. Without the field, owners cannot evict anyone. In `housingState.unplaced`, people who lost their home because of their rent have `evicted: true`, and then `displaced` has to be true, too. `households.evicted` has their money by `lower`, `middle` and `upper` income: how many `people` they are, and the `savings` and `debt` of each in whole cents. A save is invalid if there are more of them than `unplaced` has, or none, or if an amount is below 0.
+
 **Goods in stock.** Accounts in `firmAccounts` have `stock`, what the goods in stock cost at the last settlement in whole cents, which is not below 0. Statements there have `stocked`, how much that changed, if it did, which can be below 0. Other numbers make a save invalid. Without `stock`, as in all cities before, nobody counted, and the next settlement of the firm counts neither gain nor loss from its goods. See [Profits of firms](SIMULATION.md#profits-of-firms).
 
 **Cooling centers.** `coolingCenters` has whether public buildings are `open` in heat waves, and what is `owed` for that since the last settlement, which is not below 0. Another number makes a save invalid. Without the field they are closed and nothing is owed, as in all cities before, and a city like that leaves it out. Who goes there is not saved. See [Cooling centers](RSK02_COOLING_CENTERS.md).
