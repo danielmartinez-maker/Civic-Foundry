@@ -45,7 +45,7 @@ impl Inspection {
 }
 
 /// What is in a cell of the map.
-pub fn cell(city: &mut City, cell: usize) -> Inspection {
+pub fn cell(city: &City, cell: usize) -> Inspection {
     let mut inspection = describe(city, cell);
     inspection.lines.extend(floods::at(city, cell));
     inspection.lines.extend(flood_insurance::at(city, cell));
@@ -53,7 +53,7 @@ pub fn cell(city: &mut City, cell: usize) -> Inspection {
     inspection
 }
 
-fn describe(city: &mut City, cell: usize) -> Inspection {
+fn describe(city: &City, cell: usize) -> Inspection {
     let transit = city.transit();
     let mut depots = transit.fleet().depots().iter();
     if let Some((&number, depot)) = depots.find(|(_, it)| it.cell == cell) {

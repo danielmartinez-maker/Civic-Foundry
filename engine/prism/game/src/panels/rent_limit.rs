@@ -66,7 +66,7 @@ mod tests {
         let rentals = city.market().buildings().map(|(rental, ..)| rental);
         let held = rentals.map(|it| (it.address.cell, it.held_back));
         let (cell, less) = held.into_iter().find(|it| it.1 > 1.0).unwrap();
-        let lines = crate::inspect::cell(&mut city, cell).lines.join("\n");
+        let lines = crate::inspect::cell(&city, cell).lines.join("\n");
         assert!(
             lines.contains(&format!("Rent limit: {} a month less", money(less))),
             "{lines}"

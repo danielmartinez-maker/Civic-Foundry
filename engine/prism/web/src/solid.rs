@@ -370,11 +370,7 @@ impl App {
             hour(self.city.tick) as f32
         };
         // Vehicles are as far as the time until the next tick.
-        let share = if is_still {
-            1.0
-        } else {
-            self.due.clamp(0.0, 1.0)
-        };
+        let share = if is_still { 1.0 } else { self.pace.share() };
         let moves = self.city.speed() > 0.0 && !is_still;
         let Some(solid) = &mut self.solid else { return };
         let passed = (time - solid.last_ms).clamp(0.0, 100.0);

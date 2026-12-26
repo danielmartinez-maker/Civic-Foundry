@@ -159,7 +159,7 @@ mod tests {
         let alerts = alerts(&city);
         let alert = alerts.iter().find(|it| it.name == "fallen-trees").unwrap();
         assert_eq!(alert.remedy, Remedy::Place(cell));
-        let lines = inspect::cell(&mut city, cell).lines;
+        let lines = inspect::cell(&city, cell).lines;
         let tree = lines.iter().find(|it| it.contains("fallen tree"));
         assert!(tree.is_some(), "{lines:?}");
     }
@@ -172,12 +172,12 @@ mod tests {
         let station = all.clone().find(|it| it.kind.can_break()).unwrap();
         save["utilityCondition"] =
             serde_json::json!([{ "facilityId": station.id, "condition": 50.0 }]);
-        let mut city = City::load(save.to_string().as_bytes()).unwrap();
+        let city = City::load(save.to_string().as_bytes()).unwrap();
         let html = html(&city);
         assert!(html.contains("50% condition"), "{html}");
         // Three checks with a chance of 12.5% each.
         assert!(html.contains("33%"), "{html}");
-        let lines = inspect::cell(&mut city, station.cell).lines;
+        let lines = inspect::cell(&city, station.cell).lines;
         assert!(
             lines
                 .iter()
