@@ -100,6 +100,7 @@ use crate::shelters::{InvalidShelters, Shelters};
 use crate::signals::{Control, SignalTiming};
 use crate::stadium::{InvalidStadium, Stadium};
 use crate::storms::{InvalidStormCrews, StormCrews};
+use crate::stress::Stress;
 use crate::taxes::{Comparison, InvalidRate, TaxRefusal, Taxes};
 use crate::tolls::{InvalidTollRate, InvalidTolls, TOLL_POINT_COST, TollRefusal, Tolls};
 use crate::traffic::{InvalidTraffic, Surroundings, Traffic};
@@ -162,6 +163,7 @@ pub mod sights;
 mod stadium;
 mod storms;
 pub mod streets;
+mod stress;
 mod tick;
 mod transit;
 mod travel;
@@ -1590,6 +1592,10 @@ impl City {
     pub fn run_services(&mut self, tick: u64, unemployed: u64, residents: u64) -> bool {
         self.tick = tick;
         let is_shift = self.services.advance_shift(tick, unemployed, residents);
+        if is_shift {
+            let patients = self.future_patients();
+            self.services.receive_walk_ins(tick, patients);
+        }
         self.services.advance_patients(tick);
         is_shift
     }
@@ -2159,13 +2165,15 @@ impl City {
     /// `Households::live_month`.
     pub fn run_life_cycle(&mut self, tick: u64, schooling: f64) {
         self.tick = tick;
+        let stress = self.stress_at_home();
+        let births = |home| stress.get(&home).map_or(1.0, Stress::births);
         let residents = &self.residents;
         let market = &self.market;
         let room = |address: Address, tenure| {
             let offer = market.offer(address, tenure);
             offer.map_or(0.0, |offer| offer.capacity) - residents.residents_of(address, tenure)
         };
-        let changes = self.households.live_month(tick, room, schooling);
+        let changes = self.households.live_month(tick, room, schooling, births);
         if changes.is_empty() {
             return;
         }

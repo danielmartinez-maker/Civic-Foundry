@@ -595,6 +595,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `Rescue` in `engine/prism/city/src/rescue.rs` owns for how many months in a row the city could not pay its bills, what it owes the region, and when it last refused to pay its bonds. `City::run_city_round` pays the region before the bills and notes each settlement. `City::set_taxes` and `City::bond_offer` ask it for the conditions, and `City::opinion_before` for the voters that a default lost. The bonds stay with `Bonds`, the cash with `Treasury`. See [Cities without money](GOV06_RESCUE.md).
 
+## Household stress (SOC-04)
+
+Nobody owns stress, and nothing of it is saved. `City::stress` in `engine/prism/city/src/city/stress.rs` works it out from the incomes, savings and debts in `Households`, the costs of homes, the quality of services, the supply, travel, noise, parks and libraries. `City::run_services` reads it to say how many patients come, and `City::run_life_cycle` to say how many children are born. See [Household stress](SOC04_STRESS.md).
+
 ## Newspapers (MED-01)
 
 `Press` in `engine/prism/city/src/press.rs` owns the issues of the last two years and since when the city publishes its books. `City::print_newspapers` runs once a month before anyone votes. It gives the papers what `City::public_opinion` measures, what happened in the month and what trouble there is, and changes none of that. `City::public_opinion` reads how much more voters care about a concern and how many a report lost. Alerts in `game/src/news.rs` are something else: they are for the player, and no resident reads them. See [Newspapers](MED01_NEWSPAPERS.md).

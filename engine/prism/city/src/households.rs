@@ -672,17 +672,21 @@ impl Households {
     /// A month in which people are born, grow up, leave home, retire and die. Only
     /// whole people are born and die, counted over the city. `room` tells how many
     /// more residents fit in a building's homes, and `schooling` how many of those who
-    /// study can graduate, from 0 to 1. Returns the residents that homes gained or
-    /// lost.
+    /// study can graduate, from 0 to 1. `births_in` tells which share of the usual births
+    /// there are in homes. Returns the residents that homes gained or lost.
     pub fn live_month(
         &mut self,
         tick: u64,
         room: impl Fn(Address, Tenure) -> f64,
         schooling: f64,
+        births_in: impl Fn(Home) -> f64,
     ) -> Vec<(Home, f64)> {
         let mut homes: Vec<_> = self.cohorts.keys().map(|&(home, _)| home).collect();
         homes.dedup();
-        let plans: Vec<_> = homes.iter().map(|&home| self.plan(home)).collect();
+        let plans: Vec<_> = homes
+            .iter()
+            .map(|&home| self.plan(home, births_in(home.home)))
+            .collect();
         let total = |amounts: fn(&Plan) -> [f64; 2]| {
             let amounts = plans.iter().flat_map(amounts);
             amounts.fold(0.0, |sum, amount| sum + amount)
@@ -712,7 +716,8 @@ impl Households {
     }
 
     /// What is to happen in a home, from who lives there at the start of the month.
-    fn plan(&self, home: Named) -> Plan {
+    /// What may happen, with this share of the usual births.
+    fn plan(&self, home: Named, births: f64) -> Plan {
         let weight = |kind| self.weight(home, kind);
         let couples = weight(HouseholdKind::Couple);
         let singles = weight(HouseholdKind::Single);
@@ -722,8 +727,8 @@ impl Households {
             young: weight(HouseholdKind::YoungSingle),
             families: weight(HouseholdKind::Family),
             single_parents: weight(HouseholdKind::SingleParent),
-            new_families: couples * COUPLE_BIRTHS * MONTH,
-            new_single_parents: singles * SINGLE_BIRTHS * MONTH,
+            new_families: couples * COUPLE_BIRTHS * MONTH * births,
+            new_single_parents: singles * SINGLE_BIRTHS * MONTH * births,
             single_deaths: weight(HouseholdKind::SeniorSingle) * SENIOR_DEATHS * MONTH,
             couple_deaths: weight(HouseholdKind::SeniorCouple)
                 * members(HouseholdKind::SeniorCouple).seniors

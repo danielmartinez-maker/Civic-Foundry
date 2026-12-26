@@ -1,0 +1,194 @@
+//! Which households are under stress, and what they do about it.
+
+use std::collections::BTreeMap;
+
+use super::City;
+use crate::homes::Home;
+use crate::households::{members, size};
+use crate::opinion::with_work;
+use crate::stress::{MORE_PATIENTS, Stress, debt, money, relief};
+use crate::wealth::needs;
+
+/// What weighs on everyone in a home alike, and what helps them.
+struct Place {
+    supply: f64,
+    /// Fire brigade, police and doctors.
+    help: f64,
+    schools: f64,
+    noise: f64,
+    relief: f64,
+}
+
+impl City {
+    /// Who is under stress in the whole city, and in each building.
+    pub fn stress(&self) -> (Stress, BTreeMap<usize, Stress>) {
+        let mut all = Stress::default();
+        let mut buildings: BTreeMap<usize, Stress> = BTreeMap::new();
+        for (home, stress) in self.stress_at_home() {
+            all.include(&stress);
+            let here = buildings.entry(home.address.cell).or_default();
+            here.include(&stress);
+        }
+        (all, buildings)
+    }
+
+    /// Those who live in the same homes, together.
+    pub(super) fn stress_at_home(&self) -> BTreeMap<Home, Stress> {
+        let mut homes: BTreeMap<Home, Stress> = BTreeMap::new();
+        let (parks, libraries) = (self.park_access(), self.library_access());
+        let noise = self.noise_everywhere();
+        let mut places: BTreeMap<usize, Place> = BTreeMap::new();
+        let employment = self.employment_rate();
+        let (jobless, stuck) = (
+            1.0 - with_work(employment),
+            1.0 - self.person_accessibility(),
+        );
+        let debts = self.households.debts().map(|it| it.3 / 100.0);
+        let groups = self.households.wealth(employment);
+        for ((home, kind, households, income, savings), owed) in groups.zip(debts) {
+            let cell = home.address.cell;
+            let place = places.entry(cell).or_insert_with(|| {
+                let quality = self.quality.get(&cell);
+                let supplied = self.supply.buildings.get(&cell);
+                let missing = |value: Option<f64>| 1.0 - value.unwrap_or(1.0);
+                Place {
+                    supply: missing(supplied.map(|it| f64::min(it.power, it.water))),
+                    help: missing(quality.map(|it| {
+                        (it.fire_safety + it.police_safety + it.healthcare_access) / 3.0
+                    })),
+                    schools: missing(quality.map(|it| it.education_access)),
+                    noise: noise.get(&cell).map_or(0.0, |it| it / 100.0),
+                    relief: relief(
+                        parks.worth_at(self.streets(), cell),
+                        libraries.worth_at(self.streets(), cell),
+                    ),
+                }
+            });
+            let (who, cost) = (members(kind), self.cost_at_home(home, self.rent_help()));
+            let works = who.youths + who.adults > 0.0;
+            let strains = [
+                money(income - cost, needs(size(kind)), savings, cost),
+                debt(owed, cost),
+                if works { jobless } else { 0.0 },
+                // Pensioners do not have to go anywhere each day.
+                if works { stuck } else { stuck / 2.0 },
+                if who.children > 0.0 {
+                    f64::midpoint(place.help, place.schools)
+                } else {
+                    place.help
+                },
+                place.supply,
+                place.noise,
+            ];
+            let stress = homes.entry(home).or_default();
+            stress.add(households, size(kind), strains, place.relief);
+        }
+        homes
+    }
+
+    /// How many residents clinics have to be ready for. Those under stress count more.
+    pub(super) fn future_patients(&self) -> u64 {
+        let stressed = self.stress().0.stressed_people;
+        (self.population + stressed * MORE_PATIENTS) as u64
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stress::Strain;
+
+    fn town(ticks: u64) -> City {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..ticks {
+            city.step().unwrap();
+        }
+        city
+    }
+
+    #[test]
+    fn everyone_with_a_home_is_counted_once() {
+        let city = town(600);
+        let (all, homes) = city.stress();
+        let known = city.households().summary(1.0).households;
+        assert!(known > 10.0 && (all.households - known).abs() < 1e-6);
+        let sum = |part: fn(&Stress) -> f64| homes.values().fold(0.0, |sum, it| sum + part(it));
+        assert!((sum(|it| it.stressed_people) - all.stressed_people).abs() < 1e-6);
+        assert!((sum(|it| it.people) - all.people).abs() < 1e-6);
+        assert!(all.share() > 0.0 && all.share() < 1.0, "{}", all.share());
+    }
+
+    #[test]
+    fn noise_is_the_same_everywhere_as_in_one_place() {
+        let city = town(200);
+        let everywhere = city.noise_everywhere();
+        assert!(everywhere.len() > 10);
+        for cell in 0..city.world.terrain().grid.width * city.world.terrain().grid.height {
+            let here = city.noise_at(cell).map_or(0.0, |it| it.index);
+            let known = everywhere.get(&cell).copied().unwrap_or(0.0);
+            assert!((here - known).abs() < 1e-9, "{cell}: {here} {known}");
+        }
+    }
+
+    #[test]
+    fn power_cuts_and_missing_work_are_stress() {
+        let mut city = town(600);
+        let before = city.stress().0;
+        let part = |stress: &Stress, strain| {
+            let causes = stress.causes();
+            causes
+                .iter()
+                .find(|it| it.0 == strain)
+                .map_or(0.0, |it| it.1)
+        };
+        for building in city.supply.buildings.values_mut() {
+            building.power = 0.0;
+        }
+        let dark = city.stress().0;
+        assert!(dark.share() > before.share());
+        assert!(part(&dark, Strain::Supply) > part(&before, Strain::Supply));
+    }
+
+    #[test]
+    fn people_under_stress_need_doctors_more_often() {
+        let city = town(600);
+        let stressed = city.stress().0.stressed_people;
+        let expected = city.population() + stressed * MORE_PATIENTS;
+        assert!(stressed > 2.0);
+        assert_eq!(city.future_patients(), expected as u64);
+    }
+
+    #[test]
+    fn households_under_stress_have_fewer_children() {
+        let city = town(600);
+        let children = |stress: f64| {
+            let mut households = city.households().clone();
+            let mut born = 0.0;
+            for month in 1..=120 {
+                let changes =
+                    households.live_month(city.tick + 50 * month, |_, _| 1e3, 1.0, |_| stress);
+                born += changes
+                    .iter()
+                    .fold(0.0, |sum, it| sum + f64::max(0.0, it.1));
+            }
+            born
+        };
+        let (calm, stressed) = (children(1.0), children(0.5));
+        assert!(calm > 10.0 && stressed > 0.0, "{calm} {stressed}");
+        assert!(stressed < calm * 0.7, "{calm} {stressed}");
+    }
+
+    #[test]
+    fn a_loaded_city_has_the_same_stress() {
+        let mut city = town(300);
+        let mut loaded = City::load(&serde_json::to_vec(&city.saved()).unwrap())
+            .ok()
+            .unwrap();
+        for _ in 0..300 {
+            city.step().unwrap();
+            loaded.step().unwrap();
+        }
+        assert_eq!(city.stress(), loaded.stress());
+        assert_eq!(city.population(), loaded.population());
+    }
+}

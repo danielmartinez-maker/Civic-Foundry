@@ -252,8 +252,7 @@ impl Services {
 
     /// Lays off residents if fewer than before are of working age. Then, if a
     /// shift is over, hires toward what the budget allows or lets one leave, wears
-    /// everything down and maintains it, and lets residents walk in. Returns
-    /// whether there was a shift.
+    /// everything down and maintains it. Returns whether there was a shift.
     pub fn advance_shift(&mut self, tick: u64, unemployed: u64, residents: u64) -> bool {
         let workforce = residents / 2;
         self.lay_off_residents(workforce);
@@ -299,7 +298,6 @@ impl Services {
                 100.0
             };
         }
-        self.receive_walk_ins(tick, residents);
         true
     }
 

@@ -21,6 +21,8 @@ pub enum HousingView {
     Approval,
     /// How many households are poor.
     Poverty,
+    /// How many households are under stress.
+    Stress,
 }
 
 /// The most pressure there can be on a building to make way.
@@ -42,6 +44,7 @@ pub fn overlay(city: &City, view: HousingView) -> Overlay {
         }
         HousingView::Approval => return approval(city),
         HousingView::Poverty => return poverty(city),
+        HousingView::Stress => return stress(city),
         HousingView::Redevelopment => {
             "Redevelopment pressure: 0.00 none → 1.25 maximum modeled pressure; labels show raw pressure."
         }
@@ -76,7 +79,8 @@ fn homes(city: &City, view: HousingView) -> Vec<Mark> {
             HousingView::Relocation
             | HousingView::Redevelopment
             | HousingView::Approval
-            | HousingView::Poverty => {
+            | HousingView::Poverty
+            | HousingView::Stress => {
                 let left = people.moved_out_residents_this_cycle;
                 let troubled =
                     left + people.displaced_residents_this_cycle + people.cost_burdened_residents;
@@ -112,6 +116,16 @@ fn poverty(city: &City) -> Overlay {
     let homes = city.wealth().by_building.into_iter();
     Overlay {
         legend: "Poor households: 0% nobody → 100% everyone.".to_owned(),
+        marks: homes
+            .map(|(cell, it)| Mark::share(cell, it.share()))
+            .collect(),
+    }
+}
+
+fn stress(city: &City) -> Overlay {
+    let homes = city.stress().1.into_iter();
+    Overlay {
+        legend: "Households under stress: 0% nobody → 100% everyone.".to_owned(),
         marks: homes
             .map(|(cell, it)| Mark::share(cell, it.share()))
             .collect(),

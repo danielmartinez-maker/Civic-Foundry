@@ -204,6 +204,8 @@
 
 **Storm** — strong wind for 20 to 30 ticks in some autumns and winters, which breaks what is worn and throws trees onto streets.
 
+**Stress** — what weighs on a household, such as little money, debts and noise. From some level on, all households with it count as under stress.
+
 **Storm crews** — crews that stand by in storms for money, so that streets are cleared and repairs are done sooner.
 
 **Profit tax** — a share of the profits of firms that the city takes every five months.
