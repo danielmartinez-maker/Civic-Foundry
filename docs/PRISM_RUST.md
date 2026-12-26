@@ -181,6 +181,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Social mobility (only this game has that) | `city/src/mobility.rs`, `city/src/city/mobility.rs`, `city/src/households.rs`, `city/src/residents.rs`, `domain/src/mobility.rs`, `game/src/panels/mobility.rs` | none |
 | Incomes, savings and poverty (only this game has that) | `city/src/wealth.rs`, `city/src/city/wealth.rs`, `city/src/households.rs`, `domain/src/wealth.rs`, `game/src/panels/wealth.rs`, `game/src/overlays/housing.rs` | none |
 | Floods (only this game has that) | `city/src/floods.rs`, `city/src/city/floods.rs`, `domain/src/flood_barriers.rs`, `game/src/panels/floods.rs` | none |
+| Air pollution (only this game has that) | `city/src/air.rs`, `city/src/city/air.rs`, `game/src/panels/air.rs`, `game/src/overlays/services.rs` | none |
 | Earthquakes (only this game has that) | `city/src/earthquakes.rs`, `city/src/city/earthquakes.rs`, `game/src/panels/earthquakes.rs`, `game/src/overlays/services.rs` | none |
 | Cooling centers (only this game has that) | `city/src/cooling_centers.rs`, `city/src/city/heat_waves.rs`, `game/src/panels/weather.rs` | none |
 | Flu (only this game has that) | `city/src/flu.rs`, `city/src/city/flu.rs`, `game/src/panels/flu.rs` | none |
@@ -221,6 +222,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Shelters, their beds and who can stay without a home | `city/src/shelters.rs`, `city/src/city/shelters.rs`, `domain/src/shelters.rs` | None. Only this game has them; see [Shelters](SOC02_SHELTERS.md) |
 | Homes that the city owns, their rents and their upkeep | `city/src/public_homes.rs`, `city/src/city/public_homes.rs`, `domain/src/public_homes.rs` | None. Only this game has them; see [City homes](SOC05_PUBLIC_HOMES.md) |
 | Petitions of residents and what they remember | `city/src/petitions.rs`, `city/src/city/petitions.rs`, `domain/src/petitions.rs` | None. Only this game has them; see [Petitions](POL04_PETITIONS.md) |
+| Protests, the streets they close and talks | `city/src/protests.rs`, `city/src/city/protests.rs`, `domain/src/protests.rs`, `game/src/panels/protests.rs` | None. Only this game has them; see [Protests](POL05_PROTESTS.md) |
 | Size and contrast of texts and panels | `game/src/reading.rs`, `web/src/reading.rs`, `web/workspace.css` | None. Only this game has them; see [Text size and contrast](UX05_READABLE_PANELS.md) |
 | Calls for help, the vehicles that answer them, fires, crimes and patients, and collecting waste | `city/src/calls.rs`, `city/src/dispatch.rs`, `city/src/responders.rs`, `city/src/emergencies.rs`, `city/src/collection.rs`, `city/src/field_services.rs` | `ServiceDispatchSystem.ts`, `ServiceVehicleSystem.ts`, `IncidentSystem.ts` and `WasteCollectionSystem.ts` in `simulation/services/` |
 | Reports on the services of districts, what to renew first, and closing landfills | `city/src/service_reports.rs` | `ServiceAccessibilitySystem.ts`, and `serviceProcurementQueue` and `decommissionEmptyLandfill` in `SimulationCore.ts` |

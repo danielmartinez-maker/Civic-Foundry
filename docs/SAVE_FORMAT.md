@@ -115,6 +115,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Cooling centers.** `coolingCenters` has whether public buildings are `open` in heat waves, and what is `owed` for that since the last settlement, which is not below 0. Another number makes a save invalid. Without the field they are closed and nothing is owed, as in all cities before, and a city like that leaves it out. Who goes there is not saved. See [Cooling centers](RSK02_COOLING_CENTERS.md).
 
+<a id="factory-filters"></a>
+
+**Filters for factories.** `factoryFilters` is `true` if factories have to filter what they emit. Another kind of value makes a save invalid. Without the field they do not have to, as in all cities before, and a city like that leaves it out. The air itself is not saved. See [Air pollution](ENV02_AIR.md).
+
 **Saving water.** `waterSaving` is `true` if everyone has to save water. Another kind of value makes a save invalid. Without the field nobody has to, as in all cities before, and a city like that leaves it out. Droughts are not saved, as they follow from the seed of the map. See [Droughts](RSK01_DROUGHTS.md).
 
 **Storm crews.** `stormCrews` has whether crews are `onCall` in storms, and what is `owed` for that since the last settlement, which is not below 0. Another number makes a save invalid. Without the field there are none and nothing is owed, as in all cities before, and a city like that leaves it out. Fallen trees are in `transportation3R.incidents` like all that is in the way on streets, with the kind `hazard` and names that start with `tree:`. Storms are not saved, as they follow from the seed of the map. See [Storms](RSK01_STORMS.md).
@@ -174,6 +178,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 <a id="petitions"></a>
 
 **Petitions.** `petitions` has `open`, if there is one: the number of the `district` from 1, what it is `about`, how many `signed`, the `target` from 0 to 1, the tick `until` which the mayor has time, and `isPromised`, only if the mayor promised it. `remembered` has those that ended since the last election, oldest first, each with its `district`, what it was `about`, the `tick` and the `ending`: `kept`, `declined`, `ignored` or `broken`. A save without the field has neither, and a city without both leaves it out. A save is invalid if there is no such district, if a petition is about work or homes, has fewer than 5 or more than 1,000,000,000 signatures or a target below 0.5 or above 1, if its time is over, is longer than the 100 or 400 ticks that there are, or does not end with a month, or if more than eight are remembered, one of them from before the last election day, from the future or before the one that precedes it. See [Petitions](POL04_PETITIONS.md).
+
+<a id="protests"></a>
+
+**Protests.** `protests` has `moods`, by district: the number of the `district` from 1, how many `months` in a row it has been angry, and the tick `calmUntil` which nobody there marches again; the last two are left out if they are 0. `march` has the `district`, what it is `about`, how many `people` march, the `approval` from 0 to 1 when it began, and the tick `until` which it goes on. `talks` has the `target` for the approval and the tick `until` which a `district` waits for it. `remembered` has the `district`, the `tick` and the `outcome` of what ended since the last election, oldest first: `kept`, `waited`, `cleared` or `broken`. The closed street is one of the `incidents` on streets, and its name starts with `march:`. A save is invalid if a district does not exist or is named twice, if a share is not from 0 to 1, if nobody marches in a march, if a time is over, too far away or not the end of a month, or if something is remembered from the future or before the last election. Cities where nobody is angry leave the field out, as do all cities from before. The newspapers can name a new `event`, `protest`. See [Protests](POL05_PROTESTS.md).
 
 ## Road tolls
 

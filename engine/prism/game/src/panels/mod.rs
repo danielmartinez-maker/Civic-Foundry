@@ -1,5 +1,6 @@
 //! Panels as HTML, from `src/ui/`.
 
+pub mod air;
 pub mod bonds;
 pub mod budget;
 pub mod campaign;
@@ -27,6 +28,7 @@ pub mod petitions;
 pub mod policy;
 pub mod press;
 pub mod profit_tax;
+pub mod protests;
 pub mod reconstruction;
 pub mod referendum;
 pub mod rent_assistance;

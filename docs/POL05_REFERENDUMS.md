@@ -29,4 +29,4 @@ The question needs more yes than no. A tie is a no. If fewer than 100 adults liv
 
 **Saves.** One optional field, without a new format. See [the save format](SAVE_FORMAT.md#referendums). A city whose mayor never asks develops as before.
 
-**Not there yet.** There are no protests, no votes that residents start, no votes about single buildings or streets, and no campaigns for or against a question.
+**Not there yet.** There are no votes that residents start, no votes about single buildings or streets, and no campaigns for or against a question.

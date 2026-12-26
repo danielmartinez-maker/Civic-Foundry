@@ -112,7 +112,7 @@ impl City {
         self.price_streets();
     }
 
-    fn price_streets(&mut self) {
+    pub(super) fn price_streets(&mut self) {
         let effects = self.obstructions.effects(&self.network, self.tick);
         let ways = self.street_ticks.iter().zip(&effects).enumerate();
         self.street_costs = ways

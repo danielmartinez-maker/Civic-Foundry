@@ -46,6 +46,9 @@ const FLOOD_DELAY: f64 = 20.0;
 /// What the names of rubble on streets start with.
 const RUBBLE: &str = "rubble:";
 const RUBBLE_DELAY: f64 = 20.0;
+/// What the name of a march starts with.
+const MARCH: &str = "march:";
+const MARCH_DELAY: f64 = 20.0;
 
 /// A detour is only looked for along this many streets.
 const MOST_STREETS_EXAMINED: usize = 2048;
@@ -484,6 +487,35 @@ impl Obstructions {
         ways.map(|way| middle(network, way)).collect()
     }
 
+    /// Closes a street for a march until a tick.
+    pub(crate) fn march_on(&mut self, network: &Network, way: usize, tick: u64, until: u64) {
+        let segment_id = network.segment_name(way);
+        self.insert(Obstruction {
+            id: format!("{MARCH}{segment_id}"),
+            kind: ObstructionKind::Hazard,
+            segment_id,
+            lane_ids: Vec::new(),
+            start_tick: tick,
+            end_tick: until,
+            capacity_multiplier: 0.0,
+            traversal_penalty_ticks: MARCH_DELAY,
+            required_response: NeededHelp::None,
+        });
+    }
+
+    /// Everyone goes home. Returns whether there was a march.
+    pub(crate) fn end_march(&mut self) -> bool {
+        let before = self.0.len();
+        self.0.retain(|it| !is_march(it));
+        self.0.len() < before
+    }
+
+    /// The ends of the street where people march.
+    pub(crate) fn march(&self, network: &Network, tick: u64) -> Option<[usize; 2]> {
+        let march = self.active(tick).find(|it| is_march(it))?;
+        Some(network.ends_of(network.segment_way(&march.segment_id)?))
+    }
+
     /// Closes streets with too much water at one of their ends until the next round, when
     /// the water may be higher or lower. Forgets those that are open again.
     pub(crate) fn drown(&mut self, network: &Network, tick: u64, depths: &BTreeMap<usize, f64>) {
@@ -825,6 +857,11 @@ fn is_flood(it: &Obstruction) -> bool {
 /// Whether an earthquake threw it there.
 fn is_rubble(it: &Obstruction) -> bool {
     it.kind == ObstructionKind::Hazard && it.id.starts_with(RUBBLE)
+}
+
+/// Whether people march there.
+fn is_march(it: &Obstruction) -> bool {
+    it.kind == ObstructionKind::Hazard && it.id.starts_with(MARCH)
 }
 
 /// Whether the player had it put there.

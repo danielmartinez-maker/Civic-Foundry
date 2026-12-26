@@ -128,6 +128,7 @@ Current milestone status:
 - Politics: **petitions** — residents of a district ask for what they miss, such as parks or safety. Promise it in time or decline: they remember it in the next election. See [Petitions](docs/POL04_PETITIONS.md).
 - Reading: **text size and contrast** — make texts and panels up to 150% as large, or make them stand out more. See [Text size and contrast](docs/UX05_READABLE_PANELS.md).
 - Leisure: **public libraries** — build them near homes and choose how long each is open. Residents travel to the nearest one, and homes are better to live in the more of them find a way and a place. See [Public libraries](docs/LIF01_LIBRARIES.md).
+- Politics: **protests** — a district that is against you for months, or to which you broke a promise, marches and closes a street. Talk, wait or send the police: they remember it in the next election. See [Protests](docs/POL05_PROTESTS.md).
 - Politics: **referendums** — after a lost election, ask voters to allow higher taxes or new bonds. They look at the city, at the services they miss and at how much you ask for.
 - Politics: **newspapers** — two papers write about the city each month. Voters care more about what they read, and reporters look for what you kept secret. See [Newspapers](docs/MED01_NEWSPAPERS.md).
 - People: **stress** — expensive homes, debts, missing work and loud streets weigh on households; parks and libraries help. See [Household stress](docs/SOC04_STRESS.md).
@@ -137,6 +138,7 @@ Current milestone status:
 - Environment: **wind and solar parks** — rebuild power stations for wind or sun, which emit nothing but depend on the weather. See [Wind and solar parks](docs/ENV06_WIND_SUN.md).
 - Controls: **playing with the keyboard** — every tool works without a mouse, and `?` lists all keys. See [Playing with the keyboard](docs/UX03_KEYBOARD.md).
 - Risks: **floods** — rivers and lakes rise in some springs, a map layer shows what goes under water, and barriers hold some of it back. See [Floods](docs/RSK01_FLOODS.md).
+- Environment: **air pollution** — factories, gas stations, traffic and waste make the air dirty, the wind carries it, and trees clean it. Dirty air makes people ill and land cheaper, and factories can be made to use filters. See [Air pollution](docs/ENV02_AIR.md).
 - Risks: **earthquakes** — now and then the ground shakes without a warning, damages buildings, breaks stations and leaves rubble on streets. Crews can make old buildings safer before. See [Earthquakes](docs/RSK01_EARTHQUAKES.md).
 - Risks: **flood insurance** — pay a monthly premium, and insurers repair what floods damage. Barriers make it cheaper. See [Flood insurance](docs/RSK03_FLOOD_INSURANCE.md).
 - Risks: **rebuilding** — crews of the city repair what a flood or an earthquake damaged and nobody insured, homes or firms first, and can make it stronger. The region helps after a bad disaster. See [Rebuilding after disasters](docs/RSK04_RECONSTRUCTION.md).

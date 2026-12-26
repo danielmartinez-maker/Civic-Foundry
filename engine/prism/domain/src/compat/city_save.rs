@@ -37,6 +37,7 @@ use crate::property::{
     SavedConstructionFinance, SavedDisplacements, SavedHomeMarket, SavedLandMarket, SavedMortgages,
     SavedPlanning, SavedProperty, SavedPropertyLedger,
 };
+use crate::protests::SavedProtests;
 use crate::public_homes::SavedPublicHomes;
 use crate::reconstruction::SavedReconstruction;
 use crate::referendums::SavedReferendum;
@@ -252,6 +253,13 @@ pub struct SavedCity {
         skip_serializing_if = "std::ops::Not::not"
     )]
     pub is_saving_water: bool,
+    /// Whether factories have to filter what they emit. Absent if not.
+    #[serde(
+        default,
+        rename = "factoryFilters",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub has_factory_filters: bool,
     /// Absent if crews never stood by in storms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storm_crews: Option<SavedStormCrews>,
@@ -267,6 +275,9 @@ pub struct SavedCity {
     /// Absent if nobody asks for anything or remembers a petition.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub petitions: Option<SavedPetitions>,
+    /// Absent if nobody is angry, marches or remembers a march.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protests: Option<SavedProtests>,
     /// Absent if there never was one and none is planned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub festivals: Option<SavedFestivals>,
@@ -1514,11 +1525,13 @@ pub struct ImportedCity {
     pub cooling_centers: Option<SavedCoolingCenters>,
     pub difficulty: Difficulty,
     pub is_saving_water: bool,
+    pub has_factory_filters: bool,
     pub storm_crews: Option<SavedStormCrews>,
     pub flu: Option<SavedFlu>,
     pub goals: Option<SavedGoals>,
     pub grants: Option<SavedGrants>,
     pub petitions: Option<SavedPetitions>,
+    pub protests: Option<SavedProtests>,
     pub festivals: Option<SavedFestivals>,
     pub stadium: Option<SavedStadium>,
     pub training: Option<SavedTraining>,
@@ -1838,11 +1851,13 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         cooling_centers: save.cooling_centers,
         difficulty: save.difficulty,
         is_saving_water: save.is_saving_water,
+        has_factory_filters: save.has_factory_filters,
         storm_crews: save.storm_crews,
         flu: save.flu,
         goals: save.goals,
         grants: save.grants,
         petitions: save.petitions,
+        protests: save.protests,
         festivals: save.festivals,
         stadium: save.stadium,
         training: save.training,

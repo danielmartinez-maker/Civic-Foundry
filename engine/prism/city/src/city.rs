@@ -80,6 +80,7 @@ use crate::press::{InvalidPress, Press};
 use crate::profit_tax::{InvalidProfitTax, ProfitTax};
 use crate::property::units::Units;
 use crate::property::{InvalidProperty, Property};
+use crate::protests::{InvalidProtests, Protests};
 use crate::public_homes::{InvalidPublicHomes, PublicHomes};
 use crate::reconstruction::{InvalidReconstruction, Reconstruction};
 use crate::rent_assistance::{InvalidRentAssistance, RentAssistance};
@@ -121,6 +122,7 @@ pub use passes::{PlantView, SourceShare, Waterworks};
 pub use saving::watershed_name;
 use saving::{MapOrigin, Papers};
 
+pub mod air;
 mod breakdowns;
 pub mod building;
 mod carbon;
@@ -154,6 +156,7 @@ mod petitions;
 mod press;
 mod profit_tax;
 mod property;
+mod protests;
 mod public_homes;
 mod reconstruction;
 mod renewables;
@@ -301,6 +304,8 @@ pub enum CityError {
     Press = 53,
     /// Impossible numbers of households that moved to another income group.
     Mobility = 54,
+    /// Marches that cannot be.
+    Protests = 55,
 }
 
 impl From<P2AError> for CityError {
@@ -597,6 +602,12 @@ impl From<InvalidPetitions> for CityError {
     }
 }
 
+impl From<InvalidProtests> for CityError {
+    fn from(_: InvalidProtests) -> Self {
+        Self::Protests
+    }
+}
+
 impl From<InvalidGrants> for CityError {
     fn from(_: InvalidGrants) -> Self {
         Self::Grants
@@ -840,6 +851,8 @@ pub struct City {
     cooling_centers: CoolingCenters,
     difficulty: Difficulty,
     is_saving_water: bool,
+    /// Whether factories have to filter what they emit.
+    has_factory_filters: bool,
     storm_crews: StormCrews,
     flood_barriers: FloodBarriers,
     flood_insurance: FloodInsurance,
@@ -858,6 +871,7 @@ pub struct City {
     goals: Goals,
     grants: Grants,
     petitions: Petitions,
+    protests: Protests,
     festivals: Festivals,
     stadium: Option<Stadium>,
     pub(crate) training: Training,
@@ -1054,6 +1068,7 @@ impl City {
             FieldServices::load(saved.field_services, &places, &buildings, mirror)?;
         let districts = field_services.districts.names.len();
         let petitions = Petitions::load(saved.petitions, saved.land.tick, districts)?;
+        let protests = Protests::load(saved.protests, saved.land.tick, districts)?;
         let obstructions = Obstructions::load(saved.obstructions, &network)?;
         let pavement = Pavement::load(&saved.wear.unwrap_or_default(), &network)?;
         if !field_services.fits(&obstructions, &network) {
@@ -1175,6 +1190,7 @@ impl City {
             cooling_centers,
             difficulty: saved.difficulty,
             is_saving_water: saved.is_saving_water,
+            has_factory_filters: saved.has_factory_filters,
             storm_crews,
             flood_barriers,
             flood_insurance,
@@ -1193,6 +1209,7 @@ impl City {
             goals,
             grants,
             petitions,
+            protests,
             festivals,
             stadium,
             training,
@@ -1690,6 +1707,7 @@ impl City {
         let collection = &self.field_services.collection;
         let heat = self.heat_wave().map(|_| self.heat_risks());
         let heat = heat.unwrap_or_default();
+        let air = self.air();
         let needs = self.find_needs(&sites, &input.people, |cell| Situation {
             elementary_pupils: share(&input.elementary_pupils, cell),
             water: share(&input.water, cell),
@@ -1697,6 +1715,7 @@ impl City {
             unresolved: unresolved(cell),
             heat: heat.get(&cell).map_or(0.0, |it| it.score),
             sick: self.flu.at(cell).sick,
+            bad_air: air.harm(cell),
         });
         if tick.is_multiple_of(TICKS_PER_EMERGENCIES) {
             let residents = input.people.residents;
@@ -2006,6 +2025,7 @@ impl City {
         .with_parks(self.park_worth(lot, &leisure.parks))
         .with_library(self.library_worth(lot, &leisure.libraries))
         .with_heritage(self.heritage_worth(lot, &leisure.heritage))
+        .with_air(leisure.air.harm(lot.cell))
     }
 
     /// Works out what land and homes cost now.

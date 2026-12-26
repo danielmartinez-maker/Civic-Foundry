@@ -448,6 +448,37 @@ def check_petitions() -> None:
         expect(page.get_by_test_id("past-petitions")).to_contain_text("promise broken")
 
 
+def check_protests() -> None:
+    """After a broken promise people close a street, until the mayor talks with them."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        status = page.get_by_test_id("protests")
+        talk = page.locator('[data-action="talk-with-protesters"]')
+        police = page.locator('[data-action="clear-protest"]')
+        expect(status).to_contain_text("Nobody marches now.")
+        expect(talk).to_be_hidden()
+        game.step(200 - game.save()["clock"]["tick"])
+        page.locator('[data-action="promise-petition"]').click()
+        game.step(400)
+        expect(status).to_contain_text("of district 1 march for")
+        expect(page.get_by_test_id("protest-votes")).to_contain_text("If you wait")
+        incidents = lambda: game.save()["transportation3R"]["incidents"]["incidents"]
+        closed = lambda: [it for it in incidents() if it["id"].startswith("march:")]
+        assert len(closed()) == 1, closed()
+        police.click()
+        expect(page.locator("#notification")).to_contain_text("There is no police station")
+        save = game.save()
+        game.load(save)
+        assert game.save()["protests"] == save["protests"]
+        talk.click()
+        expect(page.locator("#notification")).to_contain_text("You talked with")
+        expect(status).to_contain_text("After talks, district 1 expects")
+        expect(talk).to_be_hidden()
+        assert closed() == []
+
+
 def cell_width(game) -> float:
     return game.on_page(10, 9)[0] - game.on_page(9, 9)[0]
 
@@ -1477,6 +1508,32 @@ def check_storms() -> None:
         assert not trees()
 
 
+def check_air() -> None:
+    """Players see how dirty the air is and why, and filters are kept."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        game.step(250)
+        page.get_by_test_id("tab-city").click()
+        air = page.get_by_test_id("air")
+        expect(air).to_contain_text("Gas power stations (")
+        expect(air).to_contain_text("From the ")
+        page.get_by_test_id("service-overlay").select_option("air")
+        expect(page.locator("#overlay-legend")).to_contain_text("The wind comes from the")
+        page.get_by_test_id("service-overlay").select_option("none")
+
+        assert "factoryFilters" not in game.save()
+        page.get_by_test_id("factory-filters").select_option("filters")
+        expect(page.locator("#notification")).to_contain_text("Factories have to filter")
+        save = game.save()
+        assert save["factoryFilters"] is True
+        game.load(save)
+        expect(page.get_by_test_id("factory-filters")).to_have_value("filters")
+        expect(page.get_by_test_id("filters-status")).to_contain_text("60% less")
+        page.get_by_test_id("factory-filters").select_option("none")
+        assert "factoryFilters" not in game.save()
+
+
 def check_earthquakes() -> None:
     """Crews make buildings safer, and an earthquake that nobody announced closes streets."""
     with open_game(start="play-living") as game:
@@ -2163,6 +2220,7 @@ def main() -> None:
     check_referendum()
     check_grants()
     check_petitions()
+    check_protests()
     check_carbon()
     check_keys()
     check_reading()
@@ -2185,6 +2243,7 @@ def main() -> None:
     check_storms()
     check_floods()
     check_earthquakes()
+    check_air()
     check_difficulty()
     check_slots()
     check_save_files()

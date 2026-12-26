@@ -1,5 +1,6 @@
 //! A whole city: its world, and the systems that run on it.
 
+pub mod air;
 pub mod best_use;
 pub mod bonds;
 pub mod breakdowns;
@@ -61,6 +62,7 @@ pub mod press;
 pub mod profit_tax;
 pub mod projects;
 pub mod property;
+pub mod protests;
 pub mod public_homes;
 pub mod reconstruction;
 mod records;

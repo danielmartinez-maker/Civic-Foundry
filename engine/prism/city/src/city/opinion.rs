@@ -3,6 +3,8 @@
 use std::collections::BTreeMap;
 
 use super::City;
+use super::air::in_air;
+use crate::air::Air;
 use crate::droughts::comfort;
 use crate::homes::Home;
 use crate::households::members;
@@ -10,6 +12,7 @@ use crate::opinion::{Ballot, Concern, PublicOpinion, Satisfaction, Tally, with_t
 use crate::parks::ParkAccess;
 use crate::petitions::Petitions;
 use crate::press::Press;
+use crate::protests::Protests;
 use crate::referendums::Question;
 
 impl City {
@@ -20,38 +23,46 @@ impl City {
 
     /// What everyone would think, and vote, with a campaign about something.
     pub fn opinion_during(&self, campaign: Option<Concern>) -> PublicOpinion {
-        self.opinion_with(campaign, &self.petitions)
+        self.opinion_with(campaign, &self.votes_swung())
     }
 
     /// The same, but votes are for or against what the mayor asks.
     pub fn opinion_on(&self, question: Question) -> PublicOpinion {
-        self.opinion_before(Ballot::Question(question), &self.petitions)
+        self.opinion_before(Ballot::Question(question), &self.votes_swung())
     }
 
-    /// The same, if these were the petitions.
-    pub(crate) fn opinion_with(
-        &self,
-        campaign: Option<Concern>,
-        petitions: &Petitions,
-    ) -> PublicOpinion {
-        self.opinion_before(Ballot::Mayor(campaign), petitions)
+    /// The same, if petitions and marches had won and lost these shares of the voters.
+    pub(crate) fn opinion_with(&self, campaign: Option<Concern>, swings: &[f64]) -> PublicOpinion {
+        self.opinion_before(Ballot::Mayor(campaign), swings)
     }
 
     /// The same, if these were the newspapers.
     pub(super) fn opinion_reading(&self, press: &Press) -> PublicOpinion {
         let campaign = self.elections.campaign().map(|it| it.topic);
-        self.opinion_among(Ballot::Mayor(campaign), &self.petitions, press)
+        self.opinion_among(Ballot::Mayor(campaign), &self.votes_swung(), press)
     }
 
-    fn opinion_before(&self, ballot: Ballot, petitions: &Petitions) -> PublicOpinion {
-        self.opinion_among(ballot, petitions, &self.press)
+    /// The share of the voters whom petitions and marches won or lost, by district.
+    pub(crate) fn swings(&self, petitions: &Petitions, protests: &Protests) -> Vec<f64> {
+        let districts = 0..self.field_services.districts.names.len();
+        let swing = |it| petitions.swing_in(it) + protests.swing_in(it);
+        districts.map(swing).collect()
     }
 
-    fn opinion_among(&self, ballot: Ballot, petitions: &Petitions, press: &Press) -> PublicOpinion {
+    fn votes_swung(&self) -> Vec<f64> {
+        self.swings(&self.petitions, &self.protests)
+    }
+
+    fn opinion_before(&self, ballot: Ballot, swings: &[f64]) -> PublicOpinion {
+        self.opinion_among(ballot, swings, &self.press)
+    }
+
+    fn opinion_among(&self, ballot: Ballot, swings: &[f64], press: &Press) -> PublicOpinion {
         let places = &self.field_services.districts;
         let trust = self.rescue.swing(self.tick) + press.swing(self.tick);
         let salience = press.salience(self.tick);
         let parks = self.park_access();
+        let air = self.air();
         let mut homes: BTreeMap<usize, Tally> = BTreeMap::new();
         let mut people = 0.0;
         let mut last: Option<(Home, Satisfaction)> = None;
@@ -62,12 +73,12 @@ impl City {
             // Groups in the same homes come one after another.
             let satisfaction = match last {
                 Some((before, it)) if before == home => it,
-                _ => self.satisfaction(home, &parks),
+                _ => self.satisfaction(home, &parks, &air),
             };
             last = Some((home, satisfaction));
             let cell = home.address.cell;
             let tally = homes.entry(cell).or_insert_with(|| {
-                let swing = places.by_cell[cell].map_or(0.0, |it| petitions.swing_in(it));
+                let swing = places.by_cell[cell].map_or(0.0, |it| swings[it]);
                 Tally::during(ballot, swing + trust, salience)
             });
             tally.add(adults, (home.band, kind), &satisfaction);
@@ -107,7 +118,7 @@ impl City {
     }
 
     /// How satisfied those who live in some homes are.
-    fn satisfaction(&self, home: Home, parks: &ParkAccess) -> Satisfaction {
+    fn satisfaction(&self, home: Home, parks: &ParkAccess, air: &Air) -> Satisfaction {
         let cell = home.address.cell;
         let mut known = [None; 10];
         let mut set = |concern: Concern, value| known[concern as usize] = value;
@@ -119,7 +130,9 @@ impl City {
         set(Concern::Homes, offer.map(|it| it.affordability(home.band)));
         let safety = quality.map(|it| (it.fire_safety + it.police_safety) / 2.0);
         set(Concern::Safety, safety);
-        set(Concern::Health, quality.map(|it| it.healthcare_access));
+        let harm = air.harm(cell);
+        let health = quality.map(|it| in_air(it.healthcare_access, harm));
+        set(Concern::Health, health);
         set(Concern::Schools, quality.map(|it| it.education_access));
         set(Concern::Waste, quality.map(|it| it.garbage_cleanliness));
         set(

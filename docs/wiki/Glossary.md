@@ -242,6 +242,8 @@
 
 **Flood barriers** — barriers that crews put up in floods for money. They hold back a meter of water.
 
+**Dirty air** — what factories, gas stations, traffic and waste put into the air, as a number from 0 to 100. From 40 on the air is bad.
+
 **Earthquake** — shaking of the ground that nobody knows of before. It damages buildings, the more the softer the ground is.
 
 **Safer building** — a building that crews made stronger. Floods and earthquakes take half as much from it.
@@ -297,6 +299,8 @@
 **Library** — a place where residents read. Those who live nearby go to the nearest one every two months, and homes are better to live in the more of them find a way and a place.
 
 **Petition** — what residents of a service district ask of the mayor, with their signatures. They remember until the next election whether a promise was kept.
+
+**Protest** — residents of a service district who march against the mayor and close a street. They remember until the next election how the mayor answered.
 
 **Grant** — money from the region for something the city lacks. Half comes when the mayor accepts, half when the city has done it. If it is late, it pays the first half back.
 
