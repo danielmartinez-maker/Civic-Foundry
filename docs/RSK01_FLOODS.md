@@ -23,7 +23,7 @@ Buildings lose the most from a meter of water on. In the longest flood that is u
 - **Barriers.** In the City panel, players can have crews put up barriers in this and all later floods. They hold back a meter of water, so in the valley only floods of more than 4 meters still get over the banks. That costs $200 and $1 for each tile of the banks in every round, about $450 in the valley, and nothing while there is no flood. The city pays with its services at the end of the month.
 
 - **Insurance.** Insurers can repair what a flood damaged; see [Flood insurance](RSK03_FLOOD_INSURANCE.md).
-- **Rebuilding.** Crews of the city can repair the rest, and make it stronger; see [Rebuilding after floods](RSK04_RECONSTRUCTION.md).
+- **Rebuilding.** Crews of the city can repair the rest, and make it stronger; see [Rebuilding after disasters](RSK04_RECONSTRUCTION.md).
 
 **What players see.** The water covers the land on both maps, darker at night like everything else, with buildings and trees standing in it. The City panel tells of the flood, and how many street tiles and buildings are in deep water, now and in the worst flood. City news and messages tell of floods that come or last. A station under water says that crews wait.
 

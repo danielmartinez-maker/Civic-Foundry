@@ -1,4 +1,4 @@
-//! What floods left to repair, and what the city does about it.
+//! What floods and earthquakes left to repair, and what the city does about it.
 
 use prism_city::city::City;
 use prism_city::reconstruction::{First, REGION_SHARE, STRONGER_LOSS, repair_cost};
@@ -20,17 +20,17 @@ pub fn status(city: &City) -> String {
     let losses = city.flood_losses();
     let mut text = Vec::new();
     if losses.buildings() == 0 {
-        text.push(if !city.is_by_water() {
-            "No flood can damage buildings here.".to_owned()
-        } else if plan.first().is_some() {
-            "Crews of the city repair what the next flood damages and no insurer covers.".to_owned()
+        text.push(if plan.first().is_some() {
+            "Crews of the city repair what the next disaster damages and no insurer covers."
+                .to_owned()
         } else {
-            "The city can repair what floods damage and no insurer covers.".to_owned()
+            "The city can repair what floods and earthquakes damage and no insurer covers."
+                .to_owned()
         });
     } else {
         let what = damaged(losses.homes, losses.others);
         text.push(format!(
-            "A flood damaged {what}, without insurance. Repairs cost the city {}.",
+            "A disaster damaged {what}, without insurance. Repairs cost the city {}.",
             money(losses.repairs)
         ));
         if plan.is_aided() {
@@ -39,7 +39,7 @@ pub fn status(city: &City) -> String {
         }
         if losses.stronger > 0.0 {
             text.push(format!(
-                "To make them stronger costs {} more, and the next flood takes {}% less from them.",
+                "To make them stronger costs {} more, and the next disaster takes {}% less from them.",
                 money(losses.stronger),
                 whole((1.0 - STRONGER_LOSS) * 100.0)
             ));
@@ -69,20 +69,20 @@ pub fn status(city: &City) -> String {
     text.join(" ")
 }
 
-/// What players should know of once a flood is over. `None` if they decided already.
+/// What players should know of after a disaster. `None` if they decided already.
 pub fn alert(city: &City) -> Option<String> {
     let losses = city.flood_losses();
     let is_open = city.reconstruction().first().is_none() && city.flood().is_none();
     (is_open && losses.buildings() > 0).then(|| {
         format!(
-            "The flood damaged {}, without insurance. Choose Rebuilding to repair them for {}.",
+            "There is damage to {}, without insurance. Choose Rebuilding to repair them for {}.",
             damaged(losses.homes, losses.others),
             money(losses.repairs)
         )
     })
 }
 
-/// What the Inspector says of a building that a flood damaged, or that is stronger now.
+/// What the Inspector says of a building that a disaster damaged, or that is stronger now.
 pub fn at(city: &City, cell: usize) -> Vec<String> {
     let Some(building) = city.standing_at(cell) else {
         return Vec::new();
@@ -94,16 +94,16 @@ pub fn at(city: &City, cell: usize) -> Vec<String> {
         let who = if plan.first().is_some() {
             "Crews of the city repair it."
         } else {
-            "Nobody repairs it now. See Floods in the City panel."
+            "Nobody repairs it now. See Rebuilding in the City panel."
         };
         lines.push(format!(
-            "Damaged by a flood, without insurance: repairs cost the city {}. {who}",
+            "Damaged by a disaster, without insurance: repairs cost the city {}. {who}",
             money(cost)
         ));
     }
     if plan.has_strengthened(&building.id) {
         lines.push(format!(
-            "Built stronger after a flood: water does {}% less damage.",
+            "Made safer: floods and earthquakes do {}% less damage.",
             whole((1.0 - STRONGER_LOSS) * 100.0)
         ));
     }
@@ -142,7 +142,7 @@ mod tests {
         let text = status(&city);
         let losses = city.flood_losses();
         for part in [
-            "A flood damaged 1 building with homes, without insurance. Repairs cost the city $",
+            "A disaster damaged 1 building with homes, without insurance. Repairs cost the city $",
             &money(losses.repairs),
             &format!("The region pays another {}.", money(losses.repairs)),
             &format!("stronger costs {} more", money(losses.stronger)),
@@ -168,8 +168,8 @@ mod tests {
         }
         assert!(status(&city).ends_with("1 building was made stronger already."));
         let text = inspector(&city, cell);
-        assert!(!text.contains("Damaged by a flood"), "{text}");
-        assert!(text.contains("Built stronger after a flood: water does 50% less damage."));
+        assert!(!text.contains("Damaged by a disaster"), "{text}");
+        assert!(text.contains("Made safer: floods and earthquakes do 50% less damage."));
     }
 
     #[test]
@@ -177,8 +177,6 @@ mod tests {
         let mut city = City::mountain_valley().ok().unwrap();
         assert!(status(&city).starts_with("The city can repair"));
         city.plan_reconstruction(Some(First::Homes), false);
-        assert!(status(&city).starts_with("Crews of the city repair what the next flood"));
-        let dry = City::starter().ok().unwrap();
-        assert_eq!(status(&dry), "No flood can damage buildings here.");
+        assert!(status(&city).starts_with("Crews of the city repair what the next disaster"));
     }
 }

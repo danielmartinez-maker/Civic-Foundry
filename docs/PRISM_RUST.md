@@ -167,7 +167,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Droughts (only this game has that) | `city/src/droughts.rs`, `city/src/city/droughts.rs`, `game/src/panels/drought.rs` | none |
 | Storms (only this game has that) | `city/src/storms.rs`, `city/src/city/storms.rs`, `game/src/panels/storms.rs` | none |
 | Flood insurance (only this game has that) | `city/src/flood_insurance.rs`, `city/src/city/flood_insurance.rs`, `domain/src/flood_insurance.rs`, `game/src/panels/flood_insurance.rs` | none |
-| Rebuilding after floods (only this game has that) | `city/src/reconstruction.rs`, `city/src/city/reconstruction.rs`, `domain/src/reconstruction.rs`, `game/src/panels/reconstruction.rs` | none |
+| Rebuilding after disasters (only this game has that) | `city/src/reconstruction.rs`, `city/src/city/reconstruction.rs`, `domain/src/reconstruction.rs`, `game/src/panels/reconstruction.rs` | none |
 | Profit tax (only this game has that) | `city/src/profit_tax.rs`, `city/src/city/profit_tax.rs`, `city/src/economy/accounts.rs`, `domain/src/profit_tax.rs`, `game/src/panels/profit_tax.rs` | none |
 | Rent assistance (only this game has that) | `city/src/rent_assistance.rs`, `city/src/city/rent_assistance.rs`, `city/src/homes.rs`, `domain/src/rent_assistance.rs`, `game/src/panels/rent_assistance.rs` | none |
 | Rent limit (only this game has that) | `city/src/rent_limit.rs`, `city/src/city/rent_limit.rs`, `city/src/homes.rs`, `city/src/projects.rs`, `domain/src/rent_limit.rs`, `game/src/panels/rent_limit.rs` | none |
@@ -180,6 +180,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Social mobility (only this game has that) | `city/src/mobility.rs`, `city/src/city/mobility.rs`, `city/src/households.rs`, `city/src/residents.rs`, `domain/src/mobility.rs`, `game/src/panels/mobility.rs` | none |
 | Incomes, savings and poverty (only this game has that) | `city/src/wealth.rs`, `city/src/city/wealth.rs`, `city/src/households.rs`, `domain/src/wealth.rs`, `game/src/panels/wealth.rs`, `game/src/overlays/housing.rs` | none |
 | Floods (only this game has that) | `city/src/floods.rs`, `city/src/city/floods.rs`, `domain/src/flood_barriers.rs`, `game/src/panels/floods.rs` | none |
+| Earthquakes (only this game has that) | `city/src/earthquakes.rs`, `city/src/city/earthquakes.rs`, `game/src/panels/earthquakes.rs`, `game/src/overlays/services.rs` | none |
 | Cooling centers (only this game has that) | `city/src/cooling_centers.rs`, `city/src/city/heat_waves.rs`, `game/src/panels/weather.rs` | none |
 | Flu (only this game has that) | `city/src/flu.rs`, `city/src/city/flu.rs`, `game/src/panels/flu.rs` | none |
 | City news (only this game has that) | `game/src/news.rs`, `game/src/alerts.rs`, `web/src/hud.rs` | none |

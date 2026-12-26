@@ -241,6 +241,18 @@
             </select>
           </label>
           <p class="legend" data-insurance-status data-testid="insurance-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Earthquakes"><h3>Earthquakes</h3><div data-earthquakes data-testid="earthquakes"></div>
+          <label class="field-row">
+            <span>Buildings</span>
+            <select data-safer-buildings data-testid="safer-buildings">
+              <option value="none" selected>Leave as they are</option>
+              <option value="safer">Make safer</option>
+            </select>
+          </label>
+          <p class="legend" data-safer-status data-testid="safer-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Rebuilding"><h3>Rebuilding</h3>
           <label class="field-row">
             <span>Rebuilding</span>
             <select data-rebuilding data-testid="rebuilding">
@@ -827,6 +839,7 @@
               <option value="heat">Heat risk</option>
               <option value="flu">Flu</option>
               <option value="floods">Flood risk</option>
+              <option value="earthquakes">Earthquake risk</option>
             </select>
           </label>
           <label class="layer-row">

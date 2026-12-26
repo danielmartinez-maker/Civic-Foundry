@@ -11,9 +11,10 @@ use prism_game::overlays::{Overlay, View};
 use prism_game::panels::housing::Sample;
 use prism_game::panels::hud::Hud;
 use prism_game::panels::{
-    bonds, budget, carbon, climate, drought, economy, evictions, finance, flood_insurance, floods,
-    flu, goals, housing, lines, mobility, opinion, people, policy, press, profit_tax,
-    rent_assistance, rent_limit, rescue, sewage, storms, stress, transit, water, wealth, weather,
+    bonds, budget, carbon, climate, drought, earthquakes, economy, evictions, finance,
+    flood_insurance, floods, flu, goals, housing, lines, mobility, opinion, people, policy, press,
+    profit_tax, rent_assistance, rent_limit, rescue, sewage, storms, stress, transit, water,
+    wealth, weather,
 };
 use prism_game::scene;
 use prism_game::scene::art::Sheet;
@@ -46,6 +47,8 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         drought::saving(city).to_owned(),
         storms::html(city),
         storms::crews(city),
+        earthquakes::html(city),
+        earthquakes::preparation(city),
         floods::html(city),
         floods::barriers(city),
         flood_insurance::status(city),
