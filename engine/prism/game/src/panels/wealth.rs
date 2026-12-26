@@ -87,10 +87,10 @@ fn most_poor(wealth: &Wealth) -> Option<Row> {
     kinds.sort_by(|a, b| b.1.poor.total_cmp(&a.1.poor));
     let kinds = kinds.iter().take(SHOWN_KINDS).map(|(kind, it)| {
         let share = percent(it.share());
-        format!("{share} of all {}", household_name(**kind))
+        format!("{}, of whom {share} are poor", household_name(**kind))
     });
     let kinds: Vec<_> = kinds.collect();
-    (!kinds.is_empty()).then(|| Row::new("Most of them", kinds.join(" · ")))
+    (!kinds.is_empty()).then(|| Row::new("Most poor households are", kinds.join(" · ")))
 }
 
 /// How many fewer would be poor with work for everyone, or with all help with the rent.
@@ -145,7 +145,7 @@ mod tests {
             count(&wealth.all),
             "less than $300 a month".to_owned(),
             "and $150 more".to_owned(),
-            "Most of them".to_owned(),
+            "Most poor households are".to_owned(),
             "with work for everyone".to_owned(),
             format!("gap {}", index(wealth.savings_gap)),
             "End of year ".to_owned(),
