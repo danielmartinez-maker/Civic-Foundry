@@ -565,6 +565,14 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `ProfitTax` in `engine/prism/city/src/profit_tax.rs` owns the rate, whether new firms are spared, and the money that the treasury has not got yet. `Ledger` takes the tax when it settles the books of a firm, and returns the sum to the city, which hands it to the treasury at the end of the month. The panel reads `City::forecast_profit_tax` and changes nothing. See [Profit tax](ECO04_PROFIT_TAX.md).
 
+## Shelters (SOC-02)
+
+`Shelters` in `engine/prism/city/src/shelters.rs` is the only authority on where shelters are and how many beds each has. `Residents` stays the authority on who has no home. How many of them have a bed is worked out from both and from the share of its bills that the city pays, and never saved. When a month ends, a city can keep as many people as its homes have room for, and those without a home for whom there is a bed. Newcomers still come for homes only. See [Shelters](SOC02_SHELTERS.md).
+
+## City homes (SOC-05)
+
+`PublicHomes` in `engine/prism/city/src/public_homes.rs` is the only authority on which buildings the city owns, and on the rents that the treasury has not got yet. The buildings are in `Buildings` and age as all others, and `Residents` stays the authority on who lives where. The market offers these homes for rent only, for $500 at most, and only to people with low incomes. The land market gives their ground no private owner, and developers cannot replace them. Tenants, rents and upkeep are worked out and never saved. See [City homes](SOC05_PUBLIC_HOMES.md).
+
 ## Rent assistance
 
 `RentAssistance` in `engine/prism/city/src/rent_assistance.rs` owns the help that players chose and what the treasury still owes for it. `Market` works out what people of each income pay for each home, and everything that asks what a home costs someone goes through `Offer::cost_for`. Rents themselves stay the same. `Households` pay what is left, and the treasury pays its share with the bills of the next month. See [Rent assistance](SOC05_RENT_ASSISTANCE.md).

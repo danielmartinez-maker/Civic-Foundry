@@ -119,6 +119,10 @@ fn what(before: &City, after: &City, spec: &ToolSpec, cells: [usize; 2]) -> Stri
             let people = whole(after.library_demand(at).unwrap_or(0.0));
             format!("{label}, about {people} people would come now")
         }
+        Tool::Shelter => {
+            let beds = after.shelters().at(at).unwrap_or(0);
+            format!("{label}, {beds} beds")
+        }
         Tool::Bulldoze => format!("Remove {}", removed(before, after, at)),
         _ => label.to_owned(),
     }
@@ -163,6 +167,9 @@ fn removed(before: &City, after: &City, cell: usize) -> String {
     }
     if after.libraries().at(cell).is_none() && before.libraries().at(cell).is_some() {
         return "library".to_owned();
+    }
+    if after.shelters().at(cell).is_none() && before.shelters().at(cell).is_some() {
+        return "shelter".to_owned();
     }
     match before.zones().cells()[cell] {
         Some(kind) => format!("{} zone", use_of(kind)),

@@ -214,6 +214,7 @@ impl City {
             },
             profit_tax: self.profit_tax.saved(),
             rent_assistance: self.rent_assistance.saved(),
+            public_homes: self.public_homes.saved(self.world.terrain().grid.width),
             flu: self.flu.saved(self.world.terrain().grid.width),
             goals: self.goals.saved(),
             grants: self.grants.saved(),
@@ -225,6 +226,7 @@ impl City {
             },
             training: self.training.saved(self.world.terrain().grid.width),
             libraries: self.libraries.saved(self.world.terrain().grid.width),
+            shelters: self.shelters.saved(self.world.terrain().grid.width),
             utility_condition: Some(utilities.condition).filter(|it| !it.is_empty()),
             water_supply: utilities.stored_water.map(|levels| {
                 let level = |SavedLevel { facility_id, units }| StoredWater {

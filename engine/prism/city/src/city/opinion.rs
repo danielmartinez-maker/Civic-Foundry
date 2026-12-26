@@ -76,7 +76,8 @@ impl City {
         };
         let homeless_adults = self.residents.homeless() * adult_share;
         if homeless_adults > 0.0 {
-            all.add_homeless(homeless_adults);
+            let sheltered_adults = self.sheltered() * adult_share;
+            all.add_homeless(homeless_adults, sheltered_adults);
         }
         let districts = districts.iter().enumerate();
         PublicOpinion {

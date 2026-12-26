@@ -1365,6 +1365,10 @@ kbd {
   --tile: #f2c58a;
 }
 
+.tool-tile[data-tool="shelter"] {
+  --tile: #ffab91;
+}
+
 .tool-tile[data-tool="college"] {
   --tile: #c9b2ff;
 }

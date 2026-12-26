@@ -13,7 +13,7 @@ Every 24 city months, which is 1,200 ticks, adults vote for or against the mayor
 | The elderly      |           60% |
 | Without a home   |           20% |
 
-Lower incomes vote 5 points less, higher ones 5 points more. Up to 25 points come on top the more a group agrees with itself, for or against. Adults without a home always vote against the mayor, and none of these additions apply to them.
+Lower incomes vote 5 points less, higher ones 5 points more. Up to 25 points come on top the more a group agrees with itself, for or against. Adults without a home vote against the mayor, but those with a bed in [a shelter](SOC02_SHELTERS.md) do not vote, and none of these additions apply to them.
 
 **A win** needs at least as many votes for the mayor as against. Nothing changes then.
 

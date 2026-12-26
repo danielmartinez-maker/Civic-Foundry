@@ -10,9 +10,11 @@ use prism_city::grants::{FIRST_PART, PAID_BACK, SECOND_PART};
 use prism_city::hotels::HOTELS;
 use prism_city::libraries;
 use prism_city::parks::PARKS;
+use prism_city::public_homes;
 use prism_city::referendums::REFERENDUM;
 use prism_city::roads::RoadKind;
 use prism_city::services::ServiceKind;
+use prism_city::shelters;
 use prism_city::stadium;
 use prism_city::transit::modes;
 use prism_city::treasury::{CashAudit, Posting};
@@ -22,7 +24,9 @@ use prism_domain::transit::{DepotKind, StopKind};
 use prism_world::js_math::max;
 
 use super::escape;
-use crate::inspect::{college as courses, library, stadium as club};
+use crate::inspect::{
+    college as courses, library, public_homes as homes, shelter, stadium as club,
+};
 use crate::numbers::{dollars, grouped};
 
 /// Taxes and bills are settled every so many ticks.
@@ -170,6 +174,7 @@ impl Category {
             | "Room tax"
             | "Profit tax"
             | "Climate agreement"
+            | public_homes::RENTS
             | TICKETS
             | stadium::TICKETS
                 if is_credit =>
@@ -183,6 +188,7 @@ impl Category {
                 Self::CapitalReceipts
             }
             PAID_BACK if is_debit => Self::CapitalReceipts,
+            public_homes::CONSTRUCTION if is_debit => Self::CapitalWorks,
             _ if is_debit && is_construction(reason) => Self::CapitalWorks,
             _ if is_debit && is_renewal(reason) => Self::Renewals,
             _ => Self::Unclassified,
@@ -202,6 +208,7 @@ fn is_construction(reason: &str) -> bool {
         || built == stadium::LABEL
         || built == college::LABEL
         || built == libraries::LABEL
+        || built == shelters::LABEL
         || UTILITIES.iter().any(|it| built == it.name())
         || ServiceKind::all().any(|it| built == it.label)
         || DEPOTS.iter().any(|&it| built == modes::depot(it).label)
@@ -254,13 +261,15 @@ pub fn cash_statement(city: &City) -> String {
         money(settlement.unpaid_operating_cost)
     ));
     format!(
-        "{}<dl>{rows}</dl>{operating}{}{}{}{}{}{}",
+        "{}<dl>{rows}</dl>{operating}{}{}{}{}{}{}{}{}",
         paragraph(window(&audit)),
         parks(city),
         hotels(city),
         club::accounts(city).map(paragraph).unwrap_or_default(),
         courses::accounts(city).map(paragraph).unwrap_or_default(),
         library::accounts(city).map(paragraph).unwrap_or_default(),
+        shelter::accounts(city).map(paragraph).unwrap_or_default(),
+        homes::accounts(city).map(paragraph).unwrap_or_default(),
         paragraph(credit(city))
     )
 }

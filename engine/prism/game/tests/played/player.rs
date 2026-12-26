@@ -10,6 +10,7 @@ use prism_city::libraries::HOURS;
 use prism_city::parks::PARKS;
 use prism_city::referendums::{POINTS, Question};
 use prism_city::services::DEPARTMENTS;
+use prism_city::shelters::BEDS;
 use prism_city::stadium;
 use prism_city::utilities::UtilityKind;
 use prism_domain::compat::city_save::{ByZone, SavedPolicy};
@@ -26,7 +27,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 35] = [
+const EDITS: [(&str, Edit); 37] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -42,6 +43,8 @@ const EDITS: [(&str, Edit); 35] = [
     ("stadium", run_stadium),
     ("college", run_college),
     ("library", run_library),
+    ("shelter", run_shelter),
+    ("city homes", build_public_homes),
     ("policy", set_policy),
     ("funding", set_funding),
     ("meters", set_meters),
@@ -217,6 +220,31 @@ fn run_library(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outco
     let library = pick(random, &libraries).ok_or("no library")?;
     let hours = pick(random, &HOURS).ok_or("no hours")?;
     city.set_library_hours(library, hours).map_err(refusal)
+}
+
+/// Builds one, or changes how many beds one has.
+fn run_shelter(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
+    let shelters: Vec<_> = city.shelters().list().map(|it| it.0).collect();
+    if shelters.len() < 2 {
+        let (x, y) = site(city, random, cell)?;
+        return city.place_shelter(x, y).map_err(refusal);
+    }
+    let shelter = pick(random, &shelters).ok_or("no shelter")?;
+    let beds = pick(random, &BEDS).ok_or("no beds")?;
+    city.set_shelter_beds(shelter, beds).map_err(refusal)
+}
+
+/// Builds homes for the city on a free lot, if there is one.
+fn build_public_homes(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let lots = city.lots().iter().map(|it| it.cell);
+    let lots: Vec<_> = lots
+        .filter(|&lot| city.public_home_plans(lot).is_ok_and(|it| !it.is_empty()))
+        .collect();
+    let lot = pick(random, &lots).ok_or("no free lot")?;
+    let plans = city.public_home_plans(lot).map_err(refusal)?;
+    let plan = pick(random, &plans).ok_or("no plan")?;
+    let built = city.build_public_homes(lot, plan.definition.id);
+    built.map(|_| ()).map_err(refusal)
 }
 
 fn build_hotel(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {

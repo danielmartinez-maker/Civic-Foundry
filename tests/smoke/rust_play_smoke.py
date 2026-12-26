@@ -559,7 +559,7 @@ def check_keys() -> None:
                 assert not low_contrast(page, *limits)
                 listed = page.get_by_test_id("key-list")
                 assert listed.evaluate("it => it.scrollWidth <= it.clientWidth"), percent
-                expect(listed.locator("dt")).to_have_count(58)
+                expect(listed.locator("dt")).to_have_count(59)
                 expect(page.get_by_test_id("close-keys")).to_be_in_viewport()
                 page.keyboard.press("r")
                 assert game.state()["tool"] == "inspect", "keys for the map work in the list"
@@ -871,6 +871,66 @@ def check_college() -> None:
         trades, degrees = training["graduates"]
         assert trades == 0 and degrees > 0, training
         expect(page.get_by_test_id("college-course")).to_have_value("Degrees")
+
+
+def check_shelters() -> None:
+    """A player builds a shelter, chooses its beds, and those without a home stay."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        inspector = page.locator("#inspector-content")
+        message = page.locator("#notification")
+        game.call("setSpeed", 0)
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("z")
+        game.call("lookAt", 50, 40)
+        game.click_cell(50, 40)
+        expect(message).to_contain_text("Shelter placed.")
+        game.call("inspect", 50, 40)
+        expect(inspector).to_contain_text("20 beds and 2 staff")
+        is_inside = inspector.evaluate("it => it.scrollWidth <= it.clientWidth")
+        assert is_inside, "the form is wider than the Inspector"
+        page.get_by_test_id("shelter-beds").select_option("40")
+        page.get_by_test_id("shelter-set-beds").click()
+        expect(message).to_contain_text("The shelter has 40 beds now.")
+        save = game.save()
+        assert save["shelters"] == [{"x": 50, "y": 40, "beds": 40}], save["shelters"]
+        game.call("inspect", 50, 40)
+        expect(page.get_by_test_id("shelter-beds")).to_have_value("40")
+
+
+def check_city_homes() -> None:
+    """A player clears a lot, builds homes for the city there, and people move in."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        inspector = page.locator("#inspector-content")
+        message = page.locator("#notification")
+        game.call("setSpeed", 0)
+        homes = [
+            it["id"].removeprefix("building:lot:")
+            for it in game.save()["buildings"]["items"]
+            if it["definitionId"].startswith("residential_")
+        ]
+        x, y = (int(it) for it in homes[0].split(","))
+        game.use("bulldoze", (x, y))
+        game.call("inspect", x, y)
+        expect(page.get_by_test_id("public-homes")).to_contain_text("$500 a month at most")
+        is_inside = inspector.evaluate("it => it.scrollWidth <= it.clientWidth")
+        assert is_inside, "the form is wider than the Inspector"
+        kind = page.get_by_test_id("public-homes-kind").input_value()
+        page.get_by_test_id("public-homes-build").click()
+        expect(message).to_contain_text("The city builds homes for")
+        expect(page.get_by_test_id("public-homes")).to_have_count(0)
+        expect(inspector).to_contain_text("Owner: The city.")
+        save = game.save()
+        assert save["publicHomes"] == {"buildings": [{"x": x, "y": y}], "collected": 0}
+        built = {it["id"]: it["definitionId"] for it in save["buildings"]["items"]}
+        assert built[f"building:lot:{x},{y}"] == kind, built
+        game.step(300)
+        save = game.save()
+        assert save["publicHomes"]["collected"] > 0, save["publicHomes"]
+        assert save["economy"]["lastSettlement"]["publicRentRevenue"] > 0
+        game.call("inspect", x, y)
+        expect(inspector).to_contain_text("each month · Upkeep:")
 
 
 def check_libraries() -> None:
@@ -1791,6 +1851,8 @@ def main() -> None:
     check_stadium()
     check_college()
     check_libraries()
+    check_shelters()
+    check_city_homes()
     check_heat_wave()
     check_drought()
     check_storms()
