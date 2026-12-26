@@ -3,6 +3,8 @@
 use std::collections::BTreeMap;
 
 use super::City;
+use super::air::in_air;
+use crate::air::Air;
 use crate::droughts::comfort;
 use crate::homes::Home;
 use crate::households::members;
@@ -52,6 +54,7 @@ impl City {
         let trust = self.rescue.swing(self.tick) + press.swing(self.tick);
         let salience = press.salience(self.tick);
         let parks = self.park_access();
+        let air = self.air();
         let mut homes: BTreeMap<usize, Tally> = BTreeMap::new();
         let mut people = 0.0;
         let mut last: Option<(Home, Satisfaction)> = None;
@@ -62,7 +65,7 @@ impl City {
             // Groups in the same homes come one after another.
             let satisfaction = match last {
                 Some((before, it)) if before == home => it,
-                _ => self.satisfaction(home, &parks),
+                _ => self.satisfaction(home, &parks, &air),
             };
             last = Some((home, satisfaction));
             let cell = home.address.cell;
@@ -107,7 +110,7 @@ impl City {
     }
 
     /// How satisfied those who live in some homes are.
-    fn satisfaction(&self, home: Home, parks: &ParkAccess) -> Satisfaction {
+    fn satisfaction(&self, home: Home, parks: &ParkAccess, air: &Air) -> Satisfaction {
         let cell = home.address.cell;
         let mut known = [None; 10];
         let mut set = |concern: Concern, value| known[concern as usize] = value;
@@ -119,7 +122,9 @@ impl City {
         set(Concern::Homes, offer.map(|it| it.affordability(home.band)));
         let safety = quality.map(|it| (it.fire_safety + it.police_safety) / 2.0);
         set(Concern::Safety, safety);
-        set(Concern::Health, quality.map(|it| it.healthcare_access));
+        let harm = air.harm(cell);
+        let health = quality.map(|it| in_air(it.healthcare_access, harm));
+        set(Concern::Health, health);
         set(Concern::Schools, quality.map(|it| it.education_access));
         set(Concern::Waste, quality.map(|it| it.garbage_cleanliness));
         set(
