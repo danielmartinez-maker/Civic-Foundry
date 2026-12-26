@@ -7,7 +7,9 @@ use prism_domain::compat::city_save::SavedPolicy;
 use prism_domain::js_math::round;
 use prism_game::numbers::plain;
 use prism_game::panels::housing::{self, Sample};
-use prism_game::panels::{evictions, finance, people, policy, rent_assistance, rent_limit, wealth};
+use prism_game::panels::{
+    evictions, finance, people, policy, rent_assistance, rent_limit, stress, wealth,
+};
 use web_sys::{Element, HtmlInputElement};
 
 use crate::app::App;
@@ -32,6 +34,8 @@ impl App {
         page::write_html(r#"[data-testid="households-people-panel"]"#, &html);
         let html = wealth::html(&self.city);
         page::write_html("[data-wealth]", &html);
+        let html = stress::html(&self.city);
+        page::write_html("[data-stress]", &html);
         let html = finance::html(&self.city);
         page::write_html(r#"[data-testid="real-estate-finance-panel"]"#, &html);
         page::write("[data-rent-status]", &rent_assistance::status(&self.city));

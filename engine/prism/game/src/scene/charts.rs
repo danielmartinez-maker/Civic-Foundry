@@ -163,9 +163,10 @@ pub fn home_look(view: HousingView, value: f64, colors: Colors) -> Paint {
         HousingView::Affordability | HousingView::Approval => (value * 120.0, value),
         HousingView::Occupancy => (210.0 - value * 170.0, 1.0 - value),
         HousingView::Tenure => (215.0 + value * 65.0, 1.0 - value),
-        HousingView::Relocation | HousingView::Redevelopment | HousingView::Poverty => {
-            (45.0 - value * 45.0, 1.0 - value)
-        }
+        HousingView::Relocation
+        | HousingView::Redevelopment
+        | HousingView::Poverty
+        | HousingView::Stress => (45.0 - value * 45.0, 1.0 - value),
     };
     let opacity = match colors {
         Colors::Usual => 0.2 + value * 0.42,
@@ -185,7 +186,10 @@ pub fn badness(view: View, value: f64) -> Option<f64> {
         }
         View::Economy(EconomyView::Shortages)
         | View::Housing(
-            HousingView::Relocation | HousingView::Redevelopment | HousingView::Poverty,
+            HousingView::Relocation
+            | HousingView::Redevelopment
+            | HousingView::Poverty
+            | HousingView::Stress,
         ) => Some(value),
         _ => None,
     }

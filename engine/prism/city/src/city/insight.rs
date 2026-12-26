@@ -1,6 +1,6 @@
 //! What players can find out about a building. Nothing here changes the city.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use prism_domain::buildings::{Building, BuildingStatus, LotBuildingStatus};
 use prism_domain::cadastre::geometry::point_in_ring;
@@ -44,6 +44,10 @@ const LOUDEST_VEHICLES: f64 = 10_000.0;
 const FULL_SPEED: f64 = 4.0;
 /// So many vehicles nearby are half as loud as can be.
 const HALF_LOUD: f64 = 8.0;
+
+fn noise_index(loudness: f64) -> f64 {
+    100.0 * loudness / (loudness + HALF_LOUD)
+}
 
 /// Streets have half the length of the land beside them.
 const CYCLING_METERS: f64 = 10.0;
@@ -130,19 +134,10 @@ impl City {
     /// `None` if there are no streets around.
     pub fn noise_at(&self, cell: usize) -> Option<Noise> {
         let width = self.world.terrain().grid.width;
-        let place = |cell: usize| ((cell % width) as f64, (cell / width) as f64);
-        let (x, y) = place(cell);
-        let streets = self.traffic.streets().iter().enumerate();
-        let near = streets.filter_map(|(way, traffic)| {
-            let ends = self.network.ends_of(way);
-            let [(west, north), (east, south)] = ends.map(place);
-            let (across, down) = ((west + east) / 2.0 - x, (north + south) / 2.0 - y);
-            let distance = across * across + down * down;
-            let loudness = f64::min(LOUDEST_VEHICLES, traffic.weighted_vehicles)
-                * (0.5 + clamp01(traffic.cells_per_second / FULL_SPEED))
-                * (1.0 / (1.0 + distance));
-            (distance <= HEARING_CELLS * HEARING_CELLS).then_some((ends, loudness))
-        });
+        let place = (cell % width, cell / width);
+        let streets = 0..self.traffic.streets().len();
+        let near =
+            streets.filter_map(|way| Some((self.network.ends_of(way), self.loudness(way, place)?)));
         let mut near: Vec<_> = near.collect();
         if near.is_empty() {
             return None;
@@ -160,9 +155,61 @@ impl City {
             }
         }
         Some(Noise {
-            index: 100.0 * total / (total + HALF_LOUD),
+            index: noise_index(total),
             loudest,
         })
+    }
+
+    /// How loud a street is in a cell, with its column and row. `None` if it is too far away.
+    fn loudness(&self, way: usize, (x, y): (usize, usize)) -> Option<f64> {
+        let traffic = &self.traffic.streets()[way];
+        let (middle_x, middle_y) = self.middle_of(way);
+        let (across, down) = (middle_x - x as f64, middle_y - y as f64);
+        let distance = across * across + down * down;
+        let loudness = f64::min(LOUDEST_VEHICLES, traffic.weighted_vehicles)
+            * (0.5 + clamp01(traffic.cells_per_second / FULL_SPEED))
+            * (1.0 / (1.0 + distance));
+        (distance <= HEARING_CELLS * HEARING_CELLS).then_some(loudness)
+    }
+
+    fn middle_of(&self, way: usize) -> (f64, f64) {
+        let width = self.world.terrain().grid.width;
+        let place = |cell: usize| ((cell % width) as f64, (cell / width) as f64);
+        let [(west, north), (east, south)] = self.network.ends_of(way).map(place);
+        ((west + east) / 2.0, (north + south) / 2.0)
+    }
+
+    /// The index of `noise_at` for each cell where a vehicle can be heard.
+    pub(super) fn noise_everywhere(&self) -> BTreeMap<usize, f64> {
+        let grid = &self.world.terrain().grid;
+        let mut heard: BTreeMap<usize, Vec<f64>> = BTreeMap::new();
+        for (way, traffic) in self.traffic.streets().iter().enumerate() {
+            if traffic.weighted_vehicles <= 0.0 {
+                continue;
+            }
+            let (x, y) = self.middle_of(way);
+            let around = |middle: f64, end: usize| {
+                let first = f64::max(0.0, (middle - HEARING_CELLS).ceil()) as usize;
+                first..usize::min(end, (middle + HEARING_CELLS).floor() as usize + 1)
+            };
+            for row in around(y, grid.height) {
+                for column in around(x, grid.width) {
+                    if let Some(loudness) = self.loudness(way, (column, row)) {
+                        let cell = row * grid.width + column;
+                        heard.entry(cell).or_default().push(loudness);
+                    }
+                }
+            }
+        }
+        // The order of streets can differ in a loaded city, and it would matter for sums.
+        let index = |mut heard: Vec<f64>| {
+            heard.sort_by(f64::total_cmp);
+            noise_index(heard.iter().fold(0.0, |sum, it| sum + it))
+        };
+        heard
+            .into_iter()
+            .map(|(cell, it)| (cell, index(it)))
+            .collect()
     }
 
     pub fn works_at(&self, cell: usize) -> Works<'_> {

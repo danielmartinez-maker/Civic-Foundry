@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use prism_domain::wealth::SavedWealthYear;
 
 use super::City;
-use crate::homes::{Band, Tenure};
+use crate::homes::{Band, Home, Tenure};
 use crate::households::{HouseholdKind, size};
 use crate::rent_assistance::{Help, aid};
 use crate::wealth::{WealthYears, gap, median, needs};
@@ -60,12 +60,7 @@ impl City {
         let mut wealth = Wealth::default();
         let (mut incomes, mut savings) = (Vec::new(), Vec::new());
         for (home, kind, households, income, saved) in self.households.wealth(employment) {
-            let offer = self.market.offer(home.address, home.tenure);
-            let mut cost = offer.map_or(0.0, |it| it.monthly_cost);
-            if home.band == Band::Lower && home.tenure == Tenure::Renter {
-                cost -= aid(help, cost);
-            }
-            let is_poor = income - cost < needs(size(kind));
+            let is_poor = income - self.cost_at_home(home, help) < needs(size(kind));
             wealth.all.add(households, is_poor);
             let of_kind = wealth.by_kind.entry(kind).or_default();
             of_kind.add(households, is_poor);
@@ -79,6 +74,17 @@ impl City {
         wealth.income_gap = gap(&incomes);
         wealth.savings_gap = gap(&savings);
         wealth
+    }
+
+    /// What a household in this home pays for it in a month, with this help.
+    pub(super) fn cost_at_home(&self, home: Home, help: Help) -> f64 {
+        let offer = self.market.offer(home.address, home.tenure);
+        let cost = offer.map_or(0.0, |it| it.monthly_cost);
+        if home.band == Band::Lower && home.tenure == Tenure::Renter {
+            cost - aid(help, cost)
+        } else {
+            cost
+        }
     }
 
     pub fn wealth_years(&self) -> &WealthYears {

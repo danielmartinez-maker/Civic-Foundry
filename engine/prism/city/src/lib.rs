@@ -82,6 +82,7 @@ pub mod shelters;
 pub mod signals;
 pub mod stadium;
 pub mod storms;
+pub mod stress;
 pub mod taxes;
 pub mod tolls;
 pub mod traffic;
