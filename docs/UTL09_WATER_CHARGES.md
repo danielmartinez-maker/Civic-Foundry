@@ -33,4 +33,4 @@ So the city always gets the whole bill, and unpaid bills turn into private debt 
 
 **Saves.** Optional fields, without a new format. See [the save format](SAVE_FORMAT.md#water-charges).
 
-**Not there yet.** Different prices for homes and firms or by district, a base fee, discounts for poor households, cutting off those who do not pay, and charges for sewage.
+**Not there yet.** Different prices for homes and firms or by district, a base fee, discounts for poor households, and cutting off those who do not pay. Charges for sewage are in [Sewage charges](UTL09_SEWAGE_CHARGES.md).

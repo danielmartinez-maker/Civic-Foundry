@@ -36,7 +36,7 @@ impl City {
     }
 
     /// How many people can live and work in a building.
-    fn places_at(&self, cell: usize) -> f64 {
+    pub(super) fn places_at(&self, cell: usize) -> f64 {
         let building = self.buildings.on_lots().get(&cell);
         building.map_or(0.0, |building| {
             let definition = building.definition;

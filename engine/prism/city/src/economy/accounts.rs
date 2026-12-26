@@ -187,6 +187,7 @@ impl Ledger {
             rent: cents(jobs * profile.rent_per_job * CYCLES_PER_SETTLEMENT),
             utilities: cents(values.utility_cost * profile.energy_intensity),
             water: cents(values.water_cost),
+            sewage: cents(values.sewage_cost),
             logistics: cents(values.logistics_cost),
             taxes: round(revenue as f64 * f64::max(0.0, tax_rate)) as i64,
             profit_tax: 0,
@@ -205,8 +206,8 @@ impl Ledger {
         balances.utilities += lines.utilities;
         balances.municipal += lines.taxes + lines.profit_tax;
         balances.lenders += lines.interest;
-        // Water is paid already, and goods in stock are no money.
-        account.cash += profit(&lines) + lines.water - lines.stocked - lines.capex;
+        // Water and sewage are paid already, and goods in stock are no money.
+        account.cash += profit(&lines) + lines.water + lines.sewage - lines.stocked - lines.capex;
         account.stock = Some(cost_of_stock(firm));
         add(&mut self.flows, &lines);
 
@@ -244,6 +245,20 @@ impl Ledger {
         self.lend(&mut account);
         firm.account = Some(account);
         firm.book().water_cost += due as f64 / 100.0;
+        due
+    }
+
+    /// Takes money for sewage from a firm, which borrows what it lacks. Returns the cents.
+    pub fn pay_for_sewage(&mut self, firm: &mut Firm, amount: f64) -> i64 {
+        let due = cents(amount);
+        let Some(mut account) = firm.account.filter(|_| due > 0) else {
+            return 0;
+        };
+        account.cash -= due;
+        self.balances.municipal += due;
+        self.lend(&mut account);
+        firm.account = Some(account);
+        firm.book().sewage_cost += due as f64 / 100.0;
         due
     }
 
@@ -341,6 +356,7 @@ pub fn profit(lines: &Statement) -> i64 {
         + lines.rent
         + lines.utilities
         + lines.water
+        + lines.sewage
         + lines.logistics
         + lines.taxes
         + lines.profit_tax
@@ -349,7 +365,7 @@ pub fn profit(lines: &Statement) -> i64 {
 }
 
 /// All that cannot be below zero.
-fn lines(statement: &Statement) -> [i64; 11] {
+fn lines(statement: &Statement) -> [i64; 12] {
     let Statement {
         revenue,
         inputs,
@@ -358,6 +374,7 @@ fn lines(statement: &Statement) -> [i64; 11] {
         rent,
         utilities,
         water,
+        sewage,
         logistics,
         taxes,
         profit_tax,
@@ -365,8 +382,8 @@ fn lines(statement: &Statement) -> [i64; 11] {
         capex,
     } = *statement;
     [
-        revenue, inputs, payroll, rent, utilities, water, logistics, taxes, profit_tax, interest,
-        capex,
+        revenue, inputs, payroll, rent, utilities, water, sewage, logistics, taxes, profit_tax,
+        interest, capex,
     ]
 }
 
@@ -378,6 +395,7 @@ fn add(sum: &mut Statement, lines: &Statement) {
     sum.rent += lines.rent;
     sum.utilities += lines.utilities;
     sum.water += lines.water;
+    sum.sewage += lines.sewage;
     sum.logistics += lines.logistics;
     sum.taxes += lines.taxes;
     sum.profit_tax += lines.profit_tax;
