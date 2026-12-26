@@ -195,21 +195,24 @@ impl Network {
 
     /// Rebuilds for changed roads. Turns that are still there stay banned.
     pub fn rebuild(&mut self, roads: &Roads) {
+        *self = self.rebuilt(roads);
+    }
+
+    pub(crate) fn rebuilt(&self, roads: &Roads) -> Self {
         let banned: HashSet<TurnCells> = self
             .turns
             .iter()
             .filter(|turn| turn.closed_to_private_cars)
             .map(|turn| self.turn_cells(turn))
             .collect();
-        *self = Self::build(roads, self.width);
-        if banned.is_empty() {
-            return;
+        let mut next = Self::build(roads, self.width);
+        if !banned.is_empty() {
+            for index in 0..next.turns.len() {
+                let cells = next.turn_cells(&next.turns[index]);
+                next.turns[index].closed_to_private_cars = banned.contains(&cells);
+            }
         }
-        for index in 0..self.turns.len() {
-            let turn = self.turns[index];
-            // Cells that made a left turn before still do.
-            self.turns[index].closed_to_private_cars = banned.contains(&self.turn_cells(&turn));
-        }
+        next
     }
 
     pub fn turn_cells(&self, turn: &Turn) -> TurnCells {
