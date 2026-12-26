@@ -31,7 +31,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 45] = [
+const EDITS: [(&str, Edit); 46] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -51,6 +51,7 @@ const EDITS: [(&str, Edit); 45] = [
     ("city homes", build_public_homes),
     ("rebuilding", plan_reconstruction),
     ("safer buildings", prepare_buildings),
+    ("filters", require_filters),
     ("evictions", rule_evictions),
     ("rent limit", limit_rents),
     ("heritage", protect),
@@ -286,6 +287,11 @@ fn plan_reconstruction(city: &mut City, random: &mut SeededRandom, _: usize) -> 
     let plans = [None, Some(First::Homes), Some(First::Firms)];
     let first = pick(random, &plans).ok_or("no plan")?;
     city.plan_reconstruction(first, random.next_below(2) == 0);
+    Ok(())
+}
+
+fn require_filters(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.require_factory_filters(random.next_below(2) == 0);
     Ok(())
 }
 

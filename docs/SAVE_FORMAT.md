@@ -115,6 +115,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Cooling centers.** `coolingCenters` has whether public buildings are `open` in heat waves, and what is `owed` for that since the last settlement, which is not below 0. Another number makes a save invalid. Without the field they are closed and nothing is owed, as in all cities before, and a city like that leaves it out. Who goes there is not saved. See [Cooling centers](RSK02_COOLING_CENTERS.md).
 
+<a id="factory-filters"></a>
+
+**Filters for factories.** `factoryFilters` is `true` if factories have to filter what they emit. Another kind of value makes a save invalid. Without the field they do not have to, as in all cities before, and a city like that leaves it out. The air itself is not saved. See [Air pollution](ENV02_AIR.md).
+
 **Saving water.** `waterSaving` is `true` if everyone has to save water. Another kind of value makes a save invalid. Without the field nobody has to, as in all cities before, and a city like that leaves it out. Droughts are not saved, as they follow from the seed of the map. See [Droughts](RSK01_DROUGHTS.md).
 
 **Storm crews.** `stormCrews` has whether crews are `onCall` in storms, and what is `owed` for that since the last settlement, which is not below 0. Another number makes a save invalid. Without the field there are none and nothing is owed, as in all cities before, and a city like that leaves it out. Fallen trees are in `transportation3R.incidents` like all that is in the way on streets, with the kind `hazard` and names that start with `tree:`. Storms are not saved, as they follow from the seed of the map. See [Storms](RSK01_STORMS.md).

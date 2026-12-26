@@ -20,10 +20,12 @@ pub enum Strain {
     Supply,
     /// Streets nearby are loud.
     Noise,
+    /// The air is dirty.
+    Air,
 }
 
 /// In the order in which they are declared.
-pub const STRAINS: [Strain; 7] = [
+pub const STRAINS: [Strain; 8] = [
     Strain::Money,
     Strain::Debt,
     Strain::Work,
@@ -31,10 +33,11 @@ pub const STRAINS: [Strain; 7] = [
     Strain::Services,
     Strain::Supply,
     Strain::Noise,
+    Strain::Air,
 ];
 
 /// How much of the highest level each can cause. All together are 1.
-const WEIGHTS: [f64; 7] = [0.3, 0.15, 0.15, 0.1, 0.1, 0.1, 0.1];
+const WEIGHTS: [f64; 8] = [0.3, 0.15, 0.15, 0.1, 0.1, 0.1, 0.05, 0.05];
 /// Below this level nobody is under stress, and from `UNBEARABLE` on everyone is.
 const BEARABLE: f64 = 0.2;
 const UNBEARABLE: f64 = 0.6;
@@ -59,7 +62,7 @@ pub struct Stress {
     pub stressed_households: f64,
     pub stressed_people: f64,
     /// How much each strain adds to the levels of all households, as in `STRAINS`.
-    causes: [f64; 7],
+    causes: [f64; 8],
 }
 
 impl Stress {
@@ -101,7 +104,7 @@ impl Stress {
 
     /// Adds households with so many people each. `strains` go from 0 to 1, as in `STRAINS`,
     /// and `relief` is the share that places nearby take away.
-    pub(crate) fn add(&mut self, households: f64, size: f64, strains: [f64; 7], relief: f64) {
+    pub(crate) fn add(&mut self, households: f64, size: f64, strains: [f64; 8], relief: f64) {
         let parts = strains.iter().zip(WEIGHTS);
         let parts = parts.map(|(strain, weight)| clamp01(*strain) * weight * (1.0 - relief));
         let mut level = 0.0;
@@ -147,7 +150,7 @@ pub(crate) fn relief(parks: f64, library: f64) -> f64 {
 mod tests {
     use super::*;
 
-    fn of(strains: [f64; 7], relief: f64) -> Stress {
+    fn of(strains: [f64; 8], relief: f64) -> Stress {
         let mut stress = Stress::default();
         stress.add(10.0, 2.0, strains, relief);
         stress
@@ -155,19 +158,19 @@ mod tests {
 
     #[test]
     fn small_worries_are_bearable_and_many_are_not() {
-        assert_eq!(of([0.0; 7], 0.0).share(), 0.0);
-        assert_eq!(of([0.19; 7], 0.0).share(), 0.0);
-        assert!(of([1.0; 7], 0.3).share() == 1.0);
-        let some = of([0.4; 7], 0.0);
+        assert_eq!(of([0.0; 8], 0.0).share(), 0.0);
+        assert_eq!(of([0.19; 8], 0.0).share(), 0.0);
+        assert!(of([1.0; 8], 0.3).share() == 1.0);
+        let some = of([0.4; 8], 0.0);
         assert!((some.share() - 0.5).abs() < 1e-9);
         assert_eq!(some.stressed_people, some.stressed_households * 2.0);
-        assert!(of([0.4; 7], relief(1.0, 1.0)).share() < some.share());
+        assert!(of([0.4; 8], relief(1.0, 1.0)).share() < some.share());
         assert_eq!(Stress::default().share(), 0.0);
     }
 
     #[test]
     fn the_worst_cause_comes_first() {
-        let causes = of([0.1, 0.0, 1.0, 0.0, 0.0, 0.0, 0.2], 0.0).causes();
+        let causes = of([0.1, 0.0, 1.0, 0.0, 0.0, 0.0, 0.2, 0.0], 0.0).causes();
         let order: Vec<_> = causes.iter().map(|it| it.0).collect();
         assert_eq!(order, [Strain::Work, Strain::Money, Strain::Noise]);
         let sum = causes.iter().fold(0.0, |sum, it| sum + it.1);
