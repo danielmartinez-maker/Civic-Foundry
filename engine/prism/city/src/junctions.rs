@@ -4,6 +4,7 @@
 //! do, however often the network is built again.
 
 use std::cmp::Ordering;
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use prism_domain::cadastre::id_order::{compare_ids, id_key};
@@ -149,8 +150,8 @@ pub struct Junctions {
     /// How many travelers a turn may still let through.
     credits: HashMap<TurnCells, f64>,
     last_steps: HashMap<usize, u64>,
-    /// Everyone in `queues` and `released`.
-    vehicles: HashSet<String>,
+    /// Everyone in `queues` and `released`, with their turn.
+    vehicles: HashMap<String, TurnCells>,
 }
 
 impl Junctions {
@@ -198,7 +199,7 @@ impl Junctions {
             for release in releases.releases {
                 let turn = turn(&release.movement_id)?;
                 let vehicle = release.vehicle_id;
-                if turn[1] != cell || !junctions.vehicles.insert(vehicle.clone()) {
+                if turn[1] != cell || junctions.vehicles.insert(vehicle.clone(), turn).is_some() {
                     return Err(InvalidJunctions);
                 }
                 released.push(Released { vehicle, turn });
@@ -244,11 +245,11 @@ impl Junctions {
                     let next = next(&entry.vehicle_id).ok_or(InvalidJunctions)?;
                     let turn = turn_onto(network, [from, at], next).ok_or(InvalidJunctions)?;
                     let vehicle = entry.vehicle_id.clone();
-                    if self.vehicles.contains(&vehicle) {
+                    if self.vehicles.contains_key(&vehicle) {
                         return Err(InvalidJunctions);
                     }
                     if entry.released {
-                        self.vehicles.insert(vehicle.clone());
+                        self.vehicles.insert(vehicle.clone(), turn);
                         let released = self.released.entry(at).or_default();
                         released.push(Released { vehicle, turn });
                         released.sort_by(|a, b| compare_ids(&a.vehicle, &b.vehicle));
@@ -462,9 +463,10 @@ impl Junctions {
 
     /// Lets a vehicle wait to make a turn, unless it already waits somewhere.
     pub fn enqueue(&mut self, turn: TurnCells, vehicle: Queued) {
-        if !self.vehicles.insert(vehicle.vehicle.clone()) {
+        if self.vehicles.contains_key(&vehicle.vehicle) {
             return;
         }
+        self.vehicles.insert(vehicle.vehicle.clone(), turn);
         let queue = self.queues.entry(turn).or_default();
         let place = queue.partition_point(|other| other.order(&vehicle).is_le());
         queue.insert(place, vehicle);
@@ -472,22 +474,26 @@ impl Junctions {
 
     /// Takes a vehicle away, because it has left or is gone.
     pub fn remove(&mut self, vehicle: &str) {
-        if !self.vehicles.remove(vehicle) {
+        let Some(turn) = self.vehicles.remove(vehicle) else {
             return;
+        };
+        if let Entry::Occupied(mut queue) = self.queues.entry(turn) {
+            queue.get_mut().retain(|queued| queued.vehicle != vehicle);
+            if queue.get().is_empty() {
+                queue.remove();
+            }
         }
-        self.queues.retain(|_, queue| {
-            queue.retain(|queued| queued.vehicle != vehicle);
-            !queue.is_empty()
-        });
-        self.released.retain(|_, released| {
-            released.retain(|released| released.vehicle != vehicle);
-            !released.is_empty()
-        });
+        if let Entry::Occupied(mut released) = self.released.entry(turn[1]) {
+            released.get_mut().retain(|it| it.vehicle != vehicle);
+            if released.get().is_empty() {
+                released.remove();
+            }
+        }
     }
 
     /// Whether a vehicle waits here or may go.
     pub fn holds(&self, vehicle: &str) -> bool {
-        self.vehicles.contains(vehicle)
+        self.vehicles.contains_key(vehicle)
     }
 
     /// The junctions with vehicles, by position.
@@ -752,6 +758,35 @@ mod tests {
         junctions.remove("east");
         assert_eq!(next(&mut junctions, &network, &mut tick), ["south"]);
         assert!((40..70).contains(&tick));
+    }
+
+    #[test]
+    fn vehicles_can_be_taken_away_while_they_wait_and_once_they_may_go() {
+        let network = crossing(RoadKind::Local);
+        let mut junctions = Junctions::default();
+        junctions
+            .set_control(&network, 4, Control::Roundabout)
+            .unwrap();
+        for (way, name) in FROM_ALL_SIDES.into_iter().zip(["a", "b", "c", "d"]) {
+            junctions.enqueue(way, car(name, 0));
+        }
+        junctions.enqueue(FROM_ALL_SIDES[0], car("e", 1));
+        junctions.remove("b");
+        junctions.remove("nobody");
+        let mut tick = 0;
+        assert_eq!(next(&mut junctions, &network, &mut tick), ["a", "c", "d"]);
+        for name in ["c", "a", "d"] {
+            assert!(junctions.holds(name));
+            junctions.remove(name);
+            assert!(!junctions.holds(name));
+        }
+        assert_eq!(junctions.queue_length(4), 1);
+        assert_eq!(next(&mut junctions, &network, &mut tick), ["e"]);
+        junctions.remove("e");
+        assert!(junctions.busy(&network).is_empty());
+        // A vehicle that left can come back.
+        junctions.enqueue(FROM_ALL_SIDES[1], car("a", 2));
+        assert_eq!(junctions.queue_length(4), 1);
     }
 
     /// How many travelers get through the crossing in a while if each way is always busy.

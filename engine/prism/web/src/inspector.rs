@@ -332,6 +332,7 @@ impl App {
         self.edited();
         self.tell(result);
         self.show_inspector();
+        self.show_panel();
         focus_first(focus);
     }
 

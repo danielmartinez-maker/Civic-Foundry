@@ -373,16 +373,12 @@ impl App {
             page::set_class(&tab, "active", is_open);
             page::set_attribute(&tab, "aria-expanded", &is_open.to_string());
         }
+        self.show_panel();
         match name {
-            Some("city") => {
-                self.show_street_counts();
-                self.show_mood();
-            }
             Some("budget") => {
                 self.show_books();
                 self.taxes_opened();
             }
-            Some("news") => self.show_newspapers(),
             Some("search") => {
                 self.search();
                 page::focus("#search");
