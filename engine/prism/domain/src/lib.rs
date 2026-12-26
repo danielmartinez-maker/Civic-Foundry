@@ -25,6 +25,7 @@ pub mod households;
 pub mod js_math;
 pub mod libraries;
 pub mod math;
+pub mod mobility;
 pub mod obstructions;
 pub mod parity;
 pub mod parking;

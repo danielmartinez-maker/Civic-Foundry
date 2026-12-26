@@ -27,6 +27,7 @@ use crate::hotels::SavedHotels;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use crate::js_math::MAX_SAFE_INTEGER;
 use crate::libraries::SavedLibrary;
+use crate::mobility::SavedMobility;
 use crate::obstructions::{SavedObstructions, SavedWear};
 use crate::parking::SavedParking;
 use crate::petitions::SavedPetitions;
@@ -293,6 +294,9 @@ pub struct SavedCity {
     /// The last years, the oldest first. Absent before the first ended.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wealth: Vec<SavedWealthYear>,
+    /// Absent before the first household moved to another income group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mobility: Option<SavedMobility>,
     /// Absent if firms pay no tax on profits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profit_tax: Option<SavedProfitTax>,
@@ -1524,6 +1528,7 @@ pub struct ImportedCity {
     pub reconstruction: Option<SavedReconstruction>,
     pub evictions: Option<SavedEvictions>,
     pub wealth: Vec<SavedWealthYear>,
+    pub mobility: Option<SavedMobility>,
     pub profit_tax: Option<SavedProfitTax>,
     pub rent_assistance: Option<SavedRentAssistance>,
     pub rent_limit: Option<SavedRentLimit>,
@@ -1820,6 +1825,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         reconstruction: save.reconstruction,
         evictions: save.evictions,
         wealth: save.wealth,
+        mobility: save.mobility,
         profit_tax: save.profit_tax,
         rent_assistance: save.rent_assistance,
         rent_limit: save.rent_limit,

@@ -617,6 +617,10 @@ Nobody owns stress, and nothing of it is saved. `City::stress` in `engine/prism/
 
 `City::wealth` in `engine/prism/city/src/city/wealth.rs` works out who is poor and how incomes and savings are spread, from `Households`, `Market` and the share of people with work. It changes nothing. `WealthYears` in `engine/prism/city/src/wealth.rs` owns the numbers of the last ten years, which `City::settle_households` adds at the end of each year. See [Incomes, savings and poverty](SOC01_POVERTY.md).
 
+## Social mobility (SOC-04)
+
+`Mobility` in `engine/prism/city/src/mobility.rs` owns how many households rose and fell this year and last year. Once a month after births and deaths, `City::change_incomes` asks `Households::change_incomes` to move a share of each group to another band, with their savings and debts, and `Residents::change_bands` to count the same people there. Homes and the population stay as they are. `City::chances` only reads work, schools, the college and travel. See [Social mobility](SOC04_MOBILITY.md).
+
 ## Water charges
 
 `WaterCharges` (`engine/prism/city/src/water_charges.rs`) owns the price of water and the money that the treasury has not got yet. The water pass owns what each building gets, and stays the only record of it. After each pass, `city/src/city/water_charges.rs` multiplies readings by the price. `Households` takes the money from savings, and `Ledger` from the cash of firms; both lend what lacks. `budget::settle` credits the sum as "Water charges" once a month. See [Water charges](UTL09_WATER_CHARGES.md).

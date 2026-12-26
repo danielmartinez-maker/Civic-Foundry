@@ -24,4 +24,4 @@ Many small worries together weigh on a household. The game measures them for eve
 
 **Who owns it.** Nobody: `City::stress` in `engine/prism/city/src/city/stress.rs` works it out from what other systems measure. The rules are in `engine/prism/city/src/stress.rs`. Nothing is saved.
 
-**Not there yet.** Social mobility: households do not move to another income group. People do not leave the city because of stress either. In a sample town that nobody helps, 4 of 10 households are in serious trouble after 4 years, but only one or two newcomers arrive each month. If a share of them left each month, large cities would never grow.
+**Not there yet.** People do not leave the city because of stress. In a sample town that nobody helps, 4 of 10 households are in serious trouble after 4 years, but only one or two newcomers arrive each month. If a share of them left each month, large cities would never grow.

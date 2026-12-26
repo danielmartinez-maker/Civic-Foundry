@@ -79,9 +79,12 @@ def check_figures(game, save: dict) -> None:
         expect(panel).to_contain_text(text)
     wealth = page.get_by_test_id("wealth-panel")
     expect(wealth).to_contain_text("a month after paying for the home")
+    mobility = page.get_by_test_id("mobility-panel")
+    for text in ["This year", "households rose", "What people find here"]:
+        expect(mobility).to_contain_text(text)
     stress = page.get_by_test_id("stress-panel")
     expect(stress).to_contain_text("What weighs on people")
-    for part in [wealth, stress]:
+    for part in [wealth, mobility, stress]:
         squeezed = part.evaluate(
             """panel => [...panel.querySelectorAll(".economy-row")]
                 .filter(row => row.firstElementChild.offsetWidth < row.offsetWidth / 2)

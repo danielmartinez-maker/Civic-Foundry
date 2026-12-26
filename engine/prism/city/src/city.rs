@@ -65,6 +65,7 @@ use crate::land_prices::{LandPrices, LotConditions, MarketInput};
 use crate::libraries::{InvalidLibraries, Libraries, LibraryAccess};
 use crate::lots::{Lot, Plots, lot_cell};
 use crate::massing::Drafts;
+use crate::mobility::{InvalidMobility, Mobility};
 use crate::neighborhoods::{CallOutcomes, Neighborhoods, neighborhoods};
 use crate::network::{InvalidTurnBan, Network};
 use crate::obstructions::{InvalidObstructions, Obstructions};
@@ -141,6 +142,7 @@ mod heat_waves;
 mod heritage;
 pub mod insight;
 mod libraries;
+mod mobility;
 pub mod on_street;
 mod opinion;
 mod outlook;
@@ -296,6 +298,8 @@ pub enum CityError {
     Rescue = 52,
     /// Newspapers that cannot be.
     Press = 53,
+    /// Impossible numbers of households that moved to another income group.
+    Mobility = 54,
 }
 
 impl From<P2AError> for CityError {
@@ -493,6 +497,12 @@ impl From<InvalidHeritage> for CityError {
 impl From<InvalidWealth> for CityError {
     fn from(_: InvalidWealth) -> Self {
         Self::Wealth
+    }
+}
+
+impl From<InvalidMobility> for CityError {
+    fn from(_: InvalidMobility) -> Self {
+        Self::Mobility
     }
 }
 
@@ -835,6 +845,7 @@ pub struct City {
     reconstruction: Reconstruction,
     evictions: Evictions,
     wealth_years: WealthYears,
+    mobility: Mobility,
     profit_tax: ProfitTax,
     rent_assistance: RentAssistance,
     rent_limit: RentLimit,
@@ -1169,6 +1180,7 @@ impl City {
             reconstruction,
             evictions: Evictions::load(saved.evictions, saved.land.tick)?,
             wealth_years: WealthYears::load(saved.wealth, saved.land.tick)?,
+            mobility: Mobility::load(saved.mobility)?,
             profit_tax,
             rent_assistance,
             rent_limit,

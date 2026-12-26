@@ -65,6 +65,7 @@ impl City {
             self.run_property_month(tick);
             self.settle_households(tick, self.employment_rate());
             self.run_life_cycle(tick, self.graduates());
+            self.change_incomes(tick, TICKS_PER_MONTH);
             // People read the papers before they vote.
             self.print_newspapers(tick);
             self.hold_election(tick);
@@ -122,7 +123,7 @@ impl City {
 
     /// How many of those who study can graduate, from 0 to 1. Without pupils there are no
     /// schools to learn at.
-    fn graduates(&self) -> f64 {
+    pub(super) fn graduates(&self) -> f64 {
         if self.schooling.pupils > 0.0 {
             self.schooling.quality
         } else {

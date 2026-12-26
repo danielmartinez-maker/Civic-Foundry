@@ -212,6 +212,7 @@ impl City {
             flood_insurance: self.flood_insurance.saved(|id| names.contains(id)),
             evictions: self.evictions.saved(),
             wealth: self.wealth_years.saved(),
+            mobility: self.mobility.saved(),
             reconstruction: self.reconstruction.saved(|id| names.contains(id)),
             profit_tax: self.profit_tax.saved(),
             rent_assistance: self.rent_assistance.saved(),

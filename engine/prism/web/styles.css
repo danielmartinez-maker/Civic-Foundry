@@ -1605,6 +1605,7 @@ kbd {
 [data-testid="land-housing-panel"] .economy-row,
 [data-testid="households-people-panel"] .economy-row,
 [data-testid="wealth-panel"] .economy-row,
+[data-testid="mobility-panel"] .economy-row,
 [data-testid="stress-panel"] .economy-row,
 [data-testid="real-estate-finance-panel"] .economy-row {
   display: grid;
@@ -1614,6 +1615,7 @@ kbd {
 [data-testid="land-housing-panel"] .economy-row strong,
 [data-testid="households-people-panel"] .economy-row strong,
 [data-testid="wealth-panel"] .economy-row strong,
+[data-testid="mobility-panel"] .economy-row strong,
 [data-testid="stress-panel"] .economy-row strong,
 [data-testid="real-estate-finance-panel"] .economy-row strong {
   text-align: left;
