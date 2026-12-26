@@ -5,6 +5,8 @@ use prism_city::homes::{Band, Tenure};
 use prism_city::households::{ByKind, PeopleSummary, size};
 use prism_domain::households::HouseholdKind;
 
+use crate::inspect::shelter;
+
 use super::rows::{Row, capitalized, household_name, index, integer, money, number, percent};
 use super::rows::{joined, rows_html};
 
@@ -28,6 +30,7 @@ pub fn html(city: &City) -> String {
         ),
         Row::new("Unplaced residents", number(homeless)),
     ];
+    rows.extend(shelter::nights(city).map(|it| Row::new("In shelters", it)));
     rows.extend(kind_rows(&people, &bands));
     rows.extend(breakdown_rows(&people));
     let events = &people.life_cycle;

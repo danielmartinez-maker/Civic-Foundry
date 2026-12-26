@@ -873,6 +873,31 @@ def check_college() -> None:
         expect(page.get_by_test_id("college-course")).to_have_value("Degrees")
 
 
+def check_shelters() -> None:
+    """A player builds a shelter, chooses its beds, and those without a home stay."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        inspector = page.locator("#inspector-content")
+        message = page.locator("#notification")
+        game.call("setSpeed", 0)
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("z")
+        game.call("lookAt", 50, 40)
+        game.click_cell(50, 40)
+        expect(message).to_contain_text("Shelter placed.")
+        game.call("inspect", 50, 40)
+        expect(inspector).to_contain_text("20 beds and 2 staff")
+        is_inside = inspector.evaluate("it => it.scrollWidth <= it.clientWidth")
+        assert is_inside, "the form is wider than the Inspector"
+        page.get_by_test_id("shelter-beds").select_option("40")
+        page.get_by_test_id("shelter-set-beds").click()
+        expect(message).to_contain_text("The shelter has 40 beds now.")
+        save = game.save()
+        assert save["shelters"] == [{"x": 50, "y": 40, "beds": 40}], save["shelters"]
+        game.call("inspect", 50, 40)
+        expect(page.get_by_test_id("shelter-beds")).to_have_value("40")
+
+
 def check_libraries() -> None:
     """A player builds a library, chooses its hours, and residents come to read."""
     with open_game(start="play-living") as game:
@@ -1766,6 +1791,7 @@ def main() -> None:
     check_stadium()
     check_college()
     check_libraries()
+    check_shelters()
     check_heat_wave()
     check_drought()
     check_storms()

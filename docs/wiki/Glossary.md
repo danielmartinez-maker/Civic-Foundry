@@ -210,6 +210,8 @@
 
 **Flood insurance** — a monthly premium of the city, for which insurers repair buildings after floods.
 
+**Shelter** — a building with beds for people who lost their home. They stay in the city while they have a bed, and move into the next home that they can have.
+
 **Rent assistance** — money for renters with low incomes, for a part of what their rent is above a fair share of their income.
 
 **Flood** — weeks in some springs in which rivers and lakes rise and low ground beside them goes under water.

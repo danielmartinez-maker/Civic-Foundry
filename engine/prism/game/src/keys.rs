@@ -211,7 +211,7 @@ mod tests {
                 None => panic!("{key} does nothing"),
             }
         }
-        assert!(pressed("z").is_none(), "a key that the list does not know");
+        assert!(pressed(";").is_none(), "a key that the list does not know");
     }
 
     #[test]

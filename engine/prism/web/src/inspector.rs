@@ -9,7 +9,8 @@ use prism_domain::parking::CurbRule;
 use prism_domain::transit::StopKind;
 use prism_game::inspect::editors::{self, EarthworksDraft, SIGNAL_FIELDS};
 use prism_game::inspect::{
-    self, Inspection, college, controls, festival, journey, library, parcel, property, stadium,
+    self, Inspection, college, controls, festival, journey, library, parcel, property, shelter,
+    stadium,
 };
 use prism_game::panels::escape;
 use prism_game::panels::transit::transfers;
@@ -37,6 +38,7 @@ const FESTIVAL: &str = "#festival-heading";
 const TICKETS: &str = "#stadium-heading";
 const COURSES: &str = "#college-heading";
 const OPENING: &str = "#library-heading";
+const BEDS: &str = "#shelter-heading";
 const FEEDER: &str = r#"[data-testid="alternate-feeder-toggle"]"#;
 
 /// What the Inspector offered. If the city has changed since, the player reads the new
@@ -184,6 +186,7 @@ impl App {
         html += &stadium::tickets(&self.city, at);
         html += &college::courses(&self.city, at);
         html += &library::hours(&self.city, at);
+        html += &shelter::beds(&self.city, at);
         let services = self.city.services();
         if let Some(service) = services.at(at).map(|it| &services.list()[it]) {
             let quotes = [Asset::Building, Asset::Fleet].map(|asset| service.renewal(asset));
@@ -374,6 +377,11 @@ impl App {
             let Some(hours) = hours else { return };
             let result = self.city.set_library_hours(at, hours);
             self.after_edit(library::opened(hours, result), &[OPENING]);
+        } else if name == "shelter-set-beds" {
+            let beds = page::value(r#"[data-testid="shelter-beds"]"#).parse();
+            let Ok(beds) = beds else { return };
+            let result = self.city.set_shelter_beds(at, beds);
+            self.after_edit(shelter::changed(beds, result), &[BEDS]);
         } else if name == "alternate-feeder-toggle" {
             self.switch_feeder(at);
         } else if action == "apply-signal-timing" {
