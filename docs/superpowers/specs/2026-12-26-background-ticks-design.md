@@ -59,7 +59,7 @@ The page shows one city. It is an `Arc<City>` with a count of changes. Only one 
 2. The thread drops the old city it was given, copies the one on show, lets go of it, and plays ticks on its copy until all are played or the time is up, but at least one. It says how many it played. Where it stops changes when the page sees a tick, never what the tick does.
 3. At the next frame the page compares the count. If nothing changed, the new city takes the place of the old one, which goes back with the next job. Ticks that were not played are due again. Then the page does what follows ticks today (`tell_of_crashes`, `follow_works`).
 
-The speed stays part of the city and of saves. The simulation never reads it, so changing it is not a change that throws a job away. The page gives the new city the speed of the moment. At most 16 ticks can be due, or four times the speed if that is less. What is beyond that is dropped, as a frame today never catches up on more than 250 ms.
+The speed stays part of the city and of saves. The simulation never reads it, so changing it is not a change that throws a job away. The page gives the new city the speed of the moment. At most four ticks can be due at normal speed and below, and four times the speed above it, so 16 at the most. What is beyond that is dropped, as a frame today never catches up on more than 250 ms.
 
 ### What moves in the picture
 

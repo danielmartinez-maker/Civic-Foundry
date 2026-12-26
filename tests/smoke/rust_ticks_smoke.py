@@ -68,7 +68,7 @@ def check_same_results(name: str) -> None:
         if at == 8:
             acts.append(("redo", "", [], []))
     told = []
-    with open_game(1000, 700, has_thread=True) as game:
+    with open_game(1000, 700) as game:
         assert game.state()["hasThread"], "there is no thread"
         load(game, save)
         game.call("setSpeed", 4)
@@ -93,7 +93,7 @@ def check_same_results(name: str) -> None:
     accepted = [answer for _, answer, _ in told if "." in answer and "Error" not in answer]
     assert accepted and len(accepted) < len(told), told
 
-    with open_game(1000, 700) as game:
+    with open_game(1000, 700, has_thread=False) as game:
         assert not game.state()["hasThread"]
         load(game, save)
         for act, before in zip(acts, told):
@@ -181,7 +181,7 @@ def check_broken_thread() -> None:
     }
     for how, answer in answers.items():
         prepare = lambda page: page.route(script, answer)
-        with open_game(1000, 700, has_thread=True, prepare=prepare, may_fail=True) as game:
+        with open_game(1000, 700, prepare=prepare, may_fail=True) as game:
             if how == "breaks":
                 # With the first tick, which is lost.
                 game.page.wait_for_function(
@@ -205,7 +205,7 @@ def check_broken_thread() -> None:
 def main() -> int:
     for name in ("builders 1", "businesses", "transit 1"):
         check_same_results(name)
-    with open_game(1000, 700, has_thread=True) as game:
+    with open_game(1000, 700) as game:
         for check in (check_pause, check_load, check_building_without_a_break):
             check(game)
             print(f"{check.__name__}: passed")

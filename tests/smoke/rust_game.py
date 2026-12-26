@@ -180,12 +180,13 @@ class Game:
 @contextmanager
 def open_game(
     width: int = 1680, height: int = 1050, start: str | None = "play", may_fail: bool = False,
-    has_card: bool = False, has_thread: bool = False, prepare=None,
+    has_card: bool = False, has_thread: bool = True, prepare=None,
 ):
     """A city on a page, started with a button of the menu, or with the menu still open.
 
     Fails at the end if the browser reported an error, unless it `may_fail`.
-    3D needs a page that `has_card`. Ticks run on a thread if the page `has_thread`.
+    3D needs a page that `has_card`. Ticks run on a thread, as in the Windows app, unless
+    the page has none.
     `prepare` gets the page before it opens the game.
     """
     if not (GAME / "game").is_dir():

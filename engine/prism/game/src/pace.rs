@@ -7,7 +7,7 @@
 const TICKS_PER_MS: f64 = 0.01;
 /// How long a job on the thread may take, unless frames take longer.
 const LIMIT_MS: f64 = 100.0;
-/// How many ticks can wait for a thread, for each multiple of the normal speed.
+/// How many ticks can wait for a thread at normal speed. More if the city runs faster.
 const MOST_DUE: f64 = 4.0;
 /// After so many jobs in a row were lost to edits, the page plays a tick.
 const MOST_LOST: u32 = 2;
@@ -55,7 +55,7 @@ impl Pace {
         if thread == Thread::None {
             self.share = self.due;
         } else {
-            self.due = self.due.min(MOST_DUE * speed);
+            self.due = self.due.min(MOST_DUE * speed.max(1.0));
             self.share += ticks;
         }
     }
@@ -142,8 +142,8 @@ mod tests {
     }
 
     #[test]
-    fn at_most_four_times_the_speed_is_due() {
-        for (speed, most) in [(1.0, 4), (2.0, 8), (4.0, 16)] {
+    fn at_most_four_ticks_are_due_and_more_at_higher_speeds() {
+        for (speed, most) in [(0.1, 4), (1.0, 4), (2.0, 8), (4.0, 16)] {
             let mut pace = after(60_000.0, speed);
             assert_eq!(sent(pace.next(Thread::Free, FRAME_MS)), most);
         }

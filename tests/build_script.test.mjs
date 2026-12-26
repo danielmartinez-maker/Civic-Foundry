@@ -357,7 +357,7 @@ export class BrowserWindow extends EventEmitter{
     super();
     Object.assign(this.webContents,{
       setWindowOpenHandler:()=>{},isLoadingMainFrame:()=>false,
-      executeJavaScript:async()=>({canvas:true,controls:1,sheets:3,isLoading:false,frames:1})
+      executeJavaScript:async()=>({canvas:true,controls:1,sheets:3,isLoading:false,frames:1,hasThread:true})
     });
   }
   show(){state.shown++}
@@ -402,7 +402,10 @@ for (const smoke of [false, true]) {
       const result = stdout.match(/^CF_PLATFORM_RESULT (.+)$/m)?.[1];
       assert.ok(result, stdout);
       const state = JSON.parse(result);
-      assert.deepEqual(state.switches, ["force_high_performance_gpu"]);
+      assert.deepEqual(state.switches, [
+        "force_high_performance_gpu",
+        "enable-features",
+      ]);
 
       if (smoke) {
         assert.deepEqual(state.dialogs, []);
