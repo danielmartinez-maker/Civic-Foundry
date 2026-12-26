@@ -469,21 +469,32 @@ impl App {
         self.follow_works();
     }
 
-    /// Writes the panels that follow the city, but not with every tick.
+    /// Writes the panel that follows the city, but not with every tick.
     fn show_round(&mut self) {
         let round = Some(self.city.tick / TICKS_PER_ROUND);
         if self.round == round {
             return;
         }
         self.round = round;
-        if self.panel.as_deref() == Some("city") {
-            self.show_street_counts();
-            self.show_mood();
+        self.show_panel();
+    }
+
+    /// Writes what the open panel tells of the city. Closed ones wait until they open: in a
+    /// large city, all of them together take longer than many frames.
+    pub fn show_panel(&mut self) {
+        match self.panel.as_deref() {
+            Some("city") => {
+                self.show_street_counts();
+                self.show_mood();
+            }
+            Some("news") => self.show_newspapers(),
+            Some("transit") => self.show_service(),
+            Some("economy") => {
+                page::write_html("[data-economy-summary]", &economy::html(&self.city));
+            }
+            Some("housing") => self.show_housing(),
+            _ => {}
         }
-        self.show_newspapers();
-        self.show_service();
-        page::write_html("[data-economy-summary]", &economy::html(&self.city));
-        self.show_housing();
     }
 
     fn draw(&mut self, time: f64) {
