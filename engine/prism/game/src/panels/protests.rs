@@ -11,7 +11,7 @@ use super::rows::{Row, percent, rows_html};
 use crate::numbers::grouped;
 
 /// What they call for.
-fn demand(about: Concern) -> &'static str {
+pub(super) fn demand(about: Concern) -> &'static str {
     match about {
         Concern::Work => "work",
         Concern::Homes => "homes that they can pay",
@@ -26,7 +26,7 @@ fn demand(about: Concern) -> &'static str {
     }
 }
 
-fn help(about: Concern) -> &'static str {
+pub(super) fn help(about: Concern) -> &'static str {
     match about {
         Concern::Work => "More shops, offices and factories help.",
         Concern::Homes => "More homes and rent assistance help.",

@@ -2,7 +2,8 @@
 //!
 //! The player stays mayor after a defeat, but the council then watches the money: until the
 //! next election it allows no tax rates above those of election day, and no new bonds.
-//! Voters can lift that, see `referendums`.
+//! Voters can lift that, see `referendums`. So can an opponent who leads the council, see
+//! `opponents`.
 
 use prism_domain::compat::city_save::ByZone;
 use prism_domain::elections::{SavedCampaign, SavedElection};
@@ -10,6 +11,7 @@ use prism_domain::households::{Band, HouseholdKind};
 use prism_world::js_math::{clamp01, round};
 
 use crate::opinion::Opinion;
+use crate::opponents::{Opponent, answer, can_stand, has_topic, relief, stand};
 use crate::referendums::{Referendum, Referendums, raised};
 use crate::taxes::Taxes;
 
@@ -94,6 +96,10 @@ pub struct Elections {
     results: Vec<Election>,
     /// For the next election.
     campaign: Option<Campaign>,
+    /// Who stands against the mayor in it.
+    opponent: Option<Opponent>,
+    /// Who won the last one against the mayor and leads the council.
+    leader: Option<Opponent>,
     /// Since the last election.
     referendums: Referendums,
 }
@@ -103,6 +109,7 @@ impl Elections {
     pub(crate) fn load(
         saved: &[SavedElection],
         referendums: Vec<Referendum>,
+        leader: Option<Opponent>,
         tick: u64,
         taxes: &Taxes,
     ) -> Result<Self, InvalidElections> {
@@ -127,9 +134,13 @@ impl Elections {
         let results = saved.to_vec();
         let mut loaded = Self {
             results,
+            leader,
             ..Self::default()
         };
         let since = loaded.defeat(tick).map(|it| it.tick);
+        if leader.is_some_and(|it| Some(it.tick) != since || !has_topic(&it)) {
+            return Err(InvalidElections);
+        }
         loaded.referendums = Referendums::load(referendums, since, tick)?;
         let limit = loaded.tax_limit(tick);
         let is_allowed = limit.is_none_or(|limit| is_within(taxes.rates(), &limit));
@@ -140,12 +151,18 @@ impl Elections {
     pub(crate) fn with_campaign(
         self,
         campaign: Option<Campaign>,
+        opponent: Option<Opponent>,
         tick: u64,
     ) -> Result<Self, InvalidElections> {
         let is_valid = campaign.is_none_or(|it| {
             it.tick <= tick && is_season(it.tick) && next_after(it.tick) == next_after(tick)
         });
-        let campaigning = Self { campaign, ..self };
+        let is_valid = is_valid && opponent.is_none_or(|it| can_stand(&it, tick));
+        let campaigning = Self {
+            campaign,
+            opponent,
+            ..self
+        };
         is_valid.then_some(campaigning).ok_or(InvalidElections)
     }
 
@@ -153,12 +170,37 @@ impl Elections {
         self.campaign
     }
 
+    /// Who stands against the mayor in the next election.
+    pub fn opponent(&self) -> Option<Opponent> {
+        self.opponent
+    }
+
+    /// Who leads the council until the next election, after a defeat against an opponent.
+    pub fn leader(&self, tick: u64) -> Option<Opponent> {
+        self.defeat(tick).and(self.leader)
+    }
+
+    /// Sees who stands against the mayor, and whether the city got better at what
+    /// opponents talk about.
+    pub(crate) fn review_opponents(&mut self, tick: u64, opinion: &Opinion) {
+        let is_at = |it: &Opponent, level| opinion.of(it.topic).satisfaction >= level;
+        if let Some(it) = &mut self.leader {
+            it.is_answered |= is_at(it, relief(it));
+        }
+        if let Some(it) = &mut self.opponent {
+            it.is_answered |= is_at(it, answer(it));
+        } else {
+            self.opponent = stand(tick, opinion);
+        }
+    }
+
     pub(crate) fn begin_campaign(&mut self, campaign: Campaign) {
         self.campaign = Some(campaign);
     }
 
-    pub(crate) fn end_campaign(&mut self) {
+    pub(crate) fn end_campaigns(&mut self) {
         self.campaign = None;
+        self.opponent = None;
     }
 
     /// Nothing if there never was one.
@@ -179,13 +221,14 @@ impl Elections {
 
     /// Whether the council watches the money, after a defeat.
     pub fn is_defeated(&self, tick: u64) -> bool {
-        self.defeat(tick).is_some()
+        self.defeat(tick).is_some() && !self.leader.is_some_and(|it| it.is_answered)
     }
 
     /// The highest tax rates that the council and voters allow. `None` if it does not
     /// interfere.
     pub fn tax_limit(&self, tick: u64) -> Option<ByZone> {
-        let limit = self.defeat(tick)?.tax_limit?;
+        let defeat = self.defeat(tick).filter(|_| self.is_defeated(tick));
+        let limit = defeat?.tax_limit?;
         Some(raised(&limit, self.referendums.points()))
     }
 
@@ -203,6 +246,7 @@ impl Elections {
 
     /// Counts the votes, unless too few people live here.
     pub(crate) fn hold(&mut self, tick: u64, opinion: &Opinion, rates: &ByZone) {
+        self.leader = None;
         if opinion.adults < FEWEST_ADULTS {
             return;
         }
@@ -216,6 +260,12 @@ impl Elections {
         };
         if !is_won(&result) {
             result.tax_limit = Some(*rates);
+            self.leader = self.opponent.map(|it| Opponent {
+                tick,
+                satisfaction: opinion.of(it.topic).satisfaction,
+                is_answered: false,
+                ..it
+            });
         }
         if self.results.len() == MOST_RESULTS {
             self.results.remove(0);
@@ -329,9 +379,10 @@ mod tests {
         assert!(!text(&city).contains("\"elections\""));
         // Residents forget petitions after they voted.
         let petitions = city.petitions().clone();
+        let topics = city.topics();
         run(&mut city, TICKS_PER_TERM);
         let opinion = city
-            .opinion_with(None, &city.swings(&petitions, city.protests()))
+            .opinion_with(topics, &city.swings(&petitions, city.protests()))
             .city
             .unwrap();
         let result = city.elections().results()[0];
@@ -445,10 +496,11 @@ mod tests {
 
         run(&mut city, TICKS_PER_TERM - 1);
         let petitions = city.petitions().clone();
+        let topics = city.topics();
         run(&mut city, TICKS_PER_TERM);
         // It is over now, so ask how it would be if it were not.
         let voted = city
-            .opinion_with(Some(topic), &city.swings(&petitions, city.protests()))
+            .opinion_with(topics, &city.swings(&petitions, city.protests()))
             .city
             .unwrap();
         let result = city.elections().results()[0];

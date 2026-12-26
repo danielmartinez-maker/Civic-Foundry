@@ -228,6 +228,8 @@
 
 **Heritage** — old buildings that the city protects, so that nobody replaces them.
 
+**Opponent** — somebody who stands against the mayor in the next election and calls for what the city is worst at.
+
 **Financial emergency** — a city that could not pay all its bills for 3 months in a row.
 
 **Compensation** — what the city pays the owner and those inside when it tears down a private building.

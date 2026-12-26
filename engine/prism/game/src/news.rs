@@ -24,7 +24,7 @@ pub struct Item {
 }
 
 /// What players can mute, by the names of alerts without what is only a forecast.
-const KINDS: [(&str, &str); 26] = [
+const KINDS: [(&str, &str); 27] = [
     ("missed-debt-service", "Unpaid debt"),
     ("emergency", "Financial emergencies"),
     ("election-lost", "Lost elections"),
@@ -50,6 +50,7 @@ const KINDS: [(&str, &str); 26] = [
     ("grant-offer", "Offers of grants"),
     ("petition", "Petitions"),
     ("protest", "Protests"),
+    ("opponent", "Opponents in elections"),
     (CRASH, "Crashes"),
 ];
 /// What all crashes are together. Each has a name of its own.

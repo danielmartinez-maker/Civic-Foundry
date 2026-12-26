@@ -687,6 +687,11 @@ def check_campaign() -> None:
         expect(offer).to_contain_text("Campaigns start 6 months before an election.")
         expect(start).to_be_disabled()
         game.step(900 - game.save()["clock"]["tick"])
+        opponent = game.save()["opponent"]
+        assert opponent["tick"] == 900, opponent
+        opinion = page.get_by_test_id("public-opinion")
+        expect(opinion).to_contain_text("stands against you and calls for")
+        expect(opinion).to_contain_text("If nobody stood against you")
         topic = page.get_by_test_id("campaign-topic")
         for name in topic.locator("option").evaluate_all("all => all.map(it => it.value)"):
             topic.select_option(name)
@@ -702,8 +707,10 @@ def check_campaign() -> None:
         assert save["treasury"]["balance"] < cash
         game.load(save)
         assert game.save()["campaign"] == save["campaign"]
+        assert game.save()["opponent"] == opponent
         game.step(300)
         assert "campaign" not in game.save()
+        assert "opponent" not in game.save()
         assert len(game.save()["elections"]) == 1
 
 

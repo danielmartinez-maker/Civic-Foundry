@@ -3,9 +3,11 @@
 use prism_city::city::City;
 use prism_city::elections::{Election, FEWEST_ADULTS, is_won, next_after};
 use prism_city::opinion::Opinion;
+use prism_city::opponents::{answer, relief};
 use prism_city::taxes::{HIGHEST_RATE, TaxRefusal};
 
 use super::escape;
+use super::protests::{demand, help};
 use super::rows::{Row, percent, rows_html};
 use crate::numbers::{grouped, plain};
 
@@ -42,6 +44,64 @@ pub fn council(city: &City) -> Option<String> {
     ))
 }
 
+/// Satisfaction, as panels show it. Goals round up, so that reaching one is enough.
+fn of_100(satisfaction: f64) -> String {
+    plain((satisfaction * 100.0).floor())
+}
+
+fn goal(satisfaction: f64) -> String {
+    plain((satisfaction * 100.0 - 1e-9).ceil())
+}
+
+/// Who stands against the mayor, and what helps. `None` if nobody does.
+pub fn opponent(city: &City, opinion: &Opinion) -> Option<String> {
+    let it = city.elections().opponent()?;
+    let name = city.opponent_name()?;
+    let topic = super::opinion::name(it.topic);
+    if it.is_answered {
+        return Some(format!(
+            "{name} stands against you, but nobody listens: the city got better at {topic}."
+        ));
+    }
+    Some(format!(
+        "{name} stands against you and calls for {}. Voters care more about that now. Satisfaction with {topic} is {} of 100. From {} on, nobody listens to {name}. {}",
+        demand(it.topic),
+        of_100(opinion.of(it.topic).satisfaction),
+        goal(answer(&it)),
+        help(it.topic)
+    ))
+}
+
+/// What the player reads when somebody begins to stand against the mayor.
+pub fn news(city: &City) -> Option<String> {
+    let it = city.elections().opponent().filter(|it| !it.is_answered)?;
+    Some(format!(
+        "{} stands against you in the next election and calls for {}. The City panel says what helps.",
+        city.opponent_name()?,
+        demand(it.topic)
+    ))
+}
+
+/// Who leads the council after a defeat, and when it stops to watch the money.
+fn leader(city: &City, opinion: &Opinion) -> Option<String> {
+    let it = city.elections().leader(city.tick)?;
+    let name = city.council_leader_name()?;
+    let topic = super::opinion::name(it.topic);
+    Some(if it.is_answered {
+        format!(
+            "{name} leads the council. The city got much better at {topic}, so the council does not watch the money any more."
+        )
+    } else {
+        format!(
+            "{name} leads the council and calls for {}. Satisfaction with {topic} is {} of 100. From {} on, the council stops to watch the money. {}",
+            demand(it.topic),
+            of_100(opinion.of(it.topic).satisfaction),
+            goal(relief(&it)),
+            help(it.topic)
+        )
+    })
+}
+
 /// Why the city cannot have some tax rates.
 pub fn why_not_taxed(city: &City, refusal: TaxRefusal) -> String {
     if let (TaxRefusal::Region, Some(floor)) = (refusal, city.region_tax_floor()) {
@@ -72,12 +132,37 @@ pub fn html(city: &City, opinion: &Opinion) -> String {
         share(opinion.votes_for, votes) + " for you",
     );
     let results = city.elections().results().iter().rev().take(SHOWN);
-    let rows: Vec<_> = std::iter::once(poll).chain(results.map(result)).collect();
-    let council = council(city).map(|text| format!(r#"<p role="status">{}</p>"#, escape(&text)));
+    let is_opposed = city
+        .elections()
+        .opponent()
+        .is_some_and(|it| !it.is_answered);
+    let alone = is_opposed
+        .then(|| city.opinion_without_opponent().city)
+        .flatten();
+    let alone = alone.map(|it| {
+        let votes = it.votes_for + it.votes_against;
+        Row::new(
+            "If nobody stood against you",
+            share(it.votes_for, votes) + " for you",
+        )
+    });
+    let rows: Vec<_> = std::iter::once(poll)
+        .chain(alone)
+        .chain(results.map(result))
+        .collect();
+    let texts = [
+        council(city),
+        leader(city, opinion),
+        opponent(city, opinion),
+    ];
+    let texts = texts.into_iter().flatten();
+    let texts: String = texts
+        .map(|text| format!(r#"<p role="status">{}</p>"#, escape(&text)))
+        .collect();
     format!(
         r#"<h4>Elections</h4><p class="legend">{}</p>{}{}"#,
         escape(&next),
-        council.unwrap_or_default(),
+        texts,
         rows_html(&rows)
     )
 }
@@ -99,6 +184,45 @@ mod tests {
     use crate::alerts::alerts;
     use prism_domain::compat::city_save::ByZone;
 
+    fn run(city: &mut City, tick: u64) {
+        while city.tick < tick {
+            city.step().unwrap();
+        }
+    }
+
+    #[test]
+    fn players_read_who_stands_against_them_and_what_helps() {
+        let mut city = City::living().ok().unwrap();
+        let page = |city: &City| html(city, &city.public_opinion().city.unwrap());
+        assert!(!page(&city).contains("against you and calls for"));
+        assert_eq!(news(&city), None);
+        run(&mut city, 900);
+        let name = city.opponent_name().unwrap();
+        let text = page(&city);
+        assert!(
+            text.contains(&format!("{name} stands against you and calls for ")),
+            "{text}"
+        );
+        assert!(text.contains("If nobody stood against you"), "{text}");
+        assert!(news(&city).unwrap().starts_with(&name));
+        assert!(alerts(&city).iter().any(|it| it.name == "opponent"));
+
+        let mut save = serde_json::to_value(city.saved()).unwrap();
+        save["opponent"]["isAnswered"] = true.into();
+        let better = City::load(save.to_string().as_bytes()).ok().unwrap();
+        let text = page(&better);
+        assert!(text.contains("but nobody listens"), "{text}");
+        assert!(!text.contains("If nobody stood against you"), "{text}");
+        assert_eq!(news(&better), None);
+    }
+
+    #[test]
+    fn goals_are_reached_at_the_number_that_players_read() {
+        assert_eq!(goal(0.3), "30");
+        assert_eq!(goal(0.301), "31");
+        assert_eq!(of_100(0.309), "30");
+    }
+
     #[test]
     fn players_read_results_and_what_a_defeat_means() {
         let mut city = City::living().ok().unwrap();
@@ -111,12 +235,15 @@ mod tests {
             industrial: rate,
         };
         city.set_taxes(rates(0.2)).unwrap();
-        while city.tick < 1_200 {
-            city.step().unwrap();
-        }
+        run(&mut city, 1_200);
         let html = page(&city);
         assert!(html.contains("Tick 1,200: lost"), "{html}");
         assert!(html.contains("For 24 months"), "{html}");
+        let name = city.council_leader_name().unwrap();
+        assert!(
+            html.contains(&format!("{name} leads the council and calls for ")),
+            "{html}"
+        );
         let refusal = city.set_taxes(rates(0.25)).unwrap_err();
         assert!(why_not_taxed(&city, refusal).contains("at most 20% for homes"));
         assert!(alerts(&city).iter().any(|it| it.name == "election-lost"));

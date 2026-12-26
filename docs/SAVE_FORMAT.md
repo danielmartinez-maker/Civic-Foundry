@@ -137,6 +137,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Elections.** `elections` lists the results of up to 10 past elections, oldest first: `tick`, `eligible` (adults), `votesFor`, `votesAgainst` and, only after a defeat, the `taxLimit` with the highest rate that the council allows for each zone. A save without it never had an election, and a city without one leaves it out. A save is invalid if a tick is not a multiple of 1,200, does not rise or is later than that of the save, if fewer than 100 adults could vote, if there are more votes than adults, if `taxLimit` is there after a win or missing after a defeat, if a limit is not from 0 to 0.25, or if the tax rates are above a limit that is still in force. See [Elections](POL02_ELECTIONS.md).
 
+<a id="opponents"></a>
+
+**Opponents.** `opponent` is who stands against the mayor in the next election: the `tick` when that began, the `topic`, as for campaigns, the `satisfaction` with it then, from 0 to 1, and `isAnswered`, only if it is true, once the city got better at it. `councilLeader` has the same fields for the opponent who won the last election, with the tick of that election and the satisfaction on that day. Cities without them leave them out. The names follow from the seed of the map and the election, and are not saved. A save is invalid if `opponent` began at a tick that is not possible for a campaign, if `councilLeader` is there without a defeat on its tick that still counts, or if a satisfaction is out of range. Once the council is content, tax rates may be above `taxLimit`. See [Opponents](POL02_OPPONENTS.md).
+
 **Campaigns.** `campaign` is the mayor's campaign for the next election: the `tick` when it began and its `topic`, one of `work`, `homes`, `safety`, `health`, `schools`, `waste`, `supply`, `travel`, `parks` and `taxes`. A city without one leaves it out, and it ends on election day. A save is invalid if the topic is another, or if the tick is later than that of the save, before the last election day, or more than 300 ticks before the next one. See [Election campaigns](POL03_CAMPAIGNS.md).
 
 <a id="referendums"></a>

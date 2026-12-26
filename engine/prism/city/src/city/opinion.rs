@@ -9,6 +9,7 @@ use crate::droughts::comfort;
 use crate::homes::Home;
 use crate::households::members;
 use crate::opinion::{Ballot, Concern, PublicOpinion, Satisfaction, Tally, with_taxes, with_work};
+use crate::opponents::Topics;
 use crate::parks::ParkAccess;
 use crate::petitions::Petitions;
 use crate::press::Press;
@@ -18,12 +19,34 @@ use crate::referendums::Question;
 impl City {
     /// What everyone thinks of the city as it is now.
     pub fn public_opinion(&self) -> PublicOpinion {
-        self.opinion_during(self.elections.campaign().map(|it| it.topic))
+        self.opinion_with(self.topics(), &self.votes_swung())
     }
 
     /// What everyone would think, and vote, with a campaign about something.
     pub fn opinion_during(&self, campaign: Option<Concern>) -> PublicOpinion {
-        self.opinion_with(campaign, &self.votes_swung())
+        let topics = Topics {
+            mayor: campaign,
+            ..self.topics()
+        };
+        self.opinion_with(topics, &self.votes_swung())
+    }
+
+    /// The same, if nobody stood against the mayor.
+    pub fn opinion_without_opponent(&self) -> PublicOpinion {
+        let topics = Topics {
+            opponent: None,
+            ..self.topics()
+        };
+        self.opinion_with(topics, &self.votes_swung())
+    }
+
+    /// What the campaigns before the next election are about now.
+    pub(crate) fn topics(&self) -> Topics {
+        let opponent = self.elections.opponent().filter(|it| !it.is_answered);
+        Topics {
+            mayor: self.elections.campaign().map(|it| it.topic),
+            opponent: opponent.map(|it| it.topic),
+        }
     }
 
     /// The same, but votes are for or against what the mayor asks.
@@ -32,14 +55,13 @@ impl City {
     }
 
     /// The same, if petitions and marches had won and lost these shares of the voters.
-    pub(crate) fn opinion_with(&self, campaign: Option<Concern>, swings: &[f64]) -> PublicOpinion {
-        self.opinion_before(Ballot::Mayor(campaign), swings)
+    pub(crate) fn opinion_with(&self, topics: Topics, swings: &[f64]) -> PublicOpinion {
+        self.opinion_before(Ballot::Mayor(topics), swings)
     }
 
     /// The same, if these were the newspapers.
     pub(super) fn opinion_reading(&self, press: &Press) -> PublicOpinion {
-        let campaign = self.elections.campaign().map(|it| it.topic);
-        self.opinion_among(Ballot::Mayor(campaign), &self.votes_swung(), press)
+        self.opinion_among(Ballot::Mayor(self.topics()), &self.votes_swung(), press)
     }
 
     /// The share of the voters whom petitions and marches won or lost, by district.

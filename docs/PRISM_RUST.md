@@ -164,6 +164,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Public opinion (only this game has that) | `city/src/opinion.rs`, `city/src/city/opinion.rs`, `game/src/panels/opinion.rs` | none |
 | Referendums (only this game has that) | `city/src/referendums.rs`, `city/src/city/elections.rs`, `domain/src/referendums.rs`, `game/src/panels/referendum.rs` | none |
 | Elections and campaigns (only this game has that) | `city/src/elections.rs`, `city/src/city/elections.rs`, `domain/src/elections.rs`, `game/src/panels/elections.rs`, `game/src/panels/campaign.rs` | none |
+| Opponents in elections (only this game has that) | `city/src/opponents.rs`, `city/src/elections.rs`, `city/src/city/elections.rs`, `domain/src/elections.rs`, `game/src/panels/elections.rs` | none |
 | Heat waves (only this game has that) | `city/src/heat_waves.rs`, `city/src/city/heat_waves.rs`, `game/src/panels/weather.rs` | none |
 | Droughts (only this game has that) | `city/src/droughts.rs`, `city/src/city/droughts.rs`, `game/src/panels/drought.rs` | none |
 | Storms (only this game has that) | `city/src/storms.rs`, `city/src/city/storms.rs`, `game/src/panels/storms.rs` | none |

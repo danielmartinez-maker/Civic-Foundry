@@ -58,7 +58,7 @@ Power stations and water plants wear down and can break down. Click one to see i
 
 The City panel shows how many residents approve of the city, in each district and overall, and what bothers them most. The map has a layer for it under Housing. See [Public opinion](docs/POL01_PUBLIC_OPINION.md).
 
-Every 24 months, adults vote for or against the mayor. After a defeat, the council allows no higher taxes and no new bonds until the next election. See [Elections](docs/POL02_ELECTIONS.md). You can ask voters to allow one or the other. See [Referendums](docs/POL05_REFERENDUMS.md). In the six months before, you can pay for a campaign about one topic, which then counts twice when people vote. See [Election campaigns](docs/POL03_CAMPAIGNS.md).
+Every 24 months, adults vote for or against the mayor. After a defeat, the council allows no higher taxes and no new bonds until the next election. See [Elections](docs/POL02_ELECTIONS.md). You can ask voters to allow one or the other. See [Referendums](docs/POL05_REFERENDUMS.md). In the six months before, you can pay for a campaign about one topic, which then counts twice when people vote. See [Election campaigns](docs/POL03_CAMPAIGNS.md). Somebody stands against you with what residents find worst, and leads the council if you lose. See [Opponents](docs/POL02_OPPONENTS.md).
 
 ## Heat waves
 

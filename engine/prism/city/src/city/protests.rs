@@ -48,9 +48,8 @@ impl City {
     pub fn votes_after_march(&self, outcome: Outcome) -> Option<Opinion> {
         self.protests.march()?;
         let protests = self.protests.after(outcome, self.tick);
-        let topic = self.elections.campaign().map(|it| it.topic);
         let swings = self.swings(&self.petitions, &protests);
-        self.opinion_with(topic, &swings).city
+        self.opinion_with(self.topics(), &swings).city
     }
 
     /// Whether a march began in the month that ends at a tick.

@@ -18,6 +18,8 @@ pub enum Event {
     Drought,
     Flu,
     Protest,
+    /// Somebody stands against the mayor.
+    Opponent,
     Growth,
     Decline,
 }

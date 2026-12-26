@@ -643,6 +643,8 @@ Nothing owns public opinion, because nothing stores it. `City::public_opinion` i
 
 `Elections` also owns the campaign for the next election, if there is one. `City::start_campaign` checks everything before `Treasury` pays, and `City::hold_election` ends the campaign after the votes are counted. `City::public_opinion` gives its topic more weight in the votes and nowhere else, and `City::opinion_during` answers the same for a campaign that does not exist, for the panel.
 
+`Elections` also owns who stands against the mayor in the next election, and who leads the council after a defeat. `City::review_opponents` runs at the end of each month, after protests, and asks `opponents.rs` who stands for what and whether the city got better at it. `Elections::is_defeated` is false once the council is content, so `Taxes`, `Bonds` and referendums ask the same authority as before. `City::opinion_without_opponent` answers only for the panel. See [Opponents](POL02_OPPONENTS.md).
+
 `Elections` also owns the `Referendums` since the last election, in `engine/prism/city/src/referendums.rs`. `City::call_referendum` checks everything before `Treasury` pays. `City::hold_referendum` runs at the end of each month, after elections, and counts the votes that `City::opinion_on` works out. `Elections::tax_limit` and `Elections::allow_bonds` then take the answers into account, so `Taxes` and `Bonds` ask the same authority as before. `City::hold_election` forgets all referendums.
 
 ## Heat waves

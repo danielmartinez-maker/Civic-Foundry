@@ -32,4 +32,4 @@ This ends on the next election day, whatever its result: another defeat sets a n
 
 **Saves.** One optional field, without a new format. See [the save format](SAVE_FORMAT.md). In a city from an older save, the first election is on the next multiple of 1,200 ticks.
 
-**Not there yet.** There are no other candidates, parties, coalitions or council votes. The mayor can pay for a [campaign](POL03_CAMPAIGNS.md).
+**Not there yet.** There are no parties, coalitions or council votes. Somebody [stands against the mayor](POL02_OPPONENTS.md), and the council can become content before the next election. The mayor can pay for a [campaign](POL03_CAMPAIGNS.md).

@@ -98,7 +98,7 @@ const PANELS: [(&str, &str, Option<&str>, &str); 47] = [
         "Public opinion",
         "city",
         Some("opinion"),
-        "approval mayor election vote satisfied",
+        "approval mayor election vote satisfied opponent candidate council",
     ),
     ("Goals", "city", Some("goals"), "aims achievements"),
     (

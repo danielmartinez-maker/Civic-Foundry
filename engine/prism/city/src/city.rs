@@ -1134,8 +1134,14 @@ impl City {
             freight_accessibility: traffic_report.job_accessibility,
         };
         let taxes = Taxes::new(finances.tax_rates)?;
-        let elections = Elections::load(&saved.elections, saved.referendums, tick, &taxes)?;
-        let elections = elections.with_campaign(saved.campaign, tick)?;
+        let elections = Elections::load(
+            &saved.elections,
+            saved.referendums,
+            saved.council_leader,
+            tick,
+            &taxes,
+        )?;
+        let elections = elections.with_campaign(saved.campaign, saved.opponent, tick)?;
         let mut city = Self {
             renewal: RenewalReport::default(),
             papers: Papers {
