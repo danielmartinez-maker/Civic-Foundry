@@ -25,11 +25,12 @@ impl City {
 
     /// The share of workers who are not ill.
     pub fn attendance(&self) -> f64 {
-        if self.flu.is_there() {
-            1.0 - self.flu_report().sick_workers
+        let flu = if self.flu.is_there() {
+            self.flu_report().sick_workers
         } else {
-            1.0
-        }
+            0.0
+        };
+        (1.0 - flu) * (1.0 - self.long_illness.lost_work())
     }
 
     pub(super) fn spread_flu(&mut self, tick: u64) {

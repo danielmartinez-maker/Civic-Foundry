@@ -12,9 +12,9 @@ use prism_game::panels::housing::Sample;
 use prism_game::panels::hud::Hud;
 use prism_game::panels::{
     air, bonds, budget, carbon, climate, drought, earthquakes, economy, evictions, finance,
-    flood_insurance, floods, flu, goals, housing, inspections, lines, minimum_wage, mobility,
-    opinion, oversight, people, policy, press, profit_tax, protests, rent_assistance, rent_limit,
-    rescue, sewage, storms, stress, transit, water, wealth, weather,
+    flood_insurance, floods, flu, goals, housing, inspections, lines, long_illness, minimum_wage,
+    mobility, opinion, oversight, people, policy, press, profit_tax, protests, rent_assistance,
+    rent_limit, rescue, sewage, storms, stress, transit, water, wealth, weather,
 };
 use prism_game::scene;
 use prism_game::scene::art::Sheet;
@@ -60,6 +60,8 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         flu::html(city),
         goals::html(city),
         flu::vaccinations(city),
+        long_illness::html(city),
+        long_illness::checkups(city),
         finance::html(city),
         Hud::of(city).lines(),
         budget::depot_reserve(city),

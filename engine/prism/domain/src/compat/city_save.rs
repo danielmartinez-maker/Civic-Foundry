@@ -29,6 +29,7 @@ use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use crate::inspections::SavedInspections;
 use crate::js_math::MAX_SAFE_INTEGER;
 use crate::libraries::SavedLibrary;
+use crate::long_illness::SavedLongIllness;
 use crate::minimum_wage::MinimumWage;
 use crate::mobility::SavedMobility;
 use crate::obstructions::{SavedObstructions, SavedWear};
@@ -270,6 +271,9 @@ pub struct SavedCity {
     /// Absent if crews never stood by in storms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storm_crews: Option<SavedStormCrews>,
+    /// Absent before the first month ends, and without check-ups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub long_illness: Option<SavedLongIllness>,
     /// Absent if nobody is ill or immune, and nobody is vaccinated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flu: Option<SavedFlu>,
@@ -1563,6 +1567,7 @@ pub struct ImportedCity {
     pub minimum_wage: Option<MinimumWage>,
     pub storm_crews: Option<SavedStormCrews>,
     pub flu: Option<SavedFlu>,
+    pub long_illness: Option<SavedLongIllness>,
     pub goals: Option<SavedGoals>,
     pub grants: Option<SavedGrants>,
     pub petitions: Option<SavedPetitions>,
@@ -1895,6 +1900,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         minimum_wage: save.minimum_wage,
         storm_crews: save.storm_crews,
         flu: save.flu,
+        long_illness: save.long_illness,
         goals: save.goals,
         grants: save.grants,
         petitions: save.petitions,

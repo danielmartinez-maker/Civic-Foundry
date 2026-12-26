@@ -228,6 +228,7 @@ impl City {
             press: self.press.saved(),
             public_homes: self.public_homes.saved(self.world.terrain().grid.width),
             flu: self.flu.saved(self.world.terrain().grid.width),
+            long_illness: (self.long_illness).saved(self.world.terrain().grid.width),
             goals: self.goals.saved(),
             grants: self.grants.saved(),
             petitions: self.petitions.saved(),

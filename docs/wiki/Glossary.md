@@ -228,6 +228,8 @@
 
 **Minimum wage** — how much more firms have to pay people with low incomes than they would by themselves.
 
+**Long-term illness** — an illness that stays, such as asthma or diabetes. A doctor nearby keeps it under control.
+
 **Heritage** — old buildings that the city protects, so that nobody replaces them.
 
 **Opponent** — somebody who stands against the mayor in the next election and calls for what the city is worst at.

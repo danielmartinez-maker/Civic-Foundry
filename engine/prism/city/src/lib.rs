@@ -44,6 +44,7 @@ pub mod inspections;
 pub mod junctions;
 pub mod land_prices;
 pub mod libraries;
+pub mod long_illness;
 pub mod lots;
 pub mod maps;
 pub mod massing;

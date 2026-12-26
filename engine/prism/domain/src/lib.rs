@@ -26,6 +26,7 @@ pub mod households;
 pub mod inspections;
 pub mod js_math;
 pub mod libraries;
+pub mod long_illness;
 pub mod math;
 pub mod minimum_wage;
 pub mod mobility;

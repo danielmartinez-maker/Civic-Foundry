@@ -93,10 +93,11 @@ impl City {
         homes
     }
 
-    /// How many residents clinics have to be ready for. Those under stress count more.
+    /// How many residents clinics have to be ready for. Those under stress and the ill count
+    /// more.
     pub(super) fn future_patients(&self) -> u64 {
         let stressed = self.stress().0.stressed_people;
-        (self.population + stressed * MORE_PATIENTS) as u64
+        (self.population + stressed * MORE_PATIENTS + self.extra_patients()) as u64
     }
 }
 
@@ -160,7 +161,7 @@ mod tests {
     fn people_under_stress_need_doctors_more_often() {
         let city = town(600);
         let stressed = city.stress().0.stressed_people;
-        let expected = city.population() + stressed * MORE_PATIENTS;
+        let expected = city.population() + stressed * MORE_PATIENTS + city.extra_patients();
         assert!(stressed > 2.0);
         assert_eq!(city.future_patients(), expected as u64);
     }

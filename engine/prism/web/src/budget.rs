@@ -197,6 +197,8 @@ impl App {
             "[data-vaccinations]",
             if is_offered { OFFERED } else { "none" },
         );
+        let is_offered = self.city.long_illness().has_checkups();
+        page::set_value("[data-checkups]", if is_offered { OFFERED } else { "none" });
         let is_public = self.city.press().is_public();
         let has_auditors = self.city.oversight().has_auditors();
         page::set_value("[data-auditors]", if has_auditors { PAID } else { "none" });
@@ -419,6 +421,8 @@ impl App {
             self.rule_evictions(field);
         } else if field.has_attribute("data-vaccinations") {
             self.set_vaccinations(field);
+        } else if field.has_attribute("data-checkups") {
+            self.set_checkups(field);
         } else if field.has_attribute("data-auditors") {
             self.pay_auditors(field);
         } else if field.has_attribute("data-books") {
@@ -522,6 +526,19 @@ impl App {
             "Clinics and hospitals vaccinate people each autumn and winter."
         } else {
             "The city no longer pays for vaccinations."
+        };
+        self.say(text, Mood::Good);
+    }
+
+    fn set_checkups(&mut self, field: &Element) {
+        let offered = page::value_of(field) == OFFERED;
+        self.city.offer_checkups(offered);
+        self.edited();
+        self.show_mood();
+        let text = if offered {
+            "Clinics and hospitals check all residents near them."
+        } else {
+            "The city no longer pays for check-ups."
         };
         self.say(text, Mood::Good);
     }

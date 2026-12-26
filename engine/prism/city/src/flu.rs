@@ -397,7 +397,8 @@ mod tests {
             report.sick > 5.0 && report.sick_workers > 0.02,
             "{report:?}"
         );
-        assert!((city.attendance() - (1.0 - report.sick_workers)).abs() < 1e-9);
+        let others = 1.0 - city.long_illness().lost_work();
+        assert!((city.attendance() - (1.0 - report.sick_workers) * others).abs() < 1e-9);
         let homes = city.residents().housed().keys();
         let worst = homes
             .map(|it| it.address.cell)

@@ -23,6 +23,7 @@ pub mod housing;
 pub mod hud;
 pub mod inspections;
 pub mod lines;
+pub mod long_illness;
 pub mod minimum_wage;
 pub mod mobility;
 pub mod opinion;

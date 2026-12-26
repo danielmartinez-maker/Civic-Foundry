@@ -26,6 +26,8 @@ pub enum ServiceView {
     Heat,
     /// Who has the flu.
     Flu,
+    /// Who has an illness that stays.
+    Illness,
     /// What the worst flood puts under water.
     Floods,
     /// Which buildings an earthquake would harm the most.
@@ -57,6 +59,7 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
         ServiceView::Parks => return parks(city),
         ServiceView::Heat => return heat(city),
         ServiceView::Flu => return flu(city),
+        ServiceView::Illness => return illness(city),
         ServiceView::Floods => return floods(city),
         ServiceView::Earthquakes => return earthquakes(city),
         ServiceView::Condition => return condition(city),
@@ -76,6 +79,7 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
             | ServiceView::Parks
             | ServiceView::Heat
             | ServiceView::Flu
+            | ServiceView::Illness
             | ServiceView::Floods
             | ServiceView::Earthquakes
             | ServiceView::Condition
@@ -156,6 +160,21 @@ fn flu(city: &City) -> Overlay {
     });
     Overlay {
         legend: "Residents with flu: 0% healthy → 25% or more are ill.".to_owned(),
+        marks: marks.collect(),
+    }
+}
+
+/// Homes by how many have an illness that stays. The color tells how healthy they are.
+fn illness(city: &City) -> Overlay {
+    let marks = city
+        .patients_at_home()
+        .into_iter()
+        .map(|(cell, here)| Mark {
+            value: known_share(1.0 - 4.0 * here.share()),
+            ..Mark::share(cell, here.share())
+        });
+    Overlay {
+        legend: "Residents with a long-term illness: 0% healthy → 25% or more are ill.".to_owned(),
         marks: marks.collect(),
     }
 }

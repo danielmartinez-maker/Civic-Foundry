@@ -66,6 +66,7 @@ use crate::junctions::{
 };
 use crate::land_prices::{LandPrices, LotConditions, MarketInput};
 use crate::libraries::{InvalidLibraries, Libraries, LibraryAccess};
+use crate::long_illness::{InvalidLongIllness, LongIllness};
 use crate::lots::{Lot, Plots, lot_cell};
 use crate::massing::Drafts;
 use crate::mobility::{InvalidMobility, Mobility};
@@ -153,6 +154,7 @@ mod heritage;
 pub mod insight;
 mod inspections;
 mod libraries;
+mod long_illness;
 pub mod minimum_wage;
 mod mobility;
 pub mod on_street;
@@ -322,6 +324,8 @@ pub enum CityError {
     Inspections = 57,
     /// Fraud, a scandal or distrust that cannot be.
     Oversight = 58,
+    /// Ill people where nobody can live, more than there are, or an impossible bill.
+    LongIllness = 59,
 }
 
 impl From<P2AError> for CityError {
@@ -648,6 +652,12 @@ impl From<InvalidGrants> for CityError {
     }
 }
 
+impl From<InvalidLongIllness> for CityError {
+    fn from(_: InvalidLongIllness) -> Self {
+        Self::LongIllness
+    }
+}
+
 impl From<InvalidFlu> for CityError {
     fn from(_: InvalidFlu) -> Self {
         Self::Flu
@@ -905,6 +915,7 @@ pub struct City {
     press: Press,
     public_homes: PublicHomes,
     flu: Flu,
+    long_illness: LongIllness,
     goals: Goals,
     grants: Grants,
     petitions: Petitions,
@@ -1096,6 +1107,7 @@ impl City {
         let rescue = Rescue::load(saved.rescue, saved.land.tick)?;
         let rent_limit = RentLimit::load(saved.rent_limit, grid, saved.land.tick)?;
         let flu = Flu::load(saved.flu, &world)?;
+        let long_illness = LongIllness::load(saved.long_illness, &world)?;
         let goals = Goals::load(saved.goals, saved.land.tick)?;
         let grants = Grants::load(saved.grants, saved.land.tick)?;
         let festivals = Festivals::load(saved.festivals, &parks, &world, saved.land.tick)?;
@@ -1264,6 +1276,7 @@ impl City {
             press,
             public_homes,
             flu,
+            long_illness,
             goals,
             grants,
             petitions,
@@ -2198,6 +2211,7 @@ impl City {
                 + self.flood_barriers.settle()
                 + self.flood_premium(self.flood_insurance.in_force())
                 + self.flu.settle()
+                + self.long_illness.settle()
                 + self.reconstruction.settle()
                 + self.rent_assistance.settle()
                 + self.stadium_upkeep()

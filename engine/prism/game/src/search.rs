@@ -86,7 +86,7 @@ const TOOL_WORDS: [(&str, &str); 34] = [
 ];
 
 /// The title, the panel, the part of it and other words.
-const PANELS: [(&str, &str, Option<&str>, &str); 50] = [
+const PANELS: [(&str, &str, Option<&str>, &str); 52] = [
     ("City", "city", None, "overview"),
     (
         "Difficulty",
@@ -200,6 +200,18 @@ const PANELS: [(&str, &str, Option<&str>, &str); 50] = [
         "river lake water barriers disaster",
     ),
     ("Flu", "city", Some("flu"), "sick illness health"),
+    (
+        "Long-term illness",
+        "city",
+        Some("long-illness"),
+        "sick chronic asthma diabetes health air stress",
+    ),
+    (
+        "Check-ups",
+        "city",
+        Some("checkups"),
+        "prevention doctor clinic health ill",
+    ),
     ("Vaccinations", "city", Some("vaccinations"), "flu health"),
     (
         "On the streets",
@@ -330,7 +342,7 @@ const PANELS: [(&str, &str, Option<&str>, &str); 50] = [
 ];
 
 /// The title as the page has it, the kind of layer, the name of the view and other words.
-const LAYERS: [(&str, Layer, &str, &str); 43] = [
+const LAYERS: [(&str, Layer, &str, &str); 44] = [
     (
         "Congestion",
         Layer::Traffic,
@@ -360,6 +372,12 @@ const LAYERS: [(&str, Layer, &str, &str); 43] = [
     ("Parks within a walk", Layer::Service, "parks", "green"),
     ("Heat risk", Layer::Service, "heat", "heat wave cooling"),
     ("Flu", Layer::Service, "flu", "sick illness"),
+    (
+        "Long-term illness",
+        Layer::Service,
+        "illness",
+        "sick chronic health",
+    ),
     ("Flood risk", Layer::Service, "floods", "river lake water"),
     (
         "Dirty air",

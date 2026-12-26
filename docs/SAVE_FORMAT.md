@@ -91,6 +91,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Minimum wage.** `minimumWage` is `tenPercent`, `twentyPercent` or `thirtyPercent`: how much more people with low incomes earn with their work than firms would pay by themselves. Other values make a save invalid. Without the field firms can pay what they want, as in all cities before. See [Minimum wages](SOC01_MINIMUM_WAGE.md).
 
+<a id="long-illness"></a>
+
+**Long-term illness.** `longIllness` has `buildings`, with the place `x` and `y` of each residential building and the share `ill` of its residents, from 0 to 1. `lostWork` is the share of all work that was not done because of it at the end of the last month, from 0 to 1. `checkups` is there if the city pays for them, and `owed` has the dollars for them that it has not paid yet. A save is invalid if a place is not on land, a place comes twice, a share is not from 0 to 1, or `owed` is not a number or below 0. Without the field, 5% of all residents are ill until the next month ends. See [Long-term illness](HLT02_LONG_ILLNESS.md).
+
 <a id="heritage"></a>
 
 **Heritage.** `heritage` has `buildings`, which are the protected ones. Each has the place `x` and `y` of its lot, the tick `since` which it is protected, and `ends` if players chose to end that. `owed` has the dollars for repairs that the city has not paid yet. A save is invalid if there is no finished building at a place, a place comes twice, `since` is in the future, `ends` is not in the 300 ticks after the save, or `owed` is not a number or below 0. Without the field no building is protected.
