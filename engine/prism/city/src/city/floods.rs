@@ -339,3 +339,32 @@ pub(super) mod tests {
         assert_eq!(ruin.condition, 0.0);
     }
 }
+
+#[cfg(test)]
+mod dec26_audit_flood {
+    #[test]
+    fn non_round_ticks_retain_closures_without_recomputing_them() {
+        let mut city = super::tests::before_flood();
+        let tick = city.tick + 21;
+        city.prepare_streets(tick);
+        let old: Vec<_> = city
+            .obstructions
+            .list()
+            .iter()
+            .filter(|row| row.id.starts_with("flood"))
+            .cloned()
+            .collect();
+        assert!(!old.is_empty());
+        for at in tick + 1..tick + 10 {
+            city.prepare_streets(at);
+            let new: Vec<_> = city
+                .obstructions
+                .list()
+                .iter()
+                .filter(|row| row.id.starts_with("flood"))
+                .cloned()
+                .collect();
+            assert_eq!(old, new);
+        }
+    }
+}

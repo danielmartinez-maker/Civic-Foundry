@@ -288,4 +288,27 @@ mod tests {
             assert_eq!(*city.homes(), counted);
         }
     }
+    #[test]
+    fn removing_a_home_refreshes_the_cached_units_between_ticks() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..50 {
+            city.step().unwrap();
+            if city.tick.is_multiple_of(50) {
+                break;
+            }
+        }
+        let prior = city.units();
+        let cell = prior.first().unwrap().address.cell;
+        let tick = city.tick;
+        assert_eq!(
+            city.tear_down(cell),
+            Ok(super::super::Cleared::Building(ZoneKind::Residential))
+        );
+        assert_eq!(city.tick, tick);
+        assert_eq!(city.homes().len(), prior.len() - 1);
+        assert!(!city.homes().iter().any(|home| home.address.cell == cell));
+        assert_eq!(*city.homes(), city.count_units());
+        let reloaded = City::load(&city.save_file().unwrap()).unwrap();
+        assert_eq!(reloaded.homes().len(), prior.len() - 1);
+    }
 }

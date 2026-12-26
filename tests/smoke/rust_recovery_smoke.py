@@ -9,6 +9,7 @@ import time
 from playwright.sync_api import expect
 
 from rust_game import open_game
+from save_regressions import check as check_save_regressions, check_boot_failure
 
 PACKED = "civic-foundry-save-compressed"
 PLAIN = "civic-foundry-save-v7"
@@ -173,3 +174,8 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+    with open_game(width=1100, height=700) as game:
+        check_save_regressions(game)
+    print("Save and UI regressions passed")
+    check_boot_failure()
+    print("Startup recovery regressions passed")

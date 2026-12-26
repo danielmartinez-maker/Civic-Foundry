@@ -72,6 +72,10 @@ fn element_of(event: &Event) -> Option<Element> {
 
 pub fn wire(app: &Shared) -> Result<(), JsValue> {
     let canvas = app.borrow().canvas.clone();
+    let menu: Element = page::find("#city-menu").ok_or("no city chooser")?;
+    on(app, &menu, "cancel", |app: &mut App, _: &Event| {
+        app.start_preview_city()
+    })?;
     on(app, &canvas, "pointerdown", App::pointer_down)?;
     on(app, &canvas, "pointermove", App::pointer_move)?;
     on(app, &canvas, "pointerleave", App::pointer_left)?;
@@ -91,6 +95,16 @@ pub fn wire(app: &Shared) -> Result<(), JsValue> {
     })?;
     let keys = |app: &mut App, event: &KeyboardEvent| {
         let target = element_of(event);
+        // A held activation key must not answer a second slot question.
+        if event.repeat()
+            && matches!(event.key().as_str(), "Enter" | " ")
+            && target
+                .as_ref()
+                .is_some_and(|it| it.has_attribute("data-slot-do"))
+        {
+            event.prevent_default();
+            return;
+        }
         let dialog = target
             .as_ref()
             .and_then(|it| page::closest::<Element>(it, "dialog"));

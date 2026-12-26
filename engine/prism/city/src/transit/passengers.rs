@@ -168,15 +168,28 @@ impl Queues {
     }
 
     /// Changes the plans of everyone who waits, and returns those who give up, in
-    /// the order they came. Nobody goes to another platform.
+    /// the order they came. A changed boarding direction changes platforms.
     pub(super) fn replan(&mut self, mut replan: impl FnMut(&mut Cohort) -> bool) -> Vec<Cohort> {
         // The game goes on with the queues in this order.
         self.list.sort_by_cached_key(|queue| queue.platform.name());
         let mut stranded = Vec::new();
+        let mut moved = Vec::new();
         for queue in &mut self.list {
-            stranded.extend(queue.cohorts.extract_if(.., |cohort| !replan(cohort)));
+            let platform = queue.platform;
+            for mut cohort in std::mem::take(&mut queue.cohorts) {
+                if !replan(&mut cohort) {
+                    stranded.push(cohort);
+                } else if Platform::of(&cohort.leg) == platform {
+                    queue.cohorts.push(cohort);
+                } else {
+                    moved.push(cohort);
+                }
+            }
         }
         self.list.retain(|queue| !queue.cohorts.is_empty());
+        for cohort in moved {
+            self.add(cohort);
+        }
         stranded.sort_by(|a, b| a.order().cmp(&b.order()));
         stranded
     }

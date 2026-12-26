@@ -133,6 +133,7 @@ pub fn read(app: &Shared, field: &Element) {
     state.slots.is_busy = true;
     state.reset_slots();
     state.storage.forget_loads();
+    let token = state.storage.load_token();
     page::write(NOTE, "Reading the file…");
     drop(state);
     let app = app.clone();
@@ -142,6 +143,9 @@ pub fn read(app: &Shared, field: &Element) {
             return;
         };
         state.slots.is_busy = false;
+        if token != state.storage.load_token() {
+            return;
+        }
         page::write(NOTE, "");
         match city {
             Err(text) => tell(&mut state, &text),

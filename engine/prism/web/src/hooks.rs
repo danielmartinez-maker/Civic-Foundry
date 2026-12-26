@@ -175,7 +175,9 @@ impl Handle {
         let cells = [index(from)?, index(to)?];
         let App { city, undo, .. } = &mut *app;
         let result = undo.use_tool(city, spec, cells);
-        app.edited();
+        if result.is_ok() {
+            app.edited();
+        }
         app.show_undo();
         Ok(result?)
     }

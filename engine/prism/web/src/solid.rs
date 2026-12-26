@@ -5,7 +5,7 @@ use js_sys::futures::spawn_local;
 use prism_city::city::City;
 use prism_game::overlays::View as Layer;
 use prism_game::scene::camera::{Camera as FlatCamera, Point};
-use prism_game::scene::charts::plan;
+use prism_game::scene::charts::{Fabric, plan};
 use prism_game::scene::daylight::{Daylight, hour};
 use prism_game::scene::palette::Colors;
 use prism_game::tools::Tool;
@@ -66,7 +66,7 @@ struct OwnLayer {
     view: Option<Layer>,
     colors: Colors,
     /// The parcel to show the edge of.
-    parcel: Option<String>,
+    parcel: Option<(String, Fabric)>,
     /// Also without a parcel, the division of land is a layer.
     is_on: bool,
     is_always_day: bool,
@@ -118,8 +118,10 @@ impl Solid {
             return;
         }
         let plan = layer.is_on.then(|| {
-            let parcel = layer.parcel.as_deref();
-            let parcel = parcel.and_then(|it| city.parcels().get_parcel(it));
+            let parcel = layer
+                .parcel
+                .as_ref()
+                .and_then(|(id, fabric)| Some((city.parcels().get_parcel(id)?, *fabric)));
             let light = if layer.is_always_day {
                 Daylight::NOON
             } else {
@@ -360,7 +362,7 @@ impl App {
         let layer = OwnLayer {
             view: self.view,
             colors: self.colors,
-            parcel: self.parcel.clone(),
+            parcel: self.parcel.clone().zip(self.fabric),
             is_on: has_view || self.city.flood().is_some(),
             is_always_day: self.is_always_day || has_view,
         };
@@ -380,7 +382,6 @@ impl App {
         }
         solid.follow(&self.city, self.edits, marks);
         solid.cover(&self.city, self.edits, layer);
-        solid.view.drive(share);
         let density = page::window().device_pixel_ratio().clamp(1.0, DENSEST);
         let density = density.min(f64::from(LARGEST) / width.max(height));
         let size = [width, height].map(|it| (it * density).round().max(1.0) as u32);
@@ -394,6 +395,7 @@ impl App {
         if solid.drawn == now && !self.needs_frame {
             return;
         }
+        solid.view.drive(share);
         let light = Light::at(hour);
         if solid
             .screen
@@ -538,6 +540,7 @@ impl Solid {
             "isFlying": self.flight.is_some(),
             "things": things,
             "moving": moving,
+            "poseBuilds": self.view.pose_builds(),
             "vehicles": self.view.vehicles().map(|(name, at)| (name, [at.x, -at.y])).collect::<std::collections::BTreeMap<_, _>>(),
             "layerCells": self.view.overlay.cells.chunks(4).filter(|it| it[3] > 0).count(),
             "layerCorners": self.view.overlay.count(),
