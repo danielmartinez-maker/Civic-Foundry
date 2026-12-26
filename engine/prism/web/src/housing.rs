@@ -1,13 +1,15 @@
 //! The panel for homes and those who live there.
 
+use prism_city::rent_assistance::Help;
 use prism_domain::compat::city_save::SavedPolicy;
 use prism_domain::js_math::round;
 use prism_game::numbers::plain;
 use prism_game::panels::housing::{self, Sample};
-use prism_game::panels::{finance, people, policy};
-use web_sys::HtmlInputElement;
+use prism_game::panels::{finance, people, policy, rent_assistance};
+use web_sys::{Element, HtmlInputElement};
 
 use crate::app::App;
+use crate::hud::Mood;
 use crate::page;
 
 const PIN: &str = r#"[data-testid="pin-housing-baseline"]"#;
@@ -28,7 +30,27 @@ impl App {
         page::write_html(r#"[data-testid="households-people-panel"]"#, &html);
         let html = finance::html(&self.city);
         page::write_html(r#"[data-testid="real-estate-finance-panel"]"#, &html);
+        page::write("[data-rent-status]", &rent_assistance::status(&self.city));
         self.compare_housing();
+    }
+
+    /// Changes the help with rents to what a field says.
+    pub fn set_rent_assistance(&mut self, field: &Element) {
+        let (help, text) = match page::value_of(field).as_str() {
+            "half" => (
+                Help::Half,
+                "Renters with low incomes get half of what their rent is too high.",
+            ),
+            "full" => (
+                Help::Full,
+                "Renters with low incomes get all that their rent is too high, up to $400.",
+            ),
+            _ => (Help::None, "Renters get no help with the rent."),
+        };
+        self.city.assist_renters(help);
+        self.edited();
+        self.show_housing();
+        self.say(text, Mood::Good);
     }
 
     /// Shows the form for policies with those of the city.

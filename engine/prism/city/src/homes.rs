@@ -9,6 +9,7 @@ use serde::Deserialize;
 
 use crate::building_types::{Definition, Intensity};
 use crate::lots::lot_cell;
+use crate::rent_assistance::{Help, aid};
 
 pub use prism_domain::households::{Band, Tenure};
 
@@ -219,15 +220,35 @@ pub struct Offer {
     /// Residents who fit.
     pub capacity: f64,
     pub monthly_cost: f64,
+    /// What the city pays of it for people with low incomes.
+    aid: f64,
     quality: f64,
 }
 
 impl Offer {
+    /// What people of a band pay each month.
+    pub fn cost_for(&self, band: Band) -> f64 {
+        match band {
+            Band::Lower => self.monthly_cost - self.aid,
+            Band::Middle | Band::Upper => self.monthly_cost,
+        }
+    }
+
+    /// Whether it costs people of a band more than a fair share of their income.
+    pub(crate) fn burdens(&self, band: Band) -> bool {
+        BandProfile::of(band).is_burdened(self.cost_for(band))
+    }
+
+    /// As `BandProfile::affordability`, for people of a band.
+    pub fn affordability(&self, band: Band) -> f64 {
+        BandProfile::of(band).affordability(self.cost_for(band))
+    }
+
     /// How much people of a band like it, from 0 to 1.
     pub fn score(&self, band: Band, wanted: Tenure) -> f64 {
         let profile = BandProfile::of(band);
         clamp01(
-            0.55 * profile.affordability(self.monthly_cost)
+            0.55 * self.affordability(band)
                 + 0.3 * self.quality
                 + 0.15 * profile.preference(wanted, self.tenure),
         )
@@ -293,6 +314,15 @@ impl Market {
         interest_rate: f64,
         buildings: Vec<(Address, &'static Definition, Quote)>,
     ) -> Result<Self, InvalidMarket> {
+        Self::with_aid(interest_rate, buildings, Help::None)
+    }
+
+    /// The city helps people with low incomes to pay their rent.
+    pub fn with_aid(
+        interest_rate: f64,
+        buildings: Vec<(Address, &'static Definition, Quote)>,
+        help: Help,
+    ) -> Result<Self, InvalidMarket> {
         let is_price = |value: f64| value.is_finite() && value >= 0.0;
         let mut buildings = buildings;
         buildings.sort_by_key(|(address, ..)| *address);
@@ -316,6 +346,10 @@ impl Market {
                 monthly_cost: match tenure {
                     Tenure::Renter => quote.asking_rent,
                     Tenure::Owner => purchase.monthly_cost,
+                },
+                aid: match tenure {
+                    Tenure::Renter => aid(help, quote.asking_rent),
+                    Tenure::Owner => 0.0,
                 },
                 quality: quote.quality.score(),
             })
@@ -366,7 +400,11 @@ fn rank(offers: &[Offer], band: Band, wanted: Tenure) -> Vec<(f64, usize)> {
     let mut ranked: Vec<_> = scores.zip(0..).collect();
     ranked.sort_by(|(a_score, a), (b_score, b)| {
         let best_first = b_score.total_cmp(a_score);
-        best_first.then_with(|| offers[*a].monthly_cost.total_cmp(&offers[*b].monthly_cost))
+        best_first.then_with(|| {
+            offers[*a]
+                .cost_for(band)
+                .total_cmp(&offers[*b].cost_for(band))
+        })
     });
     ranked
 }

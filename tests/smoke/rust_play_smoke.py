@@ -1559,6 +1559,26 @@ def check_bonds(game) -> None:
     page.get_by_test_id("tab-budget").click()
 
 
+def check_rent_assistance(game) -> None:
+    """Players help renters with low incomes and see what that costs."""
+    page = game.page
+    page.get_by_test_id("tab-housing").click()
+    status = page.get_by_test_id("rent-status")
+    expect(status).to_contain_text("a month")
+    assert "rentAssistance" not in game.save()
+    help_with = page.get_by_test_id("rent-assistance")
+    help_with.select_option("half")
+    expect(page.locator("#notification")).to_contain_text("get half of what their rent is too high")
+    save = game.save()
+    assert save["rentAssistance"] == {"help": "half", "owed": 0}
+    game.load(save)
+    expect(help_with).to_have_value("half")
+    help_with.select_option("none")
+    expect(page.locator("#notification")).to_contain_text("Renters get no help")
+    assert "rentAssistance" not in game.save()
+    page.get_by_test_id("tab-housing").click()
+
+
 def check_profit_tax(game) -> None:
     """Players set a tax on profits and see who would pay."""
     page = game.page
@@ -1727,6 +1747,7 @@ def main() -> None:
         check_bonds(game)
         check_water_charges(game)
         check_profit_tax(game)
+        check_rent_assistance(game)
         check_breakdowns(game)
         check_saves(game)
         check_road_alerts(game)

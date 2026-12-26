@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use super::City;
 use crate::droughts::comfort;
-use crate::homes::{BandProfile, Home};
+use crate::homes::Home;
 use crate::households::members;
 use crate::opinion::{Ballot, Concern, PublicOpinion, Satisfaction, Tally, with_taxes, with_work};
 use crate::parks::ParkAccess;
@@ -97,14 +97,12 @@ impl City {
         let cell = home.address.cell;
         let mut known = [None; 10];
         let mut set = |concern: Concern, value| known[concern as usize] = value;
-        let cost = self.market.offer(home.address, home.tenure);
-        let cost = cost.map(|it| it.monthly_cost);
+        let offer = self.market.offer(home.address, home.tenure);
         let quality = self.quality.get(&cell);
         let supplied = self.supply.buildings.get(&cell);
 
         set(Concern::Work, Some(with_work(self.employment_rate())));
-        let afford = |cost| BandProfile::of(home.band).affordability(cost);
-        set(Concern::Homes, cost.map(afford));
+        set(Concern::Homes, offer.map(|it| it.affordability(home.band)));
         let safety = quality.map(|it| (it.fire_safety + it.police_safety) / 2.0);
         set(Concern::Safety, safety);
         set(Concern::Health, quality.map(|it| it.healthcare_access));

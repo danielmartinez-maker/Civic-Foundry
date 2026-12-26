@@ -24,6 +24,7 @@ pub mod petitions;
 pub mod policy;
 pub mod profit_tax;
 pub mod referendum;
+pub mod rent_assistance;
 pub mod rows;
 pub mod storms;
 pub mod transit;

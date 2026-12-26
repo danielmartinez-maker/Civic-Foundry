@@ -34,6 +34,7 @@ use crate::property::{
     SavedPlanning, SavedProperty, SavedPropertyLedger,
 };
 use crate::referendums::SavedReferendum;
+use crate::rent_assistance::SavedRentAssistance;
 use crate::stadium::SavedStadium;
 use crate::storm_crews::SavedStormCrews;
 use crate::tolls::SavedTolls;
@@ -273,6 +274,9 @@ pub struct SavedCity {
     /// Absent if firms pay no tax on profits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profit_tax: Option<SavedProfitTax>,
+    /// Absent if the city does not help with rents.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rent_assistance: Option<SavedRentAssistance>,
     /// Absent if there are no libraries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub libraries: Option<Vec<SavedLibrary>>,
@@ -1458,6 +1462,7 @@ pub struct ImportedCity {
     pub flood_barriers: Option<SavedFloodBarriers>,
     pub flood_insurance: Option<SavedFloodInsurance>,
     pub profit_tax: Option<SavedProfitTax>,
+    pub rent_assistance: Option<SavedRentAssistance>,
     pub libraries: Vec<SavedLibrary>,
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
@@ -1744,6 +1749,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         flood_barriers: save.flood_barriers,
         flood_insurance: save.flood_insurance,
         profit_tax: save.profit_tax,
+        rent_assistance: save.rent_assistance,
         water_charges: save.water_charges,
         cooling_centers: save.cooling_centers,
         difficulty: save.difficulty,
