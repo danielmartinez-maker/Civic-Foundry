@@ -21,6 +21,7 @@ mod slots;
 mod solid;
 mod sound;
 mod storage;
+mod ticks;
 mod transit;
 
 use prism_city::city::City;
@@ -29,10 +30,17 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen(start)]
 pub fn start() -> Result<(), JsValue> {
-    std::panic::set_hook(Box::new(|panic| {
+    // The thread for ticks opens the same module, but has no page.
+    let has_page = web_sys::window().is_some();
+    std::panic::set_hook(Box::new(move |panic| {
         web_sys::console::error_1(&panic.to_string().into());
-        hud::show_stopped();
+        if has_page {
+            hud::show_stopped();
+        }
     }));
+    if !has_page {
+        return Ok(());
+    }
     let root: web_sys::Element = page::find("#app").ok_or("no place for the game")?;
     reading::Reading::kept().show();
     root.set_inner_html(include_str!("page.html"));

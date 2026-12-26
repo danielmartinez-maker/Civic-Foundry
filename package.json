@@ -26,7 +26,7 @@
     "verify:full": "npm run verify && npm run test:smoke:portable",
     "dev": "python -m http.server 5173 -d dist",
     "desktop": "npm run build && electron desktop/main.mjs",
-    "test:smoke": "python tests/smoke/rust_play_smoke.py && python tests/smoke/rust_recovery_smoke.py",
+    "test:smoke": "python tests/smoke/rust_play_smoke.py && python tests/smoke/rust_recovery_smoke.py && python tests/smoke/rust_ticks_smoke.py",
     "desktop:icon": "python tools/render_app_icon.py",
     "desktop:dir": "npm run desktop:icon && electron-builder --win --x64 --dir",
     "desktop:dist": "npm run desktop:icon && electron-builder --win --x64",

@@ -21,6 +21,8 @@ const MESSAGE_MS: i32 = 2_800;
 /// Below this, a bar warns.
 const LOW: f64 = 0.5;
 const NEWS_COUNT: &str = "[data-news-count]";
+pub const THREAD_BROKEN: &str =
+    "Simulation paused after an error. You can still save this city, or let it run on.";
 pub const BROKEN: &str = "Simulation paused after an error. Use Load to restore your last save.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

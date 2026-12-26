@@ -17,6 +17,11 @@ GAME = Path(os.environ.get("CIVIC_FOUNDRY_GAME", ROOT / "dist")).resolve()
 ORIGIN = "http://civic.test"
 # Browsers only offer graphics cards to pages from safe places, which this name is.
 CARD_ORIGIN = "http://localhost"
+# With these, browsers let a page from a safe place share memory with a thread.
+ISOLATED = {
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Embedder-Policy": "require-corp",
+}
 # An emulated graphics card, which says nothing about speed.
 CARD = [
     "--enable-unsafe-webgpu",
@@ -90,7 +95,12 @@ def serve(route) -> None:
         return
     kind = "application/wasm" if path.suffix == ".wasm" else mimetypes.guess_type(path.name)[0]
     route.fulfill(
-        status=200, body=path.read_bytes(), content_type=kind or "application/octet-stream",
+        status=200, body=path.read_bytes(),
+        headers={
+            "Content-Type": kind or "application/octet-stream",
+            # Elsewhere browsers complain about them.
+            **(ISOLATED if route.request.url.startswith(CARD_ORIGIN) else {}),
+        },
     )
 
 
@@ -170,12 +180,13 @@ class Game:
 @contextmanager
 def open_game(
     width: int = 1680, height: int = 1050, start: str | None = "play", may_fail: bool = False,
-    has_card: bool = False,
+    has_card: bool = False, has_thread: bool = False, prepare=None,
 ):
     """A city on a page, started with a button of the menu, or with the menu still open.
 
     Fails at the end if the browser reported an error, unless it `may_fail`.
-    3D needs a page that `has_card`.
+    3D needs a page that `has_card`. Ticks run on a thread if the page `has_thread`.
+    `prepare` gets the page before it opens the game.
     """
     if not (GAME / "game").is_dir():
         raise RuntimeError(f"there is no build of the game in Rust in {GAME}")
@@ -193,8 +204,10 @@ def open_game(
             "console",
             lambda message: errors.append(message.text) if message.type == "error" else None,
         )
-        origin = CARD_ORIGIN if has_card else ORIGIN
+        origin = CARD_ORIGIN if has_card or has_thread else ORIGIN
         page.route(origin + "/**", serve)
+        if prepare:
+            prepare(page)
         page.goto(origin + "/")
         page.wait_for_function(
             "() => window.__civicApp && JSON.parse(window.__civicApp.state()).sheets > 0",
