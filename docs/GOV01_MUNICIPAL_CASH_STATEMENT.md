@@ -5,3 +5,5 @@ In **Budget → Recent cash audit**, open **Municipal cash statement**. Open the
 The latest operating settlement is displayed separately: due, paid, and unpaid base and transit operating costs. This is one settlement, not the accumulation for the cash window; the fields default to zero before any settlement.
 
 There are no separate funds, new spending controls, or forecasts. Historical entries are categorized only by the current exact recorded reason and expected sign. Statement refresh never posts a transaction and does not change Save V33.
+
+Roundabout construction belongs to capital construction, and rebuilding a power station for a different energy source belongs to maintenance and renewals. Operating credit includes public-home rents when reconciling collected recurring income. These descriptions do not change the journal, bond capacity or settlement.

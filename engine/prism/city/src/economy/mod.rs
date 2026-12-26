@@ -13,9 +13,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use prism_domain::compat::city_save::SavedBusinesses;
 use prism_domain::economy::{
-    CargoStatus, Commodity, Employment, Financials, FirmStatus, FirmZone, SavedAccounts,
-    SavedCargo, SavedCargoToken, SavedEconomy, SavedFinancials, SavedFirm, SavedFirms,
-    SavedGateway, SavedInventories, SavedStock, SavedTrade, SavedUnemployment, Stock, Trouble,
+    CargoStatus, Commodity, Employment, Financials, FirmStatus, FirmZone, OrderStatus,
+    SavedAccounts, SavedCargo, SavedCargoToken, SavedEconomy, SavedFinancials, SavedFirm,
+    SavedFirms, SavedGateway, SavedInventories, SavedStock, SavedTrade, SavedUnemployment, Stock,
+    Trouble,
 };
 use prism_domain::js_math::{MAX_SAFE_INTEGER, is_safe_integer};
 use prism_world::drainage::Grid;
@@ -249,18 +250,35 @@ impl Economy {
             shipment.number.0 < self.next_shipment
                 && is_known(shipment.from)
                 && is_known(shipment.to)
-                && order.is_some_and(Order::is_active)
+                && order.is_some_and(|order| {
+                    order.status == OrderStatus::Dispatched
+                        && order.shipment == Some(shipment.number)
+                        && order.destination == shipment.to
+                        && order.commodity == shipment.commodity
+                        && order.quantity == shipment.quantity
+                        && order
+                            .exporter
+                            .is_none_or(|from| shipment.from == Partner::Firm(from))
+                })
         });
         let sent = trucks.iter().map(|truck| cargo_of(&truck.shipment));
-        let sent: HashMap<_, _> = sent
+        let mut sent: HashMap<_, _> = sent
             .map(|token| (token.shipment_id.clone(), token))
             .collect();
         let has_all_cargo = sent.len() == trucks.len()
             && cargo.len() == trucks.len()
             && cargo
                 .iter()
-                .all(|cargo| sent.get(&cargo.token.shipment_id) == Some(&cargo.token));
+                .all(|cargo| sent.remove(&cargo.token.shipment_id).as_ref() == Some(&cargo.token));
+        // A dispatched order must have exactly one live shipment. Inactive orders
+        // retain historical assignment IDs, so do not require trucks for them.
+        let dispatched = self
+            .orders
+            .active()
+            .filter(|order| order.status == OrderStatus::Dispatched)
+            .count();
         (1..=MAX_SAFE_INTEGER as u64).contains(&self.next_shipment)
+            && dispatched == trucks.len()
             && are_orders_known
             && are_trucks_known
             && has_all_cargo
