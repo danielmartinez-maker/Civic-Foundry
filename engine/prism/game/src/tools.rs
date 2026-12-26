@@ -269,6 +269,7 @@ pub fn apply(city: &mut City, tool: Tool, cell: usize) -> Result<(), &'static st
             Ok(_) => Ok(()),
             Err(ClearRefusal::Nothing) => Err("nothing to bulldoze"),
             Err(ClearRefusal::Protected) => Err("the building is protected"),
+            Err(ClearRefusal::InsufficientFunds) => Err("insufficient funds"),
             Err(ClearRefusal::RequiredFrontage) => Err("road is required frontage"),
             Err(ClearRefusal::Survey(refusal)) => Err(survey_refusal(&refusal)),
         },

@@ -249,20 +249,8 @@ impl City {
         let mut improvements: HashMap<&str, f64> = HashMap::new();
         let standing = self.buildings.standing();
         for (building, tenancy) in standing.iter().zip(tenancies) {
-            let Some(typology) = Typology::by_id(&building.typology_id) else {
+            let Some(worth) = self.worth_of(building, tenancy, land_use) else {
                 continue;
-            };
-            let Some(place) = self.place_of(building, tenancy, land_use) else {
-                continue;
-            };
-            let is_built = building.status != BuildingStatus::Construction
-                && building.gross_floor_area_m2 > 0.0;
-            let worth = if is_built {
-                let state = &building.lifecycle;
-                let backlog = state.maintenance_backlog;
-                value(building, typology, &place, state.condition, backlog)
-            } else {
-                0.0
             };
             let part = worth / building.parcel_ids.len() as f64;
             for parcel in &building.parcel_ids {
@@ -289,6 +277,32 @@ impl City {
             Some(round(worth * 100.0) / 100.0)
         });
         self.property.land = land;
+    }
+
+    /// What a building is worth without its land. `None` if nobody knows.
+    fn worth_of(&self, building: &Building, tenancy: &Tenancy, land_use: &LandUse) -> Option<f64> {
+        let typology = Typology::by_id(&building.typology_id)?;
+        let place = self.place_of(building, tenancy, land_use)?;
+        let is_built =
+            building.status != BuildingStatus::Construction && building.gross_floor_area_m2 > 0.0;
+        if !is_built {
+            return Some(0.0);
+        }
+        let state = &building.lifecycle;
+        let backlog = state.maintenance_backlog;
+        Some(value(building, typology, &place, state.condition, backlog))
+    }
+
+    /// What the finished building in a cell is worth now without its land. If a building
+    /// stands on several cells, each has the same part of it.
+    pub(super) fn worth_at(&self, cell: usize) -> Option<f64> {
+        let on_standing = self.lots_of_standing().ok()?;
+        let (&position, cells) = on_standing.iter().find(|it| it.1.contains(&cell))?;
+        let building = &self.buildings.standing()[position];
+        let tenancies = self.tenancies().ok()?;
+        let land_use = self.land_use(self.person_accessibility()).ok()?;
+        let worth = self.worth_of(building, &tenancies[position], &land_use)?;
+        Some(worth / cells.len() as f64)
     }
 
     /// Takes land off the market that nobody built on or sold.

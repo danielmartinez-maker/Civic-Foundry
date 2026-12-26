@@ -133,6 +133,8 @@ mod tests {
 
     /// Tears down homes until some of the residents have none.
     fn lose_homes(city: &mut City) {
+        // Their owners get money for the homes.
+        city.treasury.credit(1e6, "Test".to_owned());
         while city.residents().homeless() < 5.0 {
             let buildings = city.buildings().on_lots().iter();
             let mut homes = buildings.filter(|it| it.1.definition.zone == ZoneKind::Residential);

@@ -175,6 +175,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Cities without money (only this game has that) | `city/src/rescue.rs`, `city/src/city/rescue.rs`, `city/src/bonds.rs`, `domain/src/rescue.rs`, `game/src/panels/rescue.rs` | none |
 | Newspapers (only this game has that) | `city/src/press.rs`, `city/src/city/press.rs`, `city/src/opinion.rs`, `domain/src/press.rs`, `game/src/panels/press.rs` | none |
 | Household stress (only this game has that) | `city/src/stress.rs`, `city/src/city/stress.rs`, `game/src/panels/stress.rs` | none |
+| Compensation for private buildings (only this game has that) | `city/src/compensation.rs`, `city/src/city/compensation.rs`, `game/src/preview.rs` | none |
 | Evictions (only this game has that) | `city/src/evictions.rs`, `city/src/city/evictions.rs`, `city/src/households.rs`, `city/src/residents.rs`, `domain/src/evictions.rs`, `game/src/panels/evictions.rs` | none |
 | Incomes, savings and poverty (only this game has that) | `city/src/wealth.rs`, `city/src/city/wealth.rs`, `city/src/households.rs`, `domain/src/wealth.rs`, `game/src/panels/wealth.rs`, `game/src/overlays/housing.rs` | none |
 | Floods (only this game has that) | `city/src/floods.rs`, `city/src/city/floods.rs`, `domain/src/flood_barriers.rs`, `game/src/panels/floods.rs` | none |

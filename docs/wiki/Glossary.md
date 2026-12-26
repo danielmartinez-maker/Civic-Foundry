@@ -226,6 +226,8 @@
 
 **Financial emergency** — a city that could not pay all its bills for 3 months in a row.
 
+**Compensation** — what the city pays the owner and those inside when it tears down a private building.
+
 **Public books** — papers of the city that everyone can read, so that reporters find fewer secrets.
 
 **Poor household** — one that has too little left for its other needs after it paid for its home.

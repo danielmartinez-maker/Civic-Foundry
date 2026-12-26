@@ -4,6 +4,7 @@ use prism_city::bonds::{BOND_ISSUE, EARLY_REPAYMENT};
 use prism_city::budget::{DEBT_SERVICE, Grade, operating_credit};
 use prism_city::city::City;
 use prism_city::college;
+use prism_city::compensation::COMPENSATION;
 use prism_city::elections::CAMPAIGN;
 use prism_city::festivals::{FESTIVAL, TICKETS};
 use prism_city::grants::{FIRST_PART, PAID_BACK, SECOND_PART};
@@ -189,7 +190,7 @@ impl Category {
                 Self::CapitalReceipts
             }
             PAID_BACK if is_debit => Self::CapitalReceipts,
-            public_homes::CONSTRUCTION if is_debit => Self::CapitalWorks,
+            public_homes::CONSTRUCTION | COMPENSATION if is_debit => Self::CapitalWorks,
             _ if is_debit && is_construction(reason) => Self::CapitalWorks,
             _ if is_debit && is_renewal(reason) => Self::Renewals,
             _ => Self::Unclassified,

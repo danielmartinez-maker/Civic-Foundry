@@ -595,6 +595,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `Rescue` in `engine/prism/city/src/rescue.rs` owns for how many months in a row the city could not pay its bills, what it owes the region, and when it last refused to pay its bonds. `City::run_city_round` pays the region before the bills and notes each settlement. `City::set_taxes` and `City::bond_offer` ask it for the conditions, and `City::opinion_before` for the voters that a default lost. The bonds stay with `Bonds`, the cash with `Treasury`. See [Cities without money](GOV06_RESCUE.md).
 
+## Compensation for private buildings (LAW-03)
+
+`City::compensation` in `engine/prism/city/src/city/compensation.rs` says what the city pays to tear down a private building. It takes the worth from the same rule as the land market in `city/src/city/renewal.rs`. `City::clear` is the only place that charges it, after everything that can refuse the edit and before anything changes. The money leaves `Treasury`, and goes to the owner in the property `Ledger` if they have an account. The preview in `game/src/preview.rs` tries the edit on a copy and writes no rule of its own. See [Compensation for private buildings](LAW03_COMPENSATION.md).
+
 ## Household stress (SOC-04)
 
 Nobody owns stress, and nothing of it is saved. `City::stress` in `engine/prism/city/src/city/stress.rs` works it out from the incomes, savings and debts in `Households`, the costs of homes, the quality of services, the supply, travel, noise, parks and libraries. `City::run_services` reads it to say how many patients come, and `City::run_life_cycle` to say how many children are born. See [Household stress](SOC04_STRESS.md).

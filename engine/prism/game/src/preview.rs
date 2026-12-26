@@ -123,7 +123,14 @@ fn what(before: &City, after: &City, spec: &ToolSpec, cells: [usize; 2]) -> Stri
             let beds = after.shelters().at(at).unwrap_or(0);
             format!("{label}, {beds} beds")
         }
-        Tool::Bulldoze => format!("Remove {}", removed(before, after, at)),
+        Tool::Bulldoze => {
+            let price = before.compensation(at).unwrap_or_default();
+            let parts = [(price.worth, "the owner"), (price.moving, "moving")];
+            let parts = parts.into_iter().filter(|it| it.0 > 0.0);
+            let parts = parts.map(|(amount, what)| format!(", {} for {what}", money(amount)));
+            let parts: String = parts.collect();
+            format!("Remove {}{parts}", removed(before, after, at))
+        }
         _ => label.to_owned(),
     }
 }
@@ -328,6 +335,14 @@ mod tests {
         tools::drag(&mut city, spec("park-pocket"), [park, park]).unwrap();
         assert_eq!(text(&city, "bulldoze", park), "Remove pocket park: free");
         let home = *city.buildings().on_lots().keys().next().unwrap();
-        assert!(text(&city, "bulldoze", home).ends_with(" building: free"));
+        let price = city.compensation(home).unwrap();
+        let shown = format!(
+            " building, {} for the owner, {} for moving: {}",
+            money(price.worth),
+            money(price.moving),
+            money(price.total())
+        );
+        let told = text(&city, "bulldoze", home);
+        assert!(told.ends_with(&shown), "{told}");
     }
 }
