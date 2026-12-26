@@ -16,7 +16,7 @@ Each may use those below it, and never the other way.
 | `world` | Ground, water, climate and geography |
 | `domain` | Saves and their old formats, parcels, polygons, mathematics, and types that the others share |
 
-`art` makes the models for Blender, and `bundle` prepares the page's program.
+`art` makes the models for Blender, and `bundle` prepares the page's program. Childcare centers live in `city/src/childcare.rs`; see [Childcare](HOU04_CHILDCARE.md).
 
 ## The 3D view
 

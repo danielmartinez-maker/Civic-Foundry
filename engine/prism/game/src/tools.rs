@@ -40,6 +40,7 @@ pub enum Tool {
     College,
     Library,
     Shelter,
+    Childcare,
     Stop(StopKind),
     Depot(DepotKind),
     Bulldoze,
@@ -64,7 +65,7 @@ const fn spec(tool: Tool, id: &'static str, label: &'static str, key: char) -> T
 }
 
 /// In the order of the toolbar.
-pub const TOOLS: [ToolSpec; 34] = [
+pub const TOOLS: [ToolSpec; 35] = [
     spec(Tool::Inspect, "inspect", "Inspect", 'I'),
     spec(Tool::Road(RoadKind::Local), "road-local", "Local road", 'R'),
     spec(
@@ -163,6 +164,7 @@ pub const TOOLS: [ToolSpec; 34] = [
     spec(Tool::College, "college", "College", 'X'),
     spec(Tool::Library, "library", "Library", 'V'),
     spec(Tool::Shelter, "shelter", "Shelter", 'Z'),
+    spec(Tool::Childcare, "childcare", "Childcare", '['),
     spec(
         Tool::Park(ParkKind::PocketPark),
         "park-pocket",
@@ -253,6 +255,9 @@ pub fn apply(city: &mut City, tool: Tool, cell: usize) -> Result<(), &'static st
         Tool::Shelter => city
             .place_shelter(x, y)
             .map_err(|refusal| place_refusal(refusal, "no more shelters")),
+        Tool::Childcare => city
+            .place_childcare(x, y)
+            .map_err(|refusal| place_refusal(refusal, "no more childcare centers")),
         Tool::Stop(kind) => city
             .place_stop(kind, x, y)
             .map_err(|refusal| place_refusal(refusal, "transit stop ID space exhausted")),

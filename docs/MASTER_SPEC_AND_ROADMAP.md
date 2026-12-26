@@ -104,7 +104,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | HOU-01 | AVAILABLE | - | - | - | - | Formation, partnership, separation; migration | - |
 | HOU-02 | AVAILABLE | - | - | - | - | household income and spending linked to ledger; age-specific housing preferences | - |
 | HOU-03 | AVAILABLE | - | - | - | - | labor and service demand; monthly histories | - |
-| HOU-04 | CLAIMED | 91439 | Grok | 2026-12-26T03:59:27Z | cursor/hou-04-91439-childcare-058f | Childcare: players build childcare centers with places for children. A child without a place keeps a parent from looking for work, so the labor market has fewer workers. Optional save field, no new format. Owns a new city module, its game tool, inspector and housing texts, tests and docs. Retirement already happens in the life cycle; pensions and other retirement income remain HOU-04. | - |
+| HOU-04 | REVIEW | 91439 | Grok | 2026-12-26T03:59:27Z | cursor/hou-04-91439-childcare-058f | Childcare: players build childcare centers with places for children. A child without a place keeps a parent from looking for work, so the labor market has fewer workers. Optional save field, no new format. Owns a new city module, its game tool, inspector and housing texts, tests and docs. Retirement already happens in the life cycle; pensions and other retirement income remain HOU-04. | - |
 | HOU-05 | AVAILABLE | - | - | - | - | inheritance; demographic projections | - |
 | PER-01 | AVAILABLE | - | - | - | - | P2 persistent person identity and authoritative household membership; P3 employment and commute assignments | - |
 | PER-02 | AVAILABLE | - | - | - | - | P4 activity schedules and trip generation; P5 individual health, education and needs | - |

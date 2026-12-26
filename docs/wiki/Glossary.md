@@ -214,6 +214,8 @@
 
 **Shelter** — a building with beds for people who lost their home. They stay in the city while they have a bed, and move into the next home that they can have.
 
+**Childcare** — a center with places for children. A household with a child who has no place keeps one adult from looking for work.
+
 **City homes** — homes that the city builds, owns and lets to people with low incomes. Those without a home come first.
 
 **Rent assistance** — money for renters with low incomes, for a part of what their rent is above a fair share of their income.

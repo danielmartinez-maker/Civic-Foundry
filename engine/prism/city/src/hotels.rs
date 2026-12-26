@@ -358,6 +358,17 @@ mod tests {
     fn visitors_fill_hotels_spend_money_and_are_no_residents() {
         let mut with = living();
         let mut without = living();
+        // Children without a place keep parents from work, and shops then sell less.
+        for city in [&mut with, &mut without] {
+            let grid = city.world.terrain().grid;
+            let cell = (0..grid.len())
+                .find(|&cell| {
+                    let (x, y) = (cell % grid.width, cell / grid.width);
+                    city.place_childcare(x as f64, y as f64).is_ok()
+                })
+                .expect("room for childcare");
+            city.set_childcare_places(cell, 80).unwrap();
+        }
         let cash = with.treasury.balance();
         let at = hotel(&mut with, HotelKind::Hotel);
         assert_eq!(with.treasury.balance(), cash - 45_000.0);

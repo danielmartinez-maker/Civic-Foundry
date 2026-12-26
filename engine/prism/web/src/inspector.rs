@@ -9,7 +9,7 @@ use prism_domain::parking::CurbRule;
 use prism_domain::transit::StopKind;
 use prism_game::inspect::editors::{self, EarthworksDraft, SIGNAL_FIELDS};
 use prism_game::inspect::{
-    self, Inspection, college, controls, festival, journey, library, parcel, property,
+    self, Inspection, childcare, college, controls, festival, journey, library, parcel, property,
     public_homes, shelter, stadium,
 };
 use prism_game::panels::escape;
@@ -39,6 +39,7 @@ const TICKETS: &str = "#stadium-heading";
 const COURSES: &str = "#college-heading";
 const OPENING: &str = "#library-heading";
 const BEDS: &str = "#shelter-heading";
+const PLACES: &str = "#childcare-heading";
 const FEEDER: &str = r#"[data-testid="alternate-feeder-toggle"]"#;
 
 /// What the Inspector offered. If the city has changed since, the player reads the new
@@ -187,6 +188,7 @@ impl App {
         html += &college::courses(&self.city, at);
         html += &library::hours(&self.city, at);
         html += &shelter::beds(&self.city, at);
+        html += &childcare::places(&self.city, at);
         html += &public_homes::form(&self.city, at);
         let services = self.city.services();
         if let Some(service) = services.at(at).map(|it| &services.list()[it]) {
@@ -383,6 +385,11 @@ impl App {
             let Ok(beds) = beds else { return };
             let result = self.city.set_shelter_beds(at, beds);
             self.after_edit(shelter::changed(beds, result), &[BEDS]);
+        } else if name == "childcare-set-places" {
+            let places = page::value(r#"[data-testid="childcare-places"]"#).parse();
+            let Ok(places) = places else { return };
+            let result = self.city.set_childcare_places(at, places);
+            self.after_edit(childcare::changed(places, result), &[PLACES]);
         } else if name == "public-homes-build" {
             let kind = page::value(r#"[data-testid="public-homes-kind"]"#);
             let result = self.city.build_public_homes(at, &kind);

@@ -42,7 +42,7 @@ pub struct Results {
 }
 
 /// Other words for tools, by the name of the tool in the page.
-const TOOL_WORDS: [(&str, &str); 34] = [
+const TOOL_WORDS: [(&str, &str); 35] = [
     ("inspect", "look select click"),
     ("road-local", "street"),
     ("road-collector", "street"),
@@ -72,6 +72,7 @@ const TOOL_WORDS: [(&str, &str); 34] = [
         "shelter",
         "homeless homelessness beds people without a home",
     ),
+    ("childcare", "children nursery places parents work"),
     ("park-pocket", "green trees festival"),
     ("park-playground", "park children festival"),
     ("park-court", "park festival"),
@@ -465,6 +466,9 @@ fn places(city: &City) -> BTreeMap<&'static str, BTreeSet<usize>> {
     }
     for (cell, _) in city.shelters().list() {
         add(label(Tool::Shelter), cell);
+    }
+    for (cell, _) in city.childcare().list() {
+        add(label(Tool::Childcare), cell);
     }
     for cell in city.public_homes().list() {
         add("City homes", cell);

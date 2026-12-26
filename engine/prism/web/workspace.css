@@ -196,7 +196,7 @@
   justify-content: center;
   row-gap: 10px;
 }
-.tool-group { padding: 0 calc(.4 * var(--vw)); }
+.tool-group { padding: 0 calc(.32 * var(--vw)); }
 .tool-group + .tool-group { border-left: 1px solid #ffffff55; }
 .tool-group-tiles { gap: calc(.25 * var(--vw)); }
 .tool-tile {

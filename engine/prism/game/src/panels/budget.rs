@@ -2,6 +2,7 @@
 
 use prism_city::bonds::{BOND_ISSUE, EARLY_REPAYMENT};
 use prism_city::budget::{DEBT_SERVICE, Grade, operating_credit};
+use prism_city::childcare;
 use prism_city::city::City;
 use prism_city::college;
 use prism_city::elections::CAMPAIGN;
@@ -25,7 +26,7 @@ use prism_world::js_math::max;
 
 use super::escape;
 use crate::inspect::{
-    college as courses, library, public_homes as homes, shelter, stadium as club,
+    childcare as care, college as courses, library, public_homes as homes, shelter, stadium as club,
 };
 use crate::numbers::{dollars, grouped};
 
@@ -209,6 +210,7 @@ fn is_construction(reason: &str) -> bool {
         || built == college::LABEL
         || built == libraries::LABEL
         || built == shelters::LABEL
+        || built == childcare::LABEL
         || UTILITIES.iter().any(|it| built == it.name())
         || ServiceKind::all().any(|it| built == it.label)
         || DEPOTS.iter().any(|&it| built == modes::depot(it).label)
@@ -261,7 +263,7 @@ pub fn cash_statement(city: &City) -> String {
         money(settlement.unpaid_operating_cost)
     ));
     format!(
-        "{}<dl>{rows}</dl>{operating}{}{}{}{}{}{}{}{}",
+        "{}<dl>{rows}</dl>{operating}{}{}{}{}{}{}{}{}{}",
         paragraph(window(&audit)),
         parks(city),
         hotels(city),
@@ -269,6 +271,7 @@ pub fn cash_statement(city: &City) -> String {
         courses::accounts(city).map(paragraph).unwrap_or_default(),
         library::accounts(city).map(paragraph).unwrap_or_default(),
         shelter::accounts(city).map(paragraph).unwrap_or_default(),
+        care::accounts(city).map(paragraph).unwrap_or_default(),
         homes::accounts(city).map(paragraph).unwrap_or_default(),
         paragraph(credit(city))
     )

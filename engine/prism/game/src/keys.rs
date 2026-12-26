@@ -39,6 +39,9 @@ pub fn action(key: &str, code: &str, is_shift: bool) -> Option<Action> {
             return Some(Action::Tool(tool));
         }
     }
+    if let Some(tool) = TOOLS.iter().find(|it| it.key.to_string() == key) {
+        return Some(Action::Tool(tool));
+    }
     let found = match key {
         // Some keyboards have it on a digit.
         "/" => Action::Panel("search"),

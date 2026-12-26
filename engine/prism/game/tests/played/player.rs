@@ -1,6 +1,7 @@
 //! Plays a city at random, but always in the same way for the same seed.
 
 use prism_city::bonds::TERMS;
+use prism_city::childcare::PLACES as CHILDCARE_PLACES;
 use prism_city::city::City;
 use prism_city::college::{COURSES, PLACES};
 use prism_city::economy::names::Number;
@@ -28,7 +29,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 38] = [
+const EDITS: [(&str, Edit); 39] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -45,6 +46,7 @@ const EDITS: [(&str, Edit); 38] = [
     ("college", run_college),
     ("library", run_library),
     ("shelter", run_shelter),
+    ("childcare", run_childcare),
     ("city homes", build_public_homes),
     ("rebuilding", plan_reconstruction),
     ("policy", set_policy),
@@ -234,6 +236,18 @@ fn run_shelter(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outco
     let shelter = pick(random, &shelters).ok_or("no shelter")?;
     let beds = pick(random, &BEDS).ok_or("no beds")?;
     city.set_shelter_beds(shelter, beds).map_err(refusal)
+}
+
+/// Builds one, or changes how many places one has.
+fn run_childcare(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
+    let centers: Vec<_> = city.childcare().list().map(|it| it.0).collect();
+    if centers.len() < 2 {
+        let (x, y) = site(city, random, cell)?;
+        return city.place_childcare(x, y).map_err(refusal);
+    }
+    let center = pick(random, &centers).ok_or("no childcare")?;
+    let places = pick(random, &CHILDCARE_PLACES).ok_or("no places")?;
+    city.set_childcare_places(center, places).map_err(refusal)
 }
 
 /// Builds homes for the city on a free lot, if there is one.

@@ -32,6 +32,7 @@ use crate::budget::{Appeal, Bill, interest_rate, paid_share, settle};
 use crate::building_types::Definition;
 use crate::buildings::{Buildings, InvalidBuilding, LotBuilding};
 use crate::carbon::{Carbon, InvalidCarbon};
+use crate::childcare::{Childcare, InvalidChildcare};
 use crate::college::{InvalidTraining, Training};
 use crate::congestion::TrafficReport;
 use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
@@ -116,6 +117,7 @@ use saving::{MapOrigin, Papers};
 mod breakdowns;
 pub mod building;
 mod carbon;
+mod childcare;
 mod college;
 mod difficulty;
 pub mod droughts;
@@ -268,6 +270,8 @@ pub enum CityError {
     SewageCharges = 46,
     /// Damage that cannot be, or of buildings that are not there.
     Reconstruction = 47,
+    /// A childcare center where none can be, or places that cannot be.
+    Childcare = 48,
 }
 
 impl From<P2AError> for CityError {
@@ -504,6 +508,12 @@ impl From<InvalidShelters> for CityError {
     }
 }
 
+impl From<InvalidChildcare> for CityError {
+    fn from(_: InvalidChildcare) -> Self {
+        Self::Childcare
+    }
+}
+
 impl From<InvalidLibraries> for CityError {
     fn from(_: InvalidLibraries) -> Self {
         Self::Libraries
@@ -717,6 +727,7 @@ pub enum Cleared {
     College,
     Library,
     Shelter,
+    Childcare,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -777,6 +788,7 @@ pub struct City {
     pub(crate) training: Training,
     libraries: Libraries,
     shelters: Shelters,
+    childcare: Childcare,
     /// Zoning rules that parcels have of their own, by parcel.
     parcel_rules: BTreeMap<String, SavedParcelRules>,
     /// Always built from `roads`, as are the groups.
@@ -929,6 +941,8 @@ impl City {
         let libraries = Libraries::load(&saved.libraries, &world, &roads, &zones, is_taken)?;
         let is_taken = |cell| is_taken(cell) || libraries.at(cell).is_some();
         let shelters = Shelters::load(&saved.shelters, &world, &roads, &zones, is_taken)?;
+        let is_taken = |cell| is_taken(cell) || shelters.at(cell).is_some();
+        let childcare = Childcare::load(&saved.childcare, &world, &roads, &zones, is_taken)?;
         let travel = Travel::load(saved.travel, &network, saved.land.tick)?;
         let travel_report = travel.report(&transit, |line| with_ledgers.contains(&line));
         let parking = Parking::load(saved.parking, grid, roads.cells())?;
@@ -976,7 +990,7 @@ impl City {
             &network,
             &buildings,
             &sites(&buildings, grid.width),
-            services.resident_staff() + libraries.staff() + shelters.staff(),
+            services.resident_staff() + libraries.staff() + shelters.staff() + childcare.staff(),
             saved.land.tick,
         )?;
         let mut traffic = traffic;
@@ -1098,6 +1112,7 @@ impl City {
             training,
             libraries,
             shelters,
+            childcare,
             parcel_rules,
             junctions,
             traffic,
@@ -1191,7 +1206,7 @@ impl City {
             && !self.is_occupied(cell)
     }
 
-    /// Bulldozes the road, building, park, hotel, stadium, college, library, shelter or zone at a cell of
+    /// Bulldozes the road, building, park, hotel, stadium, college, library, shelter, childcare or zone at a cell of
     /// the map, whichever it has first.
     pub fn clear(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
         if self.roads.cells()[cell].is_some() && self.is_required_frontage(cell) {
@@ -1220,6 +1235,9 @@ impl City {
         }
         if self.shelters.close(cell).is_some() {
             return Ok(Cleared::Shelter);
+        }
+        if self.childcare.close(cell).is_some() {
+            return Ok(Cleared::Childcare);
         }
         self.edit_land(|city| {
             if let Some(kind) = city.roads.remove(cell) {
@@ -1278,6 +1296,7 @@ impl City {
                 || self.has_college_at(cell)
                 || self.libraries.at(cell).is_some()
                 || self.shelters.at(cell).is_some()
+                || self.childcare.at(cell).is_some()
                 || self.buildings.on_lots().contains_key(&cell)
         }) {
             return Err(PlaceUtilityRefusal::Occupied);
@@ -1704,7 +1723,9 @@ impl City {
             pools: &|| pools(&self.residents, &self.buildings, width),
             civic_staff: self.services.resident_staff()
                 + self.libraries.staff()
-                + self.shelters.staff(),
+                + self.shelters.staff()
+                + self.childcare.staff(),
+            at_home: self.parents_at_home().floor() as u64,
             graduates: self.training.graduates(),
             profit_rate: self.profit_tax.rate(),
             import_limits: &|cell, capacity| {
@@ -1988,6 +2009,7 @@ impl City {
                 + self.college_upkeep()
                 + self.libraries.operating_cost()
                 + self.shelters.operating_cost()
+                + self.childcare.operating_cost()
                 + self.public_homes_upkeep(),
             transit: input.transit_cost,
             parks: self.parks.operating_cost(),
@@ -2117,6 +2139,7 @@ impl City {
             || self.has_college_at(cell)
             || self.libraries.at(cell).is_some()
             || self.shelters.at(cell).is_some()
+            || self.childcare.at(cell).is_some()
     }
 
     /// Whether something next to a road has no other road beside it.

@@ -9,6 +9,7 @@ use crate::buildings::{Building, SavedLotBuilding};
 use crate::cadastre::types::CadastralSnapshot;
 use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::carbon::SavedCarbon;
+use crate::childcare::SavedChildcare;
 use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
 use crate::cooling_centers::SavedCoolingCenters;
 use crate::difficulty::Difficulty;
@@ -296,6 +297,9 @@ pub struct SavedCity {
     /// Absent if there are no shelters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shelters: Option<Vec<SavedShelter>>,
+    /// Absent if there are no childcare centers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub childcare: Option<Vec<SavedChildcare>>,
     /// Absent if all power stations and water plants are as good as new.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub utility_condition: Option<Vec<SavedUtilityCondition>>,
@@ -1490,6 +1494,7 @@ pub struct ImportedCity {
     pub public_homes: Option<SavedPublicHomes>,
     pub libraries: Vec<SavedLibrary>,
     pub shelters: Vec<SavedShelter>,
+    pub childcare: Vec<SavedChildcare>,
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
     /// Both by building, from when they were last measured.
@@ -1793,6 +1798,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         training: save.training,
         libraries: save.libraries.unwrap_or_default(),
         shelters: save.shelters.unwrap_or_default(),
+        childcare: save.childcare.unwrap_or_default(),
         services,
         needs: save.service_cached.demand.per_building,
         access: save.service_cached.access_by_building,

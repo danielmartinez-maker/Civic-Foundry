@@ -235,6 +235,15 @@ mod tests {
     fn saves_keep_the_tax() {
         let mut city = City::living().ok().unwrap();
         assert!(city.saved().city.profit_tax.is_none());
+        // Firms need workers, and children without a place keep parents at home.
+        let grid = city.world.terrain().grid;
+        let cell = (0..grid.len())
+            .find(|&cell| {
+                let (x, y) = (cell % grid.width, cell / grid.width);
+                city.place_childcare(x as f64, y as f64).is_ok()
+            })
+            .expect("room for childcare");
+        city.set_childcare_places(cell, 80).unwrap();
         city.set_profit_tax(ProfitRate::new(0.1, true).unwrap());
         for _ in 0..1_500 {
             city.step().unwrap();

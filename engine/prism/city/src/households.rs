@@ -677,6 +677,19 @@ impl Households {
         born - died
     }
 
+    /// Children who live in the city.
+    pub fn children(&self) -> f64 {
+        self.pupils().values().sum()
+    }
+
+    /// Households, children and adults of each group, in the order of homes and kinds.
+    pub(crate) fn care_units(&self) -> impl Iterator<Item = (f64, f64, f64)> + '_ {
+        self.cohorts.iter().map(|((_, kind), cohort)| {
+            let who = members(*kind);
+            (cohort.households, who.children, who.adults)
+        })
+    }
+
     /// Children who go to elementary school, by cell.
     pub fn pupils(&self) -> BTreeMap<usize, f64> {
         let mut pupils = BTreeMap::new();
@@ -693,8 +706,10 @@ impl Households {
     }
 
     /// Everyone in the city. `employment` is the share of the workforce with work.
-    pub fn summary(&self, employment: f64) -> PeopleSummary {
+    /// `at_home` is adults who stay with children who have no childcare place.
+    pub fn summary(&self, employment: f64, at_home: f64) -> PeopleSummary {
         let employment = employment.clamp(0.0, 1.0);
+        let at_home = at_home.max(0.0);
         let mut summary = PeopleSummary {
             life_cycle: self.events,
             ..PeopleSummary::default()
@@ -724,12 +739,13 @@ impl Households {
             education.secondary += grown_ups * secondary;
             education.tertiary += grown_ups * tertiary;
             let students = count * youths * STUDYING_SHARE;
-            let workforce = count * adults + count * youths - students;
+            let looking = count * adults + count * youths - students;
+            summary.labor_force += looking;
             let status = &mut summary.by_status;
             status.student += count * children + students;
             status.retired += count * seniors;
-            status.employed += workforce * employment;
-            status.unemployed += workforce * (1.0 - employment);
+            status.employed += looking * employment;
+            status.unemployed += looking * (1.0 - employment);
             let drivers = f64::min(MOST_CARS, youths + adults + seniors);
             summary.vehicles += count * drivers * habits.cars;
             savings += count * cohort.savings;
@@ -740,7 +756,10 @@ impl Households {
         }
         let ages = &summary.by_age;
         summary.people = ages.child + ages.youth + ages.adult + ages.senior;
-        summary.labor_force = summary.by_status.employed + summary.by_status.unemployed;
+        let looking = (summary.labor_force - at_home).max(0.0);
+        summary.labor_force = looking;
+        summary.by_status.employed = looking * employment;
+        summary.by_status.unemployed = looking * (1.0 - employment);
         summary.total_debt = debt / 100.0;
         if summary.households > 0.0 {
             summary.average_household_size = summary.people / summary.households;

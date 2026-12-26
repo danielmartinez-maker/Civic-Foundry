@@ -94,6 +94,8 @@ pub struct Surroundings<'a> {
     pub pools: &'a dyn Fn() -> Vec<Pool>,
     /// Residents who work for the city.
     pub civic_staff: u64,
+    /// Adults who stay home because a child has no childcare place.
+    pub at_home: u64,
     /// Workers who learned a trade at a college, and those who have a degree.
     pub graduates: [f64; 2],
     /// What firms pay of their profits.
@@ -484,7 +486,9 @@ impl Economy {
             self.fill_jobs(tick, input, around);
             self.unemployment.observe(tick, self.employment.unemployed);
             self.work(input, around);
-        } else if self.civic_staff != civic(around).civic {
+        } else if self.civic_staff != civic(around).civic
+            || self.employment.workforce != civic(around).all
+        {
             self.fill_jobs(tick, input, around);
         }
         if tick.is_multiple_of(TICKS_PER_ORDERS) {
@@ -1249,7 +1253,7 @@ fn workers_of(input: &EconomyInput, around: &Surroundings) -> Workers {
 
 /// The workforce and those of it who work for the city.
 fn civic(around: &Surroundings) -> Workforce {
-    let all = labor::workforce(around.population);
+    let all = labor::workforce(around.population).saturating_sub(around.at_home);
     Workforce {
         all,
         civic: around.civic_staff.min(all),
@@ -1772,6 +1776,7 @@ mod supplier_index_tests {
             pools: &Vec::new,
             graduates: [0.0; 2],
             civic_staff: 0,
+            at_home: 0,
             import_limits: &|_, _| None,
         };
         let mut firms: BTreeMap<_, _> = (1..=40)

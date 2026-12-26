@@ -123,6 +123,10 @@ fn what(before: &City, after: &City, spec: &ToolSpec, cells: [usize; 2]) -> Stri
             let beds = after.shelters().at(at).unwrap_or(0);
             format!("{label}, {beds} beds")
         }
+        Tool::Childcare => {
+            let places = after.childcare().at(at).unwrap_or(0);
+            format!("{label}, {places} places")
+        }
         Tool::Bulldoze => format!("Remove {}", removed(before, after, at)),
         _ => label.to_owned(),
     }
@@ -170,6 +174,9 @@ fn removed(before: &City, after: &City, cell: usize) -> String {
     }
     if after.shelters().at(cell).is_none() && before.shelters().at(cell).is_some() {
         return "shelter".to_owned();
+    }
+    if after.childcare().at(cell).is_none() && before.childcare().at(cell).is_some() {
+        return "childcare".to_owned();
     }
     match before.zones().cells()[cell] {
         Some(kind) => format!("{} zone", use_of(kind)),

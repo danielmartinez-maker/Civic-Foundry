@@ -8,6 +8,7 @@ pub mod building_types;
 pub mod buildings;
 pub mod calls;
 pub mod carbon;
+pub mod childcare;
 pub mod city;
 pub mod collection;
 pub mod college;

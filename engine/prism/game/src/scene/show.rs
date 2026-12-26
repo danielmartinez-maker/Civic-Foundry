@@ -1175,6 +1175,8 @@ impl Basis {
         let libraries = libraries.map(|(cell, _)| ("library".to_owned(), cell));
         let shelters = city.shelters().list();
         let shelters = shelters.map(|(cell, _)| ("shelter".to_owned(), cell));
+        let childcare = city.childcare().list();
+        let childcare = childcare.map(|(cell, _)| ("childcare".to_owned(), cell));
         Self {
             elevation: terrain.elevation.clone(),
             surface_water: terrain.surface_water.clone(),
@@ -1191,6 +1193,7 @@ impl Basis {
                 .chain(college)
                 .chain(libraries)
                 .chain(shelters)
+                .chain(childcare)
                 .collect(),
             crashes: city.crash_markers(),
             controls: controls(city),

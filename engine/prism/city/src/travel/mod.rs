@@ -635,7 +635,12 @@ impl Travel {
                 self.next_trip += 1;
             }
         }
-        trips.sort_by_key(|trip| trip.number);
+        // Events go last, so that cars of a festival do not change everyday trips of the
+        // same round. Names still decide the order among trips of one kind.
+        trips.sort_by_key(|trip| {
+            let is_event = matches!(trip.occasion, Occasion::Event(_));
+            (is_event, trip.number)
+        });
         trips
     }
 

@@ -37,6 +37,10 @@ says how to record them and how to see what differs.
 A fingerprint does not say which rule changed, and it cannot notice a rule that no played city
 reaches. It does not replace a test of the rule.
 
+## Childcare
+
+`cargo test -p prism-city --lib childcare` checks places, who stays home, the labor market, costs, save round trips and refused saves. `cargo test -p prism-game --lib childcare` checks the Inspector, the City panel and the Budget. The play smoke builds a center, chooses its places and reloads it.
+
 ## Sewage charges
 
 `cargo test -p prism-city --lib sewage_charges` checks the price limits, who pays for collected sewage, monthly settlement, firm costs, save round trips and refused saves. `cargo test -p prism-game --lib sewage` checks the Budget text and the Inspector bill. The play smoke sets a sewage price, steps the city and reloads it.

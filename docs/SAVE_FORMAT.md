@@ -135,6 +135,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Shelters.** `shelters` lists them by cell: `x` and `y`, and the number of `beds`, which is 20, 40 or 80. Who sleeps there is not saved, as it follows from the beds and from who has no home. A save without the field has none, and a city without any leaves it out. A save is invalid if a shelter is off the map, on a road, on ground where nothing can be built, on a zone or on something else that stands there, if there are two in one cell, or if it has another number of beds. See [Shelters](SOC02_SHELTERS.md).
 
+<a id="childcare"></a>
+
+**Childcare.** `childcare` lists centers by cell: `x` and `y`, and the number of `places`, which is 20, 40 or 80. Who has a place is not saved, as it follows from the places and from the children who live in the city. A save without the field has none, and a city without any leaves it out. A save is invalid if a center is off the map, on a road, on ground where nothing can be built, on a zone or on something else that stands there, if there are two in one cell, or if it has another number of places. See [Childcare](HOU04_CHILDCARE.md).
+
 <a id="public-homes"></a>
 
 **City homes.** `publicHomes` has the `buildings` that the city owns, by the cell of their lot as `x` and `y`, and `collected`, the rents in dollars since the last settlement. The buildings themselves are saved with all others. A save without the field has none, and a city without buildings and rents leaves it out. A save is invalid if no residential building is on such a lot, if a lot is there twice, if the rents are below 0 or not a number, or if someone who is not a renter with a low income lives in such a building. The report of the last settlement has the rents as `publicRentRevenue`, absent if there were none.
