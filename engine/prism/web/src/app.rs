@@ -73,6 +73,7 @@ pub struct App {
     /// The last group of ticks after which the panels were written.
     pub round: Option<u64>,
     pub storage: Storage,
+    pub has_started_city: bool,
     pub messages: Messages,
     /// What the player last searched for.
     pub results: Results,
@@ -162,6 +163,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         is_broken: false,
         round: None,
         storage: Storage::default(),
+        has_started_city: false,
         messages: Messages::new(storage::muted_news()),
         results: Results::default(),
         panel: None,
