@@ -30,6 +30,7 @@ use crate::libraries::SavedLibrary;
 use crate::obstructions::{SavedObstructions, SavedWear};
 use crate::parking::SavedParking;
 use crate::petitions::SavedPetitions;
+use crate::press::SavedPress;
 use crate::profit_tax::SavedProfitTax;
 use crate::property::{
     SavedConstructionFinance, SavedDisplacements, SavedHomeMarket, SavedLandMarket, SavedMortgages,
@@ -308,6 +309,9 @@ pub struct SavedCity {
     /// its bonds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rescue: Option<SavedRescue>,
+    /// Absent if there was no newspaper yet and the city does not publish its books.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub press: Option<SavedPress>,
     /// Absent if the city has no homes and no rent is on its way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_homes: Option<SavedPublicHomes>,
@@ -1513,6 +1517,7 @@ pub struct ImportedCity {
     pub rent_limit: Option<SavedRentLimit>,
     pub heritage: Option<SavedHeritage>,
     pub rescue: Option<SavedRescue>,
+    pub press: Option<SavedPress>,
     pub public_homes: Option<SavedPublicHomes>,
     pub libraries: Vec<SavedLibrary>,
     pub shelters: Vec<SavedShelter>,
@@ -1808,6 +1813,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         rent_limit: save.rent_limit,
         heritage: save.heritage,
         rescue: save.rescue,
+        press: save.press,
         public_homes: save.public_homes,
         water_charges: save.water_charges,
         sewage_charges: save.sewage_charges,

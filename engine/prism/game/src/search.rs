@@ -86,7 +86,7 @@ const TOOL_WORDS: [(&str, &str); 34] = [
 ];
 
 /// The title, the panel, the part of it and other words.
-const PANELS: [(&str, &str, Option<&str>, &str); 41] = [
+const PANELS: [(&str, &str, Option<&str>, &str); 42] = [
     ("City", "city", None, "overview"),
     (
         "Difficulty",
@@ -273,6 +273,12 @@ const PANELS: [(&str, &str, Option<&str>, &str); 41] = [
         "payments money",
     ),
     ("News", "news", None, "problems alerts messages mute"),
+    (
+        "Newspapers",
+        "news",
+        Some("newspapers"),
+        "press reporters scandal secret books transparency media",
+    ),
 ];
 
 /// The title as the page has it, the kind of layer, the name of the view and other words.

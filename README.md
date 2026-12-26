@@ -129,6 +129,7 @@ Current milestone status:
 - Reading: **text size and contrast** — make texts and panels up to 150% as large, or make them stand out more. See [Text size and contrast](docs/UX05_READABLE_PANELS.md).
 - Leisure: **public libraries** — build them near homes and choose how long each is open. Residents travel to the nearest one, and homes are better to live in the more of them find a way and a place. See [Public libraries](docs/LIF01_LIBRARIES.md).
 - Politics: **referendums** — after a lost election, ask voters to allow higher taxes or new bonds. They look at the city, at the services they miss and at how much you ask for.
+- Politics: **newspapers** — two papers write about the city each month. Voters care more about what they read, and reporters look for what you kept secret. See [Newspapers](docs/MED01_NEWSPAPERS.md).
 - Saves: **cities as files** — download a city or a save slot, and open the file in this browser or on another computer.
 - Environment: **carbon footprint** — see what power stations and driving emit, buy clean power, and join a climate agreement that pays or charges the city. See [Carbon policies](docs/ENV06_CARBON_POLICIES.md).
 - Controls: **playing with the keyboard** — every tool works without a mouse, and `?` lists all keys. See [Playing with the keyboard](docs/UX03_KEYBOARD.md).

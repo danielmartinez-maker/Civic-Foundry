@@ -80,6 +80,8 @@ pub struct App {
     pub panel: Option<String>,
     /// What the list of bonds shows.
     pub bond_list: String,
+    /// The front pages that the panel shows.
+    pub newspapers: String,
     /// What the help from the region shows.
     pub rescue: String,
 
@@ -164,6 +166,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         results: Results::default(),
         panel: None,
         bond_list: String::new(),
+        newspapers: String::new(),
         rescue: String::new(),
         tool: &TOOLS[0],
         tool_button: None,
@@ -475,6 +478,7 @@ impl App {
             self.show_street_counts();
             self.show_mood();
         }
+        self.show_newspapers();
         self.show_service();
         page::write_html("[data-economy-summary]", &economy::html(&self.city));
         self.show_housing();

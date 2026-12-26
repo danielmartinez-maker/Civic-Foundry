@@ -27,6 +27,8 @@ const OPEN: &str = "open";
 const ON_CALL: &str = "on-call";
 /// The choice that vaccinates people.
 const OFFERED: &str = "offered";
+/// The choice that lets everyone read the books of the city.
+const PUBLIC: &str = "public";
 const INSURANCE: &str = "[data-flood-insurance]";
 const REBUILDING: &str = "[data-rebuilding]";
 const REBUILT: &str = "[data-rebuilt]";
@@ -166,6 +168,8 @@ impl App {
             "[data-vaccinations]",
             if is_offered { OFFERED } else { "none" },
         );
+        let is_public = self.city.press().is_public();
+        page::set_value("[data-books]", if is_public { PUBLIC } else { "kept" });
         let price = self.city.water_charges().price();
         page::set_value("[data-water-price]", &plain(price));
         let price = self.city.sewage_charges().price();
@@ -375,6 +379,8 @@ impl App {
             self.rule_evictions(field);
         } else if field.has_attribute("data-vaccinations") {
             self.set_vaccinations(field);
+        } else if field.has_attribute("data-books") {
+            self.publish_books(field);
         } else {
             return false;
         }
@@ -437,6 +443,19 @@ impl App {
             result.map(|()| format!("Travelers in cars now pay ${text} at each toll point."));
         self.edited();
         self.tell(result.map_err(|_| "Toll rejected"));
+    }
+
+    fn publish_books(&mut self, field: &Element) {
+        let is_public = page::value_of(field) == PUBLIC;
+        self.city.publish_books(is_public);
+        self.edited();
+        self.show_newspapers();
+        let text = if is_public {
+            "Everyone can read the books of the city now."
+        } else {
+            "The city no longer publishes its books."
+        };
+        self.say(text, Mood::Good);
     }
 
     fn set_vaccinations(&mut self, field: &Element) {

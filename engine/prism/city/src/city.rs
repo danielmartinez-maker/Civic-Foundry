@@ -75,6 +75,7 @@ use crate::pavement::{InvalidPavement, Pavement};
 use crate::petitions::{InvalidPetitions, Petitions};
 use crate::policy::{InvalidPolicy, Policy};
 use crate::power::{BuildingRating, Rating, rate};
+use crate::press::{InvalidPress, Press};
 use crate::profit_tax::{InvalidProfitTax, ProfitTax};
 use crate::property::units::Units;
 use crate::property::{InvalidProperty, Property};
@@ -145,6 +146,7 @@ mod parking;
 mod passes;
 pub mod persons;
 mod petitions;
+mod press;
 mod profit_tax;
 mod property;
 mod public_homes;
@@ -288,6 +290,8 @@ pub enum CityError {
     Heritage = 51,
     /// Months without money, a debt to the region or a default that cannot be.
     Rescue = 52,
+    /// Newspapers that cannot be.
+    Press = 53,
 }
 
 impl From<P2AError> for CityError {
@@ -461,6 +465,12 @@ impl From<InvalidProfitTax> for CityError {
 impl From<InvalidRentLimit> for CityError {
     fn from(_: InvalidRentLimit) -> Self {
         Self::RentLimit
+    }
+}
+
+impl From<InvalidPress> for CityError {
+    fn from(_: InvalidPress) -> Self {
+        Self::Press
     }
 }
 
@@ -824,6 +834,7 @@ pub struct City {
     rent_limit: RentLimit,
     heritage: Heritage,
     rescue: Rescue,
+    press: Press,
     public_homes: PublicHomes,
     flu: Flu,
     goals: Goals,
@@ -1007,6 +1018,7 @@ impl City {
         };
         let profit_tax = ProfitTax::load(saved.profit_tax)?;
         let rent_assistance = RentAssistance::load(saved.rent_assistance)?;
+        let press = Press::load(saved.press, saved.land.tick)?;
         let rescue = Rescue::load(saved.rescue, saved.land.tick)?;
         let rent_limit = RentLimit::load(saved.rent_limit, grid, saved.land.tick)?;
         let flu = Flu::load(saved.flu, &world)?;
@@ -1156,6 +1168,7 @@ impl City {
             rent_limit,
             heritage,
             rescue,
+            press,
             public_homes,
             flu,
             goals,
@@ -2076,7 +2089,8 @@ impl City {
                 + self.libraries.operating_cost()
                 + self.shelters.operating_cost()
                 + self.public_homes_upkeep()
-                + self.heritage.settle(),
+                + self.heritage.settle()
+                + self.books_cost(),
             transit: input.transit_cost,
             parks: self.parks.operating_cost(),
             climate_charge: climate.charge,

@@ -595,6 +595,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `Rescue` in `engine/prism/city/src/rescue.rs` owns for how many months in a row the city could not pay its bills, what it owes the region, and when it last refused to pay its bonds. `City::run_city_round` pays the region before the bills and notes each settlement. `City::set_taxes` and `City::bond_offer` ask it for the conditions, and `City::opinion_before` for the voters that a default lost. The bonds stay with `Bonds`, the cash with `Treasury`. See [Cities without money](GOV06_RESCUE.md).
 
+## Newspapers (MED-01)
+
+`Press` in `engine/prism/city/src/press.rs` owns the issues of the last two years and since when the city publishes its books. `City::print_newspapers` runs once a month before anyone votes. It gives the papers what `City::public_opinion` measures, what happened in the month and what trouble there is, and changes none of that. `City::public_opinion` reads how much more voters care about a concern and how many a report lost. Alerts in `game/src/news.rs` are something else: they are for the player, and no resident reads them. See [Newspapers](MED01_NEWSPAPERS.md).
+
 ## Evictions (REA-02)
 
 `Evictions` in `engine/prism/city/src/evictions.rs` owns the rule that players chose, when it begins, and how many people lost their home in the last month. What renters owe is the debt of `Households`. `City::hold_court` runs once a month after households settled: `Households::evict` takes a share of the cases out and keeps their money, `Residents::evict` lets them look for a home, and `Households::follow` gives the money back to those who find one. `City::age_buildings` counts who does not pay when it works out the upkeep. See [Rent arrears and evictions](REA02_EVICTIONS.md).
