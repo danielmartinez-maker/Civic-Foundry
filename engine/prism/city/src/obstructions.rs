@@ -11,13 +11,13 @@ use serde::Serialize;
 
 use crate::calls::{CallKind, CrashSite};
 use crate::congestion::Congestion;
-use crate::floods;
 use crate::junctions::Junctions;
 use crate::network::Network;
 use crate::pavement::Pavement;
 use crate::signals::Control;
 use crate::storms::{Storm, fells};
 use crate::weather::{hash_unit, wetness};
+use crate::{earthquakes, floods};
 
 const TICKS_PER_CRASHES: u64 = 5;
 /// Crashes and road works are remembered this long after they are gone.
@@ -43,6 +43,9 @@ const TREE: &str = "tree:";
 /// What the names of flooded streets start with.
 const FLOOD: &str = "flood:";
 const FLOOD_DELAY: f64 = 20.0;
+/// What the names of rubble on streets start with.
+const RUBBLE: &str = "rubble:";
+const RUBBLE_DELAY: f64 = 20.0;
 
 /// A detour is only looked for along this many streets.
 const MOST_STREETS_EXAMINED: usize = 2048;
@@ -442,6 +445,45 @@ impl Obstructions {
         }
     }
 
+    /// Lets rubble fall at a tick onto the streets that `falls_on` names, by a carriageway
+    /// and the name of its street. Forgets what crews cleared.
+    pub(crate) fn drop_rubble(
+        &mut self,
+        network: &Network,
+        tick: u64,
+        falls_on: impl Fn(usize, &str) -> bool,
+    ) {
+        self.0.retain(|it| !is_rubble(it) || it.end_tick > tick);
+        for &way in network.ways_by_ends() {
+            // Both directions of a street have the same name, so one of them is enough.
+            if way > network.opposite(way) {
+                continue;
+            }
+            let segment_id = network.segment_name(way);
+            if !falls_on(way, &segment_id) {
+                continue;
+            }
+            self.insert(Obstruction {
+                id: format!("{RUBBLE}{segment_id}"),
+                kind: ObstructionKind::Hazard,
+                segment_id,
+                lane_ids: Vec::new(),
+                start_tick: tick,
+                end_tick: tick + earthquakes::CLEARING_TICKS,
+                capacity_multiplier: 0.0,
+                traversal_penalty_ticks: RUBBLE_DELAY,
+                required_response: NeededHelp::RoadService,
+            });
+        }
+    }
+
+    /// The cells that stand for streets under rubble.
+    pub fn rubble(&self, network: &Network, tick: u64) -> Vec<usize> {
+        let rubble = self.active(tick).filter(|it| is_rubble(it));
+        let ways = rubble.filter_map(|it| network.segment_way(&it.segment_id));
+        ways.map(|way| middle(network, way)).collect()
+    }
+
     /// Closes streets with too much water at one of their ends until the next round, when
     /// the water may be higher or lower. Forgets those that are open again.
     pub(crate) fn drown(&mut self, network: &Network, tick: u64, depths: &BTreeMap<usize, f64>) {
@@ -778,6 +820,11 @@ fn is_tree(it: &Obstruction) -> bool {
 /// Whether it is the water on a street.
 fn is_flood(it: &Obstruction) -> bool {
     it.kind == ObstructionKind::Hazard && it.id.starts_with(FLOOD)
+}
+
+/// Whether an earthquake threw it there.
+fn is_rubble(it: &Obstruction) -> bool {
+    it.kind == ObstructionKind::Hazard && it.id.starts_with(RUBBLE)
 }
 
 /// Whether the player had it put there.

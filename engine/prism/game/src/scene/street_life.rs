@@ -58,8 +58,9 @@ pub fn strolls(city: &City) -> Vec<Stroll> {
     };
     let road = |x, y| city.roads().cells()[cell(x, y)?];
     let crashes = city.crash_markers();
-    let trees = city.fallen_trees().into_iter();
-    let trees = trees.map(|it| (it.cell as isize % width, it.cell as isize / width));
+    let trees = city.fallen_trees().into_iter().map(|it| it.cell);
+    let trees = trees.chain(city.rubble());
+    let trees = trees.map(|cell| (cell as isize % width, cell as isize / width));
     let blocked: HashSet<_> = crashes
         .iter()
         .map(|it| (it.x as isize, it.y as isize))

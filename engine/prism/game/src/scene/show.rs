@@ -158,7 +158,7 @@ struct Basis {
     tolls: Vec<usize>,
     /// The cells of utilities that broke down.
     broken: Vec<usize>,
-    /// The cells of streets that fallen trees block.
+    /// The cells of streets that fallen trees or rubble block.
     trees: Vec<usize>,
 }
 
@@ -1200,7 +1200,10 @@ impl Basis {
                 let broken = all.filter(|it| it.health.is_broken());
                 broken.map(|it| it.cell).collect()
             },
-            trees: city.fallen_trees().iter().map(|it| it.cell).collect(),
+            trees: {
+                let trees = city.fallen_trees().into_iter().map(|it| it.cell);
+                trees.chain(city.rubble()).collect()
+            },
         }
     }
 }

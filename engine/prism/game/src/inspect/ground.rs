@@ -131,6 +131,9 @@ fn junction(city: &City, cell: usize) -> Vec<String> {
             tree.end_tick
         ));
     }
+    if city.rubble().contains(&cell) {
+        lines.push("Road closed by rubble until crews clear it".to_owned());
+    }
     lines
 }
 

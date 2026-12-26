@@ -214,7 +214,7 @@
 
 **Flood insurance** — a monthly premium of the city, for which insurers repair buildings after floods.
 
-**Rebuilding** — repairs by the city of what a flood damaged and nobody insured. Rebuilt buildings can be stronger, so that the next flood takes less from them.
+**Rebuilding** — repairs by the city of what a flood or an earthquake damaged and nobody insured. Rebuilt buildings can be stronger, so that the next disaster takes less from them.
 
 **Shelter** — a building with beds for people who lost their home. They stay in the city while they have a bed, and move into the next home that they can have.
 
@@ -241,6 +241,10 @@
 **Flood** — weeks in some springs in which rivers and lakes rise and low ground beside them goes under water.
 
 **Flood barriers** — barriers that crews put up in floods for money. They hold back a meter of water.
+
+**Earthquake** — shaking of the ground that nobody knows of before. It damages buildings, the more the softer the ground is.
+
+**Safer building** — a building that crews made stronger. Floods and earthquakes take half as much from it.
 
 **Energy source** — what a power station runs on: gas, wind or sun.
 

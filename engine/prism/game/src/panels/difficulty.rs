@@ -30,16 +30,16 @@ pub fn title(difficulty: Difficulty) -> &'static str {
 pub fn hint(difficulty: Difficulty) -> &'static str {
     match difficulty {
         Difficulty::Sandbox => {
-            "Money does not run out. No heat waves, droughts, storms, floods, flu or breakdowns."
+            "Money does not run out. No heat waves, droughts, storms, floods, earthquakes, flu or breakdowns."
         }
         Difficulty::Easy => {
-            "Twice the money at the start. Heat waves, droughts, storms, floods, flu and breakdowns come half as often."
+            "Twice the money at the start. Heat waves, droughts, storms, floods, earthquakes, flu and breakdowns come half as often."
         }
         Difficulty::Usual => {
-            "The usual money at the start. Heat waves, droughts, storms, floods, flu and breakdowns come now and then."
+            "The usual money at the start. Heat waves, droughts, storms, floods, earthquakes, flu and breakdowns come now and then."
         }
         Difficulty::Hard => {
-            "Half the money at the start. Heat waves, droughts, storms, floods, flu and breakdowns come more often."
+            "Half the money at the start. Heat waves, droughts, storms, floods, earthquakes, flu and breakdowns come more often."
         }
     }
 }

@@ -128,6 +128,7 @@ mod college;
 mod compensation;
 mod difficulty;
 pub mod droughts;
+pub mod earthquakes;
 pub mod earthworks;
 mod elections;
 mod evictions;

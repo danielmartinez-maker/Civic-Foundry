@@ -565,9 +565,9 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `FloodInsurance` in `engine/prism/city/src/flood_insurance.rs` owns the cover of the city and what insurers still have to repair. `City::soak_buildings` tells it what buildings lost, and `City::repair_flood_damage` lets it give that back through `wear::restore`, once in each round without a flood. The premium is worked out from the buildings and the flood risks each month and is not kept. See [Flood insurance](RSK03_FLOOD_INSURANCE.md).
 
-## Rebuilding after floods (RSK-04)
+## Rebuilding after disasters (RSK-04)
 
-`Reconstruction` in `engine/prism/city/src/reconstruction.rs` owns what floods took that no insurer covers, whether and in which order the city repairs it, which buildings are stronger, and what the city owes the crews. `City::soak_buildings` tells it of the damage at the same time as the insurers, and `City::rebuild` lets crews give it back through `wear::restore`, once in each round after the insurers. Stronger buildings take half of the damage in `wear::soak`. What repairs would cost is worked out and not kept. See [Rebuilding after floods](RSK04_RECONSTRUCTION.md).
+`Reconstruction` in `engine/prism/city/src/reconstruction.rs` owns what floods and earthquakes took that no insurer covers, whether and in which order the city repairs it, which buildings are stronger, whether crews make others stronger before anything happens, and what the city owes the crews. `City::soak_buildings` tells it of the damage at the same time as the insurers, and `City::shake_buildings` of what earthquakes did, and `City::rebuild` lets crews give it back through `wear::restore`, once in each round after the insurers. Stronger buildings take half of the damage in `wear::soak`. What repairs would cost is worked out and not kept. See [Rebuilding after disasters](RSK04_RECONSTRUCTION.md).
 
 ## Profit tax
 
@@ -660,6 +660,10 @@ Nothing stores storms. `Storm` in `engine/prism/city/src/storms.rs` works out fr
 ## Floods
 
 Nothing stores floods. `Flood` in `engine/prism/city/src/floods.rs` works out from the seed of the map and the year whether and when one comes, and how high the water gets. `depths` in the same file works out from the `Terrain` of `World` which land is under water, each time that anyone asks, so earthworks count at once. `Obstructions` stays the only owner of what is in the way on streets and closes those in deep water for a round at a time, `Health` of the state of stations and plants, and `Lifecycle` of the condition of buildings. `FloodBarriers` owns whether barriers are put up and what they cost since the last settlement. `Treasury` pays that with the services. Both maps draw the water from `City::flooded` and change nothing. See [Floods](RSK01_FLOODS.md).
+
+## Earthquakes
+
+Nothing stores earthquakes. `Earthquake` in `engine/prism/city/src/earthquakes.rs` works out from the seed of the map and the year whether, when and where one comes, and how much the ground shakes at a distance. How soft the ground is comes from the `Terrain` of `World`. `Obstructions` stays the only owner of what is in the way on streets and adds rubble, `Health` of the state of stations and plants, and `Lifecycle` of the condition of buildings. `Reconstruction` owns which buildings are safer and what the crews are owed. See [Earthquakes](RSK01_EARTHQUAKES.md).
 
 ## Flu
 

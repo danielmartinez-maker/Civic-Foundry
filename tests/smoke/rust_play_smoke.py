@@ -1477,6 +1477,44 @@ def check_storms() -> None:
         assert not trees()
 
 
+def check_earthquakes() -> None:
+    """Crews make buildings safer, and an earthquake that nobody announced closes streets."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        status = page.get_by_test_id("earthquakes").locator('[role="status"]')
+        expect(status).to_have_text("No earthquake lately. Nobody can tell when the next one comes.")
+
+        page.get_by_test_id("service-overlay").select_option("earthquakes")
+        expect(page.locator("#overlay-legend")).to_contain_text("Harm by earthquakes")
+        page.get_by_test_id("service-overlay").select_option("none")
+
+        told = page.get_by_test_id("safer-status")
+        expect(told).to_contain_text("Crews could make 40 buildings safer for $")
+        assert "reconstruction" not in game.save()
+        page.get_by_test_id("safer-buildings").select_option("safer")
+        expect(page.locator("#notification")).to_contain_text("Crews make old buildings safer")
+        expect(told).to_contain_text("those at the highest risk first")
+        game.step(30)
+        save = game.save()
+        assert save["reconstruction"]["prepares"] is True
+        assert 0 < len(save["reconstruction"]["strengthened"]) < 40
+        game.load(save)
+        expect(page.get_by_test_id("safer-buildings")).to_have_value("safer")
+
+        for _ in range(400):
+            game.step(20)
+            if "magnitude" in status.text_content():
+                break
+        expect(status).to_contain_text("shook the city")
+        incidents = game.save()["transportation3R"]["incidents"]["incidents"]
+        assert [it for it in incidents if it["id"].startswith("rubble:")]
+        expect(page.get_by_test_id("rebuilding-status")).to_contain_text("A disaster damaged")
+        page.get_by_test_id("tab-news").click()
+        expect(page.get_by_test_id("news")).to_contain_text("earthquake", ignore_case=True)
+
+
 def check_floods() -> None:
     """A flood is announced, barriers are put up, and deep water closes the road."""
     with open_game(start="play-valley") as game:
@@ -1523,11 +1561,11 @@ def check_floods() -> None:
 
         # What the city plans for later floods is kept.
         told = page.get_by_test_id("rebuilding-status")
-        expect(told).to_contain_text("The city can repair what floods damage")
+        expect(told).to_contain_text("The city can repair what floods and earthquakes damage")
         page.get_by_test_id("rebuilt").select_option("stronger")
         page.get_by_test_id("rebuilding").select_option("firms")
         expect(page.locator("#notification")).to_contain_text("firms first, and makes it stronger")
-        expect(told).to_contain_text("Crews of the city repair what the next flood damages")
+        expect(told).to_contain_text("Crews of the city repair what the next disaster damages")
         save = game.save()
         assert save["reconstruction"] == {"first": "firms", "stronger": True, "owed": 0}
         game.load(save)
@@ -2146,6 +2184,7 @@ def main() -> None:
     check_drought()
     check_storms()
     check_floods()
+    check_earthquakes()
     check_difficulty()
     check_slots()
     check_save_files()

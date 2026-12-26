@@ -1,4 +1,4 @@
-//! Rebuilding after floods: what is damaged that no insurer repairs, and what crews of the
+//! Rebuilding after disasters: what is damaged that no insurer repairs, and what crews of the
 //! city do about it.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -45,6 +45,8 @@ pub struct Reconstruction {
     damage: BTreeMap<String, Damage>,
     strengthened: BTreeSet<String>,
     owed: f64,
+    /// Whether crews also make buildings stronger that nothing damaged.
+    prepares: bool,
 }
 
 impl Reconstruction {
@@ -67,6 +69,7 @@ impl Reconstruction {
                 damage: saved.damage,
                 strengthened: saved.strengthened,
                 owed: saved.owed,
+                prepares: saved.prepares,
             })
             .ok_or(InvalidReconstruction)
     }
@@ -82,6 +85,7 @@ impl Reconstruction {
             damage: left.damage,
             strengthened: left.strengthened,
             owed: left.owed,
+            prepares: left.prepares,
         })
     }
 
@@ -103,6 +107,22 @@ impl Reconstruction {
     pub(crate) fn plan(&mut self, first: Option<First>, stronger: bool) {
         self.first = first;
         self.stronger = stronger;
+    }
+
+    /// Whether crews make buildings stronger before anything happens.
+    pub fn prepares(&self) -> bool {
+        self.prepares
+    }
+
+    pub(crate) fn prepare(&mut self, prepares: bool) {
+        self.prepares = prepares;
+    }
+
+    /// Makes a building with this much floor stronger, if it is not yet.
+    pub(crate) fn strengthen(&mut self, building: &str, floor: f64) {
+        if self.strengthened.insert(building.to_owned()) {
+            self.owed += stronger_cost(floor);
+        }
     }
 
     pub fn damage(&self) -> &BTreeMap<String, Damage> {
@@ -171,8 +191,8 @@ impl Reconstruction {
         if *damage == [0.0; 3] {
             self.damage.remove(building);
             self.aided &= !self.damage.is_empty();
-            if self.stronger && self.strengthened.insert(building.to_owned()) {
-                self.owed += stronger_cost(floor);
+            if self.stronger {
+                self.strengthen(building, floor);
             }
         }
         done

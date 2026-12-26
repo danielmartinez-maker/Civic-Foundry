@@ -55,6 +55,7 @@ impl City {
             .fell_trees(&self.network, seed, tick, storm, clearing);
         let flooded = self.flooded();
         self.obstructions.drown(&self.network, tick, &flooded);
+        self.drop_rubble(tick);
         self.measure_streets();
         self.look_at_streets();
 

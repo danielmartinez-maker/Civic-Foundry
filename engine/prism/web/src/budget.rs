@@ -31,6 +31,7 @@ const OFFERED: &str = "offered";
 const PUBLIC: &str = "public";
 const INSURANCE: &str = "[data-flood-insurance]";
 const REBUILDING: &str = "[data-rebuilding]";
+const SAFER: &str = "[data-safer-buildings]";
 const REBUILT: &str = "[data-rebuilt]";
 const STRONGER: &str = "stronger";
 /// The choice that spares new firms the tax on profits.
@@ -126,6 +127,14 @@ impl App {
                 Cover::None => "none",
                 Cover::Half => "half",
                 Cover::Full => "full",
+            },
+        );
+        page::set_value(
+            SAFER,
+            if self.city.reconstruction().prepares() {
+                "safer"
+            } else {
+                "none"
             },
         );
         page::set_value(
@@ -371,6 +380,8 @@ impl App {
             self.set_flood_insurance(field);
         } else if field.has_attribute("data-rebuilding") || field.has_attribute("data-rebuilt") {
             self.plan_rebuilding();
+        } else if field.has_attribute("data-safer-buildings") {
+            self.prepare_buildings(field);
         } else if field.has_attribute("data-rent-assistance") {
             self.set_rent_assistance(field);
         } else if field.has_attribute("data-rent-limit") {
@@ -541,13 +552,28 @@ impl App {
         self.edited();
         self.show_mood();
         let text = if first.is_none() {
-            "The city does not repair what floods damage.".to_owned()
+            "The city does not repair what floods and earthquakes damage.".to_owned()
         } else if stronger {
-            format!("The city repairs what floods damage, {who}, and makes it stronger.")
+            format!(
+                "The city repairs what floods and earthquakes damage, {who}, and makes it stronger."
+            )
         } else {
-            format!("The city repairs what floods damage, {who}.")
+            format!("The city repairs what floods and earthquakes damage, {who}.")
         };
         self.say(&text, Mood::Good);
+    }
+
+    fn prepare_buildings(&mut self, field: &Element) {
+        let prepares = page::value_of(field) == "safer";
+        self.city.prepare_buildings(prepares);
+        self.edited();
+        self.show_mood();
+        let text = if prepares {
+            "Crews make old buildings safer."
+        } else {
+            "Crews leave old buildings as they are."
+        };
+        self.say(text, Mood::Good);
     }
 
     fn set_cooling_centers(&mut self, field: &Element) {

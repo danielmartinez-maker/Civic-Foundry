@@ -86,7 +86,7 @@ const TOOL_WORDS: [(&str, &str); 34] = [
 ];
 
 /// The title, the panel, the part of it and other words.
-const PANELS: [(&str, &str, Option<&str>, &str); 43] = [
+const PANELS: [(&str, &str, Option<&str>, &str); 45] = [
     ("City", "city", None, "overview"),
     (
         "Difficulty",
@@ -152,10 +152,22 @@ const PANELS: [(&str, &str, Option<&str>, &str); 43] = [
         "insurers premium cover repairs damage recovery money",
     ),
     (
-        "Rebuilding after floods",
+        "Earthquakes",
         "city",
-        Some("floods"),
-        "reconstruction repairs damage recovery stronger crews",
+        Some("earthquakes"),
+        "disaster shaking rubble",
+    ),
+    (
+        "Safer buildings",
+        "city",
+        Some("safer-buildings"),
+        "earthquakes strengthen prepare crews",
+    ),
+    (
+        "Rebuilding after disasters",
+        "city",
+        Some("rebuilding"),
+        "floods earthquakes reconstruction repairs damage recovery stronger crews",
     ),
     (
         "Floods",
@@ -288,7 +300,7 @@ const PANELS: [(&str, &str, Option<&str>, &str); 43] = [
 ];
 
 /// The title as the page has it, the kind of layer, the name of the view and other words.
-const LAYERS: [(&str, Layer, &str, &str); 40] = [
+const LAYERS: [(&str, Layer, &str, &str); 41] = [
     (
         "Congestion",
         Layer::Traffic,
@@ -319,6 +331,12 @@ const LAYERS: [(&str, Layer, &str, &str); 40] = [
     ("Heat risk", Layer::Service, "heat", "heat wave cooling"),
     ("Flu", Layer::Service, "flu", "sick illness"),
     ("Flood risk", Layer::Service, "floods", "river lake water"),
+    (
+        "Earthquake risk",
+        Layer::Service,
+        "earthquakes",
+        "disaster soil ground",
+    ),
     (
         "Routes / modes",
         Layer::Transit,

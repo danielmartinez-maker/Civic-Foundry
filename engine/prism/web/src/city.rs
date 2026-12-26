@@ -11,8 +11,8 @@ use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
-    budget, campaign, carbon, climate, difficulty, drought, escape, flood_insurance, floods, flu,
-    goals, grants, opinion, petitions, reconstruction, referendum, storms, weather,
+    budget, campaign, carbon, climate, difficulty, drought, earthquakes, escape, flood_insurance,
+    floods, flu, goals, grants, opinion, petitions, reconstruction, referendum, storms, weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -125,7 +125,7 @@ fn referendum_question() -> Option<Question> {
 }
 
 impl App {
-    /// What people think, the weather, droughts, storms, floods and the flu.
+    /// What people think, the weather, droughts, storms, floods, earthquakes and the flu.
     pub fn show_mood(&self) {
         page::write("[data-difficulty-status]", &difficulty::status(&self.city));
         page::write_html("[data-opinion]", &opinion::html(&self.city));
@@ -146,6 +146,8 @@ impl App {
         page::write("[data-saving-status]", drought::saving(&self.city));
         page::write_html("[data-storms]", &storms::html(&self.city));
         page::write("[data-crew-status]", &storms::crews(&self.city));
+        page::write_html("[data-earthquakes]", &earthquakes::html(&self.city));
+        page::write("[data-safer-status]", &earthquakes::preparation(&self.city));
         page::write_html("[data-floods]", &floods::html(&self.city));
         page::write("[data-barrier-status]", &floods::barriers(&self.city));
         page::write(

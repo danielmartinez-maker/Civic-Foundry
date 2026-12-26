@@ -4,6 +4,7 @@ use prism_domain::press::{Event, Trouble};
 
 use super::City;
 use crate::droughts::Drought;
+use crate::earthquakes::Earthquake;
 use crate::elections::{FEWEST_ADULTS, is_won};
 use crate::floods::Flood;
 use crate::heat_waves::HeatWave;
@@ -87,6 +88,10 @@ impl City {
         };
         let is_sick = self.flu_report().sick > SICK * self.population;
         let others = [
+            (
+                Event::Earthquake,
+                was(&|it| Earthquake::at(fate, it).is_some()),
+            ),
             (
                 Event::Flood,
                 self.is_by_water() && was(&|it| Flood::at(fate, it).is_some()),
