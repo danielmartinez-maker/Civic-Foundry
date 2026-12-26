@@ -4,11 +4,11 @@ Buildings wear out, and most owners repair them only when that pays. A city can 
 
 In the City panel, under Inspections, players choose how many inspectors there are and how strict the rules are.
 
-| Inspectors | See each building | Cost             |
-| ---------- | ----------------- | ---------------- |
-| None       | never             | nothing          |
-| Few        | once in two years | $60 for a visit  |
-| Many       | twice a year      | $60 for a visit  |
+| Inspectors | See each building | Cost            |
+| ---------- | ----------------- | --------------- |
+| None       | never             | nothing         |
+| Few        | once in two years | $60 for a visit |
+| Many       | twice a year      | $60 for a visit |
 
 | Rules   | Condition that a building needs |
 | ------- | ------------------------------: |
