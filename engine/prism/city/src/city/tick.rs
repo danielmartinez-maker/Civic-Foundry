@@ -121,7 +121,7 @@ impl City {
 
     /// Looks for homes again after something changed what they cost.
     pub(super) fn reprice_homes(&mut self) {
-        self.appraise_homes(self.person_accessibility(), true);
+        self.appraise_homes(self.person_accessibility());
         self.settle_residents(Moves::IfNeeded);
         self.review_homes(self.person_accessibility());
         self.follow_residents();

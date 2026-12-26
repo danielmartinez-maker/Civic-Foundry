@@ -27,13 +27,33 @@ impl City {
         self.outlook.affordability = affordability;
     }
 
-    /// Prices homes after a save was loaded. Until they are priced again, the game leaves
-    /// out what landlords found out about the rent.
+    /// Prices homes after a save was loaded, with what landlords found out about the rent.
     pub(super) fn look_around(&mut self) {
         let person_accessibility = self.person_accessibility();
         self.outlook.prices = self.land_prices(person_accessibility);
-        self.appraise_homes(person_accessibility, false);
+        self.appraise_homes(person_accessibility);
         self.settle_residents(Moves::IfNeeded);
         self.review_homes(person_accessibility);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn homes_cost_the_same_after_loading() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..1_000 {
+            city.step().unwrap();
+        }
+        let save = serde_json::to_vec(&city.saved()).unwrap();
+        let again = City::load(&save).ok().unwrap();
+        let affordable = |city: &City| {
+            let opinion = city.public_opinion().city.unwrap();
+            opinion.of(crate::opinion::Concern::Homes).satisfaction
+        };
+        let (before, after) = (affordable(&city), affordable(&again));
+        assert!((before - after).abs() < 0.03, "{before} {after}");
     }
 }

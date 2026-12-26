@@ -19,6 +19,7 @@ use super::art::{Catalog, Picture, SCALE, Sheet, Stage};
 use super::camera::{Camera, Lay, Point, TILE_HEIGHT, TILE_WIDTH};
 use super::daylight::{Daylight, Glow, Lamp, hour};
 use super::drawing::{Drawing, Outline, see_through, solid, stroke};
+use super::garage::Garage;
 use super::ground::{Ground, Tile};
 use super::look::Shown;
 use super::motion::{Beacon, Pace, passed};
@@ -76,6 +77,8 @@ pub struct Counts {
     pub zone_rebuilds: usize,
     pub object_rebuilds: usize,
     pub frames: usize,
+    /// How often it was worked out how a vehicle looks.
+    pub dressed_vehicles: usize,
 }
 
 /// A part of a frame.
@@ -129,6 +132,10 @@ struct Car {
     motion: Option<(Point, Pace)>,
     /// Its way if vehicles turn smoothly.
     ride: Option<Ride>,
+    /// Where the garage has it, in this game only.
+    place: usize,
+    /// Whether it moved in the last tick.
+    is_moving: bool,
 }
 
 impl Car {
@@ -215,8 +222,7 @@ pub struct Show {
     lamps: HashMap<usize, Lamps>,
     vehicles: Vec<Car>,
     vehicle_tick: u64,
-    /// Those that moved in the last tick.
-    moving: HashSet<String>,
+    garage: Garage,
     motion_started: f64,
     motion_ms: f64,
     walks: Walks,
@@ -291,7 +297,7 @@ impl Default for Show {
             lamps: HashMap::new(),
             vehicles: Vec::new(),
             vehicle_tick: 0,
-            moving: HashSet::new(),
+            garage: Garage::default(),
             motion_started: 0.0,
             motion_ms: TICK_MS,
             walks: Walks::default(),
@@ -743,9 +749,8 @@ impl Show {
             .iter()
             .map(|it| (&it.sprite.key, it))
             .collect();
-        let mut moving = HashSet::new();
         let shown: Vec<_> = sprites.iter().map(|it| it.picture).collect();
-        let mut drive = |sprite: Sprite| {
+        let drive = |sprite: Sprite| {
             let at = self.lay.logical(sprite.at);
             let from = before.get(&sprite.key);
             let from = from.filter(|_| is_smooth && self.has(sprite.picture.sheet));
@@ -754,20 +759,20 @@ impl Show {
                 let distance = hypot(way.x, way.y);
                 distance > 0.01 && distance <= TILE_WIDTH * 1.5
             });
+            let was_moving = before.get(&sprite.key).is_some_and(|it| it.is_moving);
+            let mut is_moving = false;
             let motion = from.map(|from| {
                 let has_to_wait = |cell| self.crossed.contains(&cell);
                 let is_stopping =
                     sprite.is_queued || sprite.ahead.is_some_and(|it| has_to_wait(it.cell));
                 let pace = if is_stopping {
                     Pace::Braking
-                } else if self.moving.contains(&sprite.key) {
+                } else if was_moving {
                     Pace::Steady
                 } else {
                     Pace::PullingAway
                 };
-                if !is_stopping {
-                    moving.insert(sprite.key.clone());
-                }
+                is_moving = !is_stopping;
                 (from, pace)
             });
             Car {
@@ -775,15 +780,16 @@ impl Show {
                 at,
                 motion,
                 ride: None,
+                place: 0,
+                is_moving,
             }
         };
-        let vehicles: Vec<_> = sprites.into_iter().map(&mut drive).collect();
+        let vehicles: Vec<_> = sprites.into_iter().map(drive).collect();
         self.need(shown);
         if !vehicles.is_empty() || !self.vehicles.is_empty() {
             self.version += 1;
         }
         self.vehicles = vehicles;
-        self.moving = moving;
         self.start_tick(city, wish);
     }
 
@@ -811,8 +817,8 @@ impl Show {
     }
 
     fn walk(&mut self, city: &City) {
-        let vehicles: Vec<_> = self.vehicles.iter().map(|it| it.sprite.clone()).collect();
-        let travelers = self.walks.now(city, &vehicles, self.camera.turn());
+        let vehicles = self.vehicles.iter().map(|it| &it.sprite);
+        let travelers = self.walks.now(city, vehicles, self.camera.turn());
         let crossings = city.travel().crossings(city.tick);
         let journeys = city.travel().journeys();
         let crossing = travelers.iter().filter_map(|&(party, traveler)| {
@@ -1335,7 +1341,7 @@ mod tests {
             show.update(&city, &wish(0.0));
             let has = |show: &Show, name: &str| {
                 let key = format!("{name}:{place}");
-                show.objects.iter().any(|it| it.sprite.key == key)
+                show.objects.iter().any(|it| *it.sprite.key == *key)
             };
             assert!(has(&show, "junction") && show.roundabouts.0.is_empty());
             assert_eq!(city.toggle_roundabout(cell), Ok(true));
