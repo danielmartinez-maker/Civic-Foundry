@@ -1477,6 +1477,32 @@ def check_storms() -> None:
         assert not trees()
 
 
+def check_air() -> None:
+    """Players see how dirty the air is and why, and filters are kept."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        game.step(250)
+        page.get_by_test_id("tab-city").click()
+        air = page.get_by_test_id("air")
+        expect(air).to_contain_text("Gas power stations (")
+        expect(air).to_contain_text("From the ")
+        page.get_by_test_id("service-overlay").select_option("air")
+        expect(page.locator("#overlay-legend")).to_contain_text("The wind comes from the")
+        page.get_by_test_id("service-overlay").select_option("none")
+
+        assert "factoryFilters" not in game.save()
+        page.get_by_test_id("factory-filters").select_option("filters")
+        expect(page.locator("#notification")).to_contain_text("Factories have to filter")
+        save = game.save()
+        assert save["factoryFilters"] is True
+        game.load(save)
+        expect(page.get_by_test_id("factory-filters")).to_have_value("filters")
+        expect(page.get_by_test_id("filters-status")).to_contain_text("60% less")
+        page.get_by_test_id("factory-filters").select_option("none")
+        assert "factoryFilters" not in game.save()
+
+
 def check_earthquakes() -> None:
     """Crews make buildings safer, and an earthquake that nobody announced closes streets."""
     with open_game(start="play-living") as game:
@@ -2185,6 +2211,7 @@ def main() -> None:
     check_storms()
     check_floods()
     check_earthquakes()
+    check_air()
     check_difficulty()
     check_slots()
     check_save_files()

@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::{City, PlaceRefusal};
+use crate::air::Air;
 use crate::festivals::{Draw, audience};
 use crate::heritage::HeritageAccess;
 use crate::libraries::{
@@ -17,6 +18,7 @@ pub struct Leisure {
     pub parks: ParkAccess,
     pub libraries: LibraryAccess,
     pub heritage: HeritageAccess,
+    pub air: Air,
 }
 
 impl City {
@@ -36,6 +38,7 @@ impl City {
             parks: self.park_access(),
             libraries: self.library_access(),
             heritage: self.heritage_access(),
+            air: self.air(),
         }
     }
 

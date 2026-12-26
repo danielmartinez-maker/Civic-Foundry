@@ -661,6 +661,10 @@ Nothing stores storms. `Storm` in `engine/prism/city/src/storms.rs` works out fr
 
 Nothing stores floods. `Flood` in `engine/prism/city/src/floods.rs` works out from the seed of the map and the year whether and when one comes, and how high the water gets. `depths` in the same file works out from the `Terrain` of `World` which land is under water, each time that anyone asks, so earthworks count at once. `Obstructions` stays the only owner of what is in the way on streets and closes those in deep water for a round at a time, `Health` of the state of stations and plants, and `Lifecycle` of the condition of buildings. `FloodBarriers` owns whether barriers are put up and what they cost since the last settlement. `Treasury` pays that with the services. Both maps draw the water from `City::flooded` and change nothing. See [Floods](RSK01_FLOODS.md).
 
+## Air pollution
+
+Nothing stores the air. `City::air` in `engine/prism/city/src/city/air.rs` adds up what firms, power stations, vehicles, waste depots, trees and parks do now, each read from its owner, and `Air` in `air.rs` spreads it with the wind of the season. Amounts are whole numbers, so the order of the sources does not matter. The needs for doctors, the opinion of residents, stress and the prices of lots read it. `City` owns whether factories need filters, and firms pay for those with their other utilities. See [Air pollution](ENV02_AIR.md).
+
 ## Earthquakes
 
 Nothing stores earthquakes. `Earthquake` in `engine/prism/city/src/earthquakes.rs` works out from the seed of the map and the year whether, when and where one comes, and how much the ground shakes at a distance. How soft the ground is comes from the `Terrain` of `World`. `Obstructions` stays the only owner of what is in the way on streets and adds rubble, `Health` of the state of stations and plants, and `Lifecycle` of the condition of buildings. `Reconstruction` owns which buildings are safer and what the crews are owed. See [Earthquakes](RSK01_EARTHQUAKES.md).
