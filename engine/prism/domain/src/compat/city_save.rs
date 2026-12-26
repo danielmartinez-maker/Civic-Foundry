@@ -40,6 +40,7 @@ use crate::reconstruction::SavedReconstruction;
 use crate::referendums::SavedReferendum;
 use crate::rent_assistance::SavedRentAssistance;
 use crate::rent_limit::SavedRentLimit;
+use crate::rescue::SavedRescue;
 use crate::sewage_charges::SavedSewageCharges;
 use crate::shelters::SavedShelter;
 use crate::stadium::SavedStadium;
@@ -303,6 +304,10 @@ pub struct SavedCity {
     /// Absent if no building is protected and the city owes nothing for that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heritage: Option<SavedHeritage>,
+    /// Absent if the city paid all of its last bills, owes the region nothing and always paid
+    /// its bonds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rescue: Option<SavedRescue>,
     /// Absent if the city has no homes and no rent is on its way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_homes: Option<SavedPublicHomes>,
@@ -1507,6 +1512,7 @@ pub struct ImportedCity {
     pub rent_assistance: Option<SavedRentAssistance>,
     pub rent_limit: Option<SavedRentLimit>,
     pub heritage: Option<SavedHeritage>,
+    pub rescue: Option<SavedRescue>,
     pub public_homes: Option<SavedPublicHomes>,
     pub libraries: Vec<SavedLibrary>,
     pub shelters: Vec<SavedShelter>,
@@ -1801,6 +1807,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         rent_assistance: save.rent_assistance,
         rent_limit: save.rent_limit,
         heritage: save.heritage,
+        rescue: save.rescue,
         public_homes: save.public_homes,
         water_charges: save.water_charges,
         sewage_charges: save.sewage_charges,

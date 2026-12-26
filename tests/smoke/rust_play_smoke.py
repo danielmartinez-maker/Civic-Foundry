@@ -1008,6 +1008,52 @@ def check_heritage() -> None:
         assert "ends" not in game.save()["heritage"]["buildings"][0]
 
 
+def broke(game) -> dict:
+    """The save of a city that cannot pay its bills or its bond."""
+    game.call("setSpeed", 0)
+    game.step(100)
+    game.page.get_by_test_id("tab-budget").click()
+    game.page.locator('[data-action="issue-bond"]').click()
+    save = game.save()
+    save["taxes"]["rates"] = {"residential": 0, "commercial": 0, "industrial": 0}
+    save["treasury"] = {"balance": 0, "transactions": []}
+    return save
+
+
+def check_rescue() -> None:
+    """A city without money gets help, with conditions, or does not pay its bonds."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        rescue = page.get_by_test_id("rescue")
+        message = page.locator("#notification")
+        game.load(broke(game))
+        game.step(50)
+        expect(rescue).to_contain_text("could not pay all its bills last month")
+        expect(rescue.get_by_role("button")).to_have_count(0)
+        game.step(100)
+        expect(rescue).to_contain_text("Financial emergency.")
+        is_inside = rescue.evaluate("it => it.scrollWidth <= it.clientWidth")
+        assert is_inside, "the text is wider than the panel"
+        owed = game.save()["bonds"][0]["balance"]
+        rescue.get_by_role("button", name="Refuse to pay").click()
+        expect(message).to_contain_text("Lenders lose $")
+        expect(rescue).to_contain_text("Nobody lends to it for 48 months.")
+        left = game.save()["bonds"][0]["balance"]
+        assert abs(left - owed / 2) < 0.02, (owed, left)
+        rescue.get_by_role("button", name="from the region").click()
+        expect(message).to_contain_text("The region lends $25,000.")
+        expect(rescue).to_contain_text("The city owes the region $25,000 of $25,000.")
+        expect(page.locator('[data-draft-tax="residential"]')).to_have_value("12")
+        expect(page.get_by_test_id("bond-offer")).to_contain_text("region allows no new bonds")
+        save = game.save()
+        assert save["taxes"]["rates"]["residential"] == 0.12, save["taxes"]
+        assert save["rescue"]["loan"]["owed"] == 25_000, save["rescue"]
+        game.load(save)
+        rescue.get_by_role("button", name="Pay $25,000 back now").click()
+        expect(message).to_contain_text("The region got its money back.")
+        assert "loan" not in game.save()["rescue"]
+
+
 def check_libraries() -> None:
     """A player builds a library, chooses its hours, and residents come to read."""
     with open_game(start="play-living") as game:
@@ -1990,6 +2036,7 @@ def main() -> None:
     check_shelters()
     check_city_homes()
     check_heritage()
+    check_rescue()
     check_heat_wave()
     check_drought()
     check_storms()

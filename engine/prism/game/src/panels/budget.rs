@@ -12,6 +12,7 @@ use prism_city::libraries;
 use prism_city::parks::PARKS;
 use prism_city::public_homes;
 use prism_city::referendums::REFERENDUM;
+use prism_city::rescue::{HELP, REPAYMENT};
 use prism_city::roads::RoadKind;
 use prism_city::services::ServiceKind;
 use prism_city::shelters;
@@ -182,8 +183,8 @@ impl Category {
                 Self::Operations
             }
             "Operating costs" | CAMPAIGN | REFERENDUM | FESTIVAL if is_debit => Self::Operations,
-            BOND_ISSUE if is_credit => Self::Borrowing,
-            DEBT_SERVICE | EARLY_REPAYMENT if is_debit => Self::Borrowing,
+            BOND_ISSUE | HELP if is_credit => Self::Borrowing,
+            DEBT_SERVICE | EARLY_REPAYMENT | REPAYMENT if is_debit => Self::Borrowing,
             "Regional starter roads grant" | FIRST_PART | SECOND_PART if is_credit => {
                 Self::CapitalReceipts
             }

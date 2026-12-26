@@ -38,6 +38,7 @@ impl City {
 
     fn opinion_before(&self, ballot: Ballot, petitions: &Petitions) -> PublicOpinion {
         let places = &self.field_services.districts;
+        let trust = self.rescue.swing(self.tick);
         let parks = self.park_access();
         let mut homes: BTreeMap<usize, Tally> = BTreeMap::new();
         let mut people = 0.0;
@@ -55,7 +56,7 @@ impl City {
             let cell = home.address.cell;
             let tally = homes.entry(cell).or_insert_with(|| {
                 let swing = places.by_cell[cell].map_or(0.0, |it| petitions.swing_in(it));
-                Tally::during(ballot, swing)
+                Tally::during(ballot, swing + trust)
             });
             tally.add(adults, (home.band, kind), &satisfaction);
         }

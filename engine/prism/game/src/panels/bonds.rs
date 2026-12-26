@@ -72,6 +72,12 @@ pub fn why_not(city: &City, refusal: BondRefusal) -> String {
     match refusal {
         BondRefusal::Amount => format!("Borrow whole dollars, at least {}.", money(LEAST)),
         BondRefusal::Council => "The council allows no new debt until the next election, because the mayor lost the last one. Voters can allow it in a referendum, see the City panel.".to_owned(),
+        BondRefusal::Region => {
+            "The region allows no new bonds until the city has paid it back.".to_owned()
+        }
+        BondRefusal::Defaulted => {
+            "Nobody lends to a city that did not pay its last bonds back.".to_owned()
+        }
         BondRefusal::Term => "No lender offers this term.".to_owned(),
         BondRefusal::Limit => format!(
             "Lenders offer {} more at most. More income raises the limit.",

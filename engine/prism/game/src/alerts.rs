@@ -10,7 +10,9 @@ use crate::numbers::{fixed, plain, whole};
 use crate::overlays::Layer;
 use crate::panels::rows::money;
 use crate::panels::weather::heat_wave;
-use crate::panels::{drought, floods, flu, grants, petitions, reconstruction, referendum, storms};
+use crate::panels::{
+    drought, floods, flu, grants, petitions, reconstruction, referendum, rescue, storms,
+};
 
 /// Trouble that players should know about. The page tells of each once, until it is over.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,6 +59,14 @@ pub fn alerts(city: &City) -> Vec<Alert> {
             "The city could not pay {} to its lenders. The debt grows until it does.",
             money(unpaid)
         ),
+    );
+    let news = rescue::news(city);
+    let remedy = Remedy::Panel("budget", Some("rescue"));
+    tell(
+        news.is_some(),
+        "emergency",
+        remedy,
+        news.unwrap_or_default(),
     );
     tell(
         city.is_watched(),

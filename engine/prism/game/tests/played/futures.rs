@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 
 use prism_city::city::City;
+use prism_domain::compat::city_save::ByZone;
 use prism_game::panels::housing::Sample;
 use prism_world::random::SeededRandom;
 use prism_world::terrain_generator::Preset;
@@ -30,6 +31,20 @@ struct Played {
     refused: BTreeSet<(&'static str, String)>,
 }
 
+/// A city with debt that could not pay its bills for months.
+fn broke() -> Option<City> {
+    let mut city = City::living().ok()?;
+    let live = |city: &mut City, ticks| (0..ticks).try_for_each(|_| city.step().ok());
+    live(&mut city, 100)?;
+    city.issue_bond(50_000.0, 60).ok()?;
+    city.set_taxes(ByZone::default()).ok()?;
+    let mut save: serde_json::Value = serde_json::from_str(&readings::save(&city)).ok()?;
+    save["treasury"] = serde_json::json!({ "balance": 0.0, "transactions": [] });
+    let mut city = City::load(save.to_string().as_bytes()).ok()?;
+    live(&mut city, 150)?;
+    Some(city)
+}
+
 fn games() -> Vec<Game> {
     let game = |name: &str, city: Option<City>, ticks, seed| Game {
         name: name.to_owned(),
@@ -41,6 +56,8 @@ fn games() -> Vec<Game> {
         game("starter", City::starter().ok(), 600, None),
         game("living", City::living().ok(), 600, None),
         game("living, played", City::living().ok(), 3_000, Some(3)),
+        game("broke", broke(), 600, None),
+        game("broke, played", broke(), 3_000, Some(4)),
     ];
     for (code, seed) in (0..).zip(20..) {
         let Some(preset) = Preset::from_code(code) else {

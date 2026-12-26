@@ -591,6 +591,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `Heritage` in `engine/prism/city/src/heritage.rs` owns which buildings are protected, since when and until when, and what the city owes for their repairs. `City::clear` and the plan for redevelopment ask it before anyone replaces a building. `City::age_buildings` adds the part of the city to the care of a building, and the settlement pays for it. `HeritageAccess` is worked out for homes nearby and is not saved. See [Heritage](LAW04_HERITAGE.md).
 
+## Cities without money (GOV-06)
+
+`Rescue` in `engine/prism/city/src/rescue.rs` owns for how many months in a row the city could not pay its bills, what it owes the region, and when it last refused to pay its bonds. `City::run_city_round` pays the region before the bills and notes each settlement. `City::set_taxes` and `City::bond_offer` ask it for the conditions, and `City::opinion_before` for the voters that a default lost. The bonds stay with `Bonds`, the cash with `Treasury`. See [Cities without money](GOV06_RESCUE.md).
+
 ## Evictions (REA-02)
 
 `Evictions` in `engine/prism/city/src/evictions.rs` owns the rule that players chose, when it begins, and how many people lost their home in the last month. What renters owe is the debt of `Households`. `City::hold_court` runs once a month after households settled: `Households::evict` takes a share of the cases out and keeps their money, `Residents::evict` lets them look for a home, and `Households::follow` gives the money back to those who find one. `City::age_buildings` counts who does not pay when it works out the upkeep. See [Rent arrears and evictions](REA02_EVICTIONS.md).
