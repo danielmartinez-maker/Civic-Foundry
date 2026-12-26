@@ -191,15 +191,20 @@ mod tests {
         let save = serde_json::to_value(city.saved()).unwrap();
         let text = save.to_string();
         assert!(!text.contains("\"source\""), "gas is not written down");
-        for (kind, source) in [("water", "wind"), ("power", "gas"), ("power", "coal")] {
+        let saves = [
+            ("power", "wind", true),
+            ("water", "wind", false),
+            ("power", "gas", false),
+            ("power", "coal", false),
+        ];
+        for (kind, source, is_possible) in saves {
             let mut save = save.clone();
-            let facilities = save["city"]["utilities"]["facilities"]
-                .as_array_mut()
-                .unwrap();
+            let facilities = save["utilities"]["facilities"].as_array_mut().unwrap();
             let mut plants = facilities.iter_mut();
             let plant = plants.find(|it| it["type"] == kind).unwrap();
             plant["source"] = source.into();
-            assert!(City::load(save.to_string().as_bytes()).is_err());
+            let loaded = City::load(save.to_string().as_bytes());
+            assert_eq!(loaded.is_ok(), is_possible, "{kind} {source}");
         }
     }
 }
