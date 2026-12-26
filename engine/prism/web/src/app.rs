@@ -354,8 +354,7 @@ impl App {
             self.pace.pass(passed, self.city.speed(), self.thread());
         }
         self.take_ticks(is_running);
-        let has_thread = self.thread() != Thread::None;
-        if is_running && !has_thread && !self.run_ticks(last_frame_ms) {
+        if is_running && !self.run_ticks(last_frame_ms) {
             return;
         }
         self.choose_map();
@@ -368,11 +367,6 @@ impl App {
         self.tell_of_trouble();
         self.show_news();
         self.show_preview(time);
-        // The thread starts with a copy of the city. While it makes that, the page would wait for
-        // memory with everything that it draws, so the frame has to be ready before.
-        if has_thread && self.is_running() {
-            self.run_ticks(last_frame_ms);
-        }
     }
 
     fn is_running(&self) -> bool {

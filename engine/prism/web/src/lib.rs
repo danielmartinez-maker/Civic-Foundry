@@ -11,6 +11,8 @@ mod hud;
 mod inspector;
 mod layers;
 mod map;
+#[cfg(any(test, target_feature = "atomics"))]
+mod memory;
 mod menu;
 mod page;
 mod preview;
@@ -27,6 +29,10 @@ mod transit;
 use prism_city::city::City;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
+
+#[cfg(target_feature = "atomics")]
+#[global_allocator]
+static MEMORY: memory::Memory = memory::Memory::new();
 
 #[wasm_bindgen(start)]
 pub fn start() -> Result<(), JsValue> {
