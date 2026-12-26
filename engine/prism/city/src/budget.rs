@@ -4,6 +4,7 @@ use prism_domain::compat::city_save::Settlement;
 use prism_world::js_math::{clamp, clamp01};
 
 use crate::bonds::Bonds;
+use crate::inspections::FINES;
 use crate::public_homes::RENTS;
 use crate::treasury::Treasury;
 
@@ -65,7 +66,7 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
         treasury.credit(bill.climate, "Climate agreement".into());
     }
     if bill.fines > 0.0 {
-        treasury.credit(bill.fines, "Fines of inspectors".into());
+        treasury.credit(bill.fines, FINES.into());
     }
     let cost = bill.utilities + bill.services + bill.transit + bill.parks + bill.climate_charge;
     let paid = f64::min(cost, treasury.balance());

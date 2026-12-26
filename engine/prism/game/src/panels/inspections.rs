@@ -17,7 +17,7 @@ const VISITS: [(&str, Visits); 3] = [
 ];
 const STRICTNESS: [(&str, Strictness); 3] = [
     ("lenient", Strictness::Lenient),
-    ("usual", Strictness::Usual),
+    ("normal", Strictness::Usual),
     ("strict", Strictness::Strict),
 ];
 
@@ -36,7 +36,7 @@ pub fn choices(city: &City) -> [&'static str; 2] {
     let strictness = STRICTNESS.iter().find(|it| it.1 == plan.strictness());
     [
         visits.map_or("none", |it| it.0),
-        strictness.map_or("usual", |it| it.0),
+        strictness.map_or("normal", |it| it.0),
     ]
 }
 
@@ -112,7 +112,7 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("Inspectors could make owners repair them."));
-        assert_eq!(choices(&city), ["none", "usual"]);
+        assert_eq!(choices(&city), ["none", "normal"]);
         city.plan_inspections(Visits::Many, Strictness::Strict);
         assert_eq!(choices(&city), ["many", "strict"]);
         let text = status(&city);
@@ -141,6 +141,22 @@ mod tests {
         );
         assert!(text.contains("It already cost 1 fine."), "{text}");
         assert!(status(&city).contains("1 owner has to repair a building"));
+    }
+
+    #[test]
+    fn the_budget_knows_what_fines_are() {
+        let city = City::living().ok().unwrap();
+        let mut save = serde_json::to_value(city.saved()).unwrap();
+        save["inspections"] = serde_json::json!({ "visits": "few", "collected": 100.0 });
+        let mut city = City::load(save.to_string().as_bytes()).ok().unwrap();
+        while city.conditions().settlement.fine_revenue == 0.0 {
+            city.step().ok().unwrap();
+        }
+        let text = crate::panels::budget::cash_statement(&city);
+        assert!(
+            text.contains("<dt>Unclassified postings</dt><dd>In $0.00"),
+            "{text}"
+        );
     }
 
     #[test]

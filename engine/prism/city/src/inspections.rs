@@ -14,6 +14,8 @@ use crate::wear::restore;
 pub const TIME: u64 = 100;
 /// What the city pays for a visit.
 const VISIT_COST: f64 = 60.0;
+/// The reason for fines in the books.
+pub const FINES: &str = "Fines of inspectors";
 /// The fine for each square meter of floor that tenants pay for. An empty building brings
 /// its owner nothing that the city could take.
 const FINE: f64 = 0.5;

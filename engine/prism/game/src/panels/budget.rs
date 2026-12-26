@@ -9,6 +9,7 @@ use prism_city::elections::CAMPAIGN;
 use prism_city::festivals::{FESTIVAL, TICKETS};
 use prism_city::grants::{FIRST_PART, PAID_BACK, SECOND_PART};
 use prism_city::hotels::HOTELS;
+use prism_city::inspections::FINES;
 use prism_city::libraries;
 use prism_city::parks::PARKS;
 use prism_city::public_homes;
@@ -176,6 +177,7 @@ impl Category {
             | "Room tax"
             | "Profit tax"
             | "Climate agreement"
+            | FINES
             | public_homes::RENTS
             | TICKETS
             | stadium::TICKETS
