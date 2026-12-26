@@ -91,6 +91,8 @@ pub struct Residents {
     report: HousingReport,
     /// Goes up whenever anyone's home changes.
     revision: u64,
+    /// How many live in the homes of one tenure in a building, by cell. Only for a round.
+    taken: Vec<[Option<f64>; 2]>,
 }
 
 impl Residents {
@@ -234,6 +236,7 @@ impl Residents {
         };
         let mut round = Round::default();
         self.place(newcomers(population), market, &mut round);
+        self.taken = Vec::new();
         self.latest = round;
         self.report = self.new_report(population, market);
         // The game forgets this first round once it has reported it.
@@ -247,6 +250,7 @@ impl Residents {
         let housed_before = sum(self.housed.values());
 
         self.vacate(market);
+        self.taken.clear();
         let count = self.count();
         let mut arriving = Vec::new();
         if population > count + NOBODY {
@@ -266,6 +270,7 @@ impl Residents {
             self.move_by_choice(&before, &moved, budget, market, &mut round);
         }
 
+        self.taken = Vec::new();
         debug_assert!((self.count() - population).abs() <= TOTAL_TOLERANCE);
         self.totals.moved += round.moved;
         self.totals.rehoused += round.rehoused;
@@ -399,11 +404,16 @@ impl Residents {
         self.housed.get(home).copied().unwrap_or(0.0)
     }
 
-    fn vacancy(&self, offer: &Offer) -> f64 {
-        f64::max(
-            0.0,
-            offer.capacity - self.residents_of(offer.address, offer.tenure),
-        )
+    fn vacancy(&mut self, offer: &Offer) -> f64 {
+        let (cell, tenure) = (offer.address.cell, offer.tenure as usize);
+        if self.taken.len() <= cell {
+            self.taken.resize(cell + 1, [None; 2]);
+        }
+        let taken = self.taken[cell][tenure]
+            .unwrap_or_else(|| self.residents_of(offer.address, offer.tenure));
+        debug_assert_eq!(taken, self.residents_of(offer.address, offer.tenure));
+        self.taken[cell][tenure] = Some(taken);
+        f64::max(0.0, offer.capacity - taken)
     }
 
     fn search(&mut self, who: Searching, residents: f64) {
@@ -414,11 +424,20 @@ impl Residents {
 
     fn move_in(&mut self, home: Home, residents: f64) {
         if residents > NOBODY {
+            self.forget(&home);
             *self.housed.entry(home).or_insert(0.0) += residents;
         }
     }
 
+    /// Has `vacancy` count a building's homes again.
+    fn forget(&mut self, home: &Home) {
+        if let Some(taken) = self.taken.get_mut(home.address.cell) {
+            taken[home.tenure as usize] = None;
+        }
+    }
+
     fn move_out(&mut self, home: &Home, residents: f64) {
+        self.forget(home);
         if let Some(living) = self.housed.get_mut(home).filter(|_| residents > NOBODY) {
             *living -= f64::min(*living, residents);
             if *living <= NOBODY {
