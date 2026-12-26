@@ -54,6 +54,7 @@ pub fn lines(city: &City, cell: usize, definition: &Definition) -> Vec<String> {
     lines.extend(wealth::at(city, cell));
     lines.push(super::park::nearby(city, cell));
     lines.push(super::library::nearby(city, cell));
+    lines.extend(super::heritage::nearby(city, cell));
     lines.extend(households(city, cell));
     lines.extend(people(&city.people_in(cell)));
     lines.extend(stock(city, cell, definition, units));

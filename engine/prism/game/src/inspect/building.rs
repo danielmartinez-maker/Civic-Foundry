@@ -7,7 +7,7 @@ use prism_domain::buildings::LotBuildingStatus;
 use prism_domain::compat::city_save::Issue;
 
 use super::ground::position;
-use super::{Inspection, business, ground, homes, project, public_homes};
+use super::{Inspection, business, ground, heritage, homes, project, public_homes};
 use crate::numbers::{dollars, fixed, whole};
 use crate::panels::flu;
 use crate::panels::rows::capitalized;
@@ -26,6 +26,7 @@ pub fn building(city: &City, cell: usize) -> Inspection {
 
     let mut lines = vec![format!("Status: {status}")];
     lines.extend(public_homes::owner(city, cell));
+    lines.extend(heritage::status(city, cell));
     lines.extend(project::lines(city, cell));
     lines.extend(business::lines(city, cell));
     if is_used && zone == ZoneKind::Residential {

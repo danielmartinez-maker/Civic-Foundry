@@ -271,6 +271,7 @@ fn redevelopment_rows(city: &City) -> [Row; 3] {
 pub fn blocker_name(verdict: Verdict) -> Option<&'static str> {
     Some(match verdict {
         Verdict::Admitted => return None,
+        Verdict::Protected => "Protected Building",
         Verdict::LowPressure => "Low Pressure",
         Verdict::UnplacedResidents => "Unplaced Residents",
         Verdict::ActiveCommitment => "Active Commitment",

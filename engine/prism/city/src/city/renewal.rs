@@ -19,6 +19,7 @@ use crate::budget::interest_rate;
 use crate::building_types::Typology;
 use crate::economy::names;
 use crate::evictions::NEGLECT;
+use crate::heritage::CITY_PART;
 use crate::land_prices::LandPrices;
 use crate::lots::{CELL_METERS, Lot, lot_id};
 use crate::projects::{Project, usual_land_value};
@@ -59,6 +60,7 @@ struct Tenancy {
     /// takes off the rents.
     unpaid: f64,
     is_empty: bool,
+    is_protected: bool,
     /// The lot of the building in the market. None if it is not there.
     lot: Option<Lot>,
 }
@@ -111,6 +113,7 @@ impl City {
         self.settle_buildings();
         let tenancies = self.tenancies()?;
         let service_stress = self.service_stress();
+        let has_money = self.can_rebuild();
         let mut aged = 0;
         for (position, tenancy) in tenancies.into_iter().enumerate() {
             let building = &self.buildings.standing()[position];
@@ -126,8 +129,15 @@ impl City {
             }
             let paying = tenancy.occupancy - tenancy.unpaid;
             let paid = clamp(0.4 + 0.6 * paying, 0.0, 1.0);
+            let cost = wear::maintenance_cost(building, typology);
+            let help = if tenancy.is_protected && has_money {
+                cost * CITY_PART
+            } else {
+                0.0
+            };
+            self.heritage.owe(help);
             let care = Care {
-                maintenance: wear::maintenance_cost(building, typology) * paid,
+                maintenance: cost * paid + help,
                 occupancy: tenancy.occupancy,
                 environmental_stress: self.environmental_stress(building),
                 service_stress,
@@ -185,7 +195,7 @@ impl City {
             let is_public = tenancy
                 .lot
                 .is_some_and(|it| self.public_homes.is_at(it.cell));
-            let conversion = if tenancy.is_empty && !is_public {
+            let conversion = if tenancy.is_empty && !is_public && !tenancy.is_protected {
                 self.best_conversion(building, typology, &place, worth)?
             } else {
                 None
@@ -435,6 +445,7 @@ impl City {
                     },
                     unpaid: 0.0,
                     is_empty: false,
+                    is_protected: false,
                     lot: None,
                 };
             };
@@ -464,6 +475,7 @@ impl City {
                 occupancy: ratio(taken, room),
                 unpaid: ratio(unpaid, room),
                 is_empty,
+                is_protected: cells.iter().any(|&it| self.heritage.at(it).is_some()),
                 lot: cells
                     .iter()
                     .find_map(|&cell| self.plots.lot_at(cell).copied()),

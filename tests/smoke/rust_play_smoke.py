@@ -6,6 +6,7 @@ import gzip
 import json
 import re
 
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import expect
 
 from readable import PANELS, covers_close, low_contrast, out_of_reach
@@ -931,6 +932,52 @@ def check_city_homes() -> None:
         assert save["economy"]["lastSettlement"]["publicRentRevenue"] > 0
         game.call("inspect", x, y)
         expect(inspector).to_contain_text("each month · Upkeep:")
+
+
+def check_heritage() -> None:
+    """A player protects an old building, cannot tear it down, and ends the protection."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        inspector = page.locator("#inspector-content")
+        message = page.locator("#notification")
+        game.call("setSpeed", 0)
+        homes = [
+            it["id"].removeprefix("building:lot:")
+            for it in game.save()["buildings"]["items"]
+            if it["definitionId"].startswith("residential_")
+        ]
+        x, y = (int(it) for it in homes[0].split(","))
+        game.call("inspect", x, y)
+        expect(inspector).to_contain_text("Status: occupied")
+        expect(page.get_by_test_id("heritage")).to_have_count(0)
+        game.step(1290)
+        game.call("inspect", x, y)
+        expect(page.get_by_test_id("heritage")).to_contain_text("a month for repairs")
+        is_inside = inspector.evaluate("it => it.scrollWidth <= it.clientWidth")
+        assert is_inside, "the form is wider than the Inspector"
+        page.get_by_test_id("heritage-protect").click()
+        expect(message).to_contain_text("The building is protected.")
+        expect(inspector).to_contain_text("Heritage: protected")
+        save = game.save()
+        (saved,) = save["heritage"]["buildings"]
+        assert (saved["x"], saved["y"]) == (x, y) and "ends" not in saved, saved
+        try:
+            game.use("bulldoze", (x, y))
+        except PlaywrightError as error:
+            assert "the building is protected" in str(error), error
+        else:
+            raise AssertionError("a protected building was torn down")
+        names = {it["id"] for it in game.save()["buildings"]["items"]}
+        assert f"building:lot:{x},{y}" in names
+        game.call("inspect", x, y)
+        page.get_by_test_id("heritage-end").click()
+        expect(message).to_contain_text("The protection ends in 6 months.")
+        save = game.save()
+        assert save["heritage"]["buildings"][0]["ends"] == saved["since"] + 300
+        game.load(save)
+        game.call("inspect", x, y)
+        page.get_by_test_id("heritage-protect").click()
+        assert "ends" not in game.save()["heritage"]["buildings"][0]
 
 
 def check_libraries() -> None:
@@ -1913,6 +1960,7 @@ def main() -> None:
     check_libraries()
     check_shelters()
     check_city_homes()
+    check_heritage()
     check_heat_wave()
     check_drought()
     check_storms()

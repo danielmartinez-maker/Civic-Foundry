@@ -19,6 +19,7 @@ pub mod flood_insurance;
 pub mod flu;
 pub mod goals;
 pub mod grants;
+pub mod heritage;
 pub mod hotels;
 pub mod households;
 pub mod js_math;

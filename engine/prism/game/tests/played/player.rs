@@ -30,7 +30,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 40] = [
+const EDITS: [(&str, Edit); 41] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -51,6 +51,7 @@ const EDITS: [(&str, Edit); 40] = [
     ("rebuilding", plan_reconstruction),
     ("evictions", rule_evictions),
     ("rent limit", limit_rents),
+    ("heritage", protect),
     ("policy", set_policy),
     ("funding", set_funding),
     ("meters", set_meters),
@@ -241,6 +242,15 @@ fn run_shelter(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outco
 }
 
 /// Builds homes for the city on a free lot, if there is one.
+fn protect(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let buildings: Vec<_> = city.buildings().on_lots().keys().copied().collect();
+    let cell = pick(random, &buildings).ok_or("no building")?;
+    if city.heritage().at(cell).is_some_and(|it| it.ends.is_none()) {
+        return city.end_protection(cell).map(|_| ()).map_err(refusal);
+    }
+    city.protect(cell).map_err(refusal)
+}
+
 fn limit_rents(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let rises = [
         None,

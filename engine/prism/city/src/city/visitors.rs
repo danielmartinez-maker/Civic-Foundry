@@ -4,6 +4,7 @@ use prism_domain::buildings::LotBuildingStatus;
 use prism_world::js_math::clamp01;
 
 use super::{City, PlaceRefusal};
+use crate::heritage::SIGHTS_EACH;
 use crate::homes::Address;
 use crate::hotels::{HotelKind, Hotels, Interest, SIGHTS_PER_PARK, Turnover};
 use crate::parks::within;
@@ -49,6 +50,7 @@ impl City {
             residents: self.population,
             festival: self.festivals.sights(&self.parks, self.tick),
             matches: self.stadium.as_ref().map_or(0.0, |it| it.sights(self.tick)),
+            heritage: self.heritage.sights(),
             comfort: clamp01(self.supply.ratio()) * clamp01(self.person_accessibility()),
         }
     }
@@ -61,7 +63,7 @@ impl City {
         shops.map(|(&cell, _)| cell)
     }
 
-    /// How many shops and parks people who stay in a cell can walk to, where a park counts
+    /// How many shops, parks and protected buildings people who stay in a cell can walk to, where a park counts
     /// as much as it does for all visitors.
     pub fn sights_near(&self, cell: usize) -> f64 {
         let streets = self.streets();
@@ -72,7 +74,11 @@ impl City {
         };
         let parks = self.parks.list().map(|(cell, _)| cell);
         let parks = parks.filter(is_near).count() as f64;
-        self.open_shops().filter(is_near).count() as f64 + SIGHTS_PER_PARK * parks
+        let old = self.heritage.list().map(|(cell, _)| cell);
+        let old = old.filter(is_near).count() as f64;
+        self.open_shops().filter(is_near).count() as f64
+            + SIGHTS_PER_PARK * parks
+            + SIGHTS_EACH * old
     }
 
     /// Whether visitors can drive from outside the city to a cell beside a street.

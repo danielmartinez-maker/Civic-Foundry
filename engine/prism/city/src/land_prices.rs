@@ -45,6 +45,8 @@ pub struct LandPrices {
 const PARKS_GAIN: f64 = 0.25;
 /// What a library with room for everyone adds to the quality of a neighborhood.
 const LIBRARY_GAIN: f64 = 0.12;
+/// The same for protected buildings.
+const HERITAGE_GAIN: f64 = 0.1;
 
 /// What a lot is like. Accessibilities, qualities and the ratio go from 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -103,6 +105,12 @@ impl LotConditions {
     /// The same lot with a library that people there use. `worth` is from 0 to 1.
     pub fn with_library(mut self, worth: f64) -> Self {
         self.neighborhood_quality = clamp01(self.neighborhood_quality + worth * LIBRARY_GAIN);
+        self
+    }
+
+    /// The same lot with protected buildings nearby. `worth` is from 0 to 1.
+    pub fn with_heritage(mut self, worth: f64) -> Self {
+        self.neighborhood_quality = clamp01(self.neighborhood_quality + worth * HERITAGE_GAIN);
         self
     }
 

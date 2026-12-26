@@ -25,6 +25,7 @@ impl City {
         let is_round = tick.is_multiple_of(TICKS_PER_ROUND);
         let is_month = tick.is_multiple_of(TICKS_PER_MONTH);
 
+        self.heritage.expire(tick);
         self.prepare_streets(tick);
         let unemployed = self.economy.employment().unemployed;
         self.run_services(tick, unemployed, self.population as u64);

@@ -8,6 +8,7 @@ pub mod district;
 pub mod editors;
 pub mod festival;
 mod ground;
+pub mod heritage;
 mod homes;
 mod hotel;
 pub mod journey;
