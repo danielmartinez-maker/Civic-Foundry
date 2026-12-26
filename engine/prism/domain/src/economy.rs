@@ -324,6 +324,9 @@ pub struct Financials {
     /// What the firm paid the city for water already. Absent if it is nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub water_cost: f64,
+    /// What the firm paid the city for sewage already. Absent if it is nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub sewage_cost: f64,
     pub tax_cost: f64,
     pub logistics_cost: f64,
     pub shortage_penalty: f64,
@@ -395,6 +398,9 @@ pub struct Statement {
     /// Paid to the city when meters are read. Absent if it is nothing.
     #[serde(default, skip_serializing_if = "is_no_money")]
     pub water: i64,
+    /// Paid to the city when sewage is collected. Absent if it is nothing.
+    #[serde(default, skip_serializing_if = "is_no_money")]
+    pub sewage: i64,
     pub logistics: i64,
     pub taxes: i64,
     /// Absent if it is nothing.

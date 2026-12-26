@@ -210,4 +210,22 @@ impl City {
         let water = buildings.find(|it| it.cell == cell)?;
         (past.layout == self.layout()).then_some((past.tick, *water))
     }
+
+    /// The sewage that each building sent when it last flowed.
+    pub(super) fn sewage_readings(&self) -> &[crate::sewage::BuildingSewage] {
+        self.passes
+            .sewage
+            .as_ref()
+            .map_or(&[], |pass| pass.buildings.as_slice())
+    }
+
+    /// The sewage that the building in a cell sent, and when. `None` if that is not known
+    /// for the roads and utilities that are there now.
+    pub fn sewage_meter(&self, cell: usize) -> Option<(u64, crate::sewage::BuildingSewage)> {
+        let past = self.passes.water.as_ref()?;
+        let sewage = self.passes.sewage.as_ref()?;
+        let mut buildings = sewage.buildings.iter();
+        let reading = buildings.find(|it| it.cell == cell)?;
+        (past.layout == self.layout()).then_some((past.tick, *reading))
+    }
 }

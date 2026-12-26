@@ -1687,6 +1687,30 @@ def check_water_charges(game) -> None:
     page.get_by_test_id("tab-budget").click()
 
 
+def check_sewage_charges(game) -> None:
+    """Homes pay for collected sewage, and the city gets the money each month."""
+    page = game.page
+    page.get_by_test_id("tab-budget").click()
+    status = page.get_by_test_id("sewage-status")
+    expect(status).to_contain_text("Sewage is free.")
+    assert "sewageCharges" not in game.save()
+    price = page.get_by_test_id("sewage-price")
+    price.select_option("0.25")
+    expect(page.locator("#notification")).to_contain_text("Everyone now pays $0.25")
+    assert game.save()["sewageCharges"]["price"] == 0.25
+    game.step(100)
+    save = game.save()
+    assert save["economy"]["lastSettlement"]["sewageRevenue"] > 0
+    expect(status).to_contain_text("Last settlement: $")
+    game.load(save)
+    expect(price).to_have_value("0.25")
+    price.select_option("1")
+    expect(status).to_contain_text("too expensive")
+    price.select_option("0")
+    expect(page.locator("#notification")).to_contain_text("Sewage is now free.")
+    page.get_by_test_id("tab-budget").click()
+
+
 def check_breakdowns(game) -> None:
     """A broken power station can be repaired sooner, and then overhauled."""
     page = game.page
@@ -1806,6 +1830,7 @@ def main() -> None:
         check_opinion(game)
         check_bonds(game)
         check_water_charges(game)
+        check_sewage_charges(game)
         check_profit_tax(game)
         check_rent_assistance(game)
         check_breakdowns(game)

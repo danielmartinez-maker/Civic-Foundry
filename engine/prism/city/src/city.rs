@@ -89,6 +89,7 @@ use crate::service_reports::{
 };
 use crate::services::{Department, InvalidServices, Service, ServiceKind, Services};
 use crate::sewage::{self, SewagePass};
+use crate::sewage_charges::{InvalidSewageCharges, SewageCharges};
 use crate::shelters::{InvalidShelters, Shelters};
 use crate::signals::{Control, SignalTiming};
 use crate::stadium::{InvalidStadium, Stadium};
@@ -142,6 +143,7 @@ mod public_homes;
 mod renewal;
 mod rent_assistance;
 mod saving;
+mod sewage_charges;
 mod shelters;
 pub mod sights;
 mod stadium;
@@ -260,6 +262,8 @@ pub enum CityError {
     Shelters = 44,
     /// Homes of the city that cannot be, or people who may not live there.
     PublicHomes = 45,
+    /// A price of sewage or money from it that cannot be.
+    SewageCharges = 46,
 }
 
 impl From<P2AError> for CityError {
@@ -526,6 +530,12 @@ impl From<InvalidWaterCharges> for CityError {
     }
 }
 
+impl From<InvalidSewageCharges> for CityError {
+    fn from(_: InvalidSewageCharges) -> Self {
+        Self::SewageCharges
+    }
+}
+
 impl From<InvalidTolls> for CityError {
     fn from(_: InvalidTolls) -> Self {
         Self::Tolls
@@ -736,6 +746,7 @@ pub struct City {
     bonds: Bonds,
     elections: Elections,
     water_charges: WaterCharges,
+    sewage_charges: SewageCharges,
     carbon: Carbon,
     cooling_centers: CoolingCenters,
     difficulty: Difficulty,
@@ -912,6 +923,7 @@ impl City {
         let parking = Parking::load(saved.parking, grid, roads.cells())?;
         let bonds = Bonds::load(&saved.bonds)?;
         let water_charges = WaterCharges::load(saved.water_charges)?;
+        let sewage_charges = SewageCharges::load(saved.sewage_charges)?;
         let carbon = Carbon::load(saved.carbon, saved.land.tick)?;
         let cooling_centers = CoolingCenters::load(saved.cooling_centers)?;
         let storm_crews = StormCrews::load(saved.storm_crews)?;
@@ -1051,6 +1063,7 @@ impl City {
             bonds,
             elections,
             water_charges,
+            sewage_charges,
             carbon,
             cooling_centers,
             difficulty: saved.difficulty,
@@ -1942,6 +1955,7 @@ impl City {
             fares: input.transit_fares,
             tolls: self.tolls.settle(),
             water: self.water_charges.settle(),
+            sewage: self.sewage_charges.settle(),
             rooms: self.hotels.settle(),
             profits: self.profit_tax.settle(),
             rents: self.public_homes.settle(),
@@ -1982,7 +1996,7 @@ impl City {
             service_quality: self.service_quality(ZoneKind::Residential),
             affordability: affordability.affordability_index,
             parks: self.park_access().share(),
-            water_price: self.water_charges.appeal(),
+            water_price: self.water_charges.appeal() * self.sewage_charges.appeal(),
         };
         self.grow(appeal.attractiveness());
         self.price_homes(input.person_accessibility);

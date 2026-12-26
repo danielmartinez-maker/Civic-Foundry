@@ -103,6 +103,7 @@ fn water_meter(city: &City, cell: usize) -> Vec<String> {
     ]
     .into_iter()
     .chain(water_bill(city, cell))
+    .chain(sewage_bill(city, cell))
     .collect()
 }
 
@@ -112,6 +113,18 @@ fn water_bill(city: &City, cell: usize) -> Option<String> {
     (city.water_charges().price() > 0.0).then(|| {
         format!(
             "Water bill: {} each month · {} of the water is paid for",
+            dollars(bill.monthly, 2),
+            percent(bill.paid_share)
+        )
+    })
+}
+
+/// Nothing if sewage is free.
+fn sewage_bill(city: &City, cell: usize) -> Option<String> {
+    let bill = city.sewage_bill(cell)?;
+    (city.sewage_charges().price() > 0.0).then(|| {
+        format!(
+            "Sewage bill: {} each month · {} of the sewage is paid for",
             dollars(bill.monthly, 2),
             percent(bill.paid_share)
         )
@@ -212,6 +225,29 @@ mod tests {
         city.set_water_price(1.0).unwrap();
         let line = bill(&mut city).unwrap();
         let monthly = city.water_bill(home).unwrap().monthly;
+        assert!(monthly > 0.0);
+        assert!(line.contains(&dollars(monthly, 2)), "{line}");
+    }
+
+    #[test]
+    fn players_read_the_sewage_bill_of_a_building() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..50 {
+            city.step().unwrap();
+        }
+        let homes = city.sites();
+        let home = homes
+            .iter()
+            .find(|it| city.households().people_at(it.cell) > 0.0);
+        let home = home.unwrap().cell;
+        let bill = |city: &mut City| {
+            let lines = building(city, home).lines;
+            lines.into_iter().find(|it| it.starts_with("Sewage bill:"))
+        };
+        assert_eq!(bill(&mut city), None);
+        city.set_sewage_price(1.0).unwrap();
+        let line = bill(&mut city).unwrap();
+        let monthly = city.sewage_bill(home).unwrap().monthly;
         assert!(monthly > 0.0);
         assert!(line.contains(&dollars(monthly, 2)), "{line}");
     }

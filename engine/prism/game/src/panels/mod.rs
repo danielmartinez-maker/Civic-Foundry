@@ -26,6 +26,7 @@ pub mod profit_tax;
 pub mod referendum;
 pub mod rent_assistance;
 pub mod rows;
+pub mod sewage;
 pub mod storms;
 pub mod transit;
 pub mod water;
