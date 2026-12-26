@@ -33,6 +33,7 @@ use crate::property::{
     SavedConstructionFinance, SavedDisplacements, SavedHomeMarket, SavedLandMarket, SavedMortgages,
     SavedPlanning, SavedProperty, SavedPropertyLedger,
 };
+use crate::public_homes::SavedPublicHomes;
 use crate::referendums::SavedReferendum;
 use crate::rent_assistance::SavedRentAssistance;
 use crate::shelters::SavedShelter;
@@ -278,6 +279,9 @@ pub struct SavedCity {
     /// Absent if the city does not help with rents.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rent_assistance: Option<SavedRentAssistance>,
+    /// Absent if the city has no homes and no rent is on its way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_homes: Option<SavedPublicHomes>,
     /// Absent if there are no libraries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub libraries: Option<Vec<SavedLibrary>>,
@@ -810,6 +814,9 @@ pub struct Settlement {
     /// Absent if there was none.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub profit_tax_revenue: f64,
+    /// Rents of homes that the city owns. Absent if there were none.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub public_rent_revenue: f64,
     /// What the region paid for low emissions. Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub climate_revenue: f64,
@@ -1467,6 +1474,7 @@ pub struct ImportedCity {
     pub flood_insurance: Option<SavedFloodInsurance>,
     pub profit_tax: Option<SavedProfitTax>,
     pub rent_assistance: Option<SavedRentAssistance>,
+    pub public_homes: Option<SavedPublicHomes>,
     pub libraries: Vec<SavedLibrary>,
     pub shelters: Vec<SavedShelter>,
     pub services: SavedServices,
@@ -1755,6 +1763,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         flood_insurance: save.flood_insurance,
         profit_tax: save.profit_tax,
         rent_assistance: save.rent_assistance,
+        public_homes: save.public_homes,
         water_charges: save.water_charges,
         cooling_centers: save.cooling_centers,
         difficulty: save.difficulty,

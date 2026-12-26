@@ -898,6 +898,41 @@ def check_shelters() -> None:
         expect(page.get_by_test_id("shelter-beds")).to_have_value("40")
 
 
+def check_city_homes() -> None:
+    """A player clears a lot, builds homes for the city there, and people move in."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        inspector = page.locator("#inspector-content")
+        message = page.locator("#notification")
+        game.call("setSpeed", 0)
+        homes = [
+            it["id"].removeprefix("building:lot:")
+            for it in game.save()["buildings"]["items"]
+            if it["definitionId"].startswith("residential_")
+        ]
+        x, y = (int(it) for it in homes[0].split(","))
+        game.use("bulldoze", (x, y))
+        game.call("inspect", x, y)
+        expect(page.get_by_test_id("public-homes")).to_contain_text("$500 a month at most")
+        is_inside = inspector.evaluate("it => it.scrollWidth <= it.clientWidth")
+        assert is_inside, "the form is wider than the Inspector"
+        kind = page.get_by_test_id("public-homes-kind").input_value()
+        page.get_by_test_id("public-homes-build").click()
+        expect(message).to_contain_text("The city builds homes for")
+        expect(page.get_by_test_id("public-homes")).to_have_count(0)
+        expect(inspector).to_contain_text("Owner: The city.")
+        save = game.save()
+        assert save["publicHomes"] == {"buildings": [{"x": x, "y": y}], "collected": 0}
+        built = {it["id"]: it["definitionId"] for it in save["buildings"]["items"]}
+        assert built[f"building:lot:{x},{y}"] == kind, built
+        game.step(300)
+        save = game.save()
+        assert save["publicHomes"]["collected"] > 0, save["publicHomes"]
+        assert save["economy"]["lastSettlement"]["publicRentRevenue"] > 0
+        game.call("inspect", x, y)
+        expect(inspector).to_contain_text("each month · Upkeep:")
+
+
 def check_libraries() -> None:
     """A player builds a library, chooses its hours, and residents come to read."""
     with open_game(start="play-living") as game:
@@ -1792,6 +1827,7 @@ def main() -> None:
     check_college()
     check_libraries()
     check_shelters()
+    check_city_homes()
     check_heat_wave()
     check_drought()
     check_storms()

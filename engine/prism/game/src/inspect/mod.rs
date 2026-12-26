@@ -16,6 +16,7 @@ pub mod parcel;
 mod park;
 mod project;
 pub mod property;
+pub mod public_homes;
 mod service;
 pub mod shelter;
 pub mod stadium;

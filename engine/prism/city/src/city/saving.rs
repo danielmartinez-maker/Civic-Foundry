@@ -213,6 +213,7 @@ impl City {
             },
             profit_tax: self.profit_tax.saved(),
             rent_assistance: self.rent_assistance.saved(),
+            public_homes: self.public_homes.saved(self.world.terrain().grid.width),
             flu: self.flu.saved(self.world.terrain().grid.width),
             goals: self.goals.saved(),
             grants: self.grants.saved(),

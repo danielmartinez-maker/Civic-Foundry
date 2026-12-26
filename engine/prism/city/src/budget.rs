@@ -4,6 +4,7 @@ use prism_domain::compat::city_save::Settlement;
 use prism_world::js_math::{clamp, clamp01};
 
 use crate::bonds::Bonds;
+use crate::public_homes::RENTS;
 use crate::treasury::Treasury;
 
 /// The reason for monthly payments on bonds.
@@ -20,6 +21,8 @@ pub struct Bill {
     pub rooms: f64,
     /// Tax on the profits of firms.
     pub profits: f64,
+    /// Of homes that the city owns.
+    pub rents: f64,
     /// What the region pays for low emissions.
     pub climate: f64,
     pub utilities: f64,
@@ -49,6 +52,9 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
     if bill.profits > 0.0 {
         treasury.credit(bill.profits, "Profit tax".into());
     }
+    if bill.rents > 0.0 {
+        treasury.credit(bill.rents, RENTS.into());
+    }
     if bill.climate > 0.0 {
         treasury.credit(bill.climate, "Climate agreement".into());
     }
@@ -77,6 +83,7 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
         water_revenue: bill.water,
         room_tax_revenue: bill.rooms,
         profit_tax_revenue: bill.profits,
+        public_rent_revenue: bill.rents,
         climate_revenue: bill.climate,
         climate_charge: bill.climate_charge,
         paid_operating_cost: paid,
@@ -89,6 +96,7 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
             + bill.water
             + bill.rooms
             + bill.profits
+            + bill.rents
             + bill.climate
             - cost
             - debt.due,
@@ -250,6 +258,7 @@ mod tests {
             water: 0.0,
             rooms: 0.0,
             profits: 0.0,
+            rents: 0.0,
             climate: 0.0,
             climate_charge: 0.0,
             utilities: 0.0,
@@ -332,6 +341,7 @@ mod tests {
             water: 0.0,
             rooms: 0.0,
             profits: 0.0,
+            rents: 0.0,
             climate: 0.0,
             climate_charge: 0.0,
             utilities: 60.0,
