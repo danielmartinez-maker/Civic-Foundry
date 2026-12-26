@@ -86,7 +86,7 @@ const TOOL_WORDS: [(&str, &str); 34] = [
 ];
 
 /// The title, the panel, the part of it and other words.
-const PANELS: [(&str, &str, Option<&str>, &str); 45] = [
+const PANELS: [(&str, &str, Option<&str>, &str); 46] = [
     ("City", "city", None, "overview"),
     (
         "Difficulty",
@@ -150,6 +150,12 @@ const PANELS: [(&str, &str, Option<&str>, &str); 45] = [
         "city",
         Some("floods"),
         "insurers premium cover repairs damage recovery money",
+    ),
+    (
+        "Air",
+        "city",
+        Some("air"),
+        "pollution smog filters factories wind",
     ),
     (
         "Earthquakes",
@@ -300,7 +306,7 @@ const PANELS: [(&str, &str, Option<&str>, &str); 45] = [
 ];
 
 /// The title as the page has it, the kind of layer, the name of the view and other words.
-const LAYERS: [(&str, Layer, &str, &str); 41] = [
+const LAYERS: [(&str, Layer, &str, &str); 42] = [
     (
         "Congestion",
         Layer::Traffic,
@@ -331,6 +337,12 @@ const LAYERS: [(&str, Layer, &str, &str); 41] = [
     ("Heat risk", Layer::Service, "heat", "heat wave cooling"),
     ("Flu", Layer::Service, "flu", "sick illness"),
     ("Flood risk", Layer::Service, "floods", "river lake water"),
+    (
+        "Dirty air",
+        Layer::Service,
+        "air",
+        "pollution smog wind factories",
+    ),
     (
         "Earthquake risk",
         Layer::Service,

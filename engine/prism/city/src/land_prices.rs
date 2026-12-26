@@ -4,6 +4,7 @@ use prism_domain::compat::city_save::ByZone;
 use prism_world::js_math::{clamp, clamp01};
 use serde::Serialize;
 
+use crate::air::LOSS;
 use crate::building_types::Intensity;
 use crate::policy::Policy;
 use crate::roads::RoadKind;
@@ -111,6 +112,12 @@ impl LotConditions {
     /// The same lot with protected buildings nearby. `worth` is from 0 to 1.
     pub fn with_heritage(mut self, worth: f64) -> Self {
         self.neighborhood_quality = clamp01(self.neighborhood_quality + worth * HERITAGE_GAIN);
+        self
+    }
+
+    /// The same lot in air that does people so much harm, from 0 to 1.
+    pub fn with_air(mut self, harm: f64) -> Self {
+        self.neighborhood_quality = clamp01(self.neighborhood_quality - harm * LOSS);
         self
     }
 
