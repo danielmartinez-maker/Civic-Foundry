@@ -26,6 +26,7 @@ impl City {
         self.elections.end_campaign();
         self.elections.referendums_mut().forget();
         self.petitions.forget();
+        self.protests.forget();
     }
 
     /// What a campaign about something would cost now, or why there can be none.

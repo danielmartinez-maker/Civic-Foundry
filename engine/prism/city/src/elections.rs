@@ -330,7 +330,10 @@ mod tests {
         // Residents forget petitions after they voted.
         let petitions = city.petitions().clone();
         run(&mut city, TICKS_PER_TERM);
-        let opinion = city.opinion_with(None, &petitions).city.unwrap();
+        let opinion = city
+            .opinion_with(None, &city.swings(&petitions, city.protests()))
+            .city
+            .unwrap();
         let result = city.elections().results()[0];
         assert_eq!(result.votes_for, round(opinion.votes_for) as u64);
         assert_eq!(result.votes_against, round(opinion.votes_against) as u64);
@@ -444,7 +447,10 @@ mod tests {
         let petitions = city.petitions().clone();
         run(&mut city, TICKS_PER_TERM);
         // It is over now, so ask how it would be if it were not.
-        let voted = city.opinion_with(Some(topic), &petitions).city.unwrap();
+        let voted = city
+            .opinion_with(Some(topic), &city.swings(&petitions, city.protests()))
+            .city
+            .unwrap();
         let result = city.elections().results()[0];
         assert_eq!(result.votes_for, round(voted.votes_for) as u64);
         assert_eq!(city.elections().campaign(), None);

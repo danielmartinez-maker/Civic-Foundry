@@ -37,6 +37,7 @@ use crate::property::{
     SavedConstructionFinance, SavedDisplacements, SavedHomeMarket, SavedLandMarket, SavedMortgages,
     SavedPlanning, SavedProperty, SavedPropertyLedger,
 };
+use crate::protests::SavedProtests;
 use crate::public_homes::SavedPublicHomes;
 use crate::reconstruction::SavedReconstruction;
 use crate::referendums::SavedReferendum;
@@ -274,6 +275,9 @@ pub struct SavedCity {
     /// Absent if nobody asks for anything or remembers a petition.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub petitions: Option<SavedPetitions>,
+    /// Absent if nobody is angry, marches or remembers a march.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protests: Option<SavedProtests>,
     /// Absent if there never was one and none is planned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub festivals: Option<SavedFestivals>,
@@ -1527,6 +1531,7 @@ pub struct ImportedCity {
     pub goals: Option<SavedGoals>,
     pub grants: Option<SavedGrants>,
     pub petitions: Option<SavedPetitions>,
+    pub protests: Option<SavedProtests>,
     pub festivals: Option<SavedFestivals>,
     pub stadium: Option<SavedStadium>,
     pub training: Option<SavedTraining>,
@@ -1852,6 +1857,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         goals: save.goals,
         grants: save.grants,
         petitions: save.petitions,
+        protests: save.protests,
         festivals: save.festivals,
         stadium: save.stadium,
         training: save.training,

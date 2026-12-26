@@ -448,6 +448,37 @@ def check_petitions() -> None:
         expect(page.get_by_test_id("past-petitions")).to_contain_text("promise broken")
 
 
+def check_protests() -> None:
+    """After a broken promise people close a street, until the mayor talks with them."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        status = page.get_by_test_id("protests")
+        talk = page.locator('[data-action="talk-with-protesters"]')
+        police = page.locator('[data-action="clear-protest"]')
+        expect(status).to_contain_text("Nobody marches now.")
+        expect(talk).to_be_hidden()
+        game.step(200 - game.save()["clock"]["tick"])
+        page.locator('[data-action="promise-petition"]').click()
+        game.step(400)
+        expect(status).to_contain_text("of district 1 march for")
+        expect(page.get_by_test_id("protest-votes")).to_contain_text("If you wait")
+        incidents = lambda: game.save()["transportation3R"]["incidents"]["incidents"]
+        closed = lambda: [it for it in incidents() if it["id"].startswith("march:")]
+        assert len(closed()) == 1, closed()
+        police.click()
+        expect(page.locator("#notification")).to_contain_text("There is no police station")
+        save = game.save()
+        game.load(save)
+        assert game.save()["protests"] == save["protests"]
+        talk.click()
+        expect(page.locator("#notification")).to_contain_text("You talked with")
+        expect(status).to_contain_text("After talks, district 1 expects")
+        expect(talk).to_be_hidden()
+        assert closed() == []
+
+
 def cell_width(game) -> float:
     return game.on_page(10, 9)[0] - game.on_page(9, 9)[0]
 
@@ -1890,6 +1921,55 @@ def check_readings() -> None:
         assert game.state()["readings"] == before + 1
 
 
+def check_closed_panels() -> None:
+    """Panels are only written while they are open, and are up to date once they open."""
+    names = ("economy", "housing", "transit")
+    with open_game() as game:
+        page = game.page
+        grow_town(game)
+        game.call("setSpeed", 0)
+        save = game.save()
+
+        def read(name: str) -> str:
+            return page.locator(f'[data-dock="{name}"]').inner_text()
+
+        def toggle(name: str) -> None:
+            page.get_by_test_id(f"tab-{name}").click()
+
+        before = {}
+        for name in names:
+            toggle(name)
+            before[name] = read(name)
+        toggle(names[-1])
+        page.evaluate("""names => {
+            window.written = [];
+            for (const name of names) {
+              const panel = document.querySelector(`[data-dock="${name}"]`);
+              const watch = new MutationObserver(() => window.written.push(name));
+              watch.observe(panel, { childList: true, characterData: true, subtree: true });
+            }
+        }""", list(names))
+        game.call("step", 100)
+        page.wait_for_timeout(200)
+        assert page.evaluate("window.written") == [], "closed panels must be left alone"
+
+        opened = {}
+        for name in names:
+            toggle(name)
+            opened[name] = read(name)
+        assert opened["economy"] != before["economy"]
+        assert opened["housing"] != before["housing"]
+
+        # The same as in panels that were open all the time.
+        for name in names:
+            game.load(save)
+            if not page.locator(f'[data-dock="{name}"]').is_visible():
+                toggle(name)
+            game.call("step", 100)
+            page.wait_for_timeout(200)
+            assert read(name) == opened[name], name
+
+
 def check_bonds(game) -> None:
     """The city borrows, pays each month and repays early."""
     page = game.page
@@ -2189,6 +2269,7 @@ def main() -> None:
     check_referendum()
     check_grants()
     check_petitions()
+    check_protests()
     check_carbon()
     check_keys()
     check_reading()
@@ -2217,6 +2298,7 @@ def main() -> None:
     check_save_files()
     check_flu()
     check_readings()
+    check_closed_panels()
     check_news()
     check_search()
     check_muted_news()

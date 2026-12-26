@@ -115,6 +115,12 @@ impl City {
         self.price_streets(effects);
     }
 
+    /// Prices streets again after one was closed or opened between two measurements.
+    pub(super) fn reprice_streets(&mut self) {
+        let effects = self.obstructions.effects(&self.network, self.tick);
+        self.price_streets(&effects);
+    }
+
     fn price_streets(&mut self, effects: &[Effect]) {
         let ways = self.street_ticks.iter().zip(effects).enumerate();
         self.street_costs.clear();

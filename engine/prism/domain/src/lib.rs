@@ -33,6 +33,7 @@ pub mod petitions;
 pub mod press;
 pub mod profit_tax;
 pub mod property;
+pub mod protests;
 pub mod public_homes;
 pub mod reconstruction;
 pub mod referendums;

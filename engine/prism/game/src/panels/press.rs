@@ -61,6 +61,7 @@ fn event(issue: &Issue) -> Option<String> {
         Event::HeatWave => "Heat keeps the city awake.",
         Event::Drought => "It hardly rains, and water plants make less.",
         Event::Flu => "The flu is going around.",
+        Event::Protest => "Angry residents marched and closed a street.",
         Event::Growth => {
             return Some(format!(
                 "The city grows fast. It has {} residents now.",

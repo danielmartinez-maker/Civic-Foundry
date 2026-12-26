@@ -1,7 +1,5 @@
 //! Flu among those who live in a city.
 
-use std::collections::BTreeMap;
-
 use super::City;
 use crate::flu::{self, Flu, FluReport, Household};
 use crate::households::members;
@@ -41,16 +39,16 @@ impl City {
 
     /// In the order of their cells.
     fn flu_homes(&self) -> Vec<Household> {
-        let mut homes: BTreeMap<usize, Household> = BTreeMap::new();
+        let mut homes = vec![Household::default(); self.world.terrain().elevation.len()];
         for (home, kind, households) in self.households.groups() {
             let who = members(kind);
-            let cell = home.address.cell;
-            let home = homes.entry(cell).or_default();
+            let home = &mut homes[home.address.cell];
             home.people += households * who.count();
             home.workers += households * (who.youths + who.adults);
             home.pupils += households * who.children;
         }
-        let homes = homes.into_iter().filter(|(_, home)| home.people > 0.0);
+        let homes = homes.into_iter().enumerate();
+        let homes = homes.filter(|(_, home)| home.people > 0.0);
         let homes = homes.map(|(cell, home)| Household {
             cell,
             care: self.access.get(&cell).map_or(0.0, |it| it.healthcare),

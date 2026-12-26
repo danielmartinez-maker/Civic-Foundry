@@ -24,7 +24,8 @@ impl City {
         self.petitions.open()?;
         let petitions = self.petitions.after(ending, self.tick);
         let topic = self.elections.campaign().map(|it| it.topic);
-        self.opinion_with(topic, &petitions).city
+        self.opinion_with(topic, &self.swings(&petitions, &self.protests))
+            .city
     }
 
     /// Residents see whether the mayor kept a promise, or ask for something.
