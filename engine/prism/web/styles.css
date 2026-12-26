@@ -1069,6 +1069,8 @@ kbd {
   border-bottom: 1px dashed var(--paper-rule);
 }
 
+/* The Inspector is light, and the panels are dark. */
+#inspector-content .field-row,
 #inspector-content .economy-row span {
   color: #4a4f70;
 }
@@ -1112,13 +1114,11 @@ kbd {
 .signal-timing-editor .field-row,
 .curb-regulation-editor .field-row {
   grid-template-columns: 84px 1fr;
-  color: #4a4f70;
 }
 
 .festival-editor .field-row {
   grid-template-columns: minmax(0, 1fr);
   gap: 2px;
-  color: #4a4f70;
 }
 
 .signal-timing-row input,
