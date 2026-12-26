@@ -1298,6 +1298,22 @@ def check_floods() -> None:
         expect(page.locator("#notification")).to_contain_text("not insured")
         assert "floodInsurance" not in game.save()
 
+        # What the city plans for later floods is kept.
+        told = page.get_by_test_id("rebuilding-status")
+        expect(told).to_contain_text("The city can repair what floods damage")
+        page.get_by_test_id("rebuilt").select_option("stronger")
+        page.get_by_test_id("rebuilding").select_option("firms")
+        expect(page.locator("#notification")).to_contain_text("firms first, and makes it stronger")
+        expect(told).to_contain_text("Crews of the city repair what the next flood damages")
+        save = game.save()
+        assert save["reconstruction"] == {"first": "firms", "stronger": True, "owed": 0}
+        game.load(save)
+        expect(page.get_by_test_id("rebuilding")).to_have_value("firms")
+        expect(page.get_by_test_id("rebuilt")).to_have_value("stronger")
+        page.get_by_test_id("rebuilding").select_option("none")
+        page.get_by_test_id("rebuilt").select_option("same")
+        assert "reconstruction" not in game.save()
+
         # The road through the valley closes, and opens again.
         def closed() -> list:
             incidents = game.save()["transportation3R"]["incidents"]["incidents"]

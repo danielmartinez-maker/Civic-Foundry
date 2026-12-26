@@ -76,6 +76,7 @@ impl City {
             self.charge_for_sewage();
             self.check_utilities(tick);
             self.repair_flood_damage();
+            self.rebuild();
             self.soak_buildings();
         }
         self.settle_buildings();

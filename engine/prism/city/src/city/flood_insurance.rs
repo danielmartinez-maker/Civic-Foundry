@@ -6,13 +6,18 @@ use prism_domain::buildings::{Building, BuildingStatus, Lifecycle};
 use prism_domain::compat::city_save::Settlement;
 
 use super::City;
-use crate::flood_insurance::{Cover, Damage, FloodInsurance, premium};
+use crate::flood_insurance::{Cover, Damage, FloodInsurance, premium, share};
 use crate::wear::restore;
 
 /// Whether insurers count it as a building. They do not insure building sites.
-fn is_insured(building: &Building) -> bool {
+pub(super) fn is_insured(building: &Building) -> bool {
     use BuildingStatus::{Abandoned, Occupied, Renovation, Vacant};
     matches!(building.status, Occupied | Vacant | Abandoned | Renovation)
+}
+
+/// What the parts of a building lack until they are as new.
+pub(super) fn missing(building: &Building) -> Damage {
+    parts(&building.lifecycle).map(|it| 100.0 - it)
 }
 
 fn parts(state: &Lifecycle) -> Damage {
@@ -42,7 +47,7 @@ impl City {
         let standing = self.buildings.standing().iter();
         let at_risk = standing.filter(|it| is_insured(it)).filter_map(|it| {
             let depth = *risks.get(&self.cell_of(it)?)?;
-            Some((it.gross_floor_area_m2, depth))
+            Some((it.gross_floor_area_m2 * self.flood_weakness(it), depth))
         });
         premium(cover, at_risk)
     }
@@ -54,13 +59,16 @@ impl City {
         }
     }
 
-    /// Tells insurers what a building lost under water.
+    /// Tells insurers what a building lost under water, and notes what they do not cover.
     pub(super) fn report_flood_damage(&mut self, at: usize, before: &Lifecycle) {
         let building = &self.buildings.standing()[at];
         if is_insured(building) {
             let (old, new) = (parts(before), parts(&building.lifecycle));
             let lost = std::array::from_fn(|it| old[it] - new[it]);
             self.flood_insurance.report(&building.id, lost);
+            let left = 1.0 - share(self.flood_insurance.in_force());
+            self.reconstruction
+                .report(&building.id, lost.map(|it| it * left));
         }
     }
 
@@ -85,8 +93,7 @@ impl City {
             if building.status == BuildingStatus::Renovation {
                 continue;
             }
-            let missing = parts(&building.lifecycle).map(|it| 100.0 - it);
-            let repaired = self.flood_insurance.repair(&building.id, missing);
+            let repaired = self.flood_insurance.repair(&building.id, missing(building));
             if repaired != [0.0; 3] {
                 building.lifecycle = restore(&building.lifecycle, repaired);
             }

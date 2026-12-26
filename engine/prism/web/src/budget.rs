@@ -4,6 +4,7 @@ use std::str::FromStr;
 
 use prism_city::flood_insurance::Cover;
 use prism_city::profit_tax::ProfitRate;
+use prism_city::reconstruction::First;
 use prism_city::rent_assistance::Help;
 use prism_city::services::Department;
 use prism_domain::compat::city_save::ByZone;
@@ -25,6 +26,9 @@ const ON_CALL: &str = "on-call";
 /// The choice that vaccinates people.
 const OFFERED: &str = "offered";
 const INSURANCE: &str = "[data-flood-insurance]";
+const REBUILDING: &str = "[data-rebuilding]";
+const REBUILT: &str = "[data-rebuilt]";
+const STRONGER: &str = "stronger";
 /// The choice that spares new firms the tax on profits.
 const SPARED: &str = "spared";
 const ZONES: [&str; 3] = ["residential", "commercial", "industrial"];
@@ -120,6 +124,16 @@ impl App {
                 Cover::Full => "full",
             },
         );
+        page::set_value(
+            REBUILDING,
+            match self.city.reconstruction().first() {
+                None => "none",
+                Some(First::Homes) => "homes",
+                Some(First::Firms) => "firms",
+            },
+        );
+        let is_stronger = self.city.reconstruction().is_stronger();
+        page::set_value(REBUILT, if is_stronger { STRONGER } else { "same" });
         page::set_value(
             "[data-rent-assistance]",
             match self.city.rent_assistance().help() {
@@ -310,6 +324,8 @@ impl App {
             self.set_flood_barriers(field);
         } else if field.has_attribute("data-flood-insurance") {
             self.set_flood_insurance(field);
+        } else if field.has_attribute("data-rebuilding") || field.has_attribute("data-rebuilt") {
+            self.plan_rebuilding();
         } else if field.has_attribute("data-rent-assistance") {
             self.set_rent_assistance(field);
         } else if field.has_attribute("data-vaccinations") {
@@ -446,6 +462,26 @@ impl App {
                 tick - self.city.tick
             ),
             None => format!("Insurers cover {text}."),
+        };
+        self.say(&text, Mood::Good);
+    }
+
+    fn plan_rebuilding(&mut self) {
+        let (first, who) = match page::value(REBUILDING).as_str() {
+            "homes" => (Some(First::Homes), "homes first"),
+            "firms" => (Some(First::Firms), "firms first"),
+            _ => (None, ""),
+        };
+        let stronger = page::value(REBUILT) == STRONGER;
+        self.city.plan_reconstruction(first, stronger);
+        self.edited();
+        self.show_mood();
+        let text = if first.is_none() {
+            "The city does not repair what floods damage.".to_owned()
+        } else if stronger {
+            format!("The city repairs what floods damage, {who}, and makes it stronger.")
+        } else {
+            format!("The city repairs what floods damage, {who}.")
         };
         self.say(&text, Mood::Good);
     }

@@ -117,6 +117,8 @@ impl City {
         let mut intersections = self.junctions.saved_by_street(&self.network);
         let field_services = self.services_without_lost_calls(&mut intersections);
         let services = self.services.saved(grid);
+        let standing = self.buildings.standing().iter();
+        let names: HashSet<_> = standing.map(|it| it.id.as_str()).collect();
         let SavedTransit {
             network: lines,
             passengers,
@@ -207,11 +209,8 @@ impl City {
             is_saving_water: self.is_saving_water,
             storm_crews: self.storm_crews.saved(),
             flood_barriers: self.flood_barriers.saved(),
-            flood_insurance: {
-                let standing = self.buildings.standing().iter();
-                let names: HashSet<_> = standing.map(|it| it.id.as_str()).collect();
-                self.flood_insurance.saved(|id| names.contains(id))
-            },
+            flood_insurance: self.flood_insurance.saved(|id| names.contains(id)),
+            reconstruction: self.reconstruction.saved(|id| names.contains(id)),
             profit_tax: self.profit_tax.saved(),
             rent_assistance: self.rent_assistance.saved(),
             public_homes: self.public_homes.saved(self.world.terrain().grid.width),

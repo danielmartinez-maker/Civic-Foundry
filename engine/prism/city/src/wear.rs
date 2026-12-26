@@ -39,9 +39,10 @@ pub fn maintenance_cost(building: &Building, typology: &Typology) -> f64 {
         * max(0.5, typology.complexity_factor)
 }
 
-/// The state of a building after it stood in water of this depth for a round.
-pub fn soak(before: &Lifecycle, depth: f64) -> Lifecycle {
-    let share = clamp(depth / FULL_DAMAGE_DEPTH, 0.0, 1.0);
+/// The state of a building after it stood in water of this depth for a round. It takes a
+/// share of the usual damage, which is its `weakness`.
+pub fn soak(before: &Lifecycle, depth: f64, weakness: f64) -> Lifecycle {
+    let share = clamp(depth / FULL_DAMAGE_DEPTH, 0.0, 1.0) * weakness;
     let left = |condition: f64, loss: f64| max(0.0, condition - loss * share);
     let structural_condition = left(before.structural_condition, SOAKED_STRUCTURE);
     let systems_condition = left(before.systems_condition, SOAKED_SYSTEMS);
