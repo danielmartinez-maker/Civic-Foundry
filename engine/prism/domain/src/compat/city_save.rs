@@ -13,7 +13,7 @@ use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
 use crate::cooling_centers::SavedCoolingCenters;
 use crate::difficulty::Difficulty;
 use crate::economy::{Employment, SavedAccounts, SavedEconomy, SavedUnemployment};
-use crate::elections::{SavedCampaign, SavedElection};
+use crate::elections::{SavedCampaign, SavedElection, SavedOpponent};
 use crate::error::P2AError;
 use crate::evictions::SavedEvictions;
 use crate::festivals::SavedFestivals;
@@ -345,6 +345,12 @@ pub struct SavedCity {
     /// Absent unless the mayor campaigns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub campaign: Option<SavedCampaign>,
+    /// Absent unless somebody stands against the mayor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opponent: Option<SavedOpponent>,
+    /// Absent unless an opponent won the last election.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub council_leader: Option<SavedOpponent>,
     /// Absent unless the mayor asked voters since the last election.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub referendums: Option<Vec<SavedReferendum>>,
@@ -1523,6 +1529,8 @@ pub struct ImportedCity {
     pub bonds: Vec<SavedBond>,
     pub elections: Vec<SavedElection>,
     pub campaign: Option<SavedCampaign>,
+    pub opponent: Option<SavedOpponent>,
+    pub council_leader: Option<SavedOpponent>,
     pub referendums: Vec<SavedReferendum>,
     pub water_charges: Option<SavedWaterCharges>,
     pub sewage_charges: Option<SavedSewageCharges>,
@@ -1835,6 +1843,8 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         bonds: save.bonds.unwrap_or_default(),
         elections: save.elections.unwrap_or_default(),
         campaign: save.campaign,
+        opponent: save.opponent,
+        council_leader: save.council_leader,
         referendums: save.referendums.unwrap_or_default(),
         carbon: save.carbon,
         flood_barriers: save.flood_barriers,

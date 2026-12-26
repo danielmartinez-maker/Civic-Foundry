@@ -1,5 +1,6 @@
 //! Past elections, as saves have them: `elections`, oldest first. And `campaign`, the one
-//! before the next election.
+//! before the next election. `opponent` stands against the mayor in it, and `councilLeader`
+//! won the last one.
 
 use serde::{Deserialize, Serialize};
 
@@ -41,4 +42,19 @@ pub struct SavedCampaign {
     /// When it began. Not checked here.
     pub tick: u64,
     pub topic: Concern,
+}
+
+/// Somebody who stands against the mayor in the next election, or leads the council since
+/// the last one.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedOpponent {
+    /// When that began. Not checked here.
+    pub tick: u64,
+    pub topic: Concern,
+    /// How satisfied residents were with the topic then. Not checked here.
+    pub satisfaction: f64,
+    /// Whether the city got better at it since then.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_answered: bool,
 }

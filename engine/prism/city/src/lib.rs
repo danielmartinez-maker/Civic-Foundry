@@ -51,6 +51,7 @@ pub mod network;
 pub mod obstructions;
 pub mod old_waste;
 pub mod opinion;
+pub mod opponents;
 pub mod parking;
 pub mod parks;
 pub mod patients;

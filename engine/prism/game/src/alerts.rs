@@ -11,7 +11,7 @@ use crate::overlays::Layer;
 use crate::panels::rows::money;
 use crate::panels::weather::heat_wave;
 use crate::panels::{
-    air, drought, earthquakes, floods, flu, grants, petitions, protests, reconstruction,
+    air, drought, earthquakes, elections, floods, flu, grants, petitions, protests, reconstruction,
     referendum, rescue, storms,
 };
 
@@ -75,6 +75,9 @@ pub fn alerts(city: &City) -> Vec<Alert> {
         Remedy::Panel("city", Some("opinion")),
         "The mayor lost the election. Until the next one, the council allows no new bonds and no higher taxes. The City panel shows what residents want, and lets you ask them to allow it.".to_owned(),
     );
+    let news = elections::news(city);
+    let remedy = Remedy::Panel("city", Some("opinion"));
+    tell(news.is_some(), "opponent", remedy, news.unwrap_or_default());
     let news = referendum::news(city);
     let remedy = Remedy::Panel("city", Some("referendum"));
     tell(

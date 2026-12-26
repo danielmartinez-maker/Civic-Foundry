@@ -6,6 +6,7 @@ use prism_domain::households::{Band, HouseholdKind};
 use prism_world::js_math::clamp01;
 
 use crate::elections::{HOMELESS_TURNOUT, turnout};
+use crate::opponents::{PULL, Topics};
 use crate::referendums::{NEED, Question, burden};
 use crate::taxes::HIGHEST_RATE;
 
@@ -161,14 +162,14 @@ impl Opinion {
 /// What people vote on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Ballot {
-    /// The mayor, who may campaign about something.
-    Mayor(Option<Concern>),
+    /// The mayor, with what the campaigns are about.
+    Mayor(Topics),
     Question(Question),
 }
 
 impl Default for Ballot {
     fn default() -> Self {
-        Self::Mayor(None)
+        Self::Mayor(Topics::default())
     }
 }
 
@@ -217,9 +218,11 @@ impl Tally {
 
     /// The share of people who vote for the mayor or say yes, if they would approve with this share.
     fn support(&self, weights: &[f64; 10], known: &Satisfaction, approves: f64) -> f64 {
-        let topic = match self.ballot {
-            Ballot::Mayor(None) => return clamp01(approves + self.swing),
-            Ballot::Mayor(Some(topic)) => topic,
+        let topics = match self.ballot {
+            Ballot::Mayor(topics) if topics == Topics::default() => {
+                return clamp01(approves + self.swing);
+            }
+            Ballot::Mayor(topics) => topics,
             Ballot::Question(question) => {
                 let gain = NEED * unmet_need(weights, known) - burden(question);
                 return clamp01(approves + gain + self.swing);
@@ -228,11 +231,13 @@ impl Tally {
         let (mut all, mut satisfied) = (0.0, 0.0);
         for (concern, (weight, it)) in CONCERNS.iter().zip(weights.iter().zip(known)) {
             if let Some(it) = it {
-                let weight = if *concern == topic {
-                    weight * CAMPAIGN
-                } else {
-                    *weight
-                };
+                let mut weight = *weight;
+                if topics.mayor == Some(*concern) {
+                    weight *= CAMPAIGN;
+                }
+                if topics.opponent == Some(*concern) {
+                    weight *= PULL;
+                }
                 all += weight;
                 satisfied += weight * clamp01(*it);
             }
@@ -486,7 +491,14 @@ mod tests {
         mixed[Concern::Taxes as usize] = Some(0.0);
         mixed[Concern::Waste as usize] = None;
         let share = |topic| {
-            let mut tally = Tally::during(Ballot::Mayor(topic), 0.0, [1.0; 10]);
+            let mut tally = Tally::during(
+                Ballot::Mayor(Topics {
+                    mayor: topic,
+                    opponent: None,
+                }),
+                0.0,
+                [1.0; 10],
+            );
             tally.add(10.0, PARENT, &mixed);
             let it = tally.opinion().unwrap();
             assert_eq!(it.approval, super::tests::tally(PARENT, &mixed).approval);

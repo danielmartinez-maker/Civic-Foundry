@@ -24,4 +24,4 @@ Then nothing changes, and the City panel says why. The council that watches the 
 
 **Saves.** One optional field, without a new format. See [the save format](SAVE_FORMAT.md). A city without a campaign develops as before.
 
-**Not there yet.** Nobody campaigns against the mayor. There are no other candidates, parties or council votes, and no campaigns in single districts.
+**Not there yet.** [Opponents](POL02_OPPONENTS.md) talk about one topic, but pay for no campaign. There are no parties or council votes, and no campaigns in single districts.

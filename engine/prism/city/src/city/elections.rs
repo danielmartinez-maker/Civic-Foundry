@@ -6,9 +6,12 @@ use crate::elections::{
     is_season, next_after,
 };
 use crate::opinion::Concern;
+use crate::opponents::name;
 use crate::referendums::{
     Question, REFERENDUM, Referendum, ReferendumRefusal, day_of, is_question, price, raised,
 };
+
+const TICKS_PER_MONTH: u64 = 50;
 
 impl City {
     pub fn elections(&self) -> &Elections {
@@ -23,10 +26,35 @@ impl City {
         if let Some(opinion) = self.public_opinion().city {
             self.elections.hold(tick, &opinion, self.taxes.rates());
         }
-        self.elections.end_campaign();
+        self.elections.end_campaigns();
         self.elections.referendums_mut().forget();
         self.petitions.forget();
         self.protests.forget();
+    }
+
+    /// Sees at the end of a month who stands against the mayor, and what became better.
+    pub(super) fn review_opponents(&mut self, tick: u64) {
+        if let Some(opinion) = self.public_opinion().city {
+            self.elections.review_opponents(tick, &opinion);
+        }
+    }
+
+    /// Whether somebody began to stand against the mayor in the month that ends at a tick.
+    pub(super) fn has_new_opponent(&self, tick: u64) -> bool {
+        let opponent = self.elections.opponent();
+        opponent.is_some_and(|it| it.tick + TICKS_PER_MONTH == tick)
+    }
+
+    /// The name of who stands against the mayor in the next election.
+    pub fn opponent_name(&self) -> Option<String> {
+        self.elections.opponent()?;
+        Some(name(self.fate().seed, next_after(self.tick)))
+    }
+
+    /// The name of who leads the council.
+    pub fn council_leader_name(&self) -> Option<String> {
+        let leader = self.elections.leader(self.tick)?;
+        Some(name(self.fate().seed, leader.tick))
     }
 
     /// What a campaign about something would cost now, or why there can be none.
@@ -115,5 +143,181 @@ impl City {
         paid.map_err(|_| ReferendumRefusal::InsufficientFunds)?;
         self.elections.referendums_mut().call(self.tick, question);
         Ok(price)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bonds::BondRefusal;
+    use crate::city::CityError;
+    use crate::elections::is_won;
+    use crate::opponents::{Opponent, answer, relief};
+    use crate::taxes::TaxRefusal;
+    use prism_domain::compat::city_save::ByZone;
+
+    const SEASON: u64 = TICKS_PER_TERM - 300;
+
+    fn run(city: &mut City, tick: u64) {
+        while city.tick < tick {
+            city.step().unwrap();
+        }
+    }
+
+    fn living_until(tick: u64) -> City {
+        let mut city = City::living().ok().unwrap();
+        run(&mut city, tick);
+        city
+    }
+
+    fn rates(rate: f64) -> ByZone {
+        ByZone {
+            residential: rate,
+            commercial: rate,
+            industrial: rate,
+        }
+    }
+
+    /// The opponent talks about the highest taxes.
+    fn taxed() -> City {
+        let mut city = living_until(SEASON - 1);
+        city.set_taxes(rates(0.25)).unwrap();
+        run(&mut city, SEASON);
+        let taxes = city.public_opinion().city.unwrap().of(Concern::Taxes);
+        let mut save = serde_json::to_value(city.saved()).unwrap();
+        save["opponent"]["topic"] = "taxes".into();
+        save["opponent"]["satisfaction"] = taxes.satisfaction.into();
+        City::load(save.to_string().as_bytes()).ok().unwrap()
+    }
+
+    /// The mayor lost, and the opponent leads the council.
+    fn beaten() -> City {
+        let mut city = taxed();
+        run(&mut city, TICKS_PER_TERM);
+        assert!(!is_won(city.elections.results().last().unwrap()));
+        city
+    }
+
+    #[test]
+    fn somebody_stands_with_what_costs_the_mayor_votes() {
+        let mut city = living_until(SEASON - 1);
+        assert_eq!(city.elections.opponent(), None);
+        assert_eq!(city.opponent_name(), None);
+        run(&mut city, SEASON);
+        let opinion = city.public_opinion().city.unwrap();
+        let opponent = city.elections.opponent().unwrap();
+        let about = opinion.of(opponent.topic);
+        assert_eq!(opponent.satisfaction, about.satisfaction);
+        assert!(city.opinion_without_opponent().city.unwrap().votes_for > opinion.votes_for);
+        assert_eq!(opponent.tick, SEASON);
+        let name = city.opponent_name();
+        assert!(name.is_some());
+        run(&mut city, TICKS_PER_TERM - 1);
+        assert_eq!(city.opponent_name(), name);
+        run(&mut city, TICKS_PER_TERM);
+        assert_eq!(city.elections.opponent(), None);
+    }
+
+    #[test]
+    fn an_opponent_wins_votes_but_changes_no_minds() {
+        let city = taxed();
+        let with = city.public_opinion();
+        let without = city.opinion_without_opponent();
+        let (with, without) = (with.city.unwrap(), without.city.unwrap());
+        assert!(with.votes_for < without.votes_for);
+        assert_eq!(with.approval, without.approval);
+        assert_eq!(with.judgments, without.judgments);
+    }
+
+    #[test]
+    fn an_opponent_has_nothing_to_say_once_it_is_better() {
+        let mut city = taxed();
+        let opponent = city.elections.opponent().unwrap();
+        run(&mut city, SEASON + 50);
+        assert_eq!(city.elections.opponent(), Some(opponent), "nothing changed");
+        city.set_taxes(rates(0.2)).unwrap();
+        run(&mut city, SEASON + 100);
+        let now = city.public_opinion().city.unwrap();
+        assert!(now.of(Concern::Taxes).satisfaction >= answer(&opponent));
+        let after = city.elections.opponent().unwrap();
+        assert!(after.is_answered);
+        assert_eq!(city.public_opinion(), city.opinion_without_opponent());
+        // It does not matter what happens later.
+        city.set_taxes(rates(0.25)).unwrap();
+        run(&mut city, SEASON + 150);
+        assert_eq!(city.elections.opponent(), Some(after));
+    }
+
+    #[test]
+    fn a_council_stops_to_watch_once_its_topic_is_much_better() {
+        let mut city = beaten();
+        let leader = city.elections.leader(city.tick).unwrap();
+        assert_eq!(
+            (leader.tick, leader.topic),
+            (TICKS_PER_TERM, Concern::Taxes)
+        );
+        assert!(city.council_leader_name().is_some());
+        assert_eq!(city.set_taxes(rates(0.251)), Err(TaxRefusal::Rate));
+        assert_eq!(city.issue_bond(10_000.0, 24), Err(BondRefusal::Council));
+        city.set_taxes(rates(0.15)).unwrap();
+        assert!(city.is_watched());
+        run(&mut city, TICKS_PER_TERM + 50);
+        let now = city.public_opinion().city.unwrap();
+        assert!(now.of(Concern::Taxes).satisfaction >= relief(&leader));
+        assert!(!city.is_watched());
+        assert_eq!(city.elections.tax_limit(city.tick), None);
+        assert!(city.elections.allow_bonds(city.tick));
+        assert!(city.elections.leader(city.tick).unwrap().is_answered);
+        // A loaded city still has a satisfied council.
+        let text = serde_json::to_vec(&city.saved()).unwrap();
+        let mut other = City::load(&text).ok().unwrap();
+        assert!(!other.is_watched());
+        run(&mut city, 2 * TICKS_PER_TERM + 10);
+        run(&mut other, 2 * TICKS_PER_TERM + 10);
+        let saves = [&city, &other].map(|it| serde_json::to_string(&it.saved()).unwrap());
+        assert_eq!(saves[0], saves[1]);
+    }
+
+    #[test]
+    fn saves_with_impossible_opponents_are_refused() {
+        let error = |city: &City, change: &dyn Fn(&mut serde_json::Value)| {
+            let mut save = serde_json::to_value(city.saved()).unwrap();
+            change(&mut save);
+            City::load(save.to_string().as_bytes()).err()
+        };
+        let refused = Some(CityError::Finances);
+        let city = taxed();
+        assert_eq!(error(&city, &|_| ()), None);
+        for (field, value) in [("tick", 850.0), ("tick", 950.0), ("satisfaction", 1.5)] {
+            let change = |it: &mut serde_json::Value| it["opponent"][field] = value.into();
+            let whole = |it: &mut serde_json::Value| it["opponent"][field] = (value as u64).into();
+            let is_tick = field == "tick";
+            let change: &dyn Fn(&mut serde_json::Value) = if is_tick { &whole } else { &change };
+            assert_eq!(error(&city, change), refused, "{field} {value}");
+        }
+        let leads = |it: &mut serde_json::Value| it["councilLeader"] = it["opponent"].clone();
+        assert_eq!(error(&city, &leads), refused, "nobody won");
+        let city = beaten();
+        assert_eq!(error(&city, &|_| ()), None);
+        let early = |it: &mut serde_json::Value| it["councilLeader"]["tick"] = 1_100.into();
+        assert_eq!(error(&city, &early), refused);
+        // As before there were opponents.
+        let nobody = |it: &mut serde_json::Value| {
+            it.as_object_mut().unwrap().remove("councilLeader");
+        };
+        assert_eq!(error(&city, &nobody), None);
+    }
+
+    #[test]
+    fn nobody_stands_in_a_place_that_does_not_vote() {
+        let mut opinion = living_until(5).public_opinion().city.unwrap();
+        let stands = |opinion: &_| -> Option<Opponent> {
+            let mut elections = Elections::default();
+            elections.review_opponents(SEASON, opinion);
+            elections.opponent()
+        };
+        assert!(stands(&opinion).is_some());
+        opinion.adults = 99.0;
+        assert_eq!(stands(&opinion), None);
     }
 }

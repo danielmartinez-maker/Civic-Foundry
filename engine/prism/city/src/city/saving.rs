@@ -200,6 +200,8 @@ impl City {
             bonds: self.bonds.saved(),
             elections: self.elections.saved(),
             campaign: self.elections.campaign(),
+            opponent: self.elections.opponent(),
+            council_leader: self.elections.leader(self.tick),
             referendums: self.elections.referendums().saved(),
             water_charges: self.water_charges.saved(),
             sewage_charges: self.sewage_charges.saved(),
