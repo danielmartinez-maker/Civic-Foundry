@@ -6,6 +6,7 @@ pub mod charts;
 pub mod daylight;
 pub mod drawing;
 pub mod extras;
+pub mod garage;
 pub mod ground;
 pub mod look;
 pub mod marks;
@@ -59,7 +60,7 @@ pub fn text(city: &City, art: &Catalog, walks: &mut Walks, turn: usize, ms: f64)
             seed,
         ));
     }
-    for (party, traveler) in walks.now(city, &vehicles, turn) {
+    for (party, traveler) in walks.now(city, vehicles.iter(), turn) {
         let more = format!("{}\t{}", traveler.step, traveler.doing.name());
         lines.push(pose("journey", party.trip.to_string(), traveler.pose, more));
     }

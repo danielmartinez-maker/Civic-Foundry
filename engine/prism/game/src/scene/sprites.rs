@@ -1,6 +1,7 @@
 //! What stands and drives on the map, in the order in which it is drawn.
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use prism_city::building_types::{Definition, Intensity};
 use prism_city::buildings::LotBuilding;
@@ -25,6 +26,7 @@ use super::art::{
 };
 use super::camera::{Lay, Point};
 use super::extras::{self, Patch, Paving};
+use super::garage::{Dress, Garage};
 use super::look::{self, Dyes, Look, Shown};
 use super::motion::{Beacon, crane_height};
 use super::works::{Renovation, Work};
@@ -53,7 +55,7 @@ pub enum StandIn {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sprite {
     /// Says what this is from one frame to the next.
-    pub key: String,
+    pub key: Rc<str>,
     pub picture: Picture,
     /// In cells.
     pub at: Point,
@@ -67,6 +69,9 @@ pub struct Sprite {
     pub rig: Rig,
     /// Where a vehicle faces on the map.
     pub heading: (f64, f64),
+    /// Whether a vehicle takes the lane at the curb of an avenue: all large ones and half of
+    /// the cars.
+    pub takes_outer_lane: bool,
     /// Only this game has looks that differ, and sites that go on without steps.
     pub look: Look,
     pub work: Option<Box<Work>>,
@@ -84,13 +89,6 @@ pub enum Rig {
 }
 
 impl Sprite {
-    /// Whether a vehicle takes the lane at the curb of an avenue: all large ones and half of
-    /// the cars.
-    pub fn takes_outer_lane(&self) -> bool {
-        let is_car = self.picture.sheet == Sheet::Traffic;
-        !is_car || visual_hash(&format!("lane|{}", self.key)).is_multiple_of(2)
-    }
-
     /// The same place with another picture, or nothing without one.
     pub fn with(&self, picture: Picture) -> Self {
         Self {
@@ -109,9 +107,9 @@ impl Sprite {
         Shown::new(self.picture, at).looking(self.look)
     }
 
-    fn new(key: String, picture: Picture, at: Point, stand_in: StandIn) -> Self {
+    fn new(key: impl Into<Rc<str>>, picture: Picture, at: Point, stand_in: StandIn) -> Self {
         Self {
-            key,
+            key: key.into(),
             picture,
             at,
             stand_in,
@@ -120,6 +118,7 @@ impl Sprite {
             side: 0,
             rig: Rig::None,
             heading: (1.0, 0.0),
+            takes_outer_lane: false,
             look: Look::PLAIN,
             work: None,
         }
@@ -701,72 +700,103 @@ impl Stand<'_> {
     }
 
     pub fn vehicles(&self) -> Vec<Sprite> {
-        let sprites = self.city.on_street().into_iter().filter_map(|it| {
-            let OnStreet { name, fleet, .. } = &it;
-            let (prefix, model, look, stand_in) = match fleet {
-                Fleet::Private => {
-                    let model = if stable_hash(name).is_multiple_of(3) {
-                        Model::Suv
-                    } else {
-                        Model::Sedan
-                    };
-                    let color = if it.is_queued { 0xff_d166 } else { 0xf5_f5f4 };
-                    ("traffic", model, name.clone(), StandIn::Dot(color, 2.6))
-                }
-                Fleet::Service(kind, _) => {
-                    let model = match kind {
-                        SavedResponderKind::FireEngine => Model::FireEngine,
-                        SavedResponderKind::Ambulance => Model::Ambulance,
-                        SavedResponderKind::PatrolCar => Model::Police,
-                        SavedResponderKind::GarbageTruck => Model::GarbageTruck,
-                    };
-                    let stand_in = StandIn::Dot(0x56_cfe1, 3.2);
-                    ("service", model, name.clone(), stand_in)
-                }
-                Fleet::Transit { mode, line } => {
-                    let model = match mode {
-                        TransitMode::Bus => Model::Bus,
-                        TransitMode::Brt => Model::Brt,
-                        TransitMode::Tram => Model::Tram,
-                        TransitMode::Metro => return None,
-                    };
-                    let stand_in = StandIn::Dot(0x9b_8afb, 3.5);
-                    ("transit", model, format!("line|{line}"), stand_in)
-                }
-                Fleet::Freight { weight, sender } => {
-                    let model = if *weight >= 4.0 {
-                        Model::FreightTruck
-                    } else if *weight >= 2.0 {
-                        Model::BoxTruck
-                    } else {
-                        Model::DeliveryVan
-                    };
-                    let stand_in = StandIn::Dot(0xf0_a35e, 3.8);
-                    ("freight", model, format!("origin|{sender}"), stand_in)
-                }
-            };
-            let style = visual_hash(&format!("vehicle|{look}")) as usize % STYLES;
-            let side = side_shown(it.heading, self.turn);
-            let key = format!("{prefix}:{name}");
-            let mut sprite = Sprite::new(
-                key.clone(),
-                vehicle(model, style, side),
-                Point::new(it.x, it.y),
-                stand_in,
-            );
-            sprite.is_queued = it.is_queued;
-            sprite.ahead = it.ahead;
-            sprite.side = side;
-            sprite.heading = it.heading;
-            if self.art.is_rich() {
-                (sprite.picture, sprite.look) = dressed(&key, model, &look);
-            }
-            if let Fleet::Service(kind, duty) = fleet {
-                sprite.rig = Beacon::of(*kind, *duty).map_or(Rig::None, Rig::Beacon);
-            }
-            Some((false, key, sprite))
+        let all = self.parked(&mut Garage::default());
+        all.into_iter().map(|(_, sprite)| sprite).collect()
+    }
+
+    /// The same with the place of each in a garage, which spares most of the work for those
+    /// that were on the streets before. One garage must always get the same art.
+    pub(super) fn parked(&self, garage: &mut Garage) -> Vec<(usize, Sprite)> {
+        let vehicles = self.city.on_street();
+        let places = garage.park(&vehicles, |it| self.dress(it));
+        let lay = self.lay();
+        // Those farther back come first.
+        let depth = |it: &OnStreet| {
+            let turned = lay.turned(Point::new(it.x, it.y));
+            Depth(turned.x + turned.y)
+        };
+        let order = vehicles.iter().zip(&places).enumerate();
+        let order = order.map(|(at, (it, &place))| (depth(it), garage.rank(place), at));
+        let mut order: Vec<_> = order.collect();
+        order.sort_unstable();
+        let sprites = order.into_iter().filter_map(|(.., at)| {
+            let place = places[at];
+            Some((place, self.vehicle(&vehicles[at], garage.dress(place)?)))
         });
-        in_order(sprites.collect(), self.lay())
+        sprites.collect()
+    }
+
+    fn model(vehicle: &OnStreet) -> Model {
+        match &vehicle.fleet {
+            Fleet::Private if stable_hash(&vehicle.name).is_multiple_of(3) => Model::Suv,
+            Fleet::Private => Model::Sedan,
+            Fleet::Service(kind, _) => match kind {
+                SavedResponderKind::FireEngine => Model::FireEngine,
+                SavedResponderKind::Ambulance => Model::Ambulance,
+                SavedResponderKind::PatrolCar => Model::Police,
+                SavedResponderKind::GarbageTruck => Model::GarbageTruck,
+            },
+            Fleet::Transit { mode, .. } => match mode {
+                TransitMode::Bus => Model::Bus,
+                TransitMode::Brt => Model::Brt,
+                // The metro is never on the streets.
+                TransitMode::Tram | TransitMode::Metro => Model::Tram,
+            },
+            Fleet::Freight { weight, .. } if *weight >= 4.0 => Model::FreightTruck,
+            Fleet::Freight { weight, .. } if *weight >= 2.0 => Model::BoxTruck,
+            Fleet::Freight { .. } => Model::DeliveryVan,
+        }
+    }
+
+    /// All about a vehicle that stays the same while it drives.
+    fn dress(&self, vehicle: &OnStreet) -> Dress {
+        let name = &vehicle.name;
+        let (prefix, look) = match &vehicle.fleet {
+            Fleet::Private => ("traffic", name.to_string()),
+            Fleet::Service(..) => ("service", name.to_string()),
+            Fleet::Transit { line, .. } => ("transit", format!("line|{line}")),
+            Fleet::Freight { sender, .. } => ("freight", format!("origin|{sender}")),
+        };
+        let model = Self::model(vehicle);
+        let key = format!("{prefix}:{name}");
+        let rich = self.art.is_rich().then(|| dressed(&key, model, &look));
+        let is_car = rich.is_some_and(|(picture, _)| picture.sheet == Sheet::Traffic);
+        Dress {
+            model,
+            style: visual_hash(&format!("vehicle|{look}")) as usize % STYLES,
+            rich,
+            takes_outer_lane: !is_car || visual_hash(&format!("lane|{key}")).is_multiple_of(2),
+            key: key.into(),
+        }
+    }
+
+    fn vehicle(&self, it: &OnStreet, dress: &Dress) -> Sprite {
+        let stand_in = match &it.fleet {
+            Fleet::Private if it.is_queued => StandIn::Dot(0xff_d166, 2.6),
+            Fleet::Private => StandIn::Dot(0xf5_f5f4, 2.6),
+            Fleet::Service(..) => StandIn::Dot(0x56_cfe1, 3.2),
+            Fleet::Transit { .. } => StandIn::Dot(0x9b_8afb, 3.5),
+            Fleet::Freight { .. } => StandIn::Dot(0xf0_a35e, 3.8),
+        };
+        let side = side_shown(it.heading, self.turn);
+        let (picture, look) = dress.rich.unwrap_or_else(|| {
+            let picture = vehicle(dress.model, dress.style, side);
+            (picture, Look::PLAIN)
+        });
+        let rig = match it.fleet {
+            Fleet::Service(kind, duty) => Beacon::of(kind, duty).map_or(Rig::None, Rig::Beacon),
+            _ => Rig::None,
+        };
+        Sprite {
+            is_queued: it.is_queued,
+            ahead: it.ahead,
+            side,
+            heading: it.heading,
+            look,
+            rig,
+            takes_outer_lane: dress.takes_outer_lane,
+            ..Sprite::new(dress.key.clone(), picture, Point::new(it.x, it.y), stand_in)
+        }
     }
 }
 
