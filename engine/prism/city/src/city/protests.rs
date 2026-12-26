@@ -74,13 +74,13 @@ impl City {
         if let Some(way) = self.busiest_street(march.district) {
             self.obstructions
                 .march_on(&self.network, way, tick, march.until);
-            self.price_streets();
+            self.reprice_streets();
         }
     }
 
     fn reopen_march_street(&mut self) {
         if self.obstructions.end_march() {
-            self.price_streets();
+            self.reprice_streets();
         }
     }
 

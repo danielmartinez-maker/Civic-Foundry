@@ -10,6 +10,7 @@ use prism_world::terrain::Terrain;
 use crate::coverage::Streets;
 use crate::economy::names::Number;
 use crate::network::Network;
+use crate::road_groups::RoadGroups;
 use crate::transit::Transit;
 use crate::transit::passengers::Leg;
 
@@ -97,6 +98,8 @@ pub(crate) struct TransitMap {
     nodes: Vec<Node>,
     /// The steps from each node, in the order of the game's names.
     steps: Vec<Vec<Step>>,
+    /// A street may be open in only one direction.
+    has_incoming: Vec<bool>,
 }
 
 impl TransitMap {
@@ -114,6 +117,7 @@ impl TransitMap {
         nodes.sort_unstable();
         let mut map = Self {
             steps: vec![Vec::new(); nodes.len()],
+            has_incoming: vec![false; nodes.len()],
             nodes,
         };
 
@@ -180,6 +184,7 @@ impl TransitMap {
 
     fn add(&mut self, from: Node, to: Node, kind: StepKind, ticks: f64, fare: f64, is_steep: bool) {
         let [from, to] = [from, to].map(|node| self.at(node));
+        self.has_incoming[to] = true;
         self.steps[from].push(Step {
             kind,
             to,
@@ -197,6 +202,11 @@ impl TransitMap {
         end: usize,
         avoids_slopes: bool,
     ) -> Option<Journey> {
+        // Most junctions are not by a stop. Reject impossible trips before
+        // allocating seven search states for every node on the map.
+        if start != end && (self.steps[start].is_empty() || !self.has_incoming[end]) {
+            return None;
+        }
         self.search(transit, &[start], &[end], avoids_slopes)
     }
 
@@ -424,16 +434,30 @@ impl PartialOrd for Candidate {
 
 impl Network {
     /// Two junctions beside two buildings, if possible connected ones.
-    pub(super) fn connect(&self, starts: &[usize], ends: &[usize]) -> Option<[usize; 2]> {
+    pub(super) fn connect(
+        &self,
+        groups: &RoadGroups,
+        starts: &[usize],
+        ends: &[usize],
+    ) -> Option<[usize; 2]> {
         let nothing = [*starts.first()?, *ends.first()?];
         let connected = starts.iter().find_map(|&start| {
+            if ends.contains(&start) {
+                return Some([start, start]);
+            }
+            // Road groups follow the same two-way links as this search. Only
+            // a choice of reachable doors needs distance and the BFS tie order.
+            let group = |junction: usize| groups.at(self.junctions()[junction].cell);
+            let from = group(start);
+            let mut reachable = ends.iter().copied().filter(|&end| group(end) == from);
+            let end = reachable.next()?;
+            if reachable.next().is_none() {
+                return Some([start, end]);
+            }
             let mut seen = vec![false; self.junctions().len()];
             seen[start] = true;
             let mut queue = vec![start];
             let mut next = 0;
-            if ends.contains(&start) {
-                return Some([start, start]);
-            }
             while let Some(&junction) = queue.get(next) {
                 next += 1;
                 for &way in self.leaving(junction) {
@@ -449,5 +473,85 @@ impl Network {
             None
         });
         Some(connected.unwrap_or(nothing))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::city::City;
+    use crate::roads::{RoadKind, Roads};
+    use prism_world::drainage::Grid;
+
+    #[test]
+    fn reachable_doors_keep_start_priority_distance_and_disconnected_fallback() {
+        let grid = Grid {
+            width: 7,
+            height: 1,
+        };
+        let mut cells = vec![Some(RoadKind::Local); grid.len()];
+        cells[2] = None;
+        let roads = Roads::from_cells(cells);
+        let network = Network::build(&roads, grid.width);
+        let groups = RoadGroups::build(&roads, grid);
+        let at = |cell| network.junction_at(cell).unwrap();
+        let starts = [at(0), at(3)];
+        let connect = |ends: &[usize]| network.connect(&groups, &starts, ends);
+        assert_eq!(connect(&[]), None);
+        assert_eq!(connect(&[at(3), at(1)]), Some([at(0), at(1)]));
+        assert_eq!(connect(&[at(6), at(4)]), Some([at(3), at(4)]));
+        assert_eq!(
+            network.connect(&groups, &[at(0)], &[at(6)]),
+            Some([at(0), at(6)])
+        );
+    }
+
+    #[test]
+    fn no_stop_is_needed_to_stay_put_or_walk_along_an_open_street() {
+        let city = City::starter().ok().unwrap();
+        let streets = city.streets();
+        let transit = city.transit();
+        let map = TransitMap::of(transit, &streets, city.world.terrain());
+        let way = streets.network.carriageways()[0];
+        assert!(map.plan(transit, way.from, way.to, false).is_none());
+        assert_eq!(
+            map.plan(transit, way.from, way.from, true).unwrap().ticks,
+            0.0
+        );
+        let map = map.with_strolls(&streets);
+        assert_eq!(
+            map.plan(transit, way.from, way.to, false).unwrap().walking,
+            WALK_TICKS as f64
+        );
+    }
+
+    #[test]
+    #[ignore = "manual timing of transit queries at junctions without stops"]
+    fn transit_without_stops() {
+        use std::{hint::black_box, time::Instant};
+        let city = City::starter().ok().unwrap();
+        let grid = Grid {
+            width: 81,
+            height: 81,
+        };
+        let roads = Roads::from_cells(vec![Some(RoadKind::Local); grid.len()]);
+        let network = Network::build(&roads, grid.width);
+        let costs = vec![1.0; network.carriageways().len()];
+        let streets = Streets {
+            network: &network,
+            grid,
+            costs: &costs,
+        };
+        let transit = city.transit();
+        let map = TransitMap::of(transit, &streets, city.world.terrain());
+        let start = Instant::now();
+        for end in 1..=2000 {
+            assert!(
+                black_box(&map)
+                    .plan(transit, 0, black_box(end), false)
+                    .is_none()
+            );
+        }
+        eprintln!("2000 transit queries: {:?}", start.elapsed());
     }
 }
