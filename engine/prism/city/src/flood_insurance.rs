@@ -16,7 +16,7 @@ const REPAIRED: f64 = 1.0;
 /// No part of a building can lose more.
 const MOST_DAMAGE: f64 = 100.0;
 /// Less than this is no damage.
-const NOTHING: f64 = 1e-9;
+pub(crate) const NOTHING: f64 = 1e-9;
 
 /// Points of the condition of the structure, the systems and the exterior.
 pub type Damage = [f64; 3];
@@ -38,6 +38,31 @@ pub fn premium(cover: Cover, at_risk: impl IntoIterator<Item = (f64, f64)>) -> f
         .map(|(floor, depth)| floor * depth.clamp(0.0, 1.0));
     // A sum of nothing would be -0.
     weighed.fold(0.0, |sum, it| sum + it) * PREMIUM * share(cover)
+}
+
+/// Whether a building can have lost so much. It lost something.
+pub(crate) fn can_be_lost(lost: &Damage) -> bool {
+    let each = lost.iter().all(|it| (0.0..=MOST_DAMAGE).contains(it));
+    each && lost.iter().any(|&it| it > 0.0)
+}
+
+/// More damage to the same building.
+pub(crate) fn add(old: &Damage, more: &Damage) -> Damage {
+    std::array::from_fn(|it| f64::min(MOST_DAMAGE, old[it] + more[it]))
+}
+
+/// What a round of work repairs of some damage. There is nothing to repair beyond what is
+/// `missing`.
+pub(crate) fn repair(damage: &mut Damage, missing: Damage) -> Damage {
+    let done: Damage = std::array::from_fn(|it| {
+        let most = f64::min(damage[it], missing[it]);
+        most.clamp(0.0, REPAIRED)
+    });
+    for part in 0..3 {
+        let left = f64::min(damage[part], missing[part]) - done[part];
+        damage[part] = if left < NOTHING { 0.0 } else { left };
+    }
+    done
 }
 
 /// Saved insurance that cannot be.
@@ -69,13 +94,9 @@ impl FloodInsurance {
         } = saved;
         let can_come = coming.is_none_or(|it| it.cover > in_force && it.tick <= tick + WAIT);
         let has_cover = in_force != Cover::None || coming.is_some();
-        let can_be = |lost: &Damage| {
-            let each = lost.iter().all(|it| (0.0..=MOST_DAMAGE).contains(it));
-            each && lost.iter().any(|&it| it > 0.0)
-        };
         let are_known = damage
             .iter()
-            .all(|(id, lost)| is_building(id) && can_be(lost));
+            .all(|(id, lost)| is_building(id) && can_be_lost(lost));
         if !can_come || (lapsed && has_cover) || !are_known {
             return Err(InvalidFloodInsurance);
         }
@@ -166,7 +187,7 @@ impl FloodInsurance {
             return;
         }
         let owed = self.damage.entry(building.to_owned()).or_default();
-        *owed = std::array::from_fn(|it| f64::min(MOST_DAMAGE, owed[it] + covered[it]));
+        *owed = add(owed, &covered);
     }
 
     /// What insurers repair of a building in this round. `missing` is what its parts lack
@@ -175,14 +196,7 @@ impl FloodInsurance {
         let Some(owed) = self.damage.get_mut(building) else {
             return [0.0; 3];
         };
-        let done = std::array::from_fn(|it| {
-            let most = f64::min(owed[it], missing[it]);
-            most.clamp(0.0, REPAIRED)
-        });
-        for part in 0..3 {
-            let left = f64::min(owed[part], missing[part]) - done[part];
-            owed[part] = if left < NOTHING { 0.0 } else { left };
-        }
+        let done = repair(owed, missing);
         if *owed == [0.0; 3] {
             self.damage.remove(building);
         }

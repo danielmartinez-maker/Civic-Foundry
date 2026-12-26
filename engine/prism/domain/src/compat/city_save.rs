@@ -34,6 +34,7 @@ use crate::property::{
     SavedPlanning, SavedProperty, SavedPropertyLedger,
 };
 use crate::public_homes::SavedPublicHomes;
+use crate::reconstruction::SavedReconstruction;
 use crate::referendums::SavedReferendum;
 use crate::rent_assistance::SavedRentAssistance;
 use crate::shelters::SavedShelter;
@@ -273,6 +274,9 @@ pub struct SavedCity {
     /// Absent if there never was any insurance.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flood_insurance: Option<SavedFloodInsurance>,
+    /// Absent if no flood left anything and the city plans nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reconstruction: Option<SavedReconstruction>,
     /// Absent if firms pay no tax on profits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profit_tax: Option<SavedProfitTax>,
@@ -1472,6 +1476,7 @@ pub struct ImportedCity {
     pub carbon: Option<SavedCarbon>,
     pub flood_barriers: Option<SavedFloodBarriers>,
     pub flood_insurance: Option<SavedFloodInsurance>,
+    pub reconstruction: Option<SavedReconstruction>,
     pub profit_tax: Option<SavedProfitTax>,
     pub rent_assistance: Option<SavedRentAssistance>,
     pub public_homes: Option<SavedPublicHomes>,
@@ -1761,6 +1766,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         carbon: save.carbon,
         flood_barriers: save.flood_barriers,
         flood_insurance: save.flood_insurance,
+        reconstruction: save.reconstruction,
         profit_tax: save.profit_tax,
         rent_assistance: save.rent_assistance,
         public_homes: save.public_homes,

@@ -229,6 +229,22 @@
             </select>
           </label>
           <p class="legend" data-insurance-status data-testid="insurance-status"></p>
+          <label class="field-row">
+            <span>Rebuilding</span>
+            <select data-rebuilding data-testid="rebuilding">
+              <option value="none" selected>None</option>
+              <option value="homes">Homes first</option>
+              <option value="firms">Firms first</option>
+            </select>
+          </label>
+          <label class="field-row">
+            <span>Rebuilt buildings</span>
+            <select data-rebuilt data-testid="rebuilt">
+              <option value="same" selected>As before</option>
+              <option value="stronger">Stronger</option>
+            </select>
+          </label>
+          <p class="legend" data-rebuilding-status data-testid="rebuilding-status"></p>
         </section>
         <section class="economy-summary" aria-label="Flu"><h3>Flu</h3><div data-flu data-testid="flu"></div>
           <label class="field-row">
