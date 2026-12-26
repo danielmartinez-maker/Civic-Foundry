@@ -256,30 +256,39 @@ pub fn controls(city: &City) -> BTreeMap<usize, JunctionControl> {
     junctions.map(control).collect()
 }
 
-/// When vehicles get to junctions, by cell.
+/// When vehicles get to junctions, by cell. Never at cells that are infinite or missing.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Arrivals(HashMap<usize, f64>);
+pub struct Arrivals(Vec<f64>);
 
 impl Arrivals {
     /// Cars let people cross at the junctions in `crossed`.
-    pub fn of(vehicles: &[Sprite], width: usize, crossed: &HashSet<usize>) -> Self {
-        let mut all = HashMap::new();
+    pub fn of<'a>(
+        vehicles: impl IntoIterator<Item = &'a Sprite>,
+        width: usize,
+        crossed: &HashSet<usize>,
+    ) -> Self {
+        let mut all = Vec::new();
+        let mut arrive = |cell: usize, ticks: f64| {
+            if cell >= all.len() {
+                all.resize(cell + 1, f64::INFINITY);
+            }
+            all[cell] = ticks.min(all[cell]);
+        };
         for vehicle in vehicles {
             let (x, y) = (round(vehicle.at.x) as usize, round(vehicle.at.y) as usize);
-            all.insert(y * width + x, 0.0);
+            arrive(y * width + x, 0.0);
             let Some(ahead) = vehicle.ahead else { continue };
             if vehicle.key.starts_with("traffic:") && crossed.contains(&ahead.cell) {
                 continue;
             }
-            let first = all.entry(ahead.cell).or_insert(f64::INFINITY);
-            *first = first.min(ahead.ticks);
+            arrive(ahead.cell, ahead.ticks);
         }
         Self(all)
     }
 
     /// Whether a vehicle comes to a junction within some ticks.
     fn within(&self, cell: usize, ticks: f64) -> bool {
-        self.0.get(&cell).is_some_and(|&first| first <= ticks)
+        self.0.get(cell).is_some_and(|&first| first <= ticks)
     }
 }
 
@@ -474,7 +483,12 @@ pub struct Walks {
 
 impl Walks {
     /// Everyone who is on the map now.
-    pub fn now(&mut self, city: &City, vehicles: &[Sprite], turn: usize) -> Vec<(Party, Traveler)> {
+    pub fn now<'a>(
+        &mut self,
+        city: &City,
+        vehicles: impl Iterator<Item = &'a Sprite>,
+        turn: usize,
+    ) -> Vec<(Party, Traveler)> {
         let width = city.world.terrain().grid.width;
         let crashes = city.crash_markers();
         let crashes = crashes.iter().map(|it| it.y * width + it.x);
@@ -483,7 +497,7 @@ impl Walks {
         let crossed = city.travel().crossings(city.tick).collect();
         let controls = controls(city);
         // Without junctions, nobody has to look out.
-        let vehicles = if controls.is_empty() { &[] } else { vehicles };
+        let vehicles = vehicles.filter(|_| !controls.is_empty());
         let streets = Streets {
             width,
             is_open: &|cell| city.roads().cells()[cell].is_some() && !blocked.contains(&cell),
