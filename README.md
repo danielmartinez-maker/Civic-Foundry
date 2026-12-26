@@ -131,6 +131,7 @@ Current milestone status:
 - Politics: **referendums** — after a lost election, ask voters to allow higher taxes or new bonds. They look at the city, at the services they miss and at how much you ask for.
 - Politics: **newspapers** — two papers write about the city each month. Voters care more about what they read, and reporters look for what you kept secret. See [Newspapers](docs/MED01_NEWSPAPERS.md).
 - People: **stress** — expensive homes, debts, missing work and loud streets weigh on households; parks and libraries help. See [Household stress](docs/SOC04_STRESS.md).
+- Land: **compensation** — tearing down a private building costs what it is worth, and help with moving. See [Compensation](docs/LAW03_COMPENSATION.md).
 - Saves: **cities as files** — download a city or a save slot, and open the file in this browser or on another computer.
 - Environment: **carbon footprint** — see what power stations and driving emit, buy clean power, and join a climate agreement that pays or charges the city. See [Carbon policies](docs/ENV06_CARBON_POLICIES.md).
 - Controls: **playing with the keyboard** — every tool works without a mouse, and `?` lists all keys. See [Playing with the keyboard](docs/UX03_KEYBOARD.md).

@@ -11,6 +11,7 @@ pub mod carbon;
 pub mod city;
 pub mod collection;
 pub mod college;
+pub mod compensation;
 pub mod congestion;
 pub mod cooling_centers;
 pub mod coverage;

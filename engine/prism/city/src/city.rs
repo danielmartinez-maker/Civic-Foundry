@@ -124,6 +124,7 @@ mod breakdowns;
 pub mod building;
 mod carbon;
 mod college;
+mod compensation;
 mod difficulty;
 pub mod droughts;
 pub mod earthworks;
@@ -788,6 +789,8 @@ pub enum ClearRefusal {
     RequiredFrontage,
     /// It is a protected building.
     Protected,
+    /// Owners get money for their building.
+    InsufficientFunds,
     Survey(SurveyRefusal),
 }
 
@@ -1326,6 +1329,7 @@ impl City {
         buildings
             .settle(&self.parcels, &self.plots, map_width)
             .map_err(SurveyRefusal::Invalid)?;
+        self.compensate(cell)?;
         self.buildings = buildings;
         self.public_homes.remove(cell);
         self.release_land();

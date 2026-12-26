@@ -10,7 +10,7 @@ use super::ground::position;
 use super::{Inspection, business, ground, heritage, homes, project, public_homes};
 use crate::numbers::{dollars, fixed, whole};
 use crate::panels::flu;
-use crate::panels::rows::capitalized;
+use crate::panels::rows::{capitalized, money};
 use crate::panels::weather;
 
 fn percent(share: f64) -> String {
@@ -28,6 +28,7 @@ pub fn building(city: &City, cell: usize) -> Inspection {
     lines.extend(public_homes::owner(city, cell));
     lines.extend(heritage::status(city, cell));
     lines.extend(project::lines(city, cell));
+    lines.extend(to_tear_down(city, cell));
     lines.extend(business::lines(city, cell));
     if is_used && zone == ZoneKind::Residential {
         lines.extend(homes::lines(city, cell, definition));
@@ -66,6 +67,13 @@ pub fn building(city: &City, cell: usize) -> Inspection {
         title: format!("{} building", capitalized(zone.name())),
         lines,
     }
+}
+
+/// What the city would pay the owner and those inside to be rid of the building.
+fn to_tear_down(city: &City, cell: usize) -> Option<String> {
+    let price = city.compensation(cell)?.total();
+    let is_possible = city.heritage().at(cell).is_none();
+    (is_possible && price > 0.0).then(|| format!("Tearing it down costs the city {}", money(price)))
 }
 
 fn noise(city: &City, cell: usize) -> Vec<String> {

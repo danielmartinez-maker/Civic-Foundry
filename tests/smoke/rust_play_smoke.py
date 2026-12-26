@@ -962,6 +962,33 @@ def check_city_homes() -> None:
         expect(inspector).to_contain_text("each month · Upkeep:")
 
 
+def check_compensation() -> None:
+    """Players see what the owner of a home gets before they tear it down, and can undo it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        inspector = page.locator("#inspector-content")
+        game.call("setSpeed", 0)
+        before = game.save()
+        items = before["buildings"]["items"]
+        homes = (it for it in items if it["definitionId"].startswith("residential_"))
+        x, y = (int(it) for it in next(homes)["id"].removeprefix("building:lot:").split(","))
+        game.call("inspect", x, y)
+        expect(inspector).to_contain_text("Tearing it down costs the city $")
+        page.get_by_test_id("tool-bulldoze").click()
+        page.mouse.move(*game.on_page(x, y))
+        note = page.get_by_test_id("edit-preview")
+        expect(note).to_contain_text("for the owner")
+        price = float(note.inner_text().rsplit("$", 1)[1].replace(",", ""))
+        assert price > 1_000, note.inner_text()
+        page.mouse.click(*game.on_page(x, y))
+        expect(note).to_be_hidden()
+        after = game.save()
+        paid = before["treasury"]["balance"] - after["treasury"]["balance"]
+        assert abs(paid - price) < 1, (paid, price)
+        page.keyboard.press("Control+z")
+        assert game.save() == before, "undo did not bring the home and the money back"
+
+
 def check_heritage() -> None:
     """A player protects an old building, cannot tear it down, and ends the protection."""
     with open_game(start="play-living") as game:
@@ -2071,6 +2098,7 @@ def main() -> None:
     check_heritage()
     check_rescue()
     check_newspapers()
+    check_compensation()
     check_heat_wave()
     check_drought()
     check_storms()
