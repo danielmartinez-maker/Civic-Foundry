@@ -166,6 +166,7 @@ impl Category {
             | "Transit fare revenue"
             | "Road toll revenue"
             | "Water charges"
+            | "Sewage charges"
             | "Room tax"
             | "Profit tax"
             | "Climate agreement"

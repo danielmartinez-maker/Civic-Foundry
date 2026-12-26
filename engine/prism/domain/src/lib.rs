@@ -31,6 +31,7 @@ pub mod profit_tax;
 pub mod property;
 pub mod referendums;
 pub mod rent_assistance;
+pub mod sewage_charges;
 mod spatial;
 pub mod stadium;
 pub mod storm_crews;

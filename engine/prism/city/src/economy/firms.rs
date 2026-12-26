@@ -304,7 +304,7 @@ fn largest_cost(values: &Financials) -> Trouble {
         (Trouble::TaxBurden, values.tax_cost),
         (
             Trouble::UtilityCost,
-            values.utility_cost + values.water_cost,
+            values.utility_cost + values.water_cost + values.sewage_cost,
         ),
         (Trouble::WageCost, values.wage_cost),
     ];

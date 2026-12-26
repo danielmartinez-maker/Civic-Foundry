@@ -48,7 +48,7 @@ Click an intersection with the Roundabout tool (U) to build one for $2,500. All 
 
 ## Water charges
 
-Set a price for water in the Budget panel. Residents and businesses pay for what their meter shows, and the city gets the money each month. See [Water charges](docs/UTL09_WATER_CHARGES.md).
+Set a price for water in the Budget panel. Residents and businesses pay for what their meter shows, and the city gets the money each month. See [Water charges](docs/UTL09_WATER_CHARGES.md). The same panel can charge for the sewage that plants collect; see [Sewage charges](docs/UTL09_SEWAGE_CHARGES.md).
 
 ## Breakdowns
 

@@ -115,7 +115,10 @@ impl City {
         set(Concern::Travel, Some(self.person_accessibility()));
         set(Concern::Parks, Some(parks.worth_at(self.streets(), cell)));
         let taxes = with_taxes(self.taxes.rates().residential);
-        set(Concern::Taxes, Some(taxes * self.water_charges.appeal()));
+        set(
+            Concern::Taxes,
+            Some(taxes * self.water_charges.appeal() * self.sewage_charges.appeal()),
+        );
         known
     }
 }
