@@ -69,6 +69,7 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         air::html(city),
         air::filters(city),
         carbon::footprint(city),
+        carbon::batteries(city),
         protests::status(city),
         protests::votes(city),
         carbon::clean_power(city),

@@ -61,7 +61,7 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 <a id="energy-source"></a>
 
-**Energy sources.** A power station in `utilities.facilities` has a `source`, which is `wind` or `sun`, if it does not run on gas. Without the field it runs on gas, as in all cities before. A source on anything that is no power station, `gas` written down, or an unknown word makes a save invalid. What a station gives follows from the seed of the map and the tick, and is not saved. See [Wind and solar parks](ENV06_WIND_SUN.md).
+**Energy sources.** A power station in `utilities.facilities` has a `source`, which is `wind` or `sun`, if it does not run on gas. Without the field it runs on gas, as in all cities before. A source on anything that is no power station, `gas` written down, or an unknown word makes a save invalid. What a station gives follows from the seed of the map and the tick, and is not saved. A wind park or solar park with a battery also has `battery`, what is stored, from 0 to 1500. A battery on anything else, or another number, makes a save invalid. See [Wind and solar parks](ENV06_WIND_SUN.md).
 
 <a id="carbon"></a>
 

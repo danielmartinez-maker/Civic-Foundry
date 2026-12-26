@@ -6,6 +6,7 @@ use serde::Serialize;
 use prism_domain::compat::city_save::SupplyTotals;
 use prism_domain::js_math::{round, total};
 
+use crate::batteries;
 use crate::renewables::Skies;
 use crate::road_groups::{RoadGroups, largest};
 use crate::utilities::{Consumer, Utilities, Utility, UtilityKind, WATER_CAPACITY};
@@ -53,11 +54,20 @@ pub struct Station {
     pub status: StationStatus,
     /// When maintenance is next due, for stations the game named.
     pub next_tick: Option<u64>,
+    /// With what its battery can add.
     pub capacity: f64,
     /// Sent to other groups of roads.
     pub backup: f64,
     /// How much of what it could give is needed, from 0 to 1.
     pub load: f64,
+    /// What its battery can give now.
+    pub battery: f64,
+    /// What its battery gives.
+    pub drawn: f64,
+    /// What its battery takes in of the power that nobody needs.
+    pub charged: f64,
+    /// What wind and sun give there and nobody needs, before batteries.
+    pub surplus: f64,
 }
 
 /// `consumers` are row by row, because the order of adding up matters.
@@ -75,7 +85,8 @@ pub fn rate(
         if let Some(&group) = groups.beside(station.cell).first() {
             power.capacity[group] += row.capacity;
             if station.source.is_clean() {
-                power.clean[group] += row.capacity;
+                power.clean[group] += row.capacity - row.battery;
+                power.batteries[group] += row.battery;
             }
         }
     }
@@ -98,9 +109,10 @@ pub fn rate(
     share_spare_power(&mut stations, groups, &mut power);
     for (station, row) in &mut stations {
         if let Some(&group) = groups.beside(station.cell).first() {
-            row.load = power.load(group, row, station.source.is_clean());
+            power.use_station(group, row, station.source.is_clean());
         }
     }
+    charge(&mut stations, groups, power.capacity.len());
 
     let mut served = [0.0, 0.0];
     let buildings = consumers
@@ -166,6 +178,11 @@ fn maintain<'a>(
             } else {
                 StationStatus::Online
             };
+            let gives = matches!(status, StationStatus::Online | StationStatus::Deferred);
+            let battery = station
+                .battery
+                .filter(|_| gives)
+                .map_or(0.0, batteries::output);
             let row = Station {
                 facility_id: station.id.clone(),
                 status,
@@ -173,14 +190,17 @@ fn maintain<'a>(
                     None => start,
                     Some(since) => start + (since / MAINTENANCE_CYCLE + 1) * MAINTENANCE_CYCLE,
                 }),
-                capacity: match status {
-                    StationStatus::Online | StationStatus::Deferred => skies.output(station.source),
-                    StationStatus::Offline
-                    | StationStatus::Disconnected
-                    | StationStatus::Broken => 0.0,
+                capacity: if gives {
+                    skies.output(station.source) + battery
+                } else {
+                    0.0
                 },
                 backup: 0.0,
                 load: 0.0,
+                battery,
+                drawn: 0.0,
+                charged: 0.0,
+                surplus: 0.0,
             };
             (*station, row)
         })
@@ -226,11 +246,38 @@ fn share_spare_power(
     }
 }
 
+/// Lets the batteries of each group of roads take in what wind and sun give there and
+/// nobody needs. Batteries that can take more get more.
+fn charge(stations: &mut [(&Utility, Station)], groups: &RoadGroups, count: usize) {
+    let mut surplus = vec![0.0; count];
+    let mut room = vec![0.0; count];
+    let room_of = |station: &Utility, row: &Station| {
+        let is_on = matches!(row.status, StationStatus::Online | StationStatus::Deferred);
+        let battery = station.battery.filter(|_| is_on);
+        battery.map_or(0.0, batteries::input)
+    };
+    let home = |station: &Utility| groups.beside(station.cell).first().copied();
+    for (station, row) in stations.iter() {
+        if let Some(group) = home(station) {
+            surplus[group] += row.surplus;
+            room[group] += room_of(station, row);
+        }
+    }
+    for (station, row) in stations {
+        if let Some(group) = home(station).filter(|&it| room[it] > 0.0) {
+            let share = f64::min(1.0, surplus[group] / room[group]);
+            row.charged = room_of(station, row) * share;
+        }
+    }
+}
+
 /// What is supplied and needed in each group of roads.
 struct Network {
     capacity: Vec<f64>,
     /// The part of it from wind and sun.
     clean: Vec<f64>,
+    /// The part of it that batteries can give.
+    batteries: Vec<f64>,
     demand: Vec<f64>,
     /// Hundredths from elsewhere.
     backup: Vec<f64>,
@@ -244,6 +291,7 @@ impl Network {
         Self {
             capacity: zeros.clone(),
             clean: zeros.clone(),
+            batteries: zeros.clone(),
             demand: zeros.clone(),
             backup: zeros,
             total_demand: 0.0,
@@ -258,22 +306,37 @@ impl Network {
         Some(group)
     }
 
-    /// How much a station gives. Wind and sun go first, and all of a kind give the same
-    /// share. What it sends to others comes on top.
-    fn load(&self, group: usize, station: &Station, is_clean: bool) -> f64 {
+    /// Finds out how much a station gives. Wind and sun go first, then batteries, and all
+    /// of a kind give the same share. What it sends to others comes on top.
+    fn use_station(&self, group: usize, station: &mut Station, is_clean: bool) {
         if station.capacity == 0.0 {
-            return 0.0;
+            return;
         }
-        let (demand, clean) = (self.demand[group], self.clean[group]);
-        let own = if is_clean {
-            f64::min(1.0, demand / clean)
-        } else {
-            f64::min(
-                1.0,
-                f64::max(0.0, demand - clean) / (self.capacity[group] - clean),
-            )
+        let share = |demand: f64, supply: f64| {
+            if demand <= 0.0 || supply <= 0.0 {
+                0.0
+            } else {
+                f64::min(1.0, demand / supply)
+            }
         };
-        f64::min(1.0, own + station.backup / station.capacity)
+        let (demand, clean) = (self.demand[group], self.clean[group]);
+        let stored = self.batteries[group];
+        if !is_clean {
+            let gas = self.capacity[group] - clean - stored;
+            let own = share(demand - clean - stored, gas);
+            station.load = f64::min(1.0, own + station.backup / station.capacity);
+            return;
+        }
+        let fresh = station.capacity - station.battery;
+        let from_fresh = f64::min(fresh, fresh * share(demand, clean) + station.backup);
+        let from_battery = station.battery * share(demand - clean, stored);
+        let sent = f64::max(
+            0.0,
+            fresh * share(demand, clean) + station.backup - from_fresh,
+        );
+        station.drawn = f64::min(station.battery, from_battery + sent);
+        station.surplus = fresh - from_fresh;
+        station.load = f64::min(1.0, (from_fresh + station.drawn) / station.capacity);
     }
 
     fn ratio(&self, group: Option<usize>) -> f64 {

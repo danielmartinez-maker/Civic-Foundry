@@ -1037,6 +1037,7 @@ def check_wind_and_sun() -> None:
 
         plant = station()
         assert "source" not in plant, plant
+        expect(page.get_by_test_id("battery")).to_have_count(0)
         x, y = int(plant["x"]), int(plant["y"])
         game.call("inspect", x, y)
         expect(page.get_by_test_id("power-source")).to_contain_text("This station runs on gas")
@@ -1060,6 +1061,20 @@ def check_wind_and_sun() -> None:
         page.get_by_test_id("power-source-build").click()
         expect(inspector).to_contain_text("Solar park")
         assert station()["source"] == "sun"
+        balance = game.save()["treasury"]["balance"]
+        page.get_by_test_id("battery-build").click()
+        expect(message).to_contain_text("The park has a battery now. That cost $9,000.")
+        assert balance - game.save()["treasury"]["balance"] == 9_000
+        expect(page.get_by_test_id("battery-build")).to_have_count(0)
+        expect(inspector).to_contain_text("Battery: 0% full, with 0 of 1500 units.")
+        expect(page.get_by_test_id("batteries")).to_contain_text("1 battery")
+        save = game.save()
+        parks = save["utilities"]["facilities"]
+        next(it for it in parks if it.get("source") == "sun")["battery"] = 600
+        game.load(save)
+        assert station()["battery"] == 600
+        game.call("inspect", x, y)
+        expect(inspector).to_contain_text("Battery: 40% full, with 600 of 1500 units.")
 
 
 def check_heritage() -> None:

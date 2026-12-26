@@ -4,6 +4,8 @@
 
 **Authoritative state** — simulation truth that must be persisted or deterministically reconstructed according to its domain contract.
 
+**Battery** — stores spare power of wind parks and solar parks for calm and dark times.
+
 **Derived state** — caches, indexes, rendering geometry, heatmaps, or other data computed from authoritative state and normally safe to rebuild.
 
 **Compatibility facade** — API/read model that keeps older callers working while a newer system becomes authoritative.

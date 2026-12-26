@@ -80,6 +80,7 @@ impl City {
             self.supply_water();
             self.charge_for_water();
             self.charge_for_sewage();
+            self.use_batteries();
             self.check_utilities(tick);
             self.shake_utilities(tick);
             self.repair_flood_damage();

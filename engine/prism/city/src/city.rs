@@ -123,6 +123,7 @@ pub use saving::watershed_name;
 use saving::{MapOrigin, Papers};
 
 pub mod air;
+mod batteries;
 mod breakdowns;
 pub mod building;
 mod carbon;

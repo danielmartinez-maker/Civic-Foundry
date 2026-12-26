@@ -1,11 +1,14 @@
 //! What a power station runs on: what it gives now and in other seasons, and the form for
 //! rebuilding it.
 
+use prism_city::batteries::{BatteryRefusal, FLOW, KEPT, OPERATING_COST, PRICE, SIZE};
 use prism_city::city::City;
+use prism_city::power::Station;
 use prism_city::renewables::{SOURCES, Source, SourceRefusal};
 
 use super::controls::{option, paragraph, short_dollars};
 use crate::numbers::whole;
+use crate::panels::rows::percent;
 
 /// The middle of winter and of summer.
 const WINTER: f64 = -1.0;
@@ -46,6 +49,78 @@ pub(super) fn weather(city: &City, source: Source) -> Option<String> {
             seasons(source)
         )
     })
+}
+
+/// How full the battery is and what it did. `None` without one.
+pub(super) fn battery(city: &City, cell: usize, station: Option<&Station>) -> Option<String> {
+    let stored = city.battery_at(cell)?;
+    let flow = station.map_or(String::new(), |it| {
+        if it.drawn > 0.0 {
+            format!(" It gives {} now.", whole(it.drawn))
+        } else if it.charged > 0.0 {
+            format!(" It takes in {} now.", whole(it.charged))
+        } else {
+            " It rests now.".to_owned()
+        }
+    });
+    Some(format!(
+        "Battery: {} full, with {} of {} units.{flow}",
+        percent(stored / SIZE),
+        whole(stored),
+        whole(SIZE)
+    ))
+}
+
+/// The form for a battery. Empty for cells without a wind park or solar park.
+pub fn battery_form(city: &City, cell: usize) -> String {
+    let is_park = city.source_at(cell).is_some_and(Source::is_clean);
+    if !is_park {
+        return String::new();
+    }
+    let what = format!(
+        "It stores up to {} units of the power that nobody needs, and gives back {} of it, up to {} units at a time, when wind and sun are not enough.",
+        whole(SIZE),
+        percent(KEPT),
+        whole(FLOW)
+    );
+    let (text, button) = if city.battery_at(cell).is_some() {
+        let text = format!(
+            "This park has a battery, which costs {} each month. {what} If you rebuild the station for gas, the battery is gone.",
+            short_dollars(OPERATING_COST)
+        );
+        (text, String::new())
+    } else {
+        let text = format!(
+            "A battery costs {} each month. {what}",
+            short_dollars(OPERATING_COST)
+        );
+        let button = format!(
+            r#"<button type="button" class="plate-btn" data-testid="battery-build" aria-describedby="battery-detail">Add a battery for {}</button>"#,
+            short_dollars(PRICE)
+        );
+        (text, button)
+    };
+    format!(
+        r#"<section class="facility-renewal-editor festival-editor" data-testid="battery" aria-labelledby="battery-heading"><h4 id="battery-heading" tabindex="-1">Battery</h4><p id="battery-detail">{text}</p>{button}</section>"#
+    )
+}
+
+/// What the player reads after adding a battery.
+pub fn stored(result: Result<(), BatteryRefusal>) -> Result<String, String> {
+    match result {
+        Ok(()) => Ok(format!(
+            "The park has a battery now. That cost {}.",
+            short_dollars(PRICE)
+        )),
+        Err(BatteryRefusal::NoPark) => {
+            Err("Only wind parks and solar parks can have a battery.".to_owned())
+        }
+        Err(BatteryRefusal::Same) => Err("The park has a battery already.".to_owned()),
+        Err(BatteryRefusal::Broken) => Err("The park has to be repaired first.".to_owned()),
+        Err(BatteryRefusal::InsufficientFunds) => {
+            Err("The city does not have enough money for this.".to_owned())
+        }
+    }
 }
 
 /// The form for what a station runs on. Empty for other cells.
@@ -135,6 +210,33 @@ mod tests {
         assert!(!form.contains("Gas: "), "{form}");
         assert!(super::form(&city, 0).is_empty());
         assert!(!lines(&city, cell).contains("weather"));
+    }
+
+    #[test]
+    fn players_add_a_battery_to_a_park() {
+        let (mut city, cell) = town();
+        assert!(battery_form(&city, cell).is_empty(), "gas needs none");
+        assert!(stored(city.add_battery(cell)).is_err());
+        city.change_source(cell, Source::Wind).unwrap();
+        let form = battery_form(&city, cell);
+        assert!(
+            form.contains(">Add a battery for $9,000</button>"),
+            "{form}"
+        );
+        assert!(form.contains("gives back 85% of it"), "{form}");
+        assert!(!lines(&city, cell).contains("Battery"));
+        let done = stored(city.add_battery(cell)).unwrap();
+        assert_eq!(done, "The park has a battery now. That cost $9,000.");
+        assert!(!battery_form(&city, cell).contains("<button"));
+        for _ in 0..50 {
+            city.step().unwrap();
+        }
+        let text = lines(&city, cell);
+        assert!(
+            text.contains("Battery: 0% full, with 0 of 1500 units. It rests now."),
+            "{text}"
+        );
+        assert!(carbon::batteries(&city).contains("1 battery"));
     }
 
     #[test]
