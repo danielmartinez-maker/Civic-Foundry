@@ -4,6 +4,7 @@
 //! floors, wear and permits of its own.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use prism_domain::buildings::{
     Building, BuildingStatus, Entitlement, Floor, Lifecycle, LotBuildingStatus, ProjectTerms,
@@ -50,7 +51,7 @@ pub struct Buildings {
     /// By map cell.
     on_lots: BTreeMap<usize, LotBuilding>,
     /// In order of their identifiers.
-    standing: Vec<Building>,
+    standing: Arc<Vec<Building>>,
     /// Whether a building on a lot changed since `settle`.
     is_unsettled: bool,
 }
@@ -83,7 +84,7 @@ impl Buildings {
         standing.sort_by_cached_key(|building| id_key(&building.id));
         Ok(Self {
             on_lots,
-            standing,
+            standing: Arc::new(standing),
             is_unsettled: true,
         })
     }
@@ -93,6 +94,12 @@ impl Buildings {
         &self.on_lots
     }
 
+    pub(crate) fn in_use(&self, cell: usize) -> bool {
+        self.on_lots
+            .get(&cell)
+            .is_some_and(|it| it.status == LotBuildingStatus::Occupied)
+    }
+
     /// The same buildings as they stand on parcels, in order of their identifiers.
     pub fn standing(&self) -> &[Building] {
         &self.standing
@@ -100,7 +107,7 @@ impl Buildings {
 
     /// Their names, parcels and order must not change, and no construction can begin.
     pub fn standing_mut(&mut self) -> &mut [Building] {
-        &mut self.standing
+        Arc::make_mut(&mut self.standing).as_mut_slice()
     }
 
     /// Positions in `standing` of the buildings that could touch each map cell, in order.
@@ -261,7 +268,7 @@ impl Buildings {
                 entity_id: Some(pair[0].id.clone()),
             });
         }
-        self.standing = standing;
+        self.standing = Arc::new(standing);
         self.is_unsettled = false;
         Ok(())
     }

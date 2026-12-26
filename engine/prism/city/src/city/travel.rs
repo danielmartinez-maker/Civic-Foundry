@@ -74,6 +74,7 @@ impl City {
         let mut planner = planner.with_tolls(&tolls);
         self.traffic.forecast(&mut planner, &self.network);
         let scene = Scene {
+            groups: &self.road_groups,
             streets: Streets {
                 network: &self.network,
                 grid: terrain.grid,
