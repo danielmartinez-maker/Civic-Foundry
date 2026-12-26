@@ -3,6 +3,7 @@
 use prism_game::numbers::fixed;
 use prism_game::overlays::{Layer, Overlay, Place, TrafficView, View};
 use prism_game::scene::camera::{Lay, Point};
+pub use prism_game::scene::charts::Fabric;
 use prism_game::scene::charts::{badness, home_look};
 use prism_game::scene::drawing::Paint;
 use prism_game::scene::palette::{Colors, STRIPES, stripe};
@@ -34,36 +35,12 @@ const LISTS: [(&str, Option<Layer>); 6] = [
     ),
 ];
 
-/// How the map shows the division of land.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Fabric {
-    Cadastre,
-    Envelope,
-    Redevelopment,
-}
-
-impl Fabric {
-    fn named(name: &str) -> Option<Self> {
-        match name {
-            "cadastre" => Some(Self::Cadastre),
-            "zoning-envelope" => Some(Self::Envelope),
-            "redevelopment" => Some(Self::Redevelopment),
-            _ => None,
-        }
-    }
-
-    fn legend(self) -> &'static str {
-        match self {
-            Self::Cadastre => {
-                "Cadastre: canonical parcel boundaries, frontage, access, and block geometry."
-            }
-            Self::Envelope => {
-                "Zoning envelope: selected parcel buildable footprint, setback exclusions, and legal height."
-            }
-            Self::Redevelopment => {
-                "Redevelopment: canonical parcel redevelopment pressure and constraints."
-            }
-        }
+fn named_fabric(name: &str) -> Option<Fabric> {
+    match name {
+        "cadastre" => Some(Fabric::Cadastre),
+        "zoning-envelope" => Some(Fabric::Envelope),
+        "redevelopment" => Some(Fabric::Redevelopment),
+        _ => None,
     }
 }
 
@@ -112,7 +89,7 @@ impl App {
         match layer {
             Some(layer) => self.view = View::named(layer, &name),
             None => {
-                self.fabric = Fabric::named(&name);
+                self.fabric = named_fabric(&name);
                 let cell = self.selected.map(|it| self.index(it));
                 let cell = cell.filter(|_| self.fabric.is_some());
                 let parcel = cell.and_then(|it| self.city.parcel_at(it));
@@ -174,27 +151,23 @@ impl App {
                 };
                 self.colors.legend(shown, legend)
             }
-            (None, Some(fabric)) => fabric.legend().to_owned(),
+            (None, Some(fabric)) => {
+                let parcel = self
+                    .parcel
+                    .as_deref()
+                    .and_then(|id| self.city.parcels().get_parcel(id));
+                fabric.legend(&self.city, parcel)
+            }
             (None, None) => "Overlay off.".to_owned(),
         };
         page::write(LEGEND, &legend);
     }
 
-    /// The list of landfills that can close is all in the legend, and so are how many
-    /// residents have a park and how many approve of the city.
+    /// Refresh values on the same bounded tick/edit cadence as the other live legends.
     pub fn refresh_legend(&mut self) {
-        let mut changes = [
-            View::named(Layer::Service, "landfill-readiness"),
-            View::named(Layer::Service, "parks"),
-            View::named(Layer::Service, "heat"),
-            View::named(Layer::Service, "flu"),
-            View::named(Layer::Housing, "approval"),
-        ]
-        .into_iter();
-        if self.view.is_some()
-            && changes.any(|it| it == self.view)
-            && self.legend_key != (self.city.tick / 10, self.edits)
-        {
+        let changes = self.view.is_some_and(View::has_live_legend)
+            || self.fabric.is_some_and(|it| it != Fabric::Cadastre);
+        if changes && self.legend_key != (self.city.tick / 10, self.edits) {
             self.show_legend();
         }
     }
@@ -203,7 +176,11 @@ impl App {
     pub fn pick_parcel(&mut self, cell: Option<(usize, usize)>) {
         if self.fabric.is_some() {
             let parcel = cell.and_then(|it| self.city.parcel_at(self.index(it)));
-            self.parcel = parcel.map(|it| it.id.clone());
+            let parcel = parcel.map(|it| it.id.clone());
+            if self.parcel != parcel {
+                self.parcel = parcel;
+                self.show_legend();
+            }
         }
     }
 

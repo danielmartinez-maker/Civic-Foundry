@@ -94,6 +94,22 @@ pub enum Layer {
 }
 
 impl View {
+    /// Whether the legend contains a value which changes with the city.
+    pub fn has_live_legend(self) -> bool {
+        matches!(
+            self,
+            Self::Service(
+                ServiceView::Landfills | ServiceView::Parks | ServiceView::Heat | ServiceView::Flu
+            ) | Self::Housing(HousingView::Approval)
+                | Self::Transit(
+                    TransitView::Wait
+                        | TransitView::Ridership
+                        | TransitView::ModeShare
+                        | TransitView::Accessibility
+                )
+        )
+    }
+
     pub fn layer(self) -> Layer {
         match self {
             Self::Traffic(_) => Layer::Traffic,
@@ -203,4 +219,48 @@ fn known_share(share: f64) -> f64 {
 
 fn percent(share: f64) -> String {
     plain(round(share * 100.0)) + "%"
+}
+
+#[cfg(test)]
+mod legend_tests {
+    use super::*;
+
+    #[test]
+    fn wait_legend_changes_on_ordinary_ticks_and_requests_refresh() {
+        let town = include_str!("../../tests/saves/towns.jsonl")
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("JSON"))
+            .find(|town| town["name"] == "transit 1")
+            .expect("transit fixture");
+        let mut city = City::load(town["save"].to_string().as_bytes()).expect("city");
+        let wait = View::Transit(TransitView::Wait);
+        assert!(Overlay::of(&city, wait).legend.contains("275 ticks"));
+        for _ in 0..30 {
+            city.step().expect("tick");
+        }
+        assert!(Overlay::of(&city, wait).legend.contains("109 ticks"));
+        for view in [
+            TransitView::Wait,
+            TransitView::Ridership,
+            TransitView::ModeShare,
+            TransitView::Accessibility,
+        ] {
+            assert!(
+                View::Transit(view).has_live_legend(),
+                "{view:?} should refresh"
+            );
+        }
+        for view in [
+            TransitView::Plain,
+            TransitView::Routes,
+            TransitView::Access,
+            TransitView::Crowding,
+            TransitView::Reliability,
+        ] {
+            assert!(
+                !View::Transit(view).has_live_legend(),
+                "{view:?} has a static legend"
+            );
+        }
+    }
 }

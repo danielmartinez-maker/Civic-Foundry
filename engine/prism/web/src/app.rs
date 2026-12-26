@@ -504,7 +504,7 @@ impl App {
             // Homes have a picture of their own.
             overlay: self.view.filter(|it| it.layer() != Layer::Housing),
             colors: self.colors,
-            parcel: self.parcel.as_deref(),
+            parcel: self.parcel.as_deref().zip(self.fabric),
             selected: self.selected,
             path: &self.path,
             speed: self.city.speed(),
