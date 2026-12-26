@@ -1111,7 +1111,7 @@ def check_inspections() -> None:
         expect(status).to_contain_text("Inspectors could make owners repair them.")
         page.get_by_test_id("strictness").select_option("lenient")
         expect(status).to_contain_text("0 of 40 buildings are in a condition below 60%.")
-        page.get_by_test_id("strictness").select_option("usual")
+        page.get_by_test_id("strictness").select_option("normal")
         page.get_by_test_id("inspections").select_option("many")
         expect(page.locator("#notification")).to_contain_text("Inspectors check buildings")
         expect(status).to_contain_text("Inspectors check 7 buildings each month for $420.")
