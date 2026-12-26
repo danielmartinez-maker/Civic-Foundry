@@ -34,8 +34,8 @@ pub fn status(city: &City) -> String {
             money(losses.repairs)
         ));
         if plan.is_aided() {
-            let share = whole(REGION_SHARE * 100.0);
-            text.push(format!("The region pays another {share}% of all repairs."));
+            let theirs = losses.repairs / (1.0 - REGION_SHARE) * REGION_SHARE;
+            text.push(format!("The region pays another {}.", money(theirs)));
         }
         if losses.stronger > 0.0 {
             text.push(format!(
@@ -144,7 +144,7 @@ mod tests {
         for part in [
             "A flood damaged 1 building with homes, without insurance. Repairs cost the city $",
             &money(losses.repairs),
-            "The region pays another 50% of all repairs.",
+            &format!("The region pays another {}.", money(losses.repairs)),
             &format!("stronger costs {} more", money(losses.stronger)),
             "takes 50% less from them",
             "Nobody repairs them now.",

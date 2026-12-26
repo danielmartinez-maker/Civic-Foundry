@@ -5,7 +5,7 @@
 In the City panel, under Floods, players choose two things. Both hold for this and all later floods until they are changed.
 
 - **Rebuilding:** nobody, homes first or firms first.
-- **Rebuilt buildings:** as before, or stronger.
+- **Rebuild as:** before, or stronger.
 
 **What it costs.** Repairs cost $1 for each square meter of floor and each point of the condition that comes back. After a flood of the worst kind, the repairs of a building with 896 square meters cost $3,287. Full insurance of that building costs $18 a month at most, but it has to be bought before the flood. To make a building stronger costs another $5 for each square meter, $4,480 for the same building.
 
