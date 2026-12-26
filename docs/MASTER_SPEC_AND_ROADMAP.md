@@ -227,7 +227,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | LOG-04 | AVAILABLE | - | - | - | - | intermodal transfers; last mile | - |
 | LOG-05 | AVAILABLE | - | - | - | - | inventory forecasting; disruptions and alternate suppliers | - |
 | HLT-01 | AVAILABLE | - | - | - | - | Primary care; specialist referrals | - |
-| HLT-02 | AVAILABLE | - | - | - | - | disease incidence; prevention | - |
+| HLT-02 | CLAIMED | 46060 | Claude | 2026-12-26T22:26:14Z | feature/hlt-02-46060-long-term-illness | Long-term illness and prevention. Some residents live with an illness that stays, such as asthma, diabetes or a weak heart. More of them fall ill where the air is dirty, among households under stress, and among seniors, and fewer near good parks. Clinics that people reach keep it under control. Those without care work less and need doctors more often. The city can pay for check-ups, which find an illness early and prevent some of it. Players see how many are ill, why, where, and what check-ups cost and do, in the City panel, the Inspector and on the map. Rust `domain`, `city`, `game` and `web`; an optional field in save format 1 and no raise of the format. Not included: single diseases, deaths, medicines, specialists and health insurance. | Claim: this row; earlier slices in completed claims. |
 | HLT-03 | AVAILABLE | - | - | - | - | Remaining: chronic illness, other epidemics, and closing schools or firms. Seasonal flu with vaccinations is playable; see [Flu](HLT03_FLU.md). | [#768](https://github.com/danielmartinez-maker/Civic-Foundry/pull/768); see completed claims. |
 | HLT-04 | AVAILABLE | - | - | - | - | pharmaceuticals; staffing credentials | - |
 | HLT-05 | AVAILABLE | - | - | - | - | insurance/coverage; mental health | - |
