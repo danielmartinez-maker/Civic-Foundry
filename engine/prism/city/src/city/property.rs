@@ -63,9 +63,10 @@ impl City {
     /// The homes in all residential buildings, in order of their addresses. They stay the
     /// same until the next tick.
     pub fn units(&mut self) -> Vec<Units> {
-        let units = self.homes().into_owned();
-        self.units = Some((self.tick, units.clone()));
-        units
+        if self.units.as_ref().is_none_or(|it| it.0 != self.tick) {
+            self.units = Some((self.tick, self.count_units()));
+        }
+        self.homes().into_owned()
     }
 
     /// Like [`City::units`] for those who only read the city, which does not remember them.

@@ -348,13 +348,14 @@ impl App {
         if self.is_broken {
             return;
         }
-        let is_running = self.city.speed() > 0.0 && !menu::is_menu_open();
+        let is_running = self.is_running();
         if is_running {
             let passed = last_frame_ms.clamp(0.0, LONGEST_FRAME_MS);
             self.pace.pass(passed, self.city.speed(), self.thread());
         }
         self.take_ticks(is_running);
-        if is_running && !self.run_ticks(last_frame_ms) {
+        let has_thread = self.thread() != Thread::None;
+        if is_running && !has_thread && !self.run_ticks(last_frame_ms) {
             return;
         }
         self.choose_map();
@@ -367,6 +368,15 @@ impl App {
         self.tell_of_trouble();
         self.show_news();
         self.show_preview(time);
+        // The thread starts with a copy of the city. While it makes that, the page would wait for
+        // memory with everything that it draws, so the frame has to be ready before.
+        if has_thread && self.is_running() {
+            self.run_ticks(last_frame_ms);
+        }
+    }
+
+    fn is_running(&self) -> bool {
+        self.city.speed() > 0.0 && !menu::is_menu_open()
     }
 
     /// Writes what follows from the city alone. Ticks and edits are all that change it, and
