@@ -61,6 +61,12 @@ pub struct Outlook {
     pub warming: f64,
 }
 
+/// How warm the time of the year is, from -1, the middle of winter, to 1.
+pub fn warmth(tick: f64) -> f64 {
+    let phase = tick % TICKS_PER_YEAR;
+    -math::cos(2.0 * PI * (phase - TICKS_PER_SEASON / 2.0) / TICKS_PER_YEAR)
+}
+
 impl Climate {
     /// Weather at sea level, or `None` unless the tick is whole and the wetness
     /// is between 0 and 1.
@@ -75,8 +81,7 @@ impl Climate {
             2 => Season::Summer,
             _ => Season::Autumn,
         };
-        let angle = 2.0 * PI * (phase - TICKS_PER_SEASON / 2.0) / TICKS_PER_YEAR;
-        let seasonal = 18.0 - 12.0 * math::cos(angle);
+        let seasonal = 18.0 + 12.0 * warmth(tick);
         let regional = self.preset.temperature_offset() + (f64::from(self.seed % 9) - 4.0) * 0.25;
         Some(Weather {
             season,

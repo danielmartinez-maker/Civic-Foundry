@@ -367,6 +367,10 @@ pub enum Kind {
     College,
     /// Only the whole set has them.
     Library,
+    /// Only the whole set has them.
+    WindPark,
+    /// Only the whole set has them.
+    SolarPark,
 }
 
 /// A picture on a sheet.

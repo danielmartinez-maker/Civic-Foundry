@@ -158,8 +158,9 @@ impl Carbon {
         self.traffic += f64::max(0.0, vehicles);
     }
 
-    /// Ends a month in which stations supplied this much power.
-    pub(crate) fn settle(&mut self, power: f64, residents: f64) -> Month {
+    /// Ends a month in which stations supplied this much power, some of it from wind and sun.
+    pub(crate) fn settle(&mut self, supplied: f64, own: f64, residents: f64) -> Month {
+        let power = f64::max(0.0, supplied - own);
         let footprint = Footprint {
             power: power * (1.0 - self.clean_share) * TONNES_PER_UNIT,
             driving: std::mem::take(&mut self.traffic) * TONNES_PER_VEHICLE_TICK,
@@ -188,12 +189,12 @@ mod tests {
         let mut carbon = Carbon::default();
         carbon.count_traffic(30.0);
         carbon.count_traffic(20.0);
-        assert_eq!(carbon.settle(100.0, 200.0), Month::default());
+        assert_eq!(carbon.settle(100.0, 0.0, 200.0), Month::default());
         let dirty = carbon.last_month().unwrap();
         assert_eq!((dirty.power, dirty.driving), (50.0, 1.0));
         // The count starts again.
         carbon.set_clean_share(0.5).unwrap();
-        let month = carbon.settle(100.0, 200.0);
+        let month = carbon.settle(100.0, 0.0, 200.0);
         let cleaner = carbon.last_month().unwrap();
         assert_eq!((cleaner.power, cleaner.driving), (25.0, 0.0));
         assert_eq!(month.clean_power, clean_power_cost(100.0, 0.5));
@@ -212,14 +213,14 @@ mod tests {
         carbon.join(50, 100.0).unwrap();
         assert_eq!(carbon.join(60, 100.0), Err(AgreementRefusal::Joined));
         // 200 tonnes, where 150 are allowed.
-        let above = carbon.settle(400.0, 100.0);
+        let above = carbon.settle(400.0, 0.0, 100.0);
         assert_eq!((above.charge, above.revenue), (250.0, 0.0));
-        let below = carbon.settle(200.0, 100.0);
+        let below = carbon.settle(200.0, 0.0, 100.0);
         assert_eq!((below.charge, below.revenue), (0.0, 250.0));
-        assert_eq!(carbon.settle(300.0, 100.0), Month::default());
+        assert_eq!(carbon.settle(300.0, 0.0, 100.0), Month::default());
         assert_eq!(carbon.leave(649), Err(AgreementRefusal::TooEarly(1)));
         carbon.leave(650).unwrap();
-        assert_eq!(carbon.settle(400.0, 100.0), Month::default());
+        assert_eq!(carbon.settle(400.0, 0.0, 100.0), Month::default());
     }
 
     #[test]

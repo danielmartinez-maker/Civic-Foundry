@@ -18,6 +18,7 @@ pub mod offices;
 pub mod paint;
 pub mod people;
 pub mod plants;
+pub mod power_parks;
 pub mod public;
 pub mod scene;
 pub mod shops;

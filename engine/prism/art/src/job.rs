@@ -19,7 +19,9 @@ use crate::paint::Image;
 use crate::people::{Work, cyclist, walker, worker};
 use crate::plants::plant;
 use crate::scene::{Dye, Part, Scene, Skin, Spot};
-use crate::{designs, flats, homes, industry, landmarks, offices, public, shops, sites, traffic};
+use crate::{
+    designs, flats, homes, industry, landmarks, offices, power_parks, public, shops, sites, traffic,
+};
 
 /// Pixels of the map without zoom that a cell is wide.
 const CELL: f64 = 64.0;
@@ -197,6 +199,8 @@ impl Model {
             (_, "stadium") => landmarks::stadium(into),
             (_, "college") => landmarks::college(into),
             (_, "library") => landmarks::library(into, design),
+            (_, "wind_park") => power_parks::wind(into, design),
+            (_, "solar_park") => power_parks::sun(into, design),
             (_, name) => unreachable!("there is no design {name}"),
         }
         scene

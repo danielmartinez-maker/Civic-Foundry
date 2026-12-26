@@ -555,6 +555,8 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `Carbon` (`engine/prism/city/src/carbon.rs`) owns the count of traffic since the last settlement, the footprint of the last month, the share of clean power and the climate agreement. It has no power or traffic of its own: `city/src/city/carbon.rs` reads how full `Traffic` says that streets are after each tick, and what `Supply` served when a month ends. `budget::settle` posts what the region pays as "Climate agreement"; clean power and what the city pays the region are operating costs. See [Carbon policies](ENV06_CARBON_POLICIES.md).
 
+`Utilities` also owns what each power station runs on. `Skies` (`engine/prism/city/src/renewables.rs`) says what a station gives in the weather of a tick, and has no state. `power::rate` uses wind and sun before gas, and `City::own_clean_power` says how much of the supply they gave, so that `Carbon` does not count it. See [Wind and solar parks](ENV06_WIND_SUN.md).
+
 ## Profits of firms
 
 `Stocks` of a firm says what its goods cost, and `Ledger` in `engine/prism/city/src/economy/accounts.rs` compares that at each settlement with the settlement before, which `Account::stock` remembers. Only goods that are gone are a cost, for the profit and for the health of the firm. Money still moves when goods arrive. Shops sell at `shop_price`, which only `stocks.rs` knows. See [Profits of firms](SIMULATION.md#profits-of-firms).

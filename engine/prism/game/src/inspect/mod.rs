@@ -20,6 +20,7 @@ pub mod property;
 pub mod public_homes;
 mod service;
 pub mod shelter;
+pub mod source;
 pub mod stadium;
 pub mod transit;
 mod utility;

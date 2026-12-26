@@ -8,6 +8,7 @@ use prism_city::city::City;
 use prism_city::city::on_street::{Ahead, Fleet, OnStreet};
 use prism_city::hotels::HotelKind;
 use prism_city::obstructions::Severity;
+use prism_city::renewables::Source;
 use prism_city::roads::RoadKind;
 use prism_city::services::ServiceKind;
 use prism_city::signals::Control;
@@ -507,7 +508,11 @@ impl Stand<'_> {
             add("civic", &service.id, kind, service.cell, Block::Civic, 30.0);
         }
         for plant in self.city.utilities().list() {
-            let kind = Kind::Utility(plant.kind);
+            let kind = match plant.source {
+                Source::Wind if self.art.is_rich() => Kind::WindPark,
+                Source::Sun if self.art.is_rich() => Kind::SolarPark,
+                _ => Kind::Utility(plant.kind),
+            };
             add("utility", &plant.id, kind, plant.cell, Block::Utility, 25.0);
         }
         for (number, depot) in self.city.transit().fleet().depots() {
