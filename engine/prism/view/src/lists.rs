@@ -237,9 +237,14 @@ pub fn plots(land: &Land) -> Vec<Plot> {
 }
 
 impl Plot {
+    /// How far its nearest place is from somewhere.
+    pub fn away(&self, from: Vec3) -> f32 {
+        (from.clamp(self.low, self.high) - from).length()
+    }
+
     /// How coarse it can be from some place.
     pub fn level(&self, look: &Look) -> usize {
-        let away = (look.eye.clamp(self.low, self.high) - look.eye).length();
+        let away = self.away(look.eye);
         // At this distance, a step of the ground is 10 pixels wide.
         let first = look.focal * self.step / 10.0;
         let level = [1.0, 2.2, 4.5]
