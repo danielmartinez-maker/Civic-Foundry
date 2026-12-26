@@ -56,8 +56,10 @@ impl City {
         let flooded = self.flooded();
         self.obstructions.drown(&self.network, tick, &flooded);
         self.drop_rubble(tick);
-        self.measure_streets();
-        self.look_at_streets();
+        let effects = self.obstructions.effects(&self.network, tick);
+        self.measure_streets(&effects);
+        self.look_at_streets(&effects);
+        drop(effects);
 
         self.field_services.forget_crashes(
             &self.obstructions,
@@ -106,25 +108,24 @@ impl City {
     }
 
     /// Works out how long streets take with the traffic of the last step.
-    pub(super) fn measure_streets(&mut self) {
-        let streets = self.traffic.streets().iter();
-        self.street_ticks = streets.map(|street| street.ticks).collect();
-        self.price_streets();
+    pub(super) fn measure_streets(&mut self, effects: &[Effect]) {
+        self.street_ticks.clear();
+        self.street_ticks
+            .extend(self.traffic.streets().iter().map(|street| street.ticks));
+        self.price_streets(effects);
     }
 
-    fn price_streets(&mut self) {
-        let effects = self.obstructions.effects(&self.network, self.tick);
-        let ways = self.street_ticks.iter().zip(&effects).enumerate();
-        self.street_costs = ways
-            .map(|(way, (&ticks, effect))| cost(&self.network, way, ticks, effect))
-            .collect();
+    fn price_streets(&mut self, effects: &[Effect]) {
+        let ways = self.street_ticks.iter().zip(effects).enumerate();
+        self.street_costs.clear();
+        self.street_costs
+            .extend(ways.map(|(way, (&ticks, effect))| cost(&self.network, way, ticks, effect)));
     }
 
     /// Notes for saves how long streets take now.
-    pub(super) fn look_at_streets(&mut self) {
+    pub(super) fn look_at_streets(&mut self, effects: &[Effect]) {
         let network = &self.network;
-        let effects = self.obstructions.effects(network, self.tick);
-        let ways = self.street_ticks.iter().zip(&effects).enumerate();
+        let ways = self.street_ticks.iter().zip(effects).enumerate();
         let times = ways.map(|(way, (&ticks, effect))| {
             let free = network.road_kind(way).free_flow_ticks();
             StreetTime {
@@ -165,7 +166,7 @@ impl City {
         let before: Vec<_> = (0..self.street_costs.len())
             .map(|way| self.network.ends_of(way))
             .collect();
-        self.network.rebuild(&self.roads);
+        self.network = self.network.rebuilt(&self.roads).into();
         self.traffic.follow_streets(&before, &self.network);
         self.obstructions.follow_roads(&self.network, self.tick);
         self.pavement.follow_roads(&self.network);
@@ -219,8 +220,9 @@ impl City {
             Some(ticks) => self.obstructions.start_works(network, way, tick, ticks)?,
             None => self.obstructions.stop_works(network, way, tick)?,
         }
-        self.price_streets();
-        self.look_at_streets();
+        let effects = self.obstructions.effects(network, tick);
+        self.price_streets(&effects);
+        self.look_at_streets(&effects);
         Ok(())
     }
 

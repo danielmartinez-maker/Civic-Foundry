@@ -116,8 +116,17 @@ fn time(blocks: usize, population: f64, growth: u64, folder: Option<&Path>) {
         let save = city.save_file().expect("a save");
         std::fs::write(file, save).expect("a folder to write to");
     }
+    // One background job copies the city and retires an old copy. Time
+    // this separately so the cost of running one or many ticks stays clear.
+    let mut copies = Vec::new();
+    for _ in 0..30 {
+        let start = Instant::now();
+        drop(std::hint::black_box(city.clone()));
+        copies.push(start.elapsed().as_secs_f64() * 1_000.0);
+    }
     let mut kinds: [(&str, Vec<f64>); 3] =
         ["tick", "round", "month"].map(|name| (name, Vec::new()));
+    let simulation = Instant::now();
     for _ in 0..500 {
         let start = Instant::now();
         city.step().expect("a tick");
@@ -129,6 +138,7 @@ fn time(blocks: usize, population: f64, growth: u64, folder: Option<&Path>) {
         };
         kinds[kind].1.push(took);
     }
+    let elapsed = simulation.elapsed().as_secs_f64();
     let mut show = Show::rich();
     for sheet in Sheet::ALL {
         show.add_sheet(sheet);
@@ -181,7 +191,12 @@ fn time(blocks: usize, population: f64, growth: u64, folder: Option<&Path>) {
         city.tick,
     );
     println!("  built in {built:.2} s, {growth} ticks of growth in {grown:.2} s");
+    println!(
+        "  500 simulation ticks in {elapsed:.3} s, {:.1} ticks/s",
+        500.0 / elapsed
+    );
     println!("  milliseconds   median  largest");
+    println!("  copy + drop  {}", spread(copies));
     for (name, times) in kinds {
         println!("  {name:12} {}", spread(times));
     }

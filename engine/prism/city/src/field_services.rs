@@ -177,14 +177,14 @@ impl FieldServices {
         &self.collection
     }
 
-    /// Moves vehicles on by a tick, with everything that follows. `used` has the
-    /// buildings in use.
+    /// Moves vehicles on by a tick, with everything that follows. `used` checks
+    /// whether a building is in use.
     pub(crate) fn step(
         &mut self,
         streets: Streets,
         junctions: &mut Junctions,
         services: &mut Services,
-        used: &HashSet<usize>,
+        used: impl Fn(usize) -> bool,
         obstructions: &mut Obstructions,
         tick: u64,
     ) {
