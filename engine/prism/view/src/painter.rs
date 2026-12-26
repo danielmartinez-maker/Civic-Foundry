@@ -5,6 +5,8 @@ use prism_game::scene::look::palette;
 use prism_models::Vertex;
 use wgpu::util::DeviceExt;
 
+use crate::grass::{Grass, PATCH_SIZE, Patch};
+use crate::lists::{Plot, Sight};
 use crate::overlay::POINT_SIZE;
 use crate::stage::Thing;
 use crate::sun::{Light, SHADOW_SIZE, SHADOWS};
@@ -48,16 +50,21 @@ pub struct Painter {
     plot: wgpu::Buffer,
     /// Lines and symbols of a layer, and how many corners they have.
     lines: (wgpu::Buffer, u32),
+    grass: Grass,
+    /// The cells with grass in this picture.
+    patches: wgpu::Buffer,
     triangles: Triangles,
     canvas: Option<Canvas>,
 }
 
 struct Pipes {
     thing: wgpu::RenderPipeline,
-    ground: wgpu::RenderPipeline,
+    /// Near the camera, and where it has fewer details.
+    ground: [wgpu::RenderPipeline; 2],
     water: wgpu::RenderPipeline,
     bridge: wgpu::RenderPipeline,
     sky: wgpu::RenderPipeline,
+    grass: wgpu::RenderPipeline,
     /// Where something hides them, and where nothing does.
     lines: [wgpu::RenderPipeline; 2],
     thing_shadow: wgpu::RenderPipeline,
@@ -157,10 +164,18 @@ const THING: [wgpu::VertexAttribute; 3] =
     wgpu::vertex_attr_array![3 => Float32x4, 4 => Float32x2, 5 => Uint32x2];
 const CORNER: [wgpu::VertexAttribute; 3] =
     wgpu::vertex_attr_array![0 => Snorm16x4, 1 => Snorm8x4, 2 => Unorm8x4];
+const PATCH: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![0 => Sint32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4];
+/// What makes blades of grass, which have no back.
+const BLADE: &str = "blade";
 const LINE: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4];
 /// What paints the parts of lines that something hides.
 const HIDDEN: &str = "paint_hidden_line";
 const GROUND: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4];
+
+/// Up to where the ground has all details, in cells, as in the shader.
+const DETAILED: f32 = 14.0;
+/// What paints ground that is farther away.
+const FAR_GROUND: [(&str, f64); 1] = [("is_near", 0.0)];
 
 struct PipeMaker<'a> {
     device: &'a wgpu::Device,
@@ -177,6 +192,17 @@ impl PipeMaker<'_> {
         buffers: &[Option<wgpu::VertexBufferLayout>],
         paint: Option<(&str, bool)>,
     ) -> wgpu::RenderPipeline {
+        self.make_with(name, buffers, paint, &[])
+    }
+
+    /// `constants` are other values for what the shader says can have some.
+    fn make_with(
+        &self,
+        name: &str,
+        buffers: &[Option<wgpu::VertexBufferLayout>],
+        paint: Option<(&str, bool)>,
+        constants: &[(&str, f64)],
+    ) -> wgpu::RenderPipeline {
         let is_solid = paint.is_none_or(|(_, is_solid)| is_solid);
         let targets = [Some(wgpu::ColorTargetState {
             format: self.format,
@@ -191,7 +217,10 @@ impl PipeMaker<'_> {
         let fragment = paint.map(|(entry, _)| wgpu::FragmentState {
             module: &self.module,
             entry_point: Some(entry),
-            compilation_options: Default::default(),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants,
+                ..Default::default()
+            },
             targets: &targets,
         });
         let is_shadow = paint.is_none();
@@ -211,7 +240,8 @@ impl PipeMaker<'_> {
                     buffers,
                 },
                 primitive: wgpu::PrimitiveState {
-                    cull_mode: (is_solid && !is_shadow).then_some(wgpu::Face::Back),
+                    cull_mode: (is_solid && !is_shadow && name != BLADE)
+                        .then_some(wgpu::Face::Back),
                     ..Default::default()
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
@@ -277,13 +307,13 @@ fn layouts(device: &wgpu::Device) -> [wgpu::BindGroupLayout; 2] {
         ),
         entry(
             3,
-            paint,
+            both,
             picture(TextureSampleType::Uint, TextureViewDimension::D2),
         ),
-        entry(4, paint, picture(soft, TextureViewDimension::D2)),
+        entry(4, both, picture(soft, TextureViewDimension::D2)),
         entry(
             5,
-            paint,
+            both,
             BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
         ),
         entry(6, ShaderStages::VERTEX, uniform),
@@ -342,10 +372,19 @@ impl Pipes {
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &LINE,
         })];
+        let patches = [Some(wgpu::VertexBufferLayout {
+            array_stride: PATCH_SIZE as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &PATCH,
+        })];
         Self {
+            grass: maker.make(BLADE, &patches, Some(("paint_blade", true))),
             lines: [HIDDEN, "paint_line"].map(|it| maker.make("line", &lines, Some((it, false)))),
             thing: maker.make("thing", &things, Some(("paint_thing", true))),
-            ground: maker.make("ground", &ground, Some(("paint_ground", true))),
+            ground: [&[][..], &FAR_GROUND].map(|constants| {
+                let paint = Some(("paint_ground", true));
+                maker.make_with("ground", &ground, paint, constants)
+            }),
             water: maker.make("ground", &ground, Some(("paint_water", false))),
             bridge: maker.make("ground", &ground, Some(("paint_bridge", true))),
             sky: maker.make("sky", &[], Some(("paint_sky", false))),
@@ -425,6 +464,8 @@ impl Painter {
             vertices: buffer((&device, &queue), &[], Use::VERTEX),
             corners: buffer((&device, &queue), &[], Use::INDEX),
             things: room(&device, 1 << 16, Use::VERTEX),
+            grass: Grass::default(),
+            patches: room(&device, 1 << 16, Use::VERTEX),
             surfaces: [(); 2]
                 .map(|()| [(); 2].map(|()| buffer((&device, &queue), &[], Use::VERTEX))),
             bridges: (buffer((&device, &queue), &[], Use::VERTEX), 0),
@@ -457,6 +498,7 @@ impl Painter {
 
     /// Takes over another view.
     pub fn open(&mut self, view: &View) {
+        self.grass.clear();
         self.load_models(&view.stock, true);
         self.load_land(view);
         self.load_surface(1, &view.land.beyond.surface);
@@ -465,6 +507,9 @@ impl Painter {
 
     /// Takes over what is new in the same view.
     pub fn load(&mut self, view: &View, changes: Changes) {
+        if changes.land || changes.beyond {
+            self.grass.clear();
+        }
         if changes.models {
             self.load_models(&view.stock, false);
         }
@@ -620,16 +665,30 @@ impl Painter {
         }
     }
 
-    fn load_things(&mut self, things: &[Thing]) {
-        let bytes: Vec<_> = things.iter().flat_map(thing_bytes).collect();
-        if bytes.len() as u64 > self.things.size() {
+    /// Fills what is new for each picture, in a larger place if it does not fit.
+    fn refill(&self, to: &wgpu::Buffer, bytes: &[u8]) -> Option<wgpu::Buffer> {
+        let mut larger = None;
+        if bytes.len() as u64 > to.size() {
             let size = (bytes.len() as u64).next_power_of_two();
             let largest = self.device.limits().max_buffer_size;
-            let things = room(&self.device, size.min(largest), wgpu::BufferUsages::VERTEX);
-            swap(&mut self.things, things);
+            let new = room(&self.device, size.min(largest), wgpu::BufferUsages::VERTEX);
+            larger = Some(new);
         }
         if !bytes.is_empty() {
-            self.queue.write_buffer(&self.things, 0, &bytes);
+            let to = larger.as_ref().unwrap_or(to);
+            self.queue.write_buffer(to, 0, bytes);
+        }
+        larger
+    }
+
+    fn load_things(&mut self, things: &[Thing], patches: &[Patch]) {
+        let bytes: Vec<_> = things.iter().flat_map(thing_bytes).collect();
+        if let Some(larger) = self.refill(&self.things, &bytes) {
+            swap(&mut self.things, larger);
+        }
+        let bytes: Vec<_> = patches.iter().flat_map(Patch::bytes).collect();
+        if let Some(larger) = self.refill(&self.patches, &bytes) {
+            swap(&mut self.patches, larger);
         }
     }
 
@@ -638,8 +697,10 @@ impl Painter {
         let (width, height) = (to.width(), to.height());
         let size = Vec2::new(width as f32, height as f32);
         let frame = view.frame(light, size);
-        self.load_things(&frame.things);
         let eye = view.camera.eye(&view.land, size.x / size.y);
+        let sight = Sight::of(&eye.matrix());
+        let patches = self.grass.patches(&view.land, &view.pads, eye.at, &sight);
+        self.load_things(&frame.things, &patches);
         let shadows = light.shadows(&eye);
         for (at, matrix) in (0..).zip(&shadows) {
             let matrix = bytes(matrix.to_cols_array());
@@ -690,10 +751,21 @@ impl Painter {
                 old.depth.texture().destroy();
             }
         }
-        self.record(view, &frame, &to.create_view(&Default::default()))
+        self.record(
+            view,
+            (&frame, &patches),
+            eye.at,
+            &to.create_view(&Default::default()),
+        )
     }
 
-    fn record(&self, view: &View, frame: &Frame, to: &wgpu::TextureView) -> Work {
+    fn record(
+        &self,
+        view: &View,
+        (frame, patches): (&Frame, &[Patch]),
+        eye: Vec3,
+        to: &wgpu::TextureView,
+    ) -> Work {
         let mut work = Work::default();
         let (Some(group), Some(canvas)) = (&self.group, &self.canvas) else {
             return work;
@@ -750,19 +822,36 @@ impl Painter {
                     draw(&mut on, levels[batch.level], 0, batch.things.clone());
                 }
             }
-            on.set_pipeline(if shadow.is_some() {
-                &self.pipes.ground_shadow
-            } else {
-                &self.pipes.ground
-            });
+            // Before the ground, most of which it hides.
+            if shadow.is_none() {
+                on.set_pipeline(&self.pipes.grass);
+                on.set_vertex_buffer(0, self.patches.slice(..));
+                for (at, patch) in (0..).zip(patches) {
+                    on.draw(0..patch.count(), at..at + 1);
+                }
+            }
             let [[ground, water], [ground_beyond, water_beyond]] = &self.surfaces;
             on.set_index_buffer(self.plot.slice(..), wgpu::IndexFormat::Uint16);
             let base = |plot: usize| (plot * CORNERS) as i32;
-            for (surface, plots) in [(ground, &pass.plots), (ground_beyond, &pass.beyond)] {
-                on.set_vertex_buffer(0, surface.slice(..));
-                for &(plot, level) in plots {
-                    draw(&mut on, self.triangles.levels[level], base(plot), 0..1);
+            let mut draw_ground = |pipe, is_drawn: &dyn Fn(&Plot) -> bool| {
+                on.set_pipeline(pipe);
+                for (surface, seen, all) in [
+                    (ground, &pass.plots, &view.plots),
+                    (ground_beyond, &pass.beyond, &view.land.beyond.plots),
+                ] {
+                    on.set_vertex_buffer(0, surface.slice(..));
+                    for &(plot, level) in seen.iter().filter(|it| is_drawn(&all[it.0])) {
+                        draw(&mut on, self.triangles.levels[level], base(plot), 0..1);
+                    }
                 }
+            };
+            if shadow.is_some() {
+                draw_ground(&self.pipes.ground_shadow, &|_| true);
+            } else {
+                let [detailed, simple] = &self.pipes.ground;
+                let is_near = |it: &Plot| it.away(eye) < DETAILED;
+                draw_ground(detailed, &is_near);
+                draw_ground(simple, &|it| !is_near(it));
             }
             if self.bridges.1 > 0 {
                 if shadow.is_none() {
@@ -796,6 +885,9 @@ impl Painter {
             }
         }
         work.triangles += u64::from(self.bridges.1 / 3) * frame.passes.len() as u64;
+        let blades = patches.iter().map(|it| u64::from(it.count() / 3));
+        work.triangles += blades.sum::<u64>();
+        work.draws += patches.len() as u32;
         self.queue.submit([encoder.finish()]);
         work
     }
