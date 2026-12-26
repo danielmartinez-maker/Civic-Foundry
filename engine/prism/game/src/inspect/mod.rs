@@ -17,6 +17,7 @@ mod park;
 mod project;
 pub mod property;
 mod service;
+pub mod shelter;
 pub mod stadium;
 pub mod transit;
 mod utility;
@@ -80,6 +81,9 @@ fn describe(city: &mut City, cell: usize) -> Inspection {
     }
     if let Some(it) = city.training().college().filter(|it| it.cell == cell) {
         return college::college(city, it);
+    }
+    if let Some(beds) = city.shelters().at(cell) {
+        return shelter::shelter(city, cell, beds);
     }
     if let Some(it) = city.libraries().at(cell).copied() {
         return library::library(city, cell, &it);

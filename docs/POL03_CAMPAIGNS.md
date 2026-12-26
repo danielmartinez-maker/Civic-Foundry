@@ -4,7 +4,7 @@ In the last six months before an [election](POL02_ELECTIONS.md), which is 300 ti
 
 **What it does.** Everybody then cares twice as much about that topic when they vote. Where the city does better at it than otherwise, more people vote for the mayor. Where it does worse, more vote against. So a campaign helps only with what the city does well. It cannot make up for much: it changes how people weigh what they know, and not what they know.
 
-It changes votes, not minds. The approval of the city, the map layer for it and the main concern stay the same. Adults without a home vote against the mayor as before.
+It changes votes, not minds. The approval of the city, the map layer for it and the main concern stay the same. Adults without a home vote as before.
 
 **What it costs.** $40 for each adult in the city, rounded up to whole hundreds, at once. The price goes by the day on which it starts. Nobody gets the money back.
 

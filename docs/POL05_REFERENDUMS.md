@@ -19,7 +19,7 @@ A yes lasts until the next election. After a yes or a no, the mayor cannot ask a
 - **need**: more say yes if they miss services that money could improve. These are safety, healthcare, schools, waste collection, power and water, getting around, and parks. Each part of what they care about that is such a service and that they do without adds three quarters of itself,
 - **burden**: 3% fewer of all say yes for each point of higher taxes, and 10% fewer for bonds.
 
-So of two people who are as unhappy, the one who misses a park says yes sooner than the one whose rent is too high. Even so, serving people well wins more votes than serving them badly. Adults without a home always say no.
+So of two people who are as unhappy, the one who misses a park says yes sooner than the one whose rent is too high. Even so, serving people well wins more votes than serving them badly. Adults without a home say no, but those with a bed in [a shelter](SOC02_SHELTERS.md) do not vote.
 
 The question needs more yes than no. A tie is a no. If fewer than 100 adults live in the city on the day, nobody votes and nothing changes.
 

@@ -35,6 +35,7 @@ use crate::property::{
 };
 use crate::referendums::SavedReferendum;
 use crate::rent_assistance::SavedRentAssistance;
+use crate::shelters::SavedShelter;
 use crate::stadium::SavedStadium;
 use crate::storm_crews::SavedStormCrews;
 use crate::tolls::SavedTolls;
@@ -280,6 +281,9 @@ pub struct SavedCity {
     /// Absent if there are no libraries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub libraries: Option<Vec<SavedLibrary>>,
+    /// Absent if there are no shelters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shelters: Option<Vec<SavedShelter>>,
     /// Absent if all power stations and water plants are as good as new.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub utility_condition: Option<Vec<SavedUtilityCondition>>,
@@ -1464,6 +1468,7 @@ pub struct ImportedCity {
     pub profit_tax: Option<SavedProfitTax>,
     pub rent_assistance: Option<SavedRentAssistance>,
     pub libraries: Vec<SavedLibrary>,
+    pub shelters: Vec<SavedShelter>,
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
     /// Both by building, from when they were last measured.
@@ -1763,6 +1768,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         stadium: save.stadium,
         training: save.training,
         libraries: save.libraries.unwrap_or_default(),
+        shelters: save.shelters.unwrap_or_default(),
         services,
         needs: save.service_cached.demand.per_building,
         access: save.service_cached.access_by_building,
