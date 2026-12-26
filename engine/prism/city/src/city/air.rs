@@ -1,0 +1,248 @@
+//! What dirties the air of a city, who breathes it, and filters for factories.
+
+use prism_world::terrain::Vegetation;
+
+use super::City;
+use crate::air::{
+    Air, BAD, Dirt, FILTERED, Layer, PER_DEPOT, PER_JOB, PER_UNIT, PER_VEHICLE, WORRY, Wind,
+};
+use crate::economy::firms::is_manufacturer;
+use crate::renewables::Source;
+use crate::services::ServiceKind;
+use crate::utilities::UtilityKind;
+
+/// Who breathes which air.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Breathing {
+    /// The mean index of the air that residents breathe, from 0 to 100.
+    pub mean: f64,
+    pub residents: f64,
+    /// How many live in bad air.
+    pub in_bad_air: f64,
+    /// What makes the air at home dirty and which part each has, the most first.
+    pub sources: Vec<(Dirt, f64)>,
+}
+
+impl City {
+    pub fn wind(&self) -> Wind {
+        Wind::at(self.world.climate().seed, self.tick)
+    }
+
+    /// The air everywhere now.
+    pub fn air(&self) -> Air {
+        let grid = &self.world.terrain().grid;
+        let empty = || Layer::new(grid.width, grid.height);
+        let [mut factories, mut stations, mut traffic, mut waste] = [(); 4].map(|()| empty());
+
+        let filtered = if self.has_factory_filters {
+            FILTERED
+        } else {
+            1.0
+        };
+        let open = self.economy.firms().filter(|it| it.is_open());
+        for firm in open.filter(|it| is_manufacturer(it.kind)) {
+            factories.add(firm.cell, f64::from(firm.filled_jobs) * PER_JOB * filtered);
+        }
+        let mut burning = self.utilities.of_kind(UtilityKind::Power);
+        burning.retain(|it| it.source == Source::Gas);
+        // All stations share what is needed by what they can give.
+        let skies = self.skies();
+        let running = self.utilities.of_kind(UtilityKind::Power).into_iter();
+        let running = running.filter(|it| !it.health.is_broken());
+        let all = running.fold(0.0, |sum, it| sum + skies.output(it.source));
+        for it in burning.iter().filter(|it| !it.health.is_broken()) {
+            let given = self.supply.power.served * skies.output(it.source) / all;
+            stations.add(it.cell, given * PER_UNIT);
+        }
+        for (way, vehicles) in self.traffic.on_the_road(&self.network) {
+            let [from, to] = self.network.ends_of(way);
+            traffic.add(from.max(to), vehicles * PER_VEHICLE);
+        }
+        let old = self.utilities.of_kind(UtilityKind::Landfill);
+        let depots = self.services.list().iter();
+        let depots = depots.filter(|it| it.definition.kind == ServiceKind::Landfill);
+        for cell in old.iter().map(|it| it.cell).chain(depots.map(|it| it.cell)) {
+            waste.add(cell, PER_DEPOT);
+        }
+
+        let mut green = empty();
+        let terrain = self.world.terrain();
+        for (cell, &plants) in terrain.vegetation.iter().enumerate() {
+            let is_used = self.roads.cells()[cell].is_some() || self.is_built_on(cell);
+            if plants == Vegetation::Forest as u8 && !is_used || self.parks.at(cell).is_some() {
+                green.add(cell, 1.0);
+            }
+        }
+        Air::of([factories, stations, traffic, waste], green, self.wind())
+    }
+
+    /// Who breathes the air of now.
+    pub fn breathing(&self, air: &Air) -> Breathing {
+        let people = self.residents_by_cell();
+        let residents = people.iter().fold(0.0, |sum, it| sum + it.1);
+        if residents <= 0.0 {
+            return Breathing::default();
+        }
+        let bad = people.iter().filter(|it| air.index(it.0) >= BAD);
+        Breathing {
+            mean: people
+                .iter()
+                .fold(0.0, |sum, it| sum + it.1 * air.index(it.0))
+                / residents,
+            residents,
+            in_bad_air: bad.fold(0.0, |sum, it| sum + it.1),
+            sources: air.sources_for(&people),
+        }
+    }
+
+    pub fn has_factory_filters(&self) -> bool {
+        self.has_factory_filters
+    }
+
+    /// Makes factories filter what they emit, or no longer.
+    pub fn require_factory_filters(&mut self, required: bool) {
+        self.has_factory_filters = required;
+    }
+}
+
+/// How satisfied people are with their health if the air does them this much harm.
+pub(super) fn in_air(satisfaction: f64, harm: f64) -> f64 {
+    satisfaction * (1.0 - WORRY * harm)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::air::FILTER_COST;
+    use crate::opinion::Concern;
+
+    fn town(ticks: u64) -> City {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..ticks {
+            city.step().unwrap();
+        }
+        city
+    }
+
+    fn json(city: &City) -> String {
+        serde_json::to_string(&city.saved()).unwrap()
+    }
+
+    /// The part that factories add in all cells.
+    fn from_factories(city: &City) -> f64 {
+        let air = city.air();
+        let cells = 0..city.world.terrain().grid.len();
+        cells.fold(0.0, |sum, cell| {
+            let parts = air.sources(cell);
+            let part = parts.iter().find(|it| it.0 == Dirt::Factories);
+            let index = air.index(cell);
+            sum + part.map_or(0.0, |it| it.1) * index / (100.0 - index)
+        })
+    }
+
+    #[test]
+    fn factories_stations_traffic_and_waste_dirty_the_air() {
+        let city = town(250);
+        let air = city.air();
+        let breathing = city.breathing(&air);
+        assert!(
+            breathing.mean > 1.0 && breathing.mean < 60.0,
+            "{breathing:?}"
+        );
+        assert!(breathing.residents > 0.0);
+        let sources: Vec<_> = breathing.sources.iter().map(|it| it.0).collect();
+        for dirt in [Dirt::Factories, Dirt::Stations, Dirt::Traffic] {
+            assert!(sources.contains(&dirt), "{sources:?}");
+        }
+        let parts = breathing.sources.iter().fold(0.0, |sum, it| sum + it.1);
+        assert!((parts - 1.0).abs() < 1e-9);
+        let empty = City::starter().ok().unwrap();
+        assert_eq!(empty.breathing(&empty.air()), Breathing::default());
+    }
+
+    #[test]
+    fn stations_that_run_on_wind_leave_the_air_clean() {
+        let mut city = town(20);
+        city.treasury.credit(1e6, "Test".to_owned());
+        let stations = city.utilities.of_kind(UtilityKind::Power);
+        let cells: Vec<_> = stations.into_iter().map(|it| it.cell).collect();
+        let before = city.air();
+        for &cell in &cells {
+            city.change_source(cell, Source::Wind).unwrap();
+        }
+        let after = city.air();
+        assert!(after.index(cells[0]) < before.index(cells[0]));
+        assert!(
+            after
+                .sources(cells[0])
+                .iter()
+                .all(|it| it.0 != Dirt::Stations)
+        );
+    }
+
+    #[test]
+    fn filters_clean_the_air_and_cost_factories_money() {
+        let mut city = town(250);
+        let mut other = city.clone();
+        let before = from_factories(&city);
+        city.require_factory_filters(true);
+        let after = from_factories(&city);
+        assert!((after / before - FILTERED).abs() < 0.01, "{before} {after}");
+        let costs = |city: &mut City| {
+            for _ in 0..50 {
+                city.step().unwrap();
+            }
+            let firms = city.economy.firms().filter(|it| is_manufacturer(it.kind));
+            firms.fold(0.0, |sum, it| {
+                sum + it.financials.as_ref().map_or(0.0, |it| it.utility_cost)
+            })
+        };
+        let costs = [&mut city, &mut other].map(costs);
+        // Both had the same workers in this shift.
+        let workers = (costs[0] - costs[1]) / FILTER_COST;
+        assert!(workers > 1.0, "{costs:?}");
+        assert!((workers - workers.round()).abs() < 1e-6, "{costs:?}");
+    }
+
+    #[test]
+    fn dirty_air_makes_people_ill_unhappy_and_stressed() {
+        let city = town(250);
+        assert_eq!(in_air(0.8, 0.0), 0.8);
+        assert!((in_air(0.8, 1.0) - 0.4).abs() < 1e-12);
+        let health = |city: &City| {
+            let opinion = city.public_opinion().city.unwrap();
+            opinion.judgments[Concern::Health as usize].satisfaction
+        };
+        let mut dirty = city.clone();
+        dirty.traffic.jam(60.0);
+        assert!(dirty.breathing(&dirty.air()).in_bad_air > 0.0);
+        assert!(health(&dirty) < health(&city));
+        assert!(dirty.stress().0.share() > city.stress().0.share());
+    }
+
+    #[test]
+    fn a_loaded_city_has_the_same_air() {
+        let city = town(63);
+        let loaded = City::load(json(&city).as_bytes()).ok().unwrap();
+        let (before, after) = (city.air(), loaded.air());
+        for cell in 0..city.world.terrain().grid.len() {
+            assert_eq!(before.index(cell), after.index(cell));
+        }
+    }
+
+    #[test]
+    fn filters_are_saved_and_a_loaded_city_goes_on() {
+        let mut city = town(60);
+        assert!(!json(&city).contains("factoryFilters"));
+        city.require_factory_filters(true);
+        let save = json(&city);
+        assert!(save.contains("\"factoryFilters\":true"));
+        let mut loaded = City::load(save.as_bytes()).ok().unwrap();
+        for city in [&mut city, &mut loaded] {
+            for _ in 0..150 {
+                city.step().unwrap();
+            }
+        }
+        assert!(json(&city) == json(&loaded));
+    }
+}

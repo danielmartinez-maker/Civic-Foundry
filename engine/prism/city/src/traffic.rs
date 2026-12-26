@@ -658,6 +658,23 @@ impl Traffic {
         &self.streets
     }
 
+    /// Which carriageway each car and truck is on, and for how many it stands.
+    pub(crate) fn on_the_road<'a>(
+        &'a self,
+        network: &'a Network,
+    ) -> impl Iterator<Item = (usize, f64)> + 'a {
+        let vehicles = self.vehicles.iter();
+        vehicles.map(|it| (it.way(network), it.trip.weight))
+    }
+
+    /// Makes each vehicle stand for so many times more.
+    #[cfg(test)]
+    pub(crate) fn jam(&mut self, times: f64) {
+        for vehicle in &mut self.vehicles {
+            vehicle.trip.weight *= times;
+        }
+    }
+
     pub fn report(&self, network: &Network) -> TrafficReport {
         let outcomes = self.outcomes.iter();
         TrafficReport::of(network, &self.streets, outcomes, self.vehicles.len())

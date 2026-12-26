@@ -16,6 +16,7 @@ struct Place {
     help: f64,
     schools: f64,
     noise: f64,
+    air: f64,
     relief: f64,
 }
 
@@ -37,6 +38,7 @@ impl City {
         let mut homes: BTreeMap<Home, Stress> = BTreeMap::new();
         let (parks, libraries) = (self.park_access(), self.library_access());
         let noise = self.noise_everywhere();
+        let air = self.air();
         let mut places: BTreeMap<usize, Place> = BTreeMap::new();
         let employment = self.employment_rate();
         let (jobless, stuck) = (
@@ -58,6 +60,7 @@ impl City {
                     })),
                     schools: missing(quality.map(|it| it.education_access)),
                     noise: noise.get(&cell).map_or(0.0, |it| it / 100.0),
+                    air: air.harm(cell),
                     relief: relief(
                         parks.worth_at(self.streets(), cell),
                         libraries.worth_at(self.streets(), cell),
@@ -79,6 +82,7 @@ impl City {
                 },
                 place.supply,
                 place.noise,
+                place.air,
             ];
             let stress = homes.entry(home).or_default();
             stress.add(households, size(kind), strains, place.relief);

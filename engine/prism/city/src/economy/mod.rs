@@ -75,6 +75,8 @@ pub struct EconomyInput {
     /// How well people get around, from 0 to 1.
     pub person_accessibility: f64,
     pub tax_rate: f64,
+    /// What each worker in a factory costs on top in a cycle of work, for filters.
+    pub filter_cost: f64,
 }
 
 /// The city around the firms.
@@ -840,10 +842,16 @@ impl Economy {
                 totals.wholesale_throughput += output.units;
             }
             totals.retail_sales += sales;
+            let filters = if is_manufacturer(firm.kind) {
+                input.filter_cost
+            } else {
+                0.0
+            };
             let book = firm.book();
             book.wage_cost += jobs * WAGE_PER_JOB;
             book.utility_cost +=
                 jobs * UTILITIES_PER_JOB * (2.0 - input.utility_ratio.clamp(0.0, 1.0));
+            book.utility_cost += jobs * filters;
             book.shortage_penalty += output.missed * PENALTY_PER_MISSED_UNIT;
             book.revenue += sales;
         }
