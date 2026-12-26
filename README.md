@@ -298,7 +298,7 @@ The permanent suite/command/platform ownership map is `docs/TEST_MATRIX.md`.
 
 ## Build and run
 
-`npm run build` compiles the Rust game to WebAssembly in `dist/` and generates deterministic atlases. `npm run dev` serves the compiled browser build on port 5173. `npm run desktop` performs a production build and launches the local build inside the hardened Electron desktop host.
+`npm run build` compiles the Rust game to WebAssembly in `dist/` and generates deterministic atlases. `npm run dev` serves the compiled browser build on port 5173, with the two headers that let ticks run on a thread of their own. Other servers must send them too, or big cities hold up the picture: see [ADR 0007](docs/adr/0007-background-ticks.md). `npm run desktop` performs a production build and launches the local build inside the hardened Electron desktop host.
 
 ### Windows x64 app
 

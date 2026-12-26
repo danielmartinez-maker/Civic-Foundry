@@ -202,6 +202,44 @@ def check_broken_thread() -> None:
         print(f"a thread that {how}: the game goes on")
 
 
+def check_without_threads() -> None:
+    """Browsers that cannot share memory play the game as it was."""
+    with open_game(1000, 700, has_thread=False) as game:
+        page = game.page
+        assert not game.state()["hasThread"], game.state()
+        assert not page.workers, page.workers
+        load(game, town("builders 1"))
+        before = game.state()["tick"]
+        game.call("setSpeed", 4)
+        page.wait_for_function(
+            "tick => JSON.parse(window.__civicApp.state()).tick > tick + 20", arg=before,
+        )
+        game.call("setSpeed", 0)
+        assert game.state()["jobs"] == 0, game.state()
+        played = game.save()
+        load(game, town("builders 1"))
+        game.step(played["clock"]["tick"] - before)
+        again = game.save()
+        again["clock"]["speed"] = played["clock"]["speed"]
+        assert again == played
+
+
+def check_memory() -> None:
+    """What a city leaves behind serves the next one."""
+    keep = """WebAssembly.Memory = class extends WebAssembly.Memory {
+      constructor(...parts) { super(...parts); window.__memory = this; }
+    };"""
+    with open_game(1000, 700, prepare=lambda page: page.add_init_script(keep)) as game:
+        sizes = []
+        for _ in range(12):
+            load(game, town("builders 1"))
+            game.call("setSpeed", 4)
+            game.page.wait_for_timeout(700)
+            sizes.append(game.page.evaluate("window.__memory.buffer.byteLength"))
+        assert sizes[-1] <= sizes[3] * 1.1, sizes
+        print(f"memory after each city: {[round(it / 2**20) for it in sizes]} MiB")
+
+
 def main() -> int:
     for name in ("builders 1", "businesses", "transit 1"):
         check_same_results(name)
@@ -210,6 +248,8 @@ def main() -> int:
             check(game)
             print(f"{check.__name__}: passed")
     check_broken_thread()
+    check_without_threads()
+    check_memory()
     print("Ticks on a thread: passed")
     return 0
 

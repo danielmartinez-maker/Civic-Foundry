@@ -16,6 +16,10 @@ Each may use those below it, and never the other way.
 | `world` | Ground, water, climate and geography |
 | `domain` | Saves and their old formats, parcels, polygons, mathematics, and types that the others share |
 
+Ticks run on a thread of their own where the browser can share memory with it
+([ADR 0007](adr/0007-background-ticks.md)). `game/src/pace.rs` decides when, and `web/src/ticks.rs`
+knows the thread.
+
 `art` makes the models for Blender, and `bundle` prepares the page's program.
 
 ## The 3D view

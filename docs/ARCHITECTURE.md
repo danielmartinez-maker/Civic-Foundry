@@ -462,6 +462,8 @@ Electron owns application-window lifecycle only. No simulation state crosses int
 
 The page is a WebAssembly program with one small loader, `engine/prism/web/start.js`. It loads nothing from other hosts.
 
+Ticks run on a thread that shares memory with the page, where the browser allows that, and on the page otherwise. The page shows a city that the thread never changes: `engine/prism/web/src/ticks.rs` gives the thread a copy, and the page swaps in what comes back unless an edit came first. Edits always run on the page. `engine/prism/game/src/pace.rs` decides when ticks are due. See [ADR 0007](adr/0007-background-ticks.md).
+
 ## Determinism and validation invariants
 
 Urban Fabric 2.0 locks these invariants:

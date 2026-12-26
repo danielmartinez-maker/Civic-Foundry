@@ -92,7 +92,7 @@ The picture has a clock of its own between ticks: the time since the city on sho
 - The build also makes today's module, unchanged and without the flag. `start.js` takes the threaded one if the page can share memory and gets it, and otherwise today's. So nobody loses the game, or speed, to a browser that refuses. The price is about 11 MB more in `dist/` and a longer build.
 - Browsers refuse shared memory in some calls. Sounds need a copy first. The builder goes through every place that hands the browser bytes or text (sounds, downloads, packing and unpacking saves, IndexedDB, pictures) and tests each with the threaded module.
 - Memory may grow to 4 GiB. If the browser refuses that much, the page takes today's module.
-- `unsafe` stays in one new file, `web/src/ticks.rs`, which holds the job, the worker and the city on show. Each use says why it is sound. A small `ticks.js` starts the module on the thread. No new crates.
+- `unsafe` stays in two new files. `web/src/memory.rs`, which was not in the first design, is an allocator that keeps free memory for each thread: with the one of the standard library both waited for the same lock, and speed 4 got only 55% of its ticks. `web/src/ticks.rs` holds the job, the worker and the city on show. Each use says why it is sound. A small `ticks.js` starts the module on the thread. No new crates.
 - CI builds both. The prototype's first build took four minutes on four cores, all crates included, on top of today's.
 
 ### Where the game runs

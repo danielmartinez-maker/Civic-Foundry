@@ -21,7 +21,7 @@ The dependency audit needs the network, so it is separate: `npm run security:aud
 | Rust format, lints and tests, with played cities | `npm run prism:check` | `rust` |
 | Drawn pictures | `npm run assets:check` | `acceptance` |
 | Production build | `npm run build` | `acceptance` |
-| Play, tools, businesses and saves | `npm run test:smoke` | `acceptance` |
+| Play, tools, businesses, saves and ticks on a thread | `npm run test:smoke` | `acceptance` |
 | Housing, parcels, policies and projects | `python tests/smoke/rust_housing_smoke.py` | `acceptance` |
 | Map tools, camera and drawing | `python tests/smoke/rust_map_smoke.py` | `acceptance` |
 | Maps that ship with the game | `python tests/smoke/rust_maps_smoke.py` | `acceptance` |
