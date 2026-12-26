@@ -165,6 +165,21 @@
           <p data-referendum-answers data-testid="referendum-answers"></p>
           <button class="action-btn" type="button" data-action="call-referendum">Call the vote</button>
         </section>
+        <section class="economy-summary" aria-label="City hall"><h3>City hall</h3>
+          <label class="field-row">
+            <span>Auditors</span>
+            <select data-auditors data-testid="auditors">
+              <option value="none" selected>None</option>
+              <option value="paid">Pay auditors</option>
+            </select>
+          </label>
+          <p data-oversight data-testid="oversight"></p>
+          <p data-scandal data-testid="scandal"></p>
+          <div data-scandal-answers hidden>
+            <button class="action-btn" type="button" data-action="admit-fraud">Admit it</button>
+            <button class="action-btn" type="button" data-action="deny-fraud">Deny it</button>
+          </div>
+        </section>
         <section class="economy-summary" aria-label="Petitions"><h3>Petitions</h3><p data-petitions data-testid="petitions"></p>
           <div data-petition-votes data-testid="petition-votes"></div>
           <div data-petition-answers hidden>

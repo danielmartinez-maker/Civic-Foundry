@@ -32,6 +32,8 @@ const ON_CALL: &str = "on-call";
 const OFFERED: &str = "offered";
 /// The choice that lets everyone read the books of the city.
 const PUBLIC: &str = "public";
+/// The choice that pays auditors.
+const PAID: &str = "paid";
 const INSURANCE: &str = "[data-flood-insurance]";
 const REBUILDING: &str = "[data-rebuilding]";
 const FILTERS: &str = "[data-factory-filters]";
@@ -195,6 +197,8 @@ impl App {
             if is_offered { OFFERED } else { "none" },
         );
         let is_public = self.city.press().is_public();
+        let has_auditors = self.city.oversight().has_auditors();
+        page::set_value("[data-auditors]", if has_auditors { PAID } else { "none" });
         page::set_value("[data-books]", if is_public { PUBLIC } else { "kept" });
         let price = self.city.water_charges().price();
         page::set_value("[data-water-price]", &plain(price));
@@ -412,6 +416,8 @@ impl App {
             self.rule_evictions(field);
         } else if field.has_attribute("data-vaccinations") {
             self.set_vaccinations(field);
+        } else if field.has_attribute("data-auditors") {
+            self.pay_auditors(field);
         } else if field.has_attribute("data-books") {
             self.publish_books(field);
         } else {
@@ -476,6 +482,19 @@ impl App {
             result.map(|()| format!("Travelers in cars now pay ${text} at each toll point."));
         self.edited();
         self.tell(result.map_err(|_| "Toll rejected"));
+    }
+
+    fn pay_auditors(&mut self, field: &Element) {
+        let is_paid = page::value_of(field) == PAID;
+        self.city.pay_auditors(is_paid);
+        self.edited();
+        self.show_mood();
+        let text = if is_paid {
+            "Auditors look at the books of the city each month."
+        } else {
+            "Nobody but newspapers looks for fraud."
+        };
+        self.say(text, Mood::Good);
     }
 
     fn publish_books(&mut self, field: &Element) {

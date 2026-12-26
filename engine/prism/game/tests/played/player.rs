@@ -32,7 +32,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 49] = [
+const EDITS: [(&str, Edit); 50] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -55,6 +55,7 @@ const EDITS: [(&str, Edit); 49] = [
     ("safer buildings", prepare_buildings),
     ("filters", require_filters),
     ("inspections", plan_inspections),
+    ("city hall", watch_city_hall),
     ("evictions", rule_evictions),
     ("rent limit", limit_rents),
     ("heritage", protect),
@@ -318,6 +319,19 @@ fn require_filters(city: &mut City, random: &mut SeededRandom, _: usize) -> Outc
 fn prepare_buildings(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     city.prepare_buildings(random.next_below(2) == 0);
     Ok(())
+}
+
+/// Answers a scandal, or decides about auditors.
+fn watch_city_hall(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let is_yes = random.next_below(2) == 0;
+    if city.oversight().scandal().is_none() {
+        city.pay_auditors(is_yes);
+        Ok(())
+    } else if is_yes {
+        city.admit_fraud().map(|_| ()).map_err(refusal)
+    } else {
+        city.deny_fraud().map_err(refusal)
+    }
 }
 
 fn plan_inspections(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {

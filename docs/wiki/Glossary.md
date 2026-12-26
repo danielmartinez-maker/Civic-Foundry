@@ -254,6 +254,8 @@
 
 **Order** — what an owner gets from inspectors whose building is run down: repair it in two months, or pay a fine.
 
+**Distrust** — the share of voters who are against the mayor because of scandals in city hall. It fades with time, and sooner if the city pays auditors.
+
 **Safer building** — a building that crews made stronger. Floods and earthquakes take half as much from it.
 
 **Energy source** — what a power station runs on: gas, wind or sun.

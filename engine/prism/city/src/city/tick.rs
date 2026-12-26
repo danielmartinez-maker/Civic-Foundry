@@ -77,6 +77,7 @@ impl City {
             self.review_petitions(tick);
             self.review_protests(tick);
             self.review_opponents(tick);
+            self.review_city_hall(tick);
         }
         if is_round {
             self.supply_water();

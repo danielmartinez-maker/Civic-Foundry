@@ -185,6 +185,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Air pollution (only this game has that) | `city/src/air.rs`, `city/src/city/air.rs`, `game/src/panels/air.rs`, `game/src/overlays/services.rs` | none |
 | People hurt by disasters, and fires after earthquakes | `city/src/casualties.rs`, `city/src/city/casualties.rs`, `domain/src/casualties.rs`, `game/src/panels/casualties.rs` | None. Only this game has them; see [People hurt by disasters](RSK01_PEOPLE_HURT.md) |
 | Inspections of buildings | `city/src/inspections.rs`, `city/src/city/inspections.rs`, `domain/src/inspections.rs`, `game/src/panels/inspections.rs` | None. Only this game has them; see [Inspections of buildings](LAW04_INSPECTIONS.md) |
+| Fraud and oversight | `city/src/oversight.rs`, `city/src/city/oversight.rs`, `domain/src/oversight.rs`, `game/src/panels/oversight.rs` | None. Only this game has them; see [Fraud, scandals and oversight](POL06_OVERSIGHT.md) |
 | Earthquakes (only this game has that) | `city/src/earthquakes.rs`, `city/src/city/earthquakes.rs`, `game/src/panels/earthquakes.rs`, `game/src/overlays/services.rs` | none |
 | Cooling centers (only this game has that) | `city/src/cooling_centers.rs`, `city/src/city/heat_waves.rs`, `game/src/panels/weather.rs` | none |
 | Flu (only this game has that) | `city/src/flu.rs`, `city/src/city/flu.rs`, `game/src/panels/flu.rs` | none |

@@ -25,6 +25,7 @@ pub mod inspections;
 pub mod lines;
 pub mod mobility;
 pub mod opinion;
+pub mod oversight;
 pub mod people;
 pub mod petitions;
 pub mod policy;

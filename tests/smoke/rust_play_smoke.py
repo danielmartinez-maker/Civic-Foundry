@@ -1084,6 +1084,37 @@ def check_wind_and_sun() -> None:
         expect(inspector).to_contain_text("Battery: 40% full, with 600 of 1500 units.")
 
 
+def check_scandal() -> None:
+    """The mayor pays auditors, reads of a scandal, denies it, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        message = page.locator("#notification")
+        game.call("setSpeed", 0)
+        assert "oversight" not in game.save()
+        page.get_by_test_id("tab-city").click()
+        status = page.get_by_test_id("oversight")
+        expect(status).to_contain_text("Auditors would cost $")
+        page.get_by_test_id("auditors").select_option("paid")
+        expect(message).to_contain_text("Auditors look at the books")
+        expect(status).to_contain_text("Auditors look at the books for $")
+        save = game.save()
+        assert save["oversight"] == {"auditors": True}, save["oversight"]
+        tick = save["clock"]["tick"]
+        save["oversight"] = {"scandal": {"since": tick, "taken": 900}, "distrust": 0.05}
+        game.load(save)
+        expect(page.get_by_test_id("auditors")).to_have_value("none")
+        scandal = page.get_by_test_id("scandal")
+        expect(scandal).to_contain_text("somebody in city hall took $900")
+        page.locator('[data-action="deny-fraud"]').click()
+        expect(message).to_contain_text("Now reporters look for a proof.")
+        expect(page.locator('[data-action="admit-fraud"]')).to_be_hidden()
+        assert game.save()["oversight"]["scandal"]["denied"]
+        game.load(save)
+        page.locator('[data-action="admit-fraud"]').click()
+        expect(scandal).to_contain_text("The city got $450 back.")
+        assert "scandal" not in game.save()["oversight"]
+
+
 def check_inspections() -> None:
     """Inspectors order the owner of a worn building to repair it, and the save keeps it."""
     with open_game(start="play-living") as game:
@@ -2352,6 +2383,7 @@ def main() -> None:
     check_libraries()
     check_shelters()
     check_city_homes()
+    check_scandal()
     check_inspections()
     check_heritage()
     check_rescue()

@@ -195,6 +195,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Inspections of buildings.** `inspections` has how many inspectors make `visits`, which is `none`, `few` or `many`, their `strictness`, which is `lenient`, `usual` or `strict`, and the ID of the building that they saw `last`, which can be gone. `orders` has by the ID of a building the tick `until` which its owner has to repair it, and how many `fines` were paid for it, left out if there were none. `owed` is what the city has to pay the inspectors, `collected` the fines that the treasury has not got yet, `repaired` how many buildings were repaired because of an order, and `fined` the sum of all fines. A save is invalid if an order is for a building that does not exist, is over or ends more than 100 ticks from now, if there are orders without inspectors, or if a sum is not a number or below 0. Cities that never had inspectors leave the field out, as do all cities from before. A settlement can have `fineRevenue`. See [Inspections of buildings](LAW04_INSPECTIONS.md).
 
+<a id="oversight"></a>
+
+**Fraud and oversight.** `oversight` has whether the city pays `auditors`, left out if not. `fraud` has the tick `since` which an official takes money, and how much was `taken`. `scandal` has the same for a fraud that newspapers wrote about, and whether the mayor `denied` it. `last` has the `tick` at which the last one ended, its `end`, which is `audited`, `admitted`, `proven` or `forgotten`, and the money that was `returned`. `distrust` is the share of voters who are against the mayor for it. A save is invalid if there is a fraud and a scandal at once, a tick is later than the city, a scandal is 150 ticks old or more, `distrust` is below 0 or above 0.15, or a sum is not a number or below 0. Cities without any of this leave the field out, as do all cities from before. A settlement can have `unexplainedCost`. See [Fraud, scandals and oversight](POL06_OVERSIGHT.md).
+
 ## Road tolls
 
 ```ts

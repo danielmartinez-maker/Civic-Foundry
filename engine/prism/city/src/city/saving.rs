@@ -218,6 +218,7 @@ impl City {
             mobility: self.mobility.saved(),
             reconstruction: self.reconstruction.saved(|id| names.contains(id)),
             profit_tax: self.profit_tax.saved(),
+            oversight: self.oversight.saved(),
             inspections: self.inspections.saved(|id| names.contains(id)),
             rent_assistance: self.rent_assistance.saved(),
             rent_limit: self.rent_limit.saved(),

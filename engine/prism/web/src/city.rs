@@ -12,8 +12,8 @@ use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
     air, budget, campaign, carbon, climate, difficulty, drought, earthquakes, escape,
-    flood_insurance, floods, flu, goals, grants, inspections, opinion, petitions, protests,
-    reconstruction, referendum, storms, weather,
+    flood_insurance, floods, flu, goals, grants, inspections, opinion, oversight, petitions,
+    protests, reconstruction, referendum, storms, weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -40,6 +40,7 @@ const STORM: &str = r#"[data-testid="storm-surface-result"]"#;
 const JOIN_AGREEMENT: &str = r#"[data-action="join-agreement"]"#;
 const LEAVE_AGREEMENT: &str = r#"[data-action="leave-agreement"]"#;
 const ACCEPT_GRANT: &str = r#"[data-action="accept-grant"]"#;
+const SCANDAL_ANSWERS: &str = "[data-scandal-answers]";
 const PETITION_ANSWERS: &str = "[data-petition-answers]";
 const PROTEST_ANSWERS: &str = "[data-protest-answers]";
 const START_CAMPAIGN: &str = r#"[data-action="start-campaign"]"#;
@@ -139,6 +140,9 @@ impl App {
         self.show_carbon();
         page::write("[data-grants]", &grants::status(&self.city));
         page::set_hidden(ACCEPT_GRANT, !grants::is_offered(&self.city));
+        page::write("[data-oversight]", &oversight::status(&self.city));
+        page::write("[data-scandal]", &oversight::scandal(&self.city));
+        page::set_hidden(SCANDAL_ANSWERS, !oversight::can_answer(&self.city));
         page::write("[data-petitions]", &petitions::status(&self.city));
         page::write_html("[data-petition-votes]", &petitions::votes(&self.city));
         page::set_hidden(PETITION_ANSWERS, !petitions::can_answer(&self.city));
@@ -273,6 +277,20 @@ impl App {
         self.show_mood();
     }
 
+    fn answer_scandal(&mut self, is_honest: bool) {
+        let result = if is_honest {
+            let result = self.city.admit_fraud();
+            result.map(oversight::admitted)
+        } else {
+            let result = self.city.deny_fraud();
+            result.map(|()| oversight::DENIED.to_owned())
+        };
+        self.tell(result.map_err(|_| oversight::scandal(&self.city)));
+        self.edited();
+        self.show_mood();
+        self.show_books();
+    }
+
     fn answer_protest(&mut self, is_talk: bool) {
         let result = if is_talk {
             let result = self.city.talk_with_protesters();
@@ -362,6 +380,8 @@ impl App {
             "accept-grant" => self.accept_grant(),
             "join-agreement" => self.change_agreement(true),
             "leave-agreement" => self.change_agreement(false),
+            "admit-fraud" => self.answer_scandal(true),
+            "deny-fraud" => self.answer_scandal(false),
             "promise-petition" => self.answer_petition(true),
             "decline-petition" => self.answer_petition(false),
             "talk-with-protesters" => self.answer_protest(true),

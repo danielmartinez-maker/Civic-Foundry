@@ -73,6 +73,7 @@ use crate::neighborhoods::{CallOutcomes, Neighborhoods, neighborhoods};
 use crate::network::{InvalidTurnBan, Network};
 use crate::obstructions::{InvalidObstructions, Obstructions};
 use crate::old_waste::{self, InvalidWaste, OldWaste};
+use crate::oversight::{InvalidOversight, Oversight};
 use crate::parking::{InvalidParking, Parking};
 use crate::parks::{MisplacedPark, ParkAccess, ParkKind, Parks};
 use crate::pavement::{InvalidPavement, Pavement};
@@ -156,6 +157,7 @@ mod mobility;
 pub mod on_street;
 mod opinion;
 mod outlook;
+mod oversight;
 mod parking;
 mod passes;
 pub mod persons;
@@ -317,6 +319,8 @@ pub enum CityError {
     Casualties = 56,
     /// Inspectors, orders or fines that cannot be.
     Inspections = 57,
+    /// Fraud, a scandal or distrust that cannot be.
+    Oversight = 58,
 }
 
 impl From<P2AError> for CityError {
@@ -619,6 +623,12 @@ impl From<InvalidCasualties> for CityError {
     }
 }
 
+impl From<InvalidOversight> for CityError {
+    fn from(_: InvalidOversight) -> Self {
+        Self::Oversight
+    }
+}
+
 impl From<InvalidInspections> for CityError {
     fn from(_: InvalidInspections) -> Self {
         Self::Inspections
@@ -899,6 +909,7 @@ pub struct City {
     protests: Protests,
     casualties: Option<Casualties>,
     inspections: Inspections,
+    oversight: Oversight,
     festivals: Festivals,
     stadium: Option<Stadium>,
     pub(crate) training: Training,
@@ -1076,6 +1087,7 @@ impl City {
                 Inspections::load(saved.inspections, saved.land.tick, is_building)?,
             )
         };
+        let oversight = Oversight::load(saved.oversight, saved.land.tick)?;
         let profit_tax = ProfitTax::load(saved.profit_tax)?;
         let rent_assistance = RentAssistance::load(saved.rent_assistance)?;
         let press = Press::load(saved.press, saved.land.tick)?;
@@ -1255,6 +1267,7 @@ impl City {
             protests,
             casualties,
             inspections,
+            oversight,
             festivals,
             stadium,
             training,
@@ -2181,10 +2194,12 @@ impl City {
                 + self.public_homes_upkeep()
                 + self.heritage.settle()
                 + self.inspections.settle()
+                + self.auditors_cost()
                 + self.books_cost(),
             transit: input.transit_cost,
             parks: self.parks.operating_cost(),
             climate_charge: climate.charge,
+            unexplained: self.unexplained_cost(),
         };
         self.repay_region();
         let settlement = settle(&mut self.treasury, &bill, &mut self.bonds);

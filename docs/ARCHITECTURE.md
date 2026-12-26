@@ -683,6 +683,10 @@ Nothing stores earthquakes. `Earthquake` in `engine/prism/city/src/earthquakes.r
 
 `Inspections` in `engine/prism/city/src/inspections.rs` owns how many inspectors there are, how strict they are, which owners have to repair something, and fines that are not handed over yet. `City::inspect_buildings` runs each month after `age_buildings`. It repairs through `wear::restore`, as crews of the city do, and `Treasury` gets the fines with all other income. See [Inspections of buildings](LAW04_INSPECTIONS.md) and [the save format](SAVE_FORMAT.md#inspections).
 
+## Fraud and oversight
+
+`Oversight` in `engine/prism/city/src/oversight.rs` owns whether an official takes money, a scandal, and how many voters distrust the mayor for it. `City::review_city_hall` runs each month after the newspapers. `budget::settle` charges what is taken as a part of the operating costs, `Press` only reports, and `opinion_among` subtracts the distrust from the votes. See [Fraud, scandals and oversight](POL06_OVERSIGHT.md) and [the save format](SAVE_FORMAT.md#oversight).
+
 ## Flu
 
 `Flu` in `engine/prism/city/src/flu.rs` owns the shares of the residents of each building who are ill or immune, whether the city offers vaccinations, and what those cost since the last settlement. When flu comes follows from the seed of the map and the year. `run_service_round` lets it spread, before the needs of buildings are measured; the sick add to the need for healthcare. `City::attendance` tells the economy how many workers are there. Who lives where still belongs to `Households`, and jobs to the firms.

@@ -55,6 +55,7 @@ fn event(issue: &Issue) -> Option<String> {
     let text = match issue.event? {
         Event::Elected => "The mayor won the election.",
         Event::Defeated => "The mayor lost the election. The council now watches the money.",
+        Event::Fraud => "Money is missing in city hall, and somebody took it.",
         Event::Hurt => "A disaster hurt many people, and ambulances had much to do.",
         Event::Earthquake => "The ground shook, and buildings are damaged.",
         Event::Flood => "The water rose and flooded parts of the city.",
