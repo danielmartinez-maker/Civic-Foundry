@@ -116,7 +116,7 @@ mod tests {
         let park = TOOLS.iter().find(|it| it.id == "park-pocket").expect("it");
         let done = drag(&mut city, park, [cell, cell]);
         assert_eq!(done.as_deref(), Ok("Pocket park placed."));
-        let shown = super::super::cell(&mut city, cell).text();
+        let shown = super::super::cell(&city, cell).text();
         assert!(
             shown.starts_with("park\nPocket Park\nVisitors: "),
             "{shown}"
@@ -132,7 +132,7 @@ mod tests {
             it.definition.zone == ZoneKind::Residential && !near.is_empty()
         });
         let served = served.expect("a home nearby").cell;
-        let home = super::super::cell(&mut city, served).text();
+        let home = super::super::cell(&city, served).text();
         assert!(
             home.contains("Parks: 1 within a walk (Pocket Park)"),
             "{home}"

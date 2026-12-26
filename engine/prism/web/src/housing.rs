@@ -24,7 +24,7 @@ fn policy_field(name: &str) -> String {
 
 impl App {
     pub fn show_housing(&mut self) {
-        let html = housing::html(&mut self.city);
+        let html = housing::html(&self.city);
         page::write_html(r#"[data-testid="land-housing-panel"]"#, &html);
         let html = people::html(&self.city);
         page::write_html(r#"[data-testid="households-people-panel"]"#, &html);

@@ -29,8 +29,9 @@ fn percent(share: f64) -> String {
     whole(share * 100.0) + "%"
 }
 
-pub fn lines(city: &mut City, cell: usize, definition: &Definition) -> Vec<String> {
-    let units = city.units().into_iter().find(|it| it.address.cell == cell);
+pub fn lines(city: &City, cell: usize, definition: &Definition) -> Vec<String> {
+    let homes = city.homes();
+    let units = homes.iter().find(|it| it.address.cell == cell);
     let units = units.expect("every residential building has homes");
     let mut lines = occupancy(city, cell, definition);
     lines.extend(tenure(city, cell));
@@ -52,12 +53,12 @@ pub fn lines(city: &mut City, cell: usize, definition: &Definition) -> Vec<Strin
     lines.push(super::library::nearby(city, cell));
     lines.extend(households(city, cell));
     lines.extend(people(&city.people_in(cell)));
-    lines.extend(stock(city, cell, definition, &units));
+    lines.extend(stock(city, cell, definition, units));
     if is_public {
         // Nobody can buy or replace it.
         return lines;
     }
-    lines.extend(property(city, cell, &units));
+    lines.extend(property(city, cell, units));
     let (pressure, decision) = city.prospects(cell);
     lines.extend([
         format!(

@@ -100,7 +100,7 @@ mod tests {
     #[test]
     fn players_see_who_stays_in_a_hotel_and_why() {
         let (mut city, cell) = city();
-        let text = |city: &City| super::super::cell(&mut city.clone(), cell).lines.join("\n");
+        let text = |city: &City| super::super::cell(city, cell).lines.join("\n");
         assert!(
             text(&city).starts_with("Guests: 0 of 40\n"),
             "{}",
