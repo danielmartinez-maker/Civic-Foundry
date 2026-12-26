@@ -4,7 +4,7 @@ Claim 20750, accepted in #974, as a follow-up to [atlas batches](GFX02_ATLAS_BAT
 
 ## What took long
 
-#828 made a frame cheaper to submit on graphics cards that pass its check. The slowest frames were others: those right after a tick. `Show::update` took 15 to 20 ms there in a city with 10,000 residents and about 6,400 vehicles, and 1 to 2 ms between ticks. Most of it went to working out, for each vehicle and with every tick, what never changes about it: its name, how the name sorts, its body, its paint and its lane.
+#828 made a frame cheaper to submit on graphics cards that pass its check. The slowest frames were others: those right after a tick. Natively, `Show::update` took 15 to 20 ms there in a city with 10,000 residents and about 6,400 vehicles, and 1 to 2 ms between ticks. Most of it went to working out, for each vehicle and with every tick, what never changes about it: its name, how the name sorts, its body, its paint and its lane.
 
 ## What changed
 
@@ -18,7 +18,7 @@ Claim 20750, accepted in #974, as a follow-up to [atlas batches](GFX02_ATLAS_BAT
 
 ## Measurements
 
-The page of production builds of `main` at `a1acc6a` and of this change, one after the other in the same Chromium with software graphics, at 1600×1000, with ticks on their thread. The cities are those of `cargo run --release --example pace 2`. This is the time of the whole callback of `requestAnimationFrame`, in which a tick had landed, over 15 seconds. Medians of each run, in milliseconds:
+The page of production builds of `main` at `b8a5d34` and of this change, one after the other in the same Chromium with software graphics, at 1600×1000, with ticks on their thread. The cities are those of `cargo run --release --example pace 2`. This is the time of the whole callback of `requestAnimationFrame`, in which a tick had landed, over 15 seconds. Medians of each run, in milliseconds:
 
 | City                                | Before     | After      | Saved        |
 | ----------------------------------- | ---------- | ---------- | ------------ |
@@ -28,7 +28,7 @@ The page of production builds of `main` at `a1acc6a` and of this change, one aft
 
 The first cloud measurement of #828 had a saving of 0.9 ms of submission at 1600×1000, with batching forced. These frames save about 16 times as much with 10,000 residents, on any graphics card, but only after ticks. That compares the milliseconds that were saved: **frames are not 16 times faster**. Frames between ticks took 1.5 ms before and after with 2,000 residents.
 
-What is left of these frames is mostly not the map: taking over the city from the thread, and the panels every ten ticks (about 140 ms at the 90th percentile with 10,000 residents, before and after). Nothing was measured on a real graphics card.
+The slowest frames remain: with 10,000 residents, the 90th percentile went from 145–150 ms to 134–142 ms. What takes the rest of the time was not examined here. Nothing was measured on a real graphics card.
 
 ## Verification
 

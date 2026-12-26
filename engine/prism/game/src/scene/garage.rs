@@ -186,7 +186,7 @@ mod tests {
         let towns = lines.map(|line| {
             let town: serde_json::Value = serde_json::from_str(line).expect("JSON");
             let save = town["save"].to_string();
-            City::load(save.as_bytes()).ok().expect("a town")
+            City::load(save.as_bytes()).expect("a town")
         });
         towns.chain([City::living().ok().expect("a city")])
     }
