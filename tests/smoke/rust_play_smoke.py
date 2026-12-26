@@ -464,9 +464,8 @@ def check_protests() -> None:
         game.step(400)
         expect(status).to_contain_text("of district 1 march for")
         expect(page.get_by_test_id("protest-votes")).to_contain_text("If you wait")
-        closed = lambda: [
-            it for it in game.save()["obstructions"]["incidents"] if it["id"].startswith("march:")
-        ]
+        incidents = lambda: game.save()["transportation3R"]["incidents"]["incidents"]
+        closed = lambda: [it for it in incidents() if it["id"].startswith("march:")]
         assert len(closed()) == 1, closed()
         police.click()
         expect(page.locator("#notification")).to_contain_text("There is no police station")
