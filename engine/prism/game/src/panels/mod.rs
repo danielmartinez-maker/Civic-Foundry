@@ -27,11 +27,13 @@ pub mod profit_tax;
 pub mod reconstruction;
 pub mod referendum;
 pub mod rent_assistance;
+pub mod rent_limit;
 pub mod rows;
 pub mod sewage;
 pub mod storms;
 pub mod transit;
 pub mod water;
+pub mod wealth;
 pub mod weather;
 
 /// Text that shows as it is within HTML.

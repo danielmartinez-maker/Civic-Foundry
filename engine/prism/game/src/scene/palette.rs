@@ -93,7 +93,8 @@ impl Colors {
                 HousingView::Affordability
                 | HousingView::Approval
                 | HousingView::Relocation
-                | HousingView::Redevelopment,
+                | HousingView::Redevelopment
+                | HousingView::Poverty,
             ) => "Orange with stripes is worst, blue is best.",
             View::Traffic(TrafficView::Volume)
             | View::Housing(HousingView::Occupancy | HousingView::Tenure) => {

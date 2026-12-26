@@ -1655,6 +1655,27 @@ def check_rent_assistance(game) -> None:
     page.get_by_test_id("tab-housing").click()
 
 
+def check_rent_limit(game) -> None:
+    """Players choose how much rents may rise."""
+    page = game.page
+    page.get_by_test_id("tab-housing").click()
+    status = page.get_by_test_id("rent-limit-status")
+    expect(status).to_contain_text("Owners ask for what the market pays.")
+    assert "rentLimit" not in game.save()
+    limit = page.get_by_test_id("rent-limit")
+    limit.select_option("two")
+    expect(page.locator("#notification")).to_contain_text("Rents may rise by 2% a year.")
+    expect(status).to_contain_text("Rents may rise by 2% a year.")
+    save = game.save()
+    assert save["rentLimit"]["rise"] == "twoPercent"
+    game.load(save)
+    expect(limit).to_have_value("two")
+    limit.select_option("none")
+    expect(page.locator("#notification")).to_contain_text("Owners can ask for any rent.")
+    assert "rentLimit" not in game.save()
+    page.get_by_test_id("tab-housing").click()
+
+
 def check_evictions(game) -> None:
     """Players choose when owners can evict renters who do not pay."""
     page = game.page
@@ -1870,6 +1891,7 @@ def main() -> None:
         check_sewage_charges(game)
         check_profit_tax(game)
         check_rent_assistance(game)
+        check_rent_limit(game)
         check_evictions(game)
         check_breakdowns(game)
         check_saves(game)

@@ -38,6 +38,7 @@ use crate::public_homes::SavedPublicHomes;
 use crate::reconstruction::SavedReconstruction;
 use crate::referendums::SavedReferendum;
 use crate::rent_assistance::SavedRentAssistance;
+use crate::rent_limit::SavedRentLimit;
 use crate::sewage_charges::SavedSewageCharges;
 use crate::shelters::SavedShelter;
 use crate::stadium::SavedStadium;
@@ -50,6 +51,7 @@ use crate::transit::{
 use crate::travel::{SavedChoices, SavedCrossing, SavedTravel, SavedTripGeneration};
 use crate::utility_condition::SavedUtilityCondition;
 use crate::water_charges::SavedWaterCharges;
+use crate::wealth::SavedWealthYear;
 use crate::world::types::{LegacyTerrainSnapshot, WorldFoundationSnapshot};
 
 /// Game version that each numbered save must carry, starting at V9.
@@ -285,12 +287,18 @@ pub struct SavedCity {
     /// Absent if owners cannot evict anyone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evictions: Option<SavedEvictions>,
+    /// The last years, the oldest first. Absent before the first ended.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wealth: Vec<SavedWealthYear>,
     /// Absent if firms pay no tax on profits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profit_tax: Option<SavedProfitTax>,
     /// Absent if the city does not help with rents.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rent_assistance: Option<SavedRentAssistance>,
+    /// Absent if owners can ask for what the market pays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rent_limit: Option<SavedRentLimit>,
     /// Absent if the city has no homes and no rent is on its way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_homes: Option<SavedPublicHomes>,
@@ -1490,8 +1498,10 @@ pub struct ImportedCity {
     pub flood_insurance: Option<SavedFloodInsurance>,
     pub reconstruction: Option<SavedReconstruction>,
     pub evictions: Option<SavedEvictions>,
+    pub wealth: Vec<SavedWealthYear>,
     pub profit_tax: Option<SavedProfitTax>,
     pub rent_assistance: Option<SavedRentAssistance>,
+    pub rent_limit: Option<SavedRentLimit>,
     pub public_homes: Option<SavedPublicHomes>,
     pub libraries: Vec<SavedLibrary>,
     pub shelters: Vec<SavedShelter>,
@@ -1781,8 +1791,10 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         flood_insurance: save.flood_insurance,
         reconstruction: save.reconstruction,
         evictions: save.evictions,
+        wealth: save.wealth,
         profit_tax: save.profit_tax,
         rent_assistance: save.rent_assistance,
+        rent_limit: save.rent_limit,
         public_homes: save.public_homes,
         water_charges: save.water_charges,
         sewage_charges: save.sewage_charges,

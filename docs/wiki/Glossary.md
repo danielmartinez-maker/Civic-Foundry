@@ -218,6 +218,12 @@
 
 **Rent assistance** — money for renters with low incomes, for a part of what their rent is above a fair share of their income.
 
+**Rent limit** — how much private owners may raise the rent of a home in a year.
+
+**Poor household** — one that has too little left for its other needs after it paid for its home.
+
+**Gap** — how unequal incomes or savings are, from 0 if all households have the same to 1 if one has everything. Also called the Gini coefficient.
+
 **Behind with the rent** — said of households that rent and owe money. Owners can evict them if the city allows it.
 
 **Flood** — weeks in some springs in which rivers and lakes rise and low ground beside them goes under water.
