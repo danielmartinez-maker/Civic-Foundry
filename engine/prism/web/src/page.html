@@ -512,6 +512,19 @@
             </label>
             <p class="legend" data-rent-status data-testid="rent-status"></p>
           </section>
+          <section class="economy-summary" aria-label="Rent limit"><h3>Rent limit</h3>
+            <p class="legend">Private owners can only raise the rent of a home by so much. New buildings start with the rent of the market. Owners who earn less repair less, and developers expect less from new homes.</p>
+            <label class="field-row">
+              <span>Rents</span>
+              <select data-rent-limit data-testid="rent-limit">
+                <option value="none" selected>No limit</option>
+                <option value="five">May rise 5% a year</option>
+                <option value="two">May rise 2% a year</option>
+                <option value="frozen">May not rise</option>
+              </select>
+            </label>
+            <p class="legend" data-rent-limit-status data-testid="rent-limit-status"></p>
+          </section>
           <section class="economy-summary" aria-label="Evictions"><h3>Evictions</h3>
             <p class="legend">Renters without savings fall behind with their rent. Courts decide a tenth of all cases each month. Those who lose their home need one that they can pay, or a bed in a shelter, or they leave the city.</p>
             <label class="field-row">

@@ -63,6 +63,7 @@ pub mod redevelopment;
 pub mod referendums;
 pub mod renovation;
 pub mod rent_assistance;
+pub mod rent_limit;
 pub mod residents;
 pub mod responders;
 pub mod road_groups;

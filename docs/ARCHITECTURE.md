@@ -581,6 +581,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `RentAssistance` in `engine/prism/city/src/rent_assistance.rs` owns the help that players chose and what the treasury still owes for it. `Market` works out what people of each income pay for each home, and everything that asks what a home costs someone goes through `Offer::cost_for`. Rents themselves stay the same. `Households` pay what is left, and the treasury pays its share with the bills of the next month. See [Rent assistance](SOC05_RENT_ASSISTANCE.md).
 
+## Rent limit (SOC-05)
+
+`RentLimit` in `engine/prism/city/src/rent_limit.rs` owns how much rents may rise, and what each home of a private owner cost when the limit began for it. `City::appraise_homes` gives the most that a home may cost to `Market`, which lets renters pay that or what the market asks for, and `City::follow_rents` lets the limit know of new buildings. `Offer::held_back` is what the limit takes off. `City::age_buildings` and `Plot` read it for repairs and new projects. See [Limits on rents](SOC05_RENT_LIMIT.md).
+
 ## Evictions (REA-02)
 
 `Evictions` in `engine/prism/city/src/evictions.rs` owns the rule that players chose, when it begins, and how many people lost their home in the last month. What renters owe is the debt of `Households`. `City::hold_court` runs once a month after households settled: `Households::evict` takes a share of the cases out and keeps their money, `Residents::evict` lets them look for a home, and `Households::follow` gives the money back to those who find one. `City::age_buildings` counts who does not pay when it works out the upkeep. See [Rent arrears and evictions](REA02_EVICTIONS.md).

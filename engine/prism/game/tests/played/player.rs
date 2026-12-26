@@ -11,6 +11,7 @@ use prism_city::libraries::HOURS;
 use prism_city::parks::PARKS;
 use prism_city::reconstruction::First;
 use prism_city::referendums::{POINTS, Question};
+use prism_city::rent_limit::Rise;
 use prism_city::services::DEPARTMENTS;
 use prism_city::shelters::BEDS;
 use prism_city::stadium;
@@ -29,7 +30,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 39] = [
+const EDITS: [(&str, Edit); 40] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -49,6 +50,7 @@ const EDITS: [(&str, Edit); 39] = [
     ("city homes", build_public_homes),
     ("rebuilding", plan_reconstruction),
     ("evictions", rule_evictions),
+    ("rent limit", limit_rents),
     ("policy", set_policy),
     ("funding", set_funding),
     ("meters", set_meters),
@@ -239,6 +241,17 @@ fn run_shelter(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outco
 }
 
 /// Builds homes for the city on a free lot, if there is one.
+fn limit_rents(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let rises = [
+        None,
+        Some(Rise::None),
+        Some(Rise::TwoPercent),
+        Some(Rise::FivePercent),
+    ];
+    city.limit_rents(pick(random, &rises).ok_or("no limit")?);
+    Ok(())
+}
+
 fn rule_evictions(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let rules = [None, Some(Rule::SixMonths), Some(Rule::ThreeMonths)];
     city.rule_evictions(pick(random, &rules).ok_or("no rule")?);

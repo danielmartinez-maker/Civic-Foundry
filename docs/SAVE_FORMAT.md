@@ -79,6 +79,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Rent assistance.** `rentAssistance` has the `help` that players chose, which is `none`, `half` or `full`, and what the city `owed` for it at the time of the save, in dollars and not below 0. Other values make a save invalid. Without the field there is no help and nothing is owed, as in all cities before, and a city like that leaves it out. See [Rent assistance](SOC05_RENT_ASSISTANCE.md).
 
+<a id="rent-limit"></a>
+
+**Rent limit.** `rentLimit` has the `rise` that players chose, which is `none`, `twoPercent` or `fivePercent` a year, and `buildings`. That has the name of each building with limited rents, the `rent` in dollars a month when the limit began for it, and the tick `from` which it counts. A save is invalid if a name is not of a lot on the map, a rent is not a number or below 0, or a tick is in the future. Without the field there is no limit.
+
 <a id="evictions"></a>
 
 **Evictions.** `evictions` has the `rule`, which is `threeMonths` or `sixMonths`, the tick `from` which it counts, at most 50 ticks ahead, and how many people were `evicted` in the last month, absent if none. Without the field, owners cannot evict anyone. In `housingState.unplaced`, people who lost their home because of their rent have `evicted: true`, and then `displaced` has to be true, too. `households.evicted` has their money by `lower`, `middle` and `upper` income: how many `people` they are, and the `savings` and `debt` of each in whole cents. A save is invalid if there are more of them than `unplaced` has, or none, or if an amount is below 0.
