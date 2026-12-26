@@ -27,4 +27,4 @@ All petitions of a term together change at most 15 points. They change votes and
 
 **Saves.** One optional field, without a new format. See [the save format](SAVE_FORMAT.md#petitions). In a city from an older save, the first petition can come at the next multiple of 200 ticks.
 
-**Not there yet.** There is no lobbying, there are no protests and no referendums. Firms do not ask for anything, there is only one petition at a time, and residents without a home do not sign.
+**Not there yet.** There is no lobbying. A broken promise can bring people onto the streets, see [Protests](POL05_PROTESTS.md). Firms do not ask for anything, there is only one petition at a time, and residents without a home do not sign.

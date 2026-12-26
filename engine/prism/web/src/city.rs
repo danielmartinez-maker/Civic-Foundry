@@ -12,8 +12,8 @@ use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
     air, budget, campaign, carbon, climate, difficulty, drought, earthquakes, escape,
-    flood_insurance, floods, flu, goals, grants, opinion, petitions, reconstruction, referendum,
-    storms, weather,
+    flood_insurance, floods, flu, goals, grants, opinion, petitions, protests, reconstruction,
+    referendum, storms, weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -41,6 +41,7 @@ const JOIN_AGREEMENT: &str = r#"[data-action="join-agreement"]"#;
 const LEAVE_AGREEMENT: &str = r#"[data-action="leave-agreement"]"#;
 const ACCEPT_GRANT: &str = r#"[data-action="accept-grant"]"#;
 const PETITION_ANSWERS: &str = "[data-petition-answers]";
+const PROTEST_ANSWERS: &str = "[data-protest-answers]";
 const START_CAMPAIGN: &str = r#"[data-action="start-campaign"]"#;
 const CALL_REFERENDUM: &str = r#"[data-action="call-referendum"]"#;
 const IMPORT_STATUS: &str = "[data-terrain-import-status]";
@@ -143,6 +144,9 @@ impl App {
         page::set_hidden(PETITION_ANSWERS, !petitions::can_answer(&self.city));
         let past = petitions::past(&self.city).unwrap_or_default();
         page::write("[data-past-petitions]", &past);
+        page::write("[data-protests]", &protests::status(&self.city));
+        page::write_html("[data-protest-votes]", &protests::votes(&self.city));
+        page::set_hidden(PROTEST_ANSWERS, self.city.protests().march().is_none());
         page::write_html("[data-drought]", &drought::html(&self.city));
         page::write("[data-saving-status]", drought::saving(&self.city));
         page::write_html("[data-storms]", &storms::html(&self.city));
@@ -264,6 +268,19 @@ impl App {
         self.show_mood();
     }
 
+    fn answer_protest(&mut self, is_talk: bool) {
+        let result = if is_talk {
+            let result = self.city.talk_with_protesters();
+            result.map(|it| protests::talked(&it))
+        } else {
+            let result = self.city.clear_protest();
+            result.map(|it| protests::cleared(&it))
+        };
+        self.tell(result.map_err(|it| protests::refusal(it).to_owned()));
+        self.edited();
+        self.show_mood();
+    }
+
     fn start_campaign(&mut self) {
         let Some(topic) = campaign_topic() else {
             return;
@@ -342,6 +359,8 @@ impl App {
             "leave-agreement" => self.change_agreement(false),
             "promise-petition" => self.answer_petition(true),
             "decline-petition" => self.answer_petition(false),
+            "talk-with-protesters" => self.answer_protest(true),
+            "clear-protest" => self.answer_protest(false),
             _ => return false,
         }
         true

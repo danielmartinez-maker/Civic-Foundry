@@ -128,6 +128,7 @@ Current milestone status:
 - Politics: **petitions** — residents of a district ask for what they miss, such as parks or safety. Promise it in time or decline: they remember it in the next election. See [Petitions](docs/POL04_PETITIONS.md).
 - Reading: **text size and contrast** — make texts and panels up to 150% as large, or make them stand out more. See [Text size and contrast](docs/UX05_READABLE_PANELS.md).
 - Leisure: **public libraries** — build them near homes and choose how long each is open. Residents travel to the nearest one, and homes are better to live in the more of them find a way and a place. See [Public libraries](docs/LIF01_LIBRARIES.md).
+- Politics: **protests** — a district that is against you for months, or to which you broke a promise, marches and closes a street. Talk, wait or send the police: they remember it in the next election. See [Protests](docs/POL05_PROTESTS.md).
 - Politics: **referendums** — after a lost election, ask voters to allow higher taxes or new bonds. They look at the city, at the services they miss and at how much you ask for.
 - Politics: **newspapers** — two papers write about the city each month. Voters care more about what they read, and reporters look for what you kept secret. See [Newspapers](docs/MED01_NEWSPAPERS.md).
 - People: **stress** — expensive homes, debts, missing work and loud streets weigh on households; parks and libraries help. See [Household stress](docs/SOC04_STRESS.md).
