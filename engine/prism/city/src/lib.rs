@@ -70,6 +70,7 @@ pub mod service_demand;
 pub mod service_reports;
 pub mod services;
 pub mod sewage;
+pub mod shelters;
 pub mod signals;
 pub mod stadium;
 pub mod storms;

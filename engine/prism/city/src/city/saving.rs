@@ -224,6 +224,7 @@ impl City {
             },
             training: self.training.saved(self.world.terrain().grid.width),
             libraries: self.libraries.saved(self.world.terrain().grid.width),
+            shelters: self.shelters.saved(self.world.terrain().grid.width),
             utility_condition: Some(utilities.condition).filter(|it| !it.is_empty()),
             water_supply: utilities.stored_water.map(|levels| {
                 let level = |SavedLevel { facility_id, units }| StoredWater {

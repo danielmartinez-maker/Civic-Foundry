@@ -248,10 +248,11 @@ impl Tally {
         self.votes_against += votes * (1.0 - support);
     }
 
-    /// Adds people without a home. They think of nothing else and do not approve.
-    pub fn add_homeless(&mut self, adults: f64) {
+    /// Adds people without a home. They think of nothing else and do not approve,
+    /// but those who are `sheltered` do not vote against the mayor for it.
+    pub fn add_homeless(&mut self, adults: f64, sheltered: f64) {
         self.adults += adults;
-        self.votes_against += adults * HOMELESS_TURNOUT;
+        self.votes_against += (adults - sheltered) * HOMELESS_TURNOUT;
         self.importance[Concern::Homes as usize] += adults;
     }
 
@@ -376,7 +377,7 @@ mod tests {
     fn people_without_a_home_do_not_approve() {
         let mut all = Tally::default();
         all.add(10.0, PARENT, &[Some(1.0); 10]);
-        all.add_homeless(10.0);
+        all.add_homeless(10.0, 0.0);
         let opinion = all.opinion().unwrap();
         assert_eq!((opinion.adults, opinion.approval), (20.0, 0.5));
         assert_eq!(opinion.main_issue(), Some(Concern::Homes));

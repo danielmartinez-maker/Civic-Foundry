@@ -289,6 +289,7 @@ impl City {
             || self.has_stadium_at(cell)
             || self.has_college_at(cell)
             || self.libraries.at(cell).is_some()
+            || self.shelters.at(cell).is_some()
     }
 
     fn plot(

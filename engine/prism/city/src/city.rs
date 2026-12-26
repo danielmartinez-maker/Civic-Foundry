@@ -88,6 +88,7 @@ use crate::service_reports::{
 };
 use crate::services::{Department, InvalidServices, Service, ServiceKind, Services};
 use crate::sewage::{self, SewagePass};
+use crate::shelters::{InvalidShelters, Shelters};
 use crate::signals::{Control, SignalTiming};
 use crate::stadium::{InvalidStadium, Stadium};
 use crate::storms::{InvalidStormCrews, StormCrews};
@@ -139,6 +140,7 @@ mod property;
 mod renewal;
 mod rent_assistance;
 mod saving;
+mod shelters;
 pub mod sights;
 mod stadium;
 mod storms;
@@ -252,6 +254,8 @@ pub enum CityError {
     FloodInsurance = 42,
     /// Debts for help with the rent that cannot be.
     RentAssistance = 43,
+    /// A shelter where none can be, or beds that cannot be.
+    Shelters = 44,
 }
 
 impl From<P2AError> for CityError {
@@ -470,6 +474,12 @@ impl From<InvalidCarbon> for CityError {
     }
 }
 
+impl From<InvalidShelters> for CityError {
+    fn from(_: InvalidShelters) -> Self {
+        Self::Shelters
+    }
+}
+
 impl From<InvalidLibraries> for CityError {
     fn from(_: InvalidLibraries) -> Self {
         Self::Libraries
@@ -676,6 +686,7 @@ pub enum Cleared {
     Stadium,
     College,
     Library,
+    Shelter,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -732,6 +743,7 @@ pub struct City {
     stadium: Option<Stadium>,
     pub(crate) training: Training,
     libraries: Libraries,
+    shelters: Shelters,
     /// Zoning rules that parcels have of their own, by parcel.
     parcel_rules: BTreeMap<String, SavedParcelRules>,
     /// Always built from `roads`, as are the groups.
@@ -882,6 +894,8 @@ impl City {
         let is_taken =
             |cell| is_taken(cell) || training.college().is_some_and(|it| it.cell == cell);
         let libraries = Libraries::load(&saved.libraries, &world, &roads, &zones, is_taken)?;
+        let is_taken = |cell| is_taken(cell) || libraries.at(cell).is_some();
+        let shelters = Shelters::load(&saved.shelters, &world, &roads, &zones, is_taken)?;
         let travel = Travel::load(saved.travel, &network, saved.land.tick)?;
         let travel_report = travel.report(&transit, |line| with_ledgers.contains(&line));
         let parking = Parking::load(saved.parking, grid, roads.cells())?;
@@ -925,7 +939,7 @@ impl City {
             &network,
             &buildings,
             &sites(&buildings, grid.width),
-            services.resident_staff() + libraries.staff(),
+            services.resident_staff() + libraries.staff() + shelters.staff(),
             saved.land.tick,
         )?;
         let mut traffic = traffic;
@@ -1035,6 +1049,7 @@ impl City {
             stadium,
             training,
             libraries,
+            shelters,
             parcel_rules,
             junctions,
             traffic,
@@ -1128,7 +1143,7 @@ impl City {
             && !self.is_occupied(cell)
     }
 
-    /// Bulldozes the road, building, park, hotel, stadium, college, library or zone at a cell of
+    /// Bulldozes the road, building, park, hotel, stadium, college, library, shelter or zone at a cell of
     /// the map, whichever it has first.
     pub fn clear(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
         if self.roads.cells()[cell].is_some() && self.is_required_frontage(cell) {
@@ -1154,6 +1169,9 @@ impl City {
         }
         if self.libraries.close(cell).is_some() {
             return Ok(Cleared::Library);
+        }
+        if self.shelters.close(cell).is_some() {
+            return Ok(Cleared::Shelter);
         }
         self.edit_land(|city| {
             if let Some(kind) = city.roads.remove(cell) {
@@ -1210,6 +1228,7 @@ impl City {
                 || self.has_stadium_at(cell)
                 || self.has_college_at(cell)
                 || self.libraries.at(cell).is_some()
+                || self.shelters.at(cell).is_some()
                 || self.buildings.on_lots().contains_key(&cell)
         }) {
             return Err(PlaceUtilityRefusal::Occupied);
@@ -1634,7 +1653,9 @@ impl City {
             population: self.population,
             visitor_spending: spending(f64::from(self.hotels.guests()), self.population),
             pools: &|| pools(&self.residents, &self.buildings, width),
-            civic_staff: self.services.resident_staff() + self.libraries.staff(),
+            civic_staff: self.services.resident_staff()
+                + self.libraries.staff()
+                + self.shelters.staff(),
             graduates: self.training.graduates(),
             profit_rate: self.profit_tax.rate(),
             import_limits: &|cell, capacity| {
@@ -1655,13 +1676,14 @@ impl City {
     /// `settle_residents` then finds them homes.
     pub fn grow(&mut self, attractiveness: f64) {
         let capacity = self.homes_room();
-        let population = f64::min(self.population, capacity);
+        // Nobody comes to live in a shelter, but those who lost their home can stay.
+        let population = f64::min(self.population, capacity + self.open_beds());
         let attractiveness = attractiveness.clamp(0.0, 1.0);
         self.population = if attractiveness < UNATTRACTIVE {
             f64::max(0.0, population - 2.0)
         } else {
             let coming = f64::max(1.0, (2.0 * attractiveness).floor());
-            f64::min(capacity, population + coming)
+            f64::max(population, f64::min(capacity, population + coming))
         };
     }
 
@@ -1906,7 +1928,8 @@ impl City {
                 + self.rent_assistance.settle()
                 + self.stadium_upkeep()
                 + self.college_upkeep()
-                + self.libraries.operating_cost(),
+                + self.libraries.operating_cost()
+                + self.shelters.operating_cost(),
             transit: input.transit_cost,
             parks: self.parks.operating_cost(),
             climate_charge: climate.charge,
@@ -2033,6 +2056,7 @@ impl City {
             || self.has_stadium_at(cell)
             || self.has_college_at(cell)
             || self.libraries.at(cell).is_some()
+            || self.shelters.at(cell).is_some()
     }
 
     /// Whether something next to a road has no other road beside it.
