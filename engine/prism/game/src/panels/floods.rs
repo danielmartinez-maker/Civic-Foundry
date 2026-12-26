@@ -2,12 +2,13 @@
 
 use std::collections::BTreeMap;
 
+use prism_city::casualties::Disaster;
 use prism_city::city::City;
 use prism_city::floods::{DEEP, Flood, HELD_BACK};
 
-use super::escape;
 use super::rows::{Row, money, rows_html};
 use super::weather::ticks;
+use super::{casualties, escape};
 use crate::numbers::{fixed, plain};
 
 /// How many meters above its bed the water of a severe flood gets at least.
@@ -77,6 +78,7 @@ pub fn html(city: &City) -> String {
             buildings(city, &now).to_string(),
         ));
     }
+    rows.extend(casualties::rows(city, Disaster::Flood));
     let risks = city.flood_risks();
     rows.push(Row::new(
         "Street tiles in the worst flood",

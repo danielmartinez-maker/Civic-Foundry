@@ -125,7 +125,12 @@ impl Emergencies {
         self.all().into_iter().map(|emergency| emergency.building)
     }
 
-    /// Starts an emergency at a building and calls for help.
+    /// The one with a name.
+    pub fn get(&self, name: &str) -> Option<&Emergency> {
+        self.records.get(name)
+    }
+
+    /// Starts an emergency at a building, calls for help and returns its name.
     pub(crate) fn start(
         &mut self,
         kind: EmergencyKind,
@@ -134,7 +139,7 @@ impl Emergencies {
         crash: Option<CrashSite>,
         calls: &mut Calls,
         tick: u64,
-    ) {
+    ) -> String {
         let severity = severity.clamp(0.0, 1.0);
         let call = calls.add(call_kind(kind), building, tick, severity, crash.clone());
         self.records.add(|name| Emergency {
@@ -153,11 +158,11 @@ impl Emergencies {
             call,
             has_spread: false,
             crash,
-        });
+        })
     }
 
     /// Whether something of a kind goes on at a building.
-    fn is_at(&self, kind: EmergencyKind, building: usize) -> bool {
+    pub(crate) fn is_at(&self, kind: EmergencyKind, building: usize) -> bool {
         let mut open = self.records.open();
         open.any(|emergency| emergency.kind == kind && emergency.building == building)
     }

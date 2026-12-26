@@ -9,6 +9,7 @@ use crate::buildings::{Building, SavedLotBuilding};
 use crate::cadastre::types::CadastralSnapshot;
 use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::carbon::SavedCarbon;
+use crate::casualties::SavedCasualties;
 use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
 use crate::cooling_centers::SavedCoolingCenters;
 use crate::difficulty::Difficulty;
@@ -278,6 +279,9 @@ pub struct SavedCity {
     /// Absent if nobody is angry, marches or remembers a march.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protests: Option<SavedProtests>,
+    /// Absent if no disaster hurt anybody or started a fire yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub casualties: Option<SavedCasualties>,
     /// Absent if there never was one and none is planned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub festivals: Option<SavedFestivals>,
@@ -1544,6 +1548,7 @@ pub struct ImportedCity {
     pub grants: Option<SavedGrants>,
     pub petitions: Option<SavedPetitions>,
     pub protests: Option<SavedProtests>,
+    pub casualties: Option<SavedCasualties>,
     pub festivals: Option<SavedFestivals>,
     pub stadium: Option<SavedStadium>,
     pub training: Option<SavedTraining>,
@@ -1872,6 +1877,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         grants: save.grants,
         petitions: save.petitions,
         protests: save.protests,
+        casualties: save.casualties,
         festivals: save.festivals,
         stadium: save.stadium,
         training: save.training,

@@ -11,8 +11,8 @@ use crate::overlays::Layer;
 use crate::panels::rows::money;
 use crate::panels::weather::heat_wave;
 use crate::panels::{
-    air, drought, earthquakes, elections, floods, flu, grants, petitions, protests, reconstruction,
-    referendum, rescue, storms,
+    air, casualties, drought, earthquakes, elections, floods, flu, grants, petitions, protests,
+    reconstruction, referendum, rescue, storms,
 };
 
 /// Trouble that players should know about. The page tells of each once, until it is over.
@@ -129,6 +129,10 @@ pub fn alerts(city: &City) -> Vec<Alert> {
     let news = floods::news(city);
     let remedy = Remedy::Panel("city", Some("floods"));
     tell(news.is_some(), name, remedy, news.unwrap_or_default());
+    if let Some((section, text)) = casualties::news(city) {
+        let remedy = Remedy::Panel("city", Some(section));
+        tell(true, "people-hurt", remedy, text);
+    }
     let damage = reconstruction::alert(city);
     let remedy = Remedy::Panel("city", Some("rebuilding"));
     tell(

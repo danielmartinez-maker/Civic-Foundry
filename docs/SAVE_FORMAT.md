@@ -187,6 +187,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Protests.** `protests` has `moods`, by district: the number of the `district` from 1, how many `months` in a row it has been angry, and the tick `calmUntil` which nobody there marches again; the last two are left out if they are 0. `march` has the `district`, what it is `about`, how many `people` march, the `approval` from 0 to 1 when it began, and the tick `until` which it goes on. `talks` has the `target` for the approval and the tick `until` which a `district` waits for it. `remembered` has the `district`, the `tick` and the `outcome` of what ended since the last election, oldest first: `kept`, `waited`, `cleared` or `broken`. The closed street is one of the `incidents` on streets, and its name starts with `march:`. A save is invalid if a district does not exist or is named twice, if a share is not from 0 to 1, if nobody marches in a march, if a time is over, too far away or not the end of a month, or if something is remembered from the future or before the last election. Cities where nobody is angry leave the field out, as do all cities from before. The newspapers can name a new `event`, `protest`. See [Protests](POL05_PROTESTS.md).
 
+<a id="casualties"></a>
+
+**People hurt by disasters.** `casualties` has the `cause`, which is `earthquake`, `storm` or `flood`, the tick `since` which people were hurt, and the IDs of the emergencies in `incidents` that belong to it: `hurt` has those for people, and `fires` those for fires, left out if there are none. It is only about the last disaster that caused any. Emergencies in buildings that are gone are left out. A save is invalid if one of these is not known, is of another kind or is there twice, or if the time is in the future. Cities where no disaster hurt anybody leave the field out, as do all cities from before. The newspapers can name a new `event`, `hurt`. See [People hurt by disasters](RSK01_PEOPLE_HURT.md).
+
 ## Road tolls
 
 ```ts

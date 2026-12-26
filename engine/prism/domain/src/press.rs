@@ -11,6 +11,8 @@ use crate::elections::Concern;
 pub enum Event {
     Elected,
     Defeated,
+    /// A disaster hurt many people.
+    Hurt,
     Earthquake,
     Flood,
     Storm,

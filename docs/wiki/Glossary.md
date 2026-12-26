@@ -250,6 +250,8 @@
 
 **Earthquake** — shaking of the ground that nobody knows of before. It damages buildings, the more the softer the ground is.
 
+**People hurt** — those who need an ambulance because of an earthquake, a storm or a flood. Fires after an earthquake count apart.
+
 **Safer building** — a building that crews made stronger. Floods and earthquakes take half as much from it.
 
 **Energy source** — what a power station runs on: gas, wind or sun.

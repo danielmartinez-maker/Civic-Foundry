@@ -1589,6 +1589,10 @@ def check_earthquakes() -> None:
         expect(status).to_contain_text("shook the city")
         incidents = game.save()["transportation3R"]["incidents"]["incidents"]
         assert [it for it in incidents if it["id"].startswith("rubble:")]
+        casualties = game.save()["casualties"]
+        assert casualties["cause"] == "earthquake"
+        assert casualties["hurt"]
+        expect(page.get_by_test_id("earthquakes")).to_contain_text("People hurt")
         expect(page.get_by_test_id("rebuilding-status")).to_contain_text("A disaster damaged")
         page.get_by_test_id("tab-news").click()
         expect(page.get_by_test_id("news")).to_contain_text("earthquake", ignore_case=True)

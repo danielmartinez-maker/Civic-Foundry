@@ -87,6 +87,7 @@ impl City {
             self.repair_flood_damage();
             self.rebuild();
             self.strengthen_buildings();
+            self.hurt_people(tick);
             self.soak_buildings();
             self.shake_buildings(tick);
         }

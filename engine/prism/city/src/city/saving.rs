@@ -229,6 +229,10 @@ impl City {
             grants: self.grants.saved(),
             petitions: self.petitions.saved(),
             protests: self.protests.saved(),
+            casualties: self.casualties.as_ref().map(|it| {
+                let known = self.field_services.emergencies();
+                it.saved(|name| known.get(name).is_some())
+            }),
             festivals: self.festivals.saved(self.world.terrain().grid.width),
             stadium: {
                 let width = self.world.terrain().grid.width;
