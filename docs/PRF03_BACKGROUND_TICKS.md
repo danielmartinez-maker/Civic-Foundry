@@ -6,16 +6,16 @@ The rules, saves and the picture are as before, but the picture no longer waits 
 
 Medians of five runs of ten seconds each (six for the town), by turns with ticks on the page and on the thread, with the same build in Chromium on a shared four-core cloud machine without other work, at 1600 × 1000. Draw calls did nothing, so that the emulated graphics card did not count. This is not the frame rate of a real card.
 
-| City                   | Ticks on  | Frames a second | Longest gap | Ticks a second |
-| ---------------------- | --------- | --------------- | ----------- | -------------- |
-| 10,000 people          | page      | 18.2            | 1,233 ms    | 9.0            |
-|                        | thread    | 39.8            | 83 ms       | 9.5            |
-| 10,000 people, speed 4 | page      | 1.7             | 1,717 ms    | 18.9           |
-|                        | thread    | 42.1            | 83 ms       | 18.7           |
-| 2,000 people           | page      | 59.2            | 50 ms       | 10.1           |
-|                        | thread    | 59.8            | 33 ms       | 10.1           |
-| 2,000 people, speed 4  | page      | 54.4            | 100 ms      | 40.4           |
-|                        | thread    | 59.2            | 33 ms       | 40.2           |
+| City                   | Ticks on | Frames a second | Longest gap | Ticks a second |
+| ---------------------- | -------- | --------------- | ----------- | -------------- |
+| 10,000 people          | page     | 18.2            | 1,233 ms    | 9.0            |
+|                        | thread   | 39.8            | 83 ms       | 9.5            |
+| 10,000 people, speed 4 | page     | 1.7             | 1,717 ms    | 18.9           |
+|                        | thread   | 42.1            | 83 ms       | 18.7           |
+| 2,000 people           | page     | 59.2            | 50 ms       | 10.1           |
+|                        | thread   | 59.8            | 33 ms       | 10.1           |
+| 2,000 people, speed 4  | page     | 54.4            | 100 ms      | 40.4           |
+|                        | thread   | 59.2            | 33 ms       | 40.2           |
 
 The city cannot keep up with speed 4 on this machine, where 40 ticks a second would be due. With emulated graphics, which stand for a very slow card, the large city at normal speed drew 1.2 frames a second on the page and 1.3 with the thread, and had 3.4 and 3.8 ticks. There the drawing is what takes the time.
 

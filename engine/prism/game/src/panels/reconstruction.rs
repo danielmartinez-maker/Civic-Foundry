@@ -133,7 +133,7 @@ mod tests {
 
     fn inspector(city: &City, cell: usize) -> String {
         let mut city = city.clone();
-        crate::inspect::cell(&mut city, cell).lines.join("\n")
+        crate::inspect::cell(&city, cell).lines.join("\n")
     }
 
     #[test]
