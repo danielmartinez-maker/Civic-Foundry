@@ -103,7 +103,8 @@ impl City {
                 let shaking = self.shaking_at(&quake, self.cell_of(it)?);
                 let weakness = self.flood_weakness(it);
                 let lost = losses(shaking, it.lifecycle.condition).map(|it| it * weakness);
-                Some((at, lost)).filter(|_| lost.iter().any(|&it| it >= NOTHING))
+                let is_harmed = lost.iter().any(|&it| it >= NOTHING);
+                is_harmed.then_some((at, lost))
             })
             .collect();
         for (at, lost) in shaken {
