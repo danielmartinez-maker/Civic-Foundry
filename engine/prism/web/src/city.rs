@@ -554,6 +554,9 @@ impl App {
 
     /// Continues with another city.
     pub fn open_city(&mut self, city: City) {
+        self.has_started_city = true;
+        self.storage.forget_loads();
+        self.reset_slots();
         self.replace_city(city);
         self.undo = Undo::default();
         self.show_undo();

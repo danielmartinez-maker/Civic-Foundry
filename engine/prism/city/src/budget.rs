@@ -198,6 +198,7 @@ fn operating_grade(settlement: &Settlement) -> Grade {
         settlement.sewage_revenue,
         settlement.room_tax_revenue,
         settlement.profit_tax_revenue,
+        settlement.public_rent_revenue,
         settlement.climate_revenue,
         settlement.fine_revenue,
     ];
@@ -321,6 +322,30 @@ mod tests {
         let funded = settle(&mut treasury, &bill, &mut Bonds::default());
         assert_eq!(operating_credit(&funded).grade, Grade::Strong);
         assert_eq!(treasury.balance(), 100.0);
+    }
+
+    #[test]
+    fn rent_settlement_reconciles() {
+        let mut treasury = Treasury::from(SavedTreasury {
+            balance: 1_000.0,
+            transactions: Vec::new(),
+        });
+        let bill = Bill {
+            rents: 100.0,
+            services: 25.0,
+            ..Bill::default()
+        };
+        let settlement = settle(&mut treasury, &bill, &mut Bonds::default());
+        assert_eq!(settlement.public_rent_revenue, 100.0);
+        assert_eq!(settlement.net_recurring_balance, 75.0);
+        assert_eq!(settlement.cash_balance, 1_075.0);
+        assert_eq!(operating_credit(&settlement).grade, Grade::Strong);
+        let invalid = Settlement {
+            public_rent_revenue: -10.0,
+            net_recurring_balance: -35.0,
+            ..settlement
+        };
+        assert_eq!(operating_credit(&invalid).grade, Grade::Invalid);
     }
 
     #[test]

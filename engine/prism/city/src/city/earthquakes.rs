@@ -45,22 +45,22 @@ impl City {
 
     /// Throws rubble onto streets if the ground shakes at a tick.
     pub(super) fn drop_rubble(&mut self, tick: u64) {
+        self.obstructions.expire_rubble(tick);
+        let Some(quake) = Earthquake::at(self.fate(), tick) else {
+            return;
+        };
         let seed = self.fate().seed;
-        let quake = Earthquake::at(self.fate(), tick);
-        let chances = quake.map(|quake| {
-            let ways = 0..self.network.carriageways().len();
-            let middle = |way| {
-                let [from, to] = self.network.ends_of(way);
-                from.max(to)
-            };
-            ways.map(|way| rubble_chance(self.shaking_at(&quake, middle(way))))
-                .collect::<Vec<_>>()
-        });
+        let ways = 0..self.network.carriageways().len();
+        let middle = |way| {
+            let [from, to] = self.network.ends_of(way);
+            from.max(to)
+        };
+        let chances: Vec<_> = ways
+            .map(|way| rubble_chance(self.shaking_at(&quake, middle(way))))
+            .collect();
         self.obstructions
             .drop_rubble(&self.network, tick, |way, name| {
-                chances
-                    .as_ref()
-                    .is_some_and(|it| breaks(seed, tick, name, it[way]))
+                breaks(seed, tick, name, chances[way])
             });
     }
 
@@ -312,5 +312,27 @@ pub(crate) mod tests {
         }
         assert!(json(&city) == json(&loaded));
         assert!(city.readiness().safer > 0);
+    }
+}
+
+#[cfg(test)]
+mod dec26_audit {
+    use super::*;
+    #[test]
+    fn quiet_ticks_keep_then_expire_rubble() {
+        let mut city = City::living().ok().unwrap();
+        let tick = 1;
+        assert!(Earthquake::at(city.fate(), tick).is_none());
+        city.obstructions
+            .drop_rubble(&city.network, tick, |_, _| true);
+        assert!(!city.obstructions.rubble(&city.network, tick).is_empty());
+        let before = city.obstructions.clone();
+        city.drop_rubble(tick + 1);
+        assert_eq!(city.obstructions, before);
+        let expiry = tick + crate::earthquakes::CLEARING_TICKS;
+        assert!(Earthquake::at(city.fate(), expiry).is_none());
+        city.drop_rubble(expiry);
+        assert_ne!(city.obstructions, before);
+        assert!(city.obstructions.rubble(&city.network, expiry).is_empty());
     }
 }

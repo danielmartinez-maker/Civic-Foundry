@@ -70,6 +70,17 @@ pub struct Station {
     pub surplus: f64,
 }
 
+impl Station {
+    /// What it sends to others of wind and sun, of its battery, and of gas.
+    fn sent(&self, is_clean: bool) -> [f64; 3] {
+        if !is_clean {
+            return [0.0, 0.0, self.backup];
+        }
+        let fresh = f64::min(self.backup, self.capacity - self.battery);
+        [fresh, self.backup - fresh, 0.0]
+    }
+}
+
 /// `consumers` are row by row, because the order of adding up matters.
 pub fn rate(
     utilities: &Utilities,
@@ -107,6 +118,18 @@ pub fn rate(
         })
         .collect();
     share_spare_power(&mut stations, groups, &mut power);
+    // Backup was allocated from the component's surplus. Reserve the exporting
+    // capacity before splitting the remaining home load among its generators.
+    // Otherwise two generators can share home demand, overfill one with exports,
+    // and silently lose the overflow when its utilization is clamped to 100%.
+    for (station, row) in &stations {
+        if let Some(&group) = groups.beside(station.cell).first() {
+            let is_clean = station.source.is_clean();
+            for (all, sent) in power.exported[group].iter_mut().zip(row.sent(is_clean)) {
+                *all += sent;
+            }
+        }
+    }
     for (station, row) in &mut stations {
         if let Some(&group) = groups.beside(station.cell).first() {
             power.use_station(group, row, station.source.is_clean());
@@ -279,6 +302,8 @@ struct Network {
     /// The part of it that batteries can give.
     batteries: Vec<f64>,
     demand: Vec<f64>,
+    /// The parts of wind and sun, batteries and gas that go elsewhere.
+    exported: Vec<[f64; 3]>,
     /// Hundredths from elsewhere.
     backup: Vec<f64>,
     /// Also of buildings away from roads.
@@ -294,6 +319,7 @@ impl Network {
             batteries: zeros.clone(),
             demand: zeros.clone(),
             backup: zeros,
+            exported: vec![[0.0; 3]; groups.count()],
             total_demand: 0.0,
         }
     }
@@ -306,37 +332,53 @@ impl Network {
         Some(group)
     }
 
-    /// Finds out how much a station gives. Wind and sun go first, then batteries, and all
-    /// of a kind give the same share. What it sends to others comes on top.
+    /// Finds out how much a station gives. Wind and sun go first, then batteries, then gas,
+    /// from what is not reserved for others. All of a kind give the same share of that.
     fn use_station(&self, group: usize, station: &mut Station, is_clean: bool) {
         if station.capacity == 0.0 {
             return;
         }
-        let share = |demand: f64, supply: f64| {
-            if demand <= 0.0 || supply <= 0.0 {
+        let share = |needed: f64, available: f64| {
+            if available <= 0.0 {
                 0.0
             } else {
-                f64::min(1.0, demand / supply)
+                (needed / available).clamp(0.0, 1.0)
             }
         };
-        let (demand, clean) = (self.demand[group], self.clean[group]);
-        let stored = self.batteries[group];
+        let left = |all: f64, sent: f64| f64::max(0.0, all - sent);
+        // Without exports, the arithmetic is the same as it always was.
+        let give = |own: f64, all: f64, sent: f64| {
+            if sent == 0.0 {
+                own * all
+            } else {
+                own * left(all, sent) + sent
+            }
+        };
+        let exported = self.exported[group];
+        let demand = self.demand[group];
+        let clean = left(self.clean[group], exported[0]);
+        let stored = left(self.batteries[group], exported[1]);
+        let sent = station.sent(is_clean);
         if !is_clean {
-            let gas = self.capacity[group] - clean - stored;
-            let own = share(demand - clean - stored, gas);
-            station.load = f64::min(1.0, own + station.backup / station.capacity);
+            let gas = self.capacity[group] - self.clean[group] - self.batteries[group];
+            let own = share(demand - clean - stored, left(gas, exported[2]));
+            station.load = if sent[2] == 0.0 {
+                own
+            } else {
+                (give(own, station.capacity, sent[2]) / station.capacity).clamp(0.0, 1.0)
+            };
             return;
         }
         let fresh = station.capacity - station.battery;
-        let from_fresh = f64::min(fresh, fresh * share(demand, clean) + station.backup);
-        let from_battery = station.battery * share(demand - clean, stored);
-        let sent = f64::max(
-            0.0,
-            fresh * share(demand, clean) + station.backup - from_fresh,
-        );
-        station.drawn = f64::min(station.battery, from_battery + sent);
-        station.surplus = fresh - from_fresh;
-        station.load = f64::min(1.0, (from_fresh + station.drawn) / station.capacity);
+        let own = share(demand, clean);
+        let from_fresh = give(own, fresh, sent[0]);
+        station.drawn = give(share(demand - clean, stored), station.battery, sent[1]);
+        station.surplus = left(fresh, from_fresh);
+        station.load = if station.battery == 0.0 && sent[0] == 0.0 {
+            own
+        } else {
+            ((from_fresh + station.drawn) / station.capacity).clamp(0.0, 1.0)
+        };
     }
 
     fn ratio(&self, group: Option<usize>) -> f64 {
@@ -358,6 +400,97 @@ impl Network {
             served,
             unserved: f64::max(0.0, demand - served),
             service_ratio: if demand == 0.0 { 1.0 } else { served / demand },
+        }
+    }
+}
+
+#[cfg(test)]
+mod dec26_audit_power {
+    use super::*;
+    use crate::{
+        building_types::DEFINITIONS,
+        renewables::Source,
+        roads::{RoadKind, Roads},
+    };
+    use prism_domain::compat::city_save::SavedUtilities;
+    use prism_world::drainage::Grid;
+    #[test]
+    fn each_station_meters_home_and_exported_power() {
+        let width = 64;
+        let grid = Grid { width, height: 5 };
+        let roads = Roads::from_cells(
+            (0..width * 5)
+                .map(|at| matches!(at / width, 1 | 3).then_some(RoadKind::Local))
+                .collect(),
+        );
+        let groups = RoadGroups::build(&roads, grid);
+        let mut utilities = Utilities::load(
+            SavedUtilities {
+                facilities: vec![],
+                next_id: 1,
+                isolated_plants: vec![],
+                stored_water: None,
+                queued_sewage: None,
+                condition: vec![],
+            },
+            &grid,
+            1,
+        )
+        .unwrap();
+        utilities.add(UtilityKind::Power, 2 * width);
+        utilities.add(UtilityKind::Power, width - 1);
+        let skies = Skies::at(7, 10);
+        let sources = [
+            [Source::Gas, Source::Gas],
+            [Source::Wind, Source::Wind],
+            [Source::Gas, Source::Wind],
+            [Source::Wind, Source::Gas],
+        ];
+        let stored = [None, Some(30.0), Some(batteries::SIZE)];
+        for (sources, stored) in sources
+            .iter()
+            .flat_map(|&it| stored.map(|stored| (it, stored)))
+        {
+            for (station, source) in utilities
+                .of_kind_mut(UtilityKind::Power)
+                .into_iter()
+                .zip(sources)
+            {
+                station.source = source;
+                station.battery = stored.filter(|_| source.is_clean());
+            }
+            let cap = sources.iter().map(|&s| skies.output(s)).sum::<f64>() / 2.0;
+            let load = |cell| Consumer {
+                cell,
+                definition: &DEFINITIONS[0],
+                power_demand: cap / 30.0,
+                water_demand: 1,
+            };
+            let consumers: Vec<_> = (1..51)
+                .chain(4 * width + 1..4 * width + 11)
+                .map(load)
+                .collect();
+            let rated = rate(&utilities, &groups, &consumers, 10, skies);
+            let made: f64 = rated.stations.iter().map(|s| s.load * s.capacity).sum();
+            assert!(rated.stations[0].backup > 0.0);
+            assert!(
+                rated
+                    .stations
+                    .iter()
+                    .all(|station| (0.0..=1.0).contains(&station.load))
+            );
+            for station in &rated.stations {
+                assert!(station.capacity * station.load + 1e-9 >= station.backup);
+            }
+            assert!((rated.power.served - made).abs() < 0.01);
+            for station in &rated.stations {
+                let fresh = station.capacity * station.load - station.drawn;
+                assert!((0.0..=station.battery).contains(&station.drawn));
+                let is_stored = station.surplus == 0.0 || station.drawn == 0.0;
+                assert!(is_stored, "a battery gives while wind is lost");
+                let made = station.capacity - station.battery;
+                assert!(station.surplus == 0.0 || (fresh + station.surplus - made).abs() < 1e-9);
+            }
         }
     }
 }

@@ -206,6 +206,10 @@ pub fn press(app: &Shared, slot: &str, button: &str) {
 }
 
 fn save(app: &Shared, state: &mut App, slot: &str) {
+    if state.is_choosing_city() {
+        page::write(NOTE, "Open a city before saving it.");
+        return;
+    }
     if state.is_broken {
         let text = "The slots were kept unchanged, as this city has stopped. Load another one.";
         page::write(NOTE, text);
@@ -277,6 +281,7 @@ fn run(
 fn load(app: &Shared, state: &mut App, slot: &str) {
     state.slots.is_busy = true;
     state.storage.forget_loads();
+    let token = state.storage.load_token();
     let (app, slot) = (app.clone(), slot.to_owned());
     spawn_local(async move {
         let bytes = get(&slot).await;
@@ -284,6 +289,9 @@ fn load(app: &Shared, state: &mut App, slot: &str) {
             return;
         };
         state.slots.is_busy = false;
+        if token != state.storage.load_token() {
+            return;
+        }
         let city = bytes
             .map_err(|_| "This save cannot be opened.".to_owned())
             .and_then(|it| City::load(&it).map_err(|it| load_error(&it)));
@@ -316,6 +324,8 @@ pub fn autosave(app: &Shared) {
     };
     let about = About::of(&state.city, Date::now()).text();
     state.slots.is_autosaving = true;
+    let moment = state.moment();
+    let imports = state.imports;
     let app = app.clone();
     spawn_local(async move {
         let result = put(AUTOSAVE, &city, &about).await;
@@ -324,6 +334,9 @@ pub fn autosave(app: &Shared) {
         };
         state.slots.is_autosaving = false;
         if result.is_ok() {
+            if state.imports == imports {
+                state.slots.seen = moment;
+            }
             state.slots.has_failed = false;
         } else if !state.slots.has_failed {
             state.slots.has_failed = true;
@@ -334,7 +347,12 @@ pub fn autosave(app: &Shared) {
 
 /// The first button of a slot, as the one that was clicked is gone.
 fn focus_on(slot: &str) {
-    page::focus(&format!(r#"{LIST} [data-slot="{slot}"]"#));
+    let keep = format!(r#"{LIST} [data-slot="{slot}"][data-slot-do="keep"]"#);
+    if page::find::<Element>(&keep).is_some() {
+        page::focus(&keep);
+    } else {
+        page::focus(&format!(r#"{LIST} [data-slot="{slot}"]"#));
+    }
 }
 
 /// The slot of a button and what it does.
@@ -399,9 +417,8 @@ impl App {
         if !is_time || self.is_broken || self.slots.is_autosaving {
             return false;
         }
-        let seen = std::mem::replace(&mut self.slots.seen, moment);
         self.slots.since = now();
-        seen != self.slots.seen
+        self.slots.seen != moment
     }
 
     /// As if the time for it had passed, for tests.
