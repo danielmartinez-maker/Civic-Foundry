@@ -52,8 +52,15 @@ const NONE: Own = Own {
     spare: EMPTY,
 };
 
+/// What a thread has of all sizes. The last one is not in use.
+type Pieces = [Own; SIZES + 1];
+
+// Before a thread has its variables, it asks for the memory for them. That must be a large piece,
+// or `OWN` would be used before it is there.
+const _: () = assert!(size_of::<Pieces>() > LARGEST);
+
 thread_local! {
-    static OWN: UnsafeCell<[Own; SIZES]> = const { UnsafeCell::new([NONE; SIZES]) };
+    static OWN: UnsafeCell<Pieces> = const { UnsafeCell::new([NONE; SIZES + 1]) };
 }
 
 /// Full batches of each size that no thread has.

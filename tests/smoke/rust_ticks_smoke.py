@@ -143,6 +143,20 @@ def check_load(game: Game) -> None:
     load(game, other)
     game.page.wait_for_timeout(300)
     assert game.save() == expected
+    # Nor may its ticks go to the new city, which starts with none that are due.
+    load(game, town("businesses"))
+    game.call("setSpeed", 4)
+    hold_up(game, 300)
+    game.page.wait_for_function(JOB_IS_SENT)
+    load(game, other)
+    ticks = game.page.evaluate("""() => new Promise(done => {
+      const app = window.__civicApp, tick = () => JSON.parse(app.state()).tick;
+      const before = tick();
+      app.setSpeed(0.001);
+      setTimeout(() => done(tick() - before), 500);
+    })""")
+    game.call("setSpeed", 0)
+    assert ticks == 0, f"{ticks} ticks of the old city"
 
 
 def check_building_without_a_break(game: Game) -> None:
@@ -188,7 +202,7 @@ def check_broken_thread() -> None:
                     "() => JSON.parse(window.__civicApp.state()).speed === 0",
                 )
                 state = game.state()
-                assert "can still save" in game.notice(), game.notice()
+                assert "Save this city now" in game.notice(), game.notice()
                 assert not state["isBroken"] and not state["hasThread"], state
                 assert game.save()["clock"]["tick"] == state["tick"]
             load(game, town("builders 1"))
@@ -200,6 +214,25 @@ def check_broken_thread() -> None:
             assert state["tick"] > 0, (how, state)
             assert game.save()["clock"]["tick"] == state["tick"]
         print(f"a thread that {how}: the game goes on")
+
+
+def check_failing_tick() -> None:
+    """The real thread, with a tick that fails there."""
+    for how in ("error", "panic"):
+        with open_game(1000, 700, may_fail=True) as game:
+            load(game, town("builders 1"))
+            game.call("breakThread", how)
+            game.call("setSpeed", 1)
+            game.page.wait_for_function(
+                "() => JSON.parse(window.__civicApp.state()).speed === 0",
+            )
+            state = game.state()
+            assert "Save this city now" in game.notice(), game.notice()
+            assert not state["isBroken"] and not state["hasThread"], state
+            assert game.page.locator("#stopped").count() == 0
+            assert "a test" in " ".join(game.errors), game.errors
+            assert game.save()["clock"]["tick"] == state["tick"]
+        print(f"a tick that fails on the thread ({how}): the city can be saved")
 
 
 def check_without_threads() -> None:
@@ -248,6 +281,7 @@ def main() -> int:
             check(game)
             print(f"{check.__name__}: passed")
     check_broken_thread()
+    check_failing_tick()
     check_without_threads()
     check_memory()
     print("Ticks on a thread: passed")

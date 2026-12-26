@@ -26,4 +26,5 @@ A tick of a large city takes longer than a frame, and one at the end of a month 
 - Code on the page that changes the city gets it through `Shown`, which counts the change. Code that only reads must take `&City`, or it makes the work of the thread useless.
 - Browsers refuse shared memory in some calls, such as `copyToChannel` for sound. Such data must be copied to memory of its own first.
 - If the thread fails, the game pauses with a message. The city can be saved and played on, on the page.
+- The page must not end a thread that is playing a tick. If it had a lock on the memory, the page would wait forever.
 - One tick still runs on one thread. Its own length only holds up the city now, not the picture.

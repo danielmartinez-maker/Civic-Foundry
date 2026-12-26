@@ -36,17 +36,13 @@ static MEMORY: memory::Memory = memory::Memory::new();
 
 #[wasm_bindgen(start)]
 pub fn start() -> Result<(), JsValue> {
-    // The thread for ticks opens the same module, but has no page.
-    let has_page = web_sys::window().is_some();
-    std::panic::set_hook(Box::new(move |panic| {
+    // This only runs on the page, but the thread for ticks has the same hook.
+    std::panic::set_hook(Box::new(|panic| {
         web_sys::console::error_1(&panic.to_string().into());
-        if has_page {
+        if web_sys::window().is_some() {
             hud::show_stopped();
         }
     }));
-    if !has_page {
-        return Ok(());
-    }
     let root: web_sys::Element = page::find("#app").ok_or("no place for the game")?;
     reading::Reading::kept().show();
     root.set_inner_html(include_str!("page.html"));

@@ -398,11 +398,11 @@ impl App {
         let has_job = ticker.has_job();
         match ticker.take(&mut self.city, is_running) {
             Ok(None) => {}
-            Ok(Some(Landing::Refused { sent, was_edited })) => {
-                self.pace.refused(sent, was_edited);
+            Ok(Some(Landing::Refused { was_edited })) => {
+                self.pace.refused(was_edited);
             }
-            Ok(Some(Landing::Played { sent, played })) => {
-                self.pace.landed(sent, played);
+            Ok(Some(Landing::Played { played })) => {
+                self.pace.landed(played);
                 self.follow_ticks();
             }
             Err(error) => {

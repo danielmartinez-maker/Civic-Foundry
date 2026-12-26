@@ -64,6 +64,13 @@ impl DerefMut for Shown {
     }
 }
 
+/// How a test lets a tick fail on the thread.
+#[derive(Clone, Copy, Debug)]
+pub enum Fault {
+    Error,
+    Panic,
+}
+
 /// What goes to the thread and comes back.
 struct Job {
     order: Order,
@@ -73,6 +80,7 @@ struct Job {
     /// A city that nobody needs any more. It takes a while to clear away.
     old: Option<Arc<City>>,
     played: u32,
+    fault: Option<Fault>,
     result: Result<Option<City>, String>,
 }
 
@@ -84,6 +92,14 @@ impl Job {
         let mut city = City::clone(&from);
         // From here on the page can change its city without a copy.
         drop(from);
+        match self.fault {
+            None => {}
+            Some(Fault::Error) => {
+                self.result = Err("a test".into());
+                return;
+            }
+            Some(Fault::Panic) => panic!("a test"),
+        }
         while self.played < self.order.ticks {
             if let Err(error) = city.step() {
                 self.result = Err(format!("{error:?}"));
@@ -131,18 +147,19 @@ struct Mail {
 
 /// What became of a job.
 pub enum Landing {
-    Played { sent: u32, played: u32 },
-    Refused { sent: u32, was_edited: bool },
+    Played { played: u32 },
+    Refused { was_edited: bool },
 }
 
 /// The thread, as the page knows it.
 pub struct Ticker {
     worker: Worker,
     mail: Rc<RefCell<Mail>>,
-    /// How many ticks the job has that is under way.
-    sent: Option<u32>,
+    has_job: bool,
     old: Option<Arc<City>>,
     pub counts: Counts,
+    /// For the next job.
+    pub fault: Option<Fault>,
 }
 
 /// For tests and measurements.
@@ -206,17 +223,18 @@ impl Ticker {
         Ok(Self {
             worker,
             mail,
-            sent: None,
+            has_job: false,
             old: None,
             counts: Counts::default(),
+            fault: None,
         })
     }
 
     pub fn thread(&self) -> Thread {
-        match self.sent {
+        match self.has_job {
             _ if !self.mail.borrow().is_ready => Thread::None,
-            Some(_) => Thread::Busy,
-            None => Thread::Free,
+            true => Thread::Busy,
+            false => Thread::Free,
         }
     }
 
@@ -228,9 +246,10 @@ impl Ticker {
             from: Some(city.city.clone()),
             old: self.old.take(),
             played: 0,
+            fault: self.fault.take(),
             result: Ok(None),
         });
-        self.sent = Some(order.ticks);
+        self.has_job = true;
         self.counts.jobs += 1;
         self.worker.post_message(&job.send().into())
     }
@@ -247,15 +266,13 @@ impl Ticker {
         let Some(job) = mail.job else {
             return Ok(None);
         };
-        self.sent = None;
+        self.has_job = false;
         self.counts.answers += 1;
-        let sent = job.order.ticks;
         let was_edited = job.changes != city.changes;
         if was_edited || !is_running {
             self.counts.thrown_away += 1;
             self.old = job.result.ok().flatten().map(Arc::new);
             return Ok(Some(Landing::Refused {
-                sent,
                 was_edited: was_edited && is_running,
             }));
         }
@@ -265,19 +282,18 @@ impl Ticker {
         next.set_speed(city.speed());
         self.old = Some(mem::replace(&mut city.city, Arc::new(next)));
         self.counts.longest_job = self.counts.longest_job.max(job.played);
-        Ok(Some(Landing::Played {
-            sent,
-            played: job.played,
-        }))
+        Ok(Some(Landing::Played { played: job.played }))
     }
 
     /// Whether the player waits for something that will never come.
     pub fn has_job(&self) -> bool {
-        self.sent.is_some()
+        self.has_job
     }
 }
 
 impl Drop for Ticker {
+    /// Must not happen while a tick is under way: a thread that ends with a lock on the memory
+    /// keeps the page waiting forever. So this is only for one that broke or never started.
     fn drop(&mut self) {
         self.worker.terminate();
     }

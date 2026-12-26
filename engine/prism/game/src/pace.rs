@@ -3,6 +3,8 @@
 //! The page plays them itself or hands them to a thread that works on a copy of the city.
 //! What a tick does never depends on this.
 
+use std::mem;
+
 /// At normal speed.
 const TICKS_PER_MS: f64 = 0.01;
 /// How long a job on the thread may take, unless frames take longer.
@@ -41,6 +43,8 @@ pub enum Turn {
 pub struct Pace {
     /// Ticks that passed but were not played or sent yet.
     due: f64,
+    /// Ticks of the job that is under way.
+    sent: u32,
     /// Jobs in a row that came back to a city that the player had changed.
     lost: u32,
     /// How far the picture is on the way to the next tick.
@@ -77,24 +81,26 @@ impl Pace {
         }
         let ticks = if self.lost > 0 { 1.0 } else { self.due.floor() };
         self.due -= ticks;
+        self.sent = ticks as u32;
         Turn::Send(Order {
-            ticks: ticks as u32,
+            ticks: self.sent,
             limit_ms: last_frame_ms.max(LIMIT_MS),
         })
     }
 
     /// The page shows the city that came back.
-    pub fn landed(&mut self, sent: u32, played: u32) {
-        self.due += f64::from(sent - played);
+    pub fn landed(&mut self, played: u32) {
+        self.due += f64::from(mem::take(&mut self.sent) - played);
         self.lost = 0;
         self.share = 0.0;
     }
 
     /// The city that came back was of no use, because the player edited or paused the one
-    /// on show.
-    pub fn refused(&mut self, sent: u32, was_edited: bool) {
+    /// on show. A job for a city from before [`Pace::restart`] does not count.
+    pub fn refused(&mut self, was_edited: bool) {
+        let sent = mem::take(&mut self.sent);
         self.due += f64::from(sent);
-        self.lost += u32::from(was_edited);
+        self.lost += u32::from(was_edited && sent > 0);
     }
 
     /// For another city.
@@ -135,10 +141,25 @@ mod tests {
             pace.pass(10.0, 1.0, Thread::Free);
             if let Turn::Send(order) = pace.next(Thread::Free, 10.0) {
                 ticks += order.ticks;
-                pace.landed(order.ticks, order.ticks);
+                pace.landed(order.ticks);
             }
         }
         assert!((9..=10).contains(&ticks), "{ticks}");
+    }
+
+    #[test]
+    fn ticks_of_another_city_are_not_due_here() {
+        let mut pace = Pace::default();
+        pace.pass(400.0, 1.0, Thread::Free);
+        assert!(matches!(pace.next(Thread::Free, 16.0), Turn::Send(_)));
+        pace.restart();
+        pace.refused(true);
+        assert_eq!(pace.next(Thread::Free, 16.0), Turn::Wait);
+        pace.pass(400.0, 1.0, Thread::Free);
+        let Turn::Send(order) = pace.next(Thread::Free, 16.0) else {
+            panic!("time stands still");
+        };
+        assert_eq!(order.ticks, 4, "the lost job was not for this city");
     }
 
     #[test]
@@ -175,7 +196,7 @@ mod tests {
     fn what_was_not_played_is_due_again() {
         let mut pace = after(400.0, 1.0);
         assert_eq!(sent(pace.next(Thread::Free, FRAME_MS)), 4);
-        pace.landed(4, 1);
+        pace.landed(1);
         assert_eq!(sent(pace.next(Thread::Free, FRAME_MS)), 3);
     }
 
@@ -183,9 +204,9 @@ mod tests {
     fn after_an_edit_the_next_job_has_one_tick() {
         let mut pace = after(400.0, 1.0);
         pace.next(Thread::Free, FRAME_MS);
-        pace.refused(4, true);
+        pace.refused(true);
         assert_eq!(sent(pace.next(Thread::Free, FRAME_MS)), 1);
-        pace.landed(1, 1);
+        pace.landed(1);
         assert_eq!(sent(pace.next(Thread::Free, FRAME_MS)), 3);
     }
 
@@ -193,9 +214,9 @@ mod tests {
     fn after_two_edits_the_page_plays_one_tick_and_then_the_thread_again() {
         let mut pace = after(400.0, 1.0);
         pace.next(Thread::Free, FRAME_MS);
-        pace.refused(4, true);
+        pace.refused(true);
         pace.next(Thread::Free, FRAME_MS);
-        pace.refused(1, true);
+        pace.refused(true);
         assert_eq!(pace.next(Thread::Free, FRAME_MS), Turn::Here);
         assert_eq!(sent(pace.next(Thread::Free, FRAME_MS)), 3);
     }
@@ -205,7 +226,7 @@ mod tests {
         let mut pace = after(400.0, 1.0);
         for _ in 0..5 {
             assert_eq!(sent(pace.next(Thread::Free, FRAME_MS)), 4);
-            pace.refused(4, false);
+            pace.refused(false);
         }
     }
 
@@ -221,9 +242,9 @@ mod tests {
             {
                 job = None;
                 if frame % 5 == 0 {
-                    pace.refused(ticks, true);
+                    pace.refused(true);
                 } else {
-                    pace.landed(ticks, ticks);
+                    pace.landed(ticks);
                     tick += ticks;
                 }
             }

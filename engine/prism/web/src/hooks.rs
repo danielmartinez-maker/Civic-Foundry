@@ -16,6 +16,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::app::{App, Shared};
 use crate::page;
+use crate::ticks::Fault;
 
 const METERS_PER_CELL: f64 = 30.0;
 
@@ -112,6 +113,19 @@ impl Handle {
     #[wasm_bindgen(js_name = hurryAutosave)]
     pub fn hurry_autosave(&self) -> Result<(), JsValue> {
         self.app()?.hurry_autosave();
+        Ok(())
+    }
+
+    /// Lets the next job of the thread end in an `error` or a `panic`.
+    #[wasm_bindgen(js_name = breakThread)]
+    pub fn break_thread(&self, how: &str) -> Result<(), JsValue> {
+        let mut app = self.app()?;
+        let ticker = app.ticker.as_mut().ok_or("there is no thread")?;
+        ticker.fault = Some(match how {
+            "error" => Fault::Error,
+            "panic" => Fault::Panic,
+            _ => return Err("no such fault".into()),
+        });
         Ok(())
     }
 

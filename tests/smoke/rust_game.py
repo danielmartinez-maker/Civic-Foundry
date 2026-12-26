@@ -107,7 +107,9 @@ def serve(route) -> None:
 class Game:
     """The page and `window.__civicApp` on it."""
 
-    def __init__(self, page: Page) -> None:
+    def __init__(self, page: Page, errors: list[str] | None = None) -> None:
+        # What the browser reported so far.
+        self.errors = errors if errors is not None else []
         self.page = page
 
     def call(self, method: str, *values):
@@ -216,6 +218,6 @@ def open_game(
         page.wait_for_function(HAS_SHEETS)
         if start is not None:
             page.locator(f'#city-menu [data-do="{start}"]').click()
-        yield Game(page)
+        yield Game(page, errors)
         browser.close()
     assert may_fail or not errors, errors
