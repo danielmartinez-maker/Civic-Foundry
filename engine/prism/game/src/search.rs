@@ -86,7 +86,7 @@ const TOOL_WORDS: [(&str, &str); 34] = [
 ];
 
 /// The title, the panel, the part of it and other words.
-const PANELS: [(&str, &str, Option<&str>, &str); 47] = [
+const PANELS: [(&str, &str, Option<&str>, &str); 48] = [
     ("City", "city", None, "overview"),
     (
         "Difficulty",
@@ -174,6 +174,12 @@ const PANELS: [(&str, &str, Option<&str>, &str); 47] = [
         "city",
         Some("safer-buildings"),
         "earthquakes strengthen prepare crews",
+    ),
+    (
+        "Inspections",
+        "city",
+        Some("inspections"),
+        "inspectors rules fines orders repair owners condition",
     ),
     (
         "Rebuilding after disasters",
@@ -312,7 +318,7 @@ const PANELS: [(&str, &str, Option<&str>, &str); 47] = [
 ];
 
 /// The title as the page has it, the kind of layer, the name of the view and other words.
-const LAYERS: [(&str, Layer, &str, &str); 42] = [
+const LAYERS: [(&str, Layer, &str, &str); 43] = [
     (
         "Congestion",
         Layer::Traffic,
@@ -354,6 +360,12 @@ const LAYERS: [(&str, Layer, &str, &str); 42] = [
         Layer::Service,
         "earthquakes",
         "disaster soil ground",
+    ),
+    (
+        "Condition of buildings",
+        Layer::Service,
+        "condition",
+        "inspections inspectors orders wear old repair",
     ),
     (
         "Routes / modes",

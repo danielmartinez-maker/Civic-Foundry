@@ -191,6 +191,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **People hurt by disasters.** `casualties` has the `cause`, which is `earthquake`, `storm` or `flood`, the tick `since` which people were hurt, and the IDs of the emergencies in `incidents` that belong to it: `hurt` has those for people, and `fires` those for fires, left out if there are none. It is only about the last disaster that caused any. Emergencies in buildings that are gone are left out. A save is invalid if one of these is not known, is of another kind or is there twice, or if the time is in the future. Cities where no disaster hurt anybody leave the field out, as do all cities from before. The newspapers can name a new `event`, `hurt`. See [People hurt by disasters](RSK01_PEOPLE_HURT.md).
 
+<a id="inspections"></a>
+
+**Inspections of buildings.** `inspections` has how many inspectors make `visits`, which is `none`, `few` or `many`, their `strictness`, which is `lenient`, `usual` or `strict`, and the ID of the building that they saw `last`, which can be gone. `orders` has by the ID of a building the tick `until` which its owner has to repair it, and how many `fines` were paid for it, left out if there were none. `owed` is what the city has to pay the inspectors, `collected` the fines that the treasury has not got yet, `repaired` how many buildings were repaired because of an order, and `fined` the sum of all fines. A save is invalid if an order is for a building that does not exist, is over or ends more than 100 ticks from now, if there are orders without inspectors, or if a sum is not a number or below 0. Cities that never had inspectors leave the field out, as do all cities from before. A settlement can have `fineRevenue`. See [Inspections of buildings](LAW04_INSPECTIONS.md).
+
 ## Road tolls
 
 ```ts

@@ -26,6 +26,7 @@ use crate::grants::SavedGrants;
 use crate::heritage::SavedHeritage;
 use crate::hotels::SavedHotels;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
+use crate::inspections::SavedInspections;
 use crate::js_math::MAX_SAFE_INTEGER;
 use crate::libraries::SavedLibrary;
 use crate::mobility::SavedMobility;
@@ -282,6 +283,9 @@ pub struct SavedCity {
     /// Absent if no disaster hurt anybody or started a fire yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub casualties: Option<SavedCasualties>,
+    /// Absent if there never were inspectors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inspections: Option<SavedInspections>,
     /// Absent if there never was one and none is planned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub festivals: Option<SavedFestivals>,
@@ -897,6 +901,9 @@ pub struct Settlement {
     /// What the region paid for low emissions. Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub climate_revenue: f64,
+    /// Fines of owners who did not repair their buildings. Absent if there were none.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub fine_revenue: f64,
     /// What the city paid the region for high emissions, a part of the operating cost.
     /// Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
@@ -1549,6 +1556,7 @@ pub struct ImportedCity {
     pub petitions: Option<SavedPetitions>,
     pub protests: Option<SavedProtests>,
     pub casualties: Option<SavedCasualties>,
+    pub inspections: Option<SavedInspections>,
     pub festivals: Option<SavedFestivals>,
     pub stadium: Option<SavedStadium>,
     pub training: Option<SavedTraining>,
@@ -1878,6 +1886,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         petitions: save.petitions,
         protests: save.protests,
         casualties: save.casualties,
+        inspections: save.inspections,
         festivals: save.festivals,
         stadium: save.stadium,
         training: save.training,

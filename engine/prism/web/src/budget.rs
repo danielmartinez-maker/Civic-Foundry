@@ -4,6 +4,7 @@ use std::str::FromStr;
 
 use prism_city::evictions::Rule;
 use prism_city::flood_insurance::Cover;
+use prism_city::inspections::Visits;
 use prism_city::profit_tax::ProfitRate;
 use prism_city::reconstruction::First;
 use prism_city::rent_assistance::Help;
@@ -12,7 +13,9 @@ use prism_city::services::Department;
 use prism_domain::compat::city_save::ByZone;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
-use prism_game::panels::{bonds, budget, elections, profit_tax, rescue, sewage, water};
+use prism_game::panels::{
+    bonds, budget, elections, inspections, profit_tax, rescue, sewage, water,
+};
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
 use crate::app::App;
@@ -33,6 +36,8 @@ const INSURANCE: &str = "[data-flood-insurance]";
 const REBUILDING: &str = "[data-rebuilding]";
 const FILTERS: &str = "[data-factory-filters]";
 const SAFER: &str = "[data-safer-buildings]";
+const INSPECTIONS: &str = "[data-inspections]";
+const STRICTNESS: &str = "[data-strictness]";
 const REBUILT: &str = "[data-rebuilt]";
 const STRONGER: &str = "stronger";
 /// The choice that spares new firms the tax on profits.
@@ -146,6 +151,9 @@ impl App {
                 "none"
             },
         );
+        let [visits, strictness] = inspections::choices(&self.city);
+        page::set_value(INSPECTIONS, visits);
+        page::set_value(STRICTNESS, strictness);
         page::set_value(
             REBUILDING,
             match self.city.reconstruction().first() {
@@ -393,6 +401,9 @@ impl App {
             self.require_filters(field);
         } else if field.has_attribute("data-safer-buildings") {
             self.prepare_buildings(field);
+        } else if field.has_attribute("data-inspections") || field.has_attribute("data-strictness")
+        {
+            self.plan_inspections();
         } else if field.has_attribute("data-rent-assistance") {
             self.set_rent_assistance(field);
         } else if field.has_attribute("data-rent-limit") {
@@ -596,6 +607,23 @@ impl App {
             "Crews make old buildings safer."
         } else {
             "Crews leave old buildings as they are."
+        };
+        self.say(text, Mood::Good);
+    }
+
+    fn plan_inspections(&mut self) {
+        let visits = inspections::visits_of(&page::value(INSPECTIONS));
+        let strictness = inspections::strictness_of(&page::value(STRICTNESS));
+        let (Some(visits), Some(strictness)) = (visits, strictness) else {
+            return;
+        };
+        self.city.plan_inspections(visits, strictness);
+        self.edited();
+        self.show_mood();
+        let text = if visits == Visits::None {
+            "Nobody inspects buildings."
+        } else {
+            "Inspectors check buildings from the next month on."
         };
         self.say(text, Mood::Good);
     }

@@ -60,6 +60,7 @@ use crate::heritage::{Heritage, HeritageAccess, InvalidHeritage};
 use crate::homes::{Address, Band, LivingQuality, Market, Quote, Room};
 use crate::hotels::{HotelKind, Hotels, InvalidHotels, spending};
 use crate::households::{Households, InvalidHouseholds};
+use crate::inspections::{Inspections, InvalidInspections};
 use crate::junctions::{
     ControlRefusal, InvalidJunctions, Junctions, ROUNDABOUT_COST, controllable,
 };
@@ -149,6 +150,7 @@ mod grants;
 mod heat_waves;
 mod heritage;
 pub mod insight;
+mod inspections;
 mod libraries;
 mod mobility;
 pub mod on_street;
@@ -313,6 +315,8 @@ pub enum CityError {
     Protests = 55,
     /// People hurt by a disaster, or fires after it, that are no emergencies.
     Casualties = 56,
+    /// Inspectors, orders or fines that cannot be.
+    Inspections = 57,
 }
 
 impl From<P2AError> for CityError {
@@ -615,6 +619,12 @@ impl From<InvalidCasualties> for CityError {
     }
 }
 
+impl From<InvalidInspections> for CityError {
+    fn from(_: InvalidInspections) -> Self {
+        Self::Inspections
+    }
+}
+
 impl From<InvalidProtests> for CityError {
     fn from(_: InvalidProtests) -> Self {
         Self::Protests
@@ -888,6 +898,7 @@ pub struct City {
     petitions: Petitions,
     protests: Protests,
     casualties: Option<Casualties>,
+    inspections: Inspections,
     festivals: Festivals,
     stadium: Option<Stadium>,
     pub(crate) training: Training,
@@ -1055,13 +1066,14 @@ impl City {
         let cooling_centers = CoolingCenters::load(saved.cooling_centers)?;
         let storm_crews = StormCrews::load(saved.storm_crews)?;
         let flood_barriers = FloodBarriers::load(saved.flood_barriers)?;
-        let (flood_insurance, reconstruction) = {
+        let (flood_insurance, reconstruction, inspections) = {
             let standing = buildings.standing().iter();
             let names: HashSet<_> = standing.map(|it| it.id.as_str()).collect();
             let is_building = |id: &str| names.contains(id);
             (
                 FloodInsurance::load(saved.flood_insurance, saved.land.tick, is_building)?,
                 Reconstruction::load(saved.reconstruction, is_building)?,
+                Inspections::load(saved.inspections, saved.land.tick, is_building)?,
             )
         };
         let profit_tax = ProfitTax::load(saved.profit_tax)?;
@@ -1242,6 +1254,7 @@ impl City {
             petitions,
             protests,
             casualties,
+            inspections,
             festivals,
             stadium,
             training,
@@ -2151,6 +2164,7 @@ impl City {
             profits: self.profit_tax.settle(),
             rents: self.public_homes.settle(),
             climate: climate.revenue,
+            fines: self.inspections.hand_over(),
             utilities: self.utilities.operating_cost() + climate.clean_power,
             services: self.services.total_operating_cost()
                 + self.cooling_centers.settle()
@@ -2166,6 +2180,7 @@ impl City {
                 + self.shelters.operating_cost()
                 + self.public_homes_upkeep()
                 + self.heritage.settle()
+                + self.inspections.settle()
                 + self.books_cost(),
             transit: input.transit_cost,
             parks: self.parks.operating_cost(),

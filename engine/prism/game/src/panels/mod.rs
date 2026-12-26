@@ -21,6 +21,7 @@ pub mod goals;
 pub mod grants;
 pub mod housing;
 pub mod hud;
+pub mod inspections;
 pub mod lines;
 pub mod mobility;
 pub mod opinion;

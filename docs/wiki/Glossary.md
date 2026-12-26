@@ -252,6 +252,8 @@
 
 **People hurt** — those who need an ambulance because of an earthquake, a storm or a flood. Fires after an earthquake count apart.
 
+**Order** — what an owner gets from inspectors whose building is run down: repair it in two months, or pay a fine.
+
 **Safer building** — a building that crews made stronger. Floods and earthquakes take half as much from it.
 
 **Energy source** — what a power station runs on: gas, wind or sun.

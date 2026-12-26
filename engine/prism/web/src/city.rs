@@ -12,8 +12,8 @@ use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
     air, budget, campaign, carbon, climate, difficulty, drought, earthquakes, escape,
-    flood_insurance, floods, flu, goals, grants, opinion, petitions, protests, reconstruction,
-    referendum, storms, weather,
+    flood_insurance, floods, flu, goals, grants, inspections, opinion, petitions, protests,
+    reconstruction, referendum, storms, weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -155,6 +155,10 @@ impl App {
         page::write("[data-filters-status]", &air::filters(&self.city));
         page::write_html("[data-earthquakes]", &earthquakes::html(&self.city));
         page::write("[data-safer-status]", &earthquakes::preparation(&self.city));
+        page::write(
+            "[data-inspections-status]",
+            &inspections::status(&self.city),
+        );
         page::write_html("[data-floods]", &floods::html(&self.city));
         page::write("[data-barrier-status]", &floods::barriers(&self.city));
         page::write(

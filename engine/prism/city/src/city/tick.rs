@@ -60,6 +60,7 @@ impl City {
         }
         if is_month {
             self.age_buildings(tick)?;
+            self.inspect_buildings(tick)?;
             if tick.is_multiple_of(TICKS_PER_LAND_MARKET) {
                 self.run_land_market(tick, self.person_accessibility())?;
             }

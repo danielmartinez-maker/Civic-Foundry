@@ -40,6 +40,7 @@ pub mod heritage;
 pub mod homes;
 pub mod hotels;
 pub mod households;
+pub mod inspections;
 pub mod junctions;
 pub mod land_prices;
 pub mod libraries;

@@ -1084,6 +1084,50 @@ def check_wind_and_sun() -> None:
         expect(inspector).to_contain_text("Battery: 40% full, with 600 of 1500 units.")
 
 
+def check_inspections() -> None:
+    """Inspectors order the owner of a worn building to repair it, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        save = game.save()
+        assert "inspections" not in save
+        worn = ("condition", "structuralCondition", "systemsCondition", "exteriorCondition")
+
+        def wear_out(value) -> None:
+            if isinstance(value, dict):
+                if "structuralCondition" in value:
+                    value.update(dict.fromkeys(worn, 66.0))
+                for part in value.values():
+                    wear_out(part)
+            elif isinstance(value, list):
+                for part in value:
+                    wear_out(part)
+
+        wear_out(save)
+        game.load(save)
+        page.get_by_test_id("tab-city").click()
+        status = page.get_by_test_id("inspections-status")
+        expect(status).to_contain_text("40 of 40 buildings are in a condition below 70%.")
+        expect(status).to_contain_text("Inspectors could make owners repair them.")
+        page.get_by_test_id("strictness").select_option("lenient")
+        expect(status).to_contain_text("0 of 40 buildings are in a condition below 60%.")
+        page.get_by_test_id("strictness").select_option("usual")
+        page.get_by_test_id("inspections").select_option("many")
+        expect(page.locator("#notification")).to_contain_text("Inspectors check buildings")
+        expect(status).to_contain_text("Inspectors check 7 buildings each month for $420.")
+        game.step(50)
+        expect(status).to_contain_text("7 owners have to repair a building within 100 ticks.")
+        page.get_by_test_id("service-overlay").select_option("condition")
+        expect(page.locator("#overlay-legend")).to_contain_text("Condition of buildings")
+        page.get_by_test_id("service-overlay").select_option("none")
+        save = game.save()
+        assert len(save["inspections"]["orders"]) == 7
+        game.load(save)
+        expect(page.get_by_test_id("inspections")).to_have_value("many")
+        game.step(100)
+        expect(status).to_contain_text("So far owners repaired")
+
+
 def check_heritage() -> None:
     """A player protects an old building, cannot tear it down, and ends the protection."""
     with open_game(start="play-living") as game:
@@ -2308,6 +2352,7 @@ def main() -> None:
     check_libraries()
     check_shelters()
     check_city_homes()
+    check_inspections()
     check_heritage()
     check_rescue()
     check_newspapers()

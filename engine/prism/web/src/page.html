@@ -269,6 +269,25 @@
           </label>
           <p class="legend" data-safer-status data-testid="safer-status"></p>
         </section>
+        <section class="economy-summary" aria-label="Inspections"><h3>Inspections</h3>
+          <label class="field-row">
+            <span>Inspectors</span>
+            <select data-inspections data-testid="inspections">
+              <option value="none" selected>None</option>
+              <option value="few">Few</option>
+              <option value="many">Many</option>
+            </select>
+          </label>
+          <label class="field-row">
+            <span>Rules</span>
+            <select data-strictness data-testid="strictness">
+              <option value="lenient">Lenient: 60% is enough</option>
+              <option value="usual" selected>Usual: 70%</option>
+              <option value="strict">Strict: 80%</option>
+            </select>
+          </label>
+          <p class="legend" data-inspections-status data-testid="inspections-status"></p>
+        </section>
         <section class="economy-summary" aria-label="Rebuilding"><h3>Rebuilding</h3>
           <label class="field-row">
             <span>Rebuilding</span>
@@ -857,6 +876,7 @@
               <option value="flu">Flu</option>
               <option value="floods">Flood risk</option>
               <option value="earthquakes">Earthquake risk</option>
+              <option value="condition">Condition of buildings</option>
               <option value="air">Dirty air</option>
             </select>
           </label>

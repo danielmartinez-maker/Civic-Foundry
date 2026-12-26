@@ -30,6 +30,8 @@ pub enum ServiceView {
     Floods,
     /// Which buildings an earthquake would harm the most.
     Earthquakes,
+    /// Which buildings are run down, and what inspectors want.
+    Condition,
     /// How dirty the air is.
     Air,
 }
@@ -57,6 +59,7 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
         ServiceView::Flu => return flu(city),
         ServiceView::Floods => return floods(city),
         ServiceView::Earthquakes => return earthquakes(city),
+        ServiceView::Condition => return condition(city),
         ServiceView::Air => return air(city),
     };
     let sites = city.sites();
@@ -75,6 +78,7 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
             | ServiceView::Flu
             | ServiceView::Floods
             | ServiceView::Earthquakes
+            | ServiceView::Condition
             | ServiceView::Air => it.combined,
         });
         Mark::share(site.cell, quality)
@@ -196,6 +200,32 @@ fn earthquakes(city: &City) -> Overlay {
     });
     Overlay {
         legend: "Harm by earthquakes: 1.0× is a new building on usual ground. Soft ground and bad condition do more harm, and safer buildings take half.".to_owned(),
+        marks: marks.collect(),
+    }
+}
+
+/// Buildings by their condition. Those that inspectors want to be repaired stand out.
+fn condition(city: &City) -> Overlay {
+    /// Hardly any building gets worse than this.
+    const WORST: f64 = 40.0;
+    let orders = city.inspections().orders();
+    let cells = city.buildings().on_lots().keys();
+    let marks = cells.filter_map(|&cell| {
+        let building = city.standing_at(cell)?;
+        let condition = building.lifecycle.condition;
+        let order = if orders.contains_key(&building.id) {
+            "!"
+        } else {
+            ""
+        };
+        Some(Mark {
+            place: Place::Cell(cell),
+            value: known_share((condition - WORST) / (100.0 - WORST)),
+            label: format!("{}{order}", whole(condition)),
+        })
+    });
+    Overlay {
+        legend: "Condition of buildings: 40 run down → 100 as new. Inspectors want those with ! to be repaired.".to_owned(),
         marks: marks.collect(),
     }
 }

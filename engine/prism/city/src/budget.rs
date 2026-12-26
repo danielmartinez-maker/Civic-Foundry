@@ -26,6 +26,8 @@ pub struct Bill {
     pub rents: f64,
     /// What the region pays for low emissions.
     pub climate: f64,
+    /// Of owners who did not repair their buildings.
+    pub fines: f64,
     pub utilities: f64,
     pub services: f64,
     pub transit: f64,
@@ -62,6 +64,9 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
     if bill.climate > 0.0 {
         treasury.credit(bill.climate, "Climate agreement".into());
     }
+    if bill.fines > 0.0 {
+        treasury.credit(bill.fines, "Fines of inspectors".into());
+    }
     let cost = bill.utilities + bill.services + bill.transit + bill.parks + bill.climate_charge;
     let paid = f64::min(cost, treasury.balance());
     if paid > 0.0 {
@@ -90,6 +95,7 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
         profit_tax_revenue: bill.profits,
         public_rent_revenue: bill.rents,
         climate_revenue: bill.climate,
+        fine_revenue: bill.fines,
         climate_charge: bill.climate_charge,
         paid_operating_cost: paid,
         unpaid_operating_cost: cost - paid,
@@ -104,6 +110,7 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
             + bill.profits
             + bill.rents
             + bill.climate
+            + bill.fines
             - cost
             - debt.due,
         cash_balance: treasury.balance(),
@@ -183,6 +190,7 @@ fn operating_grade(settlement: &Settlement) -> Grade {
         settlement.room_tax_revenue,
         settlement.profit_tax_revenue,
         settlement.climate_revenue,
+        settlement.fine_revenue,
     ];
     if [due, unpaid, cash, paid, debt, unpaid_debt]
         .into_iter()
@@ -268,6 +276,7 @@ mod tests {
             profits: 0.0,
             rents: 0.0,
             climate: 0.0,
+            fines: 0.0,
             climate_charge: 0.0,
             utilities: 0.0,
             services: 0.0,
@@ -352,6 +361,7 @@ mod tests {
             profits: 0.0,
             rents: 0.0,
             climate: 0.0,
+            fines: 0.0,
             climate_charge: 0.0,
             utilities: 60.0,
             services: 20.0,

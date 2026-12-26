@@ -23,6 +23,7 @@ pub mod grants;
 pub mod heritage;
 pub mod hotels;
 pub mod households;
+pub mod inspections;
 pub mod js_math;
 pub mod libraries;
 pub mod math;
