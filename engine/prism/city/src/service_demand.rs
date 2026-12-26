@@ -4,6 +4,7 @@ use prism_domain::compat::city_save::SavedNeeds;
 use prism_world::js_math::clamp01;
 use serde::{Deserialize, Serialize};
 
+use crate::air::ILLNESS;
 use crate::building_types::Definition;
 use crate::coverage::Access;
 use crate::services::Department;
@@ -35,6 +36,8 @@ pub struct Situation {
     /// The share of people there who have the flu.
     #[serde(default)]
     pub sick: f64,
+    /// How much harm the air does, from 0 to 1.
+    pub bad_air: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
@@ -170,6 +173,7 @@ pub fn needs<'a>(
             unresolved,
             heat,
             sick,
+            bad_air,
         } = at(site.cell);
         let access = access(site.cell);
         let residents = homes.residents_at(site);
@@ -189,7 +193,8 @@ pub fn needs<'a>(
                 + unemployment * 0.08
                 + f64::max(0.0, unresolved.police) * 0.05
                 + gap(access, Department::Police) * 0.05,
-            healthcare: residents * (0.01 + HEAT_ILLNESS * heat + FLU_CARE * sick)
+            healthcare: residents
+                * (0.01 + HEAT_ILLNESS * heat + FLU_CARE * sick + ILLNESS * bad_air)
                 + (1.0 - clamp01(water)) * 0.16
                 + f64::max(0.0, waste) * 0.015
                 + f64::max(0.0, unresolved.healthcare) * 0.05

@@ -17,6 +17,7 @@ fn name(strain: Strain) -> &'static str {
         Strain::Services => "help, doctors or schools far away",
         Strain::Supply => "power or water cuts",
         Strain::Noise => "loud streets",
+        Strain::Air => "dirty air",
     }
 }
 

@@ -52,7 +52,7 @@ pub struct Approaches {
 }
 
 impl City {
-    fn is_built_on(&self, cell: usize) -> bool {
+    pub(super) fn is_built_on(&self, cell: usize) -> bool {
         let building = self.buildings.on_lots().get(&cell);
         building.is_some_and(|it| it.status == LotBuildingStatus::Occupied)
     }

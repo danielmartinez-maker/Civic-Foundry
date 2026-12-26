@@ -31,6 +31,7 @@ const OFFERED: &str = "offered";
 const PUBLIC: &str = "public";
 const INSURANCE: &str = "[data-flood-insurance]";
 const REBUILDING: &str = "[data-rebuilding]";
+const FILTERS: &str = "[data-factory-filters]";
 const SAFER: &str = "[data-safer-buildings]";
 const REBUILT: &str = "[data-rebuilt]";
 const STRONGER: &str = "stronger";
@@ -127,6 +128,14 @@ impl App {
                 Cover::None => "none",
                 Cover::Half => "half",
                 Cover::Full => "full",
+            },
+        );
+        page::set_value(
+            FILTERS,
+            if self.city.has_factory_filters() {
+                "filters"
+            } else {
+                "none"
             },
         );
         page::set_value(
@@ -380,6 +389,8 @@ impl App {
             self.set_flood_insurance(field);
         } else if field.has_attribute("data-rebuilding") || field.has_attribute("data-rebuilt") {
             self.plan_rebuilding();
+        } else if field.has_attribute("data-factory-filters") {
+            self.require_filters(field);
         } else if field.has_attribute("data-safer-buildings") {
             self.prepare_buildings(field);
         } else if field.has_attribute("data-rent-assistance") {
@@ -561,6 +572,19 @@ impl App {
             format!("The city repairs what floods and earthquakes damage, {who}.")
         };
         self.say(&text, Mood::Good);
+    }
+
+    fn require_filters(&mut self, field: &Element) {
+        let required = page::value_of(field) == "filters";
+        self.city.require_factory_filters(required);
+        self.edited();
+        self.show_mood();
+        let text = if required {
+            "Factories have to filter what they emit."
+        } else {
+            "Factories do not need filters."
+        };
+        self.say(text, Mood::Good);
     }
 
     fn prepare_buildings(&mut self, field: &Element) {
