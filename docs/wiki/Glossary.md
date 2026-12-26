@@ -224,6 +224,8 @@
 
 **Financial emergency** — a city that could not pay all its bills for 3 months in a row.
 
+**Public books** — papers of the city that everyone can read, so that reporters find fewer secrets.
+
 **Poor household** — one that has too little left for its other needs after it paid for its home.
 
 **Gap** — how unequal incomes or savings are, from 0 if all households have the same to 1 if one has everything. Also called the Gini coefficient.

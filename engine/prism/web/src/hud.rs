@@ -8,7 +8,7 @@ use prism_game::alerts::{Alert, Remedy};
 use prism_game::inspect::festival;
 use prism_game::news::{CRASH, Muted, News};
 use prism_game::panels::hud::Hud;
-use prism_game::panels::{goals, grants, petitions};
+use prism_game::panels::{goals, grants, petitions, press};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use web_sys::{Element, HtmlElement, HtmlSelectElement};
@@ -211,6 +211,21 @@ impl App {
         }
     }
 
+    /// The papers, in the panel for news.
+    pub fn show_newspapers(&mut self) {
+        if self.panel.as_deref() != Some("news") {
+            return;
+        }
+        let pages = press::html(&self.city);
+        // Only if there is a new issue, so that older ones stay open.
+        if self.newspapers != pages {
+            page::write_html("[data-newspapers]", &pages);
+            self.newspapers = pages;
+        }
+        page::write_html("[data-press-effects]", &press::effects(&self.city));
+        page::write("[data-books-status]", &press::books(&self.city));
+    }
+
     pub fn show_news(&mut self) {
         let Messages { news, muted, .. } = &self.messages;
         let count = news.heard(muted).count();
@@ -364,6 +379,7 @@ impl App {
                 self.show_books();
                 self.taxes_opened();
             }
+            Some("news") => self.show_newspapers(),
             Some("search") => {
                 self.search();
                 page::focus("#search");

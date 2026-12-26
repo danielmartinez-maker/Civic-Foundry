@@ -218,6 +218,7 @@ impl City {
             rent_limit: self.rent_limit.saved(),
             heritage: self.heritage.saved(self.world.terrain().grid.width),
             rescue: self.rescue.saved(),
+            press: self.press.saved(),
             public_homes: self.public_homes.saved(self.world.terrain().grid.width),
             flu: self.flu.saved(self.world.terrain().grid.width),
             goals: self.goals.saved(),

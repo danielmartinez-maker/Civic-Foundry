@@ -65,6 +65,8 @@ impl City {
             self.run_property_month(tick);
             self.settle_households(tick, self.employment_rate());
             self.run_life_cycle(tick, self.graduates());
+            // People read the papers before they vote.
+            self.print_newspapers(tick);
             self.hold_election(tick);
             self.hold_referendum(tick);
             self.review_goals(tick);

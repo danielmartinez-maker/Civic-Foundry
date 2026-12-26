@@ -1054,6 +1054,39 @@ def check_rescue() -> None:
         assert "loan" not in game.save()["rescue"]
 
 
+def check_newspapers() -> None:
+    """Papers come out each month, and the mayor lets everyone read the books of the city."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        game.step(150)
+        page.get_by_test_id("tab-news").click()
+        papers = page.get_by_test_id("newspapers")
+        fronts = papers.locator(".front-page")
+        expect(fronts).to_have_count(2)
+        expect(papers).to_contain_text("The Civic Courier")
+        month = fronts.first.locator(".dateline").inner_text()
+        papers.locator("summary").click()
+        # A list that a player opened stays open until the next issue.
+        game.step(10)
+        expect(papers.locator("details")).to_have_attribute("open", "")
+        game.step(50)
+        expect(fronts.first.locator(".dateline")).not_to_have_text(month)
+        expect(page.get_by_test_id("press-effects")).to_contain_text("Without newspapers")
+        is_inside = papers.evaluate("it => it.scrollWidth <= it.clientWidth")
+        assert is_inside, "a paper is wider than the panel"
+        books = page.get_by_test_id("books")
+        books.select_option("public")
+        expect(page.locator("#notification")).to_contain_text("Everyone can read the books")
+        expect(page.get_by_test_id("books-status")).to_contain_text("still think")
+        save = game.save()
+        assert save["press"]["publicSince"] == save["clock"]["tick"], save["press"]
+        books.select_option("kept")
+        assert "publicSince" not in game.save()["press"]
+        game.load(save)
+        expect(books).to_have_value("public")
+
+
 def check_libraries() -> None:
     """A player builds a library, chooses its hours, and residents come to read."""
     with open_game(start="play-living") as game:
@@ -2037,6 +2070,7 @@ def main() -> None:
     check_city_homes()
     check_heritage()
     check_rescue()
+    check_newspapers()
     check_heat_wave()
     check_drought()
     check_storms()

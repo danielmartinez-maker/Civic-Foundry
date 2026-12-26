@@ -113,6 +113,18 @@
       <section class="dock-page" id="dock-news" data-dock="news" hidden>
         <h2>News</h2>
         <div data-news-list data-testid="news"></div>
+        <section class="economy-summary" aria-label="Newspapers"><h3>Newspapers</h3>
+          <div data-newspapers data-testid="newspapers"></div>
+          <div data-press-effects data-testid="press-effects"></div>
+          <label class="field-row">
+            <span>City books</span>
+            <select data-books data-testid="books">
+              <option value="kept" selected>Not public</option>
+              <option value="public">Public</option>
+            </select>
+          </label>
+          <p class="legend" data-books-status data-testid="books-status"></p>
+        </section>
       </section>
       <section class="dock-page" id="dock-city" data-dock="city" hidden>
         <h2>City</h2>

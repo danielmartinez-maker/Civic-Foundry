@@ -99,7 +99,8 @@ mod tests {
             "Whole city",
             "District 1",
             "main concern: work",
-            "Parks (5% of",
+            // More than without the newspapers, which wrote about parks.
+            "Parks (6% of",
         ] {
             assert!(html.contains(text), "{text}: {html}");
         }

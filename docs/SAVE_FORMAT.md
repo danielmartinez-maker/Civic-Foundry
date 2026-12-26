@@ -91,6 +91,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Cities without money.** `rescue` has `shortMonths`, which is how many settlements in a row the city could not pay in full. `loan` is there while the city owes the region money, with all that it got as `granted`, what is left as `owed`, and the tick `since` which it has the last part. `defaulted` is the tick at which the city last refused to pay its bonds. A save is invalid if there are more such months than the city is old, `owed` is not above 0 or more than `granted`, or a tick is in the future. Without the field the city paid all of its last bills, owes the region nothing and never refused to pay.
 
+<a id="newspapers"></a>
+
+**Newspapers.** `press` has the last `issues`, at most 24 and oldest first. Each has the `tick` it came out, how many `residents` there were, and if there was something to write about: what the papers `courier` and `ledger` wrote most `about` and how high the `satisfaction` with that was, the `event` of the month, and the `report` with the `trouble` that a reporter found and whether it `wasPublic`. `publicSince` is the tick since which the city publishes its books. A save is invalid if an issue is not at the end of a month, in the future or not after the one before, if a paper wrote about a matter of the other one, if a satisfaction is not from 0 to 1, or if `publicSince` is in the future. Without the field there was no issue yet.
+
 <a id="evictions"></a>
 
 **Evictions.** `evictions` has the `rule`, which is `threeMonths` or `sixMonths`, the tick `from` which it counts, at most 50 ticks ahead, and how many people were `evicted` in the last month, absent if none. Without the field, owners cannot evict anyone. In `housingState.unplaced`, people who lost their home because of their rent have `evicted: true`, and then `displaced` has to be true, too. `households.evicted` has their money by `lower`, `middle` and `upper` income: how many `people` they are, and the `savings` and `debt` of each in whole cents. A save is invalid if there are more of them than `unplaced` has, or none, or if an amount is below 0.

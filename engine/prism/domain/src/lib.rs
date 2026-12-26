@@ -29,6 +29,7 @@ pub mod obstructions;
 pub mod parity;
 pub mod parking;
 pub mod petitions;
+pub mod press;
 pub mod profit_tax;
 pub mod property;
 pub mod public_homes;

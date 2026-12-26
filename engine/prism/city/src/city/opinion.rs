@@ -9,6 +9,7 @@ use crate::households::members;
 use crate::opinion::{Ballot, Concern, PublicOpinion, Satisfaction, Tally, with_taxes, with_work};
 use crate::parks::ParkAccess;
 use crate::petitions::Petitions;
+use crate::press::Press;
 use crate::referendums::Question;
 
 impl City {
@@ -36,9 +37,20 @@ impl City {
         self.opinion_before(Ballot::Mayor(campaign), petitions)
     }
 
+    /// The same, if these were the newspapers.
+    pub(super) fn opinion_reading(&self, press: &Press) -> PublicOpinion {
+        let campaign = self.elections.campaign().map(|it| it.topic);
+        self.opinion_among(Ballot::Mayor(campaign), &self.petitions, press)
+    }
+
     fn opinion_before(&self, ballot: Ballot, petitions: &Petitions) -> PublicOpinion {
+        self.opinion_among(ballot, petitions, &self.press)
+    }
+
+    fn opinion_among(&self, ballot: Ballot, petitions: &Petitions, press: &Press) -> PublicOpinion {
         let places = &self.field_services.districts;
-        let trust = self.rescue.swing(self.tick);
+        let trust = self.rescue.swing(self.tick) + press.swing(self.tick);
+        let salience = press.salience(self.tick);
         let parks = self.park_access();
         let mut homes: BTreeMap<usize, Tally> = BTreeMap::new();
         let mut people = 0.0;
@@ -56,7 +68,7 @@ impl City {
             let cell = home.address.cell;
             let tally = homes.entry(cell).or_insert_with(|| {
                 let swing = places.by_cell[cell].map_or(0.0, |it| petitions.swing_in(it));
-                Tally::during(ballot, swing + trust)
+                Tally::during(ballot, swing + trust, salience)
             });
             tally.add(adults, (home.band, kind), &satisfaction);
         }
