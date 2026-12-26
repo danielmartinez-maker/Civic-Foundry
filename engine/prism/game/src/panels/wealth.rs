@@ -166,7 +166,7 @@ mod tests {
             .iter()
             .find(|it| it.place == Place::Cell(cell));
         assert!((mark.unwrap().value - here.share()).abs() < 1e-9);
-        let lines = crate::inspect::cell(&mut city, cell).lines;
+        let lines = crate::inspect::cell(&city, cell).lines;
         assert!(lines.contains(&at(&city, cell).unwrap()));
     }
 }
