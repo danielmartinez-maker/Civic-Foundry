@@ -28,9 +28,14 @@ impl Ord for Number {
             return self.0.cmp(&other.0);
         }
         let most = powers[0].max(powers[1]);
-        let padded =
-            |at: usize, number: &Self| u128::from(number.0) * 10_u128.pow(most - powers[at]);
-        let by_digits = padded(0, self).cmp(&padded(1, other));
+        let by_digits = if most < u64::MAX.ilog10() {
+            let padded = |at: usize, number: &Self| number.0 * 10_u64.pow(most - powers[at]);
+            padded(0, self).cmp(&padded(1, other))
+        } else {
+            let padded =
+                |at: usize, number: &Self| u128::from(number.0) * 10_u128.pow(most - powers[at]);
+            padded(0, self).cmp(&padded(1, other))
+        };
         by_digits.then(powers[0].cmp(&powers[1]))
     }
 }
@@ -114,6 +119,18 @@ mod tests {
         let sorted: Vec<_> = numbers.iter().map(|number| number.0.to_string()).collect();
         assert_eq!(sorted, texts);
         assert!(Number(u64::MAX) > Number(10));
+        // All lengths, around where a number gets another digit.
+        let long = (0..20).flat_map(|digits| {
+            let power = 10_u64.pow(digits);
+            [power - 1, power, power + 1, 9 * (power / 10)].map(Number)
+        });
+        let long: Vec<_> = long.collect();
+        for a in &long {
+            for b in &long {
+                let expected = a.0.to_string().cmp(&b.0.to_string());
+                assert_eq!(a.cmp(b), expected, "{} and {}", a.0, b.0);
+            }
+        }
     }
 
     #[test]
