@@ -63,6 +63,7 @@ def check_layers(page) -> None:
         ("land-housing-overlay", "affordability", "Housing affordability"),
         ("land-housing-overlay", "tenure", "Housing tenure"),
         ("land-housing-overlay", "approval", "Approval of the city"),
+        ("land-housing-overlay", "poverty", "Poor households"),
         ("land-housing-overlay", "relocation-pressure", "Relocation pressure"),
     ]:
         choose(page, layer, view)
@@ -75,6 +76,7 @@ def check_figures(game, save: dict) -> None:
     panel = page.get_by_test_id("land-housing-panel")
     for text in FIGURES:
         expect(panel).to_contain_text(text)
+    expect(page.get_by_test_id("wealth-panel")).to_contain_text("a month after paying for the home")
     home = save["housingState"]["allocations"][0]["buildingId"]
     building = next(it for it in save["buildings"]["items"] if it["id"] == home)
     game.call("inspect", building["x"], building["y"])

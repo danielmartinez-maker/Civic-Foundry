@@ -32,6 +32,7 @@ pub mod sewage;
 pub mod storms;
 pub mod transit;
 pub mod water;
+pub mod wealth;
 pub mod weather;
 
 /// Text that shows as it is within HTML.

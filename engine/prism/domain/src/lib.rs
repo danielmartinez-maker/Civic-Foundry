@@ -45,4 +45,5 @@ pub mod transit;
 pub mod travel;
 pub mod utility_condition;
 pub mod water_charges;
+pub mod wealth;
 pub mod world;
