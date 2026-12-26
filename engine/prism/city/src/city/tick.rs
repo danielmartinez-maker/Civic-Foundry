@@ -169,3 +169,31 @@ impl City {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The page plays ticks on a thread, on a copy of the city that it shows.
+    #[test]
+    fn a_copy_plays_the_same_on_another_thread() {
+        let mut city = City::living().ok().unwrap();
+        let mut copy = city.clone();
+        let copy = std::thread::spawn(move || {
+            for _ in 0..120 {
+                copy.step().unwrap();
+            }
+            copy
+        });
+        for _ in 0..120 {
+            city.step().unwrap();
+        }
+        assert_eq!(copy.join().unwrap().save_file(), city.save_file());
+    }
+
+    #[test]
+    fn threads_can_share_a_city() {
+        fn shared<T: Send + Sync>() {}
+        shared::<City>();
+    }
+}

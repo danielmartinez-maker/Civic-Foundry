@@ -275,7 +275,7 @@ mod tests {
         let start = format!("Local road, {cells} cells, {} on a bridge: $", wet.len());
         assert!(preview.text.starts_with(&start), "{}", preview.text);
         tools::drag(&mut city, spec("road-local"), ends).unwrap();
-        let lines = crate::inspect::cell(&mut city, wet[0]).lines;
+        let lines = crate::inspect::cell(&city, wet[0]).lines;
         assert!(lines.contains(&"Bridge over water".to_owned()));
         // Nothing else can stand on water.
         let mut others = 0..city.world.terrain().grid.len();

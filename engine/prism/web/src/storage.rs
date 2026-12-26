@@ -232,7 +232,9 @@ fn pipe(bytes: &[u8], stream: &str) -> Result<ReadableStream, JsValue> {
     let global = js_sys::global();
     let maker: Function = Reflect::get(&global, &stream.into())?.dyn_into()?;
     let stream = Reflect::construct(&maker, &Array::of1(&"gzip".into()))?;
-    let source = web_sys::Response::new_with_opt_u8_array(Some(&mut bytes.to_vec()))?;
+    // Browsers need not take bytes from memory that a thread shares.
+    let bytes = Uint8Array::from(bytes);
+    let source = web_sys::Response::new_with_opt_buffer_source(Some(&bytes))?;
     let body = source.body().ok_or("no bytes")?;
     let pipe: Function = Reflect::get(&body, &"pipeThrough".into())?.dyn_into()?;
     let out = pipe.call1(&body, &stream)?;

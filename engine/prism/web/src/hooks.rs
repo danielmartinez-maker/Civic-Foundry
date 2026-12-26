@@ -3,6 +3,7 @@
 use std::cell::RefMut;
 
 use prism_city::city::City;
+use prism_game::pace::Thread;
 use prism_game::scene::art::Catalog;
 use prism_game::scene::camera::Point;
 use prism_game::scene::daylight::hour;
@@ -15,6 +16,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::app::{App, Shared};
 use crate::page;
+use crate::ticks::Fault;
 
 const METERS_PER_CELL: f64 = 30.0;
 
@@ -44,6 +46,7 @@ impl Handle {
     pub fn state(&self) -> Result<String, JsValue> {
         let app = self.app()?;
         let grid = &app.city.world.terrain().grid;
+        let counts = app.ticker.as_ref().map(|it| it.counts).unwrap_or_default();
         let state = json!({
             "tick": app.city.tick,
             "hour": hour(app.city.tick),
@@ -60,6 +63,11 @@ impl Handle {
             "turn": app.show.camera.turn(),
             "frames": app.frames,
             "readings": app.readings,
+            "hasThread": app.thread() != Thread::None,
+            "jobs": counts.jobs,
+            "answers": counts.answers,
+            "thrownAway": counts.thrown_away,
+            "longestJob": counts.longest_job,
             "isSolid": app.is_solid,
             "wantsSolid": app.wants_solid,
             "solid": app.solid.as_ref().map(crate::solid::Solid::numbers),
@@ -105,6 +113,19 @@ impl Handle {
     #[wasm_bindgen(js_name = hurryAutosave)]
     pub fn hurry_autosave(&self) -> Result<(), JsValue> {
         self.app()?.hurry_autosave();
+        Ok(())
+    }
+
+    /// Lets the next job of the thread end in an `error` or a `panic`.
+    #[wasm_bindgen(js_name = breakThread)]
+    pub fn break_thread(&self, how: &str) -> Result<(), JsValue> {
+        let mut app = self.app()?;
+        let ticker = app.ticker.as_mut().ok_or("there is no thread")?;
+        ticker.fault = Some(match how {
+            "error" => Fault::Error,
+            "panic" => Fault::Panic,
+            _ => return Err("no such fault".into()),
+        });
         Ok(())
     }
 

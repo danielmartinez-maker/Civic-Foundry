@@ -130,7 +130,7 @@ mod tests {
     }
 
     fn text(city: &City, cell: usize) -> String {
-        super::super::cell(&mut city.clone(), cell).lines.join("\n")
+        super::super::cell(city, cell).lines.join("\n")
     }
 
     #[test]

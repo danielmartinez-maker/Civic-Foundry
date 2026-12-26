@@ -21,8 +21,8 @@ use crate::numbers::{fixed, whole};
 /// Kinds of households that are named in the first row.
 const KINDS_SHOWN: usize = 3;
 
-pub fn html(city: &mut City) -> String {
-    let units = city.units();
+pub fn html(city: &City) -> String {
+    let units = city.homes();
     let mut rows = people_rows(city);
     rows.extend(market_rows(city));
     rows.extend(tenure_rows(city));

@@ -14,6 +14,17 @@ test("desktop host loads local content with hardened BrowserWindow settings", as
   assert.match(source, /will-navigate/);
 });
 
+test("the page can share memory with the thread for ticks", async () => {
+  const source = await text("desktop/main.mjs");
+  assert.match(
+    source,
+    /appendSwitch\("enable-features", "SharedArrayBuffer"\)/,
+  );
+  // Cities are kept under the address of the page, so it must stay the same.
+  assert.match(source, /loadFile\(/);
+  assert.match(source, /&& hasThread/);
+});
+
 test("package metadata exposes the desktop dependency and launch script", async () => {
   const packageJson = JSON.parse(await text("package.json"));
 

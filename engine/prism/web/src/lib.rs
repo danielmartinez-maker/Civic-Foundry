@@ -11,6 +11,8 @@ mod hud;
 mod inspector;
 mod layers;
 mod map;
+#[cfg(any(test, target_feature = "atomics"))]
+mod memory;
 mod menu;
 mod page;
 mod preview;
@@ -21,17 +23,25 @@ mod slots;
 mod solid;
 mod sound;
 mod storage;
+mod ticks;
 mod transit;
 
 use prism_city::city::City;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 
+#[cfg(target_feature = "atomics")]
+#[global_allocator]
+static MEMORY: memory::Memory = memory::Memory::new();
+
 #[wasm_bindgen(start)]
 pub fn start() -> Result<(), JsValue> {
+    // This only runs on the page, but the thread for ticks has the same hook.
     std::panic::set_hook(Box::new(|panic| {
         web_sys::console::error_1(&panic.to_string().into());
-        hud::show_stopped();
+        if web_sys::window().is_some() {
+            hud::show_stopped();
+        }
     }));
     let root: web_sys::Element = page::find("#app").ok_or("no place for the game")?;
     reading::Reading::kept().show();

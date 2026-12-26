@@ -7,6 +7,7 @@ use prism_city::city::City;
 use prism_domain::world::raster::TerrainRaster;
 use prism_game::alerts;
 use prism_game::overlays::{Layer, View};
+use prism_game::pace::{Pace, Thread, Turn};
 use prism_game::panels::economy;
 use prism_game::panels::housing::Sample;
 use prism_game::scene::camera::{Lay, Point};
@@ -22,7 +23,7 @@ use web_sys::{HtmlCanvasElement, HtmlElement, HtmlImageElement, MediaQueryList};
 
 use crate::events;
 use crate::gl::Painter;
-use crate::hud::{BROKEN, Messages, Mood};
+use crate::hud::{BROKEN, Messages, Mood, THREAD_BROKEN};
 use crate::inspector::Offers;
 use crate::layers::{Drawn, Fabric};
 use crate::map::{Cell, Gesture};
@@ -34,21 +35,22 @@ use crate::slots::{self, Slots};
 use crate::solid::Solid;
 use crate::sound::Sound;
 use crate::storage::{self, Storage};
+use crate::ticks::{Landing, Shown, Ticker};
 
 /// The longest time between two frames that the city catches up on.
 const LONGEST_FRAME_MS: f64 = 250.0;
-/// At normal speed.
-const TICKS_PER_MS: f64 = 0.01;
 const TICKS_PER_ROUND: u64 = 10;
 
 pub struct App {
-    pub city: City,
+    pub city: Shown,
+    /// The thread for ticks, if there is one.
+    pub ticker: Option<Ticker>,
+    /// When ticks are played, and where.
+    pub pace: Pace,
     pub show: Show,
     pub painter: Painter,
     pub canvas: HtmlCanvasElement,
     still: Option<MediaQueryList>,
-    /// Ticks that passed but were not simulated yet.
-    pub due: f64,
     last_frame_ms: f64,
     /// Changes whenever the player changed the city.
     pub edits: u64,
@@ -135,12 +137,13 @@ pub type Shared = Rc<RefCell<App>>;
 pub fn start(city: City) -> Result<(), JsValue> {
     let canvas: HtmlCanvasElement = page::find("#world").ok_or("no map on the page")?;
     let app = App {
-        city,
+        city: Shown::new(city),
+        ticker: Ticker::start(),
+        pace: Pace::default(),
         show: Show::rich(),
         painter: Painter::new(canvas.clone())?,
         canvas,
         still: page::window().match_media("(prefers-reduced-motion: reduce)")?,
-        due: 0.0,
         last_frame_ms: now(),
         edits: 0,
         needs_frame: true,
@@ -339,17 +342,20 @@ impl App {
     }
 
     fn frame(&mut self, time: f64) {
-        let passed = (time - self.last_frame_ms).clamp(0.0, LONGEST_FRAME_MS);
+        let last_frame_ms = time - self.last_frame_ms;
         self.last_frame_ms = time;
         self.play_sounds(time);
         if self.is_broken {
             return;
         }
-        if self.city.speed() > 0.0 && !menu::is_menu_open() {
-            self.due += passed * TICKS_PER_MS * self.city.speed();
-            if self.due >= 1.0 && !self.run_ticks() {
-                return;
-            }
+        let is_running = self.is_running();
+        if is_running {
+            let passed = last_frame_ms.clamp(0.0, LONGEST_FRAME_MS);
+            self.pace.pass(passed, self.city.speed(), self.thread());
+        }
+        self.take_ticks(is_running);
+        if is_running && !self.run_ticks(last_frame_ms) {
+            return;
         }
         self.choose_map();
         self.draw(time);
@@ -361,6 +367,10 @@ impl App {
         self.tell_of_trouble();
         self.show_news();
         self.show_preview(time);
+    }
+
+    fn is_running(&self) -> bool {
+        self.city.speed() > 0.0 && !menu::is_menu_open()
     }
 
     /// Writes what follows from the city alone. Ticks and edits are all that change it, and
@@ -380,22 +390,75 @@ impl App {
         self.show_undo();
     }
 
-    /// Whether all went well.
-    fn run_ticks(&mut self) -> bool {
-        while self.due >= 1.0 {
-            self.due -= 1.0;
-            if let Err(error) = self.city.step() {
-                web_sys::console::error_1(&format!("A tick failed: {error:?}").into());
-                self.is_broken = true;
-                self.due = 0.0;
-                self.set_speed(0.0);
-                self.say(BROKEN, Mood::Bad);
-                return false;
+    /// Shows what the thread made since the last frame.
+    fn take_ticks(&mut self, is_running: bool) {
+        let Some(ticker) = &mut self.ticker else {
+            return;
+        };
+        let has_job = ticker.has_job();
+        match ticker.take(&mut self.city, is_running) {
+            Ok(None) => {}
+            Ok(Some(Landing::Refused { was_edited })) => {
+                self.pace.refused(was_edited);
+            }
+            Ok(Some(Landing::Played { played })) => {
+                self.pace.landed(played);
+                self.follow_ticks();
+            }
+            Err(error) => {
+                web_sys::console::error_1(&format!("The thread for ticks: {error}").into());
+                self.ticker = None;
+                self.pace.restart();
+                // Otherwise nothing is lost, and the page goes on alone.
+                if has_job {
+                    self.set_speed(0.0);
+                    self.say(THREAD_BROKEN, Mood::Bad);
+                }
             }
         }
+    }
+
+    /// Plays the ticks that are due, or lets the thread do it. Whether all went well.
+    fn run_ticks(&mut self, last_frame_ms: f64) -> bool {
+        let mut has_played = false;
+        loop {
+            match self.pace.next(self.thread(), last_frame_ms) {
+                Turn::Wait => break,
+                Turn::Send(order) => {
+                    let Some(ticker) = &mut self.ticker else {
+                        break;
+                    };
+                    if let Err(error) = ticker.begin(&self.city, order) {
+                        web_sys::console::error_1(&error);
+                        self.ticker = None;
+                    }
+                }
+                Turn::Here => {
+                    if let Err(error) = self.city.step() {
+                        web_sys::console::error_1(&format!("A tick failed: {error:?}").into());
+                        self.is_broken = true;
+                        self.pace.restart();
+                        self.set_speed(0.0);
+                        self.say(BROKEN, Mood::Bad);
+                        return false;
+                    }
+                    has_played = true;
+                }
+            }
+        }
+        if has_played {
+            self.follow_ticks();
+        }
+        true
+    }
+
+    pub fn thread(&self) -> Thread {
+        self.ticker.as_ref().map_or(Thread::None, Ticker::thread)
+    }
+
+    fn follow_ticks(&mut self) {
         self.tell_of_crashes();
         self.follow_works();
-        true
     }
 
     /// Writes the panels that follow the city, but not with every tick.
@@ -438,7 +501,7 @@ impl App {
             selected: self.selected,
             path: &self.path,
             speed: self.city.speed(),
-            tick_share: self.due,
+            tick_share: self.pace.share(),
             now_ms: time,
             is_still: self.is_still(),
             screen: Point::new(width, height),
