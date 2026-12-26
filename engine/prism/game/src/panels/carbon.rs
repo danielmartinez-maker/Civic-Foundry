@@ -43,8 +43,25 @@ pub fn footprint(city: &City) -> String {
 pub fn clean_power(city: &City) -> String {
     let share = city.carbon().clean_share();
     // Wind parks and solar parks of the city are clean already.
-    let dirty = f64::max(0.0, city.supply().power.served - city.own_clean_power());
+    let served = city.supply().power.served;
+    let own = city.own_clean_power();
+    let dirty = f64::max(0.0, served - own);
     let cost = |share| money(clean_power_cost(dirty, share));
+    if served <= 0.0 {
+        return "No power is being supplied. There is no additional clean-power cost.".to_owned();
+    }
+    if dirty <= 0.0 {
+        return "All supplied power is from the city's wind and sun. No additional clean power is needed.".to_owned();
+    }
+    if own > 0.0 {
+        let total = (own + dirty * share) / served;
+        return format!(
+            "{} of supplied power is clean, including city generation. The city buys {} of the remaining power as clean power, for about {} more each month.",
+            percent(total),
+            percent(share),
+            cost(share)
+        );
+    }
     if share == 0.0 {
         return format!(
             "All power is from the usual fuel. A quarter of clean power would cost about {} more each month, and all of it {}.",
@@ -163,5 +180,37 @@ mod tests {
             why_not(refusal),
             "The city can leave the agreement in 10 months."
         );
+    }
+}
+
+#[cfg(test)]
+mod dec26_audit {
+    use super::*;
+    use prism_city::{renewables::Source, utilities::UtilityKind};
+    #[test]
+    fn all_renewable_power_is_not_conventional() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..50 {
+            city.step().unwrap();
+        }
+        city.treasury.credit(1e6, "test".into());
+        let all: Vec<_> = city
+            .utilities()
+            .of_kind(UtilityKind::Power)
+            .into_iter()
+            .map(|s| s.cell)
+            .collect();
+        assert_eq!(city.own_clean_power(), 0.0);
+        for cell in all {
+            city.change_source(cell, Source::Wind).unwrap();
+        }
+        for _ in 0..50 {
+            city.step().unwrap();
+        }
+        assert!(city.own_clean_power() > 0.0);
+        assert!(footprint(&city).contains("100%"));
+        assert!(clean_power(&city).contains("All supplied power is from the city's wind and sun"));
+        city.set_clean_power(0.25).unwrap();
+        assert!(clean_power(&city).contains("All supplied power is from the city's wind and sun"));
     }
 }

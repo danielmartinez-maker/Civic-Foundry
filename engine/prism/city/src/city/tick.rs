@@ -158,7 +158,7 @@ impl City {
     /// Rates the utilities, and finds out what services have to know.
     fn round_input(&mut self) -> RoundInput {
         let consumers = self.consumers();
-        self.rate_utilities(&consumers);
+        let water = self.rate_utilities(&consumers);
         let jobs = self.economy.employment();
         RoundInput {
             people: People {
@@ -168,7 +168,7 @@ impl City {
             },
             elementary_pupils: self.households.pupils().into_iter().collect(),
             water: {
-                let water = self.plan_water(&consumers).buildings.into_iter();
+                let water = water.buildings.into_iter();
                 water
                     .map(|building| (building.cell, building.ratio))
                     .collect()

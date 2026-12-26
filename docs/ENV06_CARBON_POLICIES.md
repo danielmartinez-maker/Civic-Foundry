@@ -22,3 +22,5 @@ The city can also make clean power itself, with [wind and solar parks](ENV06_WIN
 **Saves.** An optional field, without a new format. See [the save format](SAVE_FORMAT.md#carbon).
 
 **Not there yet.** Emissions of heating, factories and waste, the power that trams use, air quality, effects on the climate, and taxes on emissions of firms. Lenders do not count what the region pays as income.
+
+The clean-power policy percentage applies only to the supplied power not already provided by municipal wind or solar. The carbon panel distinguishes that purchase from the total clean fraction and reports no supply or no necessary supplement separately.
