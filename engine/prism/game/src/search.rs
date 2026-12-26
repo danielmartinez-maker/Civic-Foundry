@@ -454,6 +454,9 @@ fn places(city: &City) -> BTreeMap<&'static str, BTreeSet<usize>> {
     for (cell, _) in city.shelters().list() {
         add(label(Tool::Shelter), cell);
     }
+    for cell in city.public_homes().list() {
+        add("City homes", cell);
+    }
     for it in city.transit().stops().values() {
         add(label(Tool::Stop(it.kind)), it.cell);
     }

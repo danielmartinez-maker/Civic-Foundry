@@ -9,6 +9,7 @@ use serde::Deserialize;
 
 use crate::building_types::{Definition, Intensity};
 use crate::lots::lot_cell;
+use crate::public_homes;
 use crate::rent_assistance::{Help, aid};
 
 pub use prism_domain::households::{Band, Tenure};
@@ -204,6 +205,14 @@ impl Room {
         }
     }
 
+    /// In a building of the city, where nobody can buy a home.
+    pub fn of_public(definition: &Definition) -> Self {
+        Self {
+            renter: f64::from(definition.resident_capacity),
+            owner: 0.0,
+        }
+    }
+
     pub fn of_tenure(&self, tenure: Tenure) -> f64 {
         match tenure {
             Tenure::Renter => self.renter,
@@ -223,9 +232,26 @@ pub struct Offer {
     /// What the city pays of it for people with low incomes.
     aid: f64,
     quality: f64,
+    /// Whether the city owns the building.
+    is_public: bool,
 }
 
 impl Offer {
+    /// The city only lets people with low incomes into its homes.
+    pub fn is_open_to(&self, band: Band) -> bool {
+        !self.is_public || band == Band::Lower
+    }
+
+    /// How well those who can live there can afford it, from 0 to 1.
+    pub(crate) fn fairness(&self) -> f64 {
+        if self.is_public {
+            return self.affordability(Band::Lower);
+        }
+        clamp01(BANDS.iter().fold(0.0, |sum, &band| {
+            sum + BandProfile::of(band).share * self.affordability(band)
+        }))
+    }
+
     /// What people of a band pay each month.
     pub fn cost_for(&self, band: Band) -> f64 {
         match band {
@@ -314,14 +340,16 @@ impl Market {
         interest_rate: f64,
         buildings: Vec<(Address, &'static Definition, Quote)>,
     ) -> Result<Self, InvalidMarket> {
-        Self::with_aid(interest_rate, buildings, Help::None)
+        Self::with_aid(interest_rate, buildings, Help::None, |_| false)
     }
 
-    /// The city helps people with low incomes to pay their rent.
+    /// The city helps people with low incomes to pay their rent, and owns the buildings in
+    /// some cells.
     pub fn with_aid(
         interest_rate: f64,
         buildings: Vec<(Address, &'static Definition, Quote)>,
         help: Help,
+        is_public: impl Fn(usize) -> bool,
     ) -> Result<Self, InvalidMarket> {
         let is_price = |value: f64| value.is_finite() && value >= 0.0;
         let mut buildings = buildings;
@@ -338,20 +366,27 @@ impl Market {
         let purchases: Vec<_> = buildings.iter().map(|(.., quote)| worth(quote)).collect();
         let offers = buildings.iter().zip(&purchases);
         let offers = offers.flat_map(|((address, definition, quote), purchase)| {
-            let room = Room::of(definition);
+            let is_public = is_public(address.cell);
+            let (room, rent) = if is_public {
+                let rent = f64::min(quote.asking_rent, public_homes::RENT);
+                (Room::of_public(definition), rent)
+            } else {
+                (Room::of(definition), quote.asking_rent)
+            };
             TENURES.map(|tenure| Offer {
                 address: *address,
                 tenure,
                 capacity: room.of_tenure(tenure),
                 monthly_cost: match tenure {
-                    Tenure::Renter => quote.asking_rent,
+                    Tenure::Renter => rent,
                     Tenure::Owner => purchase.monthly_cost,
                 },
                 aid: match tenure {
-                    Tenure::Renter => aid(help, quote.asking_rent),
+                    Tenure::Renter => aid(help, rent),
                     Tenure::Owner => 0.0,
                 },
                 quality: quote.quality.score(),
+                is_public,
             })
         });
         let offers: Vec<_> = offers.collect();
@@ -397,7 +432,10 @@ impl Market {
 
 fn rank(offers: &[Offer], band: Band, wanted: Tenure) -> Vec<(f64, usize)> {
     let scores = offers.iter().map(|offer| offer.score(band, wanted));
-    let mut ranked: Vec<_> = scores.zip(0..).collect();
+    let scores = scores.zip(0..);
+    let mut ranked: Vec<_> = scores
+        .filter(|&(_, at)| offers[at].is_open_to(band))
+        .collect();
     ranked.sort_by(|(a_score, a), (b_score, b)| {
         let best_first = b_score.total_cmp(a_score);
         best_first.then_with(|| {

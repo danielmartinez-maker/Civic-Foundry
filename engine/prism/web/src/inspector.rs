@@ -9,8 +9,8 @@ use prism_domain::parking::CurbRule;
 use prism_domain::transit::StopKind;
 use prism_game::inspect::editors::{self, EarthworksDraft, SIGNAL_FIELDS};
 use prism_game::inspect::{
-    self, Inspection, college, controls, festival, journey, library, parcel, property, shelter,
-    stadium,
+    self, Inspection, college, controls, festival, journey, library, parcel, property,
+    public_homes, shelter, stadium,
 };
 use prism_game::panels::escape;
 use prism_game::panels::transit::transfers;
@@ -187,6 +187,7 @@ impl App {
         html += &college::courses(&self.city, at);
         html += &library::hours(&self.city, at);
         html += &shelter::beds(&self.city, at);
+        html += &public_homes::form(&self.city, at);
         let services = self.city.services();
         if let Some(service) = services.at(at).map(|it| &services.list()[it]) {
             let quotes = [Asset::Building, Asset::Fleet].map(|asset| service.renewal(asset));
@@ -382,6 +383,10 @@ impl App {
             let Ok(beds) = beds else { return };
             let result = self.city.set_shelter_beds(at, beds);
             self.after_edit(shelter::changed(beds, result), &[BEDS]);
+        } else if name == "public-homes-build" {
+            let kind = page::value(r#"[data-testid="public-homes-kind"]"#);
+            let result = self.city.build_public_homes(at, &kind);
+            self.after_edit(public_homes::built(result), &[]);
         } else if name == "alternate-feeder-toggle" {
             self.switch_feeder(at);
         } else if action == "apply-signal-timing" {

@@ -10,6 +10,7 @@ use prism_city::property::units::Units;
 use prism_domain::households::HouseholdKind;
 use prism_domain::js_math::round;
 
+use super::public_homes;
 use crate::numbers::{fixed, grouped, whole};
 use crate::panels::housing::blocker_name;
 use crate::panels::opinion::verdict;
@@ -36,12 +37,15 @@ pub fn lines(city: &mut City, cell: usize, definition: &Definition) -> Vec<Strin
     let opinion = city.public_opinion().homes;
     let opinion = opinion.iter().find(|it| it.0 == cell);
     lines.extend(opinion.map(|it| format!("Approval of the city: {}", verdict(&it.1))));
+    let is_public = city.public_homes().is_at(cell);
     let offer = |tenure| city.market().offer(units.address, tenure);
     if let (Some(rental), Some(owned)) = (offer(Tenure::Renter), offer(Tenure::Owner)) {
-        lines.extend([
-            format!("Asking rent: {}", money(rental.monthly_cost)),
-            format!("Owner monthly cost: {}", money(owned.monthly_cost)),
-        ]);
+        lines.push(format!("Asking rent: {}", money(rental.monthly_cost)));
+        lines.push(if is_public {
+            public_homes::money(city, cell, definition)
+        } else {
+            format!("Owner monthly cost: {}", money(owned.monthly_cost))
+        });
     }
     lines.extend(rent_assistance::at(city, units.address));
     lines.push(super::park::nearby(city, cell));
@@ -49,6 +53,10 @@ pub fn lines(city: &mut City, cell: usize, definition: &Definition) -> Vec<Strin
     lines.extend(households(city, cell));
     lines.extend(people(&city.people_in(cell)));
     lines.extend(stock(city, cell, definition, &units));
+    if is_public {
+        // Nobody can buy or replace it.
+        return lines;
+    }
     lines.extend(property(city, cell, &units));
     let (pressure, decision) = city.prospects(cell);
     lines.extend([
