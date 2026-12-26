@@ -209,6 +209,11 @@ pub struct Surroundings<'a> {
 }
 
 impl Surroundings<'_> {
+    fn closed_to_cars(&self, way: usize) -> bool {
+        let effect = self.effects[way];
+        effect.is_closed() || effect.has_no_lanes
+    }
+
     /// What a vehicle pays when it leaves a carriageway.
     fn toll(&self, way: usize, vehicle: &Vehicle) -> f64 {
         self.tolls
@@ -348,6 +353,17 @@ impl Traffic {
     ) -> f64 {
         self.fail_lost(junctions, tick);
         for vehicle in &mut self.vehicles {
+            if vehicle.is_queued {
+                // A closure may have begun since this vehicle joined the queue.
+                // Withdraw its turn request before the junction can release it.
+                // It waits on its current carriageway and may divert or rejoin
+                // the queue when a way opens.
+                let next = way(network, &vehicle.cells[vehicle.at + 1..]);
+                if around.closed_to_cars(next) {
+                    junctions.remove(&vehicle.id);
+                    vehicle.is_queued = false;
+                }
+            }
             vehicle.delay += u64::from(vehicle.is_queued);
         }
         let mut tolls = self.pass_junctions(network, junctions, tick, around);
@@ -382,6 +398,15 @@ impl Traffic {
                 arrived.push(index);
                 continue;
             };
+            let next_way = network
+                .way_through([vehicle.through(), next])
+                .expect("the route follows existing streets");
+            if around.closed_to_cars(next_way) {
+                // Do not cross into a closed street or pay the exit toll yet.
+                vehicle.progress = ticks;
+                vehicle.delay += 1;
+                continue;
+            }
             if network.leaving(to).len() <= STREETS_WITHOUT_QUEUE {
                 tolls += around.toll(way, vehicle);
                 vehicle.move_on();
