@@ -166,7 +166,7 @@ mod tests {
         let text = protected(city.protect(home));
         assert_eq!(text.unwrap(), "The building is protected.");
         assert!(form(&city, home).contains("End protection"));
-        let lines = inspect::cell(&mut city, home).lines.join("\n");
+        let lines = inspect::cell(&city, home).lines.join("\n");
         assert!(lines.contains("Heritage: protected\n"), "{lines}");
         assert!(
             lines.contains("Protected buildings: 1 nearby, worth 25%"),
