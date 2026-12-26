@@ -353,6 +353,7 @@ impl City {
                 affordability: state.affordability_score,
                 has_stake: self.developers.has_stake(state.cell)
                     || self.public_homes.is_at(state.cell),
+                is_protected: self.heritage.at(state.cell).is_some(),
                 now: plot.on_lot(now),
                 options,
             })

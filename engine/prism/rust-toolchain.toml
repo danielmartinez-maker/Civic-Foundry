@@ -1,4 +1,5 @@
 [toolchain]
 channel = "1.98.0"
-components = ["clippy", "rustfmt"]
+# The module with a thread has a standard library of its own, made from `rust-src`.
+components = ["clippy", "rust-src", "rustfmt"]
 targets = ["wasm32-unknown-unknown"]

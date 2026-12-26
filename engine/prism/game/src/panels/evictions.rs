@@ -83,7 +83,7 @@ mod tests {
         let mut cells = units.iter().map(|it| it.address.cell);
         let cell = cells.find(|&cell| city.arrears(Some(cell), EXAMPLE).behind > 0.0);
         let cell = cell.expect("someone is behind");
-        let lines = crate::inspect::cell(&mut city, cell).lines.join("\n");
+        let lines = crate::inspect::cell(&city, cell).lines.join("\n");
         assert!(lines.contains("Behind with the rent: "), "{lines}");
 
         city.rule_evictions(Some(Rule::SixMonths));

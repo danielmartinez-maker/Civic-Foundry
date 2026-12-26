@@ -15,11 +15,20 @@ const SMOKE_TIMEOUT_MS = 30_000;
 // Laptops often have a second, faster graphics card, which 3D needs.
 app.commandLine.appendSwitch("force_high_performance_gpu");
 
+// Ticks run on a thread that shares memory with the page. Web servers allow that with headers, but
+// the game opens from its file, and cities are kept under that address. The page loads only our own
+// files, so nobody else gets more than before.
+app.commandLine.appendSwitch("enable-features", "SharedArrayBuffer");
+
 const root = fileURLToPath(new URL("..", import.meta.url));
 
-/** Whether the game has the pictures it needs and has drawn the map with them. */
-function isReady({ canvas, controls, sheets, isLoading, frames }) {
-  return canvas && controls > 0 && sheets > 0 && !isLoading && frames > 0;
+/**
+ * Whether the game has the pictures it needs, has drawn the map with them, and has a thread for
+ * ticks.
+ */
+function isReady({ canvas, controls, sheets, isLoading, frames, hasThread }) {
+  const isDrawn = sheets > 0 && !isLoading && frames > 0;
+  return canvas && controls > 0 && isDrawn && hasThread;
 }
 
 /**
@@ -37,6 +46,7 @@ function runSmoke(window) {
     sheets: 0,
     isLoading: true,
     frames: 0,
+    hasThread: false,
   };
   let finished = false;
   let timer;
@@ -63,13 +73,14 @@ function runSmoke(window) {
     try {
       state = await window.webContents.executeJavaScript(`(() => {
         const game = window.__civicApp;
-        const { sheets = 0, isLoading = true, frames = 0 } = game ? JSON.parse(game.state()) : {};
+        const { sheets = 0, isLoading = true, frames = 0, hasThread = false } = game ? JSON.parse(game.state()) : {};
         return {
           canvas: !!document.querySelector('canvas'),
           controls: document.querySelectorAll('[data-testid]').length,
           sheets,
           isLoading,
           frames,
+          hasThread,
         };
       })()`);
     } catch (error) {

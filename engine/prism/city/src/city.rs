@@ -54,6 +54,7 @@ use crate::floods::{FloodBarriers, InvalidFloodBarriers};
 use crate::flu::{Flu, InvalidFlu};
 use crate::goals::{Goals, InvalidGoals};
 use crate::grants::{Grants, InvalidGrants};
+use crate::heritage::{Heritage, HeritageAccess, InvalidHeritage};
 use crate::homes::{Address, Band, LivingQuality, Market, Quote, Room};
 use crate::hotels::{HotelKind, Hotels, InvalidHotels, spending};
 use crate::households::{Households, InvalidHouseholds};
@@ -133,6 +134,7 @@ pub mod founding;
 mod goals;
 mod grants;
 mod heat_waves;
+mod heritage;
 pub mod insight;
 mod libraries;
 pub mod on_street;
@@ -280,6 +282,8 @@ pub enum CityError {
     Wealth = 49,
     /// Rents under a limit that cannot be, or of buildings that cannot be.
     RentLimit = 50,
+    /// Protection of something that is no finished building, or at a time that cannot be.
+    Heritage = 51,
 }
 
 impl From<P2AError> for CityError {
@@ -453,6 +457,12 @@ impl From<InvalidProfitTax> for CityError {
 impl From<InvalidRentLimit> for CityError {
     fn from(_: InvalidRentLimit) -> Self {
         Self::RentLimit
+    }
+}
+
+impl From<InvalidHeritage> for CityError {
+    fn from(_: InvalidHeritage) -> Self {
+        Self::Heritage
     }
 }
 
@@ -754,6 +764,8 @@ pub enum ClearRefusal {
     Nothing,
     /// Something beside the road would have none left.
     RequiredFrontage,
+    /// It is a protected building.
+    Protected,
     Survey(SurveyRefusal),
 }
 
@@ -800,6 +812,7 @@ pub struct City {
     profit_tax: ProfitTax,
     rent_assistance: RentAssistance,
     rent_limit: RentLimit,
+    heritage: Heritage,
     public_homes: PublicHomes,
     flu: Flu,
     goals: Goals,
@@ -1028,6 +1041,10 @@ impl City {
             let building = buildings.on_lots().get(&cell);
             building.is_some_and(|it| it.definition.zone == ZoneKind::Residential)
         })?;
+        let heritage = Heritage::load(saved.heritage, &world, saved.land.tick, |cell| {
+            let building = buildings.on_lots().get(&cell);
+            building.is_some_and(|it| it.status == LotBuildingStatus::Occupied)
+        })?;
         let room = |cell| room_at(&buildings, &public_homes, cell);
         let residents = match saved.people.housing.clone() {
             Some(housing) => Residents::load(housing, population, grid, room)?,
@@ -1125,6 +1142,7 @@ impl City {
             profit_tax,
             rent_assistance,
             rent_limit,
+            heritage,
             public_homes,
             flu,
             goals,
@@ -1271,6 +1289,9 @@ impl City {
 
     /// The parcels stay as they are.
     fn clear_building(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
+        if self.heritage.at(cell).is_some() {
+            return Err(ClearRefusal::Protected);
+        }
         let mut buildings = self.buildings.clone();
         let removed = buildings.remove(cell).ok_or(ClearRefusal::Nothing)?;
         let map_width = self.world.terrain().grid.width;
@@ -1892,6 +1913,15 @@ impl City {
         }
     }
 
+    /// What protected buildings are worth to people who live near them, from 0 to 1.
+    fn heritage_worth(&self, lot: &Lot, heritage: &HeritageAccess) -> f64 {
+        if lot.zone == ZoneKind::Residential {
+            heritage.worth_at(self.streets(), lot.cell)
+        } else {
+            0.0
+        }
+    }
+
     pub fn lot_conditions(
         &self,
         lot: &Lot,
@@ -1915,6 +1945,7 @@ impl City {
         )
         .with_parks(self.park_worth(lot, &leisure.parks))
         .with_library(self.library_worth(lot, &leisure.libraries))
+        .with_heritage(self.heritage_worth(lot, &leisure.heritage))
     }
 
     /// Works out what land and homes cost now.
@@ -2027,7 +2058,8 @@ impl City {
                 + self.college_upkeep()
                 + self.libraries.operating_cost()
                 + self.shelters.operating_cost()
-                + self.public_homes_upkeep(),
+                + self.public_homes_upkeep()
+                + self.heritage.settle(),
             transit: input.transit_cost,
             parks: self.parks.operating_cost(),
             climate_charge: climate.charge,

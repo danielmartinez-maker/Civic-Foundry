@@ -204,14 +204,14 @@ mod tests {
 
     #[test]
     fn players_see_where_the_water_is_and_where_it_could_get() {
-        let mut city = flooded();
+        let city = flooded();
         assert!(html(&city).contains("Street tiles in deep water"));
         let depths = city.flooded();
         let wet = |it: &(&usize, &f64)| *it.1 > DEEP;
         let road = |it: &(&usize, &f64)| city.roads().cells()[*it.0].is_some();
         let street = depths.iter().filter(wet).find(road).unwrap();
         let (cell, depth) = (*street.0, *street.1);
-        let lines = inspect::cell(&mut city, cell).lines.join("\n");
+        let lines = inspect::cell(&city, cell).lines.join("\n");
         let now = format!(
             "Under {} m of water now. The street is closed.",
             fixed(depth, 1)
@@ -252,7 +252,7 @@ mod tests {
         city.step().unwrap();
         assert!(city.is_flooded(cell));
         let text = "Crews begin once the water is gone.";
-        let lines = inspect::cell(&mut city, cell).lines.join("\n");
+        let lines = inspect::cell(&city, cell).lines.join("\n");
         assert!(lines.contains(text), "{lines}");
         assert!(inspect::controls::utility_care(&city, cell).contains(text));
         let alerts = alerts(&city);

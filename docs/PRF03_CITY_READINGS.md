@@ -29,7 +29,7 @@ The means for moving the map understate the gain, as more of the frames drew the
 
 ## What is left
 
-While a large city runs, more than half of the time goes to `City::step`, which holds up the page. No single part of it stands out. Frames there only get much faster if ticks run in a worker.
+While a large city runs, more than half of the time goes to `City::step`, which holds up the page. No single part of it stands out. Frames there only get much faster if ticks run in a worker, which they do since [PRF-03: ticks on a background thread](PRF03_BACKGROUND_TICKS.md).
 
 ## Verification
 

@@ -21,8 +21,8 @@ use crate::numbers::{fixed, whole};
 /// Kinds of households that are named in the first row.
 const KINDS_SHOWN: usize = 3;
 
-pub fn html(city: &mut City) -> String {
-    let units = city.units();
+pub fn html(city: &City) -> String {
+    let units = city.homes();
     let mut rows = people_rows(city);
     rows.extend(market_rows(city));
     rows.extend(tenure_rows(city));
@@ -271,6 +271,7 @@ fn redevelopment_rows(city: &City) -> [Row; 3] {
 pub fn blocker_name(verdict: Verdict) -> Option<&'static str> {
     Some(match verdict {
         Verdict::Admitted => return None,
+        Verdict::Protected => "Protected Building",
         Verdict::LowPressure => "Low Pressure",
         Verdict::UnplacedResidents => "Unplaced Residents",
         Verdict::ActiveCommitment => "Active Commitment",

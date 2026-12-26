@@ -29,6 +29,8 @@ pub struct Home {
     pub affordability: f64,
     /// Whether its developer still has money in it.
     pub has_stake: bool,
+    /// Nobody may replace it.
+    pub is_protected: bool,
     /// What the building that stands there would cost and earn now.
     pub now: Project,
     /// Only larger ones.
@@ -55,6 +57,7 @@ pub struct Pressure {
 #[serde(rename_all = "kebab-case")]
 pub enum Verdict {
     Admitted,
+    Protected,
     LowPressure,
     UnplacedResidents,
     ActiveCommitment,
@@ -135,7 +138,9 @@ pub fn plan(
                 || f64::max(0.0, spare_homes(home.cell) - reserved) >= needed
         };
         let project = best.after(pressure.demolition_cost + pressure.displacement_cost);
-        let verdict = if stock.homeless > 0.0 {
+        let verdict = if home.is_protected {
+            Verdict::Protected
+        } else if stock.homeless > 0.0 {
             Verdict::UnplacedResidents
         } else if pressure.pressure < LEAST_PRESSURE {
             Verdict::LowPressure
@@ -269,6 +274,7 @@ mod tests {
             lower_income_residents: 4.0,
             affordability: 1.0,
             has_stake: false,
+            is_protected: false,
             now: project(definition.id, 100_000.0),
             options: vec![project(definition.id, worth)],
         }
@@ -293,6 +299,18 @@ mod tests {
     fn a_home_stays_unless_the_gain_is_a_quarter_of_its_worth() {
         assert_eq!(verdict(home(24_900.0), &STOCK, 2.0), Verdict::LowPressure);
         assert_eq!(verdict(home(25_100.0), &STOCK, 2.0), Verdict::Admitted);
+    }
+
+    #[test]
+    fn a_protected_home_stays_whatever_the_gain() {
+        let protected = Home {
+            is_protected: true,
+            ..home(500_000.0)
+        };
+        let plan = plan(&[protected], &STOCK, &POLICY, |_| 2.0);
+        assert_eq!(plan.decisions[0].1, Verdict::Protected);
+        assert!(plan.projects.is_empty());
+        assert_eq!(plan.remaining_physical_capacity, STOCK.capacity);
     }
 
     #[test]

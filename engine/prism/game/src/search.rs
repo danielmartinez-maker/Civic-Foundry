@@ -493,6 +493,9 @@ fn places(city: &City) -> BTreeMap<&'static str, BTreeSet<usize>> {
     for cell in city.public_homes().list() {
         add("City homes", cell);
     }
+    for (cell, _) in city.heritage().list() {
+        add("Protected building", cell);
+    }
     for it in city.transit().stops().values() {
         add(label(Tool::Stop(it.kind)), it.cell);
     }

@@ -22,7 +22,7 @@ test("the game that players get is the one in Rust", { skip }, async (t) => {
   const files = {
     // Stands for Rust, and notes what it is asked to do.
     "bin/cargo": `#!/bin/sh
-echo "$1 $PWD $*" >> "${root}/cargo.log"
+echo "$1 $PWD unstable=$RUSTC_BOOTSTRAP $*" >> "${root}/cargo.log"
 case "$1" in run) for last; do :; done; echo module > "$last/prism_web.js";; esac
 `,
   };
@@ -44,13 +44,30 @@ case "$1" in run) for last; do :; done; echo module > "$last/prism_web.js";; esa
   assert.equal(await made("styles.css"), "next css");
   assert.equal(await made("assets/atlases/fixture.png"), "fixture atlas");
   const steps = await readFile(join(root, "cargo.log"), "utf8");
-  assert.match(steps, /^build .*engine\/prism .*\nrun .*engine\/prism .*\n$/);
-  // The bundler must read what this build wrote, whatever folder Cargo is set to use.
-  const [, folder] = /--target-dir (\S+)/.exec(steps) ?? [];
-  assert.equal(folder, join(root, "engine/prism/target"));
-  assert.ok(
-    steps.includes(`${folder}/wasm32-unknown-unknown/release/prism_web.wasm`),
+  const lines = steps.trimEnd().split("\n");
+  assert.deepEqual(
+    lines.map((line) => line.split(" ")[0]),
+    ["build", "run", "build", "run"],
   );
+  for (const line of lines) assert.match(line, /engine\/prism unstable=/);
+  // The bundler must read what this build wrote, whatever folder Cargo is set to use.
+  const own = join(root, "engine/prism/target");
+  const wasm = "wasm32-unknown-unknown/release/prism_web.wasm";
+  for (const [at, folder] of [own, join(own, "threads")].entries()) {
+    assert.ok(lines[at * 2].includes(`--target-dir ${folder}`));
+    assert.ok(lines[at * 2 + 1].includes(`${folder}/${wasm}`));
+  }
+  // Only the module with a thread needs what Rust calls unstable.
+  assert.deepEqual(
+    lines.map((line) => line.includes("unstable=1")),
+    [false, false, true, false],
+  );
+  assert.deepEqual(
+    lines.map((line) => line.includes("-Z build-std=panic_abort,std")),
+    [false, false, true, false],
+  );
+  assert.equal(await made("game/threads/prism_web.js"), "module\n");
+  assert.equal(await made("game/ticks.js"), "fixture ticks");
 });
 
 test("says what is missing without Rust", async (t) => {
@@ -70,6 +87,7 @@ async function fixture(t, { previous, failure }) {
   const files = {
     "engine/prism/web/index.html": "next release",
     "engine/prism/web/start.js": "fixture start",
+    "engine/prism/web/ticks.js": "fixture ticks",
     "engine/prism/web/styles.css": "next css",
     "engine/prism/web/workspace.css": "next workspace",
     "node_modules/@fontsource-variable/big-shoulders-display/files/big-shoulders-display-latin-wght-normal.woff2":
@@ -339,7 +357,7 @@ export class BrowserWindow extends EventEmitter{
     super();
     Object.assign(this.webContents,{
       setWindowOpenHandler:()=>{},isLoadingMainFrame:()=>false,
-      executeJavaScript:async()=>({canvas:true,controls:1,sheets:3,isLoading:false,frames:1})
+      executeJavaScript:async()=>({canvas:true,controls:1,sheets:3,isLoading:false,frames:1,hasThread:true})
     });
   }
   show(){state.shown++}
@@ -384,7 +402,10 @@ for (const smoke of [false, true]) {
       const result = stdout.match(/^CF_PLATFORM_RESULT (.+)$/m)?.[1];
       assert.ok(result, stdout);
       const state = JSON.parse(result);
-      assert.deepEqual(state.switches, ["force_high_performance_gpu"]);
+      assert.deepEqual(state.switches, [
+        "force_high_performance_gpu",
+        "enable-features",
+      ]);
 
       if (smoke) {
         assert.deepEqual(state.dialogs, []);

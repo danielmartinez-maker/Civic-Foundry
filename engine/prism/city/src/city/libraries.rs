@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use super::{City, PlaceRefusal};
 use crate::festivals::{Draw, audience};
+use crate::heritage::HeritageAccess;
 use crate::libraries::{
     CONSTRUCTION_COST, Hours, LABEL, Libraries, LibraryAccess, NoLibrary, VISITING,
 };
@@ -15,6 +16,7 @@ use crate::travel::Gathering;
 pub struct Leisure {
     pub parks: ParkAccess,
     pub libraries: LibraryAccess,
+    pub heritage: HeritageAccess,
 }
 
 impl City {
@@ -28,11 +30,12 @@ impl City {
         LibraryAccess::of(&self.libraries, self.streets(), upkeep)
     }
 
-    /// Who has which parks and libraries nearby now.
+    /// Who has which parks, libraries and protected buildings nearby now.
     pub fn leisure(&self) -> Leisure {
         Leisure {
             parks: self.park_access(),
             libraries: self.library_access(),
+            heritage: self.heritage_access(),
         }
     }
 

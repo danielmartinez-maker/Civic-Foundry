@@ -7,7 +7,7 @@ use prism_domain::buildings::LotBuildingStatus;
 use prism_domain::compat::city_save::Issue;
 
 use super::ground::position;
-use super::{Inspection, business, ground, homes, project, public_homes};
+use super::{Inspection, business, ground, heritage, homes, project, public_homes};
 use crate::numbers::{dollars, fixed, whole};
 use crate::panels::flu;
 use crate::panels::rows::capitalized;
@@ -17,7 +17,7 @@ fn percent(share: f64) -> String {
     whole(share * 100.0) + "%"
 }
 
-pub fn building(city: &mut City, cell: usize) -> Inspection {
+pub fn building(city: &City, cell: usize) -> Inspection {
     let building = &city.buildings().on_lots()[&cell];
     let definition = building.definition;
     let zone = definition.zone;
@@ -26,6 +26,7 @@ pub fn building(city: &mut City, cell: usize) -> Inspection {
 
     let mut lines = vec![format!("Status: {status}")];
     lines.extend(public_homes::owner(city, cell));
+    lines.extend(heritage::status(city, cell));
     lines.extend(project::lines(city, cell));
     lines.extend(business::lines(city, cell));
     if is_used && zone == ZoneKind::Residential {
@@ -217,13 +218,13 @@ mod tests {
             .iter()
             .find(|it| city.households().people_at(it.cell) > 0.0);
         let home = home.unwrap().cell;
-        let bill = |city: &mut City| {
+        let bill = |city: &City| {
             let lines = building(city, home).lines;
             lines.into_iter().find(|it| it.starts_with("Water bill:"))
         };
-        assert_eq!(bill(&mut city), None);
+        assert_eq!(bill(&city), None);
         city.set_water_price(1.0).unwrap();
-        let line = bill(&mut city).unwrap();
+        let line = bill(&city).unwrap();
         let monthly = city.water_bill(home).unwrap().monthly;
         assert!(monthly > 0.0);
         assert!(line.contains(&dollars(monthly, 2)), "{line}");
