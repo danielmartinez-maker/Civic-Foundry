@@ -85,7 +85,7 @@ pub struct Surroundings<'a> {
     /// How long each carriageway takes, in ticks.
     pub costs: &'a [f64],
     /// Buildings in use, in the order of their names.
-    pub sites: &'a [Site],
+    pub sites: &'a dyn Fn() -> Vec<Site>,
     pub buildings: &'a Buildings,
     pub population: f64,
     /// How much more shops can sell because of visitors, from 1.
@@ -471,8 +471,9 @@ impl Economy {
         self.find_gateways(around.network, around.road_revision);
         self.move_trucks(tick, around, unload);
         if tick.is_multiple_of(TICKS_PER_SETTLEMENT) {
-            self.premises = premises(around.sites);
-            self.follow_buildings(around.sites, tick);
+            let sites = (around.sites)();
+            self.premises = premises(&sites);
+            self.follow_buildings(&sites, tick);
             // Those that open now are settled next time.
             let due = self.firms.values();
             let due = due.filter(|firm| firm.is_open() && firm.formation_tick < tick);
@@ -1770,7 +1771,7 @@ mod supplier_index_tests {
             groups: &groups,
             road_revision: 0,
             costs: &costs,
-            sites: &[],
+            sites: &Vec::new,
             buildings: &buildings,
             population: 0.0,
             visitor_spending: 1.0,

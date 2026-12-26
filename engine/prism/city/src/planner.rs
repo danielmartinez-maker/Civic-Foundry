@@ -12,7 +12,7 @@ use crate::network::{Network, PRIVATE_CAR, Turn};
 use crate::obstructions::Effect;
 use crate::responders::EMERGENCY_DELAY;
 use crate::routes::Candidate;
-use crate::signals::Control;
+use crate::signals::{Control, SignalTiming};
 use crate::traffic::STREETS_WITHOUT_QUEUE;
 use crate::travel::USUAL_MONEY_WEIGHT;
 
@@ -126,8 +126,19 @@ impl Queue {
 
     /// Whether someone is there at a time.
     fn is_busy(&self, at: f64) -> bool {
+        self.free_at(at) > at
+    }
+
+    // Signals and roundabout entries have separate queues. Only stop signs
+    // need to count how many approaches share a queue.
+    fn free_at(&self, at: f64) -> f64 {
+        if self.through.last().is_none_or(|&last| last <= at) {
+            return at;
+        }
         let count = self.arrivals.partition_point(|arrival| arrival.at <= at);
-        self.through[..count].last().is_some_and(|&free| free > at)
+        self.through[..count]
+            .last()
+            .map_or(at, |&free| at.max(free))
     }
 
     /// When those who are there before a time are through, and from how many carriageways
@@ -169,7 +180,9 @@ pub(crate) type Step = Option<(f64, f64)>;
 
 pub(crate) struct Planner<'a> {
     network: &'a Network,
-    junctions: &'a Junctions,
+    // Controls are fixed throughout a round of forecasts. Queues are not.
+    controls: Vec<Option<Control>>,
+    timings: Vec<SignalTiming>,
     effects: &'a [Effect],
     now: u64,
     /// What a traveler in a private car pays at the end of each carriageway, or nothing.
@@ -193,9 +206,22 @@ impl<'a> Planner<'a> {
         now: u64,
     ) -> Self {
         let places = network.junctions().len() + network.turns().len() + others.len();
+        let mut controls = Vec::with_capacity(network.junctions().len());
+        let mut timings = Vec::with_capacity(network.junctions().len());
+        for (at, junction) in network.junctions().iter().enumerate() {
+            let control = (network.leaving(at).len() > STREETS_WITHOUT_QUEUE)
+                .then(|| junctions.control(network, at));
+            controls.push(control);
+            timings.push(if control == Some(Control::Signal) {
+                junctions.timing(junction.cell)
+            } else {
+                SignalTiming::default()
+            });
+        }
         Self {
             network,
-            junctions,
+            controls,
+            timings,
             effects,
             now,
             tolls: &[],
@@ -270,12 +296,11 @@ impl<'a> Planner<'a> {
         let network = self.network;
         let Turn { from, kind, .. } = network.turns()[turn];
         let junction = network.carriageways()[from].to;
-        if !mover.queues || network.leaving(junction).len() <= STREETS_WITHOUT_QUEUE {
+        let Some(control) = self.controls[junction].filter(|_| mover.queues) else {
             return (at, None);
-        }
+        };
         let road = network.road_kind(from);
         let lane = road.lane_capacity() * self.effects[from].open_share / TICKS_PER_MINUTE;
-        let control = self.junctions.control(network, junction);
         let (place, rate) = match control {
             Control::Stop => (junction, lane * STOP_SHARE),
             Control::Roundabout => (self.entry(from), lane),
@@ -291,11 +316,13 @@ impl<'a> Planner<'a> {
         };
         let mut start = at;
         if !mover.has_siren {
-            let (free, approaches) = self.arrivals[place].wait(from, at);
-            start = free;
             if control == Control::Stop {
                 // Streets take turns, and none makes up for what the others leave.
+                let (free, approaches) = self.arrivals[place].wait(from, at);
                 arrival.work *= approaches as f64;
+                start = free;
+            } else {
+                start = self.arrivals[place].free_at(at);
             }
         }
         if control == Control::Stop {
@@ -309,7 +336,7 @@ impl<'a> Planner<'a> {
             arrival.work /= entry_share(others);
             return (start + arrival.work, Some((place, arrival)));
         }
-        let timing = self.junctions.timing(network.junctions()[junction].cell);
+        let timing = &self.timings[junction];
         let is_horizontal = network.is_horizontal(from);
         let now = self.now as f64;
         let through = timing.get_through(kind, is_horizontal, now + start, arrival.work) - now;
@@ -496,7 +523,8 @@ pub(crate) fn search(
             Some(way)
         }
     };
-    while let Some(candidate) = queue.pop() {
+    let mut continuation = None;
+    while let Some(candidate) = continuation.take().or_else(|| queue.pop()) {
         if candidate.expected() > limit {
             return None;
         }
@@ -519,7 +547,9 @@ pub(crate) fn search(
             }
             return Some((ways, cost));
         }
-        for turn in network.turn_numbers_after(place) {
+        let turns = network.turn_numbers_after(place);
+        let forced = turns.len() == 1;
+        for turn in turns {
             let way = network.turns()[turn].to;
             // To work out a step takes longer than to see that it cannot be of use.
             let least = cost + cell_ticks;
@@ -547,7 +577,18 @@ pub(crate) fn search(
                 });
                 let expected = total + estimate(way);
                 if expected <= limit {
-                    queue.push(Candidate::new(way, total, expected));
+                    let next = Candidate::new(way, total, expected);
+                    // On a two-way street with no U-turn, a forced step has a
+                    // single predecessor. Follow the corridor without heap work.
+                    // Put every choice and the destination back in priority order.
+                    if forced
+                        && network.carriageways()[way].to != end
+                        && network.turn_numbers_after(way).len() == 1
+                    {
+                        continuation = Some(next);
+                    } else {
+                        queue.push(next);
+                    }
                 }
             }
         }
@@ -724,6 +765,22 @@ mod tests {
         assert!((plan.cost - without.cost - 0.1 * USUAL_MONEY_WEIGHT).abs() < 1e-9);
         assert_ne!(with_toll(100.0, car).0, usual);
         assert_eq!(with_toll(100.0, Mover::truck(1.0)).0, usual);
+    }
+
+    #[test]
+    fn corridor_search_keeps_destination_order_and_limits() {
+        let network = ring(RoadKind::Local);
+        let (start, end) = ends(&network);
+        let step = |_: Option<usize>, way: usize, at: f64| {
+            let slow = network.ends_of(way)[1] == 5;
+            Some((at + if slow { 7.0 } else { 1.0 }, 0.0))
+        };
+        let route = |limit| search(&network, start, end, 1.0, limit, step);
+        assert!(route(7.9).is_none());
+        let (ways, cost) = route(8.0).unwrap();
+        assert_eq!(cost, 8.0);
+        assert_eq!(cells(&network, &ways), [14, 15, 16, 17, 18, 19, 20, 13]);
+        assert_eq!(route(f64::INFINITY), Some((ways, cost)));
     }
 
     #[test]
