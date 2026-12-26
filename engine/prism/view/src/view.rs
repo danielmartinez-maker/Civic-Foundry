@@ -80,6 +80,8 @@ pub struct View {
     traffic: Traffic,
     /// The vehicles where they are now.
     moving: Vec<Thing>,
+    pose_builds: usize,
+    pose_share: Option<f64>,
     pub camera: Camera,
 }
 
@@ -123,6 +125,8 @@ impl View {
             pads: Pads::new(),
             traffic: Traffic::default(),
             moving: Vec::new(),
+            pose_builds: 0,
+            pose_share: None,
             camera: Camera::over(Vec2::ZERO, 1.0),
             art,
             shelf,
@@ -170,6 +174,8 @@ impl View {
         let things = standing(city, &self.art, &self.shelf, &self.land);
         self.traffic
             .follow(city, &self.art, &self.shelf, &self.land);
+        // The vehicles, their journeys or the ground may have changed even at the same tick.
+        self.pose_share = None;
         self.drive(1.0);
         for at in 0..things.len() + self.moving.len() {
             let thing = things
@@ -222,7 +228,17 @@ impl View {
 
     /// Puts vehicles where they are after a share of the last tick.
     pub fn drive(&mut self, share: f64) {
+        if self.pose_share == Some(share) {
+            return;
+        }
+        self.pose_builds += 1;
         self.moving = self.traffic.now(share, &self.land);
+        self.pose_share = Some(share);
+    }
+
+    /// Actual interpolations performed, for diagnostics and regression tests.
+    pub fn pose_builds(&self) -> usize {
+        self.pose_builds
     }
 
     /// The names and places of all vehicles.
@@ -425,6 +441,47 @@ mod tests {
             .next();
         let town: serde_json::Value = serde_json::from_str(line.expect("a town")).expect("JSON");
         City::load(town["save"].to_string().as_bytes()).expect("a good save")
+    }
+
+    #[test]
+    fn unchanged_share_reuses_vehicle_poses_until_the_city_changes() {
+        let row = include_str!("../../game/tests/saves/towns.jsonl")
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("JSON"))
+            .find(|row| row["name"] == "transit 1")
+            .expect("traffic fixture");
+        let mut city = City::load(row["save"].to_string().as_bytes()).expect("city");
+        for _ in 0..10 {
+            city.step().expect("tick");
+        }
+        let mut view = View::new(&city);
+        assert!(view.vehicles().count() > 0, "a populated traffic fixture");
+        view.drive(1.0);
+        let before = view.pose_builds;
+        let places = view.moving.clone();
+        for _ in 0..100 {
+            view.drive(1.0);
+        }
+        assert_eq!(view.pose_builds, before, "paused poses must not be rebuilt");
+        assert_eq!(view.moving, places);
+        view.drive(0.5);
+        assert_eq!(view.pose_builds, before + 1);
+        assert_eq!(view.moving, view.traffic.now(0.5, &view.land));
+        view.drive(1.0);
+        city.step().expect("next tick");
+        view.show(&city, Marks::default());
+        assert_eq!(
+            view.pose_builds,
+            before + 3,
+            "the same share after a new tick must rebuild"
+        );
+        assert_eq!(view.moving, view.traffic.now(1.0, &view.land));
+        view.show(&city, Marks::default());
+        assert_eq!(
+            view.pose_builds,
+            before + 4,
+            "same-tick edits and city replacement must invalidate"
+        );
     }
 
     #[test]

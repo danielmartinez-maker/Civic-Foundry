@@ -78,6 +78,11 @@ impl Storage {
         self.recovery = None;
     }
 
+    /// Gives every asynchronous load path the same cancellation token.
+    pub fn load_token(&self) -> (u32, u32) {
+        (self.loads, self.saves)
+    }
+
     pub fn can_recover(&self) -> bool {
         self.recovery.is_some()
     }
@@ -276,6 +281,9 @@ pub fn save(app: &Shared) {
     let Ok(mut state) = app.try_borrow_mut() else {
         return;
     };
+    if state.is_choosing_city() {
+        return;
+    }
     if state.is_broken {
         state.say(
             "Save was kept unchanged. Use Load to recover from the simulation error.",
@@ -288,6 +296,7 @@ pub fn save(app: &Shared) {
         return;
     };
     let (tick, moment) = (state.city.tick, state.moment());
+    state.reset_slots();
     state.storage.recovery = None;
     state.storage.saves += 1;
     let own = state.storage.saves;
@@ -331,9 +340,9 @@ pub fn load(app: &Shared) {
         return;
     };
     state.forget_weather();
-    state.storage.loads += 1;
-    state.storage.recovery = None;
-    let (own, saves) = (state.storage.loads, state.storage.saves);
+    state.reset_slots();
+    state.storage.forget_loads();
+    let token = state.storage.load_token();
     let mut text = state.storage.last.clone();
     let mut slot = Slot::Memory;
     if !state.storage.is_only_here {
@@ -356,7 +365,7 @@ pub fn load(app: &Shared) {
         let Ok(mut state) = app.try_borrow_mut() else {
             return;
         };
-        if (own, saves) != (state.storage.loads, state.storage.saves) {
+        if token != state.storage.load_token() {
             return;
         }
         let json = json.map_err(|error| {
@@ -402,8 +411,9 @@ pub fn recover(app: &Shared) {
         state.say("No save recovery is pending.", Mood::Bad);
         return;
     };
+    state.reset_slots();
     state.storage.loads += 1;
-    let (own, saves) = (state.storage.loads, state.storage.saves);
+    let token = state.storage.load_token();
     drop(state);
     let app = app.clone();
     spawn_local(async move {
@@ -413,7 +423,7 @@ pub fn recover(app: &Shared) {
             let Ok(mut state) = app.try_borrow_mut() else {
                 return;
             };
-            if (own, saves) != (state.storage.loads, state.storage.saves) {
+            if token != state.storage.load_token() {
                 return;
             }
             let Ok(json) = decoded else { continue };
@@ -433,7 +443,7 @@ pub fn recover(app: &Shared) {
         let Ok(mut state) = app.try_borrow_mut() else {
             return;
         };
-        if (own, saves) == (state.storage.loads, state.storage.saves) {
+        if token == state.storage.load_token() {
             state.say("No other stored copy could be opened. Your current city and stored saves were kept.", Mood::Bad);
         }
     });

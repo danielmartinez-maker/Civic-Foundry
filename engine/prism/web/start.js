@@ -17,13 +17,26 @@ async function open(folder) {
   });
 }
 
-if (canShare()) {
-  try {
-    await open("./threads");
-  } catch (error) {
-    console.warn("The game goes on without a thread for ticks.", error);
+try {
+  if (canShare()) {
+    try {
+      await open("./threads");
+    } catch (error) {
+      console.warn("The game goes on without a thread for ticks.", error);
+      await open(".");
+    }
+  } else {
     await open(".");
   }
-} else {
-  await open(".");
+} catch (error) {
+  console.error("Civic Foundry could not start.", error);
+  const status = document.createElement("p");
+  status.setAttribute("role", "alert");
+  status.textContent =
+    "Civic Foundry could not start. Reopen or retry. If the problem persists, repair or reinstall the game without removing user data.";
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.textContent = "Retry";
+  retry.addEventListener("click", () => location.reload());
+  document.querySelector("#app").replaceChildren(status, retry);
 }
