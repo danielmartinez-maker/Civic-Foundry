@@ -6,6 +6,7 @@ use prism_domain::compat::city_save::SavedPolicy;
 use prism_domain::error::P2AError;
 
 use super::{City, CityInput, ClearRefusal, Cleared, Moves, RoundInput};
+use crate::air::FILTER_COST;
 use crate::economy::EconomyInput;
 use crate::policy::InvalidPolicy;
 use crate::service_demand::People;
@@ -158,6 +159,11 @@ impl City {
             attendance: self.attendance(),
             person_accessibility: self.person_accessibility(),
             tax_rate: (rates.commercial + rates.industrial) / 2.0,
+            filter_cost: if self.has_factory_filters() {
+                FILTER_COST
+            } else {
+                0.0
+            },
         }
     }
 

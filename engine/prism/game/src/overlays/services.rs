@@ -30,6 +30,8 @@ pub enum ServiceView {
     Floods,
     /// Which buildings an earthquake would harm the most.
     Earthquakes,
+    /// How dirty the air is.
+    Air,
 }
 
 /// How many waste depots the legend describes.
@@ -55,6 +57,7 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
         ServiceView::Flu => return flu(city),
         ServiceView::Floods => return floods(city),
         ServiceView::Earthquakes => return earthquakes(city),
+        ServiceView::Air => return air(city),
     };
     let sites = city.sites();
     let marks = sites.iter().map(|site| {
@@ -71,7 +74,8 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
             | ServiceView::Heat
             | ServiceView::Flu
             | ServiceView::Floods
-            | ServiceView::Earthquakes => it.combined,
+            | ServiceView::Earthquakes
+            | ServiceView::Air => it.combined,
         });
         Mark::share(site.cell, quality)
     });
@@ -192,6 +196,28 @@ fn earthquakes(city: &City) -> Overlay {
     });
     Overlay {
         legend: "Harm by earthquakes: 1.0× is a new building on usual ground. Soft ground and bad condition do more harm, and safer buildings take half.".to_owned(),
+        marks: marks.collect(),
+    }
+}
+
+/// The land by how dirty the air is. Where it is clean enough, nothing is drawn.
+fn air(city: &City) -> Overlay {
+    /// Less than this is not worth a color.
+    const LEAST: f64 = 5.0;
+    /// More than this is not worse.
+    const MOST: f64 = 75.0;
+    let air = city.air();
+    let cells = (0..city.world.terrain().grid.len()).map(|cell| (cell, air.index(cell)));
+    let marks = cells.filter(|it| it.1 >= LEAST).map(|(cell, index)| Mark {
+        place: Place::Cell(cell),
+        value: known_share(1.0 - index / MOST),
+        label: fixed(index, 0),
+    });
+    Overlay {
+        legend: format!(
+            "Dirty air: 5 clean → 75 or more very bad. The wind comes from the {}. Trees and parks clean the air.",
+            city.wind().name()
+        ),
         marks: marks.collect(),
     }
 }
