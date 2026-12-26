@@ -617,6 +617,34 @@ def check_reading() -> None:
         assert not low_contrast(page, 7, 4.5)
 
 
+def check_inspector_reading() -> None:
+    """Players can read all that the Inspector says of each kind of place."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        page.emulate_media(reduced_motion="reduce")
+        game.call("setSpeed", 0)
+        save = game.save()
+        kinds = {}
+        for it in save["buildings"]["items"]:
+            place = it["id"].removeprefix("building:lot:").split(",")
+            kinds.setdefault(it["definitionId"].split("_")[0], tuple(map(int, place)))
+        assert len(kinds) == 3, kinds
+        x, y = kinds["residential"]
+        road = min(save["roads"]["cells"], key=lambda it: (it["y"], it["x"]))
+        kinds |= {"land": (x, 20), "power": (49, 30), "road": (road["x"], road["y"])}
+        for strength, limits in (("standard", (4.5, 3)), ("strong", (7, 4.5))):
+            page.get_by_test_id("contrast").select_option(strength)
+            for kind, (x, y) in kinds.items():
+                game.call("inspect", x, y)
+                expect(page.locator("#inspector-content")).to_be_visible()
+                page.evaluate("""() => {
+                    const all = document.querySelectorAll("#inspector-content details");
+                    all.forEach((it) => { it.open = true; });
+                }""")
+                faint = low_contrast(page, *limits)
+                assert not faint, f"{kind} with {strength} contrast: {faint}"
+
+
 def check_campaign() -> None:
     """Before an election, the mayor pays to talk about one topic."""
     with open_game(start="play-living") as game:
@@ -2031,6 +2059,7 @@ def main() -> None:
     check_carbon()
     check_keys()
     check_reading()
+    check_inspector_reading()
     check_sounds()
     check_hotels()
     check_festivals()
