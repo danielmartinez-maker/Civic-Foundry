@@ -145,7 +145,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | LAW-01 | AVAILABLE | - | - | - | - | Comprehensive plans; public hearings | - |
 | LAW-02 | AVAILABLE | - | - | - | - | appeals; zoning amendments | - |
 | LAW-03 | AVAILABLE | - | - | - | - | environmental review; eminent domain with compensation | - |
-| LAW-04 | AVAILABLE | - | - | - | - | heritage controls; inspections and enforcement | - |
+| LAW-04 | CLAIMED | 20407 | Claude | 2026-12-26T05:18:55Z | feature/law-04-20407-heritage | Heritage protection. Players can protect an old building in the Inspector. As long as it is protected, nobody replaces it or tears it down, and the city pays for a part of its repairs. People like to live near protected buildings, and visitors come to see them. Owners lose the chance to build something larger, so protection ends only after a waiting time, and players see what it costs. Rust `domain`, `city`, `game` and `web`, optional field in save format 1. Not included: whole districts, inspections and enforcement of building rules, and new models for old buildings. | Claim: this row. |
 | LAW-05 | AVAILABLE | - | - | - | - | civil courts; criminal justice, rehabilitation, prisons | - |
 | LAW-06 | AVAILABLE | - | - | - | - | procedural deadlines | - |
 | BLD-01 | AVAILABLE | - | - | - | - | Construction schedules and dependencies; crews, materials and machinery | - |
