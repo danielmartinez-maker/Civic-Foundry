@@ -445,6 +445,10 @@ impl Obstructions {
         }
     }
 
+    pub(crate) fn expire_rubble(&mut self, tick: u64) {
+        self.0.retain(|it| !is_rubble(it) || it.end_tick > tick);
+    }
+
     /// Lets rubble fall at a tick onto the streets that `falls_on` names, by a carriageway
     /// and the name of its street. Forgets what crews cleared.
     pub(crate) fn drop_rubble(
@@ -453,7 +457,6 @@ impl Obstructions {
         tick: u64,
         falls_on: impl Fn(usize, &str) -> bool,
     ) {
-        self.0.retain(|it| !is_rubble(it) || it.end_tick > tick);
         for &way in network.ways_by_ends() {
             // Both directions of a street have the same name, so one of them is enough.
             if way > network.opposite(way) {
@@ -484,10 +487,13 @@ impl Obstructions {
         ways.map(|way| middle(network, way)).collect()
     }
 
+    pub(crate) fn expire_flood(&mut self, tick: u64) {
+        self.0.retain(|it| !is_flood(it) || it.end_tick > tick);
+    }
+
     /// Closes streets with too much water at one of their ends until the next round, when
     /// the water may be higher or lower. Forgets those that are open again.
     pub(crate) fn drown(&mut self, network: &Network, tick: u64, depths: &BTreeMap<usize, f64>) {
-        self.0.retain(|it| !is_flood(it) || it.end_tick > tick);
         if depths.is_empty() || !tick.is_multiple_of(floods::TICKS_PER_ROUND) {
             return;
         }

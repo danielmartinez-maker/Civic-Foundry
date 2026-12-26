@@ -260,9 +260,11 @@ impl App {
     fn use_tool(&mut self, start: Cell, end: Cell) {
         let cells = [self.index(start), self.index(end)];
         let result = self.undo.use_tool(&mut self.city, self.tool, cells);
-        self.edits += 1;
-        self.show_undo();
         let is_done = result.is_ok();
+        if is_done {
+            self.edits += 1;
+        }
+        self.show_undo();
         let is_road = matches!(self.tool.tool, Tool::Road(_));
         if is_done && !is_road {
             self.has_done(self.tool.id);

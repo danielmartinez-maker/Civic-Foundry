@@ -88,6 +88,12 @@ impl City {
             self.shake_buildings(tick);
         }
         self.settle_buildings();
+        if is_month {
+            // Births, deaths, evictions and income mobility can change residents after
+            // the market round. Publish the final count, without moving anyone again.
+            self.residents.recount(self.population, &self.market);
+            self.units = None;
+        }
         self.refill_treasury();
         Ok(())
     }
@@ -164,7 +170,7 @@ impl City {
     /// Rates the utilities, and finds out what services have to know.
     fn round_input(&mut self) -> RoundInput {
         let consumers = self.consumers();
-        self.rate_utilities(&consumers);
+        let water = self.rate_utilities(&consumers);
         let jobs = self.economy.employment();
         RoundInput {
             people: People {
@@ -174,7 +180,7 @@ impl City {
             },
             elementary_pupils: self.households.pupils().into_iter().collect(),
             water: {
-                let water = self.plan_water(&consumers).buildings.into_iter();
+                let water = water.buildings.into_iter();
                 water
                     .map(|building| (building.cell, building.ratio))
                     .collect()
@@ -238,5 +244,47 @@ mod tests {
     fn threads_can_share_a_city() {
         fn shared<T: Send + Sync>() {}
         shared::<City>();
+    }
+
+    #[test]
+    fn housing_reports_count_the_current_residents_after_month_end() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..100 {
+            city.step().unwrap();
+            if city.tick.is_multiple_of(TICKS_PER_MONTH) {
+                let residents = city.residents();
+                let report = residents.report();
+                for band in &report.by_band {
+                    let actual = residents
+                        .housed()
+                        .iter()
+                        .filter(|(home, _)| home.band == band.band)
+                        .map(|(_, amount)| amount)
+                        .sum::<f64>();
+                    assert!(
+                        (actual - band.housed_residents).abs() < 1e-6,
+                        "tick {} band {:?}: count {actual}, report {}",
+                        city.tick,
+                        band.band,
+                        band.housed_residents
+                    );
+                }
+                assert!(
+                    (report.housed_residents - residents.housed().values().sum::<f64>()).abs()
+                        < 1e-6
+                );
+                assert_eq!(report.unplaced_residents, residents.homeless());
+                assert_eq!(report.population, city.population());
+                let reloaded = City::load(&city.save_file().unwrap()).unwrap();
+                for (before, after) in report
+                    .by_band
+                    .iter()
+                    .zip(&reloaded.residents().report().by_band)
+                {
+                    assert_eq!(before.band, after.band);
+                    assert!((before.housed_residents - after.housed_residents).abs() < 1e-6);
+                }
+            }
+        }
     }
 }

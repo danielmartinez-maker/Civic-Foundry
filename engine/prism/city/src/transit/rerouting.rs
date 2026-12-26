@@ -22,6 +22,20 @@ impl StopChange<'_> {
         self.before.iter().position(|&other| other == stop)
     }
 
+    fn reorient(&self, leg: &mut Leg) {
+        if leg.line != self.line || leg.boarding == leg.alighting {
+            return;
+        }
+        let position = |stop| self.after.iter().position(|&other| other == stop);
+        if let (Some(board), Some(alight)) = (position(leg.boarding), position(leg.alighting)) {
+            leg.direction = if board < alight {
+                Direction::Forward
+            } else {
+                Direction::Reverse
+            };
+        }
+    }
+
     /// Where to go instead of a stop: to the next stop that is still there,
     /// or to the end of the line.
     pub fn exit(&self, line: Number, stop: Number, direction: Direction) -> Number {
@@ -81,6 +95,7 @@ impl StopChange<'_> {
             let boarding = self.lost(leg.line, leg.boarding);
             let alighting = self.lost(leg.line, leg.alighting);
             if boarding.is_none() && alighting.is_none() {
+                self.reorient(leg);
                 continue;
             }
             if let Some(lost) = boarding {
@@ -94,6 +109,7 @@ impl StopChange<'_> {
                 transfers.truncate(at);
                 return;
             }
+            self.reorient(leg);
         }
     }
 
@@ -123,6 +139,7 @@ impl StopChange<'_> {
         if let Some(exit) = exit {
             leg.alighting = exit;
         }
+        self.reorient(leg);
         self.replan_transfers(&mut cohort.transfers, exit);
         true
     }

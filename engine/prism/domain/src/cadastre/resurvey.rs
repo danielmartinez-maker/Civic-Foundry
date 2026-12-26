@@ -46,7 +46,9 @@ pub fn resurvey(
     tick: u64,
 ) -> Result<Option<CadastralGraph>, SurveyRefusal> {
     let made = CadastralGraph::try_from_snapshot(made)?;
-    if current.list_parcels().is_empty() {
+    if current.list_parcels().is_empty() && current.list_lineage().is_empty() {
+        // Only a virgin survey can accept the generated identifiers as-is.
+        // A cleared city still owns its land history and retired identifiers.
         return Ok(Some(made));
     }
     let current_outlines = outlines(current)?;
@@ -580,5 +582,30 @@ mod tests {
         );
         let kept = resurvey(&before, row(&[2], &[0, 1, 2]), &protected, 5);
         assert_eq!(ids(&kept.unwrap().unwrap()), ["parcel:2,1"]);
+    }
+
+    #[test]
+    fn retired_parcel_ids_and_lineage_survive_an_empty_survey() {
+        let before = city(&[0], &[0]);
+        let protected = BTreeSet::new();
+        let empty = resurvey(&before, row(&[], &[0]), &protected, 40)
+            .unwrap()
+            .unwrap();
+        assert!(empty.list_parcels().is_empty());
+        assert_eq!(empty.list_lineage().len(), 1);
+        let empty = CadastralGraph::try_from_snapshot(empty.snapshot()).unwrap();
+        assert!(
+            resurvey(&empty, row(&[], &[0]), &protected, 40)
+                .unwrap()
+                .is_none()
+        );
+        let next = resurvey(&empty, row(&[0], &[0]), &protected, 41)
+            .unwrap()
+            .unwrap();
+        assert_eq!(next.list_lineage().len(), 2);
+        assert_eq!(next.list_lineage()[0], empty.list_lineage()[0]);
+        assert_ne!(ids(&next), ids(&before));
+        assert!(next.list_lineage()[1].source_parcel_ids.is_empty());
+        assert_eq!(next.list_lineage()[1].resulting_parcel_ids, ids(&next));
     }
 }
