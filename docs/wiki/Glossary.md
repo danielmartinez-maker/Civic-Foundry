@@ -218,6 +218,8 @@
 
 **Rent assistance** — money for renters with low incomes, for a part of what their rent is above a fair share of their income.
 
+**Behind with the rent** — said of households that rent and owe money. Owners can evict them if the city allows it.
+
 **Flood** — weeks in some springs in which rivers and lakes rise and low ground beside them goes under water.
 
 **Flood barriers** — barriers that crews put up in floods for money. They hold back a meter of water.

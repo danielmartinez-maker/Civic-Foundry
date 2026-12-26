@@ -1655,6 +1655,27 @@ def check_rent_assistance(game) -> None:
     page.get_by_test_id("tab-housing").click()
 
 
+def check_evictions(game) -> None:
+    """Players choose when owners can evict renters who do not pay."""
+    page = game.page
+    page.get_by_test_id("tab-housing").click()
+    status = page.get_by_test_id("evictions-status")
+    expect(status).to_contain_text("Owners cannot evict anyone.")
+    assert "evictions" not in game.save()
+    rule = page.get_by_test_id("evictions")
+    rule.select_option("six")
+    expect(page.locator("#notification")).to_contain_text("who owe 6 months of rent")
+    expect(status).to_contain_text("Courts decide from tick")
+    save = game.save()
+    assert save["evictions"] == {"rule": "sixMonths", "from": save["clock"]["tick"] + 50}
+    game.load(save)
+    expect(rule).to_have_value("six")
+    rule.select_option("none")
+    expect(page.locator("#notification")).to_contain_text("Owners cannot evict anyone.")
+    assert "evictions" not in game.save()
+    page.get_by_test_id("tab-housing").click()
+
+
 def check_profit_tax(game) -> None:
     """Players set a tax on profits and see who would pay."""
     page = game.page
@@ -1849,6 +1870,7 @@ def main() -> None:
         check_sewage_charges(game)
         check_profit_tax(game)
         check_rent_assistance(game)
+        check_evictions(game)
         check_breakdowns(game)
         check_saves(game)
         check_road_alerts(game)

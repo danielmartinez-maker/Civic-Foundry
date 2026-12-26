@@ -2,6 +2,7 @@
 
 use std::str::FromStr;
 
+use prism_city::evictions::Rule;
 use prism_city::flood_insurance::Cover;
 use prism_city::profit_tax::ProfitRate;
 use prism_city::reconstruction::First;
@@ -134,6 +135,14 @@ impl App {
         );
         let is_stronger = self.city.reconstruction().is_stronger();
         page::set_value(REBUILT, if is_stronger { STRONGER } else { "same" });
+        page::set_value(
+            "[data-evictions]",
+            match self.city.evictions().rule() {
+                None => "none",
+                Some(Rule::SixMonths) => "six",
+                Some(Rule::ThreeMonths) => "three",
+            },
+        );
         page::set_value(
             "[data-rent-assistance]",
             match self.city.rent_assistance().help() {
@@ -328,6 +337,8 @@ impl App {
             self.plan_rebuilding();
         } else if field.has_attribute("data-rent-assistance") {
             self.set_rent_assistance(field);
+        } else if field.has_attribute("data-evictions") {
+            self.rule_evictions(field);
         } else if field.has_attribute("data-vaccinations") {
             self.set_vaccinations(field);
         } else {

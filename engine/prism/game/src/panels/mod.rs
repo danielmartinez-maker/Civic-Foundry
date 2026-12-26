@@ -9,6 +9,7 @@ pub mod difficulty;
 pub mod drought;
 pub mod economy;
 pub mod elections;
+pub mod evictions;
 pub mod finance;
 pub mod flood_insurance;
 pub mod floods;

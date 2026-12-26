@@ -26,6 +26,18 @@ struct Searching {
     band: Band,
     wanted: Tenure,
     from: Option<Address>,
+    /// Whether they did not pay their rent there.
+    evicted: bool,
+}
+
+impl Searching {
+    /// Owners ask who did not pay before. They only let them rent what takes less than
+    /// twice a fair share of their income, and the owner who evicted them does not take
+    /// them back.
+    fn can_get(&self, offer: &Offer) -> bool {
+        let is_fair = offer.tenure == Tenure::Renter && offer.affordability(self.band) > 0.0;
+        !self.evicted || is_fair && self.from != Some(offer.address)
+    }
 }
 
 /// People without a home who have lost and want the same.
@@ -120,7 +132,8 @@ impl Residents {
             let from = from
                 .map(|name| Address::parse(&name, grid).ok_or(InvalidResidents))
                 .transpose()?;
-            if !is_amount(group.residents) || group.displaced && from.is_none() {
+            let is_lost = group.displaced && from.is_none() || group.evicted && !group.displaced;
+            if is_lost || !is_amount(group.residents) {
                 return Err(InvalidResidents);
             }
             let who = Searching {
@@ -128,6 +141,7 @@ impl Residents {
                 band: group.band,
                 wanted: group.tenure_preference,
                 from,
+                evicted: group.evicted,
             };
             loaded.search(who, group.residents);
         }
@@ -159,6 +173,7 @@ impl Residents {
                     residents,
                     displaced: who.displaced.0,
                     displaced_from_building_id: who.from.map(|from| from.building_id()),
+                    evicted: who.evicted,
                 })
                 .collect(),
             totals: self.totals,
@@ -279,6 +294,7 @@ impl Residents {
                 band: home.band,
                 wanted: home.tenure,
                 from: Some(address),
+                evicted: false,
             };
             self.search(who, amount);
         }
@@ -287,6 +303,50 @@ impl Residents {
         self.pending.displaced += residents;
         note(&mut self.pending.displaced_from, address, residents);
         note(&mut self.pending.moved_out, address, residents);
+    }
+
+    /// How many people of a band lost their home because of their rent and have none yet.
+    pub fn evicted(&self, band: Band) -> f64 {
+        let theirs = self.searching.iter();
+        let theirs = theirs.filter(|(who, _)| who.evicted && who.band == band);
+        theirs.fold(0.0, |sum, (_, residents)| sum + residents)
+    }
+
+    /// Makes people leave the city who lost their home because of their rent. Returns how
+    /// many did.
+    pub(crate) fn send_away(&mut self, people: f64) -> f64 {
+        let mut remaining = people;
+        for (who, residents) in &mut self.searching {
+            if who.evicted {
+                let leaving = f64::min(*residents, remaining);
+                *residents -= leaving;
+                remaining -= leaving;
+            }
+        }
+        self.searching.retain(|_, residents| *residents > NOBODY);
+        self.revision += 1;
+        people - remaining
+    }
+
+    /// Takes people out of their homes because of their rent.
+    pub(crate) fn evict(&mut self, lost: &BTreeMap<Home, f64>) {
+        for (home, &residents) in lost {
+            let residents = f64::min(residents, self.living_in(home));
+            self.move_out(home, residents);
+            let who = Searching {
+                displaced: Reverse(true),
+                band: home.band,
+                wanted: home.tenure,
+                from: Some(home.address),
+                evicted: true,
+            };
+            self.search(who, residents);
+            self.totals.displaced += residents;
+            self.pending.displaced += residents;
+            note(&mut self.pending.displaced_from, home.address, residents);
+            note(&mut self.pending.moved_out, home.address, residents);
+        }
+        self.revision += 1;
     }
 
     /// Counts people who were born or died in their homes.
@@ -418,7 +478,7 @@ impl Residents {
                     break;
                 }
                 let vacancy = self.vacancy(offer);
-                if vacancy <= NOBODY {
+                if vacancy <= NOBODY || !who.can_get(offer) {
                     continue;
                 }
                 let assigned = f64::min(remaining, vacancy);
@@ -818,6 +878,7 @@ fn homeless_from(home: &Home) -> Searching {
         band: home.band,
         wanted: home.tenure,
         from: None,
+        evicted: false,
     }
 }
 
@@ -847,6 +908,7 @@ fn newcomers(population: f64) -> Vec<(Searching, f64)> {
                 band,
                 wanted,
                 from: None,
+                evicted: false,
             };
             if amount > NOBODY {
                 groups.push((who, amount));
@@ -1111,6 +1173,7 @@ mod report_tests {
                             band,
                             wanted: Tenure::Owner,
                             from: Some(address),
+                            evicted: false,
                         },
                         (cell % 11) as f64 / 3.0,
                     );

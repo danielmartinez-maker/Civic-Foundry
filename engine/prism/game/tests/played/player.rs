@@ -4,6 +4,7 @@ use prism_city::bonds::TERMS;
 use prism_city::city::City;
 use prism_city::college::{COURSES, PLACES};
 use prism_city::economy::names::Number;
+use prism_city::evictions::Rule;
 use prism_city::festivals::{PRICES, days};
 use prism_city::hotels::HOTELS;
 use prism_city::libraries::HOURS;
@@ -28,7 +29,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 38] = [
+const EDITS: [(&str, Edit); 39] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -47,6 +48,7 @@ const EDITS: [(&str, Edit); 38] = [
     ("shelter", run_shelter),
     ("city homes", build_public_homes),
     ("rebuilding", plan_reconstruction),
+    ("evictions", rule_evictions),
     ("policy", set_policy),
     ("funding", set_funding),
     ("meters", set_meters),
@@ -237,6 +239,12 @@ fn run_shelter(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outco
 }
 
 /// Builds homes for the city on a free lot, if there is one.
+fn rule_evictions(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let rules = [None, Some(Rule::SixMonths), Some(Rule::ThreeMonths)];
+    city.rule_evictions(pick(random, &rules).ok_or("no rule")?);
+    Ok(())
+}
+
 fn plan_reconstruction(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let plans = [None, Some(First::Homes), Some(First::Firms)];
     let first = pick(random, &plans).ok_or("no plan")?;

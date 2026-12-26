@@ -18,6 +18,7 @@ use crate::best_use::{
 use crate::budget::interest_rate;
 use crate::building_types::Typology;
 use crate::economy::names;
+use crate::evictions::NEGLECT;
 use crate::land_prices::LandPrices;
 use crate::lots::{CELL_METERS, Lot, lot_id};
 use crate::projects::{Project, usual_land_value};
@@ -54,6 +55,8 @@ pub struct RenewalReport {
 struct Tenancy {
     /// From 0 to 1.
     occupancy: f64,
+    /// The part of it by people who are far behind with their rent.
+    unpaid: f64,
     is_empty: bool,
     /// The lot of the building in the market. None if it is not there.
     lot: Option<Lot>,
@@ -120,7 +123,8 @@ impl City {
             if !can_age || building.gross_floor_area_m2 <= 0.0 {
                 continue;
             }
-            let paid = clamp(0.4 + 0.6 * tenancy.occupancy, 0.0, 1.0);
+            let paying = tenancy.occupancy - tenancy.unpaid * NEGLECT;
+            let paid = clamp(0.4 + 0.6 * paying, 0.0, 1.0);
             let care = Care {
                 maintenance: wear::maintenance_cost(building, typology) * paid,
                 occupancy: tenancy.occupancy,
@@ -411,6 +415,7 @@ impl City {
                 0.0
             }
         };
+        let far_behind = self.far_behind();
         let jobs = self.economy.employment();
         let usual_residents = ratio(self.population, self.homes_room());
         let usual_workers = ratio(jobs.employed as f64, jobs.total_jobs as f64);
@@ -426,13 +431,14 @@ impl City {
                     } else {
                         usual_workers
                     },
+                    unpaid: 0.0,
                     is_empty: false,
                     lot: None,
                 };
             };
             let mut cells = cells.clone();
             cells.sort_unstable_by_key(|&cell| names::Place::of(cell, width));
-            let (mut room, mut taken, mut is_empty) = (0.0, 0.0, true);
+            let (mut room, mut taken, mut unpaid, mut is_empty) = (0.0, 0.0, 0.0, true);
             for cell in &cells {
                 let building = &self.buildings.on_lots()[cell];
                 if building.status != LotBuildingStatus::Occupied {
@@ -442,6 +448,7 @@ impl City {
                     room += f64::from(building.definition.resident_capacity);
                     let here = residents.get(cell).copied().unwrap_or(0.0);
                     taken += here;
+                    unpaid += far_behind.get(cell).copied().unwrap_or(0.0);
                     is_empty &= here <= 0.0;
                 } else {
                     room += f64::from(building.definition.job_capacity);
@@ -452,6 +459,7 @@ impl City {
             }
             Tenancy {
                 occupancy: ratio(taken, room),
+                unpaid: ratio(unpaid, room),
                 is_empty,
                 lot: cells
                     .iter()
