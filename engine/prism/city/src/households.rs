@@ -564,12 +564,7 @@ impl Households {
     /// `home_cost` is for a month.
     pub fn settle_month(&mut self, tick: u64, employment: f64, home_cost: impl Fn(Home) -> f64) {
         for ((Named { home, .. }, kind), cohort) in &mut self.cohorts {
-            let is_retired = members(*kind).youths + members(*kind).adults == 0.0;
-            let share = if is_retired {
-                PENSION
-            } else {
-                JOBLESS_INCOME + (1.0 - JOBLESS_INCOME) * employment.clamp(0.0, 1.0)
-            };
+            let share = income_share(*kind, employment);
             let cost = f64::max(0.0, home_cost(*home));
             let left = round((spare_income(home.band, share) - cost) * 100.0);
             if left >= 0.0 {
@@ -618,6 +613,20 @@ impl Households {
         }
         self.cohorts.retain(|_, cohort| cohort.households > 0.0);
         lost
+    }
+
+    /// Households with a home, what they earn in a month if this share of the workforce has
+    /// work, and what they saved, both in dollars. In a stable order.
+    pub(crate) fn wealth(
+        &self,
+        employment: f64,
+    ) -> impl Iterator<Item = (Home, HouseholdKind, f64, f64, f64)> {
+        self.cohorts.iter().map(move |((home, kind), cohort)| {
+            let usual = BandProfile::of(home.home.band).monthly_income;
+            let income = usual * income_share(*kind, employment);
+            let savings = cohort.savings / 100.0;
+            (home.home, *kind, cohort.households, income, savings)
+        })
     }
 
     /// Lets households pay for water from their savings, at a price for each person in a
@@ -848,6 +857,17 @@ fn months_until(tick: i64) -> Option<f64> {
     }
     let is_tick = tick >= 0 && is_safe_integer(tick as f64);
     is_tick.then(|| (tick as f64 / TICKS_PER_MONTH).floor() + 1.0)
+}
+
+/// What a household earns if this share of the workforce has work, as a share of the
+/// usual income of its band.
+fn income_share(kind: HouseholdKind, employment: f64) -> f64 {
+    let Members { youths, adults, .. } = members(kind);
+    if youths + adults == 0.0 {
+        PENSION
+    } else {
+        JOBLESS_INCOME + (1.0 - JOBLESS_INCOME) * employment.clamp(0.0, 1.0)
+    }
 }
 
 /// What a household with a share of its band's income has for a home.

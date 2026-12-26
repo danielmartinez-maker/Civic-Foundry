@@ -83,6 +83,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Evictions.** `evictions` has the `rule`, which is `threeMonths` or `sixMonths`, the tick `from` which it counts, at most 50 ticks ahead, and how many people were `evicted` in the last month, absent if none. Without the field, owners cannot evict anyone. In `housingState.unplaced`, people who lost their home because of their rent have `evicted: true`, and then `displaced` has to be true, too. `households.evicted` has their money by `lower`, `middle` and `upper` income: how many `people` they are, and the `savings` and `debt` of each in whole cents. A save is invalid if there are more of them than `unplaced` has, or none, or if an amount is below 0.
 
+<a id="wealth"></a>
+
+**Earlier years of incomes and savings.** `wealth` is a list of at most 10 years, the oldest first, absent before the first year ended. Each has the `tick` at which it ended, a multiple of 600, how many `households` there were and how many of them were `poor`, and how unequal incomes and savings were, as `incomeGap` and `savingsGap` from 0 to 1. A save is invalid if a year is in the future or not in order, had no households, or had more poor households than households.
+
 **Goods in stock.** Accounts in `firmAccounts` have `stock`, what the goods in stock cost at the last settlement in whole cents, which is not below 0. Statements there have `stocked`, how much that changed, if it did, which can be below 0. Other numbers make a save invalid. Without `stock`, as in all cities before, nobody counted, and the next settlement of the firm counts neither gain nor loss from its goods. See [Profits of firms](SIMULATION.md#profits-of-firms).
 
 **Cooling centers.** `coolingCenters` has whether public buildings are `open` in heat waves, and what is `owed` for that since the last settlement, which is not below 0. Another number makes a save invalid. Without the field they are closed and nothing is owed, as in all cities before, and a city like that leaves it out. Who goes there is not saved. See [Cooling centers](RSK02_COOLING_CENTERS.md).

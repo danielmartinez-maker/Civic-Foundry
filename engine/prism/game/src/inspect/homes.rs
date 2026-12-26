@@ -15,7 +15,7 @@ use crate::numbers::{fixed, grouped, whole};
 use crate::panels::housing::blocker_name;
 use crate::panels::opinion::verdict;
 use crate::panels::rows::{capitalized, household_name, money, owner_name};
-use crate::panels::{evictions, rent_assistance};
+use crate::panels::{evictions, rent_assistance, wealth};
 
 /// More people than this are only counted.
 const MOST_PEOPLE: usize = 25;
@@ -49,6 +49,7 @@ pub fn lines(city: &mut City, cell: usize, definition: &Definition) -> Vec<Strin
     }
     lines.extend(rent_assistance::at(city, units.address));
     lines.extend(evictions::at(city, cell));
+    lines.extend(wealth::at(city, cell));
     lines.push(super::park::nearby(city, cell));
     lines.push(super::library::nearby(city, cell));
     lines.extend(households(city, cell));

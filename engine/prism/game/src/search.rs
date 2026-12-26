@@ -86,7 +86,7 @@ const TOOL_WORDS: [(&str, &str); 34] = [
 ];
 
 /// The title, the panel, the part of it and other words.
-const PANELS: [(&str, &str, Option<&str>, &str); 38] = [
+const PANELS: [(&str, &str, Option<&str>, &str); 39] = [
     ("City", "city", None, "overview"),
     (
         "Difficulty",
@@ -210,6 +210,12 @@ const PANELS: [(&str, &str, Option<&str>, &str); 38] = [
         Some("evictions"),
         "arrears rent debt court landlord owners homeless",
     ),
+    (
+        "Incomes & Poverty",
+        "housing",
+        Some("wealth"),
+        "poor inequality savings wealth gap",
+    ),
     ("Budget", "budget", None, "money finance"),
     ("Tax rates", "budget", Some("tax"), "taxes money income"),
     (
@@ -258,7 +264,7 @@ const PANELS: [(&str, &str, Option<&str>, &str); 38] = [
 ];
 
 /// The title as the page has it, the kind of layer, the name of the view and other words.
-const LAYERS: [(&str, Layer, &str, &str); 38] = [
+const LAYERS: [(&str, Layer, &str, &str); 39] = [
     (
         "Congestion",
         Layer::Traffic,
@@ -401,6 +407,12 @@ const LAYERS: [(&str, Layer, &str, &str); 38] = [
         Layer::Housing,
         "approval",
         "opinion mayor vote",
+    ),
+    (
+        "Poor households",
+        Layer::Housing,
+        "poverty",
+        "income inequality",
     ),
 ];
 

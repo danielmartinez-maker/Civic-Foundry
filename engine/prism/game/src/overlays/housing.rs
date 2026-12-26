@@ -19,6 +19,8 @@ pub enum HousingView {
     Redevelopment,
     /// Whether those who live there approve of the city.
     Approval,
+    /// How many households are poor.
+    Poverty,
 }
 
 /// The most pressure there can be on a building to make way.
@@ -39,6 +41,7 @@ pub fn overlay(city: &City, view: HousingView) -> Overlay {
             "Relocation pressure: 0% stable → 100% maximum modeled movement, displacement, and cost-burden pressure."
         }
         HousingView::Approval => return approval(city),
+        HousingView::Poverty => return poverty(city),
         HousingView::Redevelopment => {
             "Redevelopment pressure: 0.00 none → 1.25 maximum modeled pressure; labels show raw pressure."
         }
@@ -70,7 +73,10 @@ fn homes(city: &City, view: HousingView) -> Vec<Mark> {
             HousingView::Occupancy => offer.occupancy_rate,
             HousingView::Tenure if residents > 0.0 => people.owner_residents / residents,
             HousingView::Tenure => 0.0,
-            HousingView::Relocation | HousingView::Redevelopment | HousingView::Approval => {
+            HousingView::Relocation
+            | HousingView::Redevelopment
+            | HousingView::Approval
+            | HousingView::Poverty => {
                 let left = people.moved_out_residents_this_cycle;
                 let troubled =
                     left + people.displaced_residents_this_cycle + people.cost_burdened_residents;
@@ -98,6 +104,16 @@ fn approval(city: &City) -> Overlay {
         ),
         marks: homes
             .map(|(cell, it)| Mark::share(*cell, it.approval))
+            .collect(),
+    }
+}
+
+fn poverty(city: &City) -> Overlay {
+    let homes = city.wealth().by_building.into_iter();
+    Overlay {
+        legend: "Poor households: 0% nobody → 100% everyone.".to_owned(),
+        marks: homes
+            .map(|(cell, it)| Mark::share(cell, it.share()))
             .collect(),
     }
 }

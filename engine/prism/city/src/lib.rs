@@ -90,6 +90,7 @@ pub mod utilities;
 pub mod waste_sites;
 pub mod water;
 pub mod water_charges;
+pub mod wealth;
 pub mod wear;
 pub mod weather;
 pub mod zones;
