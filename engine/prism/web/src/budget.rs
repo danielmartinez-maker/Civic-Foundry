@@ -2,14 +2,16 @@
 
 use std::str::FromStr;
 
+use prism_city::evictions::Rule;
 use prism_city::flood_insurance::Cover;
 use prism_city::profit_tax::ProfitRate;
+use prism_city::reconstruction::First;
 use prism_city::rent_assistance::Help;
 use prism_city::services::Department;
 use prism_domain::compat::city_save::ByZone;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
-use prism_game::panels::{bonds, budget, elections, profit_tax, water};
+use prism_game::panels::{bonds, budget, elections, profit_tax, sewage, water};
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
 use crate::app::App;
@@ -25,6 +27,9 @@ const ON_CALL: &str = "on-call";
 /// The choice that vaccinates people.
 const OFFERED: &str = "offered";
 const INSURANCE: &str = "[data-flood-insurance]";
+const REBUILDING: &str = "[data-rebuilding]";
+const REBUILT: &str = "[data-rebuilt]";
+const STRONGER: &str = "stronger";
 /// The choice that spares new firms the tax on profits.
 const SPARED: &str = "spared";
 const ZONES: [&str; 3] = ["residential", "commercial", "industrial"];
@@ -121,6 +126,24 @@ impl App {
             },
         );
         page::set_value(
+            REBUILDING,
+            match self.city.reconstruction().first() {
+                None => "none",
+                Some(First::Homes) => "homes",
+                Some(First::Firms) => "firms",
+            },
+        );
+        let is_stronger = self.city.reconstruction().is_stronger();
+        page::set_value(REBUILT, if is_stronger { STRONGER } else { "same" });
+        page::set_value(
+            "[data-evictions]",
+            match self.city.evictions().rule() {
+                None => "none",
+                Some(Rule::SixMonths) => "six",
+                Some(Rule::ThreeMonths) => "three",
+            },
+        );
+        page::set_value(
             "[data-rent-assistance]",
             match self.city.rent_assistance().help() {
                 Help::None => "none",
@@ -135,6 +158,8 @@ impl App {
         );
         let price = self.city.water_charges().price();
         page::set_value("[data-water-price]", &plain(price));
+        let price = self.city.sewage_charges().price();
+        page::set_value("[data-sewage-price]", &plain(price));
         let rate = self.city.profit_tax().rate();
         page::set_value("[data-profit-tax]", &plain(rate.share()));
         let relief = if rate.spares_new() { SPARED } else { "none" };
@@ -171,6 +196,7 @@ impl App {
         }
         let city = &self.city;
         page::write("[data-water-status]", &water::status(city));
+        page::write("[data-sewage-status]", &sewage::status(city));
         page::write("[data-profit-status]", &profit_tax::status(city));
         page::write("[data-bond-status]", &bonds::status(city));
         let (amount, months) = bond_wish();
@@ -289,6 +315,8 @@ impl App {
             self.set_toll(field);
         } else if field.has_attribute("data-water-price") {
             self.set_water_price(field);
+        } else if field.has_attribute("data-sewage-price") {
+            self.set_sewage_price(field);
         } else if field.has_attribute("data-profit-tax") {
             self.set_profit_rate(field);
         } else if field.has_attribute("data-profit-relief") {
@@ -305,8 +333,12 @@ impl App {
             self.set_flood_barriers(field);
         } else if field.has_attribute("data-flood-insurance") {
             self.set_flood_insurance(field);
+        } else if field.has_attribute("data-rebuilding") || field.has_attribute("data-rebuilt") {
+            self.plan_rebuilding();
         } else if field.has_attribute("data-rent-assistance") {
             self.set_rent_assistance(field);
+        } else if field.has_attribute("data-evictions") {
+            self.rule_evictions(field);
         } else if field.has_attribute("data-vaccinations") {
             self.set_vaccinations(field);
         } else {
@@ -445,6 +477,26 @@ impl App {
         self.say(&text, Mood::Good);
     }
 
+    fn plan_rebuilding(&mut self) {
+        let (first, who) = match page::value(REBUILDING).as_str() {
+            "homes" => (Some(First::Homes), "homes first"),
+            "firms" => (Some(First::Firms), "firms first"),
+            _ => (None, ""),
+        };
+        let stronger = page::value(REBUILT) == STRONGER;
+        self.city.plan_reconstruction(first, stronger);
+        self.edited();
+        self.show_mood();
+        let text = if first.is_none() {
+            "The city does not repair what floods damage.".to_owned()
+        } else if stronger {
+            format!("The city repairs what floods damage, {who}, and makes it stronger.")
+        } else {
+            format!("The city repairs what floods damage, {who}.")
+        };
+        self.say(&text, Mood::Good);
+    }
+
     fn set_cooling_centers(&mut self, field: &Element) {
         let open = page::value_of(field) == OPEN;
         self.city.open_cooling_centers(open);
@@ -467,6 +519,22 @@ impl App {
             Ok(()) if price == 0.0 => Ok("Water is now free.".to_owned()),
             Ok(()) => Ok(format!(
                 "Everyone now pays ${price:.2} for each unit of water."
+            )),
+        };
+        self.edited();
+        self.show_bonds();
+        self.tell(result);
+    }
+
+    fn set_sewage_price(&mut self, field: &Element) {
+        let Ok(price) = page::value_of(field).parse::<f64>() else {
+            return;
+        };
+        let result = match self.city.set_sewage_price(price) {
+            Err(_) => Err("Sewage price rejected"),
+            Ok(()) if price == 0.0 => Ok("Sewage is now free.".to_owned()),
+            Ok(()) => Ok(format!(
+                "Everyone now pays ${price:.2} for each unit of sewage."
             )),
         };
         self.edited();

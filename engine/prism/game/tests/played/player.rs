@@ -4,10 +4,12 @@ use prism_city::bonds::TERMS;
 use prism_city::city::City;
 use prism_city::college::{COURSES, PLACES};
 use prism_city::economy::names::Number;
+use prism_city::evictions::Rule;
 use prism_city::festivals::{PRICES, days};
 use prism_city::hotels::HOTELS;
 use prism_city::libraries::HOURS;
 use prism_city::parks::PARKS;
+use prism_city::reconstruction::First;
 use prism_city::referendums::{POINTS, Question};
 use prism_city::services::DEPARTMENTS;
 use prism_city::shelters::BEDS;
@@ -27,7 +29,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 36] = [
+const EDITS: [(&str, Edit); 39] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -45,6 +47,8 @@ const EDITS: [(&str, Edit); 36] = [
     ("library", run_library),
     ("shelter", run_shelter),
     ("city homes", build_public_homes),
+    ("rebuilding", plan_reconstruction),
+    ("evictions", rule_evictions),
     ("policy", set_policy),
     ("funding", set_funding),
     ("meters", set_meters),
@@ -61,6 +65,7 @@ const EDITS: [(&str, Edit); 36] = [
     ("loan", replace_loan),
     ("bond", use_bonds),
     ("water price", set_water_price),
+    ("sewage price", set_sewage_price),
     ("referendum", ask_voters),
     ("clean power", buy_clean_power),
     ("climate agreement", change_agreement),
@@ -234,6 +239,19 @@ fn run_shelter(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outco
 }
 
 /// Builds homes for the city on a free lot, if there is one.
+fn rule_evictions(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let rules = [None, Some(Rule::SixMonths), Some(Rule::ThreeMonths)];
+    city.rule_evictions(pick(random, &rules).ok_or("no rule")?);
+    Ok(())
+}
+
+fn plan_reconstruction(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let plans = [None, Some(First::Homes), Some(First::Firms)];
+    let first = pick(random, &plans).ok_or("no plan")?;
+    city.plan_reconstruction(first, random.next_below(2) == 0);
+    Ok(())
+}
+
 fn build_public_homes(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let lots = city.lots().iter().map(|it| it.cell);
     let lots: Vec<_> = lots
@@ -482,6 +500,11 @@ fn use_bonds(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
 fn set_water_price(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let price = pick(random, &[0.0, 0.1, 0.25, 0.5, 1.0, 1.5]).unwrap_or_default();
     city.set_water_price(price).map_err(refusal)
+}
+
+fn set_sewage_price(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let price = pick(random, &[0.0, 0.1, 0.25, 0.5, 1.0, 1.5]).unwrap_or_default();
+    city.set_sewage_price(price).map_err(refusal)
 }
 
 fn buy_clean_power(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {

@@ -46,6 +46,7 @@ use crate::economy::names::Place;
 use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
 use crate::elections::{Elections, InvalidElections, is_within};
 use crate::emergencies::EmergencyKind;
+use crate::evictions::{Evictions, InvalidEvictions};
 use crate::festivals::{Festivals, InvalidFestivals};
 use crate::field_services::{FieldServices, InvalidFieldServices, Places};
 use crate::flood_insurance::{FloodInsurance, InvalidFloodInsurance};
@@ -77,6 +78,7 @@ use crate::profit_tax::{InvalidProfitTax, ProfitTax};
 use crate::property::units::Units;
 use crate::property::{InvalidProperty, Property};
 use crate::public_homes::{InvalidPublicHomes, PublicHomes};
+use crate::reconstruction::{InvalidReconstruction, Reconstruction};
 use crate::rent_assistance::{InvalidRentAssistance, RentAssistance};
 use crate::residents::{InvalidResidents, Moves, Residents};
 use crate::road_groups::RoadGroups;
@@ -89,6 +91,7 @@ use crate::service_reports::{
 };
 use crate::services::{Department, InvalidServices, Service, ServiceKind, Services};
 use crate::sewage::{self, SewagePass};
+use crate::sewage_charges::{InvalidSewageCharges, SewageCharges};
 use crate::shelters::{InvalidShelters, Shelters};
 use crate::signals::{Control, SignalTiming};
 use crate::stadium::{InvalidStadium, Stadium};
@@ -119,6 +122,7 @@ mod difficulty;
 pub mod droughts;
 pub mod earthworks;
 mod elections;
+mod evictions;
 mod festivals;
 mod flood_insurance;
 mod floods;
@@ -139,9 +143,11 @@ mod petitions;
 mod profit_tax;
 mod property;
 mod public_homes;
+mod reconstruction;
 mod renewal;
 mod rent_assistance;
 mod saving;
+mod sewage_charges;
 mod shelters;
 pub mod sights;
 mod stadium;
@@ -260,6 +266,12 @@ pub enum CityError {
     Shelters = 44,
     /// Homes of the city that cannot be, or people who may not live there.
     PublicHomes = 45,
+    /// A price of sewage or money from it that cannot be.
+    SewageCharges = 46,
+    /// Damage that cannot be, or of buildings that are not there.
+    Reconstruction = 47,
+    /// A rule for evictions that begins too late, or impossible numbers.
+    Evictions = 48,
 }
 
 impl From<P2AError> for CityError {
@@ -430,6 +442,18 @@ impl From<InvalidProfitTax> for CityError {
     }
 }
 
+impl From<InvalidEvictions> for CityError {
+    fn from(_: InvalidEvictions) -> Self {
+        Self::Evictions
+    }
+}
+
+impl From<InvalidReconstruction> for CityError {
+    fn from(_: InvalidReconstruction) -> Self {
+        Self::Reconstruction
+    }
+}
+
 impl From<InvalidPublicHomes> for CityError {
     fn from(_: InvalidPublicHomes) -> Self {
         Self::PublicHomes
@@ -523,6 +547,12 @@ impl From<InvalidFlu> for CityError {
 impl From<InvalidWaterCharges> for CityError {
     fn from(_: InvalidWaterCharges) -> Self {
         Self::WaterCharges
+    }
+}
+
+impl From<InvalidSewageCharges> for CityError {
+    fn from(_: InvalidSewageCharges) -> Self {
+        Self::SewageCharges
     }
 }
 
@@ -736,6 +766,7 @@ pub struct City {
     bonds: Bonds,
     elections: Elections,
     water_charges: WaterCharges,
+    sewage_charges: SewageCharges,
     carbon: Carbon,
     cooling_centers: CoolingCenters,
     difficulty: Difficulty,
@@ -743,6 +774,8 @@ pub struct City {
     storm_crews: StormCrews,
     flood_barriers: FloodBarriers,
     flood_insurance: FloodInsurance,
+    reconstruction: Reconstruction,
+    evictions: Evictions,
     profit_tax: ProfitTax,
     rent_assistance: RentAssistance,
     public_homes: PublicHomes,
@@ -912,15 +945,19 @@ impl City {
         let parking = Parking::load(saved.parking, grid, roads.cells())?;
         let bonds = Bonds::load(&saved.bonds)?;
         let water_charges = WaterCharges::load(saved.water_charges)?;
+        let sewage_charges = SewageCharges::load(saved.sewage_charges)?;
         let carbon = Carbon::load(saved.carbon, saved.land.tick)?;
         let cooling_centers = CoolingCenters::load(saved.cooling_centers)?;
         let storm_crews = StormCrews::load(saved.storm_crews)?;
         let flood_barriers = FloodBarriers::load(saved.flood_barriers)?;
-        let flood_insurance = {
+        let (flood_insurance, reconstruction) = {
             let standing = buildings.standing().iter();
             let names: HashSet<_> = standing.map(|it| it.id.as_str()).collect();
             let is_building = |id: &str| names.contains(id);
-            FloodInsurance::load(saved.flood_insurance, saved.land.tick, is_building)?
+            (
+                FloodInsurance::load(saved.flood_insurance, saved.land.tick, is_building)?,
+                Reconstruction::load(saved.reconstruction, is_building)?,
+            )
         };
         let profit_tax = ProfitTax::load(saved.profit_tax)?;
         let rent_assistance = RentAssistance::load(saved.rent_assistance)?;
@@ -1051,6 +1088,7 @@ impl City {
             bonds,
             elections,
             water_charges,
+            sewage_charges,
             carbon,
             cooling_centers,
             difficulty: saved.difficulty,
@@ -1058,6 +1096,8 @@ impl City {
             storm_crews,
             flood_barriers,
             flood_insurance,
+            reconstruction,
+            evictions: Evictions::load(saved.evictions, saved.land.tick)?,
             profit_tax,
             rent_assistance,
             public_homes,
@@ -1942,6 +1982,7 @@ impl City {
             fares: input.transit_fares,
             tolls: self.tolls.settle(),
             water: self.water_charges.settle(),
+            sewage: self.sewage_charges.settle(),
             rooms: self.hotels.settle(),
             profits: self.profit_tax.settle(),
             rents: self.public_homes.settle(),
@@ -1953,6 +1994,7 @@ impl City {
                 + self.flood_barriers.settle()
                 + self.flood_premium(self.flood_insurance.in_force())
                 + self.flu.settle()
+                + self.reconstruction.settle()
                 + self.rent_assistance.settle()
                 + self.stadium_upkeep()
                 + self.college_upkeep()
@@ -1982,7 +2024,7 @@ impl City {
             service_quality: self.service_quality(ZoneKind::Residential),
             affordability: affordability.affordability_index,
             parks: self.park_access().share(),
-            water_price: self.water_charges.appeal(),
+            water_price: self.water_charges.appeal() * self.sewage_charges.appeal(),
         };
         self.grow(appeal.attractiveness());
         self.price_homes(input.person_accessibility);
@@ -2015,6 +2057,7 @@ impl City {
         self.rent_assistance.owe(aided.cost());
         self.public_homes.collect(self.public_rents(None));
         self.households.settle_month(tick, employment, cost);
+        self.hold_court();
     }
 
     /// A month of births, deaths and other events. `schooling` is as in

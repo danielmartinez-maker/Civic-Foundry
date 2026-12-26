@@ -1,0 +1,38 @@
+//! Rebuilding after floods, as saves have it: `reconstruction`, absent if nothing is
+//! damaged, planned or stronger than usual.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+/// Whose buildings crews repair first.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum First {
+    Homes,
+    Firms,
+}
+
+/// The numbers are not checked here.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SavedReconstruction {
+    /// Absent if the city repairs nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first: Option<First>,
+    /// Whether what is repaired gets stronger than before.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub stronger: bool,
+    /// Whether the region pays a part.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub aided: bool,
+    /// What floods took and no insurer repairs, in points of the condition of the
+    /// structure, the systems and the exterior. By building.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub damage: BTreeMap<String, [f64; 3]>,
+    /// Buildings that are stronger already.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub strengthened: BTreeSet<String>,
+    /// What the city owes the crews, in dollars.
+    pub owed: f64,
+}

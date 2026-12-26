@@ -563,6 +563,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `FloodInsurance` in `engine/prism/city/src/flood_insurance.rs` owns the cover of the city and what insurers still have to repair. `City::soak_buildings` tells it what buildings lost, and `City::repair_flood_damage` lets it give that back through `wear::restore`, once in each round without a flood. The premium is worked out from the buildings and the flood risks each month and is not kept. See [Flood insurance](RSK03_FLOOD_INSURANCE.md).
 
+## Rebuilding after floods (RSK-04)
+
+`Reconstruction` in `engine/prism/city/src/reconstruction.rs` owns what floods took that no insurer covers, whether and in which order the city repairs it, which buildings are stronger, and what the city owes the crews. `City::soak_buildings` tells it of the damage at the same time as the insurers, and `City::rebuild` lets crews give it back through `wear::restore`, once in each round after the insurers. Stronger buildings take half of the damage in `wear::soak`. What repairs would cost is worked out and not kept. See [Rebuilding after floods](RSK04_RECONSTRUCTION.md).
+
 ## Profit tax
 
 `ProfitTax` in `engine/prism/city/src/profit_tax.rs` owns the rate, whether new firms are spared, and the money that the treasury has not got yet. `Ledger` takes the tax when it settles the books of a firm, and returns the sum to the city, which hands it to the treasury at the end of the month. The panel reads `City::forecast_profit_tax` and changes nothing. See [Profit tax](ECO04_PROFIT_TAX.md).
@@ -579,9 +583,17 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `RentAssistance` in `engine/prism/city/src/rent_assistance.rs` owns the help that players chose and what the treasury still owes for it. `Market` works out what people of each income pay for each home, and everything that asks what a home costs someone goes through `Offer::cost_for`. Rents themselves stay the same. `Households` pay what is left, and the treasury pays its share with the bills of the next month. See [Rent assistance](SOC05_RENT_ASSISTANCE.md).
 
+## Evictions (REA-02)
+
+`Evictions` in `engine/prism/city/src/evictions.rs` owns the rule that players chose, when it begins, and how many people lost their home in the last month. What renters owe is the debt of `Households`. `City::hold_court` runs once a month after households settled: `Households::evict` takes a share of the cases out and keeps their money, `Residents::evict` lets them look for a home, and `Households::follow` gives the money back to those who find one. `City::age_buildings` counts who does not pay when it works out the upkeep. See [Rent arrears and evictions](REA02_EVICTIONS.md).
+
 ## Water charges
 
 `WaterCharges` (`engine/prism/city/src/water_charges.rs`) owns the price of water and the money that the treasury has not got yet. The water pass owns what each building gets, and stays the only record of it. After each pass, `city/src/city/water_charges.rs` multiplies readings by the price. `Households` takes the money from savings, and `Ledger` from the cash of firms; both lend what lacks. `budget::settle` credits the sum as "Water charges" once a month. See [Water charges](UTL09_WATER_CHARGES.md).
+
+## Sewage charges
+
+`SewageCharges` (`engine/prism/city/src/sewage_charges.rs`) owns the price of sewage and the money that the treasury has not got yet. The sewage pass owns what each building sent and what plants collected, and stays the only record of it. After each pass, `city/src/city/sewage_charges.rs` multiplies collected readings by the price. `Households` takes the money from savings, and `Ledger` from the cash of firms; both lend what lacks. `budget::settle` credits the sum as "Sewage charges" once a month. See [Sewage charges](UTL09_SEWAGE_CHARGES.md).
 
 ## Public opinion
 

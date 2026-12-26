@@ -158,6 +158,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Public transport: stops, lines, depots, vehicles and the people who wait and ride | `city/src/transit/`, `city/src/city/transit.rs`, `domain/src/transit.rs` | `simulation/transit/`, `data/transit.ts` |
 | Road tolls (only this game has them) | `city/src/tolls.rs`, `domain/src/tolls.rs` | none |
 | What people and firms pay for water (only this game has that) | `city/src/water_charges.rs`, `city/src/city/water_charges.rs`, `domain/src/water_charges.rs` | none |
+| What people and firms pay for sewage (only this game has that) | `city/src/sewage_charges.rs`, `city/src/city/sewage_charges.rs`, `domain/src/sewage_charges.rs` | none |
 | Breakdowns of power stations and water plants (only this game has that) | `city/src/breakdowns.rs`, `city/src/city/breakdowns.rs`, `domain/src/utility_condition.rs` | none |
 | Public opinion (only this game has that) | `city/src/opinion.rs`, `city/src/city/opinion.rs`, `game/src/panels/opinion.rs` | none |
 | Referendums (only this game has that) | `city/src/referendums.rs`, `city/src/city/elections.rs`, `domain/src/referendums.rs`, `game/src/panels/referendum.rs` | none |
@@ -166,8 +167,10 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Droughts (only this game has that) | `city/src/droughts.rs`, `city/src/city/droughts.rs`, `game/src/panels/drought.rs` | none |
 | Storms (only this game has that) | `city/src/storms.rs`, `city/src/city/storms.rs`, `game/src/panels/storms.rs` | none |
 | Flood insurance (only this game has that) | `city/src/flood_insurance.rs`, `city/src/city/flood_insurance.rs`, `domain/src/flood_insurance.rs`, `game/src/panels/flood_insurance.rs` | none |
+| Rebuilding after floods (only this game has that) | `city/src/reconstruction.rs`, `city/src/city/reconstruction.rs`, `domain/src/reconstruction.rs`, `game/src/panels/reconstruction.rs` | none |
 | Profit tax (only this game has that) | `city/src/profit_tax.rs`, `city/src/city/profit_tax.rs`, `city/src/economy/accounts.rs`, `domain/src/profit_tax.rs`, `game/src/panels/profit_tax.rs` | none |
 | Rent assistance (only this game has that) | `city/src/rent_assistance.rs`, `city/src/city/rent_assistance.rs`, `city/src/homes.rs`, `domain/src/rent_assistance.rs`, `game/src/panels/rent_assistance.rs` | none |
+| Evictions (only this game has that) | `city/src/evictions.rs`, `city/src/city/evictions.rs`, `city/src/households.rs`, `city/src/residents.rs`, `domain/src/evictions.rs`, `game/src/panels/evictions.rs` | none |
 | Floods (only this game has that) | `city/src/floods.rs`, `city/src/city/floods.rs`, `domain/src/flood_barriers.rs`, `game/src/panels/floods.rs` | none |
 | Cooling centers (only this game has that) | `city/src/cooling_centers.rs`, `city/src/city/heat_waves.rs`, `game/src/panels/weather.rs` | none |
 | Flu (only this game has that) | `city/src/flu.rs`, `city/src/city/flu.rs`, `game/src/panels/flu.rs` | none |

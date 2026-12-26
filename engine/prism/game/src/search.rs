@@ -86,7 +86,7 @@ const TOOL_WORDS: [(&str, &str); 34] = [
 ];
 
 /// The title, the panel, the part of it and other words.
-const PANELS: [(&str, &str, Option<&str>, &str); 35] = [
+const PANELS: [(&str, &str, Option<&str>, &str); 38] = [
     ("City", "city", None, "overview"),
     (
         "Difficulty",
@@ -152,6 +152,12 @@ const PANELS: [(&str, &str, Option<&str>, &str); 35] = [
         "insurers premium cover repairs damage recovery money",
     ),
     (
+        "Rebuilding after floods",
+        "city",
+        Some("floods"),
+        "reconstruction repairs damage recovery stronger crews",
+    ),
+    (
         "Floods",
         "city",
         Some("floods"),
@@ -198,6 +204,12 @@ const PANELS: [(&str, &str, Option<&str>, &str); 35] = [
         Some("rent-assistance"),
         "help affordable homes poor low income subsidy vouchers",
     ),
+    (
+        "Evictions",
+        "housing",
+        Some("evictions"),
+        "arrears rent debt court landlord owners homeless",
+    ),
     ("Budget", "budget", None, "money finance"),
     ("Tax rates", "budget", Some("tax"), "taxes money income"),
     (
@@ -223,6 +235,12 @@ const PANELS: [(&str, &str, Option<&str>, &str); 35] = [
         "budget",
         Some("water-price"),
         "price money",
+    ),
+    (
+        "Sewage charges",
+        "budget",
+        Some("sewage-price"),
+        "wastewater price money",
     ),
     (
         "Bonds",

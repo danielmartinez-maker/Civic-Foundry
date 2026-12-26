@@ -10,7 +10,7 @@ use crate::numbers::{fixed, plain, whole};
 use crate::overlays::Layer;
 use crate::panels::rows::money;
 use crate::panels::weather::heat_wave;
-use crate::panels::{drought, floods, flu, grants, petitions, referendum, storms};
+use crate::panels::{drought, floods, flu, grants, petitions, reconstruction, referendum, storms};
 
 /// Trouble that players should know about. The page tells of each once, until it is over.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,6 +104,14 @@ pub fn alerts(city: &City) -> Vec<Alert> {
     let news = floods::news(city);
     let remedy = Remedy::Panel("city", Some("floods"));
     tell(news.is_some(), name, remedy, news.unwrap_or_default());
+    let damage = reconstruction::alert(city);
+    let remedy = Remedy::Panel("city", Some("floods"));
+    tell(
+        damage.is_some(),
+        "flood-damage",
+        remedy,
+        damage.unwrap_or_default(),
+    );
     if let Some((cell, text)) = storms::blocked(city) {
         tell(true, "fallen-trees", Remedy::Place(cell), text);
     }

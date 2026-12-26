@@ -210,11 +210,15 @@
 
 **Flood insurance** — a monthly premium of the city, for which insurers repair buildings after floods.
 
+**Rebuilding** — repairs by the city of what a flood damaged and nobody insured. Rebuilt buildings can be stronger, so that the next flood takes less from them.
+
 **Shelter** — a building with beds for people who lost their home. They stay in the city while they have a bed, and move into the next home that they can have.
 
 **City homes** — homes that the city builds, owns and lets to people with low incomes. Those without a home come first.
 
 **Rent assistance** — money for renters with low incomes, for a part of what their rent is above a fair share of their income.
+
+**Behind with the rent** — said of households that rent and owe money. Owners can evict them if the city allows it.
 
 **Flood** — weeks in some springs in which rivers and lakes rise and low ground beside them goes under water.
 
@@ -227,6 +231,8 @@
 **Climate agreement** — a deal with the region. It pays the city for emissions below 1.5 tonnes for each resident in a month, and the city pays for those above.
 
 **Water charges** — what residents and firms pay for the water that their meter shows: a price that the player sets for the whole city, times each reading, times the share of the building that is in use.
+
+**Sewage charges** — what residents and firms pay for the sewage that plants collect from their building: a price that the player sets for the whole city, times each collected reading, times the share of the building that is in use.
 
 **Worth of a park** — how much a park adds for each resident who can walk to it along streets: less when it is crowded or the city does not pay its bills.
 

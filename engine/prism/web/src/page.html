@@ -229,6 +229,22 @@
             </select>
           </label>
           <p class="legend" data-insurance-status data-testid="insurance-status"></p>
+          <label class="field-row">
+            <span>Rebuilding</span>
+            <select data-rebuilding data-testid="rebuilding">
+              <option value="none" selected>None</option>
+              <option value="homes">Homes first</option>
+              <option value="firms">Firms first</option>
+            </select>
+          </label>
+          <label class="field-row">
+            <span>Rebuild as</span>
+            <select data-rebuilt data-testid="rebuilt">
+              <option value="same" selected>Before</option>
+              <option value="stronger">Stronger</option>
+            </select>
+          </label>
+          <p class="legend" data-rebuilding-status data-testid="rebuilding-status"></p>
         </section>
         <section class="economy-summary" aria-label="Flu"><h3>Flu</h3><div data-flu data-testid="flu"></div>
           <label class="field-row">
@@ -496,6 +512,18 @@
             </label>
             <p class="legend" data-rent-status data-testid="rent-status"></p>
           </section>
+          <section class="economy-summary" aria-label="Evictions"><h3>Evictions</h3>
+            <p class="legend">Renters without savings fall behind with their rent. Courts decide a tenth of all cases each month. Those who lose their home need one that they can pay, or a bed in a shelter, or they leave the city.</p>
+            <label class="field-row">
+              <span>Allowed</span>
+              <select data-evictions data-testid="evictions">
+                <option value="none" selected>Never</option>
+                <option value="six">After 6 months of rent</option>
+                <option value="three">After 3 months of rent</option>
+              </select>
+            </label>
+            <p class="legend" data-evictions-status data-testid="evictions-status"></p>
+          </section>
           <section class="economy-summary" aria-label="Housing comparison">
             <h3>Housing comparison</h3>
             <button type="button" data-testid="pin-housing-baseline">Pin baseline</button>
@@ -608,6 +636,21 @@
           </select>
         </label>
         <p data-water-status data-testid="water-status" role="status"></p>
+      </section> <section class="panel-section" aria-labelledby="sewage-heading">
+        <h3 id="sewage-heading">Sewage charges</h3>
+        <p class="legend">Residents and businesses pay for the sewage that plants collect. Those who lack the money borrow it.</p>
+        <label class="field-row">
+          <span>Price per unit</span>
+          <select data-sewage-price data-testid="sewage-price">
+            <option value="0" selected>Free</option>
+            <option value="0.05">$0.05</option>
+            <option value="0.1">$0.10</option>
+            <option value="0.25">$0.25</option>
+            <option value="0.5">$0.50</option>
+            <option value="1">$1.00</option>
+          </select>
+        </label>
+        <p data-sewage-status data-testid="sewage-status" role="status"></p>
       </section> <section class="panel-section" aria-labelledby="bonds-heading">
         <h3 id="bonds-heading">Bonds</h3>
         <p class="legend">Borrow money now and pay it back each month, with interest. Lenders look at income and debt.</p>

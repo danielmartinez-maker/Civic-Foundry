@@ -1,11 +1,12 @@
 //! The panel for homes and those who live there.
 
+use prism_city::evictions::Rule;
 use prism_city::rent_assistance::Help;
 use prism_domain::compat::city_save::SavedPolicy;
 use prism_domain::js_math::round;
 use prism_game::numbers::plain;
 use prism_game::panels::housing::{self, Sample};
-use prism_game::panels::{finance, people, policy, rent_assistance};
+use prism_game::panels::{evictions, finance, people, policy, rent_assistance};
 use web_sys::{Element, HtmlInputElement};
 
 use crate::app::App;
@@ -31,7 +32,27 @@ impl App {
         let html = finance::html(&self.city);
         page::write_html(r#"[data-testid="real-estate-finance-panel"]"#, &html);
         page::write("[data-rent-status]", &rent_assistance::status(&self.city));
+        page::write("[data-evictions-status]", &evictions::status(&self.city));
         self.compare_housing();
+    }
+
+    /// Changes when owners can evict renters to what a field says.
+    pub fn rule_evictions(&mut self, field: &Element) {
+        let (rule, text) = match page::value_of(field).as_str() {
+            "six" => (
+                Some(Rule::SixMonths),
+                "Owners can evict those who owe 6 months of rent.",
+            ),
+            "three" => (
+                Some(Rule::ThreeMonths),
+                "Owners can evict those who owe 3 months of rent.",
+            ),
+            _ => (None, "Owners cannot evict anyone."),
+        };
+        self.city.rule_evictions(rule);
+        self.edited();
+        self.show_housing();
+        self.say(text, Mood::Good);
     }
 
     /// Changes the help with rents to what a field says.

@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 
 use prism_domain::compat::city_save::SavedPeople;
 pub use prism_domain::households::HouseholdKind;
-use prism_domain::households::{LifeEvents, SavedCohort, SavedHouseholds, SavedLifeCycle};
+use prism_domain::households::{
+    LifeEvents, SavedCohort, SavedEvicted, SavedHouseholds, SavedLifeCycle,
+};
 use prism_domain::js_math::{is_safe_integer, round};
 use prism_world::drainage::Grid;
 use serde::Serialize;
@@ -142,6 +144,9 @@ const ROUNDING: f64 = 1e-9;
 /// How far households may be off the residents in their homes, as a share of these.
 const TOLERANCE: f64 = 1e-6;
 
+/// At least so many households of a kind lose a home, if there are as many.
+const LEAST_EVICTED: f64 = 0.02;
+
 /// What a household that moves to the city has saved, in cents.
 fn first_savings(band: Band) -> f64 {
     round(BandProfile::of(band).monthly_income * habits(band).saved_months * 100.0)
@@ -195,6 +200,8 @@ pub struct InvalidHouseholds;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Households {
     cohorts: BTreeMap<(Named, HouseholdKind), Cohort>,
+    /// What those have who lost their home because of their rent.
+    evicted: BTreeMap<Band, SavedEvicted>,
     /// Households that ever moved to the city.
     formed: f64,
     last_settled_tick: i64,
@@ -211,6 +218,7 @@ impl Default for Households {
     fn default() -> Self {
         Self {
             cohorts: BTreeMap::new(),
+            evicted: BTreeMap::new(),
             formed: 0.0,
             last_settled_tick: -1,
             carried_births: 0.0,
@@ -248,6 +256,7 @@ impl Households {
         residents: &Residents,
         grid: &Grid,
     ) -> Result<(), InvalidHouseholds> {
+        let is_money = |cents: f64| is_safe_integer(cents) && cents >= 0.0;
         let settled = months_until(saved.last_settled_tick).ok_or(InvalidHouseholds)?;
         for cohort in &saved.cohorts {
             let home = Home {
@@ -257,7 +266,6 @@ impl Households {
             };
             let most_savings = first_savings(cohort.band)
                 + (settled + 1.0) * round(spare_income(cohort.band, 1.0) * 100.0);
-            let is_money = |cents: f64| is_safe_integer(cents) && cents >= 0.0;
             let is_valid = residents.housed().contains_key(&home)
                 && cohort.households.is_finite()
                 && cohort.households > 0.0
@@ -274,6 +282,16 @@ impl Households {
                 return Err(InvalidHouseholds);
             }
         }
+        for (&band, who) in &saved.evicted {
+            let is_valid = who.people > 0.0
+                && who.people <= residents.evicted(band) + TOLERANCE
+                && is_money(who.savings)
+                && is_money(who.debt);
+            if !is_valid {
+                return Err(InvalidHouseholds);
+            }
+        }
+        self.evicted = saved.evicted.clone();
         let is_followed = residents.housed().iter().all(|(home, &residents)| {
             (self.people_in(Named::of(*home)) - residents).abs()
                 <= TOLERANCE * f64::max(1.0, residents)
@@ -341,6 +359,7 @@ impl Households {
             cohorts: cohorts.collect(),
             formed_households: self.formed,
             last_settled_tick: self.last_settled_tick,
+            evicted: self.evicted.clone(),
         }
     }
 
@@ -357,6 +376,20 @@ impl Households {
     pub fn savings(&self) -> impl Iterator<Item = (Home, HouseholdKind, f64, f64)> {
         let groups = self.cohorts.iter();
         groups.map(|((home, kind), group)| (home.home, *kind, group.households, group.savings))
+    }
+
+    /// How many households of each kind there are where, and the cents that each owes.
+    pub(crate) fn debts(&self) -> impl Iterator<Item = (Home, HouseholdKind, f64, f64)> {
+        let groups = self.cohorts.iter();
+        groups.map(|((home, kind), group)| (home.home, *kind, group.households, group.debt))
+    }
+
+    /// Lets nobody owe anything.
+    #[cfg(test)]
+    pub(crate) fn forgive(&mut self) {
+        for group in self.cohorts.values_mut() {
+            group.debt = 0.0;
+        }
     }
 
     /// How many households of each kind live where.
@@ -394,6 +427,11 @@ impl Households {
         }
         self.cohorts
             .retain(|(home, _), _| residents.housed().contains_key(&home.home));
+        // Those who no longer search found a home or left the city.
+        let mut found = self.evicted.clone();
+        for (&band, who) in &mut found {
+            who.people = f64::max(0.0, who.people - residents.evicted(band));
+        }
         let homes = residents.housed().iter();
         let mut homes: Vec<_> = homes
             .map(|(&home, &count)| (Named::of(home), count))
@@ -414,21 +452,38 @@ impl Households {
                     }
                 }
             } else if wanted > current + NOBODY {
-                self.arrive(home, wanted - current);
+                let known = found.entry(home.home.band).or_default();
+                self.arrive(home, wanted - current, known);
             }
         }
+        for (&band, who) in &mut self.evicted {
+            who.people = f64::min(who.people, residents.evicted(band));
+        }
+        self.evicted.retain(|_, who| who.people > NOBODY);
         self.followed = Some(residents.revision());
     }
 
-    fn arrive(&mut self, home: Named, people: f64) {
-        let savings = first_savings(home.home.band);
+    /// Lets people move to homes. Those who are `known` come first, and bring their money.
+    fn arrive(&mut self, home: Named, people: f64, known: &mut SavedEvicted) {
+        let back = f64::min(known.people, people);
+        known.people -= back;
+        let known_share = back / people;
+        let new = first_savings(home.home.band);
         for (kind, share) in KINDS.into_iter().zip(arriving_shares(home.home.band)) {
             let households = people * share / members(kind).count();
             self.formed += households.max(0.0);
+            let size = members(kind).count();
+            let mean = |new: f64, known: f64| {
+                if known_share > 0.0 {
+                    round(new * (1.0 - known_share) + known * size * known_share)
+                } else {
+                    new
+                }
+            };
             let arrived = Cohort {
                 households,
-                savings,
-                debt: 0.0,
+                savings: mean(new, known.savings),
+                debt: mean(0.0, known.debt),
             };
             self.add(home, kind, arrived);
         }
@@ -530,6 +585,41 @@ impl Households {
         self.last_settled_tick = tick as i64;
     }
 
+    /// Takes a share of the households out of homes for rent if they owe so much, in
+    /// dollars, that `is_case` says so. Returns how many people lost which homes.
+    /// `Residents` has to follow.
+    pub(crate) fn evict(
+        &mut self,
+        is_case: impl Fn(Home, f64) -> bool,
+        share: f64,
+    ) -> BTreeMap<Home, f64> {
+        let mut lost = BTreeMap::new();
+        for ((Named { home, .. }, kind), cohort) in &mut self.cohorts {
+            if !is_case(*home, cohort.debt / 100.0) {
+                continue;
+            }
+            let size = members(*kind).count();
+            // The last ones do not get fewer and fewer without an end.
+            let least = f64::min(cohort.households, LEAST_EVICTED);
+            let households = f64::max(cohort.households * share, least);
+            cohort.households -= households;
+            let people = households * size;
+            *lost.entry(*home).or_default() += people;
+
+            let known = self.evicted.entry(home.band).or_default();
+            let total = known.people + people;
+            let mean =
+                |old: f64, each: f64| round((old * known.people + each / size * people) / total);
+            *known = SavedEvicted {
+                people: total,
+                savings: mean(known.savings, cohort.savings),
+                debt: mean(known.debt, cohort.debt),
+            };
+        }
+        self.cohorts.retain(|_, cohort| cohort.households > 0.0);
+        lost
+    }
+
     /// Lets households pay for water from their savings, at a price for each person in a
     /// cell, and borrow what they lack. Returns what all paid.
     pub(crate) fn pay_for_water(&mut self, price: impl Fn(usize) -> f64) -> f64 {
@@ -543,6 +633,12 @@ impl Households {
             cents += due * cohort.households;
         }
         cents / 100.0
+    }
+
+    /// Lets households pay for sewage from their savings, at a price for each person in a
+    /// cell, and borrow what they lack. Returns what all paid.
+    pub(crate) fn pay_for_sewage(&mut self, price: impl Fn(usize) -> f64) -> f64 {
+        self.pay_for_water(price)
     }
 
     /// How many people live in a building.

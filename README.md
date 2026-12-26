@@ -48,7 +48,7 @@ Click an intersection with the Roundabout tool (U) to build one for $2,500. All 
 
 ## Water charges
 
-Set a price for water in the Budget panel. Residents and businesses pay for what their meter shows, and the city gets the money each month. See [Water charges](docs/UTL09_WATER_CHARGES.md).
+Set a price for water in the Budget panel. Residents and businesses pay for what their meter shows, and the city gets the money each month. See [Water charges](docs/UTL09_WATER_CHARGES.md). The same panel can charge for the sewage that plants collect; see [Sewage charges](docs/UTL09_SEWAGE_CHARGES.md).
 
 ## Breakdowns
 
@@ -133,9 +133,11 @@ Current milestone status:
 - Controls: **playing with the keyboard** — every tool works without a mouse, and `?` lists all keys. See [Playing with the keyboard](docs/UX03_KEYBOARD.md).
 - Risks: **floods** — rivers and lakes rise in some springs, a map layer shows what goes under water, and barriers hold some of it back. See [Floods](docs/RSK01_FLOODS.md).
 - Risks: **flood insurance** — pay a monthly premium, and insurers repair what floods damage. Barriers make it cheaper. See [Flood insurance](docs/RSK03_FLOOD_INSURANCE.md).
+- Risks: **rebuilding** — crews of the city repair what a flood damaged and nobody insured, homes or firms first, and can make it stronger. The region helps after a bad flood. See [Rebuilding after floods](docs/RSK04_RECONSTRUCTION.md).
 - Economy: **shops that can live from their sales** — shops ask more than they pay for goods, and goods in stock no longer count as a loss, so more firms last. See [Profits of firms](docs/SIMULATION.md#profits-of-firms).
 - Economy: **profit tax** — take a share of what firms earn, and spare new ones if you like. Firms that pay are weaker, and fewer start. See [Profit tax](docs/ECO04_PROFIT_TAX.md).
 - Housing: **rent assistance** — help renters with low incomes, who then keep more money and can choose better homes. The country pays most of it. See [Rent assistance](docs/SOC05_RENT_ASSISTANCE.md).
+- Housing: **evictions** — see who is behind with the rent, and choose when owners can evict them. See [Rent arrears and evictions](docs/REA02_EVICTIONS.md).
 - Housing: **shelters** — people who lost their home stay in the city while they have a bed, and move into the next home that they can have. See [Shelters](docs/SOC02_SHELTERS.md).
 - Housing: **city homes** — the city builds homes on free lots for people with low incomes, at a rent that they can afford. Those without a home come first. See [City homes](docs/SOC05_PUBLIC_HOMES.md).
 - 5R — Mobility & Transit: **in progress**. Depots and an owned vehicle fleet are implemented, with bus depots, rail yards, maintenance bays and a contract operator. Timetabled runs are implemented too: they depart late when no unit is free, lateness carries between runs, and headway holding counters bunching. Save V12 is in place. Each trip is split by the income bands housed at its origin, by car access and into a reduced-mobility share, and each slice picks the cheapest of car, transit, walking and cycling, so trip weight is conserved. Full vehicles leave riders on the platform without losing them. Fleet vehicles accept FIFO transfers until their existing dwell ends, including same-tick connections regardless of vehicle ID. Inspect a stop to see which doors are still open, or choose another stop to estimate the route, wait, fare and transfers. Line and depot inspections show booked slots, the overdue queue and why a run cannot dispatch right now. The Transit dock's read-only Operations board reports each line's fleet (in service, ready, maintenance and condition), dispatched/missed/failed runs, on-time share, bunching, boardings, fare revenue against operating cost, waiting passengers at its busiest stops and a plain-language health hint, plus a network net and worst-line summary; it only reads authoritative state. Taxi, trolleybus, tram, rail and ferry services remain to be built.
