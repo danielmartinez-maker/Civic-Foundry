@@ -149,7 +149,7 @@ def check_starter(view: View) -> None:
 
 
 def check_water(view: View) -> None:
-    """Waves move while the ground rests, and water has the color of the sky."""
+    """Waves move while the hills rest, and water has the color of the sky."""
     view.call("open_valley")
     for method, *values in (
         ("set_hour", 15), ("zoom", 0.4, 0, 0), ("look_at", 4, 40), ("turn", 1.2, -0.15),
@@ -158,17 +158,17 @@ def check_water(view: View) -> None:
 
     def parts(name: str, seconds: float = 3) -> list[Image.Image]:
         image = view.picture(name, seconds)
-        boxes = [(0.58, 0.6, 0.68, 0.85), (0.08, 0.8, 0.25, 0.95)]
+        boxes = [(0.58, 0.6, 0.68, 0.85), (0.08, 0.2, 0.25, 0.4)]
         width, height = image.size
         return [
             image.crop((int(a * width), int(b * height), int(c * width), int(d * height)))
             for a, b, c, d in boxes
         ]
 
-    (river, meadow), (later, same) = parts("river"), parts("river-later", 5)
+    (river, hills), (later, same) = parts("river"), parts("river-later", 5)
     red, green, blue = ImageStat.Stat(river).mean
     assert blue > 1.3 * red, (red, green, blue)
-    assert difference(river, later) > 4 * difference(meadow, same), "the water stands still"
+    assert difference(river, later) > 4 * difference(hills, same), "the water stands still"
     view.call("set_hour", 18)
     evening = ImageStat.Stat(parts("river-evening")[0]).mean
     assert evening[2] / evening[0] < 0.85 * blue / red, "the evening is not on the water"
@@ -190,6 +190,29 @@ def check_bridge(view: View) -> None:
         return blue > 1.25 * red
 
     assert [is_blue(0.38, 0.73), is_blue(0.54, 0.51), is_blue(0.61, 0.43)] == [True, False, True]
+
+
+def check_grass(view: View) -> None:
+    """Near the camera, blades of grass stand on meadows and move in the wind, not on streets."""
+    view.call("open_starter")
+    view.call("set_hour", 15)
+    view.call("zoom", 0.05, 0, 0)
+    view.call("turn", 0, -0.25)
+
+    def parts(name: str, seconds: float = 3) -> list[Image.Image]:
+        image = view.picture(name, seconds)
+        width, height = image.size
+        boxes = [(0.75, 0.3, 0.98, 0.42), (0.55, 0.7, 0.75, 0.95)]
+        return [
+            image.crop((int(a * width), int(b * height), int(c * width), int(d * height)))
+            for a, b, c, d in boxes
+        ]
+
+    (meadow, street), (later, same) = parts("grass"), parts("grass-later", 4)
+    red, green, blue = ImageStat.Stat(meadow).mean
+    assert green > 1.1 * red and green > 1.5 * blue, (red, green, blue)
+    assert difference(meadow, later) > 3, difference(meadow, later)
+    assert difference(meadow, later) > 5 * difference(street, same), "the street moves"
 
 
 def check_sky(view: View) -> None:
@@ -296,6 +319,7 @@ def main() -> None:
         check_starter(view)
         check_water(view)
         check_bridge(view)
+        check_grass(view)
         check_sky(view)
         check_page(view)
         check_pixels(view)
