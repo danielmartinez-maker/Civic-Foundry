@@ -13,10 +13,12 @@ use prism_domain::households::{
     LifeEvents, SavedCohort, SavedEvicted, SavedHouseholds, SavedLifeCycle,
 };
 use prism_domain::js_math::{is_safe_integer, round};
+use prism_domain::mobility::SavedMoves;
 use prism_world::drainage::Grid;
 use serde::Serialize;
 
-use crate::homes::{Address, Band, BandProfile, Home, Tenure};
+use crate::homes::{Address, BANDS, Band, BandProfile, Home, Tenure};
+use crate::mobility::{Chances, above, below};
 use crate::residents::{NOBODY, Residents};
 
 /// In the order in which they move to the city.
@@ -144,6 +146,9 @@ const ROUNDING: f64 = 1e-9;
 /// How far households may be off the residents in their homes, as a share of these.
 const TOLERANCE: f64 = 1e-6;
 
+/// Fewer people than this do not move to another income group in a month.
+const FEWEST_MOVING: f64 = 1e-6;
+
 /// At least so many households of a kind lose a home, if there are as many.
 const LEAST_EVICTED: f64 = 0.02;
 
@@ -191,6 +196,14 @@ struct Cohort {
     /// Whole cents for each household, as is the debt.
     savings: f64,
     debt: f64,
+}
+
+/// How many households of a group would move to another income group in a year.
+pub(crate) struct Mover {
+    home: Named,
+    kind: HouseholdKind,
+    pub rising: f64,
+    pub falling: f64,
 }
 
 /// Saved households that do not fit the residents, or impossible numbers.
@@ -258,14 +271,17 @@ impl Households {
     ) -> Result<(), InvalidHouseholds> {
         let is_money = |cents: f64| is_safe_integer(cents) && cents >= 0.0;
         let settled = months_until(saved.last_settled_tick).ok_or(InvalidHouseholds)?;
+        // Those with low incomes may have had high ones and still have the savings.
+        let most_savings = BANDS.iter().fold(0.0, |most, &band| {
+            let spare = round(spare_income(band, 1.0) * 100.0);
+            f64::max(most, first_savings(band) + (settled + 1.0) * spare)
+        });
         for cohort in &saved.cohorts {
             let home = Home {
                 address: Address::parse(&cohort.building_id, grid).ok_or(InvalidHouseholds)?,
                 band: cohort.band,
                 tenure: cohort.tenure,
             };
-            let most_savings = first_savings(cohort.band)
-                + (settled + 1.0) * round(spare_income(cohort.band, 1.0) * 100.0);
             let is_valid = residents.housed().contains_key(&home)
                 && cohort.households.is_finite()
                 && cohort.households > 0.0
@@ -627,6 +643,78 @@ impl Households {
             let savings = cohort.savings / 100.0;
             (home.home, *kind, cohort.households, income, savings)
         })
+    }
+
+    /// How many households of each group would move to another income group in a year.
+    /// Nobody rises in homes that `are_for_low_incomes`.
+    pub(crate) fn movers(
+        &self,
+        chances: &Chances,
+        are_for_low_incomes: impl Fn(Home) -> bool,
+    ) -> impl Iterator<Item = Mover> {
+        self.cohorts
+            .iter()
+            .filter(|((_, kind), _)| members(*kind).youths + members(*kind).adults > 0.0)
+            .map(move |(&(home, kind), cohort)| {
+                let is_held = are_for_low_incomes(home.home);
+                let band = home.home.band;
+                let income = BandProfile::of(band).monthly_income;
+                let months = |cents: f64| cents / 100.0 / income;
+                let (owed, saved) = (months(cohort.debt), months(cohort.savings));
+                Mover {
+                    home,
+                    kind,
+                    rising: if is_held {
+                        0.0
+                    } else {
+                        cohort.households * chances.rising(band, owed)
+                    },
+                    falling: cohort.households * chances.falling(band, owed, saved),
+                }
+            })
+    }
+
+    /// Lets a month pass in which households move to other income groups, with all they own
+    /// and owe. Returns how many did, and how many people that are in which homes and their
+    /// new band. `Residents` has to follow.
+    pub(crate) fn change_incomes(
+        &mut self,
+        chances: &Chances,
+        are_for_low_incomes: impl Fn(Home) -> bool,
+    ) -> (SavedMoves, Vec<(Home, Band, f64)>) {
+        // All decide before anyone moves, so that nobody moves twice.
+        let movers: Vec<_> = self.movers(chances, are_for_low_incomes).collect();
+        let mut moves = SavedMoves::default();
+        let mut changes = Vec::new();
+        for it in movers {
+            let band = it.home.home.band;
+            let ways = [
+                (it.rising * MONTH, above(band), &mut moves.risen),
+                (it.falling * MONTH, below(band), &mut moves.fallen),
+            ];
+            for (households, new, count) in ways {
+                let people = households * size(it.kind);
+                if people < FEWEST_MOVING {
+                    continue;
+                }
+                let Some(cohort) = self.cohorts.get_mut(&(it.home, it.kind)) else {
+                    continue;
+                };
+                cohort.households -= households;
+                let moving = Cohort {
+                    households,
+                    ..*cohort
+                };
+                *count += households;
+                changes.push((it.home.home, new, people));
+                let home = Home {
+                    band: new,
+                    ..it.home.home
+                };
+                self.add(Named::of(home), it.kind, moving);
+            }
+        }
+        (moves, changes)
     }
 
     /// Lets households pay for water from their savings, at a price for each person in a

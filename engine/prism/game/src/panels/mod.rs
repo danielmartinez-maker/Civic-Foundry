@@ -19,6 +19,7 @@ pub mod grants;
 pub mod housing;
 pub mod hud;
 pub mod lines;
+pub mod mobility;
 pub mod opinion;
 pub mod people;
 pub mod petitions;

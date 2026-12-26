@@ -84,8 +84,10 @@ mod tests {
         (city, cell)
     }
 
-    /// Tears down homes until at least so many people have none.
+    /// Tears down homes until at least so many people have none. The city has the money for
+    /// what it owes their owners.
     fn lose_homes(city: &mut City, people: f64) {
+        city.treasury.credit(1_000_000.0, "Test".into());
         while city.residents().homeless() < people {
             let buildings = city.buildings().on_lots();
             let homes = buildings

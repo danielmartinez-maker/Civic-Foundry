@@ -360,6 +360,16 @@ impl Residents {
         self.revision += 1;
     }
 
+    /// Counts people in another band, in the same homes. `changes` has how many in which
+    /// homes, and their new band.
+    pub(crate) fn change_bands(&mut self, changes: &[(Home, Band, f64)]) {
+        for &(home, band, residents) in changes {
+            self.move_out(&home, residents);
+            self.move_in(Home { band, ..home }, residents);
+        }
+        self.revision += 1;
+    }
+
     fn count(&self) -> f64 {
         sum(self.housed.values()) + self.homeless()
     }

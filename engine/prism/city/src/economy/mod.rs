@@ -1580,8 +1580,13 @@ impl Economy {
 
     /// How much more workers get done because some of them learned at a college, from 1.
     pub fn know_how(&self) -> f64 {
+        know_how(self.graduate_share())
+    }
+
+    /// The share of the workers who learned at a college, from 0 to 1.
+    pub(crate) fn graduate_share(&self) -> f64 {
         let clearing = self.clearing.as_ref();
-        know_how(clearing.map_or(0.0, |clearing| clearing.graduates))
+        clearing.map_or(0.0, |clearing| clearing.graduates)
     }
 
     /// `None` until jobs are filled after loading.

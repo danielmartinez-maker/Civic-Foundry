@@ -42,6 +42,7 @@ pub mod libraries;
 pub mod lots;
 pub mod maps;
 pub mod massing;
+pub mod mobility;
 pub mod neighborhoods;
 pub mod network;
 pub mod obstructions;
