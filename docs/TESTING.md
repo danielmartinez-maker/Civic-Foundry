@@ -37,6 +37,10 @@ says how to record them and how to see what differs.
 A fingerprint does not say which rule changed, and it cannot notice a rule that no played city
 reaches. It does not replace a test of the rule.
 
+## Sewage charges
+
+`cargo test -p prism-city --lib sewage_charges` checks the price limits, who pays for collected sewage, monthly settlement, firm costs, save round trips and refused saves. `cargo test -p prism-game --lib sewage` checks the Budget text and the Inspector bill. The play smoke sets a sewage price, steps the city and reloads it.
+
 ## Browser smokes
 
 The smokes play in Chromium: they press the buttons, use the tools, and compare saves and

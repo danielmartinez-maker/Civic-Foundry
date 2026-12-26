@@ -34,6 +34,7 @@ pub mod public_homes;
 pub mod reconstruction;
 pub mod referendums;
 pub mod rent_assistance;
+pub mod sewage_charges;
 pub mod shelters;
 mod spatial;
 pub mod stadium;

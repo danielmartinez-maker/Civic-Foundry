@@ -38,6 +38,7 @@ use crate::public_homes::SavedPublicHomes;
 use crate::reconstruction::SavedReconstruction;
 use crate::referendums::SavedReferendum;
 use crate::rent_assistance::SavedRentAssistance;
+use crate::sewage_charges::SavedSewageCharges;
 use crate::shelters::SavedShelter;
 use crate::stadium::SavedStadium;
 use crate::storm_crews::SavedStormCrews;
@@ -229,6 +230,9 @@ pub struct SavedCity {
     /// Absent if water always was free.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub water_charges: Option<SavedWaterCharges>,
+    /// Absent if sewage always was free.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sewage_charges: Option<SavedSewageCharges>,
     /// Absent if public buildings never opened to people in the heat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cooling_centers: Option<SavedCoolingCenters>,
@@ -816,6 +820,9 @@ pub struct Settlement {
     /// Absent if there was none.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub water_revenue: f64,
+    /// Absent if there was none.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub sewage_revenue: f64,
     /// Absent if there was none.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub room_tax_revenue: f64,
@@ -1466,6 +1473,7 @@ pub struct ImportedCity {
     pub campaign: Option<SavedCampaign>,
     pub referendums: Vec<SavedReferendum>,
     pub water_charges: Option<SavedWaterCharges>,
+    pub sewage_charges: Option<SavedSewageCharges>,
     pub cooling_centers: Option<SavedCoolingCenters>,
     pub difficulty: Difficulty,
     pub is_saving_water: bool,
@@ -1777,6 +1785,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         rent_assistance: save.rent_assistance,
         public_homes: save.public_homes,
         water_charges: save.water_charges,
+        sewage_charges: save.sewage_charges,
         cooling_centers: save.cooling_centers,
         difficulty: save.difficulty,
         is_saving_water: save.is_saving_water,

@@ -589,6 +589,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `WaterCharges` (`engine/prism/city/src/water_charges.rs`) owns the price of water and the money that the treasury has not got yet. The water pass owns what each building gets, and stays the only record of it. After each pass, `city/src/city/water_charges.rs` multiplies readings by the price. `Households` takes the money from savings, and `Ledger` from the cash of firms; both lend what lacks. `budget::settle` credits the sum as "Water charges" once a month. See [Water charges](UTL09_WATER_CHARGES.md).
 
+## Sewage charges
+
+`SewageCharges` (`engine/prism/city/src/sewage_charges.rs`) owns the price of sewage and the money that the treasury has not got yet. The sewage pass owns what each building sent and what plants collected, and stays the only record of it. After each pass, `city/src/city/sewage_charges.rs` multiplies collected readings by the price. `Households` takes the money from savings, and `Ledger` from the cash of firms; both lend what lacks. `budget::settle` credits the sum as "Sewage charges" once a month. See [Sewage charges](UTL09_SEWAGE_CHARGES.md).
+
 ## Public opinion
 
 Nothing owns public opinion, because nothing stores it. `City::public_opinion` in `engine/prism/city/src/city/opinion.rs` works it out from the owners of what people judge: households, the housing market, services, utilities, travel, parks, taxes and water charges. The rules are in `city/src/opinion.rs`. It only reads. Of the simulation, only elections ask for it. The panel, the layer and the Inspector show the same answer.

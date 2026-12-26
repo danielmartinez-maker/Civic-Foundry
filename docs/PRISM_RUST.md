@@ -154,6 +154,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Public transport: stops, lines, depots, vehicles and the people who wait and ride | `city/src/transit/`, `city/src/city/transit.rs`, `domain/src/transit.rs` | `simulation/transit/`, `data/transit.ts` |
 | Road tolls (only this game has them) | `city/src/tolls.rs`, `domain/src/tolls.rs` | none |
 | What people and firms pay for water (only this game has that) | `city/src/water_charges.rs`, `city/src/city/water_charges.rs`, `domain/src/water_charges.rs` | none |
+| What people and firms pay for sewage (only this game has that) | `city/src/sewage_charges.rs`, `city/src/city/sewage_charges.rs`, `domain/src/sewage_charges.rs` | none |
 | Breakdowns of power stations and water plants (only this game has that) | `city/src/breakdowns.rs`, `city/src/city/breakdowns.rs`, `domain/src/utility_condition.rs` | none |
 | Public opinion (only this game has that) | `city/src/opinion.rs`, `city/src/city/opinion.rs`, `game/src/panels/opinion.rs` | none |
 | Referendums (only this game has that) | `city/src/referendums.rs`, `city/src/city/elections.rs`, `domain/src/referendums.rs`, `game/src/panels/referendum.rs` | none |

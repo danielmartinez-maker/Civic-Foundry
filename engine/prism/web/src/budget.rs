@@ -11,7 +11,7 @@ use prism_city::services::Department;
 use prism_domain::compat::city_save::ByZone;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
-use prism_game::panels::{bonds, budget, elections, profit_tax, water};
+use prism_game::panels::{bonds, budget, elections, profit_tax, sewage, water};
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
 use crate::app::App;
@@ -158,6 +158,8 @@ impl App {
         );
         let price = self.city.water_charges().price();
         page::set_value("[data-water-price]", &plain(price));
+        let price = self.city.sewage_charges().price();
+        page::set_value("[data-sewage-price]", &plain(price));
         let rate = self.city.profit_tax().rate();
         page::set_value("[data-profit-tax]", &plain(rate.share()));
         let relief = if rate.spares_new() { SPARED } else { "none" };
@@ -194,6 +196,7 @@ impl App {
         }
         let city = &self.city;
         page::write("[data-water-status]", &water::status(city));
+        page::write("[data-sewage-status]", &sewage::status(city));
         page::write("[data-profit-status]", &profit_tax::status(city));
         page::write("[data-bond-status]", &bonds::status(city));
         let (amount, months) = bond_wish();
@@ -312,6 +315,8 @@ impl App {
             self.set_toll(field);
         } else if field.has_attribute("data-water-price") {
             self.set_water_price(field);
+        } else if field.has_attribute("data-sewage-price") {
+            self.set_sewage_price(field);
         } else if field.has_attribute("data-profit-tax") {
             self.set_profit_rate(field);
         } else if field.has_attribute("data-profit-relief") {
@@ -514,6 +519,22 @@ impl App {
             Ok(()) if price == 0.0 => Ok("Water is now free.".to_owned()),
             Ok(()) => Ok(format!(
                 "Everyone now pays ${price:.2} for each unit of water."
+            )),
+        };
+        self.edited();
+        self.show_bonds();
+        self.tell(result);
+    }
+
+    fn set_sewage_price(&mut self, field: &Element) {
+        let Ok(price) = page::value_of(field).parse::<f64>() else {
+            return;
+        };
+        let result = match self.city.set_sewage_price(price) {
+            Err(_) => Err("Sewage price rejected"),
+            Ok(()) if price == 0.0 => Ok("Sewage is now free.".to_owned()),
+            Ok(()) => Ok(format!(
+                "Everyone now pays ${price:.2} for each unit of sewage."
             )),
         };
         self.edited();

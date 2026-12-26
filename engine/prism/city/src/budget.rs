@@ -17,6 +17,7 @@ pub struct Bill {
     pub fares: f64,
     pub tolls: f64,
     pub water: f64,
+    pub sewage: f64,
     /// Tax on the guests of hotels.
     pub rooms: f64,
     /// Tax on the profits of firms.
@@ -45,6 +46,9 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
     }
     if bill.water > 0.0 {
         treasury.credit(bill.water, "Water charges".into());
+    }
+    if bill.sewage > 0.0 {
+        treasury.credit(bill.sewage, "Sewage charges".into());
     }
     if bill.rooms > 0.0 {
         treasury.credit(bill.rooms, "Room tax".into());
@@ -81,6 +85,7 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
         transit_fare_revenue: bill.fares,
         toll_revenue: bill.tolls,
         water_revenue: bill.water,
+        sewage_revenue: bill.sewage,
         room_tax_revenue: bill.rooms,
         profit_tax_revenue: bill.profits,
         public_rent_revenue: bill.rents,
@@ -94,6 +99,7 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
             + bill.fares
             + bill.tolls
             + bill.water
+            + bill.sewage
             + bill.rooms
             + bill.profits
             + bill.rents
@@ -173,6 +179,7 @@ fn operating_grade(settlement: &Settlement) -> Grade {
         settlement.transit_fare_revenue,
         settlement.toll_revenue,
         settlement.water_revenue,
+        settlement.sewage_revenue,
         settlement.room_tax_revenue,
         settlement.profit_tax_revenue,
         settlement.climate_revenue,
@@ -256,6 +263,7 @@ mod tests {
             fares: 0.0,
             tolls: 0.0,
             water: 0.0,
+            sewage: 0.0,
             rooms: 0.0,
             profits: 0.0,
             rents: 0.0,
@@ -339,6 +347,7 @@ mod tests {
             fares: 0.0,
             tolls: 0.0,
             water: 0.0,
+            sewage: 0.0,
             rooms: 0.0,
             profits: 0.0,
             rents: 0.0,

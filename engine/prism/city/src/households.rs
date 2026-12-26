@@ -635,6 +635,12 @@ impl Households {
         cents / 100.0
     }
 
+    /// Lets households pay for sewage from their savings, at a price for each person in a
+    /// cell, and borrow what they lack. Returns what all paid.
+    pub(crate) fn pay_for_sewage(&mut self, price: impl Fn(usize) -> f64) -> f64 {
+        self.pay_for_water(price)
+    }
+
     /// How many people live in a building.
     pub fn people_at(&self, cell: usize) -> f64 {
         let here = self.cohorts.iter();
