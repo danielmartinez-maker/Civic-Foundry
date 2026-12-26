@@ -7,6 +7,7 @@ use prism_domain::compat::city_save::{SavedLevel, SavedUtilities, SavedUtility, 
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 use prism_world::drainage::Grid;
 
+use crate::batteries;
 use crate::breakdowns::Health;
 use crate::building_types::Definition;
 use crate::economy::names::Place;
@@ -103,6 +104,8 @@ pub struct Utility {
     pub cell: usize,
     /// Of power stations.
     pub source: Source,
+    /// What the battery of a wind park or solar park has stored. `None` without one.
+    pub battery: Option<f64>,
     /// Whether a power station keeps its spare power from other groups of roads.
     pub is_isolated: bool,
     /// Only water plants use the levels.
@@ -119,6 +122,7 @@ impl Utility {
             kind,
             cell,
             source: Source::Gas,
+            battery: None,
             is_isolated: false,
             stored_water: WATER_STORAGE,
             queued_sewage: 0,
@@ -128,6 +132,9 @@ impl Utility {
 
     pub fn operating_cost(&self) -> f64 {
         match self.kind {
+            UtilityKind::Power if self.battery.is_some() => {
+                self.source.operating_cost() + batteries::OPERATING_COST
+            }
             UtilityKind::Power => self.source.operating_cost(),
             kind => kind.operating_cost(),
         }
@@ -168,6 +175,7 @@ impl Utilities {
                 x,
                 y,
                 source,
+                battery,
             } = facility;
             let cell = grid.cell_at(x, y).ok_or(InvalidUtilities)?;
             let is_reused = is_numbered(&id) && number_in(&id).is_none_or(|own| own >= next_number);
@@ -180,8 +188,13 @@ impl Utilities {
                 return Err(InvalidUtilities);
             }
             let source = source.map_or(Source::Gas, Source::from);
+            let is_possible = |stored| source.is_clean() && batteries::is_possible(stored);
+            if !battery.is_none_or(is_possible) {
+                return Err(InvalidUtilities);
+            }
             list.push(Utility {
                 source,
+                battery,
                 ..Utility::new(id, kind.into(), cell)
             });
         }
@@ -276,6 +289,7 @@ impl Utilities {
                     x: (utility.cell % grid.width) as f64,
                     y: (utility.cell / grid.width) as f64,
                     source: utility.source.is_clean().then(|| utility.source.into()),
+                    battery: utility.battery,
                 })
                 .collect(),
             next_id: self.next_number,

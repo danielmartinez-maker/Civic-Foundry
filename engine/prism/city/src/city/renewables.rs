@@ -32,6 +32,8 @@ impl City {
             .try_debit(source.price(), "Rebuild power station".to_owned())
             .map_err(|_| SourceRefusal::InsufficientFunds)?;
         station.source = source;
+        // A battery stays with a park, but gas stations have none.
+        station.battery = station.battery.filter(|_| source.is_clean());
         station.health = Health::default();
         Ok(())
     }

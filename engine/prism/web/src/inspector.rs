@@ -40,6 +40,7 @@ const COURSES: &str = "#college-heading";
 const HERITAGE: &str = "#heritage-heading";
 const OPENING: &str = "#library-heading";
 const SOURCE: &str = "#power-source-heading";
+const BATTERY: &str = "#battery-heading";
 const BEDS: &str = "#shelter-heading";
 const FEEDER: &str = r#"[data-testid="alternate-feeder-toggle"]"#;
 
@@ -190,6 +191,7 @@ impl App {
         html += &library::hours(&self.city, at);
         html += &shelter::beds(&self.city, at);
         html += &source::form(&self.city, at);
+        html += &source::battery_form(&self.city, at);
         html += &public_homes::form(&self.city, at);
         html += &heritage::form(&self.city, at);
         let services = self.city.services();
@@ -330,6 +332,7 @@ impl App {
         self.edited();
         self.tell(result);
         self.show_inspector();
+        self.show_panel();
         focus_first(focus);
     }
 
@@ -392,6 +395,9 @@ impl App {
             let Some(source) = source else { return };
             let result = self.city.change_source(at, source);
             self.after_edit(source::rebuilt(source, result), &[SOURCE]);
+        } else if name == "battery-build" {
+            let result = self.city.add_battery(at);
+            self.after_edit(source::stored(result), &[BATTERY]);
         } else if name == "heritage-protect" {
             let result = self.city.protect(at);
             self.after_edit(heritage::protected(result), &[HERITAGE]);

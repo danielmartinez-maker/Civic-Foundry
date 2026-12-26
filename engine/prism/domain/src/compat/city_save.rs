@@ -566,6 +566,10 @@ pub struct SavedUtility {
     /// Absent for gas, and for what is no power station.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<SavedSource>,
+    /// How much power a battery at a wind park or solar park has stored. Absent without
+    /// one. The number is not checked here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub battery: Option<f64>,
 }
 
 /// What a power station runs on.

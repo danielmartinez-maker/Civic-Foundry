@@ -1,5 +1,6 @@
 //! Power stations, water plants and old landfills.
 
+use prism_city::batteries::FLOW;
 use prism_city::breakdowns::SAFE_CONDITION;
 use prism_city::city::City;
 use prism_city::power::StationStatus;
@@ -22,6 +23,8 @@ pub fn facility(city: &City, utility: &Utility) -> Inspection {
     match utility.kind {
         UtilityKind::Power => {
             lines.extend(source::weather(city, utility.source));
+            let last = city.station(&utility.id).map(|it| it.1);
+            lines.extend(source::battery(city, utility.cell, last));
             lines.extend(station(city, utility));
         }
         UtilityKind::Water => lines.extend(plant(city, &utility.id)),
@@ -84,7 +87,7 @@ fn station(city: &City, utility: &Utility) -> Vec<String> {
     let mut lines = vec![format!(
         "{status}: {} effective of {} rated power units at tick {tick}.",
         plain(station.capacity),
-        plain(utility.source.rating())
+        plain(utility.source.rating() + utility.battery.map_or(0.0, |_| FLOW))
     )];
     if let Some(next) = station.next_tick {
         lines.push(format!(

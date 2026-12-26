@@ -31,7 +31,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 47] = [
+const EDITS: [(&str, Edit); 48] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -70,6 +70,7 @@ const EDITS: [(&str, Edit); 47] = [
     ("feeder", isolate),
     ("utility care", care_for_utility),
     ("energy source", change_source),
+    ("battery", add_battery),
     ("loan", replace_loan),
     ("bond", use_bonds),
     ("rescue", use_rescue),
@@ -274,6 +275,13 @@ fn change_source(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcom
     let cell = pick(random, &stations).ok_or("no station")?;
     let source = pick(random, &SOURCES).ok_or("no source")?;
     city.change_source(cell, source).map_err(refusal)
+}
+
+fn add_battery(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let stations = city.utilities().of_kind(UtilityKind::Power).into_iter();
+    let parks: Vec<_> = stations.filter(|it| it.source.is_clean()).collect();
+    let cell = pick(random, &parks).ok_or("no park")?.cell;
+    city.add_battery(cell).map_err(refusal)
 }
 
 fn limit_rents(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {

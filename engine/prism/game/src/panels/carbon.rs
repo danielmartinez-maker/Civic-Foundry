@@ -5,9 +5,10 @@ use prism_city::carbon::{
 };
 use prism_city::city::City;
 
+use super::budget::plural;
 use super::elections::months;
 use super::rows::{money, percent};
-use crate::numbers::{fixed, grouped};
+use crate::numbers::{fixed, grouped, whole};
 
 fn tonnes(value: f64) -> String {
     format!("{} t", grouped(value, 0, 0))
@@ -37,6 +38,37 @@ pub fn footprint(city: &City) -> String {
     }
     let each = fixed(month.total() / residents, 2);
     format!("{sum} That is {each} t for each resident.")
+}
+
+/// How full batteries are, and what they could do. Empty without wind and sun.
+pub fn batteries(city: &City) -> String {
+    let storage = city.storage();
+    let lost = if storage.wasted >= 1.0 {
+        format!(
+            " Now {} units of power from wind and sun are lost, as nobody needs or stores them.",
+            whole(storage.wasted)
+        )
+    } else {
+        String::new()
+    };
+    if storage.batteries == 0 {
+        return if lost.is_empty() {
+            lost
+        } else {
+            format!("There are no batteries.{lost} The Inspector offers a battery for each park.")
+        };
+    }
+    let gives = if storage.given >= 1.0 {
+        format!(" They give {} units now.", whole(storage.given))
+    } else {
+        String::new()
+    };
+    format!(
+        "{} with {} of {} units of power.{gives}{lost}",
+        plural(storage.batteries, "battery", "batteries"),
+        whole(storage.stored),
+        whole(storage.size)
+    )
 }
 
 /// What clean power costs at the present demand.

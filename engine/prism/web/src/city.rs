@@ -204,6 +204,7 @@ impl App {
     fn show_carbon(&self) {
         let city = &self.city;
         page::write("[data-carbon]", &carbon::footprint(city));
+        page::write("[data-batteries]", &carbon::batteries(city));
         page::set_value("[data-clean-power]", &plain(city.carbon().clean_share()));
         page::write("[data-clean-power-status]", &carbon::clean_power(city));
         page::write("[data-climate-agreement]", &carbon::agreement(city));
