@@ -166,7 +166,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | IDN-03 | AVAILABLE | - | - | - | - | cultural identity; tourism branding | - |
 | IDN-04 | AVAILABLE | - | - | - | - | path dependence; city specialization | - |
 | IDN-05 | AVAILABLE | - | - | - | - | business networks; urban amenities | - |
-| SOC-01 | AVAILABLE | - | - | - | - | Income and wealth distribution; poverty | - |
+| SOC-01 | CLAIMED | 84580 | Claude | 2026-12-26T03:42:50Z | feature/soc-01-84580-poverty | Income and wealth distribution; poverty. Players see how incomes and savings are spread over households, with one number for each that goes from 0 for equal to 1, which households are poor after they paid for their home, and in which buildings they live, also as a layer on the map. They can compare it with a year ago. Everything is worked out from households, homes and work that the city has already; only the yearly numbers are saved, as an optional field in save format 1. Rust `domain`, `city`, `game` and `web`. Not included: new incomes for single people, transfers and minimum wages. | Claim: this row. |
 | SOC-02 | AVAILABLE | - | - | - | - | Remaining: segregation, households that lose their home because they cannot pay for it, and what life without a home does to health and work. Shelters with beds for people who lost their home are done; see [Shelters](SOC02_SHELTERS.md). | Claim [#885](https://github.com/danielmartinez-maker/Civic-Foundry/pull/885); implementation [#887](https://github.com/danielmartinez-maker/Civic-Foundry/pull/887); see completed claims. |
 | SOC-03 | AVAILABLE | - | - | - | - | access to jobs and services; disability access | - |
 | SOC-04 | AVAILABLE | - | - | - | - | social mobility; household stress | - |
