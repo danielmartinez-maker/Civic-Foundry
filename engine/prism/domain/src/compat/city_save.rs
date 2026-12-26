@@ -252,6 +252,13 @@ pub struct SavedCity {
         skip_serializing_if = "std::ops::Not::not"
     )]
     pub is_saving_water: bool,
+    /// Whether factories have to filter what they emit. Absent if not.
+    #[serde(
+        default,
+        rename = "factoryFilters",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub has_factory_filters: bool,
     /// Absent if crews never stood by in storms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storm_crews: Option<SavedStormCrews>,
@@ -1514,6 +1521,7 @@ pub struct ImportedCity {
     pub cooling_centers: Option<SavedCoolingCenters>,
     pub difficulty: Difficulty,
     pub is_saving_water: bool,
+    pub has_factory_filters: bool,
     pub storm_crews: Option<SavedStormCrews>,
     pub flu: Option<SavedFlu>,
     pub goals: Option<SavedGoals>,
@@ -1838,6 +1846,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         cooling_centers: save.cooling_centers,
         difficulty: save.difficulty,
         is_saving_water: save.is_saving_water,
+        has_factory_filters: save.has_factory_filters,
         storm_crews: save.storm_crews,
         flu: save.flu,
         goals: save.goals,
