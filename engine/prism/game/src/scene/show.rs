@@ -52,7 +52,7 @@ pub struct Wish<'a> {
     pub overlay: Option<View>,
     pub colors: Colors,
     /// The name of the parcel to show the edge of.
-    pub parcel: Option<&'a str>,
+    pub parcel: Option<(&'a str, charts::Fabric)>,
     pub selected: Option<(usize, usize)>,
     /// The cells that a tool goes over.
     pub path: &'a [(usize, usize)],
@@ -242,6 +242,7 @@ pub struct Show {
     roundabouts: Drawing,
     way: Drawing,
     edge: Drawing,
+    edge_source: Option<(String, charts::Fabric)>,
     selection: Drawing,
     rigs: Vec<Drawing>,
     crowd: Vec<(Pose, Point)>,
@@ -313,6 +314,7 @@ impl Default for Show {
             roundabouts: Drawing::default(),
             way: Drawing::default(),
             edge: Drawing::default(),
+            edge_source: None,
             selection: Drawing::default(),
             rigs: Vec::new(),
             crowd: Vec::new(),
@@ -519,10 +521,19 @@ impl Show {
         if !wish.is_still || is_new {
             self.motion_time = (city.tick as f64 + wish.tick_share) * TICK_MS;
         }
-        let edge = self.parcel_edge(city, wish);
-        if edge != self.edge {
-            self.version += 1;
-            self.edge = edge;
+        let source = self
+            .edge_source
+            .as_ref()
+            .map(|(id, fabric)| (id.as_str(), *fabric));
+        if is_later || has_moved || source != wish.parcel {
+            let edge = self.parcel_edge(city, wish);
+            if edge != self.edge {
+                self.version += 1;
+                self.edge = edge;
+            }
+            if source != wish.parcel {
+                self.edge_source = wish.parcel.map(|(id, fabric)| (id.to_owned(), fabric));
+            }
         }
         self.settle(wish.now_ms);
         let moment = self.moment(city, wish);
@@ -536,9 +547,11 @@ impl Show {
     }
 
     fn parcel_edge(&self, city: &City, wish: &Wish) -> Drawing {
-        let parcel = wish.parcel.and_then(|name| city.parcels().get_parcel(name));
-        parcel.map_or_else(Drawing::default, |parcel| {
-            charts::parcel(city, parcel, &self.camera, self.lay)
+        let parcel = wish
+            .parcel
+            .and_then(|(name, fabric)| Some((city.parcels().get_parcel(name)?, fabric)));
+        parcel.map_or_else(Drawing::default, |(parcel, fabric)| {
+            charts::parcel(city, parcel, fabric, &self.camera, self.lay)
         })
     }
 

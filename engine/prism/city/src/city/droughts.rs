@@ -49,3 +49,66 @@ impl City {
         }
     }
 }
+
+#[cfg(test)]
+mod utility_audit_demand {
+    use super::*;
+    use crate::city::CityInput;
+    use crate::utilities::UtilityKind;
+    #[test]
+    fn monthly_demand_respects_an_empty_tank_outage() {
+        let mut city = City::living().ok().unwrap();
+        let mut control = city.clone();
+        let till = city.tick.next_multiple_of(50) + 50;
+        for p in city.utilities.of_kind_mut(UtilityKind::Water) {
+            p.stored_water = 0;
+            p.health.repaired_tick = Some(till + 110);
+        }
+        let mut buffered = city.clone();
+        for p in buffered.utilities.of_kind_mut(UtilityKind::Water) {
+            p.stored_water = crate::utilities::WATER_STORAGE;
+        }
+        let stored = |city: &City| {
+            city.utilities
+                .of_kind(UtilityKind::Water)
+                .iter()
+                .map(|p| p.stored_water)
+                .sum::<u64>()
+        };
+        let before_plan = stored(&buffered);
+        let consumers = buffered.consumers();
+        buffered.rate_utilities(&consumers);
+        assert_eq!(buffered.supply.water.production, 0.0);
+        assert!(buffered.supply.water.served > 0.0);
+        assert_eq!(stored(&buffered), before_plan);
+        buffered.supply_water();
+        assert_eq!(
+            stored(&buffered),
+            before_plan - buffered.supply.water.served as u64
+        );
+        city.supply_water();
+        let before = city.supply.water;
+        assert!(before.demand > 0.0 && before.served == 0.0);
+        let args = CityInput {
+            person_accessibility: 0.5,
+            transit_cost: 0.0,
+            transit_fares: 0.0,
+        };
+        city.run_city_round(till, &args);
+        control.run_city_round(till, &args);
+        let rated = city.supply.water;
+
+        assert_eq!(rated.served, 0.0);
+        assert!(city.conditions.demand.residential < control.conditions.demand.residential);
+        assert!(city.population <= control.population);
+        let planned_storage: Vec<_> = city
+            .utilities
+            .of_kind(UtilityKind::Water)
+            .iter()
+            .map(|p| p.stored_water)
+            .collect();
+        assert!(planned_storage.iter().all(|&n| n == 0));
+        city.supply_water();
+        assert_eq!(city.supply.water.served, 0.0);
+    }
+}
