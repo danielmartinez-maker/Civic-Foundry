@@ -66,10 +66,11 @@ async function copyRenderedSheets(root, dist) {
       );
 }
 
-function runCommand(command, args, { cwd, label }) {
+function runCommand(command, args, { cwd, label, env = {} }) {
   return new Promise((resolvePromise, rejectPromise) => {
     const child = spawn(command, args, {
       cwd,
+      env: { ...process.env, ...env },
       stdio: "inherit",
       shell: false,
     });
@@ -89,14 +90,37 @@ function runCommand(command, args, { cwd, label }) {
   });
 }
 
-/** The game that players get: `engine/prism`, as WebAssembly. */
+/**
+ * What the module needs that plays ticks on a thread: memory that threads share, and a standard
+ * library that expects it. Rust calls this unstable, so only this build may use it. See
+ * docs/adr/0007-background-ticks.md.
+ */
+const THREADS = {
+  flags: [
+    "-Ctarget-feature=+atomics",
+    "-Clink-arg=--shared-memory",
+    "-Clink-arg=--import-memory",
+    // 4 GiB, the most there is.
+    "-Clink-arg=--max-memory=4294967296",
+    ...["__wasm_init_tls", "__tls_size", "__tls_align", "__tls_base"].map(
+      (name) => `-Clink-arg=--export=${name}`,
+    ),
+  ],
+  // Flags from outside would take the place of these.
+  env: { RUSTC_BOOTSTRAP: "1", RUSTFLAGS: undefined },
+};
+
+/**
+ * The game that players get: `engine/prism`, as WebAssembly. Once with ticks on a thread, and once
+ * without, for pages that may not share memory. `start.js` picks.
+ */
 export async function compileRustGame(root, dist) {
   const engine = join(root, "engine", "prism");
   // Developers can have another folder for all their projects in their Cargo settings.
   const built = join(engine, "target");
-  const cargo = async (args, label) => {
+  const cargo = async (args, label, env) => {
     try {
-      await runCommand("cargo", args, { cwd: engine, label });
+      await runCommand("cargo", args, { cwd: engine, label, env });
     } catch (error) {
       if (error?.code !== "ENOENT") throw error;
       throw new Error(
@@ -106,30 +130,43 @@ export async function compileRustGame(root, dist) {
     }
   };
   const target = "wasm32-unknown-unknown";
-  await cargo(
-    [
-      "build",
-      "--release",
-      "--locked",
-      "-p",
-      "prism-web",
-      "--target",
-      target,
-      "--target-dir",
-      built,
-    ],
-    "Rust compilation",
-  );
+  const compile = async (out, targetDir, extra, env) => {
+    await mkdir(out);
+    await cargo(
+      [
+        "build",
+        "--release",
+        "--locked",
+        "-p",
+        "prism-web",
+        "--target",
+        target,
+        "--target-dir",
+        targetDir,
+        ...extra,
+      ],
+      "Rust compilation",
+      env,
+    );
+    const module = join(targetDir, target, "release", "prism_web.wasm");
+    await cargo(
+      ["run", "--quiet", "--locked", "-p", "prism-bundle", "--", module, out],
+      "WebAssembly bundling",
+    );
+  };
   const game = join(dist, "game");
-  await mkdir(game);
-  const module = join(built, target, "release", "prism_web.wasm");
-  await cargo(
-    ["run", "--quiet", "--locked", "-p", "prism-bundle", "--", module, game],
-    "WebAssembly bundling",
+  await compile(game, built, []);
+  const flags = `target.${target}.rustflags=${JSON.stringify(THREADS.flags)}`;
+  await compile(
+    join(game, "threads"),
+    join(built, "threads"),
+    ["-Z", "build-std=panic_abort,std", "--config", flags],
+    THREADS.env,
   );
   const web = join(engine, "web");
   await copyFile(join(web, "index.html"), join(dist, "index.html"));
-  await copyFile(join(web, "start.js"), join(game, "start.js"));
+  for (const name of ["start.js", "ticks.js"])
+    await copyFile(join(web, name), join(game, name));
 }
 
 async function runAtlasRenderer(root, dist) {

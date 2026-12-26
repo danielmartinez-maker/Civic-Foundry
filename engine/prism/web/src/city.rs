@@ -580,7 +580,7 @@ impl App {
     fn replace_city(&mut self, city: City) {
         self.cancel_gesture();
         self.show.close();
-        self.city = city;
+        self.city.replace(city);
         self.edited();
         self.found = Default::default();
         self.round = None;
@@ -589,7 +589,7 @@ impl App {
         }
         self.is_broken = false;
         self.forget_messages();
-        self.due = 0.0;
+        self.pace.restart();
         self.parcel = None;
     }
 

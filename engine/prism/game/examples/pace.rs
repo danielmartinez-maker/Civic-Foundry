@@ -2,8 +2,9 @@
 //!
 //! Each is built anew on a plain, filled with people, lives for a while and is then timed. Compare only runs
 //! on the same machine. The state at the end shows whether two versions did the same work.
-//! With a number, only that many of them are timed.
+//! With a number, only that many of them are timed, and with a folder too, a save of each goes there.
 
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use prism_city::city::City;
@@ -99,7 +100,7 @@ fn spread(mut times: Vec<f64>) -> String {
     format!("{:8.2} {largest:8.2}", times[times.len() / 2])
 }
 
-fn time(blocks: usize, population: f64, growth: u64) {
+fn time(blocks: usize, population: f64, growth: u64, folder: Option<&Path>) {
     let start = Instant::now();
     let mut city = build(blocks);
     if city.settle(population).is_err() {
@@ -110,6 +111,11 @@ fn time(blocks: usize, population: f64, growth: u64) {
         city.step().expect("a tick");
     }
     let grown = start.elapsed().as_secs_f64() - built;
+    if let Some(folder) = folder {
+        let file = folder.join(format!("city-{population}.json"));
+        let save = city.save_file().expect("a save");
+        std::fs::write(file, save).expect("a folder to write to");
+    }
     let mut kinds: [(&str, Vec<f64>); 3] =
         ["tick", "round", "month"].map(|name| (name, Vec::new()));
     for _ in 0..500 {
@@ -190,8 +196,9 @@ fn time(blocks: usize, population: f64, growth: u64) {
 
 fn main() {
     let count = std::env::args().nth(1).and_then(|it| it.parse().ok());
+    let folder = std::env::args().nth(2).map(PathBuf::from);
     let sizes = [(8, 2_000.0, 300), (20, 10_000.0, 300), (40, 40_000.0, 200)];
     for (blocks, population, growth) in sizes.into_iter().take(count.unwrap_or(sizes.len())) {
-        time(blocks, population, growth);
+        time(blocks, population, growth, folder.as_deref());
     }
 }

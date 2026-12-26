@@ -17,7 +17,7 @@ fn percent(share: f64) -> String {
     whole(share * 100.0) + "%"
 }
 
-pub fn building(city: &mut City, cell: usize) -> Inspection {
+pub fn building(city: &City, cell: usize) -> Inspection {
     let building = &city.buildings().on_lots()[&cell];
     let definition = building.definition;
     let zone = definition.zone;
@@ -218,13 +218,13 @@ mod tests {
             .iter()
             .find(|it| city.households().people_at(it.cell) > 0.0);
         let home = home.unwrap().cell;
-        let bill = |city: &mut City| {
+        let bill = |city: &City| {
             let lines = building(city, home).lines;
             lines.into_iter().find(|it| it.starts_with("Water bill:"))
         };
-        assert_eq!(bill(&mut city), None);
+        assert_eq!(bill(&city), None);
         city.set_water_price(1.0).unwrap();
-        let line = bill(&mut city).unwrap();
+        let line = bill(&city).unwrap();
         let monthly = city.water_bill(home).unwrap().monthly;
         assert!(monthly > 0.0);
         assert!(line.contains(&dollars(monthly, 2)), "{line}");

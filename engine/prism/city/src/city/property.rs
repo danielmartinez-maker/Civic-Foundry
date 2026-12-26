@@ -1,5 +1,6 @@
 //! Who owns the buildings and homes of a city.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 use prism_domain::buildings::{BuildingStatus, LotBuildingStatus};
@@ -62,14 +63,18 @@ impl City {
     /// The homes in all residential buildings, in order of their addresses. They stay the
     /// same until the next tick.
     pub fn units(&mut self) -> Vec<Units> {
-        if let Some((tick, units)) = &self.units
-            && *tick == self.tick
-        {
-            return units.clone();
+        if self.units.as_ref().is_none_or(|it| it.0 != self.tick) {
+            self.units = Some((self.tick, self.count_units()));
         }
-        let units = self.count_units();
-        self.units = Some((self.tick, units.clone()));
-        units
+        self.homes().into_owned()
+    }
+
+    /// Like [`City::units`] for those who only read the city, which does not remember them.
+    pub fn homes(&self) -> Cow<'_, [Units]> {
+        match &self.units {
+            Some((tick, units)) if *tick == self.tick => Cow::Borrowed(units),
+            _ => Cow::Owned(self.count_units()),
+        }
     }
 
     fn count_units(&self) -> Vec<Units> {
@@ -262,5 +267,25 @@ impl City {
             lower_income_share: if all > 0.0 { poor / all } else { 0.0 },
             protection: self.policy.state().lower_income_relocation_protection,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn homes_are_the_same_whether_the_city_remembers_them() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..3 {
+            for _ in 0..51 {
+                city.step().unwrap();
+            }
+            let counted = city.homes().into_owned();
+            assert!(!counted.is_empty(), "nobody lives here");
+            assert_eq!(city.units(), counted);
+            assert!(matches!(city.homes(), Cow::Borrowed(_)));
+            assert_eq!(*city.homes(), counted);
+        }
     }
 }

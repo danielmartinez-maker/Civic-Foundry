@@ -165,7 +165,7 @@ impl App {
             page::write_html(INSPECTOR, "Pick Inspect (I), then click a cell.");
             return;
         };
-        let inspection = inspect::cell(&mut self.city, at);
+        let inspection = inspect::cell(&self.city, at);
         let mut html = String::new();
         if self.city.roads().cells()[at].is_some() {
             html += r#"<select data-street aria-label="Track walking or cycling journey"><option value="">Track a journey</option></select><p data-street-detail></p>"#;
