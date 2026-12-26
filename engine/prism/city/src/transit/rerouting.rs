@@ -23,7 +23,7 @@ impl StopChange<'_> {
     }
 
     fn reorient(&self, leg: &mut Leg) {
-        if leg.line != self.line {
+        if leg.line != self.line || leg.boarding == leg.alighting {
             return;
         }
         let position = |stop| self.after.iter().position(|&other| other == stop);

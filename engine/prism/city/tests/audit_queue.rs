@@ -83,3 +83,57 @@ fn compare() {
         "same stops in the opposite order should still deliver the passenger"
     );
 }
+
+#[test]
+fn route_edit_reorients_a_future_transfer_without_moving_the_current_queue() {
+    let (mut city, first, a, b) = base();
+    let second = city
+        .transit_mut()
+        .create_line(TransitMode::Bus, "return")
+        .unwrap();
+    city.set_line_stops(second, &[a, b]).unwrap();
+    city.transit_mut().set_fleet_limit(second, 1.);
+    city.transit_mut().set_headway(second, 20.);
+    city.transit_mut().set_enabled(second, true, 0);
+    assert!(city.transit_mut().queue(Cohort {
+        name: "transfer-rider".into(),
+        trip: "transfer-trip".into(),
+        weight: 1.,
+        leg: Leg {
+            line: first,
+            direction: Forward,
+            boarding: a,
+            alighting: b
+        },
+        transfers: vec![Leg {
+            line: second,
+            direction: Direction::Reverse,
+            boarding: b,
+            alighting: a
+        }],
+        destination: 36 * 120 + 50,
+        waiting_since: 0,
+        paid: None
+    }));
+    city.set_line_stops(second, &[b, a]).unwrap();
+    let q = &city.transit().queues().list()[0];
+    assert_eq!(q.platform.line, first);
+    assert_eq!(q.platform.direction, Forward);
+    assert_eq!(q.cohorts.iter().map(|rider| rider.weight).sum::<f64>(), 2.);
+    let rider = q
+        .cohorts
+        .iter()
+        .find(|rider| rider.name == "transfer-rider")
+        .unwrap();
+    assert_eq!(rider.transfers[0].direction, Forward);
+    for tick in 1..=500 {
+        city.step_transit(tick);
+    }
+    assert!(city.transit().queues().list().is_empty());
+    assert_eq!(
+        city.transit().lines()[&second]
+            .ledger
+            .completed_passenger_weight,
+        1.
+    );
+}
