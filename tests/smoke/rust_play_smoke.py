@@ -448,6 +448,37 @@ def check_petitions() -> None:
         expect(page.get_by_test_id("past-petitions")).to_contain_text("promise broken")
 
 
+def check_protests() -> None:
+    """After a broken promise people close a street, until the mayor talks with them."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        status = page.get_by_test_id("protests")
+        talk = page.locator('[data-action="talk-with-protesters"]')
+        police = page.locator('[data-action="clear-protest"]')
+        expect(status).to_contain_text("Nobody marches now.")
+        expect(talk).to_be_hidden()
+        game.step(200 - game.save()["clock"]["tick"])
+        page.locator('[data-action="promise-petition"]').click()
+        game.step(400)
+        expect(status).to_contain_text("of district 1 march for")
+        expect(page.get_by_test_id("protest-votes")).to_contain_text("If you wait")
+        incidents = lambda: game.save()["transportation3R"]["incidents"]["incidents"]
+        closed = lambda: [it for it in incidents() if it["id"].startswith("march:")]
+        assert len(closed()) == 1, closed()
+        police.click()
+        expect(page.locator("#notification")).to_contain_text("There is no police station")
+        save = game.save()
+        game.load(save)
+        assert game.save()["protests"] == save["protests"]
+        talk.click()
+        expect(page.locator("#notification")).to_contain_text("You talked with")
+        expect(status).to_contain_text("After talks, district 1 expects")
+        expect(talk).to_be_hidden()
+        assert closed() == []
+
+
 def cell_width(game) -> float:
     return game.on_page(10, 9)[0] - game.on_page(9, 9)[0]
 
@@ -2238,6 +2269,7 @@ def main() -> None:
     check_referendum()
     check_grants()
     check_petitions()
+    check_protests()
     check_carbon()
     check_keys()
     check_reading()
