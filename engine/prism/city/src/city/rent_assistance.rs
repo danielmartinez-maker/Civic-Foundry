@@ -42,12 +42,12 @@ impl City {
 
     /// What help would do in a month, with the rents and the people as they are now.
     pub fn rent_aid(&self, help: Help) -> Aided {
-        let groups = self.households.groups();
+        let (groups, incomes) = (self.households.groups(), self.incomes());
         let renters =
             groups.filter(|(home, ..)| home.band == Band::Lower && home.tenure == Tenure::Renter);
         renters.fold(Aided::default(), |sum, (home, _, households)| {
             let offer = self.market.offer(home.address, home.tenure);
-            let aid = offer.map_or(0.0, |offer| aid(help, offer.monthly_cost));
+            let aid = offer.map_or(0.0, |offer| aid(help, offer.monthly_cost, incomes));
             if aid == 0.0 {
                 return sum;
             }
@@ -106,7 +106,7 @@ mod tests {
             let cost = rental.cost_for(Band::Lower);
             assert_eq!(
                 cost,
-                rental.monthly_cost - aid(Help::Full, rental.monthly_cost)
+                rental.monthly_cost - aid(Help::Full, rental.monthly_cost, city.incomes())
             );
             if rental.monthly_cost > fair {
                 assert!(cost < rental.monthly_cost);

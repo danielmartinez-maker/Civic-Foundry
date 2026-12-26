@@ -173,6 +173,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Profit tax (only this game has that) | `city/src/profit_tax.rs`, `city/src/city/profit_tax.rs`, `city/src/economy/accounts.rs`, `domain/src/profit_tax.rs`, `game/src/panels/profit_tax.rs` | none |
 | Rent assistance (only this game has that) | `city/src/rent_assistance.rs`, `city/src/city/rent_assistance.rs`, `city/src/homes.rs`, `domain/src/rent_assistance.rs`, `game/src/panels/rent_assistance.rs` | none |
 | Rent limit (only this game has that) | `city/src/rent_limit.rs`, `city/src/city/rent_limit.rs`, `city/src/homes.rs`, `city/src/projects.rs`, `domain/src/rent_limit.rs`, `game/src/panels/rent_limit.rs` | none |
+| Minimum wage | `city/src/city/minimum_wage.rs`, `city/src/homes.rs`, `domain/src/minimum_wage.rs`, `game/src/panels/minimum_wage.rs` | None. Only this game has it; see [Minimum wages](SOC01_MINIMUM_WAGE.md) |
 | Heritage (only this game has that) | `city/src/heritage.rs`, `city/src/city/heritage.rs`, `city/src/redevelopment.rs`, `city/src/city/renewal.rs`, `domain/src/heritage.rs`, `game/src/inspect/heritage.rs` | none |
 | Cities without money (only this game has that) | `city/src/rescue.rs`, `city/src/city/rescue.rs`, `city/src/bonds.rs`, `domain/src/rescue.rs`, `game/src/panels/rescue.rs` | none |
 | Newspapers (only this game has that) | `city/src/press.rs`, `city/src/city/press.rs`, `city/src/opinion.rs`, `domain/src/press.rs`, `game/src/panels/press.rs` | none |

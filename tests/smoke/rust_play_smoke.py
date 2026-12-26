@@ -2144,6 +2144,30 @@ def check_rent_limit(game) -> None:
     page.get_by_test_id("tab-housing").click()
 
 
+def check_minimum_wage(game) -> None:
+    """Players raise low wages and see whom that helps and what firms pay."""
+    page = game.page
+    page.get_by_test_id("tab-housing").click()
+    status = page.get_by_test_id("minimum-wage-status")
+    expect(status).to_contain_text("Firms can pay what they want.")
+    assert "minimumWage" not in game.save()
+    wage = page.get_by_test_id("minimum-wage")
+    wage.select_option("twenty")
+    expect(page.locator("#notification")).to_contain_text("at least $1,800 a month")
+    expect(status).to_contain_text("at least $1,800 a month")
+    effects = page.get_by_test_id("minimum-wage-effects")
+    is_inside = effects.evaluate("it => it.scrollWidth <= it.clientWidth")
+    assert is_inside, "the effects are wider than the panel"
+    save = game.save()
+    assert save["minimumWage"] == "twentyPercent"
+    game.load(save)
+    expect(wage).to_have_value("twenty")
+    wage.select_option("none")
+    expect(status).to_contain_text("Firms can pay what they want.")
+    assert "minimumWage" not in game.save()
+    page.get_by_test_id("tab-housing").click()
+
+
 def check_evictions(game) -> None:
     """Players choose when owners can evict renters who do not pay."""
     page = game.page
@@ -2360,6 +2384,7 @@ def main() -> None:
         check_profit_tax(game)
         check_rent_assistance(game)
         check_rent_limit(game)
+        check_minimum_wage(game)
         check_evictions(game)
         check_breakdowns(game)
         check_saves(game)

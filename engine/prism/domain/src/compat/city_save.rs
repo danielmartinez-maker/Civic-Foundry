@@ -29,6 +29,7 @@ use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use crate::inspections::SavedInspections;
 use crate::js_math::MAX_SAFE_INTEGER;
 use crate::libraries::SavedLibrary;
+use crate::minimum_wage::MinimumWage;
 use crate::mobility::SavedMobility;
 use crate::obstructions::{SavedObstructions, SavedWear};
 use crate::oversight::SavedOversight;
@@ -263,6 +264,9 @@ pub struct SavedCity {
         skip_serializing_if = "std::ops::Not::not"
     )]
     pub has_factory_filters: bool,
+    /// Absent if firms can pay what they want.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_wage: Option<MinimumWage>,
     /// Absent if crews never stood by in storms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storm_crews: Option<SavedStormCrews>,
@@ -1556,6 +1560,7 @@ pub struct ImportedCity {
     pub difficulty: Difficulty,
     pub is_saving_water: bool,
     pub has_factory_filters: bool,
+    pub minimum_wage: Option<MinimumWage>,
     pub storm_crews: Option<SavedStormCrews>,
     pub flu: Option<SavedFlu>,
     pub goals: Option<SavedGoals>,
@@ -1887,6 +1892,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         difficulty: save.difficulty,
         is_saving_water: save.is_saving_water,
         has_factory_filters: save.has_factory_filters,
+        minimum_wage: save.minimum_wage,
         storm_crews: save.storm_crews,
         flu: save.flu,
         goals: save.goals,

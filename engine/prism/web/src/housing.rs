@@ -8,7 +8,8 @@ use prism_domain::js_math::round;
 use prism_game::numbers::plain;
 use prism_game::panels::housing::{self, Sample};
 use prism_game::panels::{
-    evictions, finance, mobility, people, policy, rent_assistance, rent_limit, stress, wealth,
+    evictions, finance, minimum_wage, mobility, people, policy, rent_assistance, rent_limit,
+    stress, wealth,
 };
 use web_sys::{Element, HtmlInputElement};
 
@@ -42,6 +43,10 @@ impl App {
         page::write_html(r#"[data-testid="real-estate-finance-panel"]"#, &html);
         page::write("[data-rent-status]", &rent_assistance::status(&self.city));
         page::write("[data-rent-limit-status]", &rent_limit::status(&self.city));
+        let status = minimum_wage::status(&self.city);
+        page::write("[data-minimum-wage-status]", &status);
+        let html = minimum_wage::html(&self.city);
+        page::write_html("[data-minimum-wage-effects]", &html);
         page::write("[data-evictions-status]", &evictions::status(&self.city));
         self.compare_housing();
     }
@@ -60,6 +65,18 @@ impl App {
         self.city.limit_rents(rise);
         self.edited();
         self.show_housing();
+        self.say(&text, Mood::Good);
+    }
+
+    /// Changes what firms have to pay at least to what a field says.
+    pub fn set_minimum_wage(&mut self, field: &Element) {
+        let Some(wage) = minimum_wage::of_choice(&page::value_of(field)) else {
+            return;
+        };
+        self.city.set_minimum_wage(wage);
+        self.edited();
+        self.show_housing();
+        let text = minimum_wage::status(&self.city);
         self.say(&text, Mood::Good);
     }
 

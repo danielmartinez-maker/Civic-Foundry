@@ -6,6 +6,7 @@ use prism_city::college::{COURSES, PLACES};
 use prism_city::economy::names::Number;
 use prism_city::evictions::Rule;
 use prism_city::festivals::{PRICES, days};
+use prism_city::homes::MinimumWage;
 use prism_city::hotels::HOTELS;
 use prism_city::inspections::{Strictness, Visits};
 use prism_city::libraries::HOURS;
@@ -32,7 +33,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 50] = [
+const EDITS: [(&str, Edit); 51] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -56,6 +57,7 @@ const EDITS: [(&str, Edit); 50] = [
     ("filters", require_filters),
     ("inspections", plan_inspections),
     ("city hall", watch_city_hall),
+    ("minimum wage", set_minimum_wage),
     ("evictions", rule_evictions),
     ("rent limit", limit_rents),
     ("heritage", protect),
@@ -318,6 +320,16 @@ fn require_filters(city: &mut City, random: &mut SeededRandom, _: usize) -> Outc
 
 fn prepare_buildings(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     city.prepare_buildings(random.next_below(2) == 0);
+    Ok(())
+}
+
+fn set_minimum_wage(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let wages = [
+        None,
+        Some(MinimumWage::TenPercent),
+        Some(MinimumWage::ThirtyPercent),
+    ];
+    city.set_minimum_wage(pick(random, &wages).flatten());
     Ok(())
 }
 

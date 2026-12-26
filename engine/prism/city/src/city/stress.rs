@@ -46,7 +46,7 @@ impl City {
             1.0 - self.person_accessibility(),
         );
         let debts = self.households.debts().map(|it| it.3 / 100.0);
-        let groups = self.households.wealth(employment);
+        let groups = self.households.wealth(employment, self.incomes());
         for ((home, kind, households, income, savings), owed) in groups.zip(debts) {
             let cell = home.address.cell;
             let place = places.entry(cell).or_insert_with(|| {
@@ -67,7 +67,10 @@ impl City {
                     ),
                 }
             });
-            let (who, cost) = (members(kind), self.cost_at_home(home, self.rent_help()));
+            let (who, cost) = (
+                members(kind),
+                self.cost_at_home(home, self.rent_help(), self.incomes()),
+            );
             let works = who.youths + who.adults > 0.0;
             let strains = [
                 money(income - cost, needs(size(kind)), savings, cost),

@@ -210,6 +210,7 @@ impl City {
             difficulty: self.difficulty,
             is_saving_water: self.is_saving_water,
             has_factory_filters: self.has_factory_filters,
+            minimum_wage: self.minimum_wage,
             storm_crews: self.storm_crews.saved(),
             flood_barriers: self.flood_barriers.saved(),
             flood_insurance: self.flood_insurance.saved(|id| names.contains(id)),

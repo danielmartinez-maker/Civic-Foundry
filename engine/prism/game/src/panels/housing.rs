@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use prism_city::city::City;
-use prism_city::homes::{BANDS, Band, BandProfile, Tenure};
+use prism_city::homes::{BANDS, Band, Tenure};
 use prism_city::land_prices::ZonePrices;
 use prism_city::property::construction::{ALL_CREWS, escalation};
 use prism_city::property::units::Units;
@@ -301,7 +301,7 @@ fn supply_rows(city: &City, units: &[Units]) -> Vec<Row> {
             continue;
         };
         for (band, affordable_rentals, affordable_homes) in &mut within_budget {
-            let budget = budget(*band);
+            let budget = budget(city, *band);
             if rental.cost_for(*band) <= budget {
                 *affordable_rentals += rentals;
             }
@@ -346,7 +346,7 @@ fn supply_rows(city: &City, units: &[Units]) -> Vec<Row> {
             format!(
                 "{} income budget ({}/mo)",
                 capitalized(band_name(band)),
-                money(budget(band))
+                money(budget(city, band))
             ),
             format!("{rentals} rentals · {homes} for sale within estimated monthly budget"),
         )
@@ -355,9 +355,8 @@ fn supply_rows(city: &City, units: &[Units]) -> Vec<Row> {
 }
 
 /// What a band can spend on a home each month.
-fn budget(band: Band) -> f64 {
-    let profile = BandProfile::of(band);
-    round(profile.monthly_income * profile.fair_burden * 100.0) / 100.0
+fn budget(city: &City, band: Band) -> f64 {
+    round(city.incomes().fair_cost(band) * 100.0) / 100.0
 }
 
 /// Who owns property, who builds and what stops them.

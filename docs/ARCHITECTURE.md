@@ -593,6 +593,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `RentLimit` in `engine/prism/city/src/rent_limit.rs` owns how much rents may rise, and what each home of a private owner cost when the limit began for it. `City::appraise_homes` gives the most that a home may cost to `Market`, which lets renters pay that or what the market asks for, and `City::follow_rents` lets the limit know of new buildings. `Offer::held_back` is what the limit takes off. `City::age_buildings` and `Plot` read it for repairs and new projects. See [Limits on rents](SOC05_RENT_LIMIT.md).
 
+## Minimum wage (SOC-01)
+
+`City` in `engine/prism/city/src/city/minimum_wage.rs` keeps what firms have to pay at least. `Incomes` in `city/src/homes.rs` is the only place that turns it into what people of a band earn, and into what a job costs a firm. `Market`, `Households`, `City::wealth` and rent assistance ask it instead of `BandProfile`, and `EconomyInput` brings it to the firms. See [Minimum wages](SOC01_MINIMUM_WAGE.md).
+
 ## Heritage (LAW-04)
 
 `Heritage` in `engine/prism/city/src/heritage.rs` owns which buildings are protected, since when and until when, and what the city owes for their repairs. `City::clear` and the plan for redevelopment ask it before anyone replaces a building. `City::age_buildings` adds the part of the city to the care of a building, and the settlement pays for it. `HeritageAccess` is worked out for homes nearby and is not saved. See [Heritage](LAW04_HERITAGE.md).

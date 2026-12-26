@@ -57,7 +57,7 @@ use crate::flu::{Flu, InvalidFlu};
 use crate::goals::{Goals, InvalidGoals};
 use crate::grants::{Grants, InvalidGrants};
 use crate::heritage::{Heritage, HeritageAccess, InvalidHeritage};
-use crate::homes::{Address, Band, LivingQuality, Market, Quote, Room};
+use crate::homes::{Address, Band, Incomes, LivingQuality, Market, MinimumWage, Quote, Room};
 use crate::hotels::{HotelKind, Hotels, InvalidHotels, spending};
 use crate::households::{Households, InvalidHouseholds};
 use crate::inspections::{Inspections, InvalidInspections};
@@ -153,6 +153,7 @@ mod heritage;
 pub mod insight;
 mod inspections;
 mod libraries;
+pub mod minimum_wage;
 mod mobility;
 pub mod on_street;
 mod opinion;
@@ -888,6 +889,7 @@ pub struct City {
     is_saving_water: bool,
     /// Whether factories have to filter what they emit.
     has_factory_filters: bool,
+    minimum_wage: Option<MinimumWage>,
     storm_crews: StormCrews,
     flood_barriers: FloodBarriers,
     flood_insurance: FloodInsurance,
@@ -1246,6 +1248,7 @@ impl City {
             difficulty: saved.difficulty,
             is_saving_water: saved.is_saving_water,
             has_factory_filters: saved.has_factory_filters,
+            minimum_wage: saved.minimum_wage,
             storm_crews,
             flood_barriers,
             flood_insurance,
@@ -2135,7 +2138,7 @@ impl City {
         });
         let rate = interest_rate(&self.conditions.settlement);
         let help = self.rent_help();
-        self.market = Market::with_aid(rate, quotes.collect(), help, |cell| {
+        self.market = Market::with_aid(rate, quotes.collect(), help, self.incomes(), |cell| {
             self.public_homes.is_at(cell)
         })
         .expect("all prices are numbers");
@@ -2264,7 +2267,9 @@ impl City {
         let aided = self.rent_aid(self.rent_help());
         self.rent_assistance.owe(aided.cost());
         self.public_homes.collect(self.public_rents(None));
-        self.households.settle_month(tick, employment, cost);
+        let incomes = Incomes::with(self.minimum_wage);
+        self.households
+            .settle_month(tick, employment, incomes, cost);
         self.hold_court();
         if WealthYears::ends_at(tick) {
             self.note_wealth();

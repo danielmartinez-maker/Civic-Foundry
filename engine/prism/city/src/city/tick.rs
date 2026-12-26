@@ -165,6 +165,7 @@ impl City {
             attendance: self.attendance(),
             person_accessibility: self.person_accessibility(),
             tax_rate: (rates.commercial + rates.industrial) / 2.0,
+            incomes: self.incomes(),
             filter_cost: if self.has_factory_filters() {
                 FILTER_COST
             } else {

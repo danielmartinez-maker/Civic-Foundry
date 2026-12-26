@@ -27,6 +27,7 @@ pub mod inspections;
 pub mod js_math;
 pub mod libraries;
 pub mod math;
+pub mod minimum_wage;
 pub mod mobility;
 pub mod obstructions;
 pub mod oversight;

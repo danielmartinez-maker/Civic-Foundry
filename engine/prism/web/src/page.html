@@ -600,6 +600,20 @@
             </label>
             <p class="legend" data-rent-limit-status data-testid="rent-limit-status"></p>
           </section>
+          <section class="economy-summary" aria-label="Minimum wage"><h3>Minimum wage</h3>
+            <p class="legend">Firms pay people with low incomes at least so much more. They can pay for more homes and are poor less often. Weak firms may close, and then people lose their work.</p>
+            <label class="field-row">
+              <span>Wages</span>
+              <select data-minimum-wage data-testid="minimum-wage">
+                <option value="none" selected>Firms decide</option>
+                <option value="ten">10% more for low incomes</option>
+                <option value="twenty">20% more for low incomes</option>
+                <option value="thirty">30% more for low incomes</option>
+              </select>
+            </label>
+            <p class="legend" data-minimum-wage-status data-testid="minimum-wage-status"></p>
+            <div data-minimum-wage-effects data-testid="minimum-wage-effects"></div>
+          </section>
           <section class="economy-summary" aria-label="Evictions"><h3>Evictions</h3>
             <p class="legend">Renters without savings fall behind with their rent. Courts decide a tenth of all cases each month. Those who lose their home need one that they can pay, or a bed in a shelter, or they leave the city.</p>
             <label class="field-row">

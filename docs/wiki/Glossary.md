@@ -226,6 +226,8 @@
 
 **Rent limit** — how much private owners may raise the rent of a home in a year.
 
+**Minimum wage** — how much more firms have to pay people with low incomes than they would by themselves.
+
 **Heritage** — old buildings that the city protects, so that nobody replaces them.
 
 **Opponent** — somebody who stands against the mayor in the next election and calls for what the city is worst at.
