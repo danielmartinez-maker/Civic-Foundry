@@ -1345,6 +1345,8 @@ impl City {
             .map_err(SurveyRefusal::Invalid)?;
         self.compensate(cell)?;
         self.buildings = buildings;
+        // Bulldozing can change homes while the city stays on the same tick.
+        self.units = None;
         self.public_homes.remove(cell);
         self.release_land();
         self.field_services
