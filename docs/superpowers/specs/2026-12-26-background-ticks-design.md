@@ -1,6 +1,6 @@
 # Ticks on a background thread
 
-Status: draft for the owner. The owner chose shared memory and the build flag it needs on 2026-12-25. Nothing is implemented, and PRF-03 is not claimed for this yet.
+Status: approved by the owner, 2026-12-26. PRF-03 is claimed for it with PIN 33895. See the [plan](../plans/2026-12-26-background-ticks.md).
 
 ## Why
 
