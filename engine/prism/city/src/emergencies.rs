@@ -195,11 +195,11 @@ impl Emergencies {
         }
     }
 
-    /// Lets everything take its course for a tick. `used` has the buildings in use.
+    /// Lets everything take its course for a tick. `used` checks occupancy.
     /// Returns the calls for fires that have left nothing to save.
     pub(crate) fn advance(
         &mut self,
-        used: &HashSet<usize>,
+        used: impl Fn(usize) -> bool,
         calls: &mut Calls,
         grid: &Grid,
         tick: u64,
@@ -218,8 +218,7 @@ impl Emergencies {
                 arrived.or(call.completed)
             });
             let answered = answered.unwrap_or(tick);
-            let is_alive =
-                |call: &Call| call.status != SavedCallStatus::Failed && used.contains(&building);
+            let is_alive = |call: &Call| call.status != SavedCallStatus::Failed && used(building);
             let Some(call) = call.filter(is_alive) else {
                 self.end(&name, false, answered);
                 continue;
@@ -248,7 +247,7 @@ impl Emergencies {
             };
             if spreads {
                 let mut near: Vec<_> = grid.sides(building).collect();
-                near.retain(|cell| used.contains(cell));
+                near.retain(|&cell| used(cell));
                 near.sort_unstable_by_key(|&cell| Place::of(cell, grid.width));
                 for cell in near {
                     if !self.is_at(EmergencyKind::Fire, cell) {

@@ -137,6 +137,7 @@ Current milestone status:
 - Environment: **wind and solar parks** — rebuild power stations for wind or sun, which emit nothing but depend on the weather. See [Wind and solar parks](docs/ENV06_WIND_SUN.md).
 - Controls: **playing with the keyboard** — every tool works without a mouse, and `?` lists all keys. See [Playing with the keyboard](docs/UX03_KEYBOARD.md).
 - Risks: **floods** — rivers and lakes rise in some springs, a map layer shows what goes under water, and barriers hold some of it back. See [Floods](docs/RSK01_FLOODS.md).
+- Environment: **air pollution** — factories, gas stations, traffic and waste make the air dirty, the wind carries it, and trees clean it. Dirty air makes people ill and land cheaper, and factories can be made to use filters. See [Air pollution](docs/ENV02_AIR.md).
 - Risks: **earthquakes** — now and then the ground shakes without a warning, damages buildings, breaks stations and leaves rubble on streets. Crews can make old buildings safer before. See [Earthquakes](docs/RSK01_EARTHQUAKES.md).
 - Risks: **flood insurance** — pay a monthly premium, and insurers repair what floods damage. Barriers make it cheaper. See [Flood insurance](docs/RSK03_FLOOD_INSURANCE.md).
 - Risks: **rebuilding** — crews of the city repair what a flood or an earthquake damaged and nobody insured, homes or firms first, and can make it stronger. The region helps after a bad disaster. See [Rebuilding after disasters](docs/RSK04_RECONSTRUCTION.md).

@@ -1,6 +1,7 @@
 //! A saved city, loaded ready to calculate with.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use prism_domain::buildings::LotBuildingStatus;
 use prism_domain::cadastre::generation::generate_parcels;
@@ -121,6 +122,7 @@ pub use passes::{PlantView, SourceShare, Waterworks};
 pub use saving::watershed_name;
 use saving::{MapOrigin, Papers};
 
+pub mod air;
 mod breakdowns;
 pub mod building;
 mod carbon;
@@ -819,8 +821,10 @@ pub struct City {
     pub treasury: Treasury,
     renewal: RenewalReport,
     papers: Papers,
-    parcels: CadastralGraph,
-    plots: Plots,
+    // A background tick can share the survey with the displayed city. A new
+    // survey replaces both parts together, leaving any previous copy intact.
+    parcels: Arc<CadastralGraph>,
+    plots: Arc<Plots>,
     drafts: Drafts,
     roads: Roads,
     zones: Zones,
@@ -840,6 +844,8 @@ pub struct City {
     cooling_centers: CoolingCenters,
     difficulty: Difficulty,
     is_saving_water: bool,
+    /// Whether factories have to filter what they emit.
+    has_factory_filters: bool,
     storm_crews: StormCrews,
     flood_barriers: FloodBarriers,
     flood_insurance: FloodInsurance,
@@ -866,7 +872,7 @@ pub struct City {
     /// Zoning rules that parcels have of their own, by parcel.
     parcel_rules: BTreeMap<String, SavedParcelRules>,
     /// Always built from `roads`, as are the groups.
-    network: Network,
+    network: Arc<Network>,
     road_groups: RoadGroups,
     junctions: Junctions,
     traffic: Traffic,
@@ -1175,6 +1181,7 @@ impl City {
             cooling_centers,
             difficulty: saved.difficulty,
             is_saving_water: saved.is_saving_water,
+            has_factory_filters: saved.has_factory_filters,
             storm_crews,
             flood_barriers,
             flood_insurance,
@@ -1210,14 +1217,14 @@ impl City {
             traffic_report,
             travel_report,
             travel,
-            network,
+            network: Arc::new(network),
             world,
-            parcels,
-            plots,
+            parcels: Arc::new(parcels),
+            plots: Arc::new(plots),
             drafts: Drafts::default(),
             treasury: saved.treasury.into(),
         };
-        city.measure_streets();
+        city.measure_streets(&city.obstructions.effects(&city.network, tick));
         if !city.has_known_owners() {
             return Err(CityError::Property);
         }
@@ -1690,6 +1697,7 @@ impl City {
         let collection = &self.field_services.collection;
         let heat = self.heat_wave().map(|_| self.heat_risks());
         let heat = heat.unwrap_or_default();
+        let air = self.air();
         let needs = self.find_needs(&sites, &input.people, |cell| Situation {
             elementary_pupils: share(&input.elementary_pupils, cell),
             water: share(&input.water, cell),
@@ -1697,6 +1705,7 @@ impl City {
             unresolved: unresolved(cell),
             heat: heat.get(&cell).map_or(0.0, |it| it.score),
             sick: self.flu.at(cell).sick,
+            bad_air: air.harm(cell),
         });
         if tick.is_multiple_of(TICKS_PER_EMERGENCIES) {
             let residents = input.people.residents;
@@ -1715,7 +1724,6 @@ impl City {
                 .break_out(&sites, &needs, &risks, calls, tick);
         }
 
-        let used: HashSet<_> = sites.iter().map(|site| site.cell).collect();
         let field = &mut self.field_services;
         field.collection.call_trucks(&sites, &mut field.calls, tick);
         send_waiting(
@@ -1727,7 +1735,7 @@ impl City {
                 grid: self.world.terrain().grid,
                 costs: &self.street_costs,
             },
-            |cell| used.contains(&cell),
+            |cell| self.buildings.in_use(cell),
             &field.districts.by_cell,
             tick,
         );
@@ -1754,7 +1762,6 @@ impl City {
     /// follows from it.
     pub fn step_field_services(&mut self, tick: u64) {
         self.tick = tick;
-        let used = used_lots(&self.buildings).map(|(cell, _)| cell).collect();
         self.field_services.step(
             Streets {
                 network: &self.network,
@@ -1763,7 +1770,7 @@ impl City {
             },
             &mut self.junctions,
             &mut self.services,
-            &used,
+            |cell| self.buildings.in_use(cell),
             &mut self.obstructions,
             tick,
         );
@@ -1811,7 +1818,7 @@ impl City {
             groups: &self.road_groups,
             road_revision: self.roads.revision(),
             costs: &self.street_costs,
-            sites: &sites(&self.buildings, width),
+            sites: &|| sites(&self.buildings, width),
             buildings: &self.buildings,
             population: self.population,
             visitor_spending: spending(f64::from(self.hotels.guests()), self.population),
@@ -2006,6 +2013,7 @@ impl City {
         .with_parks(self.park_worth(lot, &leisure.parks))
         .with_library(self.library_worth(lot, &leisure.libraries))
         .with_heritage(self.heritage_worth(lot, &leisure.heritage))
+        .with_air(leisure.air.harm(lot.cell))
     }
 
     /// Works out what land and homes cost now.
@@ -2215,11 +2223,7 @@ impl City {
     /// The buildings in use, row by row. Hot weather adds to the power they need.
     fn consumers(&self) -> Vec<Consumer> {
         let on_lots = self.buildings.on_lots();
-        let is_used = |cell| {
-            on_lots
-                .get(&cell)
-                .is_some_and(|building| building.status == LotBuildingStatus::Occupied)
-        };
+        let is_used = |cell| self.buildings.in_use(cell);
         let (weather, _) = self.weather();
         on_lots
             .iter()
@@ -2325,7 +2329,7 @@ impl City {
                 |(before, now): (&Option<_>, &Option<_>)| before.is_some() && now.is_none();
             // The game waits for the next tick if there are only new streets.
             if before.0.cells().iter().zip(now).any(was_removed) {
-                self.look_at_streets();
+                self.look_at_streets(&self.obstructions.effects(&self.network, self.tick));
             }
         }
         result
@@ -2388,7 +2392,7 @@ impl City {
         if let Some(parcels) = changed {
             let plots = Plots::new(&parcels, &self.world.terrain().grid)?;
             self.buildings.settle(&parcels, &plots, width)?;
-            (self.parcels, self.plots) = (parcels, plots);
+            (self.parcels, self.plots) = (Arc::new(parcels), Arc::new(plots));
             self.drafts = Drafts::default();
         } else if self.buildings.is_unsettled() {
             self.buildings.settle(&self.parcels, &self.plots, width)?;
@@ -2398,7 +2402,7 @@ impl City {
 
     /// See `Network::set_ban`.
     pub fn set_turn_ban(&mut self, turn: usize, banned: bool) -> bool {
-        self.network.set_ban(turn, banned)
+        Arc::make_mut(&mut self.network).set_ban(turn, banned)
     }
 
     pub fn roads(&self) -> &Roads {
@@ -2491,7 +2495,7 @@ impl City {
         let report = self.traffic.report(network);
         self.conditions.freight_accessibility = report.job_accessibility;
         self.traffic_report = report;
-        self.measure_streets();
+        self.measure_streets(around.effects);
         self.count_traffic();
     }
 

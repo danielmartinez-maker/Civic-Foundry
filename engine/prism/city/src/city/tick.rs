@@ -6,6 +6,7 @@ use prism_domain::compat::city_save::SavedPolicy;
 use prism_domain::error::P2AError;
 
 use super::{City, CityInput, ClearRefusal, Cleared, Moves, RoundInput};
+use crate::air::FILTER_COST;
 use crate::economy::EconomyInput;
 use crate::policy::InvalidPolicy;
 use crate::service_demand::People;
@@ -33,7 +34,7 @@ impl City {
         self.run_economy(tick, &self.economy_input());
         self.step_travel(tick);
         self.divert(tick);
-        self.step_traffic(tick, &vec![0.0; self.street_costs.len()], &HashSet::new());
+        self.step_traffic(tick, &[], &HashSet::new());
         self.advance_projects(tick);
         if is_round {
             let input = self.round_input();
@@ -152,6 +153,11 @@ impl City {
             attendance: self.attendance(),
             person_accessibility: self.person_accessibility(),
             tax_rate: (rates.commercial + rates.industrial) / 2.0,
+            filter_cost: if self.has_factory_filters() {
+                FILTER_COST
+            } else {
+                0.0
+            },
         }
     }
 
@@ -196,6 +202,36 @@ mod tests {
             city.step().unwrap();
         }
         assert_eq!(copy.join().unwrap().save_file(), city.save_file());
+    }
+
+    #[test]
+    fn tick_copies_share_the_map_until_a_road_edit() {
+        use crate::network::TurnKind;
+
+        let shown = City::living().ok().unwrap();
+        let mut worker = shown.clone();
+        worker.step().unwrap();
+        assert!(std::ptr::eq(shown.parcels(), worker.parcels()));
+        assert!(std::ptr::eq(shown.lots(), worker.lots()));
+        assert!(std::ptr::eq(shown.network(), worker.network()));
+        assert!(std::ptr::eq(
+            shown.buildings().standing(),
+            worker.buildings().standing()
+        ));
+
+        let turn = shown
+            .network()
+            .turns()
+            .iter()
+            .position(|turn| turn.kind == TurnKind::Left)
+            .unwrap();
+        let banned = shown.network().turns()[turn].closed_to_private_cars;
+        assert!(worker.set_turn_ban(turn, !banned));
+        assert_eq!(
+            worker.network().turns()[turn].closed_to_private_cars,
+            !banned
+        );
+        assert_eq!(shown.network().turns()[turn].closed_to_private_cars, banned);
     }
 
     #[test]

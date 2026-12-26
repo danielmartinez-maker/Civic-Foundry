@@ -75,6 +75,8 @@ pub struct EconomyInput {
     /// How well people get around, from 0 to 1.
     pub person_accessibility: f64,
     pub tax_rate: f64,
+    /// What each worker in a factory costs on top in a cycle of work, for filters.
+    pub filter_cost: f64,
 }
 
 /// The city around the firms.
@@ -85,7 +87,7 @@ pub struct Surroundings<'a> {
     /// How long each carriageway takes, in ticks.
     pub costs: &'a [f64],
     /// Buildings in use, in the order of their names.
-    pub sites: &'a [Site],
+    pub sites: &'a dyn Fn() -> Vec<Site>,
     pub buildings: &'a Buildings,
     pub population: f64,
     /// How much more shops can sell because of visitors, from 1.
@@ -471,8 +473,9 @@ impl Economy {
         self.find_gateways(around.network, around.road_revision);
         self.move_trucks(tick, around, unload);
         if tick.is_multiple_of(TICKS_PER_SETTLEMENT) {
-            self.premises = premises(around.sites);
-            self.follow_buildings(around.sites, tick);
+            let sites = (around.sites)();
+            self.premises = premises(&sites);
+            self.follow_buildings(&sites, tick);
             // Those that open now are settled next time.
             let due = self.firms.values();
             let due = due.filter(|firm| firm.is_open() && firm.formation_tick < tick);
@@ -840,10 +843,16 @@ impl Economy {
                 totals.wholesale_throughput += output.units;
             }
             totals.retail_sales += sales;
+            let filters = if is_manufacturer(firm.kind) {
+                input.filter_cost
+            } else {
+                0.0
+            };
             let book = firm.book();
             book.wage_cost += jobs * WAGE_PER_JOB;
             book.utility_cost +=
                 jobs * UTILITIES_PER_JOB * (2.0 - input.utility_ratio.clamp(0.0, 1.0));
+            book.utility_cost += jobs * filters;
             book.shortage_penalty += output.missed * PENALTY_PER_MISSED_UNIT;
             book.revenue += sales;
         }
@@ -1770,7 +1779,7 @@ mod supplier_index_tests {
             groups: &groups,
             road_revision: 0,
             costs: &costs,
-            sites: &[],
+            sites: &Vec::new,
             buildings: &buildings,
             population: 0.0,
             visitor_spending: 1.0,
