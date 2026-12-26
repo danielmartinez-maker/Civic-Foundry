@@ -80,6 +80,7 @@ use crate::press::{InvalidPress, Press};
 use crate::profit_tax::{InvalidProfitTax, ProfitTax};
 use crate::property::units::Units;
 use crate::property::{InvalidProperty, Property};
+use crate::protests::{InvalidProtests, Protests};
 use crate::public_homes::{InvalidPublicHomes, PublicHomes};
 use crate::reconstruction::{InvalidReconstruction, Reconstruction};
 use crate::rent_assistance::{InvalidRentAssistance, RentAssistance};
@@ -155,6 +156,7 @@ mod petitions;
 mod press;
 mod profit_tax;
 mod property;
+mod protests;
 mod public_homes;
 mod reconstruction;
 mod renewables;
@@ -302,6 +304,8 @@ pub enum CityError {
     Press = 53,
     /// Impossible numbers of households that moved to another income group.
     Mobility = 54,
+    /// Marches that cannot be.
+    Protests = 55,
 }
 
 impl From<P2AError> for CityError {
@@ -598,6 +602,12 @@ impl From<InvalidPetitions> for CityError {
     }
 }
 
+impl From<InvalidProtests> for CityError {
+    fn from(_: InvalidProtests) -> Self {
+        Self::Protests
+    }
+}
+
 impl From<InvalidGrants> for CityError {
     fn from(_: InvalidGrants) -> Self {
         Self::Grants
@@ -861,6 +871,7 @@ pub struct City {
     goals: Goals,
     grants: Grants,
     petitions: Petitions,
+    protests: Protests,
     festivals: Festivals,
     stadium: Option<Stadium>,
     pub(crate) training: Training,
@@ -1057,6 +1068,7 @@ impl City {
             FieldServices::load(saved.field_services, &places, &buildings, mirror)?;
         let districts = field_services.districts.names.len();
         let petitions = Petitions::load(saved.petitions, saved.land.tick, districts)?;
+        let protests = Protests::load(saved.protests, saved.land.tick, districts)?;
         let obstructions = Obstructions::load(saved.obstructions, &network)?;
         let pavement = Pavement::load(&saved.wear.unwrap_or_default(), &network)?;
         if !field_services.fits(&obstructions, &network) {
@@ -1197,6 +1209,7 @@ impl City {
             goals,
             grants,
             petitions,
+            protests,
             festivals,
             stadium,
             training,

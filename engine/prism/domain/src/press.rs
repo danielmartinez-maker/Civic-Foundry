@@ -17,6 +17,7 @@ pub enum Event {
     HeatWave,
     Drought,
     Flu,
+    Protest,
     Growth,
     Decline,
 }

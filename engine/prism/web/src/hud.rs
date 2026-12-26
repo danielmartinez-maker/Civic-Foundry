@@ -8,7 +8,7 @@ use prism_game::alerts::{Alert, Remedy};
 use prism_game::inspect::festival;
 use prism_game::news::{CRASH, Muted, News};
 use prism_game::panels::hud::Hud;
-use prism_game::panels::{goals, grants, petitions, press};
+use prism_game::panels::{goals, grants, petitions, press, protests};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use web_sys::{Element, HtmlElement, HtmlSelectElement};
@@ -174,6 +174,9 @@ impl App {
             self.toast(&text, if is_good { Mood::Good } else { Mood::Bad });
         }
         if let Some((text, is_good)) = petitions::ended_after(&self.city, known) {
+            self.toast(&text, if is_good { Mood::Good } else { Mood::Bad });
+        }
+        if let Some((text, is_good)) = protests::ended_after(&self.city, known) {
             self.toast(&text, if is_good { Mood::Good } else { Mood::Bad });
         }
         if let Some((text, is_good)) = festival::held_after(&self.city, known) {

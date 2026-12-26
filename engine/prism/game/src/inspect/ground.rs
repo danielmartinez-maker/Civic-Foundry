@@ -134,6 +134,13 @@ fn junction(city: &City, cell: usize) -> Vec<String> {
     if city.rubble().contains(&cell) {
         lines.push("Road closed by rubble until crews clear it".to_owned());
     }
+    let march = city.march_street().filter(|it| it.contains(&cell));
+    if let Some(march) = march.and_then(|_| city.protests().march()) {
+        lines.push(format!(
+            "Road closed by people who march until tick {}",
+            march.until
+        ));
+    }
     lines
 }
 
