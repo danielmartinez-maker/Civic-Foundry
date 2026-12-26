@@ -55,6 +55,7 @@ pub mod power;
 pub mod profit_tax;
 pub mod projects;
 pub mod property;
+pub mod public_homes;
 mod records;
 pub mod redevelopment;
 pub mod referendums;

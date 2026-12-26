@@ -279,7 +279,7 @@ impl City {
     }
 
     /// Whether something stands on a lot. Zones of old saves can lie under facilities.
-    fn is_taken(&self, cell: usize) -> bool {
+    pub(super) fn is_taken(&self, cell: usize) -> bool {
         self.buildings.on_lots().contains_key(&cell)
             || self.utilities.is_at(cell)
             || self.services.at(cell).is_some()
@@ -292,7 +292,7 @@ impl City {
             || self.shelters.at(cell).is_some()
     }
 
-    fn plot(
+    pub(super) fn plot(
         &self,
         lot: &Lot,
         prices: &LandPrices,
@@ -350,7 +350,8 @@ impl City {
                     .residents
                     .in_band(Address::new(state.cell, width), Band::Lower),
                 affordability: state.affordability_score,
-                has_stake: self.developers.has_stake(state.cell),
+                has_stake: self.developers.has_stake(state.cell)
+                    || self.public_homes.is_at(state.cell),
                 now: plot.on_lot(now),
                 options,
             })

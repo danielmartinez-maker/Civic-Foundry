@@ -84,7 +84,11 @@ impl City {
         let homes = buildings.filter(|(_, it)| it.definition.zone == ZoneKind::Residential);
         let units = homes.map(|(cell, building)| {
             let address = Address::new(*cell, width);
-            let room = Room::of(building.definition);
+            let room = if self.public_homes.is_at(*cell) {
+                Room::of_public(building.definition)
+            } else {
+                Room::of(building.definition)
+            };
             let rental = self.market.offer(address, Tenure::Renter);
             let capacity = f64::from(building.definition.resident_capacity);
             let (owners, renters) = residents.get(cell).copied().unwrap_or_default();
@@ -198,7 +202,10 @@ impl City {
         permits.keep_awards(&awards);
         permits.expire(tick);
 
-        let in_use = units.iter().filter_map(|&units| {
+        // Rents of public homes go to the city, not to landlords.
+        let private = units.iter();
+        let private = private.filter(|it| !self.public_homes.is_at(it.address.cell));
+        let in_use = private.filter_map(|&units| {
             let (asking_rent, worth) = market.prices_at(units.address)?;
             let position = standing.get(&units.address.cell);
             let parcels = position.map(|&position| &buildings.standing()[position].parcel_ids);

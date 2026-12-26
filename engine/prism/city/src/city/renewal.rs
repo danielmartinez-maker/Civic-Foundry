@@ -1,6 +1,6 @@
 //! How buildings age and are renovated, and what land is worth.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use prism_domain::buildings::{Building, BuildingStatus, LotBuildingStatus, ProjectPhase, Use};
 use prism_domain::cadastre::geometry::{point_in_ring, polygon_area};
@@ -177,7 +177,10 @@ impl City {
             let (condition, backlog) = (state.condition, state.maintenance_backlog);
             let worth = value(building, typology, &place, condition, backlog);
             let renovation = best_renovation(building, typology, &place, worth, tenancy.is_empty);
-            let conversion = if tenancy.is_empty {
+            let is_public = tenancy
+                .lot
+                .is_some_and(|it| self.public_homes.is_at(it.cell));
+            let conversion = if tenancy.is_empty && !is_public {
                 self.best_conversion(building, typology, &place, worth)?
             } else {
                 None
@@ -252,7 +255,14 @@ impl City {
             }
         }
         let mut land = self.property.land.clone();
-        for parcel in standing.iter().flat_map(|building| &building.parcel_ids) {
+        let width = self.world.terrain().grid.width;
+        let public = self.public_homes.list();
+        let public = public.filter_map(|cell| self.buildings.standing_at(cell, width));
+        let public: HashSet<_> = public.map(|building| building.id.as_str()).collect();
+        let private = standing
+            .iter()
+            .filter(|it| !public.contains(it.id.as_str()));
+        for parcel in private.flat_map(|building| &building.parcel_ids) {
             if land.register(parcel) {
                 self.renewal.holdings_registered += 1;
             }

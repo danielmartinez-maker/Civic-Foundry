@@ -669,12 +669,7 @@ impl Residents {
 
     /// How affordable the homes are, with the residents as they are now.
     pub fn affordability(&self, population: f64, market: &Market) -> Affordability {
-        let affordable = |offer: &Offer| {
-            let shares = BANDS.iter().fold(0.0, |sum, &band| {
-                sum + BandProfile::of(band).share * offer.affordability(band)
-            });
-            offer.capacity * clamp01(shares)
-        };
+        let affordable = |offer: &Offer| offer.capacity * offer.fairness();
         // Homes for sale come first here.
         let pairs = || market.buildings().map(|(rental, owned, _)| [owned, rental]);
         let physical = pairs()
