@@ -193,7 +193,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Flu (only this game has that) | `city/src/flu.rs`, `city/src/city/flu.rs`, `game/src/panels/flu.rs` | none |
 | City news (only this game has that) | `game/src/news.rs`, `game/src/alerts.rs`, `web/src/hud.rs` | none |
 | Goals (only this game has that) | `city/src/goals.rs`, `city/src/city/goals.rs`, `game/src/panels/goals.rs` | none |
-| Undo and redo (only this game has that) | `game/src/undo.rs`, `web/src/city.rs` | none |
+| Undo and redo (only this game has that) | `game/src/undo.rs`, `web/src/city.rs`, `web/src/choices.rs` | none |
 | Clear map colors (only this game has that) | `game/src/scene/palette.rs`, `game/src/scene/charts.rs`, `web/src/layers.rs` | none |
 | City sounds (only this game has that) | `game/src/sound/`, `web/src/sound.rs` | none |
 | Emissions, clean power and the climate agreement (only this game has that) | `domain/src/carbon.rs`, `city/src/carbon.rs`, `city/src/city/carbon.rs`, `game/src/panels/carbon.rs` | none |

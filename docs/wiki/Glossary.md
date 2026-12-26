@@ -290,9 +290,9 @@
 
 **Clear map colors** — colors of map layers from orange to blue, with stripes where it is worst, for people who cannot tell red from green.
 
-**Undo** — taking the whole city back to just before the last edit on the map, with the time that has passed since.
+**Undo** — taking the whole city back to just before the last edit on the map or choice in a panel, with the time that has passed since.
 
-**Redo** — bringing the city back to how it was when the last edit was undone.
+**Redo** — bringing the city back to how it was when the last edit or choice was undone.
 
 **Visitor** — someone from outside the city who stays in a hotel for some time and leaves again. Not a resident.
 

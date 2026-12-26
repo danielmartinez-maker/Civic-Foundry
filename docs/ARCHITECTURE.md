@@ -713,7 +713,7 @@ Nothing stores earthquakes. `Earthquake` in `engine/prism/city/src/earthquakes.r
 
 ## Undo and redo
 
-`Undo` in `engine/prism/game/src/undo.rs` keeps the save of the city from before each edit with a tool, for a year of the game. Taking an edit back loads that save, and the page replaces its city with the result, as it does for a save that a player opens. It never changes part of a city, so no system has to know how to reverse an edit. Before that it keeps the city of now in the same way, which redo loads. The steps are not saved. See [Undo](UX02_UNDO.md).
+`Undo` in `engine/prism/game/src/undo.rs` keeps the save of the city from before each edit with a tool and each choice in the panels or in the Inspector, for a year of the game. Taking an edit back loads that save, and the page replaces its city with the result, as it does for a save that a player opens. It never changes part of a city, so no system has to know how to reverse an edit. Before that it keeps the city of now in the same way, which redo loads. The steps are not saved. See [Undo](UX02_UNDO.md).
 
 ## City sounds
 

@@ -231,7 +231,7 @@ A new city can be easy, normal or hard, or a sandbox in which money does not run
 
 ### Undo and redo
 
-Undo, or Ctrl+Z, takes the city back to just before the last edit on the map, one edit after another. Time that has passed since goes back too. Redo, or Ctrl+Y, does an edit again that was undone. See [Undo](docs/UX02_UNDO.md).
+Undo, or Ctrl+Z, takes the city back to just before the last edit on the map or choice in a panel, such as a tax or a bond, one after another. Time that has passed since goes back too. Redo, or Ctrl+Y, does an edit again that was undone. See [Undo](docs/UX02_UNDO.md).
 
 ### Save slots
 

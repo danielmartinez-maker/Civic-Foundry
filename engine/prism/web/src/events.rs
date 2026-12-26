@@ -187,7 +187,7 @@ pub fn wire(app: &Shared) -> Result<(), JsValue> {
         if form.has_attribute("data-tax-scenario-form") {
             app.taxes_submitted();
         } else if !app.weather_submit(&form) {
-            app.inspector_submit(&form);
+            app.choose(&form, |app| app.inspector_submit(&form));
         }
     })?;
     on(app, &root, "toggle", |app: &mut App, event: &Event| {
@@ -293,7 +293,7 @@ fn press(app: &mut App, button: &Element, action: &str, is_key: bool) {
     } else if button.has_attribute("data-use-selection") {
         app.use_selection();
     } else if page::closest::<Element>(button, INSPECTOR).is_some() {
-        app.inspector_click(button);
+        app.choose(button, |app| app.inspector_click(button));
     } else if page::closest::<Element>(button, "[data-road-access-audit]").is_some() {
         let cell = [get("data-x"), get("data-y")].map(|it| it?.parse().ok());
         if let [Some(x), Some(y)] = cell {
@@ -305,17 +305,19 @@ fn press(app: &mut App, button: &Element, action: &str, is_key: bool) {
         app.look_at_connection();
     } else {
         let name = get("data-testid").unwrap_or_default();
-        let _ = app.transit_click(action)
-            || app.bond_click(button, action)
-            || app.budget_click(action)
-            || app.city_click(action)
-            || app.housing_click(&name, action);
+        app.choose(button, |app| {
+            let _ = app.transit_click(action)
+                || app.bond_click(button, action)
+                || app.budget_click(action)
+                || app.city_click(action)
+                || app.housing_click(&name, action);
+        });
     }
 }
 
 fn change(app: &mut App, control: &Element) {
     if page::closest::<Element>(control, INSPECTOR).is_some() {
-        app.inspector_change(control);
+        app.choose(control, |app| app.inspector_change(control));
         return;
     }
     if let Some(list) = control.dyn_ref::<HtmlSelectElement>() {
@@ -375,7 +377,9 @@ fn change(app: &mut App, control: &Element) {
             return;
         }
     }
-    app.budget_change(control);
+    app.choose(control, |app| {
+        app.budget_change(control);
+    });
 }
 
 fn input(app: &mut App, field: &Element) {

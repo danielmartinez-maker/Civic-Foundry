@@ -2,6 +2,7 @@
 
 mod app;
 mod budget;
+mod choices;
 mod city;
 mod events;
 mod gl;

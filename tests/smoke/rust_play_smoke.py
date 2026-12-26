@@ -243,6 +243,63 @@ def check_undo(game) -> None:
     page.keyboard.press("i")
 
 
+def check_undo_choices(game) -> None:
+    """What players choose in the panels and in the Inspector goes back like an edit on the map."""
+    page = game.page
+    undo, redo = page.get_by_test_id("undo"), page.get_by_test_id("redo")
+    game.load(game.save())
+    start = game.save()
+
+    def offers(button, text: str) -> None:
+        expect(button).to_have_attribute("aria-label", re.compile(f"^{text}"))
+
+    page.get_by_test_id("tab-budget").click()
+    tax = page.locator('[data-tax="residential"]')
+    usual = tax.input_value()
+    # Two tries at one moment are one step.
+    for rate in ("15", "20"):
+        tax.fill(rate)
+        tax.press("Tab")
+    offers(undo, "Undo Tax on homes")
+    taxed = game.save()
+    page.locator("[data-bond-amount]").scroll_into_view_if_needed()
+    page.locator('[data-action="issue-bond"]').click()
+    offers(undo, "Undo New bond")
+    undo.click()
+    assert game.save() == taxed, "undo did not take the bond back"
+    offers(redo, "Redo New bond")
+    undo.click()
+    assert game.save() == start, "undo did not bring the old tax back"
+    expect(undo).to_be_disabled()
+    expect(tax).to_have_value(usual)
+    redo.click()
+    assert game.save() == taxed
+    undo.click()
+
+    # What the city refuses is no step, nor is only looking.
+    page.locator('[data-action="refresh-cash-audit"]').click()
+    expect(undo).to_be_disabled()
+
+    page.get_by_test_id("tab-transit").click()
+    page.locator('[data-action="create-transit-line"]').click()
+    offers(undo, "Undo New line")
+    undo.click()
+    assert game.save() == start
+
+    road = next(
+        it for it in start["roads"]["cells"]
+        if game.call("inspect", it["x"], it["y"]) is None
+        and page.locator('[data-action="apply-curb-regulation"]').count()
+    )
+    page.locator('[data-curb-regulation-field="regulation"]').select_option(index=1)
+    page.locator('[data-action="apply-curb-regulation"]').click()
+    offers(undo, "Undo Curb rule")
+    assert game.save() != start, road
+    undo.click()
+    assert game.save() == start
+    page.keyboard.press("Escape")
+
+
 def check_preview(game) -> None:
     """The note beside the pointer says the price or what is in the way, and builds nothing."""
     page = game.page
@@ -2396,6 +2453,7 @@ def main() -> None:
         check_businesses(game, save)
         check_parks(game)
         check_undo(game)
+        check_undo_choices(game)
         check_preview(game)
         check_tolls(game)
         check_opinion(game)
