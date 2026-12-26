@@ -1,7 +1,9 @@
 //! Inspectors who check buildings, and what owners have to repair.
 
 use prism_city::city::City;
-use prism_city::inspections::{Strictness, TIME, Visits, fine, least_condition, visits_a_month};
+use prism_city::inspections::{
+    Strictness, TIME, Visits, least_condition, most_fine, visits_a_month,
+};
 
 use super::budget::plural;
 use super::rows::money;
@@ -91,9 +93,9 @@ pub fn at(city: &City, cell: usize) -> Option<String> {
         format!(" It already cost {}.", plural(fines, "fine", "fines"))
     };
     Some(format!(
-        "Inspectors want the owner to repair this building within {} ticks, or pay {}.{paid}",
+        "Inspectors want the owner to repair this building within {} ticks, or pay a fine of up to {}.{paid}",
         order.until.saturating_sub(city.tick),
-        money(fine(building.gross_floor_area_m2))
+        money(most_fine(building.gross_floor_area_m2))
     ))
 }
 
@@ -133,7 +135,10 @@ mod tests {
         });
         let city = City::load(save.to_string().as_bytes()).ok().unwrap();
         let text = at(&city, cell).unwrap();
-        assert!(text.contains("within 40 ticks, or pay $"), "{text}");
+        assert!(
+            text.contains("within 40 ticks, or pay a fine of up to $"),
+            "{text}"
+        );
         assert!(text.contains("It already cost 1 fine."), "{text}");
         assert!(status(&city).contains("1 owner has to repair a building"));
     }

@@ -76,7 +76,7 @@ impl City {
                 building.lifecycle = repaired(&building.lifecycle, strictness);
                 self.inspections.close(&id, true);
             } else {
-                let floor = building.gross_floor_area_m2;
+                let floor = building.gross_floor_area_m2 * earning[at];
                 self.inspections.punish(&id, floor, tick);
             }
         }
@@ -146,7 +146,10 @@ mod tests {
         pass(&mut other, 500);
         let inspections = city.inspections();
         assert!(inspections.repaired() > 0);
-        assert!(inspections.fined() > 0.0, "some buildings are nearly empty");
+        // Nobody gets rich with fines.
+        let visits = city.inspection_cost(Visits::Many) * 10.0;
+        let fined = inspections.fined();
+        assert!(fined > 0.0 && fined < visits, "{fined} {visits}");
         assert!(average(&city) > average(&other) + 2.0);
         let is_told = |save: serde_json::Value| save.to_string().contains("Fines of inspectors");
         assert!(is_told(json(&city)) && !is_told(json(&other)));

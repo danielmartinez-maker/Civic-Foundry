@@ -14,8 +14,9 @@ use crate::wear::restore;
 pub const TIME: u64 = 100;
 /// What the city pays for a visit.
 const VISIT_COST: f64 = 60.0;
-/// The fine for each square meter of floor.
-const FINE: f64 = 2.0;
+/// The fine for each square meter of floor that tenants pay for. An empty building brings
+/// its owner nothing that the city could take.
+const FINE: f64 = 0.5;
 /// After repairs, no part of a building is in a worse condition than this much above what
 /// inspectors ask for.
 const MARGIN: f64 = 10.0;
@@ -49,9 +50,16 @@ pub fn least_condition(strictness: Strictness) -> f64 {
     }
 }
 
-/// What the owner of a building with this much floor pays if it is not repaired in time.
-pub fn fine(floor: f64) -> f64 {
+/// What an owner pays if a building is not repaired in time. `floor` is what tenants pay
+/// for.
+fn fine(floor: f64) -> f64 {
     floor * FINE
+}
+
+/// The most that the owner of a building with this much floor pays. Those with more
+/// tenants can repair it.
+pub fn most_fine(floor: f64) -> f64 {
+    fine(floor * ENOUGH)
 }
 
 /// The state of a building after its owner repaired what inspectors asked for.
@@ -198,7 +206,7 @@ impl Inspections {
         }
     }
 
-    /// The owner pays a fine and has to repair it later.
+    /// The owner pays a fine for the floor that tenants pay for, and has to repair it later.
     pub(crate) fn punish(&mut self, building: &str, floor: f64, tick: u64) {
         if let Some(order) = self.orders.get_mut(building) {
             order.until = tick + TIME;
@@ -255,10 +263,10 @@ mod tests {
         assert_eq!(inspections.orders()["b"].fines, 1);
         inspections.punish("b", 100.0, 250);
         assert_eq!(inspections.repaired(), 1);
-        assert_eq!(inspections.fined(), 400.0);
+        assert_eq!(inspections.fined(), 100.0);
         assert_eq!(
             (inspections.hand_over(), inspections.hand_over()),
-            (400.0, 0.0)
+            (100.0, 0.0)
         );
         inspections.plan(Visits::None, Strictness::Usual);
         assert!(inspections.orders().is_empty());

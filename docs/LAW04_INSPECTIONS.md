@@ -21,14 +21,14 @@ In the City panel, under Inspections, players choose how many inspectors there a
 **What owners do.** When the time is over:
 
 - Owners whose tenants pay for half of the building or more repair it. Then no part of it is worse than 10 points above what the rules ask for.
-- All others have no money for that. They pay a fine of $2 for each square meter of floor and get another two months.
+- All others have no money for that. They pay a fine of 50 cents for each square meter that tenants pay for, and get another two months. Empty buildings bring no fines, as their owners earn nothing.
 - If a building is good enough by then, as its owner renovated it or the rules changed, the order ends.
 
 **What it is good for.** Buildings in good condition are worth more. They lose less in [earthquakes](RSK01_EARTHQUAKES.md), and fewer people in them are hurt.
 
-**What it costs.** The city pays the inspectors each month. Fines bring some of that back, most of them from buildings that are nearly empty. Repairs do not change what tenants pay.
+**What it costs.** The city pays the inspectors each month. Fines bring some of that back. Repairs do not change what tenants pay.
 
-**What players see.** The City panel says how many buildings are below the rules, what inspectors cost, how many owners have an order, how many buildings were repaired and what the fines brought. The map layer "Condition of buildings" shows the condition of each, with an exclamation mark where the owner has an order. The Inspector says until when and how high the fine is.
+**What players see.** The City panel says how many buildings are below the rules, what inspectors cost, how many owners have an order, how many buildings were repaired and what the fines brought. The map layer "Condition of buildings" shows the condition of each, with an exclamation mark where the owner has an order. The Inspector says until when and how high the fine can be.
 
 **An example.** Without inspectors, the buildings of the sample town are at about 85% on average after five years, and between 60% and 70% after ten. Then renovations by owners hold them there.
 
