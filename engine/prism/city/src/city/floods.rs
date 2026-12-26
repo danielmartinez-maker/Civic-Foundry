@@ -77,11 +77,14 @@ impl City {
         self.settle_buildings();
         let standing = self.buildings.standing().iter().enumerate();
         let wet: Vec<_> = standing
-            .filter_map(|(at, it)| Some((at, *flooded.get(&self.cell_of(it)?)?)))
+            .filter_map(|(at, it)| {
+                let depth = *flooded.get(&self.cell_of(it)?)?;
+                Some((at, depth, self.flood_weakness(it)))
+            })
             .collect();
-        for (at, depth) in wet {
+        for (at, depth, weakness) in wet {
             let building = &mut self.buildings.standing_mut()[at];
-            let after = soak(&building.lifecycle, depth);
+            let after = soak(&building.lifecycle, depth, weakness);
             let before = std::mem::replace(&mut building.lifecycle, after);
             self.report_flood_damage(at, &before);
         }
@@ -328,11 +331,11 @@ pub(super) mod tests {
     #[test]
     fn soaking_changes_only_the_condition() {
         let before = Lifecycle::NEW;
-        let after = crate::wear::soak(&before, 0.5);
-        let deeper = crate::wear::soak(&before, 3.0);
+        let after = crate::wear::soak(&before, 0.5, 1.0);
+        let deeper = crate::wear::soak(&before, 3.0, 1.0);
         assert!(after.condition < before.condition && deeper.condition < after.condition);
         assert_eq!(after.age_ticks, before.age_ticks);
-        let ruin = (0..1000).fold(before, |it, _| crate::wear::soak(&it, 3.0));
+        let ruin = (0..1000).fold(before, |it, _| crate::wear::soak(&it, 3.0, 1.0));
         assert_eq!(ruin.condition, 0.0);
     }
 }

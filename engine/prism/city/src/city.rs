@@ -77,6 +77,7 @@ use crate::profit_tax::{InvalidProfitTax, ProfitTax};
 use crate::property::units::Units;
 use crate::property::{InvalidProperty, Property};
 use crate::public_homes::{InvalidPublicHomes, PublicHomes};
+use crate::reconstruction::{InvalidReconstruction, Reconstruction};
 use crate::rent_assistance::{InvalidRentAssistance, RentAssistance};
 use crate::residents::{InvalidResidents, Moves, Residents};
 use crate::road_groups::RoadGroups;
@@ -139,6 +140,7 @@ mod petitions;
 mod profit_tax;
 mod property;
 mod public_homes;
+mod reconstruction;
 mod renewal;
 mod rent_assistance;
 mod saving;
@@ -260,6 +262,8 @@ pub enum CityError {
     Shelters = 44,
     /// Homes of the city that cannot be, or people who may not live there.
     PublicHomes = 45,
+    /// Damage that cannot be, or of buildings that are not there.
+    Reconstruction = 46,
 }
 
 impl From<P2AError> for CityError {
@@ -427,6 +431,12 @@ impl From<InvalidCoolingCenters> for CityError {
 impl From<InvalidProfitTax> for CityError {
     fn from(_: InvalidProfitTax) -> Self {
         Self::ProfitTax
+    }
+}
+
+impl From<InvalidReconstruction> for CityError {
+    fn from(_: InvalidReconstruction) -> Self {
+        Self::Reconstruction
     }
 }
 
@@ -743,6 +753,7 @@ pub struct City {
     storm_crews: StormCrews,
     flood_barriers: FloodBarriers,
     flood_insurance: FloodInsurance,
+    reconstruction: Reconstruction,
     profit_tax: ProfitTax,
     rent_assistance: RentAssistance,
     public_homes: PublicHomes,
@@ -916,11 +927,14 @@ impl City {
         let cooling_centers = CoolingCenters::load(saved.cooling_centers)?;
         let storm_crews = StormCrews::load(saved.storm_crews)?;
         let flood_barriers = FloodBarriers::load(saved.flood_barriers)?;
-        let flood_insurance = {
+        let (flood_insurance, reconstruction) = {
             let standing = buildings.standing().iter();
             let names: HashSet<_> = standing.map(|it| it.id.as_str()).collect();
             let is_building = |id: &str| names.contains(id);
-            FloodInsurance::load(saved.flood_insurance, saved.land.tick, is_building)?
+            (
+                FloodInsurance::load(saved.flood_insurance, saved.land.tick, is_building)?,
+                Reconstruction::load(saved.reconstruction, is_building)?,
+            )
         };
         let profit_tax = ProfitTax::load(saved.profit_tax)?;
         let rent_assistance = RentAssistance::load(saved.rent_assistance)?;
@@ -1058,6 +1072,7 @@ impl City {
             storm_crews,
             flood_barriers,
             flood_insurance,
+            reconstruction,
             profit_tax,
             rent_assistance,
             public_homes,
@@ -1953,6 +1968,7 @@ impl City {
                 + self.flood_barriers.settle()
                 + self.flood_premium(self.flood_insurance.in_force())
                 + self.flu.settle()
+                + self.reconstruction.settle()
                 + self.rent_assistance.settle()
                 + self.stadium_upkeep()
                 + self.college_upkeep()

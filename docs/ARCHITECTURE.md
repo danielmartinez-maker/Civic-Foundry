@@ -561,6 +561,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `FloodInsurance` in `engine/prism/city/src/flood_insurance.rs` owns the cover of the city and what insurers still have to repair. `City::soak_buildings` tells it what buildings lost, and `City::repair_flood_damage` lets it give that back through `wear::restore`, once in each round without a flood. The premium is worked out from the buildings and the flood risks each month and is not kept. See [Flood insurance](RSK03_FLOOD_INSURANCE.md).
 
+## Rebuilding after floods (RSK-04)
+
+`Reconstruction` in `engine/prism/city/src/reconstruction.rs` owns what floods took that no insurer covers, whether and in which order the city repairs it, which buildings are stronger, and what the city owes the crews. `City::soak_buildings` tells it of the damage at the same time as the insurers, and `City::rebuild` lets crews give it back through `wear::restore`, once in each round after the insurers. Stronger buildings take half of the damage in `wear::soak`. What repairs would cost is worked out and not kept. See [Rebuilding after floods](RSK04_RECONSTRUCTION.md).
+
 ## Profit tax
 
 `ProfitTax` in `engine/prism/city/src/profit_tax.rs` owns the rate, whether new firms are spared, and the money that the treasury has not got yet. `Ledger` takes the tax when it settles the books of a firm, and returns the sum to the city, which hands it to the treasury at the end of the month. The panel reads `City::forecast_profit_tax` and changes nothing. See [Profit tax](ECO04_PROFIT_TAX.md).

@@ -8,6 +8,7 @@ use prism_city::festivals::{PRICES, days};
 use prism_city::hotels::HOTELS;
 use prism_city::libraries::HOURS;
 use prism_city::parks::PARKS;
+use prism_city::reconstruction::First;
 use prism_city::referendums::{POINTS, Question};
 use prism_city::services::DEPARTMENTS;
 use prism_city::shelters::BEDS;
@@ -27,7 +28,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 36] = [
+const EDITS: [(&str, Edit); 37] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -45,6 +46,7 @@ const EDITS: [(&str, Edit); 36] = [
     ("library", run_library),
     ("shelter", run_shelter),
     ("city homes", build_public_homes),
+    ("rebuilding", plan_reconstruction),
     ("policy", set_policy),
     ("funding", set_funding),
     ("meters", set_meters),
@@ -234,6 +236,13 @@ fn run_shelter(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outco
 }
 
 /// Builds homes for the city on a free lot, if there is one.
+fn plan_reconstruction(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let plans = [None, Some(First::Homes), Some(First::Firms)];
+    let first = pick(random, &plans).ok_or("no plan")?;
+    city.plan_reconstruction(first, random.next_below(2) == 0);
+    Ok(())
+}
+
 fn build_public_homes(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let lots = city.lots().iter().map(|it| it.cell);
     let lots: Vec<_> = lots
