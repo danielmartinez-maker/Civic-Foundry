@@ -135,6 +135,7 @@ pub struct Travel {
 pub(crate) struct Scene<'a, 'b> {
     /// With how long carriageways take for everything but cars.
     pub streets: Streets<'a>,
+    pub groups: &'a crate::road_groups::RoadGroups,
     /// How long they take for cars.
     pub car_costs: &'a [f64],
     /// Knows of all cars on their way.
@@ -648,7 +649,10 @@ impl Travel {
         scene: &mut Scene,
     ) -> f64 {
         let doors = [trip.origin, trip.destination].map(|cell| scene.streets.doors(cell));
-        let ends = scene.streets.network.connect(&doors[0], &doors[1]);
+        let ends = scene
+            .streets
+            .network
+            .connect(scene.groups, &doors[0], &doors[1]);
         let mut decide = |mode, cost| {
             self.note(
                 &trip,
