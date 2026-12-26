@@ -163,6 +163,6 @@ mod tests {
         drag(&mut city, court, [cell, cell]).expect("room for a park");
         let width = city.world.terrain().grid.width;
         let name = format!("park:{},{}", cell % width, cell / width);
-        assert_eq!(drawn(&city), [name]);
+        assert_eq!(drawn(&city), [name.into()]);
     }
 }

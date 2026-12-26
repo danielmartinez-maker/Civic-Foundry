@@ -7,7 +7,7 @@ use prism_city::city::City;
 use prism_domain::math::hypot;
 
 use super::super::art::{Picture, Sheet};
-use super::super::camera::Point;
+use super::super::camera::{Point, TILE_WIDTH};
 use super::super::daylight::{Glow, Lamp};
 use super::super::drawing::Drawing;
 use super::super::extras::{PERSON, VEHICLE, passerby};
@@ -15,6 +15,7 @@ use super::super::look::Shown;
 use super::super::rides::{self, Ride, Spot};
 use super::super::sprites::{Rig, Sprite, Stand};
 use super::super::street_life::{JunctionControl, Party, Pose};
+use super::super::view::Bounds;
 use super::super::works::{Change, Clock, Happening, Scenery};
 use super::{Car, DETAIL_ZOOM, LIGHT_REACH, Pace, Part, Placed, Show, TICK_MS, Wish};
 
@@ -24,6 +25,9 @@ const CROWD: usize = 160;
 const MOST_CHANGES: usize = 40;
 /// How far off the screen something can still be seen, for all that moves.
 const REACH: f64 = 40.0;
+/// How far from its place in the middle of the street a vehicle can be drawn, in cells: it is on
+/// its way from up to 1.5 cells away, on a curve, in a lane or around an island.
+const ASTRAY: f64 = 3.0;
 
 /// Something between the objects, by how far in front it is.
 #[derive(Clone, Debug)]
@@ -178,30 +182,28 @@ impl Show {
             art: &self.art,
             turn: self.camera.turn(),
         };
-        let sprites = stand.vehicles();
+        let sprites = stand.parked(&mut self.garage);
         let width = self.lay.width;
         let is_next = city.tick == self.vehicle_tick + 1;
         let is_smooth = is_next && wish.speed > 0.0 && !wish.is_still;
         let phase = self.moment.phase;
-        let before: HashMap<_, _> = self
-            .vehicles
-            .iter()
-            .filter_map(|it| Some((&*it.sprite.key, it.ride?)))
-            .collect();
-        let mut moving = HashSet::new();
-        let shown: Vec<_> = sprites.iter().map(|it| it.picture).collect();
-        let mut drive = |sprite: Sprite| {
+        // By their places in the garage.
+        let mut before = vec![None; self.garage.len()];
+        if is_smooth {
+            for car in &self.vehicles {
+                before[car.place] = car.ride.map(|ride| (ride, car.is_moving));
+            }
+        }
+        let drive = |(place, sprite): (usize, Sprite)| {
             let cell = sprite.at.y.round() as usize * width + sprite.at.x.round() as usize;
             let road = city.roads().cells().get(cell).copied().flatten();
-            let to = Spot::in_lane(sprite.at, sprite.heading, road, sprite.takes_outer_lane());
-            let from = before.get(&*sprite.key).filter(|_| is_smooth);
-            let ride = from.map_or(Ride::standing(to), |ride| {
+            let to = Spot::in_lane(sprite.at, sprite.heading, road, sprite.takes_outer_lane);
+            let mut is_moving = false;
+            let ride = before[place].map_or(Ride::standing(to), |(ride, was_moving)| {
                 let is_stopping = self.has_to_brake(&sprite);
-                let pace = Pace::of(is_stopping, self.moving.contains(&sprite.key));
+                let pace = Pace::of(is_stopping, was_moving);
                 let next = Ride::next(ride.at(phase), to, pace);
-                if !is_stopping && next.goes_on() {
-                    moving.insert(sprite.key.clone());
-                }
+                is_moving = !is_stopping && next.goes_on();
                 next
             });
             Car {
@@ -209,16 +211,19 @@ impl Show {
                 sprite,
                 motion: None,
                 ride: Some(ride),
+                place,
+                is_moving,
             }
         };
-        let vehicles: Vec<_> = sprites.into_iter().map(&mut drive).collect();
-        drop(before);
-        self.need(shown);
+        let vehicles: Vec<_> = sprites.into_iter().map(drive).collect();
+        for car in &vehicles {
+            self.needs[car.sprite.picture.sheet as usize] = true;
+        }
+        self.counts.dressed_vehicles = self.garage.dressed();
         if !vehicles.is_empty() || !self.vehicles.is_empty() {
             self.version += 1;
         }
         self.vehicles = vehicles;
-        self.moving = moving;
         self.came_from = if is_smooth {
             let travelers = self.travelers.iter();
             let places = travelers.map(|&(party, traveler)| (party, traveler.pose.at));
@@ -227,6 +232,13 @@ impl Show {
             HashMap::new()
         };
         self.start_tick(city, wish);
+    }
+
+    /// Vehicles that may be drawn in some part of the map during this tick. The others are most of
+    /// them, and it takes long to find out where exactly they are.
+    fn cars_near(&self, view: Bounds) -> impl Iterator<Item = &Car> {
+        let near = view.grown(ASTRAY * TILE_WIDTH);
+        self.vehicles.iter().filter(move |it| near.contains(it.at))
     }
 
     /// Where a vehicle is drawn after a share of the tick.
@@ -291,7 +303,8 @@ impl Show {
     pub(super) fn has_works(&self, wish: &Wish) -> bool {
         let view = self.view(wish.screen);
         self.objects.iter().any(|it| {
-            let is_work = it.sprite.work.is_some() || self.renovations.contains_key(&it.sprite.key);
+            let is_work =
+                it.sprite.work.is_some() || self.renovations.contains_key(&*it.sprite.key);
             is_work && it.bounds.touches(view)
         })
     }
@@ -319,7 +332,7 @@ impl Show {
                 happening.draw(wish.now_ms, Some((shown, height)))
             } else if let Some(work) = &sprite.work {
                 work.draw(&sprite.key, *at, clock)
-            } else if let Some(renovation) = self.renovations.get(&sprite.key) {
+            } else if let Some(renovation) = self.renovations.get(&*sprite.key) {
                 renovation.draw(&sprite.key, shown, height, clock)
             } else {
                 continue;
@@ -381,7 +394,7 @@ impl Show {
         let pools = self.street_lamps.iter().map(|it| it.pool(self.lay));
         let mut all: Vec<_> = pools.filter(|it| view.contains(it.at)).collect();
         if self.camera.zoom() >= DETAIL_ZOOM {
-            for car in &self.vehicles {
+            for car in self.cars_near(view) {
                 let Some(ride) = car.ride.filter(|_| self.has(car.sprite.picture.sheet)) else {
                     continue;
                 };
@@ -398,7 +411,7 @@ impl Show {
         let view = self.view(wish.screen).grown(REACH);
         let (turn, phase) = (self.camera.turn(), self.moment.phase);
         let has_details = self.camera.zoom() >= DETAIL_ZOOM;
-        let cars = self.vehicles.iter().filter_map(|car| {
+        let cars = self.cars_near(view).filter_map(|car| {
             let (sprite, spot) = (&car.sprite, self.spot(car.ride?, phase));
             let at = self.lay.logical(spot.at);
             if !view.contains(at) {
@@ -601,6 +614,51 @@ mod tests {
     }
 
     #[test]
+    fn a_tick_does_not_work_out_again_how_vehicles_look() {
+        let mut city = living();
+        let mut show = rich(&city);
+        let (mut keys, mut seen) = (HashSet::new(), 0);
+        for tick in 1..60 {
+            assert!(city.step().is_ok());
+            show.update(&city, &wish(f64::from(tick) * TICK_MS, 0.0));
+            keys.extend(show.vehicles.iter().map(|it| it.sprite.key.clone()));
+            seen += show.vehicles.len();
+        }
+        let dressed = show.counts().dressed_vehicles;
+        assert!(dressed >= keys.len());
+        assert!(dressed * 4 < seen, "{dressed} times for {seen}");
+    }
+
+    #[test]
+    fn no_vehicle_on_the_screen_is_left_out() {
+        let mut city = living();
+        let mut show = rich(&city);
+        let (mut near, mut far) = (0, 0);
+        for tick in 1..60 {
+            assert!(city.step().is_ok());
+            show.update(&city, &wish(f64::from(tick) * TICK_MS, 0.0));
+            for x in 0..show.lay.width / 8 {
+                // A small screen in many places.
+                let at = Point::new(x as f64 * 8.0, show.lay.height as f64 / 2.0);
+                let at = show.lay.logical(at);
+                let view = Bounds { from: at, to: at }.grown(60.0);
+                let keys = show.cars_near(view).map(|it| &*it.sprite.key);
+                let keys: HashSet<_> = keys.collect();
+                for car in &show.vehicles {
+                    let is_seen = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0].iter().any(|&phase| {
+                        let spot = show.spot(car.ride.expect("a way"), phase);
+                        view.contains(show.lay.logical(spot.at))
+                    });
+                    assert!(!is_seen || keys.contains(&*car.sprite.key));
+                    near += usize::from(is_seen);
+                    far += usize::from(!keys.contains(&*car.sprite.key));
+                }
+            }
+        }
+        assert!(near > 20 && far > 20, "{near} {far}");
+    }
+
+    #[test]
     fn lamps_shine_only_at_night() {
         let mut city = living();
         let mut show = rich(&city);
@@ -635,7 +693,7 @@ mod tests {
     }
 
     /// The position of a house and its key.
-    fn a_house(show: &Show) -> (usize, String) {
+    fn a_house(show: &Show) -> (usize, std::rc::Rc<str>) {
         let mut objects = show.objects.iter().map(|it| &it.sprite);
         let at = objects.position(|it| it.key.starts_with("building:"));
         let at = at.expect("a house");
