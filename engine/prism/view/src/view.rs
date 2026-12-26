@@ -10,6 +10,7 @@ use prism_game::scene::charts::Plan;
 use prism_models::{LEVELS, Shelf};
 
 use crate::camera::Camera;
+use crate::grass::Pads;
 use crate::land::Land;
 use crate::lists::{Batch, Crowd, Look, Plot, Sight, Size, choose, plots};
 use crate::on_ground;
@@ -74,6 +75,8 @@ pub struct View {
     /// The trees around the map, and the streets that they make room for.
     trees: Crowd,
     exits: Vec<((i32, i32), (i32, i32))>,
+    /// Where things on meadows leave no room for grass.
+    pub pads: Pads,
     traffic: Traffic,
     /// The vehicles where they are now.
     moving: Vec<Thing>,
@@ -117,6 +120,7 @@ impl View {
             standing: Crowd::default(),
             trees: Crowd::default(),
             exits: Vec::new(),
+            pads: Pads::new(),
             traffic: Traffic::default(),
             moving: Vec::new(),
             camera: Camera::over(Vec2::ZERO, 1.0),
@@ -173,8 +177,26 @@ impl View {
                 .unwrap_or_else(|| &self.moving[at - things.len()]);
             changes.models |= self.stock.need(&self.shelf, &mut self.sizes, thing.model);
         }
+        self.pads = self.pads_of(&things);
         self.standing = Crowd::new(things, &self.sizes);
         changes
+    }
+
+    fn pads_of(&self, things: &[Thing]) -> Pads {
+        let things = things.iter().filter(|it| !self.shelf.grows(it.model));
+        let mut pads = Pads::new();
+        for it in things {
+            let Some((x, y)) = self.land.cell_at(it.at.truncate()) else {
+                continue;
+            };
+            // From the middle to a corner of its square floor.
+            let half = self.sizes[it.model].radius * it.size / std::f32::consts::SQRT_2;
+            let pad = pads.entry((x as i32, y as i32)).or_default();
+            if half > pad[2] {
+                *pad = [it.at.x, it.at.y, half];
+            }
+        }
+        pads
     }
 
     /// Lets trees grow around the map, but not on streets that leave it. Returns whether that
@@ -539,6 +561,19 @@ mod tests {
             }
         }
         assert!(same > 100 && behind > 0, "{same} {behind}");
+    }
+
+    #[test]
+    fn things_on_meadows_have_pads_without_grass() {
+        let view = View::new(&City::starter().map_err(|it| it.0).expect("a city"));
+        let (width, _) = view.land.size();
+        let on_grass = view.pads.iter().filter(|((x, y), _)| {
+            let cover = view.land.covers()[*y as usize * width + *x as usize];
+            cover < crate::land::Cover::Rock
+        });
+        let sizes: Vec<_> = on_grass.map(|(_, pad)| pad[2]).collect();
+        assert!(sizes.len() > 3, "{}", sizes.len());
+        assert!(sizes.iter().all(|it| (0.01..0.5).contains(it)), "{sizes:?}");
     }
 
     #[test]
