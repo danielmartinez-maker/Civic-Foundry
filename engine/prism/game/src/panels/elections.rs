@@ -44,6 +44,14 @@ pub fn council(city: &City) -> Option<String> {
 
 /// Why the city cannot have some tax rates.
 pub fn why_not_taxed(city: &City, refusal: TaxRefusal) -> String {
+    if let (TaxRefusal::Region, Some(floor)) = (refusal, city.region_tax_floor()) {
+        return format!(
+            "The city owes the region money. Until it has paid that back, taxes are at least {} for homes, {} for shops and {} for industry.",
+            percent(floor.residential),
+            percent(floor.commercial),
+            percent(floor.industrial)
+        );
+    }
     let council = council(city).filter(|_| refusal == TaxRefusal::Council);
     council.unwrap_or_else(|| format!("Enter a rate from 0% to {}.", percent(HIGHEST_RATE)))
 }

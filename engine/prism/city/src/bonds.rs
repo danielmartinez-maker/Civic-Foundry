@@ -9,6 +9,7 @@ use prism_world::js_math::round;
 
 use crate::budget::interest_rate;
 use crate::homes::level_payment;
+use crate::rescue::FORGIVEN;
 
 /// How many months a bond can run.
 pub const TERMS: [u32; 3] = [24, 60, 120];
@@ -64,6 +65,10 @@ pub enum BondRefusal {
     TooMany,
     /// The council allows none after a defeat in an election.
     Council,
+    /// The region allows none while the city owes it money.
+    Region,
+    /// The city did not pay its last bonds back, and nobody has forgotten that.
+    Defaulted,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,6 +136,11 @@ impl Bond {
     }
 }
 
+/// What the city still owes on a bond after a default.
+fn kept(bond: &Bond) -> f64 {
+    cents(bond.balance * (1.0 - FORGIVEN))
+}
+
 impl Bonds {
     pub(crate) fn load(saved: &[SavedBond]) -> Result<Self, InvalidBonds> {
         if saved.len() > MOST_BONDS {
@@ -174,6 +184,21 @@ impl Bonds {
             months_left: it.months_left,
         });
         (!self.list.is_empty()).then(|| saved.collect())
+    }
+
+    /// What the city would not have to pay after `forgive`.
+    pub(crate) fn relief(&self) -> f64 {
+        self.list
+            .iter()
+            .map(|it| it.balance - kept(it))
+            .fold(0.0, |sum, it| sum + it)
+    }
+
+    /// Lenders lose a part of what the city owes them.
+    pub(crate) fn forgive(&mut self) {
+        for bond in &mut self.list {
+            bond.balance = kept(bond);
+        }
     }
 
     pub fn list(&self) -> &[Bond] {

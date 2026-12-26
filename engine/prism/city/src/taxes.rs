@@ -18,6 +18,8 @@ pub enum TaxRefusal {
     Rate,
     /// The council allows none above those of the day when the mayor was defeated.
     Council,
+    /// The region allows none below those that it set, while the city owes it money.
+    Region,
 }
 
 impl From<InvalidRate> for TaxRefusal {

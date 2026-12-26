@@ -80,6 +80,8 @@ pub struct App {
     pub panel: Option<String>,
     /// What the list of bonds shows.
     pub bond_list: String,
+    /// What the help from the region shows.
+    pub rescue: String,
 
     pub tool: &'static ToolSpec,
     /// The button that gets the focus back after a tool was used with the keyboard.
@@ -162,6 +164,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         results: Results::default(),
         panel: None,
         bond_list: String::new(),
+        rescue: String::new(),
         tool: &TOOLS[0],
         tool_button: None,
         gesture: None,

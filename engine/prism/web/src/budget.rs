@@ -12,7 +12,7 @@ use prism_city::services::Department;
 use prism_domain::compat::city_save::ByZone;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
-use prism_game::panels::{bonds, budget, elections, profit_tax, sewage, water};
+use prism_game::panels::{bonds, budget, elections, profit_tax, rescue, sewage, water};
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
 use crate::app::App;
@@ -219,6 +219,11 @@ impl App {
             page::write_html("[data-bond-list]", &list);
             self.bond_list = list;
         }
+        let rescue = rescue::html(city);
+        if self.rescue != rescue {
+            page::write_html("[data-rescue]", &rescue);
+            self.rescue = rescue;
+        }
     }
 
     pub fn bond_click(&mut self, button: &Element, action: &str) -> bool {
@@ -239,6 +244,23 @@ impl App {
                 let result = result.map(|_| format!("Bond {number} is paid back."));
                 self.tell(result.map_err(bonds::why_not_repaid));
                 page::focus("[data-bond-amount]");
+            }
+            "accept-rescue" => {
+                let result = self.city.accept_rescue();
+                let result = result.map(|it| format!("The region lends ${}.", grouped(it, 0, 0)));
+                self.tell(result.map_err(|why| rescue::why_not(&self.city, why)));
+                // The region raises low rates.
+                self.reset_taxes("");
+            }
+            "repay-rescue" => {
+                let result = self.city.repay_rescue();
+                let result = result.map(|_| "The region got its money back.".to_owned());
+                self.tell(result.map_err(|why| rescue::why_not(&self.city, why)));
+            }
+            "default-on-bonds" => {
+                let result = self.city.default_on_bonds();
+                let result = result.map(|it| format!("Lenders lose ${}.", grouped(it, 0, 0)));
+                self.tell(result.map_err(|why| rescue::why_not(&self.city, why)));
             }
             _ => return false,
         }

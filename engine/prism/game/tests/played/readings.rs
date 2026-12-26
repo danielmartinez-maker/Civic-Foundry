@@ -13,7 +13,7 @@ use prism_game::panels::hud::Hud;
 use prism_game::panels::{
     bonds, budget, carbon, climate, drought, economy, evictions, finance, flood_insurance, floods,
     flu, goals, housing, lines, opinion, people, policy, profit_tax, rent_assistance, rent_limit,
-    sewage, storms, transit, water, wealth, weather,
+    rescue, sewage, storms, transit, water, wealth, weather,
 };
 use prism_game::scene;
 use prism_game::scene::art::Sheet;
@@ -66,6 +66,7 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         carbon::agreement(city),
         bonds::status(city),
         bonds::list(city),
+        rescue::html(city),
         format!("{:?}", bonds::offer(city, 25_000.0, 60)),
         budget::road_access(city),
         budget::taxes(city, None).unwrap_or_default(),

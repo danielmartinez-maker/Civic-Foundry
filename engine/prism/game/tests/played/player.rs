@@ -30,7 +30,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 41] = [
+const EDITS: [(&str, Edit); 42] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -67,6 +67,7 @@ const EDITS: [(&str, Edit); 41] = [
     ("utility care", care_for_utility),
     ("loan", replace_loan),
     ("bond", use_bonds),
+    ("rescue", use_rescue),
     ("water price", set_water_price),
     ("sewage price", set_sewage_price),
     ("referendum", ask_voters),
@@ -506,6 +507,16 @@ fn ask_voters(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
         Question::Taxes { points }
     };
     city.call_referendum(question).map(|_| ()).map_err(refusal)
+}
+
+/// What only a city without money can do, or one that the region helped.
+fn use_rescue(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let result = match random.next_below(3) {
+        0 => city.accept_rescue(),
+        1 => city.repay_rescue(),
+        _ => city.default_on_bonds(),
+    };
+    result.map(|_| ()).map_err(refusal)
 }
 
 /// Borrows for the city, or pays a bond back.

@@ -82,6 +82,7 @@ use crate::public_homes::{InvalidPublicHomes, PublicHomes};
 use crate::reconstruction::{InvalidReconstruction, Reconstruction};
 use crate::rent_assistance::{InvalidRentAssistance, RentAssistance};
 use crate::rent_limit::{InvalidRentLimit, RentLimit};
+use crate::rescue::{InvalidRescue, Rescue};
 use crate::residents::{InvalidResidents, Moves, Residents};
 use crate::road_groups::RoadGroups;
 use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
@@ -151,6 +152,7 @@ mod reconstruction;
 mod renewal;
 mod rent_assistance;
 pub mod rent_limit;
+mod rescue;
 mod saving;
 mod sewage_charges;
 mod shelters;
@@ -284,6 +286,8 @@ pub enum CityError {
     RentLimit = 50,
     /// Protection of something that is no finished building, or at a time that cannot be.
     Heritage = 51,
+    /// Months without money, a debt to the region or a default that cannot be.
+    Rescue = 52,
 }
 
 impl From<P2AError> for CityError {
@@ -457,6 +461,12 @@ impl From<InvalidProfitTax> for CityError {
 impl From<InvalidRentLimit> for CityError {
     fn from(_: InvalidRentLimit) -> Self {
         Self::RentLimit
+    }
+}
+
+impl From<InvalidRescue> for CityError {
+    fn from(_: InvalidRescue) -> Self {
+        Self::Rescue
     }
 }
 
@@ -813,6 +823,7 @@ pub struct City {
     rent_assistance: RentAssistance,
     rent_limit: RentLimit,
     heritage: Heritage,
+    rescue: Rescue,
     public_homes: PublicHomes,
     flu: Flu,
     goals: Goals,
@@ -996,6 +1007,7 @@ impl City {
         };
         let profit_tax = ProfitTax::load(saved.profit_tax)?;
         let rent_assistance = RentAssistance::load(saved.rent_assistance)?;
+        let rescue = Rescue::load(saved.rescue, saved.land.tick)?;
         let rent_limit = RentLimit::load(saved.rent_limit, grid, saved.land.tick)?;
         let flu = Flu::load(saved.flu, &world)?;
         let goals = Goals::load(saved.goals, saved.land.tick)?;
@@ -1143,6 +1155,7 @@ impl City {
             rent_assistance,
             rent_limit,
             heritage,
+            rescue,
             public_homes,
             flu,
             goals,
@@ -1819,6 +1832,10 @@ impl City {
         if limit.is_some_and(|limit| !is_within(&rates, &limit)) {
             return Err(TaxRefusal::Council);
         }
+        let floor = self.region_tax_floor();
+        if floor.is_some_and(|floor| !is_within(&floor, &rates)) {
+            return Err(TaxRefusal::Region);
+        }
         self.taxes = taxes;
         Ok(())
     }
@@ -2064,7 +2081,9 @@ impl City {
             parks: self.parks.operating_cost(),
             climate_charge: climate.charge,
         };
+        self.repay_region();
         let settlement = settle(&mut self.treasury, &bill, &mut self.bonds);
+        self.rescue.note(&settlement);
         self.conditions.settlement = settlement;
         self.papers.last_settlement = settlement;
         self.check_flood_insurance(&settlement);
@@ -2440,6 +2459,12 @@ impl City {
             return Err(BondRefusal::Council);
         }
         let settlement = &self.conditions.settlement;
+        if self.rescue.loan().is_some() {
+            return Err(BondRefusal::Region);
+        }
+        if self.rescue.no_lenders_until(self.tick).is_some() {
+            return Err(BondRefusal::Defaulted);
+        }
         self.bonds.offer(amount, months, settlement)
     }
 
