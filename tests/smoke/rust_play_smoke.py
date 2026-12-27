@@ -984,6 +984,10 @@ def check_college() -> None:
         page.get_by_test_id("college-places").select_option("40")
         page.get_by_test_id("college-set-courses").click()
         expect(message).to_contain_text("The college teaches degrees now, with 40 places.")
+        page.get_by_test_id("research-effort").select_option("Large")
+        page.get_by_test_id("research-fund").click()
+        expect(message).to_contain_text("The city pays $4,000 each month for research.")
+        assert game.save()["research"] == {"effort": "large", "knowledge": 0}, game.save()["research"]
         save = game.save()
         college = save["training"]["college"]
         assert college == {
@@ -995,6 +999,8 @@ def check_college() -> None:
         trades, degrees = training["graduates"]
         assert trades == 0 and degrees > 0, training
         expect(page.get_by_test_id("college-course")).to_have_value("Degrees")
+        assert 0 < game.save()["research"]["knowledge"] < 0.1
+        expect(page.get_by_test_id("research-effort")).to_have_value("Large")
 
 
 def check_shelters() -> None:
@@ -2374,6 +2380,66 @@ def check_profit_tax(game) -> None:
     page.get_by_test_id("tab-budget").click()
 
 
+def check_chronicle() -> None:
+    """The city writes down what happened, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        game.call("setSpeed", 0)
+        game.page.get_by_test_id("tab-city").click()
+        chronicle = game.page.get_by_test_id("chronicle")
+        expect(chronicle).to_contain_text("Month 1: 100 people live here")
+        assert "years" not in game.save()["chronicle"]
+        game.step(600 - game.save()["clock"]["tick"])
+        expect(chronicle).to_contain_text("approve of the mayor")
+        save = game.save()
+        assert save["chronicle"]["years"][0]["tick"] == 600
+        game.load(save)
+        expect(chronicle).to_contain_text("100 people live here")
+
+
+def check_hearings() -> None:
+    """The city asks neighbors before others build, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        hearings = page.get_by_test_id("hearings")
+        status = page.get_by_test_id("hearings-status")
+        expect(status).to_contain_text("With hearings, new projects would wait")
+        assert "hearings" not in game.save()
+        hearings.select_option("held")
+        expect(page.locator("#notification")).to_contain_text("asks the neighbors")
+        expect(status).to_contain_text("In 3 months, people march only")
+        save = game.save()
+        assert save["hearings"] == {"since": save["clock"]["tick"]}, save["hearings"]
+        game.step(150)
+        expect(status).to_contain_text("People feel heard")
+        game.load(save)
+        expect(hearings).to_have_value("held")
+        hearings.select_option("none")
+        assert "hearings" not in game.save()
+
+
+def check_counselors() -> None:
+    """Counselors lower stress, and the choice is saved."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        counselors = page.get_by_test_id("counselors")
+        status = page.get_by_test_id("counselors-status")
+        expect(status).to_contain_text("Counselors would reach")
+        assert "counselors" not in game.save()
+        counselors.select_option("offered")
+        expect(page.locator("#notification")).to_contain_text("Counselors now take away")
+        expect(status).to_contain_text("without counselors it would be")
+        save = game.save()
+        assert save["counselors"]["paid"] is True
+        game.load(save)
+        expect(counselors).to_have_value("offered")
+        counselors.select_option("none")
+        assert "counselors" not in game.save()
+
+
 def check_leaving() -> None:
     """The Housing panel says who left the city because of stress, also after loading."""
     with open_game(start="play-living") as game:
@@ -2726,6 +2792,9 @@ def main() -> None:
     check_specialties()
     check_appeals()
     check_leaving()
+    check_counselors()
+    check_hearings()
+    check_chronicle()
     check_clusters()
     check_keys()
     check_reading()

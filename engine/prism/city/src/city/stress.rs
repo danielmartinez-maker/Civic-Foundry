@@ -35,6 +35,11 @@ impl City {
 
     /// Those who live in the same homes, together.
     pub(super) fn stress_at_home(&self) -> BTreeMap<Home, Stress> {
+        self.stress_with(self.counselors.is_paid())
+    }
+
+    /// The same if counselors help, or if they do not.
+    pub(super) fn stress_with(&self, has_counselors: bool) -> BTreeMap<Home, Stress> {
         let mut homes: BTreeMap<Home, Stress> = BTreeMap::new();
         let (parks, libraries) = (self.park_access(), self.library_access());
         let noise = self.noise_everywhere();
@@ -53,6 +58,11 @@ impl City {
                 let quality = self.quality.get(&cell);
                 let supplied = self.supply.buildings.get(&cell);
                 let missing = |value: Option<f64>| 1.0 - value.unwrap_or(1.0);
+                let counseling = if has_counselors {
+                    self.counseling_at(cell)
+                } else {
+                    0.0
+                };
                 Place {
                     supply: missing(supplied.map(|it| f64::min(it.power, it.water))),
                     help: missing(quality.map(|it| {
@@ -64,7 +74,7 @@ impl City {
                     relief: relief(
                         parks.worth_at(self.streets(), cell),
                         libraries.worth_at(self.streets(), cell),
-                    ),
+                    ) + counseling,
                 }
             });
             let (who, cost) = (

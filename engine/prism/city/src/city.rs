@@ -36,9 +36,11 @@ use crate::building_types::Definition;
 use crate::buildings::{Buildings, InvalidBuilding, LotBuilding};
 use crate::carbon::{Carbon, InvalidCarbon};
 use crate::casualties::{Casualties, InvalidCasualties};
+use crate::chronicle::{Chronicle, InvalidChronicle};
 use crate::college::{InvalidTraining, Training};
 use crate::congestion::TrafficReport;
 use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
+use crate::counselors::{Counselors, InvalidCounselors};
 use crate::coverage::{Access, Classes, Streets, access, schooling};
 use crate::demand::{DemandInput, demand};
 use crate::developers::{Developers, InvalidDevelopers};
@@ -59,6 +61,7 @@ use crate::floods::{FloodBarriers, InvalidFloodBarriers};
 use crate::flu::{Flu, InvalidFlu};
 use crate::goals::{Goals, InvalidGoals};
 use crate::grants::{Grants, InvalidGrants};
+use crate::hearings::{Hearings, InvalidHearings};
 use crate::heritage::{Heritage, HeritageAccess, InvalidHeritage};
 use crate::homes::{Address, Band, Incomes, LivingQuality, Market, MinimumWage, Quote, Room};
 use crate::hotels::{HotelKind, Hotels, InvalidHotels, spending};
@@ -98,6 +101,7 @@ use crate::rent_assistance::{InvalidRentAssistance, RentAssistance};
 use crate::rent_limit::{InvalidRentLimit, RentLimit};
 use crate::reputation::{InvalidReputations, Reputations};
 use crate::rescue::{InvalidRescue, Rescue};
+use crate::research::{Effort, InvalidResearch, Research, boost};
 use crate::residents::{InvalidResidents, Moves, Residents};
 use crate::reversals::{InvalidReversals, Reversals};
 use crate::road_groups::RoadGroups;
@@ -146,8 +150,10 @@ mod breakdowns;
 pub mod building;
 mod carbon;
 mod casualties;
+mod chronicle;
 mod college;
 mod compensation;
+mod counselors;
 mod difficulty;
 pub mod droughts;
 pub mod earthquakes;
@@ -162,6 +168,7 @@ mod flu;
 pub mod founding;
 mod goals;
 mod grants;
+pub mod hearings;
 mod heat_waves;
 mod heritage;
 pub mod insight;
@@ -193,6 +200,7 @@ mod rent_assistance;
 pub mod rent_limit;
 mod reputation;
 mod rescue;
+mod research;
 mod reversals;
 mod saving;
 mod sewage_charges;
@@ -367,6 +375,14 @@ pub enum CityError {
     Appeals = 68,
     /// Impossible numbers of people who leave.
     Leaving = 69,
+    /// Impossible bills of counselors.
+    Counselors = 70,
+    /// A chronicle of what cannot have happened.
+    Chronicle = 71,
+    /// Hearings since later than now, or impossible bills of them.
+    Hearings = 72,
+    /// Research without a college, or more knowledge than there can be.
+    Research = 73,
 }
 
 impl From<P2AError> for CityError {
@@ -723,6 +739,30 @@ impl From<InvalidLeaving> for CityError {
     }
 }
 
+impl From<InvalidCounselors> for CityError {
+    fn from(_: InvalidCounselors) -> Self {
+        Self::Counselors
+    }
+}
+
+impl From<InvalidChronicle> for CityError {
+    fn from(_: InvalidChronicle) -> Self {
+        Self::Chronicle
+    }
+}
+
+impl From<InvalidHearings> for CityError {
+    fn from(_: InvalidHearings) -> Self {
+        Self::Hearings
+    }
+}
+
+impl From<InvalidResearch> for CityError {
+    fn from(_: InvalidResearch) -> Self {
+        Self::Research
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1023,6 +1063,10 @@ pub struct City {
     reversals: Reversals,
     appeals: Appeals,
     leaving: Leaving,
+    counselors: Counselors,
+    chronicle: Chronicle,
+    hearings: Hearings,
+    research: Research,
     specialties: Specialties,
     pensions: Pensions,
     reputations: Reputations,
@@ -1189,6 +1233,7 @@ impl City {
         let is_taken =
             |cell| is_taken(cell) || training.college().is_some_and(|it| it.cell == cell);
         let libraries = Libraries::load(&saved.libraries, &world, &roads, &zones, is_taken)?;
+        let research = Research::load(saved.research, training.college().is_some())?;
         let is_taken = |cell| is_taken(cell) || libraries.at(cell).is_some();
         let shelters = Shelters::load(&saved.shelters, &world, &roads, &zones, is_taken)?;
         let travel = Travel::load(saved.travel, &network, saved.land.tick)?;
@@ -1222,6 +1267,9 @@ impl City {
         let school_attendance = Attendance::load(saved.attendance)?;
         let subsidies = Subsidies::load(saved.subsidies)?;
         let appeals = Appeals::load(saved.appeals, saved.land.tick)?;
+        let counselors = Counselors::load(saved.counselors)?;
+        let hearings = Hearings::load(saved.hearings, saved.land.tick)?;
+        let chronicle = Chronicle::load(saved.chronicle, saved.land.tick)?;
         let cells = roads.cells().len();
         let leaving = Leaving::load(saved.leaving, saved.land.tick, cells)?;
         let specialties = Specialties::load(saved.specialties)?;
@@ -1405,6 +1453,10 @@ impl City {
             reversals: Reversals::default(),
             appeals,
             leaving,
+            counselors,
+            chronicle,
+            hearings,
+            research,
             specialties,
             pensions,
             reputations,
@@ -1537,6 +1589,7 @@ impl City {
         }
         if self.has_college_at(cell) {
             self.training.close();
+            self.research.fund(Effort::None);
             return Ok(Cleared::College);
         }
         if self.libraries.close(cell).is_some() {
@@ -2064,6 +2117,7 @@ impl City {
             profit_rate: self.profit_tax.rate(),
             support: self.subsidies.support(),
             specialties: &self.specialties,
+            research: boost(self.research.knowledge()),
             trust: self.appeals.trust(tick),
             import_limits: &|cell, capacity| {
                 obstructions.import_limit(network, grid, cell, capacity, tick)
@@ -2365,10 +2419,13 @@ impl City {
                 + self.flood_premium(self.flood_insurance.in_force())
                 + self.flu.settle()
                 + self.long_illness.settle()
+                + self.counselors.settle()
+                + self.hearings.settle()
                 + self.justice.settle()
                 + self.school_attendance.settle()
                 + self.subsidies.settle()
                 + self.settle_specialties()
+                + self.research.pass_month()
                 + self.reconstruction.settle()
                 + self.rent_assistance.settle()
                 + self.stadium_upkeep()

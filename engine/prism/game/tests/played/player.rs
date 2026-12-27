@@ -16,6 +16,7 @@ use prism_city::reconstruction::First;
 use prism_city::referendums::{POINTS, Question};
 use prism_city::renewables::SOURCES;
 use prism_city::rent_limit::Rise;
+use prism_city::research::EFFORTS;
 use prism_city::services::DEPARTMENTS;
 use prism_city::shelters::BEDS;
 use prism_city::stadium;
@@ -34,7 +35,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 62] = [
+const EDITS: [(&str, Edit); 65] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -60,6 +61,9 @@ const EDITS: [(&str, Edit); 62] = [
     ("city hall", watch_city_hall),
     ("minimum wage", set_minimum_wage),
     ("checkups", offer_checkups),
+    ("counselors", pay_counselors),
+    ("hearings", hold_hearings),
+    ("research", fund_research),
     ("sentence", choose_sentence),
     ("meals", offer_meals),
     ("subsidies", support_firms),
@@ -394,6 +398,21 @@ fn choose_sentence(city: &mut City, random: &mut SeededRandom, _: usize) -> Outc
     let sentences = [Sentence::Warning, Sentence::Prison, Sentence::Training];
     city.choose_sentence(sentences[random.next_below(3)]);
     Ok(())
+}
+
+fn pay_counselors(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.pay_counselors(random.next_below(2) == 0);
+    Ok(())
+}
+
+fn hold_hearings(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.hold_hearings(random.next_below(2) == 0);
+    Ok(())
+}
+
+fn fund_research(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let effort = pick(random, &EFFORTS).ok_or("no effort")?;
+    city.fund_research(effort).map_err(refusal)
 }
 
 fn offer_checkups(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {

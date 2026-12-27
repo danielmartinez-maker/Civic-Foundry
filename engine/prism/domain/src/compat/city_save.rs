@@ -12,8 +12,10 @@ use crate::cadastre::types::CadastralSnapshot;
 use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::carbon::SavedCarbon;
 use crate::casualties::SavedCasualties;
+use crate::chronicle::SavedChronicle;
 use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
 use crate::cooling_centers::SavedCoolingCenters;
+use crate::counselors::SavedCounselors;
 use crate::difficulty::Difficulty;
 use crate::economy::{Employment, SavedAccounts, SavedEconomy, SavedUnemployment};
 use crate::elections::{SavedCampaign, SavedElection, SavedOpponent};
@@ -26,6 +28,7 @@ use crate::flood_insurance::SavedFloodInsurance;
 use crate::flu::SavedFlu;
 use crate::goals::SavedGoals;
 use crate::grants::SavedGrants;
+use crate::hearings::SavedHearings;
 use crate::heritage::SavedHeritage;
 use crate::hotels::SavedHotels;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
@@ -56,6 +59,7 @@ use crate::rent_assistance::SavedRentAssistance;
 use crate::rent_limit::SavedRentLimit;
 use crate::reputation::SavedReputations;
 use crate::rescue::SavedRescue;
+use crate::research::SavedResearch;
 use crate::reversals::SavedReversals;
 use crate::sewage_charges::SavedSewageCharges;
 use crate::shelters::SavedShelter;
@@ -296,6 +300,18 @@ pub struct SavedCity {
     /// Absent if nobody left because of stress in the last year, and nobody is about to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leaving: Option<SavedLeaving>,
+    /// Absent if the city pays no counselors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counselors: Option<SavedCounselors>,
+    /// Absent if nothing worth telling has happened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chronicle: Option<SavedChronicle>,
+    /// Absent if the city holds no hearings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hearings: Option<SavedHearings>,
+    /// Absent if the college never did any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub research: Option<SavedResearch>,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1623,6 +1639,10 @@ pub struct ImportedCity {
     pub specialties: Option<SavedSpecialties>,
     pub appeals: Option<SavedAppeals>,
     pub leaving: Option<SavedLeaving>,
+    pub counselors: Option<SavedCounselors>,
+    pub chronicle: Option<SavedChronicle>,
+    pub hearings: Option<SavedHearings>,
+    pub research: Option<SavedResearch>,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -1966,6 +1986,10 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         specialties: save.specialties,
         appeals: save.appeals,
         leaving: save.leaving,
+        counselors: save.counselors,
+        chronicle: save.chronicle,
+        hearings: save.hearings,
+        research: save.research,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

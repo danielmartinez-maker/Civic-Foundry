@@ -13,7 +13,8 @@ use crate::zones::ZoneKind;
 
 const CONCEPT_TICKS: i64 = 5;
 const ZONING_TICKS: i64 = 10;
-/// The hearing for a building that is larger than zoning wants.
+/// The hearing for a building that is larger than zoning wants, or for all if the city
+/// asks the neighbors.
 const HEARING_TICKS: i64 = 60;
 const REVIEW_TICKS: f64 = 30.0;
 const PERMIT_TICKS: f64 = 10.0;
@@ -133,7 +134,6 @@ impl Permits {
         self.approvals.get(award)
     }
 
-    /// Drops permits that nobody used in time.
     /// How many requests are at each stage, in the order of `Stage`.
     pub fn by_stage(&self, tick: i64) -> [i64; 6] {
         let mut counts = [0; 6];
@@ -143,6 +143,12 @@ impl Permits {
         counts
     }
 
+    /// How many projects ever asked for a permit.
+    pub fn filed(&self) -> i64 {
+        self.filed
+    }
+
+    /// Drops permits that nobody used in time.
     pub fn expire(&mut self, tick: i64) {
         let before = self.requests.len();
         self.requests.retain(|_, permit| tick < permit.expires_tick);
@@ -156,12 +162,13 @@ impl Permits {
         kind: &'static Definition,
         tick: i64,
         policy: &Policy,
+        has_hearing: bool,
     ) -> Stage {
         let key = key(place, kind);
         if let Some(permit) = self.requests.get(&key) {
             return stage(permit, tick);
         }
-        let permit = request(place, kind, tick, policy);
+        let permit = request(place, kind, tick, policy, has_hearing);
         self.filed += 1;
         self.variances += i64::from(permit.variance);
         let first = stage(&permit, tick);
@@ -207,7 +214,13 @@ fn is_valid(permit: &SavedPermit) -> bool {
     permit.key == names.join("|") && ticks.is_sorted() && are_counts(ticks)
 }
 
-fn request(place: &str, kind: &Definition, tick: i64, policy: &Policy) -> SavedPermit {
+fn request(
+    place: &str,
+    kind: &Definition,
+    tick: i64,
+    policy: &Policy,
+    has_hearing: bool,
+) -> SavedPermit {
     let usual_limit = match kind.zone {
         ZoneKind::Residential if policy.state().density_bonus == 1.0 => Intensity::High,
         ZoneKind::Residential | ZoneKind::Commercial => Intensity::Medium,
@@ -217,7 +230,7 @@ fn request(place: &str, kind: &Definition, tick: i64, policy: &Policy) -> SavedP
     let share = 1.0 - policy.state().permitting_cost_reduction.clamp(0.0, 0.5);
     let zoning_tick = tick
         + CONCEPT_TICKS
-        + if variance {
+        + if variance || has_hearing {
             HEARING_TICKS
         } else {
             ZONING_TICKS
@@ -240,5 +253,28 @@ fn request(place: &str, kind: &Definition, tick: i64, policy: &Policy) -> SavedP
         review_tick: zoning_tick + review,
         permit_tick,
         expires_tick: permit_tick + VALID_TICKS,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::building_types::DEFINITIONS;
+
+    #[test]
+    fn projects_with_a_hearing_wait_a_month_longer_and_ask_once() {
+        let policy = Policy::default();
+        let kind = DEFINITIONS
+            .iter()
+            .find(|it| it.zone == ZoneKind::Residential && it.intensity == Intensity::Low)
+            .unwrap();
+        let wait = |has_hearing: bool| {
+            let mut permits = Permits::default();
+            let mut ask = |tick| permits.stage("here", kind, tick, &policy, has_hearing);
+            let ready = (0..500).find(|&tick| ask(tick) == Stage::Financing);
+            assert_eq!(permits.filed(), 1);
+            ready.unwrap()
+        };
+        assert_eq!(wait(true) - wait(false), 50);
     }
 }

@@ -200,6 +200,16 @@
             <button class="action-btn" type="button" data-action="clear-protest">Send the police</button>
           </div>
         </section>
+        <section class="economy-summary" aria-label="Public hearings"><h3>Public hearings</h3>
+          <label class="field-row">
+            <span>Hearings</span>
+            <select data-hearings data-testid="hearings">
+              <option value="none" selected>Not held</option>
+              <option value="held">Before all building</option>
+            </select>
+          </label>
+          <p class="legend" data-hearings-status data-testid="hearings-status"></p>
+        </section>
         <section class="economy-summary" aria-label="Goals"><h3>Goals</h3><div data-goals data-testid="goals"></div></section>
         <section class="economy-summary" aria-label="Grants"><h3>Grants from the region</h3><p data-grants data-testid="grants"></p>
           <button class="action-btn" type="button" data-action="accept-grant" hidden>Accept the grant</button>
@@ -391,6 +401,21 @@
             </select>
           </label>
           <p class="legend" data-checkups-status data-testid="checkups-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Chronicle"><h3>Chronicle</h3>
+          <p class="legend">What happened in the city, the newest year first.</p>
+          <div data-chronicle data-testid="chronicle"></div>
+        </section>
+        <section class="economy-summary" aria-label="Counselors"><h3>Counselors</h3>
+          <p class="legend">People under stress talk to counselors in clinics and hospitals near them. Then fewer fall ill, and fewer leave the city.</p>
+          <label class="field-row">
+            <span>Counselors</span>
+            <select data-counselors data-testid="counselors">
+              <option value="none" selected>Not offered</option>
+              <option value="offered">For all residents</option>
+            </select>
+          </label>
+          <p class="legend" data-counselors-status data-testid="counselors-status"></p>
         </section>
         <details class="panel-section">
           <summary data-testid="climate-scenario-toggle">Climate scenario</summary>

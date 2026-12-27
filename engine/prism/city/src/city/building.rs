@@ -134,7 +134,13 @@ impl City {
             return Err(Decision::Displacement(block));
         }
         let (place, kind) = (&award.place, award.definition);
-        let stage = property.permits.stage(place, kind, tick, &self.policy);
+        let has_hearing = self.hearings.are_held();
+        let known = property.permits.filed();
+        let permits = &mut property.permits;
+        let stage = permits.stage(place, kind, tick, &self.policy, has_hearing);
+        if has_hearing && property.permits.filed() > known {
+            self.hearings.charge();
+        }
         if stage != Stage::Financing {
             return Err(Decision::Permit(stage));
         }

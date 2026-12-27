@@ -64,7 +64,9 @@ impl City {
         let last = self.petitions.remembered().last();
         let broken = last.filter(|it| it.tick == tick && it.ending == Ending::Broken);
         let betrayed = broken.map(|it| it.district);
-        let march = self.protests.review(tick, &opinion.districts, betrayed);
+        let march = self
+            .protests
+            .review(tick, &opinion.districts, betrayed, self.temper());
         if self.protests.march().is_none() {
             self.reopen_march_street();
         }

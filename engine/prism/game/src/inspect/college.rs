@@ -2,10 +2,11 @@
 
 use prism_city::city::City;
 use prism_city::college::{COURSES, College, Course, LABEL, NoSuchPlaces, PLACES, upkeep};
+use prism_city::research::{EFFORTS, Effort, NoCollege, boost, in_the_end, price};
 
 use super::Inspection;
 use super::controls::{option, short_dollars};
-use crate::numbers::whole;
+use crate::numbers::{fixed, whole};
 use crate::panels::budget::plural;
 
 /// The college in a cell that has it.
@@ -90,6 +91,65 @@ pub fn courses(city: &City, cell: usize) -> String {
         courses.concat(),
         places.concat()
     )
+}
+
+fn name(effort: Effort) -> &'static str {
+    match effort {
+        Effort::None => "None",
+        Effort::Small => "Small",
+        Effort::Large => "Large",
+        Effort::Leading => "Leading",
+    }
+}
+
+/// How much more factories make with so much knowledge.
+fn gain(knowledge: f64) -> String {
+    format!("{}%", fixed((boost(knowledge) - 1.0) * 100.0, 1))
+}
+
+/// The form for what the college finds out. Empty for other cells.
+pub fn research(city: &City, cell: usize) -> String {
+    let college = city.training().college();
+    if college.is_none_or(|it| it.cell != cell) {
+        return String::new();
+    }
+    let research = city.research();
+    let efforts = EFFORTS.map(|effort| {
+        let label = match effort {
+            Effort::None => "None".to_owned(),
+            _ => format!(
+                "{}: {} each month, {} in the end",
+                name(effort),
+                short_dollars(price(effort)),
+                gain(in_the_end(effort))
+            ),
+        };
+        option(name(effort), &label, effort == research.effort())
+    });
+    format!(
+        r#"<section class="facility-renewal-editor festival-editor" data-testid="research" aria-labelledby="research-heading"><h4 id="research-heading" tabindex="-1">Research</h4><p id="research-detail">Factories make {} more now, thanks to research. It takes years until all of an effort shows, and years until it is forgotten.</p><label class="field-row"><span>Effort</span><select data-testid="research-effort">{}</select></label><button type="button" class="plate-btn" data-testid="research-fund" aria-describedby="research-detail">Set research</button></section>"#,
+        gain(research.knowledge()),
+        efforts.concat()
+    )
+}
+
+/// The effort with this name.
+pub fn effort(label: &str) -> Option<Effort> {
+    EFFORTS.into_iter().find(|it| name(*it) == label)
+}
+
+/// What the player reads after changing the research.
+pub fn funded(effort: Effort, result: Result<(), NoCollege>) -> Result<String, String> {
+    match result {
+        Ok(()) if effort == Effort::None => {
+            Ok("The city no longer pays for research. What is known fades slowly.".to_owned())
+        }
+        Ok(()) => Ok(format!(
+            "The city pays {} each month for research.",
+            short_dollars(price(effort))
+        )),
+        Err(NoCollege) => Err("There is no college for research.".to_owned()),
+    }
 }
 
 /// The course with this label.
@@ -214,6 +274,29 @@ mod tests {
         let result = planned(degrees, 41, city.plan_courses(degrees, 41));
         let refused = "That number of places is not possible.";
         assert_eq!(result, Err(refused.to_owned()));
+    }
+
+    #[test]
+    fn players_see_what_research_costs_and_brings() {
+        let (mut city, cell) = city();
+        let form = research(&city, cell);
+        for part in [
+            "Factories make 0.0% more now",
+            r#"<option value="None" selected="">None</option>"#,
+            r#"<option value="Small">Small: $1,500 each month, 2.4% in the end</option>"#,
+        ] {
+            assert!(form.contains(part), "{part} is not in {form}");
+        }
+        assert_eq!(research(&city, 0), "", "elsewhere");
+        let leading = effort("Leading").unwrap();
+        assert_eq!(effort("Magic"), None);
+        let result = funded(leading, city.fund_research(leading));
+        let paid = "The city pays $9,000 each month for research.";
+        assert_eq!(result, Ok(paid.to_owned()));
+        run_to(&mut city, 1050);
+        let form = research(&city, cell);
+        assert!(form.contains(r#"<option value="Leading" selected="""#));
+        assert!(!form.contains("Factories make 0.0%"), "{form}");
     }
 
     #[test]

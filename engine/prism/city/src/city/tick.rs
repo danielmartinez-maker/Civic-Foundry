@@ -69,6 +69,7 @@ impl City {
             self.leave_because_of_stress(tick);
             self.change_incomes(tick, TICKS_PER_MONTH);
             self.follow_illness();
+            self.charge_for_counselors();
             self.follow_justice();
             self.follow_attendance();
             self.review_rules(tick);
@@ -106,6 +107,9 @@ impl City {
             self.units = None;
         }
         self.refill_treasury();
+        if is_round {
+            self.write_chronicle(tick);
+        }
         Ok(())
     }
 
