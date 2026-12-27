@@ -2,7 +2,7 @@
 
 Voters want to know what the mayor stands for. Who brings in a rule and takes it back soon after loses votes.
 
-**What counts.** At the end of each month, the city looks at these rules: the minimum wage, the limit on rents, rent assistance, sentences, filters for factories, the taxes on emissions and on profits, subsidies for firms, free school meals, vaccinations, inspections, auditors and public books. If one of them is again what it was less than a year ago, the mayor changed course.
+**What counts.** At the end of each month, the city looks at these rules: the minimum wage, the limit on rents, rent assistance, sentences, filters for factories, the taxes on emissions and on profits, subsidies for firms, free school meals, vaccinations, inspections, auditors, public books and pensions of city staff. If one of them is again what it was less than a year ago, the mayor changed course.
 
 **What it costs.** Each time costs 2 of 100 votes in an election, and never more than 10 in all. People forget it after a year.
 

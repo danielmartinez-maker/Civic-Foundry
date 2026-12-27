@@ -81,6 +81,7 @@ use crate::oversight::{InvalidOversight, Oversight};
 use crate::parking::{InvalidParking, Parking};
 use crate::parks::{MisplacedPark, ParkAccess, ParkKind, Parks};
 use crate::pavement::{InvalidPavement, Pavement};
+use crate::pensions::{InvalidPensions, Pensions};
 use crate::petitions::{InvalidPetitions, Petitions};
 use crate::policy::{InvalidPolicy, Policy};
 use crate::power::{BuildingRating, rate};
@@ -93,6 +94,7 @@ use crate::public_homes::{InvalidPublicHomes, PublicHomes};
 use crate::reconstruction::{InvalidReconstruction, Reconstruction};
 use crate::rent_assistance::{InvalidRentAssistance, RentAssistance};
 use crate::rent_limit::{InvalidRentLimit, RentLimit};
+use crate::reputation::{InvalidReputations, Reputations};
 use crate::rescue::{InvalidRescue, Rescue};
 use crate::residents::{InvalidResidents, Moves, Residents};
 use crate::reversals::{InvalidReversals, Reversals};
@@ -171,6 +173,7 @@ mod outlook;
 mod oversight;
 mod parking;
 mod passes;
+mod pensions;
 pub mod persons;
 mod petitions;
 mod press;
@@ -183,6 +186,7 @@ mod renewables;
 mod renewal;
 mod rent_assistance;
 pub mod rent_limit;
+mod reputation;
 mod rescue;
 mod reversals;
 mod saving;
@@ -346,6 +350,10 @@ pub enum CityError {
     EmissionTax = 63,
     /// Rules that the mayor changed in the future, or in no order.
     Reversals = 64,
+    /// Pensions of staff that cannot be.
+    Pensions = 65,
+    /// Names of districts that there are not, or that cannot be.
+    Reputations = 66,
 }
 
 impl From<P2AError> for CityError {
@@ -672,6 +680,18 @@ impl From<InvalidGrants> for CityError {
     }
 }
 
+impl From<InvalidPensions> for CityError {
+    fn from(_: InvalidPensions) -> Self {
+        Self::Pensions
+    }
+}
+
+impl From<InvalidReputations> for CityError {
+    fn from(_: InvalidReputations) -> Self {
+        Self::Reputations
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -970,6 +990,8 @@ pub struct City {
     subsidies: Subsidies,
     emission_tax: EmissionTax,
     reversals: Reversals,
+    pensions: Pensions,
+    reputations: Reputations,
     long_illness: LongIllness,
     goals: Goals,
     grants: Grants,
@@ -1165,6 +1187,7 @@ impl City {
         let justice = Justice::load(saved.justice)?;
         let school_attendance = Attendance::load(saved.attendance)?;
         let subsidies = Subsidies::load(saved.subsidies)?;
+        let pensions = Pensions::load(saved.pensions)?;
         let emission_tax = EmissionTax::load(saved.emission_tax)?;
         let long_illness = LongIllness::load(saved.long_illness, &world)?;
         let goals = Goals::load(saved.goals, saved.land.tick)?;
@@ -1263,6 +1286,8 @@ impl City {
             &taxes,
         )?;
         let elections = elections.with_campaign(saved.campaign, saved.opponent, tick)?;
+        let names = &field_services.districts.names;
+        let reputations = Reputations::load(saved.reputations, names)?;
         let mut city = Self {
             renewal: RenewalReport::default(),
             papers: Papers {
@@ -1340,6 +1365,8 @@ impl City {
             subsidies,
             emission_tax,
             reversals: Reversals::default(),
+            pensions,
+            reputations,
             long_illness,
             goals,
             grants,
@@ -2187,6 +2214,7 @@ impl City {
         .with_library(self.library_worth(lot, &leisure.libraries))
         .with_heritage(self.heritage_worth(lot, &leisure.heritage))
         .with_air(leisure.air.harm(lot.cell))
+        .with_name(self.reputation_at(lot.cell))
     }
 
     /// Works out what land and homes cost now.
@@ -2254,6 +2282,7 @@ impl City {
         let buildings = taxed.map(|consumer| consumer.definition);
         self.conditions.revenue = self.taxes.revenue(buildings);
 
+        self.hear_of_districts();
         self.price_homes(input.person_accessibility);
         self.settle_residents(Moves::IfNeeded);
         let affordability = self.residents.affordability(self.population, &self.market);
@@ -2272,6 +2301,7 @@ impl City {
         });
 
         let climate = self.settle_carbon();
+        let pensions = self.pensions.month(self.staff_cost(input.transit_cost));
         let bill = Bill {
             taxes: self.conditions.revenue.total,
             fares: input.transit_fares,
@@ -2309,6 +2339,8 @@ impl City {
             transit: input.transit_cost,
             parks: self.parks.operating_cost(),
             climate_charge: climate.charge,
+            pensions: pensions.cost(),
+            saved_wages: pensions.saved,
             unexplained: self.unexplained_cost(),
         };
         self.repay_region();
@@ -2319,6 +2351,7 @@ impl City {
         self.check_flood_insurance(&settlement);
         let paid_share = paid_share(&settlement);
         self.set_payment_ratio(paid_share);
+        self.pensions.pass(&pensions, paid_share);
 
         let appeal = Appeal {
             power: self.supply.power.service_ratio,

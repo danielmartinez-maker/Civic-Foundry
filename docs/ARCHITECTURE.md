@@ -601,6 +601,14 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `LongIllness` in `engine/prism/city/src/long_illness.rs` owns the share of residents in each building who are ill for long, whether the city pays for check-ups, and what it owes for them. `City::follow_illness` brings it the air, stress, parks and doctors of each home at the end of a month; those stay with their own systems. `City::attendance` and `City::future_patients` read it. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+## Names of districts (IDN-02)
+
+`Reputations` in `engine/prism/city/src/reputation.rs` owns what people say about each district. `run_city_round` updates it from public opinion before it prices homes, and `City::lot_conditions` gives it to the prices of land and homes. See [The name of a district](IDN02_REPUTATION.md).
+
+## Pensions of city staff (GOV-04)
+
+`Pensions` in `engine/prism/city/src/pensions.rs` owns whether staff earn pensions, what the city owes them and the fund. `run_city_round` asks it for the next month, puts that into the bill, and tells it afterwards which share the city could pay. The fund is not a part of the treasury. See [Pensions of city staff](GOV04_PENSIONS.md).
+
 ## Mayors who change their mind (POL-08)
 
 `Reversals` in `engine/prism/city/src/reversals.rs` owns what the main rules were at the end of the last month, as numbers, and which of them changed in the last year. Each rule stays with its own system; `City::rules_of_now` reads them all. `City::opinion_among` takes the doubt of voters from their trust, and newspapers write about it. See [Mayors who change their mind](POL08_REVERSALS.md).

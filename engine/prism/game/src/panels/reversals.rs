@@ -21,6 +21,7 @@ fn name(rule: Rule) -> &'static str {
         Rule::Inspections => "inspections",
         Rule::Auditors => "auditors",
         Rule::Books => "public books",
+        Rule::Pensions => "pensions of city staff",
     }
 }
 

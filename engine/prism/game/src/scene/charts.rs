@@ -226,7 +226,9 @@ fn tints(view: View, marks: &[Mark], colors: Colors) -> Vec<(usize, Paint)> {
 pub fn home_look(view: HousingView, value: f64, colors: Colors) -> Paint {
     let value = value.clamp(0.0, 1.0);
     let (degrees, good) = match view {
-        HousingView::Affordability | HousingView::Approval => (value * 120.0, value),
+        HousingView::Affordability | HousingView::Approval | HousingView::Names => {
+            (value * 120.0, value)
+        }
         HousingView::Occupancy => (210.0 - value * 170.0, 1.0 - value),
         HousingView::Tenure => (215.0 + value * 65.0, 1.0 - value),
         HousingView::Relocation
@@ -246,7 +248,7 @@ pub fn home_look(view: HousingView, value: f64, colors: Colors) -> Paint {
 pub fn badness(view: View, value: f64) -> Option<f64> {
     match view {
         View::Service(_)
-        | View::Housing(HousingView::Affordability | HousingView::Approval)
+        | View::Housing(HousingView::Affordability | HousingView::Approval | HousingView::Names)
         | View::Economy(EconomyView::Health | EconomyView::Jobs | EconomyView::Production) => {
             Some(1.0 - value)
         }
