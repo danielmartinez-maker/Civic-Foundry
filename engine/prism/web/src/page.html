@@ -174,6 +174,7 @@
             </select>
           </label>
           <p data-oversight data-testid="oversight"></p>
+          <p data-reversals data-testid="reversals"></p>
           <p data-scandal data-testid="scandal"></p>
           <div data-scandal-answers hidden>
             <button class="action-btn" type="button" data-action="admit-fraud">Admit it</button>
@@ -208,6 +209,16 @@
             </select>
           </label>
           <p class="legend" data-filters-status data-testid="filters-status"></p>
+          <label class="field-row">
+            <span>Tax on dirt</span>
+            <select data-emission-tax data-testid="emission-tax">
+              <option value="none" selected>None</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select>
+          </label>
+          <p class="legend" data-emission-status data-testid="emission-status"></p>
         </section>
         <section class="economy-summary" aria-label="Carbon footprint"><h3>Carbon footprint</h3><p data-carbon data-testid="carbon"></p><p data-batteries data-testid="batteries"></p>
           <label class="field-row">
@@ -330,6 +341,40 @@
             </select>
           </label>
           <p class="legend" data-vaccination-status data-testid="vaccination-status"></p>
+          <label class="field-row">
+            <span>Rules</span>
+            <select data-flu-distance data-testid="flu-distance">
+              <option value="none" selected>Nothing closes</option>
+              <option value="schools">Close schools</option>
+              <option value="work">Close schools, work at home</option>
+            </select>
+          </label>
+          <p class="legend" data-distance-status data-testid="distance-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Schools"><h3>Schools</h3>
+          <p class="legend">Pupils who stay at home learn less. Fewer of them finish school, and fewer households rise.</p>
+          <div data-attendance data-testid="attendance"></div>
+          <label class="field-row">
+            <span>Meals</span>
+            <select data-meals data-testid="meals">
+              <option value="none" selected>Not offered</option>
+              <option value="offered">Free for all pupils</option>
+            </select>
+          </label>
+          <p class="legend" data-meals-status data-testid="meals-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Justice"><h3>Justice</h3>
+          <p class="legend">The police catch somebody in half of all crimes to which they come in time. What follows decides how much crime there is later.</p>
+          <label class="field-row">
+            <span>Sentence</span>
+            <select data-sentence data-testid="sentence">
+              <option value="warning" selected>A warning</option>
+              <option value="prison">Prison</option>
+              <option value="training">Work and training</option>
+            </select>
+          </label>
+          <p class="legend" data-sentence-status data-testid="sentence-status"></p>
+          <div data-justice data-testid="justice"></div>
         </section>
         <section class="economy-summary" aria-label="Long-term illness"><h3>Long-term illness</h3>
           <p class="legend">Asthma, diabetes and weak hearts do not go away by themselves. Clean air, parks, less stress and doctors nearby help.</p>
@@ -738,6 +783,28 @@
           </select>
         </label>
         <p data-profit-status data-testid="profit-status" role="status"></p>
+      </section> <section class="panel-section" aria-labelledby="subsidies-heading">
+        <h3 id="subsidies-heading">Subsidies for firms</h3>
+        <p class="legend">The city pays a part of their wages every five months. Fewer firms close, and more people start one.</p>
+        <label class="field-row">
+          <span>Share of wages</span>
+          <select data-subsidy-share data-testid="subsidy-share">
+            <option value="0" selected>None</option>
+            <option value="0.1">10%</option>
+            <option value="0.2">20%</option>
+            <option value="0.3">30%</option>
+          </select>
+        </label>
+        <label class="field-row">
+          <span>For</span>
+          <select data-subsidy-trade data-testid="subsidy-trade">
+            <option value="all" selected>All firms</option>
+            <option value="shops">Shops</option>
+            <option value="warehouses">Wholesale and warehouses</option>
+            <option value="factories">Factories</option>
+          </select>
+        </label>
+        <p data-subsidy-status data-testid="subsidy-status" role="status"></p>
       </section> <section class="panel-section" aria-labelledby="water-heading">
         <h3 id="water-heading">Water charges</h3>
         <p class="legend">Residents and businesses pay for the water that their meter shows. Those who lack the money borrow it.</p>

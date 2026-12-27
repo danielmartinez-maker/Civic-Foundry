@@ -6,6 +6,7 @@ use prism_city::city::City;
 use prism_city::college;
 use prism_city::compensation::COMPENSATION;
 use prism_city::elections::CAMPAIGN;
+use prism_city::emission_tax::EMISSION_TAX;
 use prism_city::festivals::{FESTIVAL, TICKETS};
 use prism_city::grants::{FIRST_PART, PAID_BACK, SECOND_PART};
 use prism_city::hotels::HOTELS;
@@ -179,6 +180,7 @@ impl Category {
             | "Profit tax"
             | "Climate agreement"
             | FINES
+            | EMISSION_TAX
             | RETURNED
             | public_homes::RENTS
             | TICKETS

@@ -78,7 +78,7 @@ In some springs, rivers and lakes rise and low ground beside them goes under wat
 
 ## Flu
 
-In some winters, the flu spreads between homes, workplaces and schools. The sick need care and cannot work. Clinics and hospitals can vaccinate people. See [Flu](docs/HLT03_FLU.md).
+In some winters, the flu spreads between homes, workplaces and schools. The sick need care and cannot work. Clinics and hospitals can vaccinate people, and the city can close schools or have people work at home. See [Flu](docs/HLT03_FLU.md).
 
 ## City news
 
@@ -131,6 +131,8 @@ Current milestone status:
 - Politics: **protests** — a district that is against you for months, or to which you broke a promise, marches and closes a street. Talk, wait or send the police: they remember it in the next election. See [Protests](docs/POL05_PROTESTS.md).
 - Politics: **city hall** — officials can take money of the city. Auditors or newspapers find out, and the mayor admits or denies it. See [Fraud, scandals and oversight](docs/POL06_OVERSIGHT.md).
 - Health: **long-term illness** — dirty air, stress and age make people ill for long. Doctors nearby and check-ups help. See [Long-term illness](docs/HLT02_LONG_ILLNESS.md).
+- Law: **justice** — choose between a warning, prison, and work and training for those whom the police catch. See [Justice](docs/LAW05_JUSTICE.md).
+- Schools: **attendance** — poverty, stress and flu keep pupils at home, and free meals bring them back. See [Going to school](docs/EDU01_ATTENDANCE.md).
 - Politics: **referendums** — after a lost election, ask voters to allow higher taxes or new bonds. They look at the city, at the services they miss and at how much you ask for.
 - Politics: **newspapers** — two papers write about the city each month. Voters care more about what they read, and reporters look for what you kept secret. See [Newspapers](docs/MED01_NEWSPAPERS.md).
 - People: **stress** — expensive homes, debts, missing work and loud streets weigh on households; parks and libraries help. See [Household stress](docs/SOC04_STRESS.md).
@@ -147,6 +149,9 @@ Current milestone status:
 - Risks: **rebuilding** — crews of the city repair what a flood or an earthquake damaged and nobody insured, homes or firms first, and can make it stronger. The region helps after a bad disaster. See [Rebuilding after disasters](docs/RSK04_RECONSTRUCTION.md).
 - Economy: **shops that can live from their sales** — shops ask more than they pay for goods, and goods in stock no longer count as a loss, so more firms last. See [Profits of firms](docs/SIMULATION.md#profits-of-firms).
 - Economy: **profit tax** — take a share of what firms earn, and spare new ones if you like. Firms that pay are weaker, and fewer start. See [Profit tax](docs/ECO04_PROFIT_TAX.md).
+- Economy: **subsidies for firms** — pay a part of the wages of shops, warehouses, factories or all firms, so that fewer close and more open. See [Subsidies](docs/ECO04_SUBSIDIES.md).
+- Environment: **a tax on emissions** — factories pay for dirty air, or buy filters by themselves if that is cheaper. See [A tax on emissions](docs/ENV02_EMISSION_TAX.md).
+- Politics: **mayors who change their mind** — who brings in a rule and takes it back within a year loses votes. See [Mayors who change their mind](docs/POL08_REVERSALS.md).
 - Housing: **rent assistance** — help renters with low incomes, who then keep more money and can choose better homes. The country pays most of it. See [Rent assistance](docs/SOC05_RENT_ASSISTANCE.md).
 - Housing: **rent limit** — choose how much private owners may raise rents in a year. They repair and build less for it. See [Limits on rents](docs/SOC05_RENT_LIMIT.md).
 - Housing: **minimum wage** — make firms pay people with low incomes more. Fewer are poor, but weak firms close sooner. See [Minimum wages](docs/SOC01_MINIMUM_WAGE.md).
@@ -231,7 +236,7 @@ A new city can be easy, normal or hard, or a sandbox in which money does not run
 
 ### Undo and redo
 
-Undo, or Ctrl+Z, takes the city back to just before the last edit on the map, one edit after another. Time that has passed since goes back too. Redo, or Ctrl+Y, does an edit again that was undone. See [Undo](docs/UX02_UNDO.md).
+Undo, or Ctrl+Z, takes the city back to just before the last edit on the map or choice in a panel, such as a tax or a bond, one after another. Time that has passed since goes back too. Redo, or Ctrl+Y, does an edit again that was undone. See [Undo](docs/UX02_UNDO.md).
 
 ### Save slots
 

@@ -6,7 +6,6 @@ use prism_domain::compat::city_save::SavedPolicy;
 use prism_domain::error::P2AError;
 
 use super::{City, CityInput, ClearRefusal, Cleared, Moves, RoundInput};
-use crate::air::FILTER_COST;
 use crate::economy::EconomyInput;
 use crate::policy::InvalidPolicy;
 use crate::service_demand::People;
@@ -69,6 +68,9 @@ impl City {
             self.run_life_cycle(tick, self.graduates());
             self.change_incomes(tick, TICKS_PER_MONTH);
             self.follow_illness();
+            self.follow_justice();
+            self.follow_attendance();
+            self.review_rules(tick);
             // People read the papers before they vote.
             self.print_newspapers(tick);
             self.hold_election(tick);
@@ -138,11 +140,11 @@ impl City {
         self.travel_report.person_accessibility
     }
 
-    /// How many of those who study can graduate, from 0 to 1. Without pupils there are no
-    /// schools to learn at.
+    /// How many of those who study can graduate, from 0 to 1: as many as schools can teach
+    /// well, and are there. Without pupils there are no schools to learn at.
     pub(super) fn graduates(&self) -> f64 {
         if self.schooling.pupils > 0.0 {
-            self.schooling.quality
+            self.schooling.quality * self.school_attendance.present()
         } else {
             0.0
         }
@@ -167,11 +169,7 @@ impl City {
             person_accessibility: self.person_accessibility(),
             tax_rate: (rates.commercial + rates.industrial) / 2.0,
             incomes: self.incomes(),
-            filter_cost: if self.has_factory_filters() {
-                FILTER_COST
-            } else {
-                0.0
-            },
+            emissions: self.emission_rules(),
         }
     }
 

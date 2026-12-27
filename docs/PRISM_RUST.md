@@ -171,10 +171,15 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Flood insurance (only this game has that) | `city/src/flood_insurance.rs`, `city/src/city/flood_insurance.rs`, `domain/src/flood_insurance.rs`, `game/src/panels/flood_insurance.rs` | none |
 | Rebuilding after disasters (only this game has that) | `city/src/reconstruction.rs`, `city/src/city/reconstruction.rs`, `domain/src/reconstruction.rs`, `game/src/panels/reconstruction.rs` | none |
 | Profit tax (only this game has that) | `city/src/profit_tax.rs`, `city/src/city/profit_tax.rs`, `city/src/economy/accounts.rs`, `domain/src/profit_tax.rs`, `game/src/panels/profit_tax.rs` | none |
+| Subsidies for firms | `city/src/subsidies.rs`, `city/src/city/subsidies.rs`, `city/src/economy/accounts.rs`, `domain/src/subsidies.rs`, `game/src/panels/subsidies.rs` | None. Only this game has it; see [Subsidies for firms](ECO04_SUBSIDIES.md) |
+| Tax on emissions | `city/src/emission_tax.rs`, `city/src/city/emission_tax.rs`, `city/src/economy/accounts.rs`, `domain/src/emission_tax.rs`, `game/src/panels/emission_tax.rs` | None. Only this game has it; see [A tax on emissions](ENV02_EMISSION_TAX.md) |
+| Rules that changed | `city/src/reversals.rs`, `city/src/city/reversals.rs`, `domain/src/reversals.rs`, `game/src/panels/reversals.rs` | None. Only this game has it; see [Mayors who change their mind](POL08_REVERSALS.md) |
 | Rent assistance (only this game has that) | `city/src/rent_assistance.rs`, `city/src/city/rent_assistance.rs`, `city/src/homes.rs`, `domain/src/rent_assistance.rs`, `game/src/panels/rent_assistance.rs` | none |
 | Rent limit (only this game has that) | `city/src/rent_limit.rs`, `city/src/city/rent_limit.rs`, `city/src/homes.rs`, `city/src/projects.rs`, `domain/src/rent_limit.rs`, `game/src/panels/rent_limit.rs` | none |
 | Minimum wage | `city/src/city/minimum_wage.rs`, `city/src/homes.rs`, `domain/src/minimum_wage.rs`, `game/src/panels/minimum_wage.rs` | None. Only this game has it; see [Minimum wages](SOC01_MINIMUM_WAGE.md) |
 | Long-term illness | `city/src/long_illness.rs`, `city/src/city/long_illness.rs`, `domain/src/long_illness.rs`, `game/src/panels/long_illness.rs` | None. Only this game has it; see [Long-term illness](HLT02_LONG_ILLNESS.md) |
+| Justice | `city/src/justice.rs`, `city/src/city/justice.rs`, `domain/src/justice.rs`, `game/src/panels/justice.rs` | None. Only this game has it; see [Justice](LAW05_JUSTICE.md) |
+| Going to school | `city/src/attendance.rs`, `city/src/city/attendance.rs`, `domain/src/attendance.rs`, `game/src/panels/attendance.rs` | None. Only this game has it; see [Going to school](EDU01_ATTENDANCE.md) |
 | Heritage (only this game has that) | `city/src/heritage.rs`, `city/src/city/heritage.rs`, `city/src/redevelopment.rs`, `city/src/city/renewal.rs`, `domain/src/heritage.rs`, `game/src/inspect/heritage.rs` | none |
 | Cities without money (only this game has that) | `city/src/rescue.rs`, `city/src/city/rescue.rs`, `city/src/bonds.rs`, `domain/src/rescue.rs`, `game/src/panels/rescue.rs` | none |
 | Newspapers (only this game has that) | `city/src/press.rs`, `city/src/city/press.rs`, `city/src/opinion.rs`, `domain/src/press.rs`, `game/src/panels/press.rs` | none |
@@ -193,7 +198,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Flu (only this game has that) | `city/src/flu.rs`, `city/src/city/flu.rs`, `game/src/panels/flu.rs` | none |
 | City news (only this game has that) | `game/src/news.rs`, `game/src/alerts.rs`, `web/src/hud.rs` | none |
 | Goals (only this game has that) | `city/src/goals.rs`, `city/src/city/goals.rs`, `game/src/panels/goals.rs` | none |
-| Undo and redo (only this game has that) | `game/src/undo.rs`, `web/src/city.rs` | none |
+| Undo and redo (only this game has that) | `game/src/undo.rs`, `web/src/city.rs`, `web/src/choices.rs` | none |
 | Clear map colors (only this game has that) | `game/src/scene/palette.rs`, `game/src/scene/charts.rs`, `web/src/layers.rs` | none |
 | City sounds (only this game has that) | `game/src/sound/`, `web/src/sound.rs` | none |
 | Emissions, clean power and the climate agreement (only this game has that) | `domain/src/carbon.rs`, `city/src/carbon.rs`, `city/src/city/carbon.rs`, `game/src/panels/carbon.rs` | none |

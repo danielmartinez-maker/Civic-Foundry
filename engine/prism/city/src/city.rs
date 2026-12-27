@@ -26,6 +26,7 @@ use prism_world::terrain_generator::Preset;
 use prism_world::world::{GroundHistory, Origin, World, WorldError};
 use serde::{Deserialize, Serialize};
 
+use crate::attendance::{Attendance, InvalidAttendance};
 use crate::bonds::{
     BOND_ISSUE, BondRefusal, Bonds, EARLY_REPAYMENT, InvalidBonds, Offer, RepayRefusal,
 };
@@ -48,6 +49,7 @@ use crate::economy::names::Place;
 use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
 use crate::elections::{Elections, InvalidElections, is_within};
 use crate::emergencies::EmergencyKind;
+use crate::emission_tax::{EmissionTax, InvalidEmissionTax};
 use crate::evictions::{Evictions, InvalidEvictions};
 use crate::festivals::{Festivals, InvalidFestivals};
 use crate::field_services::{FieldServices, InvalidFieldServices, Places};
@@ -64,6 +66,7 @@ use crate::inspections::{Inspections, InvalidInspections};
 use crate::junctions::{
     ControlRefusal, InvalidJunctions, Junctions, ROUNDABOUT_COST, controllable,
 };
+use crate::justice::{InvalidJustice, Justice};
 use crate::land_prices::{LandPrices, LotConditions, MarketInput};
 use crate::libraries::{InvalidLibraries, Libraries, LibraryAccess};
 use crate::long_illness::{InvalidLongIllness, LongIllness};
@@ -92,6 +95,7 @@ use crate::rent_assistance::{InvalidRentAssistance, RentAssistance};
 use crate::rent_limit::{InvalidRentLimit, RentLimit};
 use crate::rescue::{InvalidRescue, Rescue};
 use crate::residents::{InvalidResidents, Moves, Residents};
+use crate::reversals::{InvalidReversals, Reversals};
 use crate::road_groups::RoadGroups;
 use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
 use crate::routing::Routing;
@@ -108,6 +112,7 @@ use crate::signals::{Control, SignalTiming};
 use crate::stadium::{InvalidStadium, Stadium};
 use crate::storms::{InvalidStormCrews, StormCrews};
 use crate::stress::Stress;
+use crate::subsidies::{InvalidSubsidies, Subsidies};
 use crate::taxes::{Comparison, InvalidRate, TaxRefusal, Taxes};
 use crate::tolls::{InvalidTollRate, InvalidTolls, TOLL_POINT_COST, TollRefusal, Tolls};
 use crate::traffic::{InvalidTraffic, Surroundings, Traffic};
@@ -129,6 +134,7 @@ pub use saving::watershed_name;
 use saving::{MapOrigin, Papers};
 
 pub mod air;
+mod attendance;
 mod batteries;
 mod breakdowns;
 pub mod building;
@@ -141,6 +147,7 @@ pub mod droughts;
 pub mod earthquakes;
 pub mod earthworks;
 mod elections;
+mod emission_tax;
 mod evictions;
 mod festivals;
 mod flood_insurance;
@@ -153,6 +160,7 @@ mod heat_waves;
 mod heritage;
 pub mod insight;
 mod inspections;
+mod justice;
 mod libraries;
 mod long_illness;
 pub mod minimum_wage;
@@ -176,6 +184,7 @@ mod renewal;
 mod rent_assistance;
 pub mod rent_limit;
 mod rescue;
+mod reversals;
 mod saving;
 mod sewage_charges;
 mod shelters;
@@ -184,6 +193,7 @@ mod stadium;
 mod storms;
 pub mod streets;
 mod stress;
+mod subsidies;
 mod tick;
 mod transit;
 mod travel;
@@ -326,6 +336,16 @@ pub enum CityError {
     Oversight = 58,
     /// Ill people where nobody can live, more than there are, or an impossible bill.
     LongIllness = 59,
+    /// Fewer than no people in prison or in training, or an impossible bill for them.
+    Justice = 60,
+    /// More pupils at school than there are, or an impossible bill for their meals.
+    Attendance = 61,
+    /// Too large a share of the wages of firms, or an impossible bill for it.
+    Subsidies = 62,
+    /// An impossible sum of tax on dirty air.
+    EmissionTax = 63,
+    /// Rules that the mayor changed in the future, or in no order.
+    Reversals = 64,
 }
 
 impl From<P2AError> for CityError {
@@ -652,6 +672,36 @@ impl From<InvalidGrants> for CityError {
     }
 }
 
+impl From<InvalidReversals> for CityError {
+    fn from(_: InvalidReversals) -> Self {
+        Self::Reversals
+    }
+}
+
+impl From<InvalidEmissionTax> for CityError {
+    fn from(_: InvalidEmissionTax) -> Self {
+        Self::EmissionTax
+    }
+}
+
+impl From<InvalidSubsidies> for CityError {
+    fn from(_: InvalidSubsidies) -> Self {
+        Self::Subsidies
+    }
+}
+
+impl From<InvalidAttendance> for CityError {
+    fn from(_: InvalidAttendance) -> Self {
+        Self::Attendance
+    }
+}
+
+impl From<InvalidJustice> for CityError {
+    fn from(_: InvalidJustice) -> Self {
+        Self::Justice
+    }
+}
+
 impl From<InvalidLongIllness> for CityError {
     fn from(_: InvalidLongIllness) -> Self {
         Self::LongIllness
@@ -915,6 +965,11 @@ pub struct City {
     press: Press,
     public_homes: PublicHomes,
     flu: Flu,
+    justice: Justice,
+    school_attendance: Attendance,
+    subsidies: Subsidies,
+    emission_tax: EmissionTax,
+    reversals: Reversals,
     long_illness: LongIllness,
     goals: Goals,
     grants: Grants,
@@ -1107,6 +1162,10 @@ impl City {
         let rescue = Rescue::load(saved.rescue, saved.land.tick)?;
         let rent_limit = RentLimit::load(saved.rent_limit, grid, saved.land.tick)?;
         let flu = Flu::load(saved.flu, &world)?;
+        let justice = Justice::load(saved.justice)?;
+        let school_attendance = Attendance::load(saved.attendance)?;
+        let subsidies = Subsidies::load(saved.subsidies)?;
+        let emission_tax = EmissionTax::load(saved.emission_tax)?;
         let long_illness = LongIllness::load(saved.long_illness, &world)?;
         let goals = Goals::load(saved.goals, saved.land.tick)?;
         let grants = Grants::load(saved.grants, saved.land.tick)?;
@@ -1276,6 +1335,11 @@ impl City {
             press,
             public_homes,
             flu,
+            justice,
+            school_attendance,
+            subsidies,
+            emission_tax,
+            reversals: Reversals::default(),
             long_illness,
             goals,
             grants,
@@ -1308,6 +1372,7 @@ impl City {
             drafts: Drafts::default(),
             treasury: saved.treasury.into(),
         };
+        city.reversals = Reversals::load(saved.reversals, tick, &city.rules_of_now())?;
         city.measure_streets(&city.obstructions.effects(&city.network, tick));
         if !city.has_known_owners() {
             return Err(CityError::Property);
@@ -1731,7 +1796,12 @@ impl City {
         people: &People,
         at: impl Fn(usize) -> Situation,
     ) -> Vec<Needs> {
-        needs(sites, people, at, |cell| self.access.get(&cell))
+        let mut needs = needs(sites, people, at, |cell| self.access.get(&cell));
+        let crime = self.crime();
+        for needs in &mut needs {
+            needs.police *= crime;
+        }
+        needs
     }
 
     fn measure(
@@ -1868,6 +1938,8 @@ impl City {
             &mut self.obstructions,
             tick,
         );
+        let solved = self.field_services.emergencies.take_solved();
+        self.justice.judge(solved);
     }
 
     /// How likely each building in use is to burn at a tick, by cell.
@@ -1922,14 +1994,21 @@ impl City {
                 + self.shelters.staff(),
             graduates: self.training.graduates(),
             profit_rate: self.profit_tax.rate(),
+            support: self.subsidies.support(),
             import_limits: &|cell, capacity| {
                 obstructions.import_limit(network, grid, cell, capacity, tick)
             },
         };
+        let before = self.economy.ledger().flows;
         let paid = self.economy.run(tick, input, &around, |firm, truck| {
             self.parking.unload(firm, width, truck, tick)
         });
         self.profit_tax.collect(paid as f64 / 100.0);
+        let after = self.economy.ledger().flows;
+        let given = after.subsidy - before.subsidy;
+        self.subsidies.owe(given as f64 / 100.0);
+        let taxed = after.emission_tax - before.emission_tax;
+        self.emission_tax.collect(taxed as f64 / 100.0);
     }
 
     pub fn market(&self) -> &Market {
@@ -2204,6 +2283,7 @@ impl City {
             rents: self.public_homes.settle(),
             climate: climate.revenue,
             fines: self.inspections.hand_over(),
+            emissions: self.emission_tax.settle(),
             utilities: self.utilities.operating_cost() + climate.clean_power,
             services: self.services.total_operating_cost()
                 + self.cooling_centers.settle()
@@ -2212,6 +2292,9 @@ impl City {
                 + self.flood_premium(self.flood_insurance.in_force())
                 + self.flu.settle()
                 + self.long_illness.settle()
+                + self.justice.settle()
+                + self.school_attendance.settle()
+                + self.subsidies.settle()
                 + self.reconstruction.settle()
                 + self.rent_assistance.settle()
                 + self.stadium_upkeep()

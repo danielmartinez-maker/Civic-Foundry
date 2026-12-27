@@ -86,7 +86,7 @@ const TOOL_WORDS: [(&str, &str); 34] = [
 ];
 
 /// The title, the panel, the part of it and other words.
-const PANELS: [(&str, &str, Option<&str>, &str); 52] = [
+const PANELS: [(&str, &str, Option<&str>, &str); 58] = [
     ("City", "city", None, "overview"),
     (
         "Difficulty",
@@ -201,6 +201,18 @@ const PANELS: [(&str, &str, Option<&str>, &str); 52] = [
     ),
     ("Flu", "city", Some("flu"), "sick illness health"),
     (
+        "Schools",
+        "city",
+        Some("attendance"),
+        "education pupils children attendance free meals lunch",
+    ),
+    (
+        "Justice",
+        "city",
+        Some("justice"),
+        "crime prison jail court police sentence training rehabilitation",
+    ),
+    (
         "Long-term illness",
         "city",
         Some("long-illness"),
@@ -211,6 +223,12 @@ const PANELS: [(&str, &str, Option<&str>, &str); 52] = [
         "city",
         Some("checkups"),
         "prevention doctor clinic health ill",
+    ),
+    (
+        "Closing schools during the flu",
+        "city",
+        Some("flu-distance"),
+        "flu health distance work home rules epidemic",
     ),
     ("Vaccinations", "city", Some("vaccinations"), "flu health"),
     (
@@ -295,6 +313,24 @@ const PANELS: [(&str, &str, Option<&str>, &str); 52] = [
         "budget",
         Some("service-budget"),
         "fire police health education money",
+    ),
+    (
+        "Subsidies for firms",
+        "budget",
+        Some("subsidy-share"),
+        "business support help companies shops factories warehouses wages jobs",
+    ),
+    (
+        "Tax on emissions",
+        "city",
+        Some("emission-tax"),
+        "air pollution dirty factories filters smoke environment money",
+    ),
+    (
+        "Changes of course",
+        "city",
+        Some("reversals"),
+        "voters rules reversal plan mind promises votes",
     ),
     (
         "Profit tax",

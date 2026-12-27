@@ -243,6 +243,63 @@ def check_undo(game) -> None:
     page.keyboard.press("i")
 
 
+def check_undo_choices(game) -> None:
+    """What players choose in the panels and in the Inspector goes back like an edit on the map."""
+    page = game.page
+    undo, redo = page.get_by_test_id("undo"), page.get_by_test_id("redo")
+    game.load(game.save())
+    start = game.save()
+
+    def offers(button, text: str) -> None:
+        expect(button).to_have_attribute("aria-label", re.compile(f"^{text}"))
+
+    page.get_by_test_id("tab-budget").click()
+    tax = page.locator('[data-tax="residential"]')
+    usual = tax.input_value()
+    # Two tries at one moment are one step.
+    for rate in ("15", "20"):
+        tax.fill(rate)
+        tax.press("Tab")
+    offers(undo, "Undo Tax on homes")
+    taxed = game.save()
+    page.locator("[data-bond-amount]").scroll_into_view_if_needed()
+    page.locator('[data-action="issue-bond"]').click()
+    offers(undo, "Undo New bond")
+    undo.click()
+    assert game.save() == taxed, "undo did not take the bond back"
+    offers(redo, "Redo New bond")
+    undo.click()
+    assert game.save() == start, "undo did not bring the old tax back"
+    expect(undo).to_be_disabled()
+    expect(tax).to_have_value(usual)
+    redo.click()
+    assert game.save() == taxed
+    undo.click()
+
+    # What the city refuses is no step, nor is only looking.
+    page.locator('[data-action="refresh-cash-audit"]').click()
+    expect(undo).to_be_disabled()
+
+    page.get_by_test_id("tab-transit").click()
+    page.locator('[data-action="create-transit-line"]').click()
+    offers(undo, "Undo New line")
+    undo.click()
+    assert game.save() == start
+
+    road = next(
+        it for it in start["roads"]["cells"]
+        if game.call("inspect", it["x"], it["y"]) is None
+        and page.locator('[data-action="apply-curb-regulation"]').count()
+    )
+    page.locator('[data-curb-regulation-field="regulation"]').select_option(index=1)
+    page.locator('[data-action="apply-curb-regulation"]').click()
+    offers(undo, "Undo Curb rule")
+    assert game.save() != start, road
+    undo.click()
+    assert game.save() == start
+    page.keyboard.press("Escape")
+
+
 def check_preview(game) -> None:
     """The note beside the pointer says the price or what is in the way, and builds nothing."""
     page = game.page
@@ -1630,6 +1687,19 @@ def check_air() -> None:
         page.get_by_test_id("factory-filters").select_option("none")
         assert "factoryFilters" not in game.save()
 
+        tax = page.get_by_test_id("emission-tax")
+        status = page.get_by_test_id("emission-status")
+        expect(status).to_contain_text("At a medium rate")
+        tax.select_option("high")
+        expect(page.locator("#notification")).to_contain_text("Factories pay a high tax for dirty air.")
+        expect(status).to_contain_text("factories use filters")
+        save = game.save()
+        assert save["emissionTax"] == {"rate": "high", "collected": 0}
+        game.load(save)
+        expect(tax).to_have_value("high")
+        tax.select_option("none")
+        assert "emissionTax" not in game.save()
+
 
 def check_earthquakes() -> None:
     """Crews make buildings safer, and an earthquake that nobody announced closes streets."""
@@ -1981,6 +2051,18 @@ def check_flu() -> None:
         assert game.save()["flu"]["vaccinating"]
         assert game.save()["flu"]["owed"] > 0
 
+        rule, status = page.get_by_test_id("flu-distance"), page.get_by_test_id("distance-status")
+        expect(status).to_contain_text("The city can close schools")
+        rule.select_option("work")
+        expect(page.locator("#notification")).to_contain_text("work at home while many have the flu")
+        expect(status).to_contain_text("In force now")
+        save = game.save()
+        assert save["flu"]["distance"] == "schoolsAndWork"
+        game.load(save)
+        expect(rule).to_have_value("work")
+        rule.select_option("none")
+        assert "distance" not in game.save()["flu"]
+
 
 def check_readings() -> None:
     """The page reads the city again after ticks and edits, but not with every frame."""
@@ -2144,6 +2226,64 @@ def check_rent_limit(game) -> None:
     page.get_by_test_id("tab-housing").click()
 
 
+def check_reversals() -> None:
+    """Voters doubt a mayor who takes a rule back soon."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        status = page.get_by_test_id("reversals")
+        expect(status).to_contain_text("Voters see a clear course.")
+        for choice in ("paid", "none"):
+            page.get_by_test_id("auditors").select_option(choice)
+            game.step(55)
+        expect(status).to_contain_text("You changed your mind about auditors")
+        assert game.save()["reversals"]["changes"][-1]["reversal"] is True
+
+
+def check_attendance(game) -> None:
+    """Players see which pupils stay at home, and pay for meals at schools."""
+    page = game.page
+    page.get_by_test_id("tab-city").click()
+    expect(page.get_by_test_id("attendance")).to_contain_text("on a usual day")
+    meals = page.get_by_test_id("meals")
+    status = page.get_by_test_id("meals-status")
+    expect(status).to_contain_text("They would cost $")
+    meals.select_option("offered")
+    expect(page.locator("#notification")).to_contain_text("a free meal at school")
+    expect(status).to_contain_text("Meals cost $")
+    save = game.save()
+    assert save["attendance"]["meals"] is True
+    game.load(save)
+    expect(meals).to_have_value("offered")
+    meals.select_option("none")
+    expect(status).to_contain_text("They would cost $")
+    page.get_by_test_id("tab-city").click()
+
+
+def check_justice(game) -> None:
+    """Players choose what follows for those whom the police catch, and see what it does."""
+    page = game.page
+    page.get_by_test_id("tab-city").click()
+    sentence = page.get_by_test_id("sentence")
+    status = page.get_by_test_id("sentence-status")
+    panel = page.get_by_test_id("justice")
+    expect(status).to_contain_text("get a warning")
+    expect(panel).to_contain_text("As with warnings only")
+    sentence.select_option("prison")
+    expect(page.locator("#notification")).to_contain_text("stay in prison")
+    expect(status).to_contain_text("$600 a month")
+    save = game.save()
+    assert save["justice"]["sentence"] == "prison"
+    save["justice"]["held"] = 2.5
+    game.load(save)
+    expect(sentence).to_have_value("prison")
+    expect(panel).to_contain_text("2.5 in prison")
+    expect(panel).to_contain_text("less than with warnings only")
+    sentence.select_option("warning")
+    page.get_by_test_id("tab-city").click()
+
+
 def check_long_illness(game) -> None:
     """Players see who is ill for long, and pay for check-ups."""
     page = game.page
@@ -2231,6 +2371,28 @@ def check_profit_tax(game) -> None:
     share.select_option("0")
     expect(page.locator("#notification")).to_contain_text("Firms pay no tax on profits.")
     assert "profitTax" not in game.save()
+    page.get_by_test_id("tab-budget").click()
+
+
+def check_subsidies(game) -> None:
+    """Players pay a part of the wages of firms."""
+    page = game.page
+    page.get_by_test_id("tab-budget").click()
+    assert "subsidies" not in game.save()
+    share = page.get_by_test_id("subsidy-share")
+    trade = page.get_by_test_id("subsidy-trade")
+    trade.select_option("shops")
+    expect(page.locator("#notification")).to_contain_text("The city pays nothing to firms.")
+    share.select_option("0.3")
+    expect(page.locator("#notification")).to_contain_text("The city pays 30% of the wages of shops.")
+    save = game.save()
+    assert save["subsidies"] == {"share": 0.3, "trade": "shops", "owed": 0}
+    game.load(save)
+    expect(share).to_have_value("0.3")
+    expect(trade).to_have_value("shops")
+    trade.select_option("all")
+    share.select_option("0")
+    assert "subsidies" not in game.save()
     page.get_by_test_id("tab-budget").click()
 
 
@@ -2396,6 +2558,7 @@ def main() -> None:
         check_businesses(game, save)
         check_parks(game)
         check_undo(game)
+        check_undo_choices(game)
         check_preview(game)
         check_tolls(game)
         check_opinion(game)
@@ -2403,10 +2566,13 @@ def main() -> None:
         check_water_charges(game)
         check_sewage_charges(game)
         check_profit_tax(game)
+        check_subsidies(game)
         check_rent_assistance(game)
         check_rent_limit(game)
         check_minimum_wage(game)
         check_long_illness(game)
+        check_justice(game)
+        check_attendance(game)
         check_evictions(game)
         check_breakdowns(game)
         check_saves(game)
@@ -2419,6 +2585,7 @@ def main() -> None:
     check_petitions()
     check_protests()
     check_carbon()
+    check_reversals()
     check_keys()
     check_reading()
     check_inspector_reading()

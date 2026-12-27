@@ -301,7 +301,7 @@ fn largest_cost(values: &Financials) -> Trouble {
         (Trouble::InputCost, values.input_cost),
         (Trouble::LogisticsCost, values.logistics_cost),
         (Trouble::ShortagePenalty, values.shortage_penalty),
-        (Trouble::TaxBurden, values.tax_cost),
+        (Trouble::TaxBurden, values.tax_cost + values.emission_cost),
         (
             Trouble::UtilityCost,
             values.utility_cost + values.water_cost + values.sewage_cost,
@@ -353,6 +353,8 @@ pub struct Climate {
     pub tax_rate: f64,
     /// How much the tax on profits deters, from 0 to 1.
     pub profit_tax: f64,
+    /// How much money from the city draws founders of such a firm, from 0 to 1.
+    pub subsidy: f64,
 }
 
 /// How likely a firm is to do well, from 0 to 1.
@@ -365,7 +367,8 @@ pub fn opening_score(climate: &Climate, opportunity: f64) -> f64 {
             + 0.2 * clamp01(climate.local_demand)
             + 0.15 * clamp01(opportunity)
             - 0.15 * tax
-            - 0.1 * climate.profit_tax,
+            - 0.1 * climate.profit_tax
+            + 0.1 * climate.subsidy,
     )
 }
 

@@ -95,6 +95,26 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Long-term illness.** `longIllness` has `buildings`, with the place `x` and `y` of each residential building and the share `ill` of its residents, from 0 to 1. `lostWork` is the share of all work that was not done because of it at the end of the last month, from 0 to 1. `checkups` is there if the city pays for them, and `owed` has the dollars for them that it has not paid yet. A save is invalid if a place is not on land, a place comes twice, a share is not from 0 to 1, or `owed` is not a number or below 0. Without the field, 5% of all residents are ill until the next month ends. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+<a id="reversals"></a>
+
+**Rules that changed.** `reversals` has the rules that are `known` from the end of the last month, by their names, as numbers above 0, and `changes` of the last year. A rule that is missing is 0, as in a new city. Each change has the `tick`, the `rule`, what it was `from`, and `reversal` if it went back to what it was. Rules with levels count them in their order from 0; rates are in percent; subsidies are ten times the percent plus the trade, and inspections ten times the visits plus how strict they are. These numbers must never change their meaning. A save is invalid if a known rule is 0, or if changes are in the future or not in the order of time. The field is absent as long as all rules are as in a new city and nothing changed. An older save with other rules starts with those as known. See [Mayors who change their mind](POL08_REVERSALS.md).
+
+<a id="emission-tax"></a>
+
+**Tax on emissions.** `emissionTax` has the `rate` (`none`, `low`, `medium` or `high`) that factories pay for dirty air, and what was `collected` and is not in the treasury yet, in dollars that are not below 0. It is absent without such a tax. Books of firms have `emissionCost`, statements `emissionTax` in whole cents, and the settlement of the city `emissionRevenue`, each only if it is not 0. See [A tax on emissions](ENV02_EMISSION_TAX.md).
+
+<a id="subsidies"></a>
+
+**Subsidies for firms.** `subsidies` has the `share` of their wages that firms get, from 0 to 0.3, which `trade` gets it (`all`, `shops`, `warehouses` or `factories`), and `owed`, the dollars that the treasury has not paid yet. It is absent if the city never chose any. Statements in `firmAccounts` have `subsidy`, whole cents that are not below 0, if there was any. A save with other values is invalid. See [Subsidies for firms](ECO04_SUBSIDIES.md).
+
+<a id="attendance"></a>
+
+**Going to school.** `attendance` has `present`, the share of all pupils who were at school on a usual day of the last month, from 0 to 1. `meals` is there if the city pays for free meals at schools, and `owed` has the dollars for them that it has not paid yet. A save is invalid if `present` is not from 0 to 1, or `owed` is not a number or below 0. Without the field, all pupils are there until the next month ends. See [Going to school](EDU01_ATTENDANCE.md).
+
+<a id="justice"></a>
+
+**Justice.** `justice` has `sentence`, which is `warning`, `prison` or `training`: what follows for people whom the police catch from now on. `held` and `trained` are the numbers of people in prison and in training, `settled` those who found a better life after training, and `bitter` those who came out of prison worse than before. They can be fractions. `owed` has the dollars for prison and training that the city has not paid yet. A save is invalid if one of the numbers is not a number or below 0. Without the field, everyone gets a warning and nobody is held. See [Justice](LAW05_JUSTICE.md).
+
 <a id="heritage"></a>
 
 **Heritage.** `heritage` has `buildings`, which are the protected ones. Each has the place `x` and `y` of its lot, the tick `since` which it is protected, and `ends` if players chose to end that. `owed` has the dollars for repairs that the city has not paid yet. A save is invalid if there is no finished building at a place, a place comes twice, `since` is in the future, `ends` is not in the 300 ticks after the save, or `owed` is not a number or below 0. Without the field no building is protected.
@@ -133,7 +153,7 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Flood barriers.** `floodBarriers` has whether barriers are put up in floods, as `onCall`, and what is `owed` for that since the last settlement, which is not below 0. Another number makes a save invalid. Without the field there are none and nothing is owed, as in all cities before, and a city like that leaves it out. Flooded streets are in `transportation3R.incidents` like all that is in the way on streets, with the kind `hazard` and names that start with `flood:`. Floods and the water on land are not saved, as they follow from the seed of the map and its ground. See [Floods](RSK01_FLOODS.md).
 
-**Flu.** `flu` has whether the city is `vaccinating`, what is `owed` for that since the last settlement, and `buildings` with the cell `x` and `y` and the shares of residents who are `sick` and `immune`. A save is invalid if money is below 0, a share is not from 0 to 1, both shares are more than 1 together, or a cell is named twice or cannot be built on. Without the field nobody is ill or immune and nobody is vaccinated, as in all cities before, and a city like that leaves it out. See [Flu](HLT03_FLU.md).
+**Flu.** `flu` has whether the city is `vaccinating`, what is `owed` for that since the last settlement, and `buildings` with the cell `x` and `y` and the shares of residents who are `sick` and `immune`. A save is invalid if money is below 0, a share is not from 0 to 1, both shares are more than 1 together, or a cell is named twice or cannot be built on. `distance` says what closes while many are ill, `schools` or `schoolsAndWork`, and is left out if nothing does. Without the field nobody is ill or immune and nobody is vaccinated, as in all cities before, and a city like that leaves it out. See [Flu](HLT03_FLU.md).
 
 **Difficulty.** `difficulty` is `sandbox`, `easy`, `usual` or `hard`. Another value makes a save invalid. Without the field a city is at the usual level, as all cities before, and a city like that leaves it out. See [Difficulty and sandbox](GAM01_DIFFICULTY.md).
 

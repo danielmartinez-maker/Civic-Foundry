@@ -327,6 +327,9 @@ pub struct Financials {
     /// What the firm paid the city for sewage already. Absent if it is nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub sewage_cost: f64,
+    /// The tax on dirty air. Absent if it is nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub emission_cost: f64,
     pub tax_cost: f64,
     pub logistics_cost: f64,
     pub shortage_penalty: f64,
@@ -406,6 +409,12 @@ pub struct Statement {
     /// Absent if it is nothing.
     #[serde(default, rename = "profitTax", skip_serializing_if = "is_no_money")]
     pub profit_tax: i64,
+    /// What the city paid. Absent if it is nothing.
+    #[serde(default, skip_serializing_if = "is_no_money")]
+    pub subsidy: i64,
+    /// For dirty air. Absent if it is nothing.
+    #[serde(default, rename = "emissionTax", skip_serializing_if = "is_no_money")]
+    pub emission_tax: i64,
     pub interest: i64,
     pub capex: i64,
 }

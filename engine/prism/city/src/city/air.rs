@@ -3,9 +3,7 @@
 use prism_world::terrain::Vegetation;
 
 use super::City;
-use crate::air::{
-    Air, BAD, Dirt, FILTERED, Layer, PER_DEPOT, PER_JOB, PER_UNIT, PER_VEHICLE, WORRY, Wind,
-};
+use crate::air::{Air, BAD, Dirt, Layer, PER_DEPOT, PER_JOB, PER_UNIT, PER_VEHICLE, WORRY, Wind};
 use crate::economy::firms::is_manufacturer;
 use crate::renewables::Source;
 use crate::services::ServiceKind;
@@ -34,14 +32,11 @@ impl City {
         let empty = || Layer::new(grid.width, grid.height);
         let [mut factories, mut stations, mut traffic, mut waste] = [(); 4].map(|()| empty());
 
-        let filtered = if self.has_factory_filters {
-            FILTERED
-        } else {
-            1.0
-        };
+        let rules = self.emission_rules();
         let open = self.economy.firms().filter(|it| it.is_open());
         for firm in open.filter(|it| is_manufacturer(it.kind)) {
-            factories.add(firm.cell, f64::from(firm.filled_jobs) * PER_JOB * filtered);
+            let emitted = rules.emitted(firm.job_capacity);
+            factories.add(firm.cell, f64::from(firm.filled_jobs) * PER_JOB * emitted);
         }
         let mut burning = self.utilities.of_kind(UtilityKind::Power);
         burning.retain(|it| it.source == Source::Gas);
@@ -113,7 +108,7 @@ pub(super) fn in_air(satisfaction: f64, harm: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::air::FILTER_COST;
+    use crate::air::{FILTER_COST, FILTERED};
     use crate::opinion::Concern;
 
     fn town(ticks: u64) -> City {

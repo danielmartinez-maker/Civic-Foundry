@@ -10,11 +10,15 @@ use prism_city::reconstruction::First;
 use prism_city::rent_assistance::Help;
 use prism_city::rent_limit::Rise;
 use prism_city::services::Department;
+use prism_city::subsidies::Support;
 use prism_domain::compat::city_save::ByZone;
+use prism_domain::emission_tax::EmissionRate;
+use prism_domain::flu::Distance;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
-    bonds, budget, elections, inspections, minimum_wage, profit_tax, rescue, sewage, water,
+    bonds, budget, elections, emission_tax, flu, inspections, justice, minimum_wage, profit_tax,
+    rescue, sewage, subsidies, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -137,6 +141,8 @@ impl App {
                 Cover::Full => "full",
             },
         );
+        let rate = self.city.emission_tax().rate();
+        page::set_value("[data-emission-tax]", emission_tax::choice(rate));
         page::set_value(
             FILTERS,
             if self.city.has_factory_filters() {
@@ -192,11 +198,15 @@ impl App {
                 Help::Full => "full",
             },
         );
+        page::set_value("[data-flu-distance]", flu::rule(self.city.flu().distance()));
         let is_offered = self.city.flu().is_vaccinating();
         page::set_value(
             "[data-vaccinations]",
             if is_offered { OFFERED } else { "none" },
         );
+        let has_meals = self.city.school_attendance().has_meals();
+        page::set_value("[data-meals]", if has_meals { OFFERED } else { "none" });
+        page::set_value("[data-sentence]", justice::choice(&self.city));
         let is_offered = self.city.long_illness().has_checkups();
         page::set_value("[data-checkups]", if is_offered { OFFERED } else { "none" });
         let is_public = self.city.press().is_public();
@@ -207,6 +217,9 @@ impl App {
         page::set_value("[data-water-price]", &plain(price));
         let price = self.city.sewage_charges().price();
         page::set_value("[data-sewage-price]", &plain(price));
+        let support = self.city.subsidies().support();
+        page::set_value("[data-subsidy-share]", &plain(support.share()));
+        page::set_value("[data-subsidy-trade]", subsidies::choice(support.trade()));
         let rate = self.city.profit_tax().rate();
         page::set_value("[data-profit-tax]", &plain(rate.share()));
         let relief = if rate.spares_new() { SPARED } else { "none" };
@@ -244,6 +257,7 @@ impl App {
         let city = &self.city;
         page::write("[data-water-status]", &water::status(city));
         page::write("[data-sewage-status]", &sewage::status(city));
+        page::write("[data-subsidy-status]", &subsidies::status(city));
         page::write("[data-profit-status]", &profit_tax::status(city));
         page::write("[data-bond-status]", &bonds::status(city));
         let (amount, months) = bond_wish();
@@ -386,6 +400,10 @@ impl App {
             self.set_water_price(field);
         } else if field.has_attribute("data-sewage-price") {
             self.set_sewage_price(field);
+        } else if field.has_attribute("data-subsidy-share")
+            || field.has_attribute("data-subsidy-trade")
+        {
+            self.set_support(field);
         } else if field.has_attribute("data-profit-tax") {
             self.set_profit_rate(field);
         } else if field.has_attribute("data-profit-relief") {
@@ -404,6 +422,8 @@ impl App {
             self.set_flood_insurance(field);
         } else if field.has_attribute("data-rebuilding") || field.has_attribute("data-rebuilt") {
             self.plan_rebuilding();
+        } else if field.has_attribute("data-emission-tax") {
+            self.tax_emissions(field);
         } else if field.has_attribute("data-factory-filters") {
             self.require_filters(field);
         } else if field.has_attribute("data-safer-buildings") {
@@ -419,8 +439,14 @@ impl App {
             self.set_minimum_wage(field);
         } else if field.has_attribute("data-evictions") {
             self.rule_evictions(field);
+        } else if field.has_attribute("data-flu-distance") {
+            self.keep_distance(field);
         } else if field.has_attribute("data-vaccinations") {
             self.set_vaccinations(field);
+        } else if field.has_attribute("data-meals") {
+            self.set_meals(field);
+        } else if field.has_attribute("data-sentence") {
+            self.set_sentence(field);
         } else if field.has_attribute("data-checkups") {
             self.set_checkups(field);
         } else if field.has_attribute("data-auditors") {
@@ -517,6 +543,23 @@ impl App {
         self.say(text, Mood::Good);
     }
 
+    fn keep_distance(&mut self, field: &Element) {
+        let Some(distance) = flu::of_rule(&page::value_of(field)) else {
+            return;
+        };
+        self.city.keep_distance(distance);
+        self.edited();
+        self.show_mood();
+        let text = match distance {
+            Distance::None => "Nothing closes because of the flu.",
+            Distance::Schools => "Schools close while many have the flu.",
+            Distance::SchoolsAndWork => {
+                "Schools close and people work at home while many have the flu."
+            }
+        };
+        self.say(text, Mood::Good);
+    }
+
     fn set_vaccinations(&mut self, field: &Element) {
         let offered = page::value_of(field) == OFFERED;
         self.city.offer_vaccinations(offered);
@@ -528,6 +571,29 @@ impl App {
             "The city no longer pays for vaccinations."
         };
         self.say(text, Mood::Good);
+    }
+
+    fn set_meals(&mut self, field: &Element) {
+        let offered = page::value_of(field) == OFFERED;
+        self.city.offer_meals(offered);
+        self.edited();
+        self.show_mood();
+        let text = if offered {
+            "All pupils get a free meal at school."
+        } else {
+            "The city no longer pays for meals at schools."
+        };
+        self.say(text, Mood::Good);
+    }
+
+    fn set_sentence(&mut self, field: &Element) {
+        let Some(sentence) = justice::of_choice(&page::value_of(field)) else {
+            return;
+        };
+        self.city.choose_sentence(sentence);
+        self.edited();
+        self.show_mood();
+        self.say(&justice::rule(sentence), Mood::Good);
     }
 
     fn set_checkups(&mut self, field: &Element) {
@@ -624,6 +690,22 @@ impl App {
         self.say(&text, Mood::Good);
     }
 
+    fn tax_emissions(&mut self, field: &Element) {
+        let Some(rate) = emission_tax::of_choice(&page::value_of(field)) else {
+            return;
+        };
+        self.city.tax_emissions(rate);
+        self.edited();
+        self.show_mood();
+        let text = if rate == EmissionRate::None {
+            "Factories pay nothing for dirty air.".to_owned()
+        } else {
+            let rate = emission_tax::choice(rate);
+            format!("Factories pay a {rate} tax for dirty air.")
+        };
+        self.say(&text, Mood::Good);
+    }
+
     fn require_filters(&mut self, field: &Element) {
         let required = page::value_of(field) == "filters";
         self.city.require_factory_filters(required);
@@ -706,6 +788,37 @@ impl App {
             Ok(()) => Ok(format!(
                 "Everyone now pays ${price:.2} for each unit of sewage."
             )),
+        };
+        self.edited();
+        self.show_bonds();
+        self.tell(result);
+    }
+
+    fn set_support(&mut self, field: &Element) {
+        let now = self.city.subsidies().support();
+        let value = page::value_of(field);
+        let (share, trade) = if field.has_attribute("data-subsidy-share") {
+            (value.parse().ok(), Some(now.trade()))
+        } else {
+            (Some(now.share()), subsidies::of_choice(&value))
+        };
+        let support = share
+            .zip(trade)
+            .and_then(|(share, trade)| Support::new(share, trade).ok());
+        let result = match support {
+            None => Err("Subsidies rejected"),
+            Some(support) => {
+                self.city.support_firms(support);
+                let who = subsidies::who(support.trade());
+                Ok(if support.share() == 0.0 {
+                    "The city pays nothing to firms.".to_owned()
+                } else {
+                    format!(
+                        "The city pays {}% of the wages of {who}.",
+                        percent(support.share())
+                    )
+                })
+            }
         };
         self.edited();
         self.show_bonds();

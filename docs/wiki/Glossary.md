@@ -214,6 +214,12 @@
 
 **Profit tax** — a share of the profits of firms that the city takes every five months.
 
+**Subsidy** — a part of the wages of firms that the city pays.
+
+**Tax on emissions** — money that factories pay for the dirt they put into the air.
+
+**Change of course** — a rule of the city that is again what it was less than a year before. It costs the mayor votes.
+
 **Flood insurance** — a monthly premium of the city, for which insurers repair buildings after floods.
 
 **Rebuilding** — repairs by the city of what a flood or an earthquake damaged and nobody insured. Rebuilt buildings can be stronger, so that the next disaster takes less from them.
@@ -229,6 +235,10 @@
 **Minimum wage** — how much more firms have to pay people with low incomes than they would by themselves.
 
 **Long-term illness** — an illness that stays, such as asthma or diabetes. A doctor nearby keeps it under control.
+
+**Sentence** — what follows for somebody whom the police caught: a warning, prison, or work and training.
+
+**Attendance** — the share of all pupils who are at school on a usual day.
 
 **Heritage** — old buildings that the city protects, so that nobody replaces them.
 
@@ -290,9 +300,9 @@
 
 **Clear map colors** — colors of map layers from orange to blue, with stripes where it is worst, for people who cannot tell red from green.
 
-**Undo** — taking the whole city back to just before the last edit on the map, with the time that has passed since.
+**Undo** — taking the whole city back to just before the last edit on the map or choice in a panel, with the time that has passed since.
 
-**Redo** — bringing the city back to how it was when the last edit was undone.
+**Redo** — bringing the city back to how it was when the last edit or choice was undone.
 
 **Visitor** — someone from outside the city who stays in a hotel for some time and leaves again. Not a resident.
 

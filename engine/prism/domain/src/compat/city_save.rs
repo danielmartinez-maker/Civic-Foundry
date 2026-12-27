@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use crate::attendance::SavedAttendance;
 use crate::buildings::{Building, SavedLotBuilding};
 use crate::cadastre::types::CadastralSnapshot;
 use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
@@ -15,6 +16,7 @@ use crate::cooling_centers::SavedCoolingCenters;
 use crate::difficulty::Difficulty;
 use crate::economy::{Employment, SavedAccounts, SavedEconomy, SavedUnemployment};
 use crate::elections::{SavedCampaign, SavedElection, SavedOpponent};
+use crate::emission_tax::SavedEmissionTax;
 use crate::error::P2AError;
 use crate::evictions::SavedEvictions;
 use crate::festivals::SavedFestivals;
@@ -28,6 +30,7 @@ use crate::hotels::SavedHotels;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use crate::inspections::SavedInspections;
 use crate::js_math::MAX_SAFE_INTEGER;
+use crate::justice::SavedJustice;
 use crate::libraries::SavedLibrary;
 use crate::long_illness::SavedLongIllness;
 use crate::minimum_wage::MinimumWage;
@@ -49,10 +52,12 @@ use crate::referendums::SavedReferendum;
 use crate::rent_assistance::SavedRentAssistance;
 use crate::rent_limit::SavedRentLimit;
 use crate::rescue::SavedRescue;
+use crate::reversals::SavedReversals;
 use crate::sewage_charges::SavedSewageCharges;
 use crate::shelters::SavedShelter;
 use crate::stadium::SavedStadium;
 use crate::storm_crews::SavedStormCrews;
+use crate::subsidies::SavedSubsidies;
 use crate::tolls::SavedTolls;
 use crate::training::SavedTraining;
 use crate::transit::{
@@ -271,6 +276,21 @@ pub struct SavedCity {
     /// Absent if crews never stood by in storms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storm_crews: Option<SavedStormCrews>,
+    /// Absent as long as all rules are as in a new city.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reversals: Option<SavedReversals>,
+    /// Absent as long as factories pay nothing for dirty air.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emission_tax: Option<SavedEmissionTax>,
+    /// Absent as long as the city pays nothing to firms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subsidies: Option<SavedSubsidies>,
+    /// Absent before the first month with pupils ends, and without free meals.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attendance: Option<SavedAttendance>,
+    /// Absent as long as everyone who is caught gets away with a warning.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub justice: Option<SavedJustice>,
     /// Absent before the first month ends, and without check-ups.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub long_illness: Option<SavedLongIllness>,
@@ -916,6 +936,9 @@ pub struct Settlement {
     /// Fines of owners who did not repair their buildings. Absent if there were none.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub fine_revenue: f64,
+    /// What factories paid for dirty air. Absent if it was nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub emission_revenue: f64,
     /// What an official took, a part of the operating cost. Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub unexplained_cost: f64,
@@ -1567,6 +1590,11 @@ pub struct ImportedCity {
     pub minimum_wage: Option<MinimumWage>,
     pub storm_crews: Option<SavedStormCrews>,
     pub flu: Option<SavedFlu>,
+    pub reversals: Option<SavedReversals>,
+    pub emission_tax: Option<SavedEmissionTax>,
+    pub subsidies: Option<SavedSubsidies>,
+    pub attendance: Option<SavedAttendance>,
+    pub justice: Option<SavedJustice>,
     pub long_illness: Option<SavedLongIllness>,
     pub goals: Option<SavedGoals>,
     pub grants: Option<SavedGrants>,
@@ -1900,6 +1928,11 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         minimum_wage: save.minimum_wage,
         storm_crews: save.storm_crews,
         flu: save.flu,
+        reversals: save.reversals,
+        emission_tax: save.emission_tax,
+        subsidies: save.subsidies,
+        attendance: save.attendance,
+        justice: save.justice,
         long_illness: save.long_illness,
         goals: save.goals,
         grants: save.grants,

@@ -9,6 +9,7 @@ use prism_city::festivals::{PRICES, days};
 use prism_city::homes::MinimumWage;
 use prism_city::hotels::HOTELS;
 use prism_city::inspections::{Strictness, Visits};
+use prism_city::justice::Sentence;
 use prism_city::libraries::HOURS;
 use prism_city::parks::PARKS;
 use prism_city::reconstruction::First;
@@ -33,7 +34,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 52] = [
+const EDITS: [(&str, Edit); 57] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -59,6 +60,11 @@ const EDITS: [(&str, Edit); 52] = [
     ("city hall", watch_city_hall),
     ("minimum wage", set_minimum_wage),
     ("checkups", offer_checkups),
+    ("sentence", choose_sentence),
+    ("meals", offer_meals),
+    ("subsidies", support_firms),
+    ("emission-tax", tax_emissions),
+    ("distance", keep_distance),
     ("evictions", rule_evictions),
     ("rent limit", limit_rents),
     ("heritage", protect),
@@ -321,6 +327,37 @@ fn require_filters(city: &mut City, random: &mut SeededRandom, _: usize) -> Outc
 
 fn prepare_buildings(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     city.prepare_buildings(random.next_below(2) == 0);
+    Ok(())
+}
+
+fn keep_distance(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.keep_distance(prism_game::panels::flu::RULES[random.next_below(3)].0);
+    Ok(())
+}
+
+fn tax_emissions(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.tax_emissions(prism_game::panels::emission_tax::RATES[random.next_below(4)].0);
+    Ok(())
+}
+
+fn support_firms(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let share = random.next_below(4) as f64 / 10.0;
+    let (trade, _) = prism_game::panels::subsidies::TRADES[random.next_below(4)];
+    let support = prism_city::subsidies::Support::new(share, trade);
+    support.map_or(Err("no such share".to_owned()), |support| {
+        city.support_firms(support);
+        Ok(())
+    })
+}
+
+fn offer_meals(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.offer_meals(random.next_below(2) == 0);
+    Ok(())
+}
+
+fn choose_sentence(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let sentences = [Sentence::Warning, Sentence::Prison, Sentence::Training];
+    city.choose_sentence(sentences[random.next_below(3)]);
     Ok(())
 }
 

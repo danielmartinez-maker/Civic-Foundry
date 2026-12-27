@@ -11,7 +11,7 @@ use super::{Inspection, business, ground, heritage, homes, project, public_homes
 use crate::numbers::{dollars, fixed, whole};
 use crate::panels::rows::{capitalized, money};
 use crate::panels::weather;
-use crate::panels::{flu, long_illness};
+use crate::panels::{attendance, flu, long_illness};
 
 fn percent(share: f64) -> String {
     whole(share * 100.0) + "%"
@@ -50,6 +50,7 @@ pub fn building(city: &City, cell: usize) -> Inspection {
         lines.extend(risk.map(|it| format!("{when}: {}", weather::risk(&it))));
         lines.extend(flu::at_home(city.flu().at(cell)));
         lines.extend(long_illness::at(city, cell));
+        lines.extend(attendance::at(city, cell));
         lines.extend(noise(city, cell));
         if zone != ZoneKind::Industrial {
             lines.push(format!(

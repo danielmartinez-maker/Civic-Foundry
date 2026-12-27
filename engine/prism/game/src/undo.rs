@@ -1,4 +1,4 @@
-//! Taking back what players did with tools on the map, and doing it again.
+//! Taking back what players did on the map and chose in the panels, and doing it again.
 //!
 //! The city from before each edit is kept the way it would be saved, so what follows from
 //! there is the same as if the edit had never been made.
@@ -25,6 +25,16 @@ struct Step {
     label: &'static str,
     tick: u64,
     before: Vec<u8>,
+    /// Whether it set a value, so that another one at the same moment takes its place.
+    has_value: bool,
+}
+
+/// What a player chose outside of the map.
+#[derive(Debug, Clone, Copy)]
+pub struct Choice {
+    pub label: &'static str,
+    /// Whether it sets a value, like a tax, and does not add something, like a bond.
+    pub has_value: bool,
 }
 
 /// The last edits, with the newest at the end.
@@ -51,18 +61,44 @@ impl Undo {
         let told = tools::drag(city, spec, cells)?;
         self.undone.clear();
         match before {
-            Some(before) => self.remember(spec.label, city.tick, before),
+            Some(before) => self.remember(spec.label, city.tick, before, false),
             // Going back to an earlier edit instead would surprise.
             None => self.steps.clear(),
         }
         Ok(told)
     }
 
-    fn remember(&mut self, label: &'static str, tick: u64, before: Vec<u8>) {
+    /// Remembers the city from before a choice, if the choice changed anything.
+    pub fn chose(&mut self, city: &City, choice: Choice, before: Option<Vec<u8>>) {
+        let Some(before) = before else {
+            self.undone.clear();
+            self.steps.clear();
+            return;
+        };
+        let now = city.save_file();
+        if now.as_ref() == Some(&before) {
+            return;
+        }
+        self.undone.clear();
+        // Those who try out values want to go back to the one from before all of them.
+        let is_next = |it: &&Step| {
+            it.has_value && choice.has_value && it.label == choice.label && it.tick == city.tick
+        };
+        if let Some(last) = self.steps.back().filter(is_next) {
+            if now.as_ref() == Some(&last.before) {
+                self.steps.pop_back();
+            }
+            return;
+        }
+        self.remember(choice.label, city.tick, before, choice.has_value);
+    }
+
+    fn remember(&mut self, label: &'static str, tick: u64, before: Vec<u8>, has_value: bool) {
         self.steps.push_back(Step {
             label,
             tick,
             before,
+            has_value,
         });
         let mut bytes: usize = self.steps.iter().map(|it| it.before.len()).sum();
         while self.steps.len() > MOST_STEPS || (self.steps.len() > 1 && bytes > MOST_BYTES) {
@@ -125,7 +161,7 @@ impl Undo {
         let step = self.undone.pop().ok_or(NOTHING_UNDONE)?;
         let after = opened(&step.before, city.speed())?;
         match city.save_file() {
-            Some(now) => self.remember(step.label, city.tick, now),
+            Some(now) => self.remember(step.label, city.tick, now, false),
             None => self.steps.clear(),
         }
         Ok((after, format!("{} done again.", step.label)))
@@ -155,6 +191,89 @@ mod tests {
         for _ in 0..ticks {
             city.step().unwrap();
         }
+    }
+
+    fn set_tax(undo: &mut Undo, city: &mut City, rate: f64) {
+        let before = city.save_file();
+        let mut rates = *city.taxes().rates();
+        rates.residential = rate;
+        city.set_taxes(rates).unwrap();
+        let choice = Choice {
+            label: "Tax on homes",
+            has_value: true,
+        };
+        undo.chose(city, choice, before);
+    }
+
+    #[test]
+    fn a_choice_is_a_step_between_edits_on_the_map() {
+        let mut city = City::starter().ok().unwrap();
+        let mut undo = Undo::default();
+        zone(&mut undo, &mut city, 1);
+        let before = save(&city);
+        set_tax(&mut undo, &mut city, 0.2);
+        let after = save(&city);
+        let tick = city.tick;
+        play(&mut city, 60);
+
+        let offer = undo.offer(city.tick).unwrap();
+        assert_eq!(offer, "Undo Tax on homes, and go back 2 months");
+        city = undo.take_back(&city).unwrap().0;
+        assert_eq!(save(&city), before);
+        assert!(undo.offer(city.tick).unwrap().contains("zone"));
+        assert_eq!(undo.offer_redo(city.tick).unwrap(), "Redo Tax on homes");
+        city = undo.do_again(&city).unwrap().0;
+        assert_eq!(city.tick, tick + 60);
+        assert_ne!(save(&city), after);
+    }
+
+    #[test]
+    fn values_that_are_tried_out_at_one_moment_are_one_step() {
+        let mut city = City::starter().ok().unwrap();
+        let mut undo = Undo::default();
+        let before = save(&city);
+        for rate in [0.15, 0.2, 0.05] {
+            set_tax(&mut undo, &mut city, rate);
+        }
+        assert_eq!(undo.steps.len(), 1);
+        play(&mut city, 1);
+        set_tax(&mut undo, &mut city, 0.1);
+        assert_eq!(undo.steps.len(), 2);
+        city = undo.take_back(&city).unwrap().0;
+        city = undo.take_back(&city).unwrap().0;
+        assert_eq!(save(&city), before);
+    }
+
+    #[test]
+    fn a_choice_that_changes_nothing_is_no_step() {
+        let mut city = City::starter().ok().unwrap();
+        let mut undo = Undo::default();
+        let usual = city.taxes().rates().residential;
+        set_tax(&mut undo, &mut city, usual);
+        assert!(undo.offer(city.tick).is_none());
+        // Nor is a value that is put back at once.
+        set_tax(&mut undo, &mut city, 0.2);
+        set_tax(&mut undo, &mut city, usual);
+        assert!(undo.offer(city.tick).is_none());
+    }
+
+    #[test]
+    fn the_same_deed_twice_is_two_steps() {
+        let mut city = City::starter().ok().unwrap();
+        let mut undo = Undo::default();
+        let deed = Choice {
+            label: "New line",
+            has_value: false,
+        };
+        for _ in 0..2 {
+            let before = city.save_file();
+            let kind = prism_domain::transit::TransitMode::Bus;
+            city.transit_mut().create_line(kind, "Line");
+            undo.chose(&city, deed, before);
+        }
+        assert_eq!(undo.steps.len(), 2);
+        city = undo.take_back(&city).unwrap().0;
+        assert_eq!(city.transit().lines().len(), 1);
     }
 
     /// Where no other road can be built, as there is one.

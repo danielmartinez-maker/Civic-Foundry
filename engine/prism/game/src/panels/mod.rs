@@ -1,6 +1,7 @@
 //! Panels as HTML, from `src/ui/`.
 
 pub mod air;
+pub mod attendance;
 pub mod bonds;
 pub mod budget;
 pub mod campaign;
@@ -12,6 +13,7 @@ pub mod drought;
 pub mod earthquakes;
 pub mod economy;
 pub mod elections;
+pub mod emission_tax;
 pub mod evictions;
 pub mod finance;
 pub mod flood_insurance;
@@ -22,6 +24,7 @@ pub mod grants;
 pub mod housing;
 pub mod hud;
 pub mod inspections;
+pub mod justice;
 pub mod lines;
 pub mod long_illness;
 pub mod minimum_wage;
@@ -39,10 +42,12 @@ pub mod referendum;
 pub mod rent_assistance;
 pub mod rent_limit;
 pub mod rescue;
+pub mod reversals;
 pub mod rows;
 pub mod sewage;
 pub mod storms;
 pub mod stress;
+pub mod subsidies;
 pub mod transit;
 pub mod water;
 pub mod wealth;

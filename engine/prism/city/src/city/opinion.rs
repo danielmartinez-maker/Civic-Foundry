@@ -81,8 +81,9 @@ impl City {
 
     fn opinion_among(&self, ballot: Ballot, swings: &[f64], press: &Press) -> PublicOpinion {
         let places = &self.field_services.districts;
-        let trust =
-            self.rescue.swing(self.tick) + press.swing(self.tick) - self.oversight.distrust();
+        let trust = self.rescue.swing(self.tick) + press.swing(self.tick)
+            - self.oversight.distrust()
+            - self.reversals.doubt(self.tick);
         let salience = press.salience(self.tick);
         let parks = self.park_access();
         let air = self.air();

@@ -1,0 +1,137 @@
+//! Who goes to school, and what the city does for that.
+
+use std::collections::BTreeMap;
+
+use prism_domain::flu::Distance;
+
+use super::City;
+use crate::attendance::{Absence, Attendance, Home, MEALS_COST};
+
+impl City {
+    pub fn school_attendance(&self) -> &Attendance {
+        &self.school_attendance
+    }
+
+    /// How many pupils of the whole city stay at home on a usual day of now.
+    pub fn absence(&self) -> Absence {
+        self.school_attendance.report(&self.homes_of_pupils())
+    }
+
+    /// The same for each building with pupils.
+    pub fn absence_at_home(&self) -> BTreeMap<usize, Absence> {
+        let homes = self.homes_of_pupils().into_iter();
+        homes
+            .map(|home| (home.cell, self.school_attendance.report([&home])))
+            .collect()
+    }
+
+    /// Has the city pay for meals at schools from now on, or no longer.
+    pub fn offer_meals(&mut self, offered: bool) {
+        self.school_attendance.offer_meals(offered);
+    }
+
+    /// What meals cost in a month with the pupils of now.
+    pub fn meals_cost(&self) -> f64 {
+        self.schooling().enrolled * MEALS_COST
+    }
+
+    /// The end of a month.
+    pub(super) fn follow_attendance(&mut self) {
+        let homes = self.homes_of_pupils();
+        let is_closed = self.closed_by_flu() != Distance::None;
+        self.school_attendance
+            .advance(&homes, self.schooling.enrolled, is_closed);
+    }
+
+    /// In the order of their cells.
+    fn homes_of_pupils(&self) -> Vec<Home> {
+        let pupils = self.households.pupils();
+        if pupils.is_empty() {
+            return Vec::new();
+        }
+        let (poverty, stress) = (self.wealth().by_building, self.stress().1);
+        let homes = pupils.into_iter().map(|(cell, pupils)| Home {
+            cell,
+            pupils,
+            poor: poverty.get(&cell).map_or(0.0, |it| it.share()),
+            stressed: stress.get(&cell).map_or(0.0, |it| {
+                if it.people > 0.0 {
+                    it.stressed_people / it.people
+                } else {
+                    0.0
+                }
+            }),
+            sick: self.flu.at(cell).sick,
+        });
+        homes.collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::city::CityError;
+
+    fn town(ticks: u64) -> City {
+        let mut city = City::living().ok().unwrap();
+        pass(&mut city, ticks);
+        city
+    }
+
+    fn pass(city: &mut City, ticks: u64) {
+        for _ in 0..ticks {
+            city.step().unwrap();
+        }
+    }
+
+    #[test]
+    fn all_pupils_are_counted_and_some_stay_at_home() {
+        let city = town(600);
+        let all = city.absence();
+        let pupils = city.households().pupils();
+        let count = pupils.values().fold(0.0, |sum, it| sum + it);
+        assert!((all.pupils - count).abs() < 1e-9);
+        assert!(all.present() > 0.6 && all.present() < 0.97);
+        let homes = city.absence_at_home();
+        let away = homes.values().fold(0.0, |sum, it| sum + it.away());
+        assert!((away - all.away()).abs() < 1e-9);
+    }
+
+    #[test]
+    fn who_misses_school_does_not_finish_it() {
+        let mut city = town(600);
+        let present = city.school_attendance().present();
+        assert!(present < 1.0);
+        assert!((city.graduates() - city.schooling().quality * present).abs() < 1e-12);
+        let without = city.absence();
+        city.offer_meals(true);
+        let with = city.absence();
+        assert!(with.present() > without.present());
+        assert!(city.meals_cost() > 0.0);
+        city.follow_attendance();
+        assert_eq!(city.school_attendance().owed(), city.meals_cost());
+        assert_eq!(city.school_attendance().present(), with.present());
+    }
+
+    #[test]
+    fn a_loaded_city_has_the_same_pupils() {
+        let empty = City::starter().ok().unwrap();
+        assert!(empty.saved().city.attendance.is_none());
+        let mut city = town(20);
+        city.offer_meals(true);
+        pass(&mut city, 120);
+        let save = serde_json::to_value(city.saved()).unwrap();
+        assert_eq!(save["attendance"]["meals"], true);
+        let load = |save: &serde_json::Value| City::load(save.to_string().as_bytes());
+        let mut loaded = load(&save).ok().unwrap();
+        pass(&mut city, 120);
+        pass(&mut loaded, 120);
+        let [here, there] = [&city, &loaded].map(|it| serde_json::to_string(&it.saved()).unwrap());
+        assert!(here == there);
+        for (name, value) in [("present", 1.5), ("present", -0.5), ("owed", -1.0)] {
+            let mut save = save.clone();
+            save["attendance"][name] = value.into();
+            assert_eq!(load(&save).err(), Some(CityError::Attendance), "{name}");
+        }
+    }
+}

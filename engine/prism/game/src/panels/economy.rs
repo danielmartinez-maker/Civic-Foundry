@@ -417,6 +417,15 @@ fn account_rows(economy: &Economy) -> Vec<Row> {
         ),
         ("Insolvencies", insolvencies.to_string()),
     ]);
+    if flows.subsidy > 0 {
+        rows.push(("Subsidies", format!("${}", cents(flows.subsidy))));
+    }
+    if flows.emission_tax > 0 {
+        rows.push((
+            "Tax on emissions",
+            format!("${}", cents(flows.emission_tax)),
+        ));
+    }
     if flows.profit_tax > 0 {
         rows.push(("Profit tax", format!("${}", cents(flows.profit_tax))));
     }

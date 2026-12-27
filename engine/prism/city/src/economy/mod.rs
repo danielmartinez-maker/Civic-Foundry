@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::buildings::Buildings;
 use crate::college::know_how;
-use crate::economy::accounts::{Account, Ledger, Verdict, WAGE_PER_JOB, stocked};
+use crate::economy::accounts::{Account, Ledger, Verdict, WAGE_PER_JOB, profit, stocked};
 use crate::economy::firms::{
     Climate, FIRM, FailureReason, Firm, OPENING_SCORE, Premises, is_manufacturer, kind_for,
     opening_score, opportunity, zone_of,
@@ -37,6 +37,7 @@ use crate::economy::orders::{Offer, Order, Orders, Supplier, save_partner};
 use crate::economy::sectors::Profile;
 use crate::economy::stocks::{COMMODITIES, Conditions, price, shop_price};
 use crate::economy::trucks::{Bay, Ending, Shipment, Truck, Trucks, shipment_id, truck_id};
+use crate::emission_tax::EmissionRules;
 use crate::homes::{Address, Incomes};
 use crate::network::Network;
 use crate::planner::Planner;
@@ -44,6 +45,7 @@ use crate::profit_tax::{Forecast, ProfitRate};
 use crate::road_groups::RoadGroups;
 use crate::routes::{Ends, Reach, Route};
 use crate::service_demand::Site;
+use crate::subsidies::{Outlook, Support};
 use crate::zones::ZoneKind;
 
 const TICKS_PER_SHIFT: u64 = 50;
@@ -77,8 +79,9 @@ pub struct EconomyInput {
     /// How well people get around, from 0 to 1.
     pub person_accessibility: f64,
     pub tax_rate: f64,
-    /// What each worker in a factory costs on top in a cycle of work, for filters.
-    pub filter_cost: f64,
+    /// What factories do about dirty air, and pay for it.
+    #[serde(skip)]
+    pub emissions: EmissionRules,
     /// What people earn, which firms pay.
     #[serde(skip)]
     pub incomes: Incomes,
@@ -105,6 +108,8 @@ pub struct Surroundings<'a> {
     pub graduates: [f64; 2],
     /// What firms pay of their profits.
     pub profit_rate: ProfitRate,
+    /// What firms get from the city.
+    pub support: Support,
     /// How much of what a gateway could let in road works allow, by its cell. `None` for
     /// no limit.
     pub import_limits: &'a dyn Fn(usize, f64) -> Option<f64>,
@@ -503,7 +508,7 @@ impl Economy {
             let due = due.filter(|firm| firm.is_open() && firm.formation_tick < tick);
             let due = due.map(|firm| firm.number).collect();
             self.open_firms(input, around);
-            self.settle_firms(due, tick, input.tax_rate, &around.profit_rate);
+            self.settle_firms(due, tick, input.tax_rate, around);
         }
         if is_shift {
             self.fill_jobs(tick, input, around);
@@ -534,6 +539,27 @@ impl Economy {
             forecast.amount += due as f64 / 100.0;
         }
         forecast
+    }
+
+    /// What firms would get with this support if their next books are like the last.
+    pub(crate) fn forecast_subsidies(&self, support: Support) -> Outlook {
+        let mut outlook = Outlook::default();
+        for firm in self.firms.values() {
+            let Some(account) = firm.account.filter(|it| it.settlements > 0) else {
+                continue;
+            };
+            let mut lines = account.last;
+            lines.subsidy = 0;
+            let due = support.due(&lines, firm.kind);
+            if due <= 0 {
+                continue;
+            }
+            let without = profit(&lines);
+            outlook.firms += 1;
+            outlook.amount += due as f64 / 100.0;
+            outlook.rescued += usize::from(without < 0 && without + due >= 0);
+        }
+        outlook
     }
 
     /// Repairs what the roads have changed for firms.
@@ -709,6 +735,7 @@ impl Economy {
             local_demand: local_demand(around.population) * around.visitor_spending,
             tax_rate: input.tax_rate,
             profit_tax: around.profit_rate.deterrence(),
+            subsidy: 0.0,
         };
         let founders = self.firms.values();
         let founders = founders.filter(|firm| firm.status == FirmStatus::Forming);
@@ -730,6 +757,10 @@ impl Economy {
             });
             let firms = self.firms.values();
             let (sector, chance) = opportunity(firm, firms, idle_now, around.population);
+            let climate = Climate {
+                subsidy: around.support.attraction(firm.kind),
+                ..climate
+            };
             if opening_score(&climate, chance) < OPENING_SCORE {
                 continue;
             }
@@ -746,13 +777,8 @@ impl Economy {
         }
     }
 
-    fn settle_firms(
-        &mut self,
-        due: Vec<Number>,
-        tick: u64,
-        tax_rate: f64,
-        profit_rate: &ProfitRate,
-    ) {
+    fn settle_firms(&mut self, due: Vec<Number>, tick: u64, tax_rate: f64, around: &Surroundings) {
+        let (profit_rate, support) = (&around.profit_rate, &around.support);
         for number in due {
             let Some(firm) = self.firms.get_mut(&number) else {
                 continue;
@@ -768,14 +794,18 @@ impl Economy {
                 - values.utility_cost
                 - values.water_cost
                 - values.sewage_cost
+                - values.emission_cost
                 - values.tax_cost
                 - values.logistics_cost
                 - values.shortage_penalty;
+            values.operating_margin += values.wage_cost * support.share_for(firm.kind);
             let settlements = firm.account.map_or(0, |account| account.settlements);
             if values.operating_margin > 0.0 {
                 values.operating_margin *= 1.0 - profit_rate.share_after(settlements);
             }
-            let verdict = self.ledger.settle(firm, &bought, tax_rate, profit_rate);
+            let verdict = self
+                .ledger
+                .settle(firm, &bought, tax_rate, profit_rate, support);
             firm.judge(&values, tick);
             match verdict {
                 Verdict::Insolvent => firm.close(tick, Trouble::Insolvent),
@@ -865,10 +895,12 @@ impl Economy {
                 totals.wholesale_throughput += output.units;
             }
             totals.retail_sales += sales;
-            let filters = if is_manufacturer(firm.kind) {
-                input.filter_cost
+            let (filters, emission_tax) = if is_manufacturer(firm.kind) {
+                let rules = &input.emissions;
+                let places = firm.job_capacity;
+                (rules.filter_cost(places), rules.tax(places))
             } else {
-                0.0
+                (0.0, 0.0)
             };
             let wages = input.incomes.wage_cost(Profile::of(firm.sector()));
             let book = firm.book();
@@ -876,6 +908,7 @@ impl Economy {
             book.utility_cost +=
                 jobs * UTILITIES_PER_JOB * (2.0 - input.utility_ratio.clamp(0.0, 1.0));
             book.utility_cost += jobs * filters;
+            book.emission_cost += jobs * emission_tax;
             book.shortage_penalty += output.missed * PENALTY_PER_MISSED_UNIT;
             book.revenue += sales;
         }
@@ -1798,6 +1831,7 @@ mod supplier_index_tests {
         let costs = vec![1.0; network.carriageways().len()];
         let around = Surroundings {
             profit_rate: ProfitRate::default(),
+            support: Support::default(),
             network: &network,
             groups: &groups,
             road_revision: 0,

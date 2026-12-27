@@ -1609,6 +1609,8 @@ kbd {
 [data-testid="mobility-panel"] .economy-row,
 [data-testid="stress-panel"] .economy-row,
 [data-testid="long-illness"] .economy-row,
+[data-testid="justice"] .economy-row,
+[data-testid="attendance"] .economy-row,
 [data-testid="real-estate-finance-panel"] .economy-row {
   display: grid;
   gap: 1px;
@@ -1621,6 +1623,8 @@ kbd {
 [data-testid="mobility-panel"] .economy-row strong,
 [data-testid="stress-panel"] .economy-row strong,
 [data-testid="long-illness"] .economy-row strong,
+[data-testid="justice"] .economy-row strong,
+[data-testid="attendance"] .economy-row strong,
 [data-testid="real-estate-finance-panel"] .economy-row strong {
   text-align: left;
   font-size: 18px;

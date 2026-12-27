@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod attendance;
 pub mod buildings;
 pub mod cadastre;
 pub mod canonical;
@@ -12,6 +13,7 @@ pub mod cooling_centers;
 pub mod difficulty;
 pub mod economy;
 pub mod elections;
+pub mod emission_tax;
 pub mod error;
 pub mod evictions;
 pub mod festivals;
@@ -25,6 +27,7 @@ pub mod hotels;
 pub mod households;
 pub mod inspections;
 pub mod js_math;
+pub mod justice;
 pub mod libraries;
 pub mod long_illness;
 pub mod math;
@@ -45,11 +48,13 @@ pub mod referendums;
 pub mod rent_assistance;
 pub mod rent_limit;
 pub mod rescue;
+pub mod reversals;
 pub mod sewage_charges;
 pub mod shelters;
 mod spatial;
 pub mod stadium;
 pub mod storm_crews;
+pub mod subsidies;
 pub mod tolls;
 pub mod training;
 pub mod transit;

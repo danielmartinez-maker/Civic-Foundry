@@ -601,6 +601,26 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `LongIllness` in `engine/prism/city/src/long_illness.rs` owns the share of residents in each building who are ill for long, whether the city pays for check-ups, and what it owes for them. `City::follow_illness` brings it the air, stress, parks and doctors of each home at the end of a month; those stay with their own systems. `City::attendance` and `City::future_patients` read it. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+## Mayors who change their mind (POL-08)
+
+`Reversals` in `engine/prism/city/src/reversals.rs` owns what the main rules were at the end of the last month, as numbers, and which of them changed in the last year. Each rule stays with its own system; `City::rules_of_now` reads them all. `City::opinion_among` takes the doubt of voters from their trust, and newspapers write about it. See [Mayors who change their mind](POL08_REVERSALS.md).
+
+## Tax on emissions (ENV-02)
+
+`EmissionTax` in `engine/prism/city/src/emission_tax.rs` owns the rate that factories pay for dirty air and what the treasury has not got yet. `EmissionRules` has that rate and the rule for filters, and decides which factories use filters; both `City::air` and the work of firms ask it, and nothing stores the answer. `Ledger` takes the tax when it settles a firm. See [A tax on emissions](ENV02_EMISSION_TAX.md).
+
+## Subsidies for firms (ECO-04)
+
+`Subsidies` in `engine/prism/city/src/subsidies.rs` owns which firms get a part of their wages from the city, how large it is, and what the treasury has not paid yet. `Ledger` books the money when it settles a firm, from the account of the city to that of the firm, and `City::run_economy` hands the sum to `Subsidies`. See [Subsidies for firms](ECO04_SUBSIDIES.md).
+
+## Going to school (EDU-01)
+
+`Attendance` in `engine/prism/city/src/attendance.rs` owns the share of pupils who are at school, whether the city pays for meals there, and what it owes for them. `City::follow_attendance` brings it the pupils, poverty, stress and flu of each home at the end of a month; those stay with their own systems. `City::graduates` reads it. See [Going to school](EDU01_ATTENDANCE.md).
+
+## Justice (LAW-05)
+
+`Justice` in `engine/prism/city/src/justice.rs` owns what follows for people whom the police caught, how many are in prison, in training or out again, and what the city owes for them. `Emergencies` counts the crimes to which the police came in time, and hands that over in the same tick. `City::find_needs` multiplies the need for police of each building with `Justice::crime`, and nothing else reads it. See [Justice](LAW05_JUSTICE.md).
+
 ## Heritage (LAW-04)
 
 `Heritage` in `engine/prism/city/src/heritage.rs` owns which buildings are protected, since when and until when, and what the city owes for their repairs. `City::clear` and the plan for redevelopment ask it before anyone replaces a building. `City::age_buildings` adds the part of the city to the care of a building, and the settlement pays for it. `HeritageAccess` is worked out for homes nearby and is not saved. See [Heritage](LAW04_HERITAGE.md).
@@ -697,7 +717,7 @@ Nothing stores earthquakes. `Earthquake` in `engine/prism/city/src/earthquakes.r
 
 ## Flu
 
-`Flu` in `engine/prism/city/src/flu.rs` owns the shares of the residents of each building who are ill or immune, whether the city offers vaccinations, and what those cost since the last settlement. When flu comes follows from the seed of the map and the year. `run_service_round` lets it spread, before the needs of buildings are measured; the sick add to the need for healthcare. `City::attendance` tells the economy how many workers are there. Who lives where still belongs to `Households`, and jobs to the firms.
+`Flu` in `engine/prism/city/src/flu.rs` owns the shares of the residents of each building who are ill or immune, whether the city offers vaccinations, what closes while many are ill, and what those cost since the last settlement. When flu comes follows from the seed of the map and the year. `run_service_round` lets it spread, before the needs of buildings are measured; the sick add to the need for healthcare. `City::attendance` tells the economy how many workers are there. Who lives where still belongs to `Households`, and jobs to the firms.
 
 ## City news
 
@@ -713,7 +733,7 @@ Nothing stores earthquakes. `Earthquake` in `engine/prism/city/src/earthquakes.r
 
 ## Undo and redo
 
-`Undo` in `engine/prism/game/src/undo.rs` keeps the save of the city from before each edit with a tool, for a year of the game. Taking an edit back loads that save, and the page replaces its city with the result, as it does for a save that a player opens. It never changes part of a city, so no system has to know how to reverse an edit. Before that it keeps the city of now in the same way, which redo loads. The steps are not saved. See [Undo](UX02_UNDO.md).
+`Undo` in `engine/prism/game/src/undo.rs` keeps the save of the city from before each edit with a tool and each choice in the panels or in the Inspector, for a year of the game. Taking an edit back loads that save, and the page replaces its city with the result, as it does for a save that a player opens. It never changes part of a city, so no system has to know how to reverse an edit. Before that it keeps the city of now in the same way, which redo loads. The steps are not saved. See [Undo](UX02_UNDO.md).
 
 ## City sounds
 

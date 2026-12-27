@@ -9,6 +9,7 @@ use prism_domain::js_math::round;
 
 use super::Inspection;
 use crate::numbers::{fixed, grouped, plain, whole};
+use crate::panels::attendance;
 use crate::panels::weather;
 
 pub fn facility(city: &City, at: usize) -> Inspection {
@@ -183,5 +184,6 @@ fn school(city: &City, school: &Service, operation: &Operation) -> Vec<String> {
             lines.push(format!("Last city education pass: {breakdown}"));
         }
     }
+    lines.push(attendance::at_school(city));
     lines
 }

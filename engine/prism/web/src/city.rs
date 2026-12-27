@@ -11,9 +11,10 @@ use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
-    air, budget, campaign, carbon, climate, difficulty, drought, earthquakes, escape,
-    flood_insurance, floods, flu, goals, grants, inspections, long_illness, opinion, oversight,
-    petitions, protests, reconstruction, referendum, storms, weather,
+    air, attendance, budget, campaign, carbon, climate, difficulty, drought, earthquakes,
+    emission_tax, escape, flood_insurance, floods, flu, goals, grants, inspections, justice,
+    long_illness, opinion, oversight, petitions, protests, reconstruction, referendum, reversals,
+    storms, weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -141,6 +142,7 @@ impl App {
         page::write("[data-grants]", &grants::status(&self.city));
         page::set_hidden(ACCEPT_GRANT, !grants::is_offered(&self.city));
         page::write("[data-oversight]", &oversight::status(&self.city));
+        page::write("[data-reversals]", &reversals::status(&self.city));
         page::write("[data-scandal]", &oversight::scandal(&self.city));
         page::set_hidden(SCANDAL_ANSWERS, !oversight::can_answer(&self.city));
         page::write("[data-petitions]", &petitions::status(&self.city));
@@ -157,6 +159,7 @@ impl App {
         page::write("[data-crew-status]", &storms::crews(&self.city));
         page::write_html("[data-air]", &air::html(&self.city));
         page::write("[data-filters-status]", &air::filters(&self.city));
+        page::write("[data-emission-status]", &emission_tax::status(&self.city));
         page::write_html("[data-earthquakes]", &earthquakes::html(&self.city));
         page::write("[data-safer-status]", &earthquakes::preparation(&self.city));
         page::write(
@@ -174,11 +177,16 @@ impl App {
             &reconstruction::status(&self.city),
         );
         page::write_html("[data-flu]", &flu::html(&self.city));
+        page::write_html("[data-attendance]", &attendance::html(&self.city));
+        page::write("[data-meals-status]", &attendance::meals(&self.city));
+        page::write_html("[data-justice]", &justice::html(&self.city));
+        page::write("[data-sentence-status]", &justice::status(&self.city));
         page::write_html("[data-long-illness]", &long_illness::html(&self.city));
         page::write(
             "[data-checkups-status]",
             &long_illness::checkups(&self.city),
         );
+        page::write("[data-distance-status]", &flu::distance(&self.city));
         page::write("[data-vaccination-status]", &flu::vaccinations(&self.city));
     }
 

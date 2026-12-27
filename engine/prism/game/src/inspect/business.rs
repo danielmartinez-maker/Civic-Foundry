@@ -2,7 +2,7 @@
 
 use prism_city::city::City;
 use prism_city::economy::accounts::{Account, credit_limit, profit};
-use prism_city::economy::firms::Firm;
+use prism_city::economy::firms::{Firm, is_manufacturer};
 use prism_city::economy::labor::Hiring;
 use prism_city::economy::sectors::{Occupation, Profile};
 use prism_city::economy::{FirmReport, SupplierReport};
@@ -10,6 +10,7 @@ use prism_domain::economy::{Commodity, FirmKind, FirmStatus, PartnerKind};
 
 use crate::numbers::{fixed, whole};
 use crate::panels::economy::sector_name;
+use crate::panels::emission_tax;
 
 pub fn lines(city: &City, cell: usize) -> Vec<String> {
     let economy = city.economy();
@@ -20,6 +21,9 @@ pub fn lines(city: &City, cell: usize) -> Vec<String> {
     let mut lines = overview(firm, &report.id, economy.shipments_of(firm));
     if let Some(account) = &firm.account {
         lines.extend(money(firm, account));
+        if is_manufacturer(firm.kind) {
+            lines.extend(emission_tax::at(city, firm));
+        }
     }
     lines.push(capacity(firm));
     if firm.is_open() {
@@ -92,6 +96,10 @@ fn money(firm: &Firm, account: &Account) -> [String; 3] {
         0 => String::new(),
         paid => format!(" · sewage {}", dollars(paid)),
     };
+    let subsidy = match last.subsidy {
+        0 => String::new(),
+        got => format!(" · subsidy {}", dollars(got)),
+    };
     let tax = match last.profit_tax {
         0 => String::new(),
         paid => format!(" · profit tax {}", dollars(paid)),
@@ -105,7 +113,7 @@ fn money(firm: &Firm, account: &Account) -> [String; 3] {
             dollars(credit_limit(firm, account.sector))
         ),
         format!(
-            "Last cycle: revenue {} · goods {} · payroll {} · rent {}{water}{sewage}{tax} · profit {}",
+            "Last cycle: revenue {} · goods {} · payroll {} · rent {}{water}{sewage}{tax}{subsidy} · profit {}",
             dollars(last.revenue),
             dollars(i64::max(0, last.inputs - last.stocked)),
             dollars(last.payroll),
