@@ -118,7 +118,8 @@ pub struct Conditions {
     /// How much more workers get done because of what they learned, from 1. They cannot do
     /// more than a full staff.
     pub know_how: f64,
-    /// How much more the firm makes because of others of its trade nearby, from 1.
+    /// How much more the firm makes because of others of its trade nearby and of
+    /// what the city is known for, from 1.
     pub cluster: f64,
 }
 

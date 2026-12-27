@@ -601,6 +601,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `LongIllness` in `engine/prism/city/src/long_illness.rs` owns the share of residents in each building who are ill for long, whether the city pays for check-ups, and what it owes for them. `City::follow_illness` brings it the air, stress, parks and doctors of each home at the end of a month; those stay with their own systems. `City::attendance` and `City::future_patients` read it. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+## What a city is known for (IDN-04)
+
+`Specialties` in `engine/prism/city/src/specialties.rs` owns how well the city knows each trade, and which one it promotes. `run_city_round` tells it each month how many people work in each trade. The economy asks it when firms work and founders choose. See [What a city is known for](IDN04_SPECIALTIES.md).
+
 ## Clusters of firms (IDN-01)
 
 Nobody owns clusters, as nothing is kept: `engine/prism/city/src/economy/clusters.rs` finds them from the firms that are open. `Economy` asks it how much more a firm makes, and how much a founder is drawn to a trade. Panels and the map ask the same functions. See [Clusters of firms](IDN01_CLUSTERS.md).

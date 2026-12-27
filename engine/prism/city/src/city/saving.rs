@@ -230,6 +230,7 @@ impl City {
             flu: self.flu.saved(self.world.terrain().grid.width),
             reputations: self.saved_reputations(),
             pensions: self.pensions.saved(),
+            specialties: self.specialties.saved(),
             reversals: self.reversals.saved(&self.rules_of_now()),
             emission_tax: self.emission_tax.saved(),
             subsidies: self.subsidies.saved(),

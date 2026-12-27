@@ -48,6 +48,7 @@ pub mod rescue;
 pub mod reversals;
 pub mod rows;
 pub mod sewage;
+pub mod specialties;
 pub mod storms;
 pub mod stress;
 pub mod subsidies;

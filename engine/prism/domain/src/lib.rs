@@ -54,6 +54,7 @@ pub mod reversals;
 pub mod sewage_charges;
 pub mod shelters;
 mod spatial;
+pub mod specialties;
 pub mod stadium;
 pub mod storm_crews;
 pub mod subsidies;

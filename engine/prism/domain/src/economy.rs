@@ -25,7 +25,7 @@ pub enum FirmKind {
 
 /// The lines of business that firms can be in. The game knows more, but no firm can
 /// enter those.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Sector {
     FoodProcessing,

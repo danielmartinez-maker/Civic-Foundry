@@ -98,6 +98,7 @@ pub mod sewage;
 pub mod sewage_charges;
 pub mod shelters;
 pub mod signals;
+pub mod specialties;
 pub mod stadium;
 pub mod storms;
 pub mod stress;

@@ -47,6 +47,7 @@ use crate::profit_tax::{Forecast, ProfitRate};
 use crate::road_groups::RoadGroups;
 use crate::routes::{Ends, Reach, Route};
 use crate::service_demand::Site;
+use crate::specialties::Specialties;
 use crate::subsidies::{Outlook, Support};
 use crate::zones::ZoneKind;
 
@@ -112,6 +113,8 @@ pub struct Surroundings<'a> {
     pub profit_rate: ProfitRate,
     /// What firms get from the city.
     pub support: Support,
+    /// What the city is known for.
+    pub specialties: &'a Specialties,
     /// How much of what a gateway could let in road works allow, by its cell. `None` for
     /// no limit.
     pub import_limits: &'a dyn Fn(usize, f64) -> Option<f64>,
@@ -794,7 +797,9 @@ impl Economy {
                     sector,
                     ..self.place(firm)
                 };
-                clusters::strength(&us, places.iter())
+                let cluster = clusters::strength(&us, places.iter());
+                // A trade can be known without any firm nearby.
+                f64::max(cluster, around.specialties.of(sector))
             };
             let (sector, chance) = opportunity(firm, firms, idle_now, around.population, cluster);
             let climate = Climate {
@@ -928,7 +933,7 @@ impl Economy {
         for firm in self.firms.values_mut().filter(|firm| firm.is_open()) {
             let strength = clusters.get(&firm.number).copied().unwrap_or(0.0);
             let output = firm.work(&Conditions {
-                cluster: clusters::boost(strength),
+                cluster: clusters::boost(strength) * around.specialties.boost(firm.sector()),
                 ..conditions
             });
             let jobs = f64::from(firm.filled_jobs);
@@ -1877,6 +1882,7 @@ mod supplier_index_tests {
         let buildings = Buildings::default();
         let costs = vec![1.0; network.carriageways().len()];
         let around = Surroundings {
+            specialties: &Specialties::default(),
             profit_rate: ProfitRate::default(),
             support: Support::default(),
             network: &network,

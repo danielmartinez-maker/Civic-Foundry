@@ -356,7 +356,8 @@ pub struct Climate {
     pub profit_tax: f64,
     /// How much money from the city draws founders of such a firm, from 0 to 1.
     pub subsidy: f64,
-    /// How good the cluster is that the firm would join, from 0 to 1.
+    /// How good the cluster is that the firm would join, or how well the city knows its
+    /// trade, from 0 to 1.
     pub cluster: f64,
 }
 

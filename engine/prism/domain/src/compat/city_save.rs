@@ -57,6 +57,7 @@ use crate::rescue::SavedRescue;
 use crate::reversals::SavedReversals;
 use crate::sewage_charges::SavedSewageCharges;
 use crate::shelters::SavedShelter;
+use crate::specialties::SavedSpecialties;
 use crate::stadium::SavedStadium;
 use crate::storm_crews::SavedStormCrews;
 use crate::subsidies::SavedSubsidies;
@@ -284,6 +285,9 @@ pub struct SavedCity {
     /// Absent if the city never promised pensions to its staff.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pensions: Option<SavedPensions>,
+    /// Absent if the city is known for no trade and promotes none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub specialties: Option<SavedSpecialties>,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1608,6 +1612,7 @@ pub struct ImportedCity {
     pub flu: Option<SavedFlu>,
     pub reputations: Option<SavedReputations>,
     pub pensions: Option<SavedPensions>,
+    pub specialties: Option<SavedSpecialties>,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -1948,6 +1953,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         flu: save.flu,
         reputations: save.reputations,
         pensions: save.pensions,
+        specialties: save.specialties,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

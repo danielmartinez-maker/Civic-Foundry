@@ -18,7 +18,7 @@ use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
     bonds, budget, elections, emission_tax, flu, inspections, justice, minimum_wage, pensions,
-    profit_tax, rescue, sewage, subsidies, water,
+    profit_tax, rescue, sewage, specialties, subsidies, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -219,6 +219,8 @@ impl App {
         page::set_value("[data-water-price]", &plain(price));
         let price = self.city.sewage_charges().price();
         page::set_value("[data-sewage-price]", &plain(price));
+        let promoted = specialties::choice(self.city.specialties().promoted());
+        page::set_value("[data-promoted]", &promoted);
         let pensions = self.city.pensions();
         let promise = if pensions.is_promised() {
             PROMISED
@@ -414,6 +416,8 @@ impl App {
             self.set_water_price(field);
         } else if field.has_attribute("data-sewage-price") {
             self.set_sewage_price(field);
+        } else if field.has_attribute("data-promoted") {
+            self.promote_trade(field);
         } else if field.has_attribute("data-pensions") {
             self.promise_pensions(field);
         } else if field.has_attribute("data-pension-fund") {
@@ -576,6 +580,16 @@ impl App {
             }
         };
         self.say(text, Mood::Good);
+    }
+
+    fn promote_trade(&mut self, field: &Element) {
+        let Some(sector) = specialties::of_choice(&page::value_of(field)) else {
+            return;
+        };
+        self.city.promote_trade(sector);
+        self.edited();
+        self.show_panel();
+        self.say(&specialties::status(&self.city), Mood::Good);
     }
 
     fn promise_pensions(&mut self, field: &Element) {
