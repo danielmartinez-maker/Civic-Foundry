@@ -2348,6 +2348,28 @@ def check_minimum_wage(game) -> None:
     page.get_by_test_id("tab-housing").click()
 
 
+def check_families(game) -> None:
+    """The city supports families, and players see whom that helps."""
+    page = game.page
+    page.get_by_test_id("tab-housing").click()
+    status = page.get_by_test_id("families-status")
+    expect(status).to_contain_text("Families get nothing for their children.")
+    assert "familyAllowance" not in game.save()
+    families = page.get_by_test_id("families")
+    families.select_option("large")
+    expect(page.locator("#notification")).to_contain_text("Families get $120 a month")
+    effects = page.get_by_test_id("families-effects")
+    is_inside = effects.evaluate("it => it.scrollWidth <= it.clientWidth")
+    assert is_inside, "the effects are wider than the panel"
+    save = game.save()
+    assert save["familyAllowance"] == {"allowance": "large"}, save["familyAllowance"]
+    game.load(save)
+    expect(families).to_have_value("large")
+    families.select_option("none")
+    assert "familyAllowance" not in game.save()
+    page.get_by_test_id("tab-housing").click()
+
+
 def check_evictions(game) -> None:
     """Players choose when owners can evict renters who do not pay."""
     page = game.page
@@ -2949,6 +2971,7 @@ def main() -> None:
         check_rent_assistance(game)
         check_rent_limit(game)
         check_minimum_wage(game)
+        check_families(game)
         check_long_illness(game)
         check_justice(game)
         check_attendance(game)

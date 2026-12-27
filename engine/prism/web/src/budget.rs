@@ -18,8 +18,9 @@ use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
     advertising, bonds, budget, counselors, credit_history, crowds, culture, deadlines, elections,
-    emission_tax, flu, hearings, inspections, justice, minimum_wage, pensions, profit_tax,
-    recruiting, rescue, room_tax, seasons, sewage, specialties, subsidies, tariffs, water,
+    emission_tax, family_allowance, flu, hearings, inspections, justice, minimum_wage, pensions,
+    profit_tax, recruiting, rescue, room_tax, seasons, sewage, specialties, subsidies, tariffs,
+    water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -176,6 +177,7 @@ impl App {
         let is_stronger = self.city.reconstruction().is_stronger();
         page::set_value(REBUILT, if is_stronger { STRONGER } else { "same" });
         page::set_value("[data-minimum-wage]", minimum_wage::choice(&self.city));
+        page::set_value("[data-families]", family_allowance::choice(&self.city));
         page::set_value(
             "[data-rent-limit]",
             match self.city.rent_limit().rise() {
@@ -504,6 +506,8 @@ impl App {
             self.set_rent_assistance(field);
         } else if field.has_attribute("data-rent-limit") {
             self.limit_rents(field);
+        } else if field.has_attribute("data-families") {
+            self.support_families(field);
         } else if field.has_attribute("data-minimum-wage") {
             self.set_minimum_wage(field);
         } else if field.has_attribute("data-evictions") {

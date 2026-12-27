@@ -172,6 +172,7 @@ Current milestone status:
 - Building: **deadlines for permits** — the city decides about private projects in half of the time and pays extra staff. See [Deadlines](docs/LAW06_DEADLINES.md).
 - Work: **skilled newcomers** — if jobs stay open for want of skills, the city can help people who have them to move in. See [Skilled newcomers](docs/EDU04_RECRUITING.md).
 - Education: **tuition fees** — students pay for a part of the college, and fewer of them come. See [Tuition fees](docs/EDU02_TUITION.md).
+- Residents: **family allowance** — families get money for each child, which lifts some of them out of poverty. See [Family allowance](docs/SOC01_FAMILY_ALLOWANCE.md).
 - Housing: **rent assistance** — help renters with low incomes, who then keep more money and can choose better homes. The country pays most of it. See [Rent assistance](docs/SOC05_RENT_ASSISTANCE.md).
 - Housing: **rent limit** — choose how much private owners may raise rents in a year. They repair and build less for it. See [Limits on rents](docs/SOC05_RENT_LIMIT.md).
 - Housing: **minimum wage** — make firms pay people with low incomes more. Fewer are poor, but weak firms close sooner. See [Minimum wages](docs/SOC01_MINIMUM_WAGE.md).

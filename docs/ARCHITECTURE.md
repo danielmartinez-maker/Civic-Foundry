@@ -601,6 +601,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `LongIllness` in `engine/prism/city/src/long_illness.rs` owns the share of residents in each building who are ill for long, whether the city pays for check-ups, and what it owes for them. `City::follow_illness` brings it the air, stress, parks and doctors of each home at the end of a month; those stay with their own systems. `City::attendance` and `City::future_patients` read it. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+## Family allowance (SOC-01)
+
+`FamilyAllowance` in `engine/prism/city/src/family_allowance.rs` owns what families get for a child and what the treasury owes for it. `Incomes` carries the amount to `Households`, which adds it to the income of a month. See [Family allowance](SOC01_FAMILY_ALLOWANCE.md).
+
 ## Tuition fees (EDU-02)
 
 The college in `Training` has a fee. `City` works out who still wants to come, and the settlement gets the upkeep less the fees. See [Tuition fees](EDU02_TUITION.md).

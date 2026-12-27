@@ -7,6 +7,7 @@ use prism_city::college::{COURSES, PLACES, TUITIONS};
 use prism_city::culture::FUNDINGS;
 use prism_city::economy::names::Number;
 use prism_city::evictions::Rule;
+use prism_city::family_allowance::ALLOWANCES;
 use prism_city::festivals::{PRICES, days};
 use prism_city::grants::Ask;
 use prism_city::homes::MinimumWage;
@@ -39,7 +40,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 74] = [
+const EDITS: [(&str, Edit); 75] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -64,6 +65,7 @@ const EDITS: [(&str, Edit); 74] = [
     ("inspections", plan_inspections),
     ("city hall", watch_city_hall),
     ("minimum wage", set_minimum_wage),
+    ("family allowance", support_families),
     ("checkups", offer_checkups),
     ("counselors", pay_counselors),
     ("hearings", hold_hearings),
@@ -473,6 +475,12 @@ fn recruit(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
 fn set_tuition(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let fee = pick(random, &TUITIONS).ok_or("no fee")?;
     city.set_tuition(fee).map_err(refusal)
+}
+
+fn support_families(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let allowance = pick(random, &ALLOWANCES).ok_or("no allowance")?;
+    city.support_families(allowance);
+    Ok(())
 }
 
 fn offer_checkups(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {

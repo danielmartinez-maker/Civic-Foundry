@@ -218,6 +218,8 @@ impl Room {
 pub struct Incomes {
     /// How much more those with low incomes earn because of the minimum wage, from 0.
     raise: f64,
+    /// What families get each month for each child, in dollars.
+    for_child: f64,
 }
 
 impl Incomes {
@@ -228,7 +230,22 @@ impl Incomes {
             Some(MinimumWage::TwentyPercent) => 0.2,
             Some(MinimumWage::ThirtyPercent) => 0.3,
         };
-        Self { raise }
+        Self {
+            raise,
+            for_child: 0.0,
+        }
+    }
+
+    pub(crate) fn and_for_each_child(self, dollars: f64) -> Self {
+        Self {
+            for_child: dollars,
+            ..self
+        }
+    }
+
+    /// What families get for so many children in a month.
+    pub(crate) fn for_children(&self, count: f64) -> f64 {
+        self.for_child * count
     }
 
     /// What work brings people of a band, compared to a city without a minimum wage.

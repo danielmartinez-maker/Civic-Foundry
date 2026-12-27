@@ -238,6 +238,7 @@ impl City {
             research: self.research.saved(),
             culture: self.culture.saved(),
             deadlines: self.deadlines.saved(),
+            family_allowance: self.family_allowance.saved(),
             advertising: self.advertising.saved(),
             credit_history: self.credit_history.saved(),
             winter_market: self.winter_market,

@@ -23,6 +23,7 @@ pub mod elections;
 pub mod emission_tax;
 pub mod error;
 pub mod evictions;
+pub mod family_allowance;
 pub mod festivals;
 pub mod flood_barriers;
 pub mod flood_insurance;

@@ -763,6 +763,19 @@
             <p class="legend" data-minimum-wage-status data-testid="minimum-wage-status"></p>
             <div data-minimum-wage-effects data-testid="minimum-wage-effects"></div>
           </section>
+          <section class="economy-summary" aria-label="Family allowance"><h3>Family allowance</h3>
+            <p class="legend">Families get money each month for each child. They are poor less often and can save more.</p>
+            <label class="field-row">
+              <span>Each child</span>
+              <select data-families data-testid="families">
+                <option value="none" selected>Nothing</option>
+                <option value="small">$60 a month</option>
+                <option value="large">$120 a month</option>
+              </select>
+            </label>
+            <p class="legend" data-families-status data-testid="families-status"></p>
+            <div data-families-effects data-testid="families-effects"></div>
+          </section>
           <section class="economy-summary" aria-label="Evictions"><h3>Evictions</h3>
             <p class="legend">Renters without savings fall behind with their rent. Courts decide a tenth of all cases each month. Those who lose their home need one that they can pay, or a bed in a shelter, or they leave the city.</p>
             <label class="field-row">
