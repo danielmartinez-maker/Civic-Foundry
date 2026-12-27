@@ -26,10 +26,14 @@ use crate::grants::SavedGrants;
 use crate::heritage::SavedHeritage;
 use crate::hotels::SavedHotels;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
+use crate::inspections::SavedInspections;
 use crate::js_math::MAX_SAFE_INTEGER;
 use crate::libraries::SavedLibrary;
+use crate::long_illness::SavedLongIllness;
+use crate::minimum_wage::MinimumWage;
 use crate::mobility::SavedMobility;
 use crate::obstructions::{SavedObstructions, SavedWear};
+use crate::oversight::SavedOversight;
 use crate::parking::SavedParking;
 use crate::petitions::SavedPetitions;
 use crate::press::SavedPress;
@@ -264,9 +268,15 @@ pub struct SavedCity {
         skip_serializing_if = "std::ops::Not::not"
     )]
     pub has_factory_filters: bool,
+    /// Absent if firms can pay what they want.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_wage: Option<MinimumWage>,
     /// Absent if crews never stood by in storms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storm_crews: Option<SavedStormCrews>,
+    /// Absent before the first month ends, and without check-ups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub long_illness: Option<SavedLongIllness>,
     /// Absent if nobody is ill or immune, and nobody is vaccinated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flu: Option<SavedFlu>,
@@ -285,6 +295,12 @@ pub struct SavedCity {
     /// Absent if no disaster hurt anybody or started a fire yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub casualties: Option<SavedCasualties>,
+    /// Absent if there never was fraud or anybody who looked for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oversight: Option<SavedOversight>,
+    /// Absent if there never were inspectors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inspections: Option<SavedInspections>,
     /// Absent if there never was one and none is planned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub festivals: Option<SavedFestivals>,
@@ -900,6 +916,12 @@ pub struct Settlement {
     /// What the region paid for low emissions. Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub climate_revenue: f64,
+    /// Fines of owners who did not repair their buildings. Absent if there were none.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub fine_revenue: f64,
+    /// What an official took, a part of the operating cost. Absent if it was nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub unexplained_cost: f64,
     /// What the city paid the region for high emissions, a part of the operating cost.
     /// Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
@@ -1555,13 +1577,17 @@ pub struct ImportedCity {
     pub difficulty: Difficulty,
     pub is_saving_water: bool,
     pub has_factory_filters: bool,
+    pub minimum_wage: Option<MinimumWage>,
     pub storm_crews: Option<SavedStormCrews>,
     pub flu: Option<SavedFlu>,
+    pub long_illness: Option<SavedLongIllness>,
     pub goals: Option<SavedGoals>,
     pub grants: Option<SavedGrants>,
     pub petitions: Option<SavedPetitions>,
     pub protests: Option<SavedProtests>,
     pub casualties: Option<SavedCasualties>,
+    pub inspections: Option<SavedInspections>,
+    pub oversight: Option<SavedOversight>,
     pub festivals: Option<SavedFestivals>,
     pub stadium: Option<SavedStadium>,
     pub training: Option<SavedTraining>,
@@ -1885,13 +1911,17 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         difficulty: save.difficulty,
         is_saving_water: save.is_saving_water,
         has_factory_filters: save.has_factory_filters,
+        minimum_wage: save.minimum_wage,
         storm_crews: save.storm_crews,
         flu: save.flu,
+        long_illness: save.long_illness,
         goals: save.goals,
         grants: save.grants,
         petitions: save.petitions,
         protests: save.protests,
         casualties: save.casualties,
+        inspections: save.inspections,
+        oversight: save.oversight,
         festivals: save.festivals,
         stadium: save.stadium,
         training: save.training,
