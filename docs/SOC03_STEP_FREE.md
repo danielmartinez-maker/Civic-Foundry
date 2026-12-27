@@ -2,7 +2,7 @@
 
 Not everybody can use steps. The city can build ramps, lifts and low curbs at streets, stops and public buildings, so that more people get to work.
 
-**What it changes.** A part of the workers cannot get to work, because of streets, traffic and distances. With ramps and lifts everywhere, a fifth of them can. In a city where everybody gets to work already, nothing changes. More workers fill more jobs, and firms make more.
+**What it changes.** For every 100 workers who get to work without ramps and lifts, 105 do with them everywhere. Bad roads, traffic and long ways still keep the others at home. In a city where everybody gets to work already, nothing changes. More workers fill more jobs, and firms make more.
 
 **How long it takes.** 40 months for all of the city. Each part helps as soon as it is done.
 

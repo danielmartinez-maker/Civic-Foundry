@@ -11,8 +11,9 @@ const UPKEEP: f64 = 0.2;
 const BUILT: f64 = 0.025;
 /// The share that breaks in a month if nobody takes care of it.
 const BROKEN: f64 = 0.01;
-/// The share of those who cannot get to work now who can if all is done.
-pub const HELPED: f64 = 0.2;
+/// How many more get to work if all is done, for each one who does without. Bad roads and
+/// long ways stay as they are.
+pub const HELPED: f64 = 0.05;
 /// Many small steps never add up exactly.
 const CLOSE: f64 = 1e-9;
 
@@ -69,7 +70,7 @@ impl StepFree {
         if self.done == 0.0 {
             return access;
         }
-        access + clamp01(1.0 - access) * HELPED * self.done
+        access.max((access * (1.0 + HELPED * self.done)).min(1.0))
     }
 
     /// What it costs this month in a city with so many residents, if the city cares.
@@ -130,14 +131,14 @@ mod tests {
     }
 
     #[test]
-    fn a_part_of_those_who_stay_at_home_gets_out() {
+    fn a_few_more_get_to_work() {
         let mut ways = StepFree::default();
         assert_eq!(ways.helped(0.7), 0.7);
         ways.build(true);
         for _ in 0..40 {
             ways.pass_month(1.0);
         }
-        assert!((ways.helped(0.7) - 0.76).abs() < 1e-12);
+        assert!((ways.helped(0.7) - 0.735).abs() < 1e-12);
         assert_eq!(ways.helped(1.0), 1.0);
     }
 
