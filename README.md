@@ -168,6 +168,7 @@ Current milestone status:
 - Health: **early warning of the flu** — a laboratory finds the flu earlier, so that schools close and clinics vaccinate in time. See [Early warning](docs/HLT06_EARLY_WARNING.md).
 - Visitors: **advertising for the city** — people outside hear what the city is known for, and more of them come. See [Advertising](docs/IDN03_ADVERTISING.md).
 - Region: **bargaining over grants** — ask for more money and do more for it, or take more time and get less. See [Bargaining](docs/POL07_BARGAINING.md).
+- Visitors: **crowds** — too many guests for the size of the city bother those who live near hotels, and the city can limit the rooms. See [Crowds](docs/TOU05_CROWDS.md).
 - Housing: **rent assistance** — help renters with low incomes, who then keep more money and can choose better homes. The country pays most of it. See [Rent assistance](docs/SOC05_RENT_ASSISTANCE.md).
 - Housing: **rent limit** — choose how much private owners may raise rents in a year. They repair and build less for it. See [Limits on rents](docs/SOC05_RENT_LIMIT.md).
 - Housing: **minimum wage** — make firms pay people with low incomes more. Fewer are poor, but weak firms close sooner. See [Minimum wages](docs/SOC01_MINIMUM_WAGE.md).

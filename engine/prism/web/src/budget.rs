@@ -17,9 +17,9 @@ use prism_domain::flu::Distance;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
-    advertising, bonds, budget, counselors, credit_history, culture, elections, emission_tax, flu,
-    hearings, inspections, justice, minimum_wage, pensions, profit_tax, rescue, room_tax, seasons,
-    sewage, specialties, subsidies, tariffs, water,
+    advertising, bonds, budget, counselors, credit_history, crowds, culture, elections,
+    emission_tax, flu, hearings, inspections, justice, minimum_wage, pensions, profit_tax, rescue,
+    room_tax, seasons, sewage, specialties, subsidies, tariffs, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -221,6 +221,8 @@ impl App {
         page::set_value("[data-hearings]", if are_held { "held" } else { "none" });
         let reach = self.city.advertising().reach();
         page::set_value("[data-advertising]", advertising::name(reach));
+        let limit = self.city.hotels().room_limit();
+        page::set_value("[data-room-limit]", &limit.to_string());
         let is_held = self.city.has_winter_market();
         page::set_value(
             "[data-winter-market]",
@@ -302,6 +304,7 @@ impl App {
         page::write("[data-room-tax-status]", &room_tax::status(city));
         page::write_html("[data-seasons]", &seasons::html(city));
         page::write("[data-winter-market-status]", &seasons::market(city));
+        page::write("[data-crowds]", &crowds::status(city));
         page::write("[data-advertising-status]", &advertising::status(city));
         page::write("[data-pension-status]", &pensions::status(city));
         page::write("[data-subsidy-status]", &subsidies::status(city));
@@ -517,6 +520,8 @@ impl App {
             self.hold_winter_market(field);
         } else if field.has_attribute("data-advertising") {
             self.advertise(field);
+        } else if field.has_attribute("data-room-limit") {
+            self.limit_rooms(field);
         } else if field.has_attribute("data-culture") {
             self.fund_culture(field);
         } else if field.has_attribute("data-counselors") {
@@ -730,6 +735,18 @@ impl App {
         self.edited();
         self.show_bonds();
         self.say(advertising::chosen(reach), Mood::Good);
+    }
+
+    fn limit_rooms(&mut self, field: &Element) {
+        let Ok(limit) = page::value_of(field).parse() else {
+            return;
+        };
+        if self.city.limit_rooms(limit).is_err() {
+            return;
+        }
+        self.edited();
+        self.show_bonds();
+        self.say(&crowds::chosen(limit), Mood::Good);
     }
 
     fn hold_winter_market(&mut self, field: &Element) {

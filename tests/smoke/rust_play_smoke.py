@@ -2532,6 +2532,26 @@ def check_advertising() -> None:
         expect(status).to_contain_text("It costs $2,800 a month")
 
 
+def check_crowds() -> None:
+    """A limit on rooms is kept, and the panel tells how crowded the city is."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-budget").click()
+        limit = page.get_by_test_id("room-limit")
+        crowds = page.get_by_test_id("crowds")
+        expect(crowds).to_contain_text("more than 10 guests for 100 residents")
+        assert "hotels" not in game.save()
+        limit.select_option("50")
+        expect(page.locator("#notification")).to_contain_text("50% of their rooms at most")
+        save = game.save()
+        assert save["hotels"]["roomLimit"] == 50, save["hotels"]
+        game.load(save)
+        expect(limit).to_have_value("50")
+        limit.select_option("100")
+        assert "hotels" not in game.save()
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -2906,6 +2926,7 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_crowds()
     check_advertising()
     check_laboratory()
     check_credit_history()

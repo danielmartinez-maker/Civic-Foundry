@@ -11,6 +11,7 @@ use prism_city::festivals::{PRICES, days};
 use prism_city::grants::Ask;
 use prism_city::homes::MinimumWage;
 use prism_city::hotels::HOTELS;
+use prism_city::hotels::LIMITS;
 use prism_city::inspections::{Strictness, Visits};
 use prism_city::justice::Sentence;
 use prism_city::libraries::HOURS;
@@ -38,7 +39,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 70] = [
+const EDITS: [(&str, Edit); 71] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -69,6 +70,7 @@ const EDITS: [(&str, Edit); 70] = [
     ("research", fund_research),
     ("winter market", hold_winter_market),
     ("culture", fund_culture),
+    ("room limit", limit_rooms),
     ("bargain", bargain),
     ("advertising", advertise),
     ("laboratory", run_laboratory),
@@ -448,6 +450,11 @@ fn advertise(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
 fn bargain(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let ask = pick(random, &[Ask::Money, Ask::Time]).ok_or("no ask")?;
     city.bargain(ask).map(|_| ()).map_err(refusal)
+}
+
+fn limit_rooms(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let limit = pick(random, &LIMITS).ok_or("no limit")?;
+    city.limit_rooms(limit).map_err(refusal)
 }
 
 fn offer_checkups(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {

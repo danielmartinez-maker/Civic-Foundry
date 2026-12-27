@@ -14,6 +14,7 @@ pub mod climate;
 pub mod clusters;
 pub mod counselors;
 pub mod credit_history;
+pub mod crowds;
 pub mod culture;
 pub mod difficulty;
 pub mod drought;

@@ -88,6 +88,7 @@ impl City {
         let salience = press.salience(self.tick);
         let parks = self.park_access();
         let air = self.air();
+        let annoyed = self.annoyed_districts();
         let mut homes: BTreeMap<usize, Tally> = BTreeMap::new();
         let mut people = 0.0;
         let mut last: Option<(Home, Satisfaction)> = None;
@@ -103,7 +104,7 @@ impl City {
             last = Some((home, satisfaction));
             let cell = home.address.cell;
             let tally = homes.entry(cell).or_insert_with(|| {
-                let swing = places.by_cell[cell].map_or(0.0, |it| swings[it]);
+                let swing = places.by_cell[cell].map_or(0.0, |it| swings[it] - annoyed[it]);
                 Tally::during(ballot, swing + trust, salience)
             });
             tally.add(adults, (home.band, kind), &satisfaction);

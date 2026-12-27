@@ -250,6 +250,8 @@
 
 **Bargaining** — asking the region once to change the offer of a grant: more money for more, or more time for less.
 
+**Crowds** — more guests than 10 for 100 residents, which those who live near hotels mind.
+
 **Flood insurance** — a monthly premium of the city, for which insurers repair buildings after floods.
 
 **Rebuilding** — repairs by the city of what a flood or an earthquake damaged and nobody insured. Rebuilt buildings can be stronger, so that the next disaster takes less from them.

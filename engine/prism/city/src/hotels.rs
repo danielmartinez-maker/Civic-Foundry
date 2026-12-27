@@ -23,6 +23,9 @@ const STAY: usize = 2;
 pub const USUAL_TAX: u32 = 2;
 /// What the city can choose.
 pub const TAXES: [u32; 6] = [0, 1, 2, 4, 6, 8];
+/// How many percent of their rooms hotels can rent out at most, as the city chooses.
+pub const LIMITS: [u32; 3] = [ALL_ROOMS, 75, 50];
+const ALL_ROOMS: u32 = 100;
 /// Nobody pays so many dollars more than usual.
 const TOO_MUCH: f64 = 10.0;
 /// Visitors who want to come in a round for each sight if all works well.
@@ -103,11 +106,17 @@ impl Hotel {
         self.guests.iter().sum()
     }
 
-    /// Guests who still fit in once those leave who came first.
-    fn room(&self) -> u32 {
+    /// Guests who still fit in once those leave who came first, if hotels rent out so many
+    /// percent of their rooms.
+    fn room(&self, limit: u32) -> u32 {
         let staying: u32 = self.guests[..STAY - 1].iter().sum();
-        self.kind.definition().capacity - staying
+        rooms(self.kind, limit).saturating_sub(staying)
     }
+}
+
+/// How many can stay in a hotel at once if it rents out so many percent of its rooms.
+fn rooms(kind: HotelKind, limit: u32) -> u32 {
+    kind.definition().capacity * limit / ALL_ROOMS
 }
 
 /// All hotels, by cell, and the tax that the treasury has not got yet.
@@ -116,6 +125,7 @@ pub struct Hotels {
     by_cell: BTreeMap<usize, Hotel>,
     collected: f64,
     room_tax: u32,
+    room_limit: u32,
 }
 
 impl Default for Hotels {
@@ -124,6 +134,7 @@ impl Default for Hotels {
             by_cell: BTreeMap::new(),
             collected: 0.0,
             room_tax: USUAL_TAX,
+            room_limit: ALL_ROOMS,
         }
     }
 }
@@ -131,6 +142,10 @@ impl Default for Hotels {
 /// A tax that the city cannot choose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NoSuchTax;
+
+/// A limit that the city cannot choose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoSuchLimit;
 
 /// How many want to come with this tax, as a share of those who would for the usual one.
 pub fn willingness(room_tax: u32) -> f64 {
@@ -168,7 +183,12 @@ impl Hotels {
             buildings,
             collected,
             room_tax,
+            room_limit,
         } = saved.unwrap_or_default();
+        let room_limit = room_limit.unwrap_or(ALL_ROOMS);
+        if !LIMITS.contains(&room_limit) {
+            return Err(InvalidHotels);
+        }
         let room_tax = room_tax.unwrap_or(USUAL_TAX);
         if !collected.is_finite() || collected < 0.0 || !TAXES.contains(&room_tax) {
             return Err(InvalidHotels);
@@ -197,6 +217,7 @@ impl Hotels {
             by_cell,
             collected,
             room_tax,
+            room_limit,
         })
     }
 
@@ -212,7 +233,22 @@ impl Hotels {
             buildings: buildings.collect(),
             collected: self.collected,
             room_tax: (self.room_tax != USUAL_TAX).then_some(self.room_tax),
+            room_limit: (self.room_limit != ALL_ROOMS).then_some(self.room_limit),
         })
+    }
+
+    /// How many percent of their rooms hotels rent out at most.
+    pub fn room_limit(&self) -> u32 {
+        self.room_limit
+    }
+
+    /// Guests who are there already stay as long as they wanted to.
+    pub(crate) fn limit_rooms(&mut self, percent: u32) -> Result<(), NoSuchLimit> {
+        if !LIMITS.contains(&percent) {
+            return Err(NoSuchLimit);
+        }
+        self.room_limit = percent;
+        Ok(())
     }
 
     /// What a guest pays each round, in dollars.
@@ -256,7 +292,7 @@ impl Hotels {
     /// How many can stay in the city.
     pub fn capacity(&self) -> u32 {
         let all = self.by_cell.values();
-        all.map(|it| it.kind.definition().capacity).sum()
+        all.map(|it| rooms(it.kind, self.room_limit)).sum()
     }
 
     /// Lets a round pass in a hotel: guests pay their tax, those who came first leave, and
@@ -266,7 +302,7 @@ impl Hotels {
             return Turnover::default();
         };
         self.collected += f64::from(self.room_tax) * f64::from(hotel.guests());
-        let came = wanting.min(hotel.room());
+        let came = wanting.min(hotel.room(self.room_limit));
         let left = hotel.guests[STAY - 1];
         hotel.guests.rotate_right(1);
         hotel.guests[0] = came;

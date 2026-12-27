@@ -159,6 +159,7 @@ mod college;
 mod compensation;
 mod counselors;
 mod credit_history;
+mod crowds;
 mod culture;
 mod difficulty;
 pub mod droughts;
