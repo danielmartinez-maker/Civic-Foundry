@@ -44,6 +44,8 @@ pub struct Sources<'a> {
     world: &'a World,
     /// From 0 for a usual year to 1 for the worst drought.
     dryness: f64,
+    /// What deep wells add to each plant, in units.
+    wells: u64,
     has_channel: Vec<bool>,
 }
 
@@ -52,8 +54,15 @@ impl<'a> Sources<'a> {
         Self {
             world,
             dryness,
+            wells: 0,
             has_channel: channel_cells(world.hydrology()),
         }
+    }
+
+    /// The same, with so many units from deep wells at each plant.
+    #[must_use]
+    pub fn with_wells(self, wells: u64) -> Self {
+        Self { wells, ..self }
     }
 
     /// The best intake near a cell. Lakes and rivers come before channels, then
@@ -211,7 +220,7 @@ pub fn plan(
                     let made = intake.pump_limit_units.min(*left);
                     *left -= made;
                     made
-                })
+                }) + sources.wells
             };
             production[group] += made;
             available[group] += plant.stored_water + made;

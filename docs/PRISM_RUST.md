@@ -194,6 +194,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Deadlines for permits | `city/src/deadlines.rs`, `city/src/city/deadlines.rs`, `domain/src/deadlines.rs`, `game/src/panels/deadlines.rs` | None. Only this game has it; see [Deadlines](LAW06_DEADLINES.md) |
 | Skilled newcomers | `city/src/city/recruiting.rs`, `city/src/college.rs`, `game/src/panels/recruiting.rs` | None. Only this game has it; see [Skilled newcomers](EDU04_RECRUITING.md) |
 | Apprentices | `city/src/city/apprentices.rs`, `city/src/college.rs`, `game/src/panels/apprentices.rs` | None. Only this game has it; see [Apprentices](ECO05_APPRENTICES.md) |
+| Ground water and deep wells | `city/src/groundwater.rs`, `city/src/city/groundwater.rs`, `domain/src/groundwater.rs`, `game/src/panels/groundwater.rs` | None. Only this game has it; see [Ground water](ENV03_GROUNDWATER.md) |
 | Tuition fees | `city/src/college.rs`, `city/src/city/college.rs`, `game/src/inspect/college.rs` | None. Only this game has it; see [Tuition fees](EDU02_TUITION.md) |
 | Family allowance | `city/src/family_allowance.rs`, `city/src/city/family_allowance.rs`, `domain/src/family_allowance.rs`, `game/src/panels/family_allowance.rs` | None. Only this game has it; see [Family allowance](SOC01_FAMILY_ALLOWANCE.md) |
 | Lights in parks | `city/src/city/park_lights.rs`, `game/src/panels/park_lights.rs` | None. Only this game has it; see [Lights in parks](PUB01_PARK_LIGHTS.md) |

@@ -613,6 +613,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 The college in `Training` has a fee. `City` works out who still wants to come, and the settlement gets the upkeep less the fees. See [Tuition fees](EDU02_TUITION.md).
 
+## Ground water (ENV-03)
+
+`Groundwater` in `engine/prism/city/src/groundwater.rs` owns how much there is and whether water plants pump it. `Sources` hands what wells bring to the plan of the water supply. The depth of ground water in the terrain is something else: it says how deep one can dig. See [Ground water](ENV03_GROUNDWATER.md).
+
 ## Apprentices (ECO-05)
 
 `Training` in `engine/prism/city/src/college.rs` also owns whether the city pays for apprentices, and counts those who are done with the graduates. The last report of the labor market says how many can learn. See [Apprentices](ECO05_APPRENTICES.md).

@@ -2659,6 +2659,26 @@ def check_park_lights() -> None:
         assert "parkLights" not in game.save()
 
 
+def check_wells() -> None:
+    """Water plants pump ground water, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        wells = page.get_by_test_id("wells")
+        status = page.get_by_test_id("wells-status")
+        expect(status).to_contain_text("Ground water: 100%.")
+        assert "groundwater" not in game.save()
+        wells.select_option("deep")
+        expect(page.locator("#notification")).to_contain_text("Water plants pump ground water.")
+        save = game.save()
+        assert save["groundwater"] == {"hasWells": True, "level": 1}, save["groundwater"]
+        game.load(save)
+        expect(wells).to_have_value("deep")
+        wells.select_option("none")
+        assert "groundwater" not in game.save()
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -3034,6 +3054,7 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_wells()
     check_park_lights()
     check_recruiting()
     check_deadlines()

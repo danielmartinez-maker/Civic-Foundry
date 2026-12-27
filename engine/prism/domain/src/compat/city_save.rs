@@ -33,6 +33,7 @@ use crate::flood_insurance::SavedFloodInsurance;
 use crate::flu::SavedFlu;
 use crate::goals::SavedGoals;
 use crate::grants::SavedGrants;
+use crate::groundwater::SavedGroundwater;
 use crate::hearings::SavedHearings;
 use crate::heritage::SavedHeritage;
 use crate::hotels::SavedHotels;
@@ -338,6 +339,9 @@ pub struct SavedCity {
     /// Absent if families get nothing for their children.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub family_allowance: Option<SavedFamilyAllowance>,
+    /// Absent if the ground water is full and nobody pumps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub groundwater: Option<SavedGroundwater>,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1676,6 +1680,7 @@ pub struct ImportedCity {
     pub advertising: Option<SavedAdvertising>,
     pub deadlines: Option<SavedDeadlines>,
     pub family_allowance: Option<SavedFamilyAllowance>,
+    pub groundwater: Option<SavedGroundwater>,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -2030,6 +2035,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         advertising: save.advertising,
         deadlines: save.deadlines,
         family_allowance: save.family_allowance,
+        groundwater: save.groundwater,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

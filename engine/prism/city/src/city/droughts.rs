@@ -28,6 +28,16 @@ impl City {
         self.drought().map_or(0.0, |it| it.dryness)
     }
 
+    /// Where plants get water if it is as dry as that.
+    pub(super) fn sources(&self, dryness: f64) -> Sources<'_> {
+        let sources = Sources::of(&self.world, dryness);
+        if self.groundwater().has_wells() {
+            sources.with_wells(self.groundwater().units())
+        } else {
+            sources
+        }
+    }
+
     /// Whether everyone has to save water.
     pub fn is_saving_water(&self) -> bool {
         self.is_saving_water
@@ -41,7 +51,7 @@ impl City {
     pub fn water_outlook(&self, dryness: Option<f64>) -> WaterOutlook {
         let dryness = dryness.unwrap_or_else(|| self.dryness());
         let consumers = self.consumers();
-        let sources = Sources::of(&self.world, dryness);
+        let sources = self.sources(dryness);
         let pass = water::plan(&self.utilities, &self.road_groups, &sources, &consumers);
         WaterOutlook {
             makes: pass.production_units,
