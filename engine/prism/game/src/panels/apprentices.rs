@@ -3,12 +3,16 @@
 use prism_city::city::City;
 use prism_city::city::apprentices::PRICE;
 
+use super::recruiting::UNCOUNTED;
 use super::rows::money;
 use crate::numbers::fixed;
 
 pub fn status(city: &City) -> String {
     let count = city.apprentices();
     let are_paid = city.has_apprentices();
+    if city.economy().labor_report().is_none() {
+        return UNCOUNTED.to_owned();
+    }
     if count <= 0.0 {
         return "Nobody could learn a trade now: that takes workers who know one.".to_owned();
     }
@@ -40,7 +44,11 @@ mod tests {
 
     #[test]
     fn players_read_how_many_would_learn_and_for_how_much() {
-        let empty = City::starter().ok().unwrap();
+        let mut empty = City::starter().ok().unwrap();
+        assert_eq!(status(&empty), UNCOUNTED);
+        for _ in 0..50 {
+            empty.step().ok().unwrap();
+        }
         assert!(status(&empty).starts_with("Nobody could learn"));
         let mut city = City::living().ok().unwrap();
         for _ in 0..150 {
