@@ -40,7 +40,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 76] = [
+const EDITS: [(&str, Edit); 77] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -76,6 +76,7 @@ const EDITS: [(&str, Edit); 76] = [
     ("tuition", set_tuition),
     ("deadlines", set_deadlines),
     ("park lights", light_parks),
+    ("refinancing", refinance),
     ("room limit", limit_rooms),
     ("bargain", bargain),
     ("advertising", advertise),
@@ -487,6 +488,13 @@ fn support_families(city: &mut City, random: &mut SeededRandom, _: usize) -> Out
 fn light_parks(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
     city.light_parks(!city.has_park_lights());
     Ok(())
+}
+
+/// Asks for a lower rate for one of the bonds.
+fn refinance(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let numbers: Vec<_> = city.bonds().list().iter().map(|it| it.number).collect();
+    let number = pick(random, &numbers).ok_or("no bond")?;
+    city.refinance(number).map(|_| ()).map_err(refusal)
 }
 
 fn offer_checkups(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {

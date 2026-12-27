@@ -355,6 +355,16 @@ impl App {
                 self.tell(result.map_err(bonds::why_not_repaid));
                 page::focus("[data-bond-amount]");
             }
+            "refinance-bond" => {
+                let number = button.get_attribute("data-bond");
+                let Some(number) = number.and_then(|it| it.parse().ok()) else {
+                    return true;
+                };
+                let result = self.city.refinance(number);
+                let result = result.map(|it| bonds::refinanced(number, &it));
+                self.tell(result.map_err(|why| bonds::why_not_refinanced(&self.city, why)));
+                page::focus("[data-bond-amount]");
+            }
             "accept-rescue" => {
                 let result = self.city.accept_rescue();
                 let result = result.map(|it| format!("The region lends ${}.", grouped(it, 0, 0)));

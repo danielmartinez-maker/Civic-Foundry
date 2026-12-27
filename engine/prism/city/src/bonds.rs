@@ -28,6 +28,8 @@ const MONTHS_OF_INCOME: f64 = 24.0;
 const TERM_PREMIUMS: [f64; TERMS.len()] = [0.0, 0.005, 0.01];
 /// What the rate rises by if the city borrows all it can.
 const FULL_DEBT_PREMIUM: f64 = 0.03;
+/// What lenders ask to change the rate of a bond, as a share of what the city owes on it.
+const REFINANCING_FEE: f64 = 0.01;
 /// No city ever paid this much.
 const HIGHEST_RATE: f64 = 0.2;
 
@@ -75,6 +77,25 @@ pub enum BondRefusal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RepayRefusal {
     NoBond,
+    InsufficientFunds,
+}
+
+/// What a lower rate for a bond would change.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Refinancing {
+    pub rate: f64,
+    pub fee: f64,
+    /// What the city pays less until the bond is paid back, after the fee.
+    pub saved: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefinancingRefusal {
+    NoBond,
+    /// Nobody would lend to the city.
+    Lenders(BondRefusal),
+    /// The fee is more than the city would save.
+    NotCheaper,
     InsufficientFunds,
 }
 
@@ -135,6 +156,26 @@ impl Bond {
         let part = level_payment(self.balance, self.rate, f64::from(self.months_left));
         f64::min(cents(part), owed)
     }
+}
+
+/// What lenders ask of a city that will owe this much, for a bond with one of the `TERMS`.
+fn rate_of(
+    owed: f64,
+    months: u32,
+    settlement: &Settlement,
+    history: &CreditHistory,
+) -> Result<f64, BondRefusal> {
+    let term = TERMS.iter().position(|&it| it == months);
+    let term = term.ok_or(BondRefusal::Term)?;
+    if settlement.unpaid_operating_cost > 0.0 || settlement.unpaid_debt_service > 0.0 {
+        return Err(BondRefusal::MissedPayments);
+    }
+    let share = owed / (limit(settlement) * history.limit());
+    if share > 1.0 {
+        return Err(BondRefusal::Limit);
+    }
+    let premiums = TERM_PREMIUMS[term] + FULL_DEBT_PREMIUM * share + history.premium();
+    Ok(interest_rate(settlement) + premiums)
 }
 
 /// What the city still owes on a bond after a default.
@@ -226,20 +267,10 @@ impl Bonds {
         if !(amount >= LEAST && amount.is_finite() && amount.fract() == 0.0) {
             return Err(BondRefusal::Amount);
         }
-        let term = TERMS.iter().position(|&it| it == months);
-        let term = term.ok_or(BondRefusal::Term)?;
-        if settlement.unpaid_operating_cost > 0.0 || settlement.unpaid_debt_service > 0.0 {
-            return Err(BondRefusal::MissedPayments);
-        }
+        let rate = rate_of(self.owed() + amount, months, settlement, history)?;
         if self.list.len() >= MOST_BONDS {
             return Err(BondRefusal::TooMany);
         }
-        let share = (self.owed() + amount) / (limit(settlement) * history.limit());
-        if share > 1.0 {
-            return Err(BondRefusal::Limit);
-        }
-        let premiums = TERM_PREMIUMS[term] + FULL_DEBT_PREMIUM * share + history.premium();
-        let rate = interest_rate(settlement) + premiums;
         let bond = Bond {
             number: 0,
             principal: amount,
@@ -265,6 +296,32 @@ impl Bonds {
             months: offer.months,
             months_left: offer.months,
         });
+    }
+
+    /// What it would change to give a bond the rate of today. The rest stays as it is.
+    pub(crate) fn refinancing(
+        &self,
+        number: u32,
+        settlement: &Settlement,
+        history: &CreditHistory,
+    ) -> Result<Refinancing, RefinancingRefusal> {
+        let bond = self.list.iter().find(|it| it.number == number);
+        let bond = bond.ok_or(RefinancingRefusal::NoBond)?;
+        let rate = rate_of(self.owed(), bond.months, settlement, history);
+        let rate = rate.map_err(RefinancingRefusal::Lenders)?;
+        let fee = cents(bond.balance * REFINANCING_FEE);
+        let less = bond.payment() - Bond { rate, ..*bond }.payment();
+        let saved = less * f64::from(bond.months_left) - fee;
+        if saved <= 0.0 {
+            return Err(RefinancingRefusal::NotCheaper);
+        }
+        Ok(Refinancing { rate, fee, saved })
+    }
+
+    pub(crate) fn refinance(&mut self, number: u32, offer: &Refinancing) {
+        for bond in self.list.iter_mut().filter(|it| it.number == number) {
+            bond.rate = offer.rate;
+        }
     }
 
     /// Forgets a bond that is paid back. Returns what the city owed on it.
