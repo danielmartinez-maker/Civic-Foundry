@@ -26,6 +26,7 @@ use prism_world::terrain_generator::Preset;
 use prism_world::world::{GroundHistory, Origin, World, WorldError};
 use serde::{Deserialize, Serialize};
 
+use crate::attendance::{Attendance, InvalidAttendance};
 use crate::bonds::{
     BOND_ISSUE, BondRefusal, Bonds, EARLY_REPAYMENT, InvalidBonds, Offer, RepayRefusal,
 };
@@ -130,6 +131,7 @@ pub use saving::watershed_name;
 use saving::{MapOrigin, Papers};
 
 pub mod air;
+mod attendance;
 mod batteries;
 mod breakdowns;
 pub mod building;
@@ -330,6 +332,8 @@ pub enum CityError {
     LongIllness = 59,
     /// Fewer than no people in prison or in training, or an impossible bill for them.
     Justice = 60,
+    /// More pupils at school than there are, or an impossible bill for their meals.
+    Attendance = 61,
 }
 
 impl From<P2AError> for CityError {
@@ -656,6 +660,12 @@ impl From<InvalidGrants> for CityError {
     }
 }
 
+impl From<InvalidAttendance> for CityError {
+    fn from(_: InvalidAttendance) -> Self {
+        Self::Attendance
+    }
+}
+
 impl From<InvalidJustice> for CityError {
     fn from(_: InvalidJustice) -> Self {
         Self::Justice
@@ -926,6 +936,7 @@ pub struct City {
     public_homes: PublicHomes,
     flu: Flu,
     justice: Justice,
+    school_attendance: Attendance,
     long_illness: LongIllness,
     goals: Goals,
     grants: Grants,
@@ -1119,6 +1130,7 @@ impl City {
         let rent_limit = RentLimit::load(saved.rent_limit, grid, saved.land.tick)?;
         let flu = Flu::load(saved.flu, &world)?;
         let justice = Justice::load(saved.justice)?;
+        let school_attendance = Attendance::load(saved.attendance)?;
         let long_illness = LongIllness::load(saved.long_illness, &world)?;
         let goals = Goals::load(saved.goals, saved.land.tick)?;
         let grants = Grants::load(saved.grants, saved.land.tick)?;
@@ -1289,6 +1301,7 @@ impl City {
             public_homes,
             flu,
             justice,
+            school_attendance,
             long_illness,
             goals,
             grants,
@@ -2233,6 +2246,7 @@ impl City {
                 + self.flu.settle()
                 + self.long_illness.settle()
                 + self.justice.settle()
+                + self.school_attendance.settle()
                 + self.reconstruction.settle()
                 + self.rent_assistance.settle()
                 + self.stadium_upkeep()

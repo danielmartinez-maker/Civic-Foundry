@@ -132,6 +132,7 @@ Current milestone status:
 - Politics: **city hall** — officials can take money of the city. Auditors or newspapers find out, and the mayor admits or denies it. See [Fraud, scandals and oversight](docs/POL06_OVERSIGHT.md).
 - Health: **long-term illness** — dirty air, stress and age make people ill for long. Doctors nearby and check-ups help. See [Long-term illness](docs/HLT02_LONG_ILLNESS.md).
 - Law: **justice** — choose between a warning, prison, and work and training for those whom the police catch. See [Justice](docs/LAW05_JUSTICE.md).
+- Schools: **attendance** — poverty, stress and flu keep pupils at home, and free meals bring them back. See [Going to school](docs/EDU01_ATTENDANCE.md).
 - Politics: **referendums** — after a lost election, ask voters to allow higher taxes or new bonds. They look at the city, at the services they miss and at how much you ask for.
 - Politics: **newspapers** — two papers write about the city each month. Voters care more about what they read, and reporters look for what you kept secret. See [Newspapers](docs/MED01_NEWSPAPERS.md).
 - People: **stress** — expensive homes, debts, missing work and loud streets weigh on households; parks and libraries help. See [Household stress](docs/SOC04_STRESS.md).

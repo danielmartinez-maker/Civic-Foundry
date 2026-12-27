@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod attendance;
 pub mod buildings;
 pub mod cadastre;
 pub mod canonical;

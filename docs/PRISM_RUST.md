@@ -176,6 +176,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Minimum wage | `city/src/city/minimum_wage.rs`, `city/src/homes.rs`, `domain/src/minimum_wage.rs`, `game/src/panels/minimum_wage.rs` | None. Only this game has it; see [Minimum wages](SOC01_MINIMUM_WAGE.md) |
 | Long-term illness | `city/src/long_illness.rs`, `city/src/city/long_illness.rs`, `domain/src/long_illness.rs`, `game/src/panels/long_illness.rs` | None. Only this game has it; see [Long-term illness](HLT02_LONG_ILLNESS.md) |
 | Justice | `city/src/justice.rs`, `city/src/city/justice.rs`, `domain/src/justice.rs`, `game/src/panels/justice.rs` | None. Only this game has it; see [Justice](LAW05_JUSTICE.md) |
+| Going to school | `city/src/attendance.rs`, `city/src/city/attendance.rs`, `domain/src/attendance.rs`, `game/src/panels/attendance.rs` | None. Only this game has it; see [Going to school](EDU01_ATTENDANCE.md) |
 | Heritage (only this game has that) | `city/src/heritage.rs`, `city/src/city/heritage.rs`, `city/src/redevelopment.rs`, `city/src/city/renewal.rs`, `domain/src/heritage.rs`, `game/src/inspect/heritage.rs` | none |
 | Cities without money (only this game has that) | `city/src/rescue.rs`, `city/src/city/rescue.rs`, `city/src/bonds.rs`, `domain/src/rescue.rs`, `game/src/panels/rescue.rs` | none |
 | Newspapers (only this game has that) | `city/src/press.rs`, `city/src/city/press.rs`, `city/src/opinion.rs`, `domain/src/press.rs`, `game/src/panels/press.rs` | none |

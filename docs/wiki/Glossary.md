@@ -232,6 +232,8 @@
 
 **Sentence** — what follows for somebody whom the police caught: a warning, prison, or work and training.
 
+**Attendance** — the share of all pupils who are at school on a usual day.
+
 **Heritage** — old buildings that the city protects, so that nobody replaces them.
 
 **Opponent** — somebody who stands against the mayor in the next election and calls for what the city is worst at.

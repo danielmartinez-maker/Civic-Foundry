@@ -95,6 +95,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Long-term illness.** `longIllness` has `buildings`, with the place `x` and `y` of each residential building and the share `ill` of its residents, from 0 to 1. `lostWork` is the share of all work that was not done because of it at the end of the last month, from 0 to 1. `checkups` is there if the city pays for them, and `owed` has the dollars for them that it has not paid yet. A save is invalid if a place is not on land, a place comes twice, a share is not from 0 to 1, or `owed` is not a number or below 0. Without the field, 5% of all residents are ill until the next month ends. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+<a id="attendance"></a>
+
+**Going to school.** `attendance` has `present`, the share of all pupils who were at school on a usual day of the last month, from 0 to 1. `meals` is there if the city pays for free meals at schools, and `owed` has the dollars for them that it has not paid yet. A save is invalid if `present` is not from 0 to 1, or `owed` is not a number or below 0. Without the field, all pupils are there until the next month ends. See [Going to school](EDU01_ATTENDANCE.md).
+
 <a id="justice"></a>
 
 **Justice.** `justice` has `sentence`, which is `warning`, `prison` or `training`: what follows for people whom the police catch from now on. `held` and `trained` are the numbers of people in prison and in training, `settled` those who found a better life after training, and `bitter` those who came out of prison worse than before. They can be fractions. `owed` has the dollars for prison and training that the city has not paid yet. A save is invalid if one of the numbers is not a number or below 0. Without the field, everyone gets a warning and nobody is held. See [Justice](LAW05_JUSTICE.md).

@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use crate::attendance::SavedAttendance;
 use crate::buildings::{Building, SavedLotBuilding};
 use crate::cadastre::types::CadastralSnapshot;
 use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
@@ -272,6 +273,9 @@ pub struct SavedCity {
     /// Absent if crews never stood by in storms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storm_crews: Option<SavedStormCrews>,
+    /// Absent before the first month with pupils ends, and without free meals.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attendance: Option<SavedAttendance>,
     /// Absent as long as everyone who is caught gets away with a warning.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub justice: Option<SavedJustice>,
@@ -1571,6 +1575,7 @@ pub struct ImportedCity {
     pub minimum_wage: Option<MinimumWage>,
     pub storm_crews: Option<SavedStormCrews>,
     pub flu: Option<SavedFlu>,
+    pub attendance: Option<SavedAttendance>,
     pub justice: Option<SavedJustice>,
     pub long_illness: Option<SavedLongIllness>,
     pub goals: Option<SavedGoals>,
@@ -1905,6 +1910,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         minimum_wage: save.minimum_wage,
         storm_crews: save.storm_crews,
         flu: save.flu,
+        attendance: save.attendance,
         justice: save.justice,
         long_illness: save.long_illness,
         goals: save.goals,

@@ -197,6 +197,8 @@ impl App {
             "[data-vaccinations]",
             if is_offered { OFFERED } else { "none" },
         );
+        let has_meals = self.city.school_attendance().has_meals();
+        page::set_value("[data-meals]", if has_meals { OFFERED } else { "none" });
         page::set_value("[data-sentence]", justice::choice(&self.city));
         let is_offered = self.city.long_illness().has_checkups();
         page::set_value("[data-checkups]", if is_offered { OFFERED } else { "none" });
@@ -422,6 +424,8 @@ impl App {
             self.rule_evictions(field);
         } else if field.has_attribute("data-vaccinations") {
             self.set_vaccinations(field);
+        } else if field.has_attribute("data-meals") {
+            self.set_meals(field);
         } else if field.has_attribute("data-sentence") {
             self.set_sentence(field);
         } else if field.has_attribute("data-checkups") {
@@ -529,6 +533,19 @@ impl App {
             "Clinics and hospitals vaccinate people each autumn and winter."
         } else {
             "The city no longer pays for vaccinations."
+        };
+        self.say(text, Mood::Good);
+    }
+
+    fn set_meals(&mut self, field: &Element) {
+        let offered = page::value_of(field) == OFFERED;
+        self.city.offer_meals(offered);
+        self.edited();
+        self.show_mood();
+        let text = if offered {
+            "All pupils get a free meal at school."
+        } else {
+            "The city no longer pays for meals at schools."
         };
         self.say(text, Mood::Good);
     }

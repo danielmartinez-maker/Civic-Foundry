@@ -2201,6 +2201,26 @@ def check_rent_limit(game) -> None:
     page.get_by_test_id("tab-housing").click()
 
 
+def check_attendance(game) -> None:
+    """Players see which pupils stay at home, and pay for meals at schools."""
+    page = game.page
+    page.get_by_test_id("tab-city").click()
+    expect(page.get_by_test_id("attendance")).to_contain_text("on a usual day")
+    meals = page.get_by_test_id("meals")
+    status = page.get_by_test_id("meals-status")
+    expect(status).to_contain_text("They would cost $")
+    meals.select_option("offered")
+    expect(page.locator("#notification")).to_contain_text("a free meal at school")
+    expect(status).to_contain_text("Meals cost $")
+    save = game.save()
+    assert save["attendance"]["meals"] is True
+    game.load(save)
+    expect(meals).to_have_value("offered")
+    meals.select_option("none")
+    expect(status).to_contain_text("They would cost $")
+    page.get_by_test_id("tab-city").click()
+
+
 def check_justice(game) -> None:
     """Players choose what follows for those whom the police catch, and see what it does."""
     page = game.page
@@ -2489,6 +2509,7 @@ def main() -> None:
         check_minimum_wage(game)
         check_long_illness(game)
         check_justice(game)
+        check_attendance(game)
         check_evictions(game)
         check_breakdowns(game)
         check_saves(game)

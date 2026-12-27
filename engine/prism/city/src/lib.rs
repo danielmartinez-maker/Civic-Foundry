@@ -1,6 +1,7 @@
 //! A whole city: its world, and the systems that run on it.
 
 pub mod air;
+pub mod attendance;
 pub mod batteries;
 pub mod best_use;
 pub mod bonds;

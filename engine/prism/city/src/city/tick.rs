@@ -70,6 +70,7 @@ impl City {
             self.change_incomes(tick, TICKS_PER_MONTH);
             self.follow_illness();
             self.follow_justice();
+            self.follow_attendance();
             // People read the papers before they vote.
             self.print_newspapers(tick);
             self.hold_election(tick);
@@ -139,11 +140,11 @@ impl City {
         self.travel_report.person_accessibility
     }
 
-    /// How many of those who study can graduate, from 0 to 1. Without pupils there are no
-    /// schools to learn at.
+    /// How many of those who study can graduate, from 0 to 1: as many as schools can teach
+    /// well, and are there. Without pupils there are no schools to learn at.
     pub(super) fn graduates(&self) -> f64 {
         if self.schooling.pupils > 0.0 {
-            self.schooling.quality
+            self.schooling.quality * self.school_attendance.present()
         } else {
             0.0
         }

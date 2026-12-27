@@ -1,6 +1,7 @@
 //! Panels as HTML, from `src/ui/`.
 
 pub mod air;
+pub mod attendance;
 pub mod bonds;
 pub mod budget;
 pub mod campaign;
