@@ -194,6 +194,7 @@ pub mod on_street;
 mod opinion;
 mod outlook;
 mod oversight;
+pub mod park_lights;
 mod parking;
 mod passes;
 mod pensions;
@@ -1127,6 +1128,8 @@ pub struct City {
     family_allowance: FamilyAllowance,
     /// Whether the city holds a market each winter.
     winter_market: bool,
+    /// Whether parks have light at night.
+    park_lights: bool,
     specialties: Specialties,
     pensions: Pensions,
     reputations: Reputations,
@@ -1524,6 +1527,7 @@ impl City {
             deadlines: Deadlines::load(saved.deadlines)?,
             family_allowance: FamilyAllowance::load(saved.family_allowance)?,
             winter_market: saved.winter_market,
+            park_lights: saved.park_lights,
             specialties,
             pensions,
             reputations,
@@ -1988,6 +1992,13 @@ impl City {
         let crime = self.crime();
         for needs in &mut needs {
             needs.police *= crime;
+        }
+        if let Some(light) = self.light_at_night() {
+            for (needs, site) in needs.iter_mut().zip(sites) {
+                if site.definition.zone == ZoneKind::Residential {
+                    needs.police *= light(site.cell);
+                }
+            }
         }
         needs
     }
@@ -2512,7 +2523,7 @@ impl City {
                 + self.auditors_cost()
                 + self.books_cost(),
             transit: input.transit_cost,
-            parks: self.parks.operating_cost(),
+            parks: self.parks.operating_cost() + self.lights_cost(),
             climate_charge: climate.charge,
             pensions: pensions.cost(),
             saved_wages: pensions.saved,

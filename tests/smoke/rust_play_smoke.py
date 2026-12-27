@@ -2620,6 +2620,26 @@ def check_recruiting() -> None:
         expect(recruiting).to_have_value("help")
 
 
+def check_park_lights() -> None:
+    """The city lights its parks, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        lights = page.get_by_test_id("park-lights")
+        status = page.get_by_test_id("park-lights-status")
+        expect(status).to_contain_text("There are no parks yet.")
+        assert "parkLights" not in game.save()
+        lights.select_option("lit")
+        expect(page.locator("#notification")).to_contain_text("Parks have light at night.")
+        save = game.save()
+        assert save["parkLights"] is True
+        game.load(save)
+        expect(lights).to_have_value("lit")
+        lights.select_option("none")
+        assert "parkLights" not in game.save()
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -2995,6 +3015,7 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_park_lights()
     check_recruiting()
     check_deadlines()
     check_crowds()

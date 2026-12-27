@@ -95,6 +95,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Long-term illness.** `longIllness` has `buildings`, with the place `x` and `y` of each residential building and the share `ill` of its residents, from 0 to 1. `lostWork` is the share of all work that was not done because of it at the end of the last month, from 0 to 1. `checkups` is there if the city pays for them, and `owed` has the dollars for them that it has not paid yet. A save is invalid if a place is not on land, a place comes twice, a share is not from 0 to 1, or `owed` is not a number or below 0. Without the field, 5% of all residents are ill until the next month ends. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+<a id="park-lights"></a>
+
+**Lights in parks.** `parkLights` is `true` if parks have light at night, and absent if not. See [Lights in parks](PUB01_PARK_LIGHTS.md).
+
 <a id="family-allowance"></a>
 
 **Family allowance.** `familyAllowance` has the `allowance`, `none`, `small` or `large`, and what is `owed` for it since the last settlement, absent for nothing. A negative amount, or a field that says nothing, makes a save invalid. See [Family allowance](SOC01_FAMILY_ALLOWANCE.md).

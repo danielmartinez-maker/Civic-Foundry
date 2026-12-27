@@ -242,6 +242,7 @@ impl City {
             advertising: self.advertising.saved(),
             credit_history: self.credit_history.saved(),
             winter_market: self.winter_market,
+            park_lights: self.park_lights,
             chronicle: self.chronicle.saved(),
             reversals: self.reversals.saved(&self.rules_of_now()),
             emission_tax: self.emission_tax.saved(),
