@@ -2552,6 +2552,26 @@ def check_crowds() -> None:
         assert "hotels" not in game.save()
 
 
+def check_deadlines() -> None:
+    """The city sets deadlines for permits, and the save keeps them."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        deadlines = page.get_by_test_id("deadlines")
+        status = page.get_by_test_id("deadlines-status")
+        expect(status).to_contain_text("Extra staff would cost $250 for each.")
+        assert "deadlines" not in game.save()
+        deadlines.select_option("half")
+        expect(page.locator("#notification")).to_contain_text("in half of the time")
+        save = game.save()
+        assert save["deadlines"] == {"areSet": True}, save["deadlines"]
+        game.load(save)
+        expect(deadlines).to_have_value("half")
+        deadlines.select_option("none")
+        assert "deadlines" not in game.save()
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -2926,6 +2946,7 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_deadlines()
     check_crowds()
     check_advertising()
     check_laboratory()

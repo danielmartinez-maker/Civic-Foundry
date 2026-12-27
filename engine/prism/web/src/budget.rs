@@ -17,7 +17,7 @@ use prism_domain::flu::Distance;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
-    advertising, bonds, budget, counselors, credit_history, crowds, culture, elections,
+    advertising, bonds, budget, counselors, credit_history, crowds, culture, deadlines, elections,
     emission_tax, flu, hearings, inspections, justice, minimum_wage, pensions, profit_tax, rescue,
     room_tax, seasons, sewage, specialties, subsidies, tariffs, water,
 };
@@ -217,6 +217,8 @@ impl App {
         page::set_value("[data-sentence]", justice::choice(&self.city));
         let is_offered = self.city.long_illness().has_checkups();
         page::set_value("[data-checkups]", if is_offered { OFFERED } else { "none" });
+        let are_set = self.city.deadlines().are_set();
+        page::set_value("[data-deadlines]", if are_set { "half" } else { "none" });
         let are_held = self.city.hearings().are_held();
         page::set_value("[data-hearings]", if are_held { "held" } else { "none" });
         let reach = self.city.advertising().reach();
@@ -514,6 +516,8 @@ impl App {
             self.set_sentence(field);
         } else if field.has_attribute("data-checkups") {
             self.set_checkups(field);
+        } else if field.has_attribute("data-deadlines") {
+            self.set_deadlines(field);
         } else if field.has_attribute("data-hearings") {
             self.hold_hearings(field);
         } else if field.has_attribute("data-winter-market") {
@@ -717,6 +721,14 @@ impl App {
         self.edited();
         self.show_mood();
         self.say(&justice::rule(sentence), Mood::Good);
+    }
+
+    fn set_deadlines(&mut self, field: &Element) {
+        let are_set = page::value_of(field) == "half";
+        self.city.set_deadlines(are_set);
+        self.edited();
+        self.show_mood();
+        self.say(deadlines::chosen(are_set), Mood::Good);
     }
 
     fn hold_hearings(&mut self, field: &Element) {

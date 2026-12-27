@@ -45,6 +45,7 @@ use crate::counselors::{Counselors, InvalidCounselors};
 use crate::coverage::{Access, Classes, Streets, access, schooling};
 use crate::credit_history::{CreditHistory, InvalidCreditHistory};
 use crate::culture::{Culture, InvalidCulture};
+use crate::deadlines::{Deadlines, InvalidDeadlines};
 use crate::demand::{DemandInput, demand};
 use crate::developers::{Developers, InvalidDevelopers};
 use crate::difficulty::Difficulty;
@@ -161,6 +162,7 @@ mod counselors;
 mod credit_history;
 mod crowds;
 mod culture;
+mod deadlines;
 mod difficulty;
 pub mod droughts;
 pub mod earthquakes;
@@ -397,6 +399,8 @@ pub enum CityError {
     CreditHistory = 75,
     /// Advertising that nobody or more than everybody has heard of.
     Advertising = 76,
+    /// Impossible bills of deadlines for permits, or a field that says nothing.
+    Deadlines = 77,
 }
 
 impl From<P2AError> for CityError {
@@ -795,6 +799,12 @@ impl From<InvalidAdvertising> for CityError {
     }
 }
 
+impl From<InvalidDeadlines> for CityError {
+    fn from(_: InvalidDeadlines) -> Self {
+        Self::Deadlines
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1102,6 +1112,7 @@ pub struct City {
     culture: Culture,
     credit_history: CreditHistory,
     advertising: Advertising,
+    deadlines: Deadlines,
     /// Whether the city holds a market each winter.
     winter_market: bool,
     specialties: Specialties,
@@ -1498,6 +1509,7 @@ impl City {
             culture,
             credit_history: CreditHistory::load(saved.credit_history)?,
             advertising: Advertising::load(saved.advertising)?,
+            deadlines: Deadlines::load(saved.deadlines)?,
             winter_market: saved.winter_market,
             specialties,
             pensions,
@@ -2464,6 +2476,7 @@ impl City {
                 + self.long_illness.settle()
                 + self.counselors.settle()
                 + self.hearings.settle()
+                + self.deadlines.settle()
                 + self.justice.settle()
                 + self.school_attendance.settle()
                 + self.subsidies.settle()

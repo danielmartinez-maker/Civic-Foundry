@@ -237,6 +237,7 @@ impl City {
             hearings: self.hearings.saved(),
             research: self.research.saved(),
             culture: self.culture.saved(),
+            deadlines: self.deadlines.saved(),
             advertising: self.advertising.saved(),
             credit_history: self.credit_history.saved(),
             winter_market: self.winter_market,

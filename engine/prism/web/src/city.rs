@@ -13,9 +13,9 @@ use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
     air, appeals, attendance, budget, campaign, carbon, chronicle, climate, counselors, culture,
-    difficulty, drought, earthquakes, emission_tax, escape, flood_insurance, floods, flu, goals,
-    grants, hearings, inspections, justice, long_illness, opinion, oversight, petitions, protests,
-    reconstruction, referendum, reputation, reversals, storms, weather,
+    deadlines, difficulty, drought, earthquakes, emission_tax, escape, flood_insurance, floods,
+    flu, goals, grants, hearings, inspections, justice, long_illness, opinion, oversight,
+    petitions, protests, reconstruction, referendum, reputation, reversals, storms, weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -194,6 +194,7 @@ impl App {
         page::write("[data-sentence-status]", &justice::status(&self.city));
         page::write_html("[data-chronicle]", &chronicle::html(&self.city));
         page::write("[data-hearings-status]", &hearings::status(&self.city));
+        page::write("[data-deadlines-status]", &deadlines::status(&self.city));
         page::write("[data-culture-status]", &culture::status(&self.city));
         page::write_html("[data-traditions]", &culture::html(&self.city));
         page::write("[data-counselors-status]", &counselors::status(&self.city));

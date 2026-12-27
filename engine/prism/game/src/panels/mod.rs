@@ -16,6 +16,7 @@ pub mod counselors;
 pub mod credit_history;
 pub mod crowds;
 pub mod culture;
+pub mod deadlines;
 pub mod difficulty;
 pub mod drought;
 pub mod earthquakes;

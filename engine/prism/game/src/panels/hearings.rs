@@ -26,10 +26,15 @@ pub fn status(city: &City) -> String {
         percent(HEARD.angry),
         percent(USUAL.angry)
     );
+    let longer = if city.deadlines().are_set() {
+        "half a month"
+    } else {
+        "1 month"
+    };
     let hearings = city.hearings();
     let Some(from) = hearings.trusted_from() else {
         return format!(
-            "{waiting} for a permit now. With hearings, new projects would wait 1 month longer, and each hearing would cost the city {}. After {}, {calm}.",
+            "{waiting} for a permit now. With hearings, new projects would wait {longer} longer, and each hearing would cost the city {}. After {}, {calm}.",
             money(PRICE),
             months(TRUST_TICKS)
         );
@@ -40,7 +45,7 @@ pub fn status(city: &City) -> String {
         format!("In {}, {calm}.", months(from - city.tick))
     };
     format!(
-        "{waiting} for a permit now. New ones wait 1 month longer than without hearings. {effect} Not paid yet: {}.",
+        "{waiting} for a permit now. New ones wait {longer} longer than without hearings. {effect} Not paid yet: {}.",
         money(hearings.owed())
     )
 }
@@ -64,7 +69,12 @@ mod tests {
         let offer = status(&city);
         assert!(offer.contains(" for a permit now. With hearings, new projects"));
         assert!(offer.contains("cost the city $300. After 3 months, people march only after 5 angry months, not 3, and if fewer than 30% approve of the city, not 35%."), "{offer}");
+        assert!(offer.contains("wait 1 month longer"));
+        city.set_deadlines(true);
+        assert!(status(&city).contains("wait half a month longer"));
         city.hold_hearings(true);
+        assert!(status(&city).contains("New ones wait half a month longer"));
+        city.set_deadlines(false);
         assert!(status(&city).contains("In 3 months, people march only"));
         for _ in 0..TRUST_TICKS {
             city.step().ok().unwrap();

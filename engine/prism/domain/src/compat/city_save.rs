@@ -19,6 +19,7 @@ use crate::cooling_centers::SavedCoolingCenters;
 use crate::counselors::SavedCounselors;
 use crate::credit_history::SavedCreditHistory;
 use crate::culture::SavedCulture;
+use crate::deadlines::SavedDeadlines;
 use crate::difficulty::Difficulty;
 use crate::economy::{Employment, SavedAccounts, SavedEconomy, SavedUnemployment};
 use crate::elections::{SavedCampaign, SavedElection, SavedOpponent};
@@ -327,6 +328,9 @@ pub struct SavedCity {
     /// Absent if nobody has heard of the city through advertising, and there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub advertising: Option<SavedAdvertising>,
+    /// Absent if the city has no deadlines for permits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadlines: Option<SavedDeadlines>,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1662,6 +1666,7 @@ pub struct ImportedCity {
     pub culture: Option<SavedCulture>,
     pub credit_history: Option<SavedCreditHistory>,
     pub advertising: Option<SavedAdvertising>,
+    pub deadlines: Option<SavedDeadlines>,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -2013,6 +2018,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         culture: save.culture,
         credit_history: save.credit_history,
         advertising: save.advertising,
+        deadlines: save.deadlines,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

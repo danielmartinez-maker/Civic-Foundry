@@ -16,6 +16,7 @@ pub mod cooling_centers;
 pub mod counselors;
 pub mod credit_history;
 pub mod culture;
+pub mod deadlines;
 pub mod difficulty;
 pub mod economy;
 pub mod elections;
