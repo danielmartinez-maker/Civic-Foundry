@@ -45,7 +45,10 @@ pub fn html(city: &City) -> String {
     };
     let rows = known.iter().take(SHOWN).map(|&(sector, value)| {
         let gain = percent(value * GAIN);
-        let value = format!("{}, {gain} more output", renown(value));
+        let value = match gain.as_str() {
+            "0%" => renown(value).to_owned(),
+            _ => format!("{}, {gain} more output", renown(value)),
+        };
         Row::new(sector_name(sector), value)
     });
     format!(
@@ -84,7 +87,8 @@ mod tests {
         for _ in 0..600 {
             city.step().ok().unwrap();
         }
-        assert!(html(&city).contains(" more output"));
+        let text = html(&city);
+        assert!(text.contains("<strong>First steps</strong>") && !text.contains(" 0% more"));
         let sector = city.specialties().known()[0].0;
         city.promote_trade(Some(sector));
         assert!(status(&city).contains("learns twice as fast"));

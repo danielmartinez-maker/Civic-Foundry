@@ -95,6 +95,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Long-term illness.** `longIllness` has `buildings`, with the place `x` and `y` of each residential building and the share `ill` of its residents, from 0 to 1. `lostWork` is the share of all work that was not done because of it at the end of the last month, from 0 to 1. `checkups` is there if the city pays for them, and `owed` has the dollars for them that it has not paid yet. A save is invalid if a place is not on land, a place comes twice, a share is not from 0 to 1, or `owed` is not a number or below 0. Without the field, 5% of all residents are ill until the next month ends. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+<a id="appeals"></a>
+
+**Petitions of firms.** `appeals` has `open`, if there is one: the `wish` (`profitTax`, `propertyTax` or `utilities`), how many `firms` ask, the `target` from 0 to 1, the tick `until` which the mayor has time, and `isPromised`, only if the mayor promised it. `remembered` has at most three answers of the last year, the oldest first: `wish`, `tick`, `ending` as in `petitions`, and `envy`, how much residents missed when firms got lower taxes, only if it is above 0. Fewer than four firms, other times than the end of a month or later than the mayor could have, ticks in the future and `envy` for anything else make a save invalid. The field is absent if it would be empty, and firms of an older city remember nothing. See [Petitions of firms](POL04_FIRMS.md).
+
 <a id="specialties"></a>
 
 **What a city is known for.** `specialties` has how well the city knows each trade, `known`, as numbers above 0 and up to 1, and the trade that it has `promoted`. Trades have the names that firms have in saves, but `retail` and `hospitality` make a save invalid here. The field is absent if it would be empty, and an older city starts without it. See [What a city is known for](IDN04_SPECIALTIES.md).

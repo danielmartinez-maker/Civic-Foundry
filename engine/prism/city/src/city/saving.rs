@@ -231,6 +231,7 @@ impl City {
             reputations: self.saved_reputations(),
             pensions: self.pensions.saved(),
             specialties: self.specialties.saved(),
+            appeals: self.appeals.saved(),
             reversals: self.reversals.saved(&self.rules_of_now()),
             emission_tax: self.emission_tax.saved(),
             subsidies: self.subsidies.saved(),

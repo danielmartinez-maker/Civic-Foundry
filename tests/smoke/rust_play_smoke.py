@@ -2374,6 +2374,29 @@ def check_profit_tax(game) -> None:
     page.get_by_test_id("tab-budget").click()
 
 
+def check_appeals() -> None:
+    """Firms ask for a lower tax, and remember the answer."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-budget").click()
+        page.get_by_test_id("profit-tax").select_option("0.2")
+        page.get_by_test_id("tab-economy").click()
+        appeals = page.get_by_test_id("appeals")
+        expect(appeals).to_contain_text("Firms ask for nothing now.")
+        game.step(250)
+        expect(appeals).to_contain_text("firms ask for a profit tax of 12% at most")
+        page.locator('[data-action="promise-appeal"]').click()
+        expect(appeals).to_contain_text("You promised firms")
+        save = game.save()
+        assert save["appeals"]["open"]["isPromised"] is True
+        page.get_by_test_id("tab-budget").click()
+        page.get_by_test_id("profit-tax").select_option("0.1")
+        page.get_by_test_id("tab-economy").click()
+        game.step(50)
+        expect(page.get_by_test_id("firm-trust")).to_contain_text("Firms trust you")
+
+
 def check_specialties() -> None:
     """A city learns the trades of its firms, and can promote one."""
     with open_game(start="play-living") as game:
@@ -2384,7 +2407,7 @@ def check_specialties() -> None:
         page.get_by_test_id("promoted-trade").select_option("3")
         expect(page.get_by_test_id("promoted-status")).to_contain_text("$300 a month")
         game.step(300)
-        expect(page.get_by_test_id("specialties")).to_contain_text("more output")
+        expect(page.get_by_test_id("specialties")).to_contain_text("First steps")
         save = game.save()
         assert save["specialties"]["promoted"] == "machinery"
         assert all(0 < it <= 1 for it in save["specialties"]["known"].values())
@@ -2671,6 +2694,7 @@ def main() -> None:
     check_room_tax()
     check_reputation()
     check_specialties()
+    check_appeals()
     check_clusters()
     check_keys()
     check_reading()

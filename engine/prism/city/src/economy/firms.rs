@@ -359,6 +359,8 @@ pub struct Climate {
     /// How good the cluster is that the firm would join, or how well the city knows its
     /// trade, from 0 to 1.
     pub cluster: f64,
+    /// How much firms trust the mayor, from -1 to 1.
+    pub trust: f64,
 }
 
 /// How likely a firm is to do well, from 0 to 1.
@@ -373,7 +375,8 @@ pub fn opening_score(climate: &Climate, opportunity: f64) -> f64 {
             - 0.15 * tax
             - 0.1 * climate.profit_tax
             + 0.1 * climate.subsidy
-            + 0.1 * climate.cluster,
+            + 0.1 * climate.cluster
+            + 0.1 * climate.trust,
     )
 }
 

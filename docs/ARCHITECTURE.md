@@ -601,6 +601,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `LongIllness` in `engine/prism/city/src/long_illness.rs` owns the share of residents in each building who are ill for long, whether the city pays for check-ups, and what it owes for them. `City::follow_illness` brings it the air, stress, parks and doctors of each home at the end of a month; those stay with their own systems. `City::attendance` and `City::future_patients` read it. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+## Petitions of firms (POL-04)
+
+`Appeals` in `engine/prism/city/src/appeals.rs` owns what firms ask for, what the mayor promised them and which answers they remember. `review_appeals` tells it each month how high taxes are and how much power and water are missing. The economy reads the trust of firms, and public opinion the votes that it costs. See [Petitions of firms](POL04_FIRMS.md).
+
 ## What a city is known for (IDN-04)
 
 `Specialties` in `engine/prism/city/src/specialties.rs` owns how well the city knows each trade, and which one it promotes. `run_city_round` tells it each month how many people work in each trade. The economy asks it when firms work and founders choose. See [What a city is known for](IDN04_SPECIALTIES.md).
