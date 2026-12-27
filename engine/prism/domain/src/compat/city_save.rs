@@ -8,7 +8,7 @@ use serde_json::Value;
 use crate::advertising::SavedAdvertising;
 use crate::appeals::SavedAppeals;
 use crate::attendance::SavedAttendance;
-use crate::buildings::{Building, SavedLotBuilding};
+use crate::buildings::{Building, SavedBuildingIdentity, SavedLotBuilding};
 use crate::cadastre::types::CadastralSnapshot;
 use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::carbon::SavedCarbon;
@@ -254,6 +254,9 @@ pub struct SavedCity {
     pub transportation_3r: Option<Transportation>,
     pub zoning: Cells<SavedZonedCell>,
     pub buildings: Items<SavedLotBuilding>,
+    /// Absent in saves from before buildings had identities, and if there never was one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub building_identity: Option<SavedBuildingIdentity>,
     pub utilities: SavedFacilities,
     /// Absent if there are no parks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1665,6 +1668,7 @@ pub struct ImportedCity {
     pub private_car_left_turn_bans: Vec<String>,
     pub zones: Vec<SavedZonedCell>,
     pub lot_buildings: Vec<SavedLotBuilding>,
+    pub building_identity: Option<SavedBuildingIdentity>,
     pub buildings: Vec<Building>,
     pub utilities: SavedUtilities,
     pub parks: Vec<SavedPark>,
@@ -2011,6 +2015,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         private_car_left_turn_bans,
         zones: save.zoning.cells,
         lot_buildings: save.buildings.items,
+        building_identity: save.building_identity,
         buildings: save.buildings_v2,
         utilities,
         parks: save.parks.unwrap_or_default(),

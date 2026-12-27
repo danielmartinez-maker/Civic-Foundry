@@ -191,6 +191,7 @@ impl City {
             buildings: Items {
                 items: self.buildings.saved_on_lots(width),
             },
+            building_identity: self.buildings.saved_identity(),
             utilities: SavedFacilities {
                 facilities: utilities.facilities,
                 next_id: utilities.next_id,

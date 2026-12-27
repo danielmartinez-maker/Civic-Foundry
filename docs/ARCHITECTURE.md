@@ -38,7 +38,7 @@ The City panel uses active traffic, municipal, surface transit and freight vehic
 
 ## Authority matrix
 
-Entity identity is scoped to its authoritative owner. Cross-domain consumers preserve full opaque IDs and resolve typed references through that owner; canonical and legacy compatibility identities remain separate. The [identifier policy and checked save allocation record](KRN01_ENTITY_COUNTERS.md) document the existing counter contracts and the repository integration procedure. The allocation gate reads the live serializer; it creates no runtime authority or persisted state.
+Entity identity is scoped to its authoritative owner. Buildings on lots have a typed, generational `BuildingId`, which `Buildings` owns and which never names another building after a demolition, not even one on the same lot ([ADR 0008](adr/0008-kernel-authority.md)); all other entities, and most references to buildings, still use names, cells or counters until KRN-07 and KRN-08. Cross-domain consumers preserve full opaque IDs and resolve typed references through that owner; canonical and legacy compatibility identities remain separate. The [identifier policy and checked save allocation record](KRN01_ENTITY_COUNTERS.md) document the existing counter contracts and the repository integration procedure. The allocation gate reads the live serializer; it creates no runtime authority or persisted state.
 
 ### `WorldFoundation`
 
