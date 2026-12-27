@@ -46,6 +46,7 @@ pub mod rent_limit;
 pub mod reputation;
 pub mod rescue;
 pub mod reversals;
+pub mod room_tax;
 pub mod rows;
 pub mod sewage;
 pub mod specialties;

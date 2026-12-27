@@ -844,6 +844,21 @@
           </select>
         </label>
         <p data-subsidy-status data-testid="subsidy-status" role="status"></p>
+      </section> <section class="panel-section" aria-labelledby="room-tax-heading">
+        <h3 id="room-tax-heading">Room tax</h3>
+        <p class="legend">Guests of hotels pay it each week. The higher it is, the fewer visitors want to come.</p>
+        <label class="field-row">
+          <span>Per guest</span>
+          <select data-room-tax data-testid="room-tax">
+            <option value="0">None</option>
+            <option value="1">$1</option>
+            <option value="2" selected>$2</option>
+            <option value="4">$4</option>
+            <option value="6">$6</option>
+            <option value="8">$8</option>
+          </select>
+        </label>
+        <p data-room-tax-status data-testid="room-tax-status" role="status"></p>
       </section> <section class="panel-section" aria-labelledby="water-heading">
         <h3 id="water-heading">Water charges</h3>
         <p class="legend">Residents and businesses pay for the water that their meter shows. Those who lack the money borrow it.</p>

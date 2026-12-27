@@ -11,7 +11,9 @@ Players build hotels beside roads, on free land without a zone. The toolbar has 
 
 **Where they stay.** They first take rooms where there are the most shops and parks within a walk of 12 road cells, then at the next hotel. Who finds no room does not come. A visitor stays for 20 ticks. A month has 50.
 
-**What they do.** Visitors arrive and leave by car, up to ten in each car on the map, and take part in traffic like everyone else. From the hotel they travel to shops, by car, by public transport or on foot. In shops, a guest spends as much as three residents. All guests together add 50% to what shops can sell at most. The city gets $2 of room tax for each guest every 10 ticks, and it comes with the monthly settlement.
+**What they do.** Visitors arrive and leave by car, up to ten in each car on the map, and take part in traffic like everyone else. From the hotel they travel to shops, by car, by public transport or on foot. In shops, a guest spends as much as three residents. All guests together add 50% to what shops can sell at most. The city gets room tax for each guest every 10 ticks, and it comes with the monthly settlement.
+
+**The room tax.** It is $2 at first. In the Budget panel, players choose none, $1, $2, $4, $6 or $8. Each dollar above $2 keeps 10% of the visitors away, and each dollar below brings 10% more. If more people want to come than there are rooms, a higher tax costs nothing. If rooms are empty, it costs guests, and what they would have spent in shops. The panel says what hotels can expect, and which tax would bring the most money.
 
 **Visitors are not residents.** They have no home, job or household, do not vote, and are not in the number of citizens. Reports about how residents travel leave them out.
 
@@ -21,4 +23,4 @@ Players build hotels beside roads, on free land without a zone. The toolbar has 
 
 **Saves.** Optional fields, without a new format. See [the save format](SAVE_FORMAT.md#hotels).
 
-**Not there yet.** Nobody comes by train or plane. Hotels do not use power, water or services themselves, and nobody works in them. Visitors go to shops but not to parks. A guest has the room from the moment of setting off, not from arriving. There are no events, conventions or stadiums, no seasons, and players cannot set the room tax.
+**Not there yet.** Nobody comes by train or plane. Hotels do not use power, water or services themselves, and nobody works in them. Visitors go to shops but not to parks. A guest has the room from the moment of setting off, not from arriving. There are no conventions and no seasons.

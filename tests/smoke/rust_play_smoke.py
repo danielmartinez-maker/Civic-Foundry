@@ -2417,6 +2417,23 @@ def check_reputation() -> None:
         expect(page.locator("#overlay-legend")).to_contain_text("What people say about districts")
 
 
+def check_room_tax() -> None:
+    """Players set what guests of hotels pay."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-budget").click()
+        status = page.get_by_test_id("room-tax-status")
+        expect(status).to_contain_text("Each guest pays $2 a week.")
+        assert "hotels" not in game.save()
+        page.get_by_test_id("room-tax").select_option("8")
+        expect(status).to_contain_text("keeps 60% of those away")
+        save = game.save()
+        assert save["hotels"]["roomTax"] == 8
+        game.load(save)
+        expect(page.get_by_test_id("room-tax")).to_have_value("8")
+
+
 def check_pensions() -> None:
     """A promise of pensions saves wages now, and claims grow."""
     with open_game(start="play-living") as game:
@@ -2651,6 +2668,7 @@ def main() -> None:
     check_carbon()
     check_reversals()
     check_pensions()
+    check_room_tax()
     check_reputation()
     check_specialties()
     check_clusters()
