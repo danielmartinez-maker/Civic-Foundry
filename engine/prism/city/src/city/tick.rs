@@ -94,6 +94,7 @@ impl City {
             self.shake_utilities(tick);
             self.repair_flood_damage();
             self.rebuild();
+            self.check_new_buildings();
             self.strengthen_buildings();
             self.hurt_people(tick);
             self.soak_buildings();

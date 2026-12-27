@@ -38,4 +38,7 @@ pub struct SavedReconstruction {
     /// Whether crews also make buildings stronger that nothing damaged.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub prepares: bool,
+    /// The tick from which on new buildings have to be stronger. Absent if they do not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strict_since: Option<u64>,
 }

@@ -262,6 +262,8 @@
 
 **Step-free** — a way that people can use without steps, because of ramps, lifts and low curbs.
 
+**Building code** — what the city asks of new buildings, for example that they withstand floods and earthquakes better.
+
 **Tuition fee** — what a student at the college pays each month.
 
 **Family allowance** — money that families get each month for each child.

@@ -121,7 +121,7 @@ fn play(game: &Game, texts_in: Option<&Path>) -> Played {
         let outcomes = match seed {
             None => Vec::new(),
             Some(_) if tick == 1 => player::play_all(&mut city, &mut random),
-            Some(_) if random.next_below(8) == 0 => vec![player::play(&mut city, &mut random)],
+            Some(_) if random.next_below(5) == 0 => vec![player::play(&mut city, &mut random)],
             Some(_) => Vec::new(),
         };
         edits += outcomes.len() as u64;

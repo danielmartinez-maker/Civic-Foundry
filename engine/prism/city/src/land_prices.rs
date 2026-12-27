@@ -123,6 +123,12 @@ impl LotConditions {
         self
     }
 
+    /// The same lot under a building code that makes it so many times as dear to build.
+    pub fn with_code(mut self, factor: f64) -> Self {
+        self.construction_cost_index *= factor;
+        self
+    }
+
     /// The same lot in air that does people so much harm, from 0 to 1.
     pub fn with_air(mut self, harm: f64) -> Self {
         self.neighborhood_quality = clamp01(self.neighborhood_quality - harm * LOSS);

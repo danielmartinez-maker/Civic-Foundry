@@ -2,7 +2,7 @@
 
 use prism_city::casualties::Disaster;
 use prism_city::city::City;
-use prism_city::reconstruction::STRONGER_LOSS;
+use prism_city::reconstruction::{STRICT_COST, STRONGER_LOSS};
 
 use super::budget::plural;
 use super::rows::{Row, money, rows_html};
@@ -78,6 +78,21 @@ pub fn preparation(city: &City) -> String {
     }
 }
 
+/// What the building code asks of new buildings.
+pub fn code(city: &City) -> String {
+    let less = whole((1.0 - STRONGER_LOSS) * 100.0);
+    let more = whole(STRICT_COST * 100.0);
+    if city.reconstruction().strict_since().is_some() {
+        format!(
+            "Earthquakes and floods do {less}% less damage to buildings planned from now on. They cost {more}% more to build, and their owners pay for it."
+        )
+    } else {
+        format!(
+            "New buildings could cost {more}% more, so that earthquakes and floods do {less}% less damage to them. Their owners would pay for it."
+        )
+    }
+}
+
 /// What the Inspector says of the ground of a place where something stands or can stand.
 pub fn at(city: &City, cell: usize) -> Option<String> {
     let terrain = city.world.terrain();
@@ -141,6 +156,18 @@ mod tests {
         assert!(city.readiness().safer > 0);
         let empty = City::starter().ok().unwrap();
         assert_eq!(preparation(&empty), "There are no buildings yet.");
+    }
+
+    #[test]
+    fn players_read_what_the_building_code_asks() {
+        let mut city = City::living().ok().unwrap();
+        assert!(code(&city).starts_with("New buildings could cost 3% more"));
+        city.require_strong_buildings(true);
+        assert!(
+            code(&city).contains("do 50% less damage"),
+            "{}",
+            code(&city)
+        );
     }
 
     #[test]

@@ -15,6 +15,9 @@ const PRICE: f64 = 1.0;
 const STRONGER_PRICE: f64 = 5.0;
 /// How much of the usual damage a flood does to a stronger building.
 pub const STRONGER_LOSS: f64 = 0.5;
+/// How much more it costs to build if new buildings have to be stronger. That is less than
+/// to change them later.
+pub const STRICT_COST: f64 = 0.03;
 /// How many buildings crews work on at once.
 pub const CREWS: usize = 10;
 /// From this share of all buildings on, the region pays a part.
@@ -47,11 +50,14 @@ pub struct Reconstruction {
     owed: f64,
     /// Whether crews also make buildings stronger that nothing damaged.
     prepares: bool,
+    /// The tick from which on new buildings have to be stronger.
+    strict_since: Option<u64>,
 }
 
 impl Reconstruction {
     pub(crate) fn load(
         saved: Option<SavedReconstruction>,
+        now: u64,
         is_building: impl Fn(&str) -> bool,
     ) -> Result<Self, InvalidReconstruction> {
         let saved = saved.unwrap_or_default();
@@ -59,6 +65,7 @@ impl Reconstruction {
         let is_valid = names.all(|id| is_building(id))
             && saved.damage.values().all(can_be_lost)
             && (!saved.aided || !saved.damage.is_empty())
+            && saved.strict_since.is_none_or(|it| it <= now)
             && saved.owed.is_finite()
             && saved.owed >= 0.0;
         is_valid
@@ -70,6 +77,7 @@ impl Reconstruction {
                 strengthened: saved.strengthened,
                 owed: saved.owed,
                 prepares: saved.prepares,
+                strict_since: saved.strict_since,
             })
             .ok_or(InvalidReconstruction)
     }
@@ -86,6 +94,7 @@ impl Reconstruction {
             strengthened: left.strengthened,
             owed: left.owed,
             prepares: left.prepares,
+            strict_since: left.strict_since,
         })
     }
 
@@ -116,6 +125,22 @@ impl Reconstruction {
 
     pub(crate) fn prepare(&mut self, prepares: bool) {
         self.prepares = prepares;
+    }
+
+    /// From when on new buildings have to be stronger, if they do.
+    pub fn strict_since(&self) -> Option<u64> {
+        self.strict_since
+    }
+
+    pub(crate) fn require(&mut self, since: Option<u64>) {
+        self.strict_since = since;
+    }
+
+    /// Notes a building that was built stronger at the expense of its owner.
+    pub(crate) fn note_strong(&mut self, building: &str) {
+        if !self.has_strengthened(building) {
+            self.strengthened.insert(building.to_owned());
+        }
     }
 
     /// Makes a building with this much floor stronger, if it is not yet.
@@ -280,7 +305,7 @@ mod tests {
         it.strengthened.insert("b".to_owned());
         let saved = it.saved(|_| true).unwrap();
         let load = |saved: &SavedReconstruction| {
-            Reconstruction::load(Some(saved.clone()), |id| ["a", "b"].contains(&id))
+            Reconstruction::load(Some(saved.clone()), 9, |id| ["a", "b"].contains(&id))
         };
         assert_eq!(load(&saved), Ok(it.clone()));
         assert_eq!(it.saved(|id| id == "a").unwrap().strengthened.len(), 0);
@@ -301,6 +326,7 @@ mod tests {
             lost("a", [101.0, 1.0, 1.0]),
             changed(&|it| it.damage.clear()),
             changed(&|it| it.owed = -1.0),
+            changed(&|it| it.strict_since = Some(10)),
             changed(&|it| it.owed = f64::NAN),
             changed(&|it| {
                 it.strengthened.insert("c".to_owned());
