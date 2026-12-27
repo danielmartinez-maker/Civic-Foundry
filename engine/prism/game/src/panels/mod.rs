@@ -54,6 +54,7 @@ pub mod specialties;
 pub mod storms;
 pub mod stress;
 pub mod subsidies;
+pub mod tariffs;
 pub mod transit;
 pub mod water;
 pub mod wealth;

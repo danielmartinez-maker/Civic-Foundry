@@ -104,6 +104,7 @@ pub mod stadium;
 pub mod storms;
 pub mod stress;
 pub mod subsidies;
+pub mod tariffs;
 pub mod taxes;
 pub mod tolls;
 pub mod traffic;

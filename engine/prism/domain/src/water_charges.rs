@@ -11,4 +11,7 @@ pub struct SavedWaterCharges {
     pub price: f64,
     /// What the treasury has not got yet.
     pub collected: f64,
+    /// What firms pay for each dollar that homes pay. Absent if it is the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub firm_share: Option<f64>,
 }

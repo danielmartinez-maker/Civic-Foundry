@@ -294,6 +294,8 @@
 
 **Sewage charges** — what residents and firms pay for the sewage that plants collect from their building: a price that the player sets for the whole city, times each collected reading, times the share of the building that is in use.
 
+**Price for firms** — what firms pay for water or sewage compared to homes: half, the same or twice as much.
+
 **Worth of a park** — how much a park adds for each resident who can walk to it along streets: less when it is crowded or the city does not pay its bills.
 
 **Debt service** — what the city pays its lenders in a month: interest and a part of the debt.

@@ -23,10 +23,14 @@ impl City {
         let (_, sewage) = self.sewage_meter(cell)?;
         let firm = self.economy.firm_at(cell).filter(|firm| firm.is_open());
         let jobs = firm.map_or(0.0, |firm| f64::from(firm.filled_jobs));
-        let taken = self.households.people_at(cell) + jobs;
-        let units = units_each(sewage.collected_units, self.places_at(cell), taken) * taken;
+        let people = self.households.people_at(cell);
+        let taken = people + jobs;
+        let units_each = units_each(sewage.collected_units, self.places_at(cell), taken);
+        let units = units_each * taken;
+        // Firms can pay another price.
+        let paid = units_each * (people + jobs * self.sewage_charges.firm_share().value());
         Some(SewageBill {
-            monthly: units * self.sewage_charges.price() * READINGS_PER_MONTH,
+            monthly: paid * self.sewage_charges.price() * READINGS_PER_MONTH,
             paid_share: if sewage.collected_units == 0 {
                 0.0
             } else {
@@ -55,7 +59,8 @@ impl City {
             .collect();
         let price_at = |cell| prices.get(&cell).copied().unwrap_or(0.0);
         let homes = self.households.pay_for_sewage(price_at);
-        let firms = self.economy.pay_for_sewage(price_at) as f64 / 100.0;
+        let share = self.sewage_charges.firm_share().value();
+        let firms = self.economy.pay_for_sewage(|cell| price_at(cell) * share) as f64 / 100.0;
         self.sewage_charges.collect(homes + firms);
     }
 }

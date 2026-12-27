@@ -675,11 +675,11 @@ Nobody owns stress, and nothing of it is saved. `City::stress` in `engine/prism/
 
 ## Water charges
 
-`WaterCharges` (`engine/prism/city/src/water_charges.rs`) owns the price of water and the money that the treasury has not got yet. The water pass owns what each building gets, and stays the only record of it. After each pass, `city/src/city/water_charges.rs` multiplies readings by the price. `Households` takes the money from savings, and `Ledger` from the cash of firms; both lend what lacks. `budget::settle` credits the sum as "Water charges" once a month. See [Water charges](UTL09_WATER_CHARGES.md).
+`WaterCharges` (`engine/prism/city/src/water_charges.rs`) owns the price of water, how much more or less firms pay (`city/src/tariffs.rs`) and the money that the treasury has not got yet. The water pass owns what each building gets, and stays the only record of it. After each pass, `city/src/city/water_charges.rs` multiplies readings by the price. `Households` takes the money from savings, and `Ledger` from the cash of firms; both lend what lacks. `budget::settle` credits the sum as "Water charges" once a month. See [Water charges](UTL09_WATER_CHARGES.md).
 
 ## Sewage charges
 
-`SewageCharges` (`engine/prism/city/src/sewage_charges.rs`) owns the price of sewage and the money that the treasury has not got yet. The sewage pass owns what each building sent and what plants collected, and stays the only record of it. After each pass, `city/src/city/sewage_charges.rs` multiplies collected readings by the price. `Households` takes the money from savings, and `Ledger` from the cash of firms; both lend what lacks. `budget::settle` credits the sum as "Sewage charges" once a month. See [Sewage charges](UTL09_SEWAGE_CHARGES.md).
+`SewageCharges` (`engine/prism/city/src/sewage_charges.rs`) owns the price of sewage, how much more or less firms pay (`city/src/tariffs.rs`) and the money that the treasury has not got yet. The sewage pass owns what each building sent and what plants collected, and stays the only record of it. After each pass, `city/src/city/sewage_charges.rs` multiplies collected readings by the price. `Households` takes the money from savings, and `Ledger` from the cash of firms; both lend what lacks. `budget::settle` credits the sum as "Sewage charges" once a month. See [Sewage charges](UTL09_SEWAGE_CHARGES.md).
 
 ## Public opinion
 

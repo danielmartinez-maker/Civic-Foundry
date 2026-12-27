@@ -2509,11 +2509,18 @@ def check_water_charges(game) -> None:
     assert "waterCharges" not in game.save()
     price = page.get_by_test_id("water-price")
     price.select_option("0.25")
-    expect(page.locator("#notification")).to_contain_text("Everyone now pays $0.25")
+    expect(page.locator("#notification")).to_contain_text("Homes now pay $0.25")
     assert game.save()["waterCharges"]["price"] == 0.25
     game.step(100)
     save = game.save()
     assert save["economy"]["lastSettlement"]["waterRevenue"] > 0
+    firms = page.get_by_test_id("water-share")
+    expect(page.get_by_test_id("water-tariffs")).to_contain_text("Homes pay $")
+    firms.select_option("2")
+    expect(page.locator("#notification")).to_contain_text("Firms now pay twice the price")
+    assert game.save()["waterCharges"]["firmShare"] == 2
+    firms.select_option("1")
+    assert "firmShare" not in game.save()["waterCharges"]
     expect(status).to_contain_text("Last settlement: $")
     game.load(save)
     expect(price).to_have_value("0.25")
@@ -2533,11 +2540,18 @@ def check_sewage_charges(game) -> None:
     assert "sewageCharges" not in game.save()
     price = page.get_by_test_id("sewage-price")
     price.select_option("0.25")
-    expect(page.locator("#notification")).to_contain_text("Everyone now pays $0.25")
+    expect(page.locator("#notification")).to_contain_text("Homes now pay $0.25")
     assert game.save()["sewageCharges"]["price"] == 0.25
     game.step(100)
     save = game.save()
     assert save["economy"]["lastSettlement"]["sewageRevenue"] > 0
+    firms = page.get_by_test_id("sewage-share")
+    expect(page.get_by_test_id("sewage-tariffs")).to_contain_text("Homes pay $")
+    firms.select_option("2")
+    expect(page.locator("#notification")).to_contain_text("Firms now pay twice the price")
+    assert game.save()["sewageCharges"]["firmShare"] == 2
+    firms.select_option("1")
+    assert "firmShare" not in game.save()["sewageCharges"]
     expect(status).to_contain_text("Last settlement: $")
     game.load(save)
     expect(price).to_have_value("0.25")

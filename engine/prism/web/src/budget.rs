@@ -18,7 +18,7 @@ use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
     bonds, budget, elections, emission_tax, flu, inspections, justice, minimum_wage, pensions,
-    profit_tax, rescue, room_tax, sewage, specialties, subsidies, water,
+    profit_tax, rescue, room_tax, sewage, specialties, subsidies, tariffs, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -217,10 +217,14 @@ impl App {
         page::set_value("[data-books]", if is_public { PUBLIC } else { "kept" });
         let price = self.city.water_charges().price();
         page::set_value("[data-water-price]", &plain(price));
+        let share = self.city.water_charges().firm_share().value();
+        page::set_value("[data-water-share]", &plain(share));
         let tax = self.city.hotels().room_tax();
         page::set_value("[data-room-tax]", &tax.to_string());
         let price = self.city.sewage_charges().price();
         page::set_value("[data-sewage-price]", &plain(price));
+        let share = self.city.sewage_charges().firm_share().value();
+        page::set_value("[data-sewage-share]", &plain(share));
         let promoted = specialties::choice(self.city.specialties().promoted());
         page::set_value("[data-promoted]", &promoted);
         let pensions = self.city.pensions();
@@ -273,7 +277,9 @@ impl App {
         }
         let city = &self.city;
         page::write("[data-water-status]", &water::status(city));
+        page::write("[data-water-tariffs]", &tariffs::of_water(city));
         page::write("[data-sewage-status]", &sewage::status(city));
+        page::write("[data-sewage-tariffs]", &tariffs::of_sewage(city));
         page::write("[data-room-tax-status]", &room_tax::status(city));
         page::write("[data-pension-status]", &pensions::status(city));
         page::write("[data-subsidy-status]", &subsidies::status(city));
@@ -419,8 +425,12 @@ impl App {
             self.set_room_tax(field);
         } else if field.has_attribute("data-water-price") {
             self.set_water_price(field);
+        } else if field.has_attribute("data-water-share") {
+            self.set_firm_share(field, "water");
         } else if field.has_attribute("data-sewage-price") {
             self.set_sewage_price(field);
+        } else if field.has_attribute("data-sewage-share") {
+            self.set_firm_share(field, "sewage");
         } else if field.has_attribute("data-promoted") {
             self.promote_trade(field);
         } else if field.has_attribute("data-pensions") {
@@ -843,13 +853,27 @@ impl App {
         let result = match self.city.set_water_price(price) {
             Err(_) => Err("Water price rejected"),
             Ok(()) if price == 0.0 => Ok("Water is now free.".to_owned()),
-            Ok(()) => Ok(format!(
-                "Everyone now pays ${price:.2} for each unit of water."
-            )),
+            Ok(()) => Ok(format!("Homes now pay ${price:.2} for each unit of water.")),
         };
         self.edited();
         self.show_bonds();
         self.tell(result);
+    }
+
+    fn set_firm_share(&mut self, field: &Element, what: &str) {
+        let Ok(share) = page::value_of(field).parse::<f64>() else {
+            return;
+        };
+        let result = match what {
+            "water" => self.city.set_water_share(share),
+            _ => self.city.set_sewage_share(share),
+        };
+        self.edited();
+        self.show_bonds();
+        self.tell(match result {
+            Ok(()) => Ok(tariffs::chosen(share, what)),
+            Err(_) => Err("Price for firms rejected"),
+        });
     }
 
     fn set_sewage_price(&mut self, field: &Element) {
@@ -860,7 +884,7 @@ impl App {
             Err(_) => Err("Sewage price rejected"),
             Ok(()) if price == 0.0 => Ok("Sewage is now free.".to_owned()),
             Ok(()) => Ok(format!(
-                "Everyone now pays ${price:.2} for each unit of sewage."
+                "Homes now pay ${price:.2} for each unit of sewage."
             )),
         };
         self.edited();
