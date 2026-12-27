@@ -55,6 +55,7 @@ use crate::sewage_charges::SavedSewageCharges;
 use crate::shelters::SavedShelter;
 use crate::stadium::SavedStadium;
 use crate::storm_crews::SavedStormCrews;
+use crate::subsidies::SavedSubsidies;
 use crate::tolls::SavedTolls;
 use crate::training::SavedTraining;
 use crate::transit::{
@@ -273,6 +274,9 @@ pub struct SavedCity {
     /// Absent if crews never stood by in storms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storm_crews: Option<SavedStormCrews>,
+    /// Absent as long as the city pays nothing to firms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subsidies: Option<SavedSubsidies>,
     /// Absent before the first month with pupils ends, and without free meals.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attendance: Option<SavedAttendance>,
@@ -1575,6 +1579,7 @@ pub struct ImportedCity {
     pub minimum_wage: Option<MinimumWage>,
     pub storm_crews: Option<SavedStormCrews>,
     pub flu: Option<SavedFlu>,
+    pub subsidies: Option<SavedSubsidies>,
     pub attendance: Option<SavedAttendance>,
     pub justice: Option<SavedJustice>,
     pub long_illness: Option<SavedLongIllness>,
@@ -1910,6 +1915,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         minimum_wage: save.minimum_wage,
         storm_crews: save.storm_crews,
         flu: save.flu,
+        subsidies: save.subsidies,
         attendance: save.attendance,
         justice: save.justice,
         long_illness: save.long_illness,

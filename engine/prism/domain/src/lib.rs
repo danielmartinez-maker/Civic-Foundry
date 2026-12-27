@@ -52,6 +52,7 @@ pub mod shelters;
 mod spatial;
 pub mod stadium;
 pub mod storm_crews;
+pub mod subsidies;
 pub mod tolls;
 pub mod training;
 pub mod transit;

@@ -34,7 +34,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 54] = [
+const EDITS: [(&str, Edit); 55] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -62,6 +62,7 @@ const EDITS: [(&str, Edit); 54] = [
     ("checkups", offer_checkups),
     ("sentence", choose_sentence),
     ("meals", offer_meals),
+    ("subsidies", support_firms),
     ("evictions", rule_evictions),
     ("rent limit", limit_rents),
     ("heritage", protect),
@@ -325,6 +326,16 @@ fn require_filters(city: &mut City, random: &mut SeededRandom, _: usize) -> Outc
 fn prepare_buildings(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     city.prepare_buildings(random.next_below(2) == 0);
     Ok(())
+}
+
+fn support_firms(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let share = random.next_below(4) as f64 / 10.0;
+    let (trade, _) = prism_game::panels::subsidies::TRADES[random.next_below(4)];
+    let support = prism_city::subsidies::Support::new(share, trade);
+    support.map_or(Err("no such share".to_owned()), |support| {
+        city.support_firms(support);
+        Ok(())
+    })
 }
 
 fn offer_meals(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {

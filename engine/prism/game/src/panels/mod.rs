@@ -45,6 +45,7 @@ pub mod rows;
 pub mod sewage;
 pub mod storms;
 pub mod stress;
+pub mod subsidies;
 pub mod transit;
 pub mod water;
 pub mod wealth;

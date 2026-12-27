@@ -2334,6 +2334,28 @@ def check_profit_tax(game) -> None:
     page.get_by_test_id("tab-budget").click()
 
 
+def check_subsidies(game) -> None:
+    """Players pay a part of the wages of firms."""
+    page = game.page
+    page.get_by_test_id("tab-budget").click()
+    assert "subsidies" not in game.save()
+    share = page.get_by_test_id("subsidy-share")
+    trade = page.get_by_test_id("subsidy-trade")
+    trade.select_option("shops")
+    expect(page.locator("#notification")).to_contain_text("The city pays nothing to firms.")
+    share.select_option("0.3")
+    expect(page.locator("#notification")).to_contain_text("The city pays 30% of the wages of shops.")
+    save = game.save()
+    assert save["subsidies"] == {"share": 0.3, "trade": "shops", "owed": 0}
+    game.load(save)
+    expect(share).to_have_value("0.3")
+    expect(trade).to_have_value("shops")
+    trade.select_option("all")
+    share.select_option("0")
+    assert "subsidies" not in game.save()
+    page.get_by_test_id("tab-budget").click()
+
+
 def check_water_charges(game) -> None:
     """Homes pay for their water, and the city gets the money each month."""
     page = game.page
@@ -2504,6 +2526,7 @@ def main() -> None:
         check_water_charges(game)
         check_sewage_charges(game)
         check_profit_tax(game)
+        check_subsidies(game)
         check_rent_assistance(game)
         check_rent_limit(game)
         check_minimum_wage(game)

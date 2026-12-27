@@ -10,6 +10,7 @@ use crate::economy::firms::{FIRM, Firm};
 use crate::economy::names::Number;
 use crate::economy::sectors::Profile;
 use crate::profit_tax::ProfitRate;
+use crate::subsidies::Support;
 
 pub const WAGE_PER_JOB: f64 = 0.35;
 /// Cycles of work between two settlements.
@@ -173,6 +174,7 @@ impl Ledger {
         values: &Financials,
         tax_rate: f64,
         profit_rate: &ProfitRate,
+        support: &Support,
     ) -> Verdict {
         let sector = firm.sector();
         let mut account = firm.account.unwrap_or_else(|| Account::open(sector));
@@ -191,9 +193,11 @@ impl Ledger {
             logistics: cents(values.logistics_cost),
             taxes: round(revenue as f64 * f64::max(0.0, tax_rate)) as i64,
             profit_tax: 0,
+            subsidy: 0,
             interest: round(account.debt as f64 * INTEREST) as i64,
             capex: cents(jobs * profile.capex_per_job * CYCLES_PER_SETTLEMENT),
         };
+        lines.subsidy = support.due(&lines, firm.kind);
         lines.profit_tax = profit_rate.due(&lines, account.settlements);
         let balances = &mut self.balances;
         *match firm.kind {
@@ -204,7 +208,7 @@ impl Ledger {
         balances.households += lines.payroll;
         balances.landlords += lines.rent;
         balances.utilities += lines.utilities;
-        balances.municipal += lines.taxes + lines.profit_tax;
+        balances.municipal += lines.taxes + lines.profit_tax - lines.subsidy;
         balances.lenders += lines.interest;
         // Water and sewage are paid already, and goods in stock are no money.
         account.cash += profit(&lines) + lines.water + lines.sewage - lines.stocked - lines.capex;
@@ -361,11 +365,11 @@ pub fn profit(lines: &Statement) -> i64 {
         + lines.taxes
         + lines.profit_tax
         + lines.interest;
-    lines.revenue + lines.stocked - costs
+    lines.revenue + lines.subsidy + lines.stocked - costs
 }
 
 /// All that cannot be below zero.
-fn lines(statement: &Statement) -> [i64; 12] {
+fn lines(statement: &Statement) -> [i64; 13] {
     let Statement {
         revenue,
         inputs,
@@ -378,12 +382,13 @@ fn lines(statement: &Statement) -> [i64; 12] {
         logistics,
         taxes,
         profit_tax,
+        subsidy,
         interest,
         capex,
     } = *statement;
     [
         revenue, inputs, payroll, rent, utilities, water, sewage, logistics, taxes, profit_tax,
-        interest, capex,
+        subsidy, interest, capex,
     ]
 }
 
@@ -399,6 +404,7 @@ fn add(sum: &mut Statement, lines: &Statement) {
     sum.logistics += lines.logistics;
     sum.taxes += lines.taxes;
     sum.profit_tax += lines.profit_tax;
+    sum.subsidy += lines.subsidy;
     sum.interest += lines.interest;
     sum.capex += lines.capex;
 }
@@ -434,7 +440,13 @@ mod tests {
             ..Financials::default()
         };
         assert_eq!(
-            ledger.settle(&mut firm, &good, 0.1, &ProfitRate::default()),
+            ledger.settle(
+                &mut firm,
+                &good,
+                0.1,
+                &ProfitRate::default(),
+                &Support::default()
+            ),
             Verdict::Solvent(10)
         );
         assert_eq!(total(&ledger, &firm), 0);
@@ -443,7 +455,13 @@ mod tests {
             ..Financials::default()
         };
         assert_eq!(
-            ledger.settle(&mut firm, &bad, 0.1, &ProfitRate::default()),
+            ledger.settle(
+                &mut firm,
+                &bad,
+                0.1,
+                &ProfitRate::default(),
+                &Support::default()
+            ),
             Verdict::Insolvent
         );
         let account = firm.account.unwrap();
@@ -466,7 +484,13 @@ mod tests {
             ..Financials::default()
         };
         assert_eq!(stocked(&firm), 48_000);
-        ledger.settle(&mut firm, &bought, 0.1, &ProfitRate::default());
+        ledger.settle(
+            &mut firm,
+            &bought,
+            0.1,
+            &ProfitRate::default(),
+            &Support::default(),
+        );
         let account = firm.account.unwrap();
         let rent = account.last.rent;
         assert_eq!(profit(&account.last), -rent);
@@ -481,6 +505,7 @@ mod tests {
             &Financials::default(),
             0.1,
             &ProfitRate::default(),
+            &Support::default(),
         );
         let last = firm.account.unwrap().last;
         assert_eq!(profit(&last), -12_000 - last.rent - last.interest);
@@ -550,7 +575,13 @@ mod tests {
                     }
                 };
             }
-            Ledger::default().settle(&mut firm, &values, 0.1, &ProfitRate::default());
+            Ledger::default().settle(
+                &mut firm,
+                &values,
+                0.1,
+                &ProfitRate::default(),
+                &Support::default(),
+            );
             let last = firm.account.unwrap().last;
             assert!(profit(&last) > 0, "{kind:?}: {last:?}");
         }
@@ -570,6 +601,7 @@ mod tests {
             &Financials::default(),
             0.0,
             &ProfitRate::default(),
+            &Support::default(),
         );
         assert_eq!(firm.account.unwrap().stock, Some(48_000));
     }
@@ -582,12 +614,24 @@ mod tests {
         firm.vacancies = 4;
         let nothing = Financials::default();
         assert_eq!(
-            ledger.settle(&mut firm, &nothing, 0.0, &ProfitRate::default()),
+            ledger.settle(
+                &mut firm,
+                &nothing,
+                0.0,
+                &ProfitRate::default(),
+                &Support::default()
+            ),
             Verdict::Solvent(6)
         );
         firm.job_capacity = 4;
         assert_eq!(
-            ledger.settle(&mut firm, &nothing, 0.0, &ProfitRate::default()),
+            ledger.settle(
+                &mut firm,
+                &nothing,
+                0.0,
+                &ProfitRate::default(),
+                &Support::default()
+            ),
             Verdict::Solvent(4)
         );
     }

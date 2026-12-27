@@ -110,6 +110,7 @@ use crate::signals::{Control, SignalTiming};
 use crate::stadium::{InvalidStadium, Stadium};
 use crate::storms::{InvalidStormCrews, StormCrews};
 use crate::stress::Stress;
+use crate::subsidies::{InvalidSubsidies, Subsidies};
 use crate::taxes::{Comparison, InvalidRate, TaxRefusal, Taxes};
 use crate::tolls::{InvalidTollRate, InvalidTolls, TOLL_POINT_COST, TollRefusal, Tolls};
 use crate::traffic::{InvalidTraffic, Surroundings, Traffic};
@@ -188,6 +189,7 @@ mod stadium;
 mod storms;
 pub mod streets;
 mod stress;
+mod subsidies;
 mod tick;
 mod transit;
 mod travel;
@@ -334,6 +336,8 @@ pub enum CityError {
     Justice = 60,
     /// More pupils at school than there are, or an impossible bill for their meals.
     Attendance = 61,
+    /// Too large a share of the wages of firms, or an impossible bill for it.
+    Subsidies = 62,
 }
 
 impl From<P2AError> for CityError {
@@ -660,6 +664,12 @@ impl From<InvalidGrants> for CityError {
     }
 }
 
+impl From<InvalidSubsidies> for CityError {
+    fn from(_: InvalidSubsidies) -> Self {
+        Self::Subsidies
+    }
+}
+
 impl From<InvalidAttendance> for CityError {
     fn from(_: InvalidAttendance) -> Self {
         Self::Attendance
@@ -937,6 +947,7 @@ pub struct City {
     flu: Flu,
     justice: Justice,
     school_attendance: Attendance,
+    subsidies: Subsidies,
     long_illness: LongIllness,
     goals: Goals,
     grants: Grants,
@@ -1131,6 +1142,7 @@ impl City {
         let flu = Flu::load(saved.flu, &world)?;
         let justice = Justice::load(saved.justice)?;
         let school_attendance = Attendance::load(saved.attendance)?;
+        let subsidies = Subsidies::load(saved.subsidies)?;
         let long_illness = LongIllness::load(saved.long_illness, &world)?;
         let goals = Goals::load(saved.goals, saved.land.tick)?;
         let grants = Grants::load(saved.grants, saved.land.tick)?;
@@ -1302,6 +1314,7 @@ impl City {
             flu,
             justice,
             school_attendance,
+            subsidies,
             long_illness,
             goals,
             grants,
@@ -1955,14 +1968,18 @@ impl City {
                 + self.shelters.staff(),
             graduates: self.training.graduates(),
             profit_rate: self.profit_tax.rate(),
+            support: self.subsidies.support(),
             import_limits: &|cell, capacity| {
                 obstructions.import_limit(network, grid, cell, capacity, tick)
             },
         };
+        let given = self.economy.ledger().flows.subsidy;
         let paid = self.economy.run(tick, input, &around, |firm, truck| {
             self.parking.unload(firm, width, truck, tick)
         });
         self.profit_tax.collect(paid as f64 / 100.0);
+        let given = self.economy.ledger().flows.subsidy - given;
+        self.subsidies.owe(given as f64 / 100.0);
     }
 
     pub fn market(&self) -> &Market {
@@ -2247,6 +2264,7 @@ impl City {
                 + self.long_illness.settle()
                 + self.justice.settle()
                 + self.school_attendance.settle()
+                + self.subsidies.settle()
                 + self.reconstruction.settle()
                 + self.rent_assistance.settle()
                 + self.stadium_upkeep()

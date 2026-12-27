@@ -149,6 +149,7 @@ Current milestone status:
 - Risks: **rebuilding** — crews of the city repair what a flood or an earthquake damaged and nobody insured, homes or firms first, and can make it stronger. The region helps after a bad disaster. See [Rebuilding after disasters](docs/RSK04_RECONSTRUCTION.md).
 - Economy: **shops that can live from their sales** — shops ask more than they pay for goods, and goods in stock no longer count as a loss, so more firms last. See [Profits of firms](docs/SIMULATION.md#profits-of-firms).
 - Economy: **profit tax** — take a share of what firms earn, and spare new ones if you like. Firms that pay are weaker, and fewer start. See [Profit tax](docs/ECO04_PROFIT_TAX.md).
+- Economy: **subsidies for firms** — pay a part of the wages of shops, warehouses, factories or all firms, so that fewer close and more open. See [Subsidies](docs/ECO04_SUBSIDIES.md).
 - Housing: **rent assistance** — help renters with low incomes, who then keep more money and can choose better homes. The country pays most of it. See [Rent assistance](docs/SOC05_RENT_ASSISTANCE.md).
 - Housing: **rent limit** — choose how much private owners may raise rents in a year. They repair and build less for it. See [Limits on rents](docs/SOC05_RENT_LIMIT.md).
 - Housing: **minimum wage** — make firms pay people with low incomes more. Fewer are poor, but weak firms close sooner. See [Minimum wages](docs/SOC01_MINIMUM_WAGE.md).

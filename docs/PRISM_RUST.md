@@ -171,6 +171,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Flood insurance (only this game has that) | `city/src/flood_insurance.rs`, `city/src/city/flood_insurance.rs`, `domain/src/flood_insurance.rs`, `game/src/panels/flood_insurance.rs` | none |
 | Rebuilding after disasters (only this game has that) | `city/src/reconstruction.rs`, `city/src/city/reconstruction.rs`, `domain/src/reconstruction.rs`, `game/src/panels/reconstruction.rs` | none |
 | Profit tax (only this game has that) | `city/src/profit_tax.rs`, `city/src/city/profit_tax.rs`, `city/src/economy/accounts.rs`, `domain/src/profit_tax.rs`, `game/src/panels/profit_tax.rs` | none |
+| Subsidies for firms | `city/src/subsidies.rs`, `city/src/city/subsidies.rs`, `city/src/economy/accounts.rs`, `domain/src/subsidies.rs`, `game/src/panels/subsidies.rs` | None. Only this game has it; see [Subsidies for firms](ECO04_SUBSIDIES.md) |
 | Rent assistance (only this game has that) | `city/src/rent_assistance.rs`, `city/src/city/rent_assistance.rs`, `city/src/homes.rs`, `domain/src/rent_assistance.rs`, `game/src/panels/rent_assistance.rs` | none |
 | Rent limit (only this game has that) | `city/src/rent_limit.rs`, `city/src/city/rent_limit.rs`, `city/src/homes.rs`, `city/src/projects.rs`, `domain/src/rent_limit.rs`, `game/src/panels/rent_limit.rs` | none |
 | Minimum wage | `city/src/city/minimum_wage.rs`, `city/src/homes.rs`, `domain/src/minimum_wage.rs`, `game/src/panels/minimum_wage.rs` | None. Only this game has it; see [Minimum wages](SOC01_MINIMUM_WAGE.md) |

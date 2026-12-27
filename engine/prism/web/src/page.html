@@ -763,6 +763,28 @@
           </select>
         </label>
         <p data-profit-status data-testid="profit-status" role="status"></p>
+      </section> <section class="panel-section" aria-labelledby="subsidies-heading">
+        <h3 id="subsidies-heading">Subsidies for firms</h3>
+        <p class="legend">The city pays a part of their wages every five months. Fewer firms close, and more people start one.</p>
+        <label class="field-row">
+          <span>Share of wages</span>
+          <select data-subsidy-share data-testid="subsidy-share">
+            <option value="0" selected>None</option>
+            <option value="0.1">10%</option>
+            <option value="0.2">20%</option>
+            <option value="0.3">30%</option>
+          </select>
+        </label>
+        <label class="field-row">
+          <span>For</span>
+          <select data-subsidy-trade data-testid="subsidy-trade">
+            <option value="all" selected>All firms</option>
+            <option value="shops">Shops</option>
+            <option value="warehouses">Wholesale and warehouses</option>
+            <option value="factories">Factories</option>
+          </select>
+        </label>
+        <p data-subsidy-status data-testid="subsidy-status" role="status"></p>
       </section> <section class="panel-section" aria-labelledby="water-heading">
         <h3 id="water-heading">Water charges</h3>
         <p class="legend">Residents and businesses pay for the water that their meter shows. Those who lack the money borrow it.</p>

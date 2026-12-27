@@ -10,11 +10,13 @@ use prism_city::reconstruction::First;
 use prism_city::rent_assistance::Help;
 use prism_city::rent_limit::Rise;
 use prism_city::services::Department;
+use prism_city::subsidies::Support;
 use prism_domain::compat::city_save::ByZone;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
-    bonds, budget, elections, inspections, justice, minimum_wage, profit_tax, rescue, sewage, water,
+    bonds, budget, elections, inspections, justice, minimum_wage, profit_tax, rescue, sewage,
+    subsidies, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -210,6 +212,9 @@ impl App {
         page::set_value("[data-water-price]", &plain(price));
         let price = self.city.sewage_charges().price();
         page::set_value("[data-sewage-price]", &plain(price));
+        let support = self.city.subsidies().support();
+        page::set_value("[data-subsidy-share]", &plain(support.share()));
+        page::set_value("[data-subsidy-trade]", subsidies::choice(support.trade()));
         let rate = self.city.profit_tax().rate();
         page::set_value("[data-profit-tax]", &plain(rate.share()));
         let relief = if rate.spares_new() { SPARED } else { "none" };
@@ -247,6 +252,7 @@ impl App {
         let city = &self.city;
         page::write("[data-water-status]", &water::status(city));
         page::write("[data-sewage-status]", &sewage::status(city));
+        page::write("[data-subsidy-status]", &subsidies::status(city));
         page::write("[data-profit-status]", &profit_tax::status(city));
         page::write("[data-bond-status]", &bonds::status(city));
         let (amount, months) = bond_wish();
@@ -389,6 +395,10 @@ impl App {
             self.set_water_price(field);
         } else if field.has_attribute("data-sewage-price") {
             self.set_sewage_price(field);
+        } else if field.has_attribute("data-subsidy-share")
+            || field.has_attribute("data-subsidy-trade")
+        {
+            self.set_support(field);
         } else if field.has_attribute("data-profit-tax") {
             self.set_profit_rate(field);
         } else if field.has_attribute("data-profit-relief") {
@@ -736,6 +746,37 @@ impl App {
             Ok(()) => Ok(format!(
                 "Everyone now pays ${price:.2} for each unit of sewage."
             )),
+        };
+        self.edited();
+        self.show_bonds();
+        self.tell(result);
+    }
+
+    fn set_support(&mut self, field: &Element) {
+        let now = self.city.subsidies().support();
+        let value = page::value_of(field);
+        let (share, trade) = if field.has_attribute("data-subsidy-share") {
+            (value.parse().ok(), Some(now.trade()))
+        } else {
+            (Some(now.share()), subsidies::of_choice(&value))
+        };
+        let support = share
+            .zip(trade)
+            .and_then(|(share, trade)| Support::new(share, trade).ok());
+        let result = match support {
+            None => Err("Subsidies rejected"),
+            Some(support) => {
+                self.city.support_firms(support);
+                let who = subsidies::who(support.trade());
+                Ok(if support.share() == 0.0 {
+                    "The city pays nothing to firms.".to_owned()
+                } else {
+                    format!(
+                        "The city pays {}% of the wages of {who}.",
+                        percent(support.share())
+                    )
+                })
+            }
         };
         self.edited();
         self.show_bonds();

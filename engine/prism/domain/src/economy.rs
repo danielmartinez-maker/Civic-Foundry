@@ -406,6 +406,9 @@ pub struct Statement {
     /// Absent if it is nothing.
     #[serde(default, rename = "profitTax", skip_serializing_if = "is_no_money")]
     pub profit_tax: i64,
+    /// What the city paid. Absent if it is nothing.
+    #[serde(default, skip_serializing_if = "is_no_money")]
+    pub subsidy: i64,
     pub interest: i64,
     pub capex: i64,
 }
