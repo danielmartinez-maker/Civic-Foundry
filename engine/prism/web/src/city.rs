@@ -289,6 +289,8 @@ impl App {
         let result = self.city.bargain(ask);
         let result = result.map(|grant| grants::changed(&grant));
         self.tell(result.map_err(|it| grants::why_not(it).to_owned()));
+        self.edited();
+        self.show_mood();
     }
 
     fn accept_grant(&mut self) {
