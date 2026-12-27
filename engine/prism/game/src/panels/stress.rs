@@ -1,6 +1,7 @@
 //! What weighs on households, where, and what helps them.
 
 use prism_city::city::City;
+use prism_city::counselors::COUNSELORS_HELP;
 use prism_city::leaving::{LEAVE, LONG, Strain};
 use prism_city::stress::{FEWER_BIRTHS, LIBRARY_HELPS, MORE_PATIENTS, PARKS_HELP, Stress};
 
@@ -106,14 +107,7 @@ pub fn html(city: &City) -> String {
         ));
     }
     rows.extend([
-        Row::new(
-            "What helps them",
-            format!(
-                "Parks nearby take away up to {}, and a library up to {}",
-                percent(PARKS_HELP),
-                percent(LIBRARY_HELPS)
-            ),
-        ),
+        Row::new("What helps them", helpers(city)),
         Row::new("Who left", leaving(city)),
         Row::new(
             "What it does",
@@ -147,6 +141,20 @@ pub(crate) fn at(city: &City, cell: usize) -> Option<String> {
             name(worst)
         )
     })
+}
+
+/// What takes stress away.
+fn helpers(city: &City) -> String {
+    let (parks, library) = (percent(PARKS_HELP), percent(LIBRARY_HELPS));
+    let counselors = percent(COUNSELORS_HELP);
+    if city.counselors().is_paid() {
+        return format!(
+            "Parks nearby take away up to {parks}, a library up to {library}, and counselors up to {counselors}"
+        );
+    }
+    format!(
+        "Parks nearby take away up to {parks}, and a library up to {library}. Counselors could take away up to {counselors}; the City panel has them"
+    )
 }
 
 #[cfg(test)]

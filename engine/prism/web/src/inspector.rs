@@ -37,6 +37,7 @@ const CARE: &str = "#utility-care-heading";
 const FESTIVAL: &str = "#festival-heading";
 const TICKETS: &str = "#stadium-heading";
 const COURSES: &str = "#college-heading";
+const RESEARCH: &str = "#research-heading";
 const HERITAGE: &str = "#heritage-heading";
 const OPENING: &str = "#library-heading";
 const SOURCE: &str = "#power-source-heading";
@@ -188,6 +189,7 @@ impl App {
         html += &festival::festival(&self.city, at);
         html += &stadium::tickets(&self.city, at);
         html += &college::courses(&self.city, at);
+        html += &college::research(&self.city, at);
         html += &library::hours(&self.city, at);
         html += &shelter::beds(&self.city, at);
         html += &source::form(&self.city, at);
@@ -380,6 +382,11 @@ impl App {
             };
             let result = self.city.plan_courses(course, places);
             self.after_edit(college::planned(course, places, result), &[COURSES]);
+        } else if name == "research-fund" {
+            let effort = college::effort(&page::value(r#"[data-testid="research-effort"]"#));
+            let Some(effort) = effort else { return };
+            let result = self.city.fund_research(effort);
+            self.after_edit(college::funded(effort, result), &[RESEARCH]);
         } else if name == "library-set-hours" {
             let hours = library::choice(&page::value(r#"[data-testid="library-hours"]"#));
             let Some(hours) = hours else { return };

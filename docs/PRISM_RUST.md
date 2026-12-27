@@ -183,6 +183,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Counselors | `city/src/counselors.rs`, `city/src/city/counselors.rs`, `domain/src/counselors.rs`, `game/src/panels/counselors.rs` | None. Only this game has it; see [Counselors](HLT05_COUNSELORS.md) |
 | Chronicle | `city/src/chronicle.rs`, `city/src/city/chronicle.rs`, `domain/src/chronicle.rs`, `game/src/panels/chronicle.rs` | None. Only this game has it; see [Chronicle](HIS04_CHRONICLE.md) |
 | Public hearings | `city/src/hearings.rs`, `city/src/city/hearings.rs`, `domain/src/hearings.rs`, `game/src/panels/hearings.rs` | None. Only this game has it; see [Public hearings](LAW01_HEARINGS.md) |
+| Research at the college | `city/src/research.rs`, `city/src/city/research.rs`, `domain/src/research.rs`, `game/src/inspect/college.rs` | None. Only this game has it; see [Research](EDU03_RESEARCH.md) |
 | Rent assistance (only this game has that) | `city/src/rent_assistance.rs`, `city/src/city/rent_assistance.rs`, `city/src/homes.rs`, `domain/src/rent_assistance.rs`, `game/src/panels/rent_assistance.rs` | none |
 | Rent limit (only this game has that) | `city/src/rent_limit.rs`, `city/src/city/rent_limit.rs`, `city/src/homes.rs`, `city/src/projects.rs`, `domain/src/rent_limit.rs`, `game/src/panels/rent_limit.rs` | none |
 | Minimum wage | `city/src/city/minimum_wage.rs`, `city/src/homes.rs`, `domain/src/minimum_wage.rs`, `game/src/panels/minimum_wage.rs` | None. Only this game has it; see [Minimum wages](SOC01_MINIMUM_WAGE.md) |

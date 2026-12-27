@@ -984,6 +984,10 @@ def check_college() -> None:
         page.get_by_test_id("college-places").select_option("40")
         page.get_by_test_id("college-set-courses").click()
         expect(message).to_contain_text("The college teaches degrees now, with 40 places.")
+        page.get_by_test_id("research-effort").select_option("Large")
+        page.get_by_test_id("research-fund").click()
+        expect(message).to_contain_text("The city pays $4,000 each month for research.")
+        assert game.save()["research"] == {"effort": "large", "knowledge": 0}, game.save()["research"]
         save = game.save()
         college = save["training"]["college"]
         assert college == {
@@ -995,6 +999,8 @@ def check_college() -> None:
         trades, degrees = training["graduates"]
         assert trades == 0 and degrees > 0, training
         expect(page.get_by_test_id("college-course")).to_have_value("Degrees")
+        assert 0 < game.save()["research"]["knowledge"] < 0.1
+        expect(page.get_by_test_id("research-effort")).to_have_value("Large")
 
 
 def check_shelters() -> None:

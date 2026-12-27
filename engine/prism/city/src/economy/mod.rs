@@ -115,6 +115,8 @@ pub struct Surroundings<'a> {
     pub support: Support,
     /// What the city is known for.
     pub specialties: &'a Specialties,
+    /// How much more factories make thanks to research, from 1.
+    pub research: f64,
     /// How much firms trust the mayor, from -1 to 1.
     pub trust: f64,
     /// How much of what a gateway could let in road works allow, by its cell. `None` for
@@ -935,8 +937,13 @@ impl Economy {
         let totals = &mut self.totals;
         for firm in self.firms.values_mut().filter(|firm| firm.is_open()) {
             let strength = clusters.get(&firm.number).copied().unwrap_or(0.0);
+            let research = match firms::zone_of(firm.kind) {
+                FirmZone::Industrial => around.research,
+                FirmZone::Commercial => 1.0,
+            };
+            let cluster = clusters::boost(strength) * around.specialties.boost(firm.sector());
             let output = firm.work(&Conditions {
-                cluster: clusters::boost(strength) * around.specialties.boost(firm.sector()),
+                cluster: cluster * research,
                 ..conditions
             });
             let jobs = f64::from(firm.filled_jobs);
@@ -1886,6 +1893,7 @@ mod supplier_index_tests {
         let costs = vec![1.0; network.carriageways().len()];
         let around = Surroundings {
             specialties: &Specialties::default(),
+            research: 1.0,
             trust: 0.0,
             profit_rate: ProfitRate::default(),
             support: Support::default(),

@@ -55,6 +55,7 @@ pub mod rent_assistance;
 pub mod rent_limit;
 pub mod reputation;
 pub mod rescue;
+pub mod research;
 pub mod reversals;
 pub mod sewage_charges;
 pub mod shelters;

@@ -101,6 +101,7 @@ use crate::rent_assistance::{InvalidRentAssistance, RentAssistance};
 use crate::rent_limit::{InvalidRentLimit, RentLimit};
 use crate::reputation::{InvalidReputations, Reputations};
 use crate::rescue::{InvalidRescue, Rescue};
+use crate::research::{Effort, InvalidResearch, Research, boost};
 use crate::residents::{InvalidResidents, Moves, Residents};
 use crate::reversals::{InvalidReversals, Reversals};
 use crate::road_groups::RoadGroups;
@@ -199,6 +200,7 @@ mod rent_assistance;
 pub mod rent_limit;
 mod reputation;
 mod rescue;
+mod research;
 mod reversals;
 mod saving;
 mod sewage_charges;
@@ -379,6 +381,8 @@ pub enum CityError {
     Chronicle = 71,
     /// Hearings since later than now, or impossible bills of them.
     Hearings = 72,
+    /// Research without a college, or more knowledge than there can be.
+    Research = 73,
 }
 
 impl From<P2AError> for CityError {
@@ -753,6 +757,12 @@ impl From<InvalidHearings> for CityError {
     }
 }
 
+impl From<InvalidResearch> for CityError {
+    fn from(_: InvalidResearch) -> Self {
+        Self::Research
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1056,6 +1066,7 @@ pub struct City {
     counselors: Counselors,
     chronicle: Chronicle,
     hearings: Hearings,
+    research: Research,
     specialties: Specialties,
     pensions: Pensions,
     reputations: Reputations,
@@ -1222,6 +1233,7 @@ impl City {
         let is_taken =
             |cell| is_taken(cell) || training.college().is_some_and(|it| it.cell == cell);
         let libraries = Libraries::load(&saved.libraries, &world, &roads, &zones, is_taken)?;
+        let research = Research::load(saved.research, training.college().is_some())?;
         let is_taken = |cell| is_taken(cell) || libraries.at(cell).is_some();
         let shelters = Shelters::load(&saved.shelters, &world, &roads, &zones, is_taken)?;
         let travel = Travel::load(saved.travel, &network, saved.land.tick)?;
@@ -1444,6 +1456,7 @@ impl City {
             counselors,
             chronicle,
             hearings,
+            research,
             specialties,
             pensions,
             reputations,
@@ -1576,6 +1589,7 @@ impl City {
         }
         if self.has_college_at(cell) {
             self.training.close();
+            self.research.fund(Effort::None);
             return Ok(Cleared::College);
         }
         if self.libraries.close(cell).is_some() {
@@ -2103,6 +2117,7 @@ impl City {
             profit_rate: self.profit_tax.rate(),
             support: self.subsidies.support(),
             specialties: &self.specialties,
+            research: boost(self.research.knowledge()),
             trust: self.appeals.trust(tick),
             import_limits: &|cell, capacity| {
                 obstructions.import_limit(network, grid, cell, capacity, tick)
@@ -2410,6 +2425,7 @@ impl City {
                 + self.school_attendance.settle()
                 + self.subsidies.settle()
                 + self.settle_specialties()
+                + self.research.pass_month()
                 + self.reconstruction.settle()
                 + self.rent_assistance.settle()
                 + self.stadium_upkeep()
