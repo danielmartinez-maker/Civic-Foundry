@@ -230,6 +230,8 @@
 
 **Trust of firms** — what founders think of the mayor, from the answers to petitions of firms in the last year.
 
+**Counselors** — people in clinics whom the city pays to help households under stress.
+
 **Flood insurance** — a monthly premium of the city, for which insurers repair buildings after floods.
 
 **Rebuilding** — repairs by the city of what a flood or an earthquake damaged and nobody insured. Rebuilt buildings can be stronger, so that the next disaster takes less from them.

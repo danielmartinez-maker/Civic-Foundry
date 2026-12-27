@@ -17,8 +17,8 @@ use prism_domain::flu::Distance;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
-    bonds, budget, elections, emission_tax, flu, inspections, justice, minimum_wage, pensions,
-    profit_tax, rescue, room_tax, sewage, specialties, subsidies, tariffs, water,
+    bonds, budget, counselors, elections, emission_tax, flu, inspections, justice, minimum_wage,
+    pensions, profit_tax, rescue, room_tax, sewage, specialties, subsidies, tariffs, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -211,6 +211,8 @@ impl App {
         page::set_value("[data-sentence]", justice::choice(&self.city));
         let is_offered = self.city.long_illness().has_checkups();
         page::set_value("[data-checkups]", if is_offered { OFFERED } else { "none" });
+        let are_paid = self.city.counselors().is_paid();
+        page::set_value("[data-counselors]", if are_paid { OFFERED } else { "none" });
         let is_public = self.city.press().is_public();
         let has_auditors = self.city.oversight().has_auditors();
         page::set_value("[data-auditors]", if has_auditors { PAID } else { "none" });
@@ -486,6 +488,8 @@ impl App {
             self.set_sentence(field);
         } else if field.has_attribute("data-checkups") {
             self.set_checkups(field);
+        } else if field.has_attribute("data-counselors") {
+            self.pay_counselors(field);
         } else if field.has_attribute("data-auditors") {
             self.pay_auditors(field);
         } else if field.has_attribute("data-books") {
@@ -664,6 +668,14 @@ impl App {
         self.edited();
         self.show_mood();
         self.say(&justice::rule(sentence), Mood::Good);
+    }
+
+    fn pay_counselors(&mut self, field: &Element) {
+        let is_paid = page::value_of(field) == OFFERED;
+        self.city.pay_counselors(is_paid);
+        self.edited();
+        self.show_mood();
+        self.say(&counselors::chosen(is_paid), Mood::Good);
     }
 
     fn set_checkups(&mut self, field: &Element) {

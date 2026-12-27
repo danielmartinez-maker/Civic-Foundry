@@ -2374,6 +2374,27 @@ def check_profit_tax(game) -> None:
     page.get_by_test_id("tab-budget").click()
 
 
+def check_counselors() -> None:
+    """Counselors lower stress, and the choice is saved."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        counselors = page.get_by_test_id("counselors")
+        status = page.get_by_test_id("counselors-status")
+        expect(status).to_contain_text("Counselors would reach")
+        assert "counselors" not in game.save()
+        counselors.select_option("offered")
+        expect(page.locator("#notification")).to_contain_text("Counselors now take away")
+        expect(status).to_contain_text("without counselors it would be")
+        save = game.save()
+        assert save["counselors"]["paid"] is True
+        game.load(save)
+        expect(counselors).to_have_value("offered")
+        counselors.select_option("none")
+        assert "counselors" not in game.save()
+
+
 def check_leaving() -> None:
     """The Housing panel says who left the city because of stress, also after loading."""
     with open_game(start="play-living") as game:
@@ -2726,6 +2747,7 @@ def main() -> None:
     check_specialties()
     check_appeals()
     check_leaving()
+    check_counselors()
     check_clusters()
     check_keys()
     check_reading()

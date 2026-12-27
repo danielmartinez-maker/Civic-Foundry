@@ -39,6 +39,7 @@ use crate::casualties::{Casualties, InvalidCasualties};
 use crate::college::{InvalidTraining, Training};
 use crate::congestion::TrafficReport;
 use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
+use crate::counselors::{Counselors, InvalidCounselors};
 use crate::coverage::{Access, Classes, Streets, access, schooling};
 use crate::demand::{DemandInput, demand};
 use crate::developers::{Developers, InvalidDevelopers};
@@ -148,6 +149,7 @@ mod carbon;
 mod casualties;
 mod college;
 mod compensation;
+mod counselors;
 mod difficulty;
 pub mod droughts;
 pub mod earthquakes;
@@ -367,6 +369,8 @@ pub enum CityError {
     Appeals = 68,
     /// Impossible numbers of people who leave.
     Leaving = 69,
+    /// Impossible bills of counselors.
+    Counselors = 70,
 }
 
 impl From<P2AError> for CityError {
@@ -723,6 +727,12 @@ impl From<InvalidLeaving> for CityError {
     }
 }
 
+impl From<InvalidCounselors> for CityError {
+    fn from(_: InvalidCounselors) -> Self {
+        Self::Counselors
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1023,6 +1033,7 @@ pub struct City {
     reversals: Reversals,
     appeals: Appeals,
     leaving: Leaving,
+    counselors: Counselors,
     specialties: Specialties,
     pensions: Pensions,
     reputations: Reputations,
@@ -1222,6 +1233,7 @@ impl City {
         let school_attendance = Attendance::load(saved.attendance)?;
         let subsidies = Subsidies::load(saved.subsidies)?;
         let appeals = Appeals::load(saved.appeals, saved.land.tick)?;
+        let counselors = Counselors::load(saved.counselors)?;
         let cells = roads.cells().len();
         let leaving = Leaving::load(saved.leaving, saved.land.tick, cells)?;
         let specialties = Specialties::load(saved.specialties)?;
@@ -1405,6 +1417,7 @@ impl City {
             reversals: Reversals::default(),
             appeals,
             leaving,
+            counselors,
             specialties,
             pensions,
             reputations,
@@ -2365,6 +2378,7 @@ impl City {
                 + self.flood_premium(self.flood_insurance.in_force())
                 + self.flu.settle()
                 + self.long_illness.settle()
+                + self.counselors.settle()
                 + self.justice.settle()
                 + self.school_attendance.settle()
                 + self.subsidies.settle()

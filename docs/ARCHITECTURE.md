@@ -601,6 +601,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `LongIllness` in `engine/prism/city/src/long_illness.rs` owns the share of residents in each building who are ill for long, whether the city pays for check-ups, and what it owes for them. `City::follow_illness` brings it the air, stress, parks and doctors of each home at the end of a month; those stay with their own systems. `City::attendance` and `City::future_patients` read it. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+## Counselors (HLT-05)
+
+`Counselors` in `engine/prism/city/src/counselors.rs` owns whether the city pays counselors and what it still owes for them. `City::stress_with` reads the choice and how well healthcare reaches a building. The treasury pays the bill with the other services. See [Counselors](HLT05_COUNSELORS.md).
+
 ## People who leave because of stress (SOC-04)
 
 `Leaving` in `engine/prism/city/src/leaving.rs` owns for how many months most households in a building are under stress, and who left in the last year. Each month, `leave_because_of_stress` reads the stress, which nobody owns, and asks `Residents` to count fewer people; households follow them. See [Household stress](SOC04_STRESS.md).
