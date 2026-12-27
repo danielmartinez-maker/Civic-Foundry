@@ -2501,6 +2501,28 @@ def check_laboratory() -> None:
         assert "flu" not in game.save()
 
 
+def check_advertising() -> None:
+    """With advertising, more people hear of the city, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-budget").click()
+        advertising = page.get_by_test_id("advertising")
+        status = page.get_by_test_id("advertising-status")
+        expect(status).to_contain_text("In the region it costs $1,000 a month")
+        assert "advertising" not in game.save()
+        advertising.select_option("country")
+        expect(page.locator("#notification")).to_contain_text("advertises in the whole country")
+        assert game.save()["advertising"] == {"reach": "country", "heard": 0}
+        game.step(50)
+        expect(status).to_contain_text("8% of the people outside have heard of it")
+        save = game.save()
+        assert 0.07 < save["advertising"]["heard"] < 0.09, save["advertising"]
+        game.load(save)
+        expect(advertising).to_have_value("country")
+        expect(status).to_contain_text("It costs $2,800 a month")
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -2875,6 +2897,7 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_advertising()
     check_laboratory()
     check_credit_history()
     check_culture()

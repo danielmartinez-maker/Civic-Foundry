@@ -1,5 +1,6 @@
 //! A whole city: its world, and the systems that run on it.
 
+pub mod advertising;
 pub mod air;
 pub mod appeals;
 pub mod attendance;

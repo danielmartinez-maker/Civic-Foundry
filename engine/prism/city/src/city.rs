@@ -26,6 +26,7 @@ use prism_world::terrain_generator::Preset;
 use prism_world::world::{GroundHistory, Origin, World, WorldError};
 use serde::{Deserialize, Serialize};
 
+use crate::advertising::{Advertising, InvalidAdvertising};
 use crate::appeals::{Appeals, InvalidAppeals};
 use crate::attendance::{Attendance, InvalidAttendance};
 use crate::bonds::{
@@ -144,6 +145,7 @@ pub use passes::{PlantView, SourceShare, Waterworks};
 pub use saving::watershed_name;
 use saving::{MapOrigin, Papers};
 
+mod advertising;
 pub mod air;
 mod appeals;
 mod attendance;
@@ -392,6 +394,8 @@ pub enum CityError {
     Culture = 74,
     /// More or less trust of lenders than there can be.
     CreditHistory = 75,
+    /// Advertising that nobody or more than everybody has heard of.
+    Advertising = 76,
 }
 
 impl From<P2AError> for CityError {
@@ -784,6 +788,12 @@ impl From<InvalidCreditHistory> for CityError {
     }
 }
 
+impl From<InvalidAdvertising> for CityError {
+    fn from(_: InvalidAdvertising) -> Self {
+        Self::Advertising
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1090,6 +1100,7 @@ pub struct City {
     research: Research,
     culture: Culture,
     credit_history: CreditHistory,
+    advertising: Advertising,
     /// Whether the city holds a market each winter.
     winter_market: bool,
     specialties: Specialties,
@@ -1485,6 +1496,7 @@ impl City {
             research,
             culture,
             credit_history: CreditHistory::load(saved.credit_history)?,
+            advertising: Advertising::load(saved.advertising)?,
             winter_market: saved.winter_market,
             specialties,
             pensions,
@@ -2458,6 +2470,7 @@ impl City {
                 + self.research.pass_month()
                 + self.market_cost()
                 + self.settle_culture()
+                + self.settle_advertising()
                 + self.reconstruction.settle()
                 + self.rent_assistance.settle()
                 + self.stadium_upkeep()

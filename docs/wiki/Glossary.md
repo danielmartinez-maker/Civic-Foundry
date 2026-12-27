@@ -246,6 +246,8 @@
 
 **Laboratory** — looks for the flu in sewage and clinics, so that people know of it earlier.
 
+**Advertising** — tells people outside what the city is known for, so that more of them visit it.
+
 **Flood insurance** — a monthly premium of the city, for which insurers repair buildings after floods.
 
 **Rebuilding** — repairs by the city of what a flood or an earthquake damaged and nobody insured. Rebuilt buildings can be stronger, so that the next disaster takes less from them.

@@ -1,5 +1,6 @@
 //! Plays a city at random, but always in the same way for the same seed.
 
+use prism_city::advertising::REACHES;
 use prism_city::bonds::TERMS;
 use prism_city::city::City;
 use prism_city::college::{COURSES, PLACES};
@@ -36,7 +37,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 68] = [
+const EDITS: [(&str, Edit); 69] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -67,6 +68,7 @@ const EDITS: [(&str, Edit); 68] = [
     ("research", fund_research),
     ("winter market", hold_winter_market),
     ("culture", fund_culture),
+    ("advertising", advertise),
     ("laboratory", run_laboratory),
     ("sentence", choose_sentence),
     ("meals", offer_meals),
@@ -432,6 +434,12 @@ fn fund_culture(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome
 
 fn run_laboratory(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
     city.run_laboratory(!city.flu().has_laboratory());
+    Ok(())
+}
+
+fn advertise(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let reach = pick(random, &REACHES).ok_or("no reach")?;
+    city.advertise(reach);
     Ok(())
 }
 
