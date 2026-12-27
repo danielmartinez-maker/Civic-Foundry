@@ -170,7 +170,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | REG-05 | AVAILABLE | - | - | - | - | regional plans; external shocks | - |
 | REG-06 | AVAILABLE | - | - | - | - | aggregate distant simulation | - |
 | IDN-01 | AVAILABLE | - | - | - | - | Industrial clusters; knowledge spillovers | - |
-| IDN-02 | AVAILABLE | - | - | - | - | neighborhood reputation; architectural districts | - |
+| IDN-02 | CLAIMED | 29850 | Claude | 2026-12-27T03:18:51Z | feature/idn-02-29850-reputation | Names of districts. Residents compare how safe and clean a district is, and its schools, doctors and parks, with the rest of the city. That gives it a good or a bad name, slowly over years. People prefer districts with a good name, and land and homes there are worth more. Players see all names and whether they rise or fall in the City panel, in the Inspector and on the map. Rust `domain`, `city`, `game` and `web`; an optional field in save format 1 and no raise of the format. Not included: districts with rules for architecture, names of streets, and campaigns that improve a name. | Claim: this row; earlier slices in completed claims. |
 | IDN-03 | AVAILABLE | - | - | - | - | cultural identity; tourism branding | - |
 | IDN-04 | AVAILABLE | - | - | - | - | path dependence; city specialization | - |
 | IDN-05 | AVAILABLE | - | - | - | - | business networks; urban amenities | - |
