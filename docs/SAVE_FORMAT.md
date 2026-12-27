@@ -107,6 +107,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Tuition fees.** The `college` in `training` has a `tuition` of 5, 10 or 20 dollars a month, and none if it is free. Any other number makes a save invalid. See [Tuition fees](EDU02_TUITION.md).
 
+<a id="apprentices"></a>
+
+**Apprentices.** `apprentices` in `training` is `true` if the city pays firms that take apprentices, and absent if not. Those who are done count in `graduates`. See [Apprentices](ECO05_APPRENTICES.md).
+
 <a id="recruits"></a>
 
 **Skilled newcomers.** `recruits` in `training` is `true` if the city helps skilled people to move there, and absent if not. Those who came count in `graduates`. See [Skilled newcomers](EDU04_RECRUITING.md).

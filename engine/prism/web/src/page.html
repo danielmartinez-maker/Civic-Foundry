@@ -727,7 +727,15 @@
             <option value="help">The city helps</option>
           </select>
         </label>
-        <p data-recruiting-status data-testid="recruiting-status" role="status"></p></section>
+        <p data-recruiting-status data-testid="recruiting-status" role="status"></p>
+        <label class="field-row">
+          <span>Learning</span>
+          <select data-apprentices data-testid="apprentices">
+            <option value="none" selected>No apprentices</option>
+            <option value="paid">Apprentices in firms</option>
+          </select>
+        </label>
+        <p data-apprentices-status data-testid="apprentices-status" role="status"></p></section>
         <section class="economy-summary" aria-label="Clusters of firms"><h3>Clusters of firms</h3><div data-clusters data-testid="clusters"></div></section>
       </section>
       <section class="dock-page" id="dock-housing" data-dock="housing" hidden>

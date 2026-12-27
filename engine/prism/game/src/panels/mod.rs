@@ -3,6 +3,7 @@
 pub mod advertising;
 pub mod air;
 pub mod appeals;
+pub mod apprentices;
 pub mod attendance;
 pub mod bonds;
 pub mod budget;

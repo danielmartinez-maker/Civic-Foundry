@@ -150,6 +150,7 @@ use saving::{MapOrigin, Papers};
 mod advertising;
 pub mod air;
 mod appeals;
+pub mod apprentices;
 mod attendance;
 mod batteries;
 mod breakdowns;
@@ -2510,6 +2511,7 @@ impl City {
                 + self.market_cost()
                 + self.settle_culture()
                 + self.settle_recruiting()
+                + self.settle_apprentices()
                 + self.settle_advertising()
                 + self.reconstruction.settle()
                 + self.rent_assistance.settle()

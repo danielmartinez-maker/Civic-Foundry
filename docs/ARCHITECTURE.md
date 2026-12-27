@@ -613,6 +613,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 The college in `Training` has a fee. `City` works out who still wants to come, and the settlement gets the upkeep less the fees. See [Tuition fees](EDU02_TUITION.md).
 
+## Apprentices (ECO-05)
+
+`Training` in `engine/prism/city/src/college.rs` also owns whether the city pays for apprentices, and counts those who are done with the graduates. The last report of the labor market says how many can learn. See [Apprentices](ECO05_APPRENTICES.md).
+
 ## Skilled newcomers (EDU-04)
 
 `Training` in `engine/prism/city/src/college.rs` also owns whether the city helps skilled people to move there, and counts them with the graduates. See [Skilled newcomers](EDU04_RECRUITING.md).

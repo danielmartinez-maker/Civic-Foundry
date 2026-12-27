@@ -2627,6 +2627,16 @@ def check_recruiting() -> None:
         assert sum(save["training"]["graduates"]) > 0, save["training"]
         game.load(save)
         expect(recruiting).to_have_value("help")
+        apprentices = page.get_by_test_id("apprentices")
+        status = page.get_by_test_id("apprentices-status")
+        expect(status).to_contain_text("people without skills would learn a trade in firms")
+        apprentices.select_option("paid")
+        expect(page.locator("#notification")).to_contain_text("The city pays firms that take apprentices.")
+        expect(status).to_contain_text("people without skills learn a trade in firms")
+        save = game.save()
+        assert save["training"]["apprentices"] is True, save["training"]
+        game.load(save)
+        expect(apprentices).to_have_value("paid")
 
 
 def check_park_lights() -> None:

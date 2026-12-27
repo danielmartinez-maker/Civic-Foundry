@@ -34,6 +34,9 @@ pub struct SavedTraining {
     /// Whether the city helps people with skills to move there. Absent if not.
     #[serde(default, skip_serializing_if = "is_false")]
     pub recruits: bool,
+    /// Whether the city pays firms that take apprentices. Absent if not.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub apprentices: bool,
 }
 
 fn is_false(value: &bool) -> bool {
