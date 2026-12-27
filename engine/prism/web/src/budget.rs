@@ -202,6 +202,11 @@ impl App {
             },
         );
         page::set_value("[data-flu-distance]", flu::rule(self.city.flu().distance()));
+        let has_laboratory = self.city.flu().has_laboratory();
+        page::set_value(
+            "[data-laboratory]",
+            if has_laboratory { "run" } else { "none" },
+        );
         let is_offered = self.city.flu().is_vaccinating();
         page::set_value(
             "[data-vaccinations]",
@@ -493,6 +498,8 @@ impl App {
             self.rule_evictions(field);
         } else if field.has_attribute("data-flu-distance") {
             self.keep_distance(field);
+        } else if field.has_attribute("data-laboratory") {
+            self.run_laboratory(field);
         } else if field.has_attribute("data-vaccinations") {
             self.set_vaccinations(field);
         } else if field.has_attribute("data-meals") {
@@ -651,6 +658,19 @@ impl App {
         self.edited();
         self.show_mood();
         self.say("The pension fund changes with the next bill.", Mood::Good);
+    }
+
+    fn run_laboratory(&mut self, field: &Element) {
+        let runs = page::value_of(field) == "run";
+        self.city.run_laboratory(runs);
+        self.edited();
+        self.show_mood();
+        let text = if runs {
+            "A laboratory now looks for the flu, for a price each month."
+        } else {
+            "Nobody looks for the flu any more."
+        };
+        self.say(text, Mood::Good);
     }
 
     fn set_vaccinations(&mut self, field: &Element) {

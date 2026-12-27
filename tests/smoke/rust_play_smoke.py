@@ -2480,6 +2480,27 @@ def check_credit_history() -> None:
         expect(history).to_contain_text("Lenders trust it: new bonds cost")
 
 
+def check_laboratory() -> None:
+    """A laboratory warns of the flu earlier, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        laboratory = page.get_by_test_id("laboratory")
+        status = page.get_by_test_id("laboratory-status")
+        expect(status).to_contain_text("A laboratory looks for the flu in sewage and clinics")
+        assert "flu" not in game.save()
+        laboratory.select_option("run")
+        expect(page.locator("#notification")).to_contain_text("now looks for the flu")
+        expect(status).to_contain_text("People hear of the flu")
+        save = game.save()
+        assert save["flu"]["laboratory"] is True, save["flu"]
+        game.load(save)
+        expect(laboratory).to_have_value("run")
+        laboratory.select_option("none")
+        assert "flu" not in game.save()
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -2854,6 +2875,7 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_laboratory()
     check_credit_history()
     check_culture()
     check_seasons()

@@ -1,6 +1,6 @@
 # Flu
 
-About seven in ten winters bring the flu. It spares the first winter of a city. People know of it 120 ticks before.
+About seven in ten winters bring the flu. It spares the first winter of a city. People know of it 120 ticks before, or 180 with a [laboratory](HLT06_EARLY_WARNING.md).
 
 **How it spreads.** It starts in some homes, where one in ten falls ill. Every ten ticks, more people catch it:
 

@@ -20,8 +20,9 @@ const SUMMER: Range<u64> = 300..450;
 const FREQUENCY: f64 = 0.7;
 /// When it comes, in ticks of the year.
 const ARRIVAL: Range<u64> = 10..60;
-/// How long before that people know.
+/// How long before that people know, without a laboratory and with one.
 pub const NOTICE: u64 = 120;
+pub const EARLY_NOTICE: u64 = 180;
 
 /// The share of buildings that it comes to first, and of those there who fall ill.
 const FIRST_BUILDINGS: f64 = 0.15;
@@ -42,12 +43,18 @@ const NOBODY: f64 = 1e-4;
 
 /// The share of those a clinic reaches that is vaccinated in a round.
 const VACCINATED: f64 = 0.05;
+/// The same if a laboratory tells clinics where to go first.
+const VACCINATED_EARLY: f64 = 0.08;
 /// More than this do not want to be, or are already immune.
 const MOST_VACCINATED: f64 = 0.6;
 pub const COST_PER_DOSE: f64 = 5.0;
 
 /// Schools and workplaces close while at least this share of the residents is ill.
 pub const CLOSES_AT: f64 = 0.02;
+/// The same with a laboratory, which finds the flu earlier.
+pub const CLOSES_EARLY_AT: f64 = 0.01;
+/// What a laboratory costs each month.
+pub const LABORATORY_PRICE: f64 = 800.0;
 /// How much of the usual risk is left at a closed school, as pupils still meet.
 const AT_CLOSED_SCHOOL: f64 = 0.1;
 /// How much is left at work and elsewhere if people keep their distance.
@@ -83,6 +90,7 @@ pub(crate) struct Household {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Flu {
     vaccinating: bool,
+    laboratory: bool,
     distance: Distance,
     owed: f64,
     /// By cell. Those that are not there have nobody who is ill or immune.
@@ -114,14 +122,14 @@ fn arrival(fate: Fate, year: u64) -> Option<u64> {
     Some(year * TICKS_PER_YEAR + ARRIVAL.start + offset)
 }
 
-/// When the flu comes that people know of. It has not come yet.
-pub fn coming(fate: impl Into<Fate>, tick: u64) -> Option<u64> {
+/// When the flu comes that people know of with this notice. It has not come yet.
+pub fn coming(fate: impl Into<Fate>, tick: u64, notice: u64) -> Option<u64> {
     let fate = fate.into();
     let year = tick / TICKS_PER_YEAR;
     let next = [year, year + 1]
         .into_iter()
         .filter_map(|it| arrival(fate, it));
-    let mut next = next.filter(|&it| it > tick && it - tick <= NOTICE);
+    let mut next = next.filter(|&it| it > tick && it - tick <= notice);
     next.next()
 }
 
@@ -152,6 +160,7 @@ impl Flu {
         }
         Ok(Self {
             vaccinating: saved.vaccinating,
+            laboratory: saved.laboratory,
             distance: saved.distance,
             owed: saved.owed,
             buildings,
@@ -170,6 +179,7 @@ impl Flu {
         });
         Some(SavedFlu {
             vaccinating: self.vaccinating,
+            laboratory: self.laboratory,
             distance: self.distance,
             owed: self.owed,
             buildings: buildings.collect(),
@@ -184,6 +194,42 @@ impl Flu {
         self.vaccinating = vaccinating;
     }
 
+    /// Whether a laboratory looks for the flu.
+    pub fn has_laboratory(&self) -> bool {
+        self.laboratory
+    }
+
+    pub(crate) fn run_laboratory(&mut self, runs: bool) {
+        self.laboratory = runs;
+    }
+
+    /// What the laboratory costs each month.
+    pub(crate) fn laboratory_cost(&self) -> f64 {
+        if self.laboratory {
+            LABORATORY_PRICE
+        } else {
+            0.0
+        }
+    }
+
+    /// How long before the flu comes people know of it.
+    pub fn notice(&self) -> u64 {
+        if self.laboratory {
+            EARLY_NOTICE
+        } else {
+            NOTICE
+        }
+    }
+
+    /// The share of residents who are ill from which on things close.
+    pub fn closes_at(&self) -> f64 {
+        if self.laboratory {
+            CLOSES_EARLY_AT
+        } else {
+            CLOSES_AT
+        }
+    }
+
     /// What closes while many are ill.
     pub fn distance(&self) -> Distance {
         self.distance
@@ -195,7 +241,7 @@ impl Flu {
 
     /// What is closed now, with these many who are ill.
     pub(crate) fn closed(&self, report: &FluReport) -> Distance {
-        if report.sick > 0.0 && report.sick >= CLOSES_AT * report.people {
+        if report.sick > 0.0 && report.sick >= self.closes_at() * report.people {
             self.distance
         } else {
             Distance::None
@@ -327,10 +373,15 @@ impl Flu {
     }
 
     fn vaccinate(&mut self, homes: &[Household]) {
+        let speed = if self.laboratory {
+            VACCINATED_EARLY
+        } else {
+            VACCINATED
+        };
         for home in homes {
             let Outbreak { sick, immune } = self.at(home.cell);
             let left = f64::min(MOST_VACCINATED - immune, 1.0 - sick - immune);
-            let share = f64::min(VACCINATED * clamp01(home.care), left);
+            let share = f64::min(speed * clamp01(home.care), left);
             if share > 0.0 {
                 self.owed += share * home.people * COST_PER_DOSE;
                 self.set(home.cell, sick, immune + share);
@@ -392,10 +443,11 @@ mod tests {
         assert_eq!(arrival(7.into(), 0), None);
         for day in days {
             assert!(ARRIVAL.contains(&(day % TICKS_PER_YEAR)));
-            assert_eq!(coming(7, day - NOTICE), Some(day));
-            assert_eq!(coming(7, day - 1), Some(day));
-            assert_eq!(coming(7, day), None);
-            assert_eq!(coming(7, day - NOTICE - 1), None);
+            assert_eq!(coming(7, day - NOTICE, NOTICE), Some(day));
+            assert_eq!(coming(7, day - 1, NOTICE), Some(day));
+            assert_eq!(coming(7, day, NOTICE), None);
+            assert_eq!(coming(7, day - NOTICE - 1, NOTICE), None);
+            assert_eq!(coming(7, day - EARLY_NOTICE, EARLY_NOTICE), Some(day));
             assert!(is_season(day - NOTICE) && is_season(day));
         }
         assert!(!is_season(300) && is_season(450) && !is_season(150));

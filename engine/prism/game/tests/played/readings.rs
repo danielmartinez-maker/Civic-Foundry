@@ -63,6 +63,7 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         flu::html(city),
         goals::html(city),
         flu::vaccinations(city),
+        flu::laboratory(city),
         flu::distance(city),
         clusters::html(city),
         specialties::html(city),

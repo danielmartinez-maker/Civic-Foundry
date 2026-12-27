@@ -2447,6 +2447,7 @@ impl City {
                 + self.flood_barriers.settle()
                 + self.flood_premium(self.flood_insurance.in_force())
                 + self.flu.settle()
+                + self.flu.laboratory_cost()
                 + self.long_illness.settle()
                 + self.counselors.settle()
                 + self.hearings.settle()
