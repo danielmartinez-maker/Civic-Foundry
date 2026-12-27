@@ -1,9 +1,19 @@
 //! The college of a city, and the workers who learn there.
 
 use super::{City, PlaceRefusal, pools};
-use crate::college::{CONSTRUCTION_COST, COURSES, Course, LABEL, NoSuchPlaces, Training, upkeep};
+use crate::college::{
+    CONSTRUCTION_COST, COURSES, Course, LABEL, NoSuchFee, NoSuchPlaces, Training, paid,
+};
 use crate::economy::labor::WORKING;
 use crate::festivals::{Draw, audience};
+
+/// What a fee would do today.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TuitionForecast {
+    pub students: f64,
+    /// What they would pay of the upkeep each month.
+    pub saved: f64,
+}
 
 impl City {
     /// The college, and what workers learned.
@@ -37,13 +47,35 @@ impl City {
     /// How many people would come today, if all of them find a way. `None` without a
     /// college.
     pub fn student_forecast(&self, course: Course, places: u32) -> Option<f64> {
-        self.training.college()?;
-        Some(self.students(course, places).iter().map(|it| it.1).sum())
+        let tuition = self.training.college()?.tuition;
+        Some(
+            self.students(course, places, tuition)
+                .iter()
+                .map(|it| it.1)
+                .sum(),
+        )
+    }
+
+    /// Asks each student for so much from now on.
+    pub fn set_tuition(&mut self, dollars: u32) -> Result<(), NoSuchFee> {
+        self.training.set_tuition(dollars)
+    }
+
+    /// How many would come to the course of now for this fee, and what they would pay.
+    /// `None` without a college.
+    pub fn tuition_forecast(&self, dollars: u32) -> Option<TuitionForecast> {
+        let college = self.training.college()?;
+        let students = self.students(college.course, college.places, dollars);
+        let students = students.iter().fold(0.0, |sum, it| sum + it.1);
+        Some(TuitionForecast {
+            students,
+            saved: paid(dollars, students, college.places),
+        })
     }
 
     /// What the city pays for it each month.
     pub(super) fn college_upkeep(&self) -> f64 {
-        self.training.college().map_or(0.0, |it| upkeep(it.places))
+        self.training.college().map_or(0.0, |it| it.cost())
     }
 
     /// Workers with the skill that a course needs, by where they live.
@@ -58,7 +90,7 @@ impl City {
     }
 
     /// Who would come to a course, by where they set off, as far as streets lead there.
-    pub(super) fn students(&self, course: Course, places: u32) -> Vec<(usize, f64)> {
+    pub(super) fn students(&self, course: Course, places: u32, tuition: u32) -> Vec<(usize, f64)> {
         let Some(college) = self.training.college() else {
             return Vec::new();
         };
@@ -66,7 +98,7 @@ impl City {
         let count = workers.iter().map(|it| it.1).sum();
         let draw = Draw {
             shares: [1.0, 0.0],
-            ready: self.training.willing(course, count),
+            ready: self.training.willing(course, count, tuition),
         };
         let is_joined = self.joined_to(college.cell);
         let workers = workers.into_iter().filter(|it| is_joined(it.0));

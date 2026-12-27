@@ -601,6 +601,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `LongIllness` in `engine/prism/city/src/long_illness.rs` owns the share of residents in each building who are ill for long, whether the city pays for check-ups, and what it owes for them. `City::follow_illness` brings it the air, stress, parks and doctors of each home at the end of a month; those stay with their own systems. `City::attendance` and `City::future_patients` read it. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+## Tuition fees (EDU-02)
+
+The college in `Training` has a fee. `City` works out who still wants to come, and the settlement gets the upkeep less the fees. See [Tuition fees](EDU02_TUITION.md).
+
 ## Skilled newcomers (EDU-04)
 
 `Training` in `engine/prism/city/src/college.rs` also owns whether the city helps skilled people to move there, and counts them with the graduates. See [Skilled newcomers](EDU04_RECRUITING.md).

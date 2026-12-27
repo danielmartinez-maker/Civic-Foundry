@@ -3,7 +3,7 @@
 use prism_city::advertising::REACHES;
 use prism_city::bonds::TERMS;
 use prism_city::city::City;
-use prism_city::college::{COURSES, PLACES};
+use prism_city::college::{COURSES, PLACES, TUITIONS};
 use prism_city::culture::FUNDINGS;
 use prism_city::economy::names::Number;
 use prism_city::evictions::Rule;
@@ -39,7 +39,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 73] = [
+const EDITS: [(&str, Edit); 74] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -71,6 +71,7 @@ const EDITS: [(&str, Edit); 73] = [
     ("winter market", hold_winter_market),
     ("culture", fund_culture),
     ("recruiting", recruit),
+    ("tuition", set_tuition),
     ("deadlines", set_deadlines),
     ("room limit", limit_rooms),
     ("bargain", bargain),
@@ -467,6 +468,11 @@ fn set_deadlines(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
 fn recruit(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
     city.recruit(!city.is_recruiting());
     Ok(())
+}
+
+fn set_tuition(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let fee = pick(random, &TUITIONS).ok_or("no fee")?;
+    city.set_tuition(fee).map_err(refusal)
 }
 
 fn offer_checkups(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {

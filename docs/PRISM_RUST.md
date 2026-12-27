@@ -193,6 +193,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Crowds of visitors | `city/src/crowds.rs`, `city/src/city/crowds.rs`, `city/src/hotels.rs`, `game/src/panels/crowds.rs` | None. Only this game has it; see [Crowds](TOU05_CROWDS.md) |
 | Deadlines for permits | `city/src/deadlines.rs`, `city/src/city/deadlines.rs`, `domain/src/deadlines.rs`, `game/src/panels/deadlines.rs` | None. Only this game has it; see [Deadlines](LAW06_DEADLINES.md) |
 | Skilled newcomers | `city/src/city/recruiting.rs`, `city/src/college.rs`, `game/src/panels/recruiting.rs` | None. Only this game has it; see [Skilled newcomers](EDU04_RECRUITING.md) |
+| Tuition fees | `city/src/college.rs`, `city/src/city/college.rs`, `game/src/inspect/college.rs` | None. Only this game has it; see [Tuition fees](EDU02_TUITION.md) |
 | Rent assistance (only this game has that) | `city/src/rent_assistance.rs`, `city/src/city/rent_assistance.rs`, `city/src/homes.rs`, `domain/src/rent_assistance.rs`, `game/src/panels/rent_assistance.rs` | none |
 | Rent limit (only this game has that) | `city/src/rent_limit.rs`, `city/src/city/rent_limit.rs`, `city/src/homes.rs`, `city/src/projects.rs`, `domain/src/rent_limit.rs`, `game/src/panels/rent_limit.rs` | none |
 | Minimum wage | `city/src/city/minimum_wage.rs`, `city/src/homes.rs`, `domain/src/minimum_wage.rs`, `game/src/panels/minimum_wage.rs` | None. Only this game has it; see [Minimum wages](SOC01_MINIMUM_WAGE.md) |

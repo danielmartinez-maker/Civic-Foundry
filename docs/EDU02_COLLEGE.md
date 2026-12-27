@@ -17,6 +17,8 @@ A city can have one college, where workers learn what better jobs need. Pick the
 
 **Graduates.** Classes are every 100 ticks, which is two months, and a course takes three of them. So each visit counts as a third of a graduate. Every two months, 2% of the graduates stop working. There cannot be more graduates of a course than workers with the skill that it needs.
 
+**Fees.** The city can ask students for money. See [Tuition fees](EDU02_TUITION.md).
+
 **What graduates change.** They count as workers with the next higher skill, so they can take jobs that stay open because nobody has the skills. They also get more done: if all workers were graduates, a firm would get half as much more done with the same staff, and with fewer graduates that much less. A firm never does more than with a full staff, so this helps where workers are missing.
 
 **What players see.** The Inspector shows the course, the places, how many came the last time, the upkeep, how many graduates work and how much more firms get done with them. For each course it says how many would come today and how many jobs stay open for want of that skill. The Budget names the upkeep and the graduates. Students on their way have a class as their purpose when the map follows them. The advice about missing skills in the Economy panel mentions the college.
@@ -33,4 +35,4 @@ A city can have one college, where workers learn what better jobs need. Pick the
 
 **Saves.** An optional field, without a new format. See [the save format](SAVE_FORMAT.md#training).
 
-**Not there yet.** There are no universities with research, tuition fees or students from outside the city. Graduates do not earn more and do not look for other homes. The game counts graduates, and does not remember which resident is one.
+**Not there yet.** There are no universities and no students from outside the city. Graduates do not earn more and do not look for other homes. The game counts graduates, and does not remember which resident is one.

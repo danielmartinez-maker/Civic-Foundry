@@ -15,6 +15,10 @@ const BUILDING_COST: f64 = 300.0;
 const COST_PER_PLACE: f64 = 10.0;
 /// For how many it can be.
 pub const PLACES: [u32; 3] = [20, 40, 80];
+/// What the city can ask each student for in a month, in dollars.
+pub const TUITIONS: [u32; 4] = [0, 5, 10, 20];
+/// Nobody comes for so much.
+const TOO_MUCH: f64 = 40.0;
 /// The share of the workers who could take a course and like to.
 const WILLING: f64 = 0.2;
 /// How many times students come until they are done.
@@ -71,6 +75,10 @@ pub struct InvalidTraining;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NoSuchPlaces;
 
+/// Not one of the fees, or there is no college.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoSuchFee;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct College {
     pub cell: usize,
@@ -78,6 +86,25 @@ pub struct College {
     pub places: u32,
     /// How many came the last time.
     pub students: f64,
+    /// What each of them pays in a month, in dollars.
+    pub tuition: u32,
+}
+
+impl College {
+    /// What fees pay of the upkeep each month. They never bring more than that.
+    pub fn fees(&self) -> f64 {
+        paid(self.tuition, self.students, self.places)
+    }
+
+    /// What is left for the city to pay each month.
+    pub fn cost(&self) -> f64 {
+        upkeep(self.places) - self.fees()
+    }
+}
+
+/// What so many students pay of the upkeep of so many places.
+pub(crate) fn paid(tuition: u32, students: f64, places: u32) -> f64 {
+    (f64::from(tuition) * students).min(upkeep(places))
 }
 
 /// What a college with so many places costs each month.
@@ -120,7 +147,8 @@ impl Training {
                 .filter(|&cell| !is_taken(cell))
                 .ok_or(InvalidTraining)?;
             let has_room = (0.0..=f64::from(it.places)).contains(&it.students);
-            if !PLACES.contains(&it.places) || !has_room {
+            let is_fee = TUITIONS.contains(&it.tuition);
+            if !PLACES.contains(&it.places) || !has_room || !is_fee {
                 return Err(InvalidTraining);
             }
             Ok(College {
@@ -128,6 +156,7 @@ impl Training {
                 course: it.course.into(),
                 places: it.places,
                 students: it.students,
+                tuition: it.tuition,
             })
         });
         let is_count = |count: &f64| (0.0..=MOST_GRADUATES).contains(count);
@@ -149,6 +178,7 @@ impl Training {
             course: it.course.into(),
             places: it.places,
             students: it.students,
+            tuition: it.tuition,
         });
         (*self != Self::default()).then_some(SavedTraining {
             college,
@@ -187,6 +217,7 @@ impl Training {
             course: Course::Trades,
             places: PLACES[0],
             students: 0.0,
+            tuition: 0,
         });
     }
 
@@ -206,13 +237,23 @@ impl Training {
         Ok(())
     }
 
+    pub(crate) fn set_tuition(&mut self, dollars: u32) -> Result<(), NoSuchFee> {
+        let college = self.college.as_mut().ok_or(NoSuchFee)?;
+        if !TUITIONS.contains(&dollars) {
+            return Err(NoSuchFee);
+        }
+        college.tuition = dollars;
+        Ok(())
+    }
+
     /// How large the share of the workers with the skill that a course needs is who like to
-    /// take it. `workers` is how many have that skill. Those who learned do not come again.
-    pub(crate) fn willing(&self, course: Course, workers: f64) -> f64 {
+    /// take it for this fee. `workers` is how many have that skill. Those who learned do not come again.
+    pub(crate) fn willing(&self, course: Course, workers: f64, tuition: u32) -> f64 {
         if workers <= 0.0 {
             return 0.0;
         }
-        WILLING * clamp01(1.0 - self.graduates[course as usize] / workers)
+        let ready = clamp01(1.0 - f64::from(tuition) / TOO_MUCH);
+        WILLING * ready * clamp01(1.0 - self.graduates[course as usize] / workers)
     }
 
     /// A round passes, in which so many students came. `workers` is how many have the skill
@@ -293,13 +334,13 @@ mod tests {
     fn fewer_want_to_learn_what_most_have_learned() {
         let mut training = Training::default();
         training.open(0);
-        assert_eq!(training.willing(Course::Trades, 30.0), 0.2);
+        assert_eq!(training.willing(Course::Trades, 30.0, 0), 0.2);
         training.teach(20.0, [30.0; 2]);
         training.teach(20.0, [30.0; 2]);
         training.teach(7.0, [15.0; 2]);
-        assert_eq!(training.willing(Course::Trades, 30.0), 0.1);
-        assert_eq!(training.willing(Course::Trades, 15.0), 0.0);
-        assert_eq!(training.willing(Course::Degrees, 0.0), 0.0);
+        assert_eq!(training.willing(Course::Trades, 30.0, 0), 0.1);
+        assert_eq!(training.willing(Course::Trades, 15.0, 0), 0.0);
+        assert_eq!(training.willing(Course::Degrees, 0.0, 0), 0.0);
     }
 
     #[test]
@@ -401,6 +442,46 @@ mod tests {
         let refused = city.place_college(x, y);
         assert_eq!(refused, Err(PlaceRefusal::InsufficientFunds));
         assert_eq!(json(&city), poor);
+    }
+
+    #[test]
+    fn a_fee_keeps_some_away_and_pays_for_a_part_of_the_college() {
+        let (mut city, cell) = city();
+        assert_eq!(city.set_tuition(7), Err(NoSuchFee));
+        let free = city.tuition_forecast(0).unwrap();
+        assert_eq!(free.saved, 0.0);
+        let dear = city.tuition_forecast(20).unwrap();
+        assert!(dear.students <= free.students && dear.saved > 0.0);
+        let willing = |city: &City| city.student_forecast(Course::Trades, u32::MAX).unwrap();
+        let before = willing(&city);
+        assert_eq!(city.set_tuition(20), Ok(()));
+        assert!(close(willing(&city), before / 2.0));
+        run_to(&mut city, 250);
+        let college = *city.training().college().unwrap();
+        assert!(college.students > 0.0);
+        let cost = upkeep(20) - 20.0 * college.students;
+        assert!(close(college.cost(), cost));
+        let loaded = City::load(&json(&city)).ok().unwrap();
+        assert_eq!(loaded.training(), city.training());
+        let mut save = serde_json::to_value(city.saved()).unwrap();
+        save["training"]["college"]["tuition"] = 7.into();
+        let refused = City::load(&serde_json::to_vec(&save).unwrap());
+        assert_eq!(refused.err(), Some(CityError::Training));
+        city.tear_down(cell).unwrap();
+        assert_eq!(city.set_tuition(0), Err(NoSuchFee));
+        assert_eq!(city.tuition_forecast(0), None);
+    }
+
+    #[test]
+    fn fees_never_bring_more_than_the_college_costs() {
+        let college = College {
+            cell: 0,
+            course: Course::Trades,
+            places: 80,
+            students: 80.0,
+            tuition: 20,
+        };
+        assert_eq!(college.cost(), 0.0);
     }
 
     #[test]
