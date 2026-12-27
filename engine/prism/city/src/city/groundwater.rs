@@ -30,6 +30,9 @@ mod tests {
     use super::*;
     use crate::city::CityError;
     use crate::groundwater::PRICE;
+    use crate::roads::RoadKind;
+    use prism_world::terrain_generator::Preset;
+    use prism_world::world::World;
 
     fn pass(city: &mut City, ticks: u64) {
         for _ in 0..ticks {
@@ -77,5 +80,43 @@ mod tests {
         bad["groundwater"]["level"] = serde_json::json!(2);
         let refused = City::load(bad.to_string().as_bytes());
         assert_eq!(refused.err(), Some(CityError::Groundwater));
+    }
+
+    #[test]
+    fn wells_do_not_count_as_water_of_a_lake() {
+        let mut shared = 0;
+        for seed in 0..12 {
+            let preset = Preset::RiverValley;
+            let world = World::generate(seed, 48, 36, 30.0, preset).ok().unwrap();
+            let mut city = City::found(&world, 5e7).ok().unwrap();
+            for y in (3..33).step_by(3) {
+                for x in 3..44 {
+                    let ends = [
+                        (f64::from(x), f64::from(y)),
+                        (f64::from(x + 1), f64::from(y)),
+                    ];
+                    // Water and slopes refuse roads.
+                    let _ = city.build_road(&ends, RoadKind::Local);
+                    let _ = city.place_utility(UtilityKind::Water, f64::from(x), f64::from(y + 1));
+                }
+            }
+            city.drill_wells(true);
+            pass(&mut city, 20);
+            let names: Vec<_> = city
+                .utilities
+                .list()
+                .iter()
+                .map(|it| it.id.clone())
+                .collect();
+            for share in names.iter().filter_map(|it| city.source_share(it)) {
+                assert!(share.used_units <= share.yield_units, "{seed} {share:?}");
+                assert!(
+                    share.available_units <= share.yield_units,
+                    "{seed} {share:?}"
+                );
+                shared += usize::from(share.pumps > 1);
+            }
+        }
+        assert!(shared > 0, "no plants share a lake or river");
     }
 }
