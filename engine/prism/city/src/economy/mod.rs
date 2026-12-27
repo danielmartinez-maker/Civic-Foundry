@@ -1,6 +1,7 @@
 //! Businesses, jobs, goods and freight.
 
 pub mod accounts;
+pub mod clusters;
 pub mod firms;
 pub mod labor;
 pub mod names;
@@ -25,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use crate::buildings::Buildings;
 use crate::college::know_how;
 use crate::economy::accounts::{Account, Ledger, Verdict, WAGE_PER_JOB, profit, stocked};
+use crate::economy::clusters::Cluster;
 use crate::economy::firms::{
     Climate, FIRM, FailureReason, Firm, OPENING_SCORE, Premises, is_manufacturer, kind_for,
     opening_score, opportunity, zone_of,
@@ -442,6 +444,35 @@ impl Economy {
         self.firms.values()
     }
 
+    fn place(&self, firm: &Firm) -> clusters::Place {
+        let width = self.grid.width;
+        clusters::Place {
+            number: firm.number,
+            sector: firm.sector(),
+            column: firm.cell % width,
+            row: firm.cell / width,
+        }
+    }
+
+    /// Open firms whose trade can form clusters.
+    fn places(&self) -> Vec<clusters::Place> {
+        let open = self.firms.values().filter(|it| it.is_open());
+        let places = open.map(|it| self.place(it));
+        places
+            .filter(|it| clusters::can_cluster(it.sector))
+            .collect()
+    }
+
+    /// Firms of one trade that are near each other, the largest cluster first.
+    pub fn clusters(&self) -> Vec<Cluster> {
+        clusters::clusters(&self.places())
+    }
+
+    /// How good the cluster around an open firm is, from 0 to 1.
+    pub fn cluster_strength(&self, firm: &Firm) -> f64 {
+        clusters::strength(&self.place(firm), self.places().iter())
+    }
+
     /// Lets firms pay the city for water, at a price for each job that is filled in a
     /// cell. Returns the cents.
     pub(crate) fn pay_for_water(&mut self, price: impl Fn(usize) -> f64) -> i64 {
@@ -736,6 +767,7 @@ impl Economy {
             tax_rate: input.tax_rate,
             profit_tax: around.profit_rate.deterrence(),
             subsidy: 0.0,
+            cluster: 0.0,
         };
         let founders = self.firms.values();
         let founders = founders.filter(|firm| firm.status == FirmStatus::Forming);
@@ -756,8 +788,17 @@ impl Economy {
                 })
             });
             let firms = self.firms.values();
-            let (sector, chance) = opportunity(firm, firms, idle_now, around.population);
+            let places = self.places();
+            let cluster = |sector| {
+                let us = clusters::Place {
+                    sector,
+                    ..self.place(firm)
+                };
+                clusters::strength(&us, places.iter())
+            };
+            let (sector, chance) = opportunity(firm, firms, idle_now, around.population, cluster);
             let climate = Climate {
+                cluster: cluster(sector),
                 subsidy: around.support.attraction(firm.kind),
                 ..climate
             };
@@ -880,10 +921,16 @@ impl Economy {
             attendance: input.attendance,
             local_demand: local_demand(around.population) * around.visitor_spending,
             know_how: self.know_how(),
+            cluster: 1.0,
         };
+        let clusters = clusters::strengths(&self.places());
         let totals = &mut self.totals;
         for firm in self.firms.values_mut().filter(|firm| firm.is_open()) {
-            let output = firm.work(&conditions);
+            let strength = clusters.get(&firm.number).copied().unwrap_or(0.0);
+            let output = firm.work(&Conditions {
+                cluster: clusters::boost(strength),
+                ..conditions
+            });
             let jobs = f64::from(firm.filled_jobs);
             let sales = match firm.trade().produces {
                 None => output.units * shop_price(firm.trade().consumes.commodity),

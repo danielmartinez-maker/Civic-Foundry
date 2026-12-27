@@ -154,6 +154,7 @@ Current milestone status:
 - Politics: **mayors who change their mind** — who brings in a rule and takes it back within a year loses votes. See [Mayors who change their mind](docs/POL08_REVERSALS.md).
 - Budget: **pensions of city staff** — a promise makes running the city cheaper now, and it costs money for many years. See [Pensions of city staff](docs/GOV04_PENSIONS.md).
 - Districts: **their names** — good schools, parks and safe streets give a district a good name over the years, and homes there cost more. See [The name of a district](docs/IDN02_REPUTATION.md).
+- Economy: **clusters** — factories and warehouses of one trade that are near each other make more, and draw others of their trade. See [Clusters of firms](docs/IDN01_CLUSTERS.md).
 - Housing: **rent assistance** — help renters with low incomes, who then keep more money and can choose better homes. The country pays most of it. See [Rent assistance](docs/SOC05_RENT_ASSISTANCE.md).
 - Housing: **rent limit** — choose how much private owners may raise rents in a year. They repair and build less for it. See [Limits on rents](docs/SOC05_RENT_LIMIT.md).
 - Housing: **minimum wage** — make firms pay people with low incomes more. Fewer are poor, but weak firms close sooner. See [Minimum wages](docs/SOC01_MINIMUM_WAGE.md).

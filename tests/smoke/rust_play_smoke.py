@@ -2374,6 +2374,18 @@ def check_profit_tax(game) -> None:
     page.get_by_test_id("tab-budget").click()
 
 
+def check_clusters() -> None:
+    """Firms of one trade that are near each other help each other."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        game.step(300)
+        page.get_by_test_id("tab-economy").click()
+        expect(page.get_by_test_id("clusters")).to_contain_text("more output")
+        page.get_by_test_id("economy-overlay").select_option("clusters", force=True)
+        expect(page.locator("#overlay-legend")).to_contain_text("Clusters: ")
+
+
 def check_reputation() -> None:
     """Districts have names, and the map shows them."""
     with open_game(start="play-living") as game:
@@ -2622,6 +2634,7 @@ def main() -> None:
     check_reversals()
     check_pensions()
     check_reputation()
+    check_clusters()
     check_keys()
     check_reading()
     check_inspector_reading()

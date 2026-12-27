@@ -6,6 +6,7 @@ use prism_domain::economy::{
 use prism_world::js_math::clamp01;
 
 use crate::economy::accounts::Account;
+use crate::economy::clusters::PULL;
 use crate::economy::names::Number;
 use crate::economy::orders::Supplier;
 use crate::economy::sectors::{Profile, SKILLS};
@@ -355,6 +356,8 @@ pub struct Climate {
     pub profit_tax: f64,
     /// How much money from the city draws founders of such a firm, from 0 to 1.
     pub subsidy: f64,
+    /// How good the cluster is that the firm would join, from 0 to 1.
+    pub cluster: f64,
 }
 
 /// How likely a firm is to do well, from 0 to 1.
@@ -368,26 +371,30 @@ pub fn opening_score(climate: &Climate, opportunity: f64) -> f64 {
             + 0.15 * clamp01(opportunity)
             - 0.15 * tax
             - 0.1 * climate.profit_tax
-            + 0.1 * climate.subsidy,
+            + 0.1 * climate.subsidy
+            + 0.1 * climate.cluster,
     )
 }
 
 /// The sector whose jobs the people without work fit best, and how good the chance is.
-/// `idle` counts those people by skill.
+/// `idle` counts those people by skill. `cluster` says how good the cluster of a sector is
+/// there, from 0 to 1, which counts, too.
 pub fn opportunity<'a>(
     firm: &Firm,
     firms: impl Iterator<Item = &'a Firm>,
     idle: &[u64; SKILLS],
     population: f64,
+    cluster: impl Fn(Sector) -> f64,
 ) -> (Sector, f64) {
-    let mut best = (None, -1.0);
+    let mut best = (None, 0.0, -1.0);
     for profile in Profile::open_to(firm.kind) {
         let fit = labor_fit(profile, firm.job_capacity, idle);
-        if fit > best.1 + 1e-12 {
-            best = (Some(profile.sector), fit);
+        let score = fit + PULL * cluster(profile.sector);
+        if score > best.2 + 1e-12 {
+            best = (Some(profile.sector), fit, score);
         }
     }
-    let (sector, fit) = best;
+    let (sector, fit, _) = best;
     let gap = market_gap(firm.kind, firms, population);
     let chance = clamp01(MARKET_GAP_WEIGHT * gap + LABOR_FIT_WEIGHT * f64::max(0.0, fit));
     (sector.expect("a fit is never negative"), chance)
@@ -497,9 +504,23 @@ mod tests {
     #[test]
     fn a_shop_has_no_chance_where_nobody_lives() {
         let firm = shop(FirmStatus::Forming);
-        let chance = |population, idle| opportunity(&firm, [].into_iter(), &idle, population).1;
+        let chance =
+            |population, idle| opportunity(&firm, [].into_iter(), &idle, population, |_| 0.0).1;
         assert_eq!(chance(0.0, [0; 3]), 0.0);
         assert_eq!(chance(1000.0, [20, 20, 20]), 1.0);
+    }
+
+    #[test]
+    fn founders_choose_the_trade_of_their_neighbors() {
+        let founder = Firm::forming(Number(1), 0, FirmKind::LightManufacturing, 0);
+        let choose = |near: Option<Sector>| {
+            let cluster = |sector| if Some(sector) == near { 1.0 } else { 0.0 };
+            opportunity(&founder, [].into_iter(), &[90, 90, 90], 1000.0, cluster).0
+        };
+        for profile in Profile::open_to(founder.kind) {
+            assert_eq!(choose(Some(profile.sector)), profile.sector);
+        }
+        assert_eq!(choose(Some(Sector::Retail)), choose(None));
     }
 
     /// The status after a settlement that changes the health to this.
@@ -562,7 +583,8 @@ mod tests {
     #[test]
     fn the_market_and_the_workforce_count_equally_for_a_founder() {
         let firm = shop(FirmStatus::Forming);
-        let chance = |population, idle| opportunity(&firm, [].into_iter(), &idle, population).1;
+        let chance =
+            |population, idle| opportunity(&firm, [].into_iter(), &idle, population, |_| 0.0).1;
         assert!((chance(0.0, [20; 3]) - 0.5).abs() < 1e-9);
         assert!((chance(1000.0, [0; 3]) - 0.5).abs() < 1e-9);
     }

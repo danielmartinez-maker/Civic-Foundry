@@ -118,6 +118,8 @@ pub struct Conditions {
     /// How much more workers get done because of what they learned, from 1. They cannot do
     /// more than a full staff.
     pub know_how: f64,
+    /// How much more the firm makes because of others of its trade nearby, from 1.
+    pub cluster: f64,
 }
 
 impl Firm {
@@ -167,7 +169,7 @@ impl Firm {
             clamp01(conditions.service_ratio),
         );
         let size = f64::from(self.job_capacity) / f64::from(trade.jobs);
-        let cycles = self.productivity * size;
+        let cycles = self.productivity * size * conditions.cluster;
         let input = trade.consumes;
         let Some(output) = trade.produces else {
             let wanted = input.units * cycles * viability * f64::max(0.0, conditions.local_demand);
@@ -213,6 +215,7 @@ mod tests {
     use prism_domain::economy::FirmStatus;
 
     const GOOD: Conditions = Conditions {
+        cluster: 1.0,
         utility_ratio: 1.0,
         service_ratio: 1.0,
         attendance: 1.0,
@@ -242,6 +245,20 @@ mod tests {
         };
         assert_eq!(sold(4, 1.25), 1.25 * sold(4, 1.0));
         assert_eq!(sold(8, 1.25), sold(8, 1.0), "a full staff is enough");
+    }
+
+    #[test]
+    fn a_firm_in_a_cluster_makes_more_of_more_goods() {
+        let worked = |cluster| {
+            let mut factory = firm(FirmKind::LightManufacturing);
+            factory.stocks.put(Commodity::IndustrialInputs, 20.0);
+            let made = factory.work(&Conditions { cluster, ..GOOD }).units;
+            let left = factory.stocks.get(Commodity::IndustrialInputs).on_hand;
+            (made, 20.0 - left)
+        };
+        let (made, used) = worked(1.0);
+        let (more, needed) = worked(1.5);
+        assert_eq!((more, needed), (1.5 * made, 1.5 * used));
     }
 
     #[test]

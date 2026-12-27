@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use prism_city::city::City;
+use prism_city::economy::clusters::can_cluster;
 use prism_city::economy::firms::Firm;
 use prism_city::zones::ZoneKind;
 use prism_domain::economy::Commodity;
@@ -22,6 +23,8 @@ pub enum EconomyView {
     LogisticsDelay,
     Gateways,
     TradeFlow,
+    /// How much firms gain from others of their trade.
+    Clusters,
 }
 
 pub fn overlay(city: &City, view: EconomyView) -> Overlay {
@@ -34,6 +37,7 @@ pub fn overlay(city: &City, view: EconomyView) -> Overlay {
             trucks(city, view)
         }
         EconomyView::Gateways | EconomyView::TradeFlow => gateways(city, view),
+        EconomyView::Clusters => in_clusters(city),
     };
     let legend = match view {
         EconomyView::Health => "Firm health: 0% distressed → 100% healthy.",
@@ -57,6 +61,7 @@ pub fn overlay(city: &City, view: EconomyView) -> Overlay {
         EconomyView::TradeFlow => {
             "Trade flow: current import/export cargo moving through each gateway."
         }
+        EconomyView::Clusters => "Clusters: 0% no firm of the same trade is near → 100% many are.",
     };
     Overlay {
         legend: legend.to_owned(),
@@ -109,6 +114,17 @@ fn firm(city: &City, view: EconomyView, firm: &Firm) -> Option<Mark> {
 fn firms(city: &City, view: EconomyView) -> Vec<Mark> {
     let firms = city.economy().firms().filter(|it| !it.is_closed());
     firms.filter_map(|it| firm(city, view, it)).collect()
+}
+
+/// Factories and warehouses, by how good their clusters are.
+fn in_clusters(city: &City) -> Vec<Mark> {
+    let economy = city.economy();
+    let firms = economy
+        .firms()
+        .filter(|it| it.is_open() && can_cluster(it.sector()));
+    firms
+        .map(|it| Mark::share(it.cell, economy.cluster_strength(it)))
+        .collect()
 }
 
 fn trucks(city: &City, view: EconomyView) -> Vec<Mark> {

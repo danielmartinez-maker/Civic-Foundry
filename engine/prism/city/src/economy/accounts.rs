@@ -555,6 +555,7 @@ mod tests {
         use crate::economy::stocks::{Conditions, price, shop_price};
 
         let ideal = Conditions {
+            cluster: 1.0,
             utility_ratio: 1.0,
             service_ratio: 1.0,
             attendance: 1.0,

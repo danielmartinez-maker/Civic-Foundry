@@ -224,6 +224,8 @@
 
 **Name of a district** — what people say about it, from bad to excellent. It follows slowly how life there is.
 
+**Cluster** — factories or warehouses of one trade that are near each other. They make more than they would alone.
+
 **Flood insurance** — a monthly premium of the city, for which insurers repair buildings after floods.
 
 **Rebuilding** — repairs by the city of what a flood or an earthquake damaged and nobody insured. Rebuilt buildings can be stronger, so that the next disaster takes less from them.

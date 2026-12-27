@@ -249,9 +249,12 @@ pub fn badness(view: View, value: f64) -> Option<f64> {
     match view {
         View::Service(_)
         | View::Housing(HousingView::Affordability | HousingView::Approval | HousingView::Names)
-        | View::Economy(EconomyView::Health | EconomyView::Jobs | EconomyView::Production) => {
-            Some(1.0 - value)
-        }
+        | View::Economy(
+            EconomyView::Health
+            | EconomyView::Jobs
+            | EconomyView::Production
+            | EconomyView::Clusters,
+        ) => Some(1.0 - value),
         View::Economy(EconomyView::Shortages)
         | View::Housing(
             HousingView::Relocation

@@ -86,7 +86,7 @@ const TOOL_WORDS: [(&str, &str); 34] = [
 ];
 
 /// The title, the panel, the part of it and other words.
-const PANELS: [(&str, &str, Option<&str>, &str); 60] = [
+const PANELS: [(&str, &str, Option<&str>, &str); 61] = [
     ("City", "city", None, "overview"),
     (
         "Difficulty",
@@ -333,6 +333,12 @@ const PANELS: [(&str, &str, Option<&str>, &str); 60] = [
         "neighborhood quarter good bad fame",
     ),
     (
+        "Clusters of firms",
+        "economy",
+        Some("clusters"),
+        "factories trade sector industry neighbors output",
+    ),
+    (
         "Changes of course",
         "city",
         Some("reversals"),
@@ -390,7 +396,7 @@ const PANELS: [(&str, &str, Option<&str>, &str); 60] = [
 ];
 
 /// The title as the page has it, the kind of layer, the name of the view and other words.
-const LAYERS: [(&str, Layer, &str, &str); 45] = [
+const LAYERS: [(&str, Layer, &str, &str); 46] = [
     (
         "Congestion",
         Layer::Traffic,
@@ -521,6 +527,12 @@ const LAYERS: [(&str, Layer, &str, &str); 45] = [
         Layer::Economy,
         "trade-flow",
         "economy import export",
+    ),
+    (
+        "Clusters of firms",
+        Layer::Economy,
+        "clusters",
+        "factories trade sector industry together",
     ),
     (
         "Housing affordability",
