@@ -278,8 +278,11 @@ def check_traffic(game: Game) -> None:
     samples = game.page.evaluate(
         """async () => {
           const samples = [];
-          const end = performance.now() + 7000;
-          while (performance.now() < end) {
+          const start = performance.now();
+          const passed = () => performance.now() - start;
+          // Some pairs of pictures are of two ticks. A slow machine needs longer than seven
+          // seconds for enough others.
+          while (passed() < 7000 || (samples.length < 10 && passed() < 60000)) {
             await new Promise(done => requestAnimationFrame(done));
             const state = JSON.parse(window.__civicApp.state());
             samples.push([state.tick, state.solid.vehicles]);
@@ -294,6 +297,7 @@ def check_traffic(game: Game) -> None:
     )
     game.page.get_by_test_id("volume").select_option("off")
     game.call("setSpeed", 0)
+    assert len(samples) >= 10, f"only {len(samples)} pictures in a minute"
     between, longest = 0, 0.0
     for (tick, before), (next_tick, after) in zip(samples, samples[1:]):
         for name in before.keys() & after.keys():
