@@ -2374,6 +2374,36 @@ def check_profit_tax(game) -> None:
     page.get_by_test_id("tab-budget").click()
 
 
+def check_specialties() -> None:
+    """A city learns the trades of its firms, and can promote one."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-economy").click()
+        expect(page.get_by_test_id("specialties")).to_contain_text("known for nothing yet")
+        page.get_by_test_id("promoted-trade").select_option("3")
+        expect(page.get_by_test_id("promoted-status")).to_contain_text("$300 a month")
+        game.step(300)
+        expect(page.get_by_test_id("specialties")).to_contain_text("more output")
+        save = game.save()
+        assert save["specialties"]["promoted"] == "machinery"
+        assert all(0 < it <= 1 for it in save["specialties"]["known"].values())
+        game.load(save)
+        expect(page.get_by_test_id("promoted-trade")).to_have_value("3")
+
+
+def check_clusters() -> None:
+    """Firms of one trade that are near each other help each other."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        game.step(300)
+        page.get_by_test_id("tab-economy").click()
+        expect(page.get_by_test_id("clusters")).to_contain_text("more output")
+        page.get_by_test_id("economy-overlay").select_option("clusters", force=True)
+        expect(page.locator("#overlay-legend")).to_contain_text("Clusters: ")
+
+
 def check_reputation() -> None:
     """Districts have names, and the map shows them."""
     with open_game(start="play-living") as game:
@@ -2622,6 +2652,8 @@ def main() -> None:
     check_reversals()
     check_pensions()
     check_reputation()
+    check_specialties()
+    check_clusters()
     check_keys()
     check_reading()
     check_inspector_reading()

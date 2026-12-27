@@ -111,6 +111,7 @@ use crate::sewage::{self, SewagePass};
 use crate::sewage_charges::{InvalidSewageCharges, SewageCharges};
 use crate::shelters::{InvalidShelters, Shelters};
 use crate::signals::{Control, SignalTiming};
+use crate::specialties::{InvalidSpecialties, Specialties};
 use crate::stadium::{InvalidStadium, Stadium};
 use crate::storms::{InvalidStormCrews, StormCrews};
 use crate::stress::Stress;
@@ -193,6 +194,7 @@ mod saving;
 mod sewage_charges;
 mod shelters;
 pub mod sights;
+mod specialties;
 mod stadium;
 mod storms;
 pub mod streets;
@@ -354,6 +356,8 @@ pub enum CityError {
     Pensions = 65,
     /// Names of districts that there are not, or that cannot be.
     Reputations = 66,
+    /// Trades that a city cannot be known for.
+    Specialties = 67,
 }
 
 impl From<P2AError> for CityError {
@@ -692,6 +696,12 @@ impl From<InvalidReputations> for CityError {
     }
 }
 
+impl From<InvalidSpecialties> for CityError {
+    fn from(_: InvalidSpecialties) -> Self {
+        Self::Specialties
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -990,6 +1000,7 @@ pub struct City {
     subsidies: Subsidies,
     emission_tax: EmissionTax,
     reversals: Reversals,
+    specialties: Specialties,
     pensions: Pensions,
     reputations: Reputations,
     long_illness: LongIllness,
@@ -1187,6 +1198,7 @@ impl City {
         let justice = Justice::load(saved.justice)?;
         let school_attendance = Attendance::load(saved.attendance)?;
         let subsidies = Subsidies::load(saved.subsidies)?;
+        let specialties = Specialties::load(saved.specialties)?;
         let pensions = Pensions::load(saved.pensions)?;
         let emission_tax = EmissionTax::load(saved.emission_tax)?;
         let long_illness = LongIllness::load(saved.long_illness, &world)?;
@@ -1365,6 +1377,7 @@ impl City {
             subsidies,
             emission_tax,
             reversals: Reversals::default(),
+            specialties,
             pensions,
             reputations,
             long_illness,
@@ -2022,6 +2035,7 @@ impl City {
             graduates: self.training.graduates(),
             profit_rate: self.profit_tax.rate(),
             support: self.subsidies.support(),
+            specialties: &self.specialties,
             import_limits: &|cell, capacity| {
                 obstructions.import_limit(network, grid, cell, capacity, tick)
             },
@@ -2325,6 +2339,7 @@ impl City {
                 + self.justice.settle()
                 + self.school_attendance.settle()
                 + self.subsidies.settle()
+                + self.settle_specialties()
                 + self.reconstruction.settle()
                 + self.rent_assistance.settle()
                 + self.stadium_upkeep()

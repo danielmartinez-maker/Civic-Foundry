@@ -8,8 +8,8 @@ use prism_domain::world::raster::TerrainRaster;
 use prism_game::alerts;
 use prism_game::overlays::{Layer, View};
 use prism_game::pace::{Pace, Thread, Turn};
-use prism_game::panels::economy;
 use prism_game::panels::housing::Sample;
+use prism_game::panels::{clusters, economy, specialties};
 use prism_game::scene::camera::{Lay, Point};
 use prism_game::scene::mesh::Mesh;
 use prism_game::scene::palette::Colors;
@@ -491,6 +491,9 @@ impl App {
             Some("transit") => self.show_service(),
             Some("economy") => {
                 page::write_html("[data-economy-summary]", &economy::html(&self.city));
+                page::write_html("[data-specialties]", &specialties::html(&self.city));
+                page::write("[data-promoted-status]", &specialties::status(&self.city));
+                page::write_html("[data-clusters]", &clusters::html(&self.city));
             }
             Some("housing") => self.show_housing(),
             _ => {}

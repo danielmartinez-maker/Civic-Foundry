@@ -95,6 +95,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Long-term illness.** `longIllness` has `buildings`, with the place `x` and `y` of each residential building and the share `ill` of its residents, from 0 to 1. `lostWork` is the share of all work that was not done because of it at the end of the last month, from 0 to 1. `checkups` is there if the city pays for them, and `owed` has the dollars for them that it has not paid yet. A save is invalid if a place is not on land, a place comes twice, a share is not from 0 to 1, or `owed` is not a number or below 0. Without the field, 5% of all residents are ill until the next month ends. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+<a id="specialties"></a>
+
+**What a city is known for.** `specialties` has how well the city knows each trade, `known`, as numbers above 0 and up to 1, and the trade that it has `promoted`. Trades have the names that firms have in saves, but `retail` and `hospitality` make a save invalid here. The field is absent if it would be empty, and an older city starts without it. See [What a city is known for](IDN04_SPECIALTIES.md).
+
 <a id="reputations"></a>
 
 **Names of districts.** `reputations` has what people say about districts, by their names, as numbers from -1 to 1. Those with 0 are left out. A save is invalid if there is no such district, or if a number is 0 or not in that range. The field is absent if it would be empty, and an older city starts with ordinary names. See [The name of a district](IDN02_REPUTATION.md).

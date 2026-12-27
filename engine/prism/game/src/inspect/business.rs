@@ -10,7 +10,7 @@ use prism_domain::economy::{Commodity, FirmKind, FirmStatus, PartnerKind};
 
 use crate::numbers::{fixed, whole};
 use crate::panels::economy::sector_name;
-use crate::panels::emission_tax;
+use crate::panels::{clusters, emission_tax};
 
 pub fn lines(city: &City, cell: usize) -> Vec<String> {
     let economy = city.economy();
@@ -25,6 +25,7 @@ pub fn lines(city: &City, cell: usize) -> Vec<String> {
             lines.extend(emission_tax::at(city, firm));
         }
     }
+    lines.extend(clusters::at(city, firm));
     lines.push(capacity(firm));
     if firm.is_open() {
         let activity = match firm.kind {

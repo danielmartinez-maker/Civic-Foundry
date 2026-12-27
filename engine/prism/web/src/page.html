@@ -631,6 +631,22 @@
       <section class="dock-page" id="dock-economy" data-dock="economy" hidden>
         <h2>Economy</h2>
         <div data-economy-summary data-testid="economy-panel" class="economy-summary"></div>
+        <section class="economy-summary" aria-label="What the city is known for"><h3>What the city is known for</h3><div data-specialties data-testid="specialties"></div>
+        <label class="field-row">
+          <span>Promote</span>
+          <select data-promoted data-testid="promoted-trade">
+            <option value="none" selected>No trade</option>
+            <option value="0">Food processing</option>
+            <option value="1">Construction materials</option>
+            <option value="2">Steel &amp; metals</option>
+            <option value="3">Machinery</option>
+            <option value="4">Automotive manufacturing</option>
+            <option value="5">Logistics &amp; warehousing</option>
+            <option value="6">Wholesale</option>
+          </select>
+        </label>
+        <p data-promoted-status data-testid="promoted-status" role="status"></p></section>
+        <section class="economy-summary" aria-label="Clusters of firms"><h3>Clusters of firms</h3><div data-clusters data-testid="clusters"></div></section>
       </section>
       <section class="dock-page" id="dock-housing" data-dock="housing" hidden>
         <h2>Housing</h2>
@@ -1039,6 +1055,7 @@
               <option value="logistics-delay">Logistics delay</option>
               <option value="gateways">Gateways</option>
               <option value="trade-flow">Trade flow</option>
+              <option value="clusters">Clusters of firms</option>
             </select>
           </label>
           <div data-dock-host="layers">

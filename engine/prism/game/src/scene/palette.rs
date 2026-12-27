@@ -87,6 +87,7 @@ impl Colors {
                 | EconomyView::Jobs
                 | EconomyView::Production
                 | EconomyView::Shortages
+                | EconomyView::Clusters
                 | EconomyView::LogisticsDelay,
             )
             | View::Housing(
