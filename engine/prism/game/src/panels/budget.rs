@@ -268,6 +268,14 @@ pub fn cash_statement(city: &City) -> String {
         money(settlement.paid_operating_cost),
         money(settlement.unpaid_operating_cost)
     ));
+    let pensions = settlement.pension_cost;
+    let pensions = (pensions > 0.0).then(|| {
+        paragraph(format!(
+            "{} of what was due are pensions of city staff and money set aside for them.",
+            money(pensions)
+        ))
+    });
+    let pensions = pensions.unwrap_or_default();
     let gone = settlement.unexplained_cost;
     let gone = (gone > 0.0).then(|| {
         paragraph(format!(
@@ -277,7 +285,7 @@ pub fn cash_statement(city: &City) -> String {
     });
     let gone = gone.unwrap_or_default();
     format!(
-        "{}<dl>{rows}</dl>{operating}{gone}{}{}{}{}{}{}{}{}{}",
+        "{}<dl>{rows}</dl>{operating}{pensions}{gone}{}{}{}{}{}{}{}{}{}",
         paragraph(window(&audit)),
         parks(city),
         hotels(city),

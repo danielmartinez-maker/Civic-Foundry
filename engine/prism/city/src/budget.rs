@@ -36,6 +36,10 @@ pub struct Bill {
     pub services: f64,
     pub transit: f64,
     pub parks: f64,
+    /// Pensions of staff, and what is set aside for them.
+    pub pensions: f64,
+    /// What staff ask for less because of those.
+    pub saved_wages: f64,
     /// What an official takes.
     pub unexplained: f64,
     /// What the region asks for high emissions.
@@ -81,7 +85,9 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
         + bill.transit
         + bill.parks
         + bill.climate_charge
-        + bill.unexplained;
+        + bill.unexplained
+        + bill.pensions
+        - bill.saved_wages;
     let paid = f64::min(cost, treasury.balance());
     if paid > 0.0 {
         treasury
@@ -112,6 +118,8 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
         fine_revenue: bill.fines,
         emission_revenue: bill.emissions,
         climate_charge: bill.climate_charge,
+        pension_cost: bill.pensions,
+        saved_wages: bill.saved_wages,
         unexplained_cost: bill.unexplained,
         paid_operating_cost: paid,
         unpaid_operating_cost: cost - paid,
@@ -298,6 +306,8 @@ mod tests {
             fines: 0.0,
             emissions: 0.0,
             climate_charge: 0.0,
+            pensions: 0.0,
+            saved_wages: 0.0,
             unexplained: 0.0,
             utilities: 0.0,
             services: 0.0,
@@ -409,6 +419,8 @@ mod tests {
             fines: 0.0,
             emissions: 0.0,
             climate_charge: 0.0,
+            pensions: 0.0,
+            saved_wages: 0.0,
             unexplained: 0.0,
             utilities: 60.0,
             services: 20.0,

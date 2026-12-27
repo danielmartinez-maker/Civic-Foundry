@@ -13,7 +13,7 @@ pub const DOUBT: f64 = 0.02;
 /// Never more than this.
 pub const MOST_DOUBT: f64 = 0.1;
 
-pub const RULES: [Rule; 13] = [
+pub const RULES: [Rule; 14] = [
     Rule::MinimumWage,
     Rule::RentLimit,
     Rule::RentAssistance,
@@ -27,6 +27,7 @@ pub const RULES: [Rule; 13] = [
     Rule::Inspections,
     Rule::Auditors,
     Rule::Books,
+    Rule::Pensions,
 ];
 
 /// What each rule is, as a number. Those that are 0 may be missing.

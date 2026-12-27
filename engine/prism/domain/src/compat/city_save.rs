@@ -38,6 +38,7 @@ use crate::mobility::SavedMobility;
 use crate::obstructions::{SavedObstructions, SavedWear};
 use crate::oversight::SavedOversight;
 use crate::parking::SavedParking;
+use crate::pensions::SavedPensions;
 use crate::petitions::SavedPetitions;
 use crate::press::SavedPress;
 use crate::profit_tax::SavedProfitTax;
@@ -276,6 +277,9 @@ pub struct SavedCity {
     /// Absent if crews never stood by in storms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storm_crews: Option<SavedStormCrews>,
+    /// Absent if the city never promised pensions to its staff.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pensions: Option<SavedPensions>,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -939,6 +943,14 @@ pub struct Settlement {
     /// What factories paid for dirty air. Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub emission_revenue: f64,
+    /// Pensions that the budget paid and what it set aside for them, a part of the
+    /// operating cost. Absent if it was nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub pension_cost: f64,
+    /// By how much a promise of pensions made the operating cost lower. Absent if it was
+    /// nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub saved_wages: f64,
     /// What an official took, a part of the operating cost. Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub unexplained_cost: f64,
@@ -1590,6 +1602,7 @@ pub struct ImportedCity {
     pub minimum_wage: Option<MinimumWage>,
     pub storm_crews: Option<SavedStormCrews>,
     pub flu: Option<SavedFlu>,
+    pub pensions: Option<SavedPensions>,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -1928,6 +1941,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         minimum_wage: save.minimum_wage,
         storm_crews: save.storm_crews,
         flu: save.flu,
+        pensions: save.pensions,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

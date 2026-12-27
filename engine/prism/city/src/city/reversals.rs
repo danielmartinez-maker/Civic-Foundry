@@ -51,6 +51,7 @@ impl City {
             ),
             (Rule::Auditors, u16::from(self.oversight.has_auditors())),
             (Rule::Books, u16::from(self.press.is_public())),
+            (Rule::Pensions, u16::from(self.pensions.is_promised())),
         ];
         rules.into_iter().collect()
     }

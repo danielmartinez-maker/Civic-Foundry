@@ -17,8 +17,8 @@ use prism_domain::flu::Distance;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
-    bonds, budget, elections, emission_tax, flu, inspections, justice, minimum_wage, profit_tax,
-    rescue, sewage, subsidies, water,
+    bonds, budget, elections, emission_tax, flu, inspections, justice, minimum_wage, pensions,
+    profit_tax, rescue, sewage, subsidies, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -32,6 +32,8 @@ const SAVING: &str = "saving";
 const OPEN: &str = "open";
 /// The choice that has crews stand by.
 const ON_CALL: &str = "on-call";
+/// The choice that promises pensions.
+const PROMISED: &str = "promised";
 /// The choice that vaccinates people.
 const OFFERED: &str = "offered";
 /// The choice that lets everyone read the books of the city.
@@ -217,6 +219,17 @@ impl App {
         page::set_value("[data-water-price]", &plain(price));
         let price = self.city.sewage_charges().price();
         page::set_value("[data-sewage-price]", &plain(price));
+        let pensions = self.city.pensions();
+        let promise = if pensions.is_promised() {
+            PROMISED
+        } else {
+            "none"
+        };
+        page::set_value("[data-pensions]", promise);
+        page::set_value(
+            "[data-pension-fund]",
+            pensions::choice(pensions.set_aside()),
+        );
         let support = self.city.subsidies().support();
         page::set_value("[data-subsidy-share]", &plain(support.share()));
         page::set_value("[data-subsidy-trade]", subsidies::choice(support.trade()));
@@ -257,6 +270,7 @@ impl App {
         let city = &self.city;
         page::write("[data-water-status]", &water::status(city));
         page::write("[data-sewage-status]", &sewage::status(city));
+        page::write("[data-pension-status]", &pensions::status(city));
         page::write("[data-subsidy-status]", &subsidies::status(city));
         page::write("[data-profit-status]", &profit_tax::status(city));
         page::write("[data-bond-status]", &bonds::status(city));
@@ -400,6 +414,10 @@ impl App {
             self.set_water_price(field);
         } else if field.has_attribute("data-sewage-price") {
             self.set_sewage_price(field);
+        } else if field.has_attribute("data-pensions") {
+            self.promise_pensions(field);
+        } else if field.has_attribute("data-pension-fund") {
+            self.save_for_pensions(field);
         } else if field.has_attribute("data-subsidy-share")
             || field.has_attribute("data-subsidy-trade")
         {
@@ -558,6 +576,29 @@ impl App {
             }
         };
         self.say(text, Mood::Good);
+    }
+
+    fn promise_pensions(&mut self, field: &Element) {
+        let is_promised = page::value_of(field) == PROMISED;
+        self.city.promise_pensions(is_promised);
+        self.edited();
+        self.show_mood();
+        let text = if is_promised {
+            "City staff earn pensions from now on."
+        } else {
+            "City staff earn no more pensions. What they earned stays theirs."
+        };
+        self.say(text, Mood::Good);
+    }
+
+    fn save_for_pensions(&mut self, field: &Element) {
+        let Some(set_aside) = pensions::of_choice(&page::value_of(field)) else {
+            return;
+        };
+        self.city.save_for_pensions(set_aside);
+        self.edited();
+        self.show_mood();
+        self.say("The pension fund changes with the next bill.", Mood::Good);
     }
 
     fn set_vaccinations(&mut self, field: &Element) {

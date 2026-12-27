@@ -22,6 +22,7 @@ pub enum Rule {
     Inspections,
     Auditors,
     Books,
+    Pensions,
 }
 
 /// Rules are numbers, and 0 is what a new city has.

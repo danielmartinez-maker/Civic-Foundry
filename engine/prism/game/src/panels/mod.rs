@@ -31,6 +31,7 @@ pub mod minimum_wage;
 pub mod mobility;
 pub mod opinion;
 pub mod oversight;
+pub mod pensions;
 pub mod people;
 pub mod petitions;
 pub mod policy;

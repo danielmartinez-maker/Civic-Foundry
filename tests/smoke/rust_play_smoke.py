@@ -2374,6 +2374,27 @@ def check_profit_tax(game) -> None:
     page.get_by_test_id("tab-budget").click()
 
 
+def check_pensions() -> None:
+    """A promise of pensions saves wages now, and claims grow."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-budget").click()
+        status = page.get_by_test_id("pension-status")
+        expect(status).to_contain_text("Staff earn no pensions.")
+        assert "pensions" not in game.save()
+        page.get_by_test_id("pensions").select_option("promised")
+        page.get_by_test_id("pension-fund").select_option("all")
+        game.step(60)
+        expect(status).to_contain_text("which is 100% of it")
+        save = game.save()
+        assert save["pensions"]["owed"] > 0
+        game.load(save)
+        expect(page.get_by_test_id("pension-fund")).to_have_value("all")
+        page.get_by_test_id("pensions").select_option("none")
+        expect(page.locator("#notification")).to_contain_text("What they earned stays theirs")
+
+
 def check_subsidies(game) -> None:
     """Players pay a part of the wages of firms."""
     page = game.page
@@ -2586,6 +2607,7 @@ def main() -> None:
     check_protests()
     check_carbon()
     check_reversals()
+    check_pensions()
     check_keys()
     check_reading()
     check_inspector_reading()

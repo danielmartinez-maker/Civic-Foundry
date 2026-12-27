@@ -228,6 +228,7 @@ impl City {
             press: self.press.saved(),
             public_homes: self.public_homes.saved(self.world.terrain().grid.width),
             flu: self.flu.saved(self.world.terrain().grid.width),
+            pensions: self.pensions.saved(),
             reversals: self.reversals.saved(&self.rules_of_now()),
             emission_tax: self.emission_tax.saved(),
             subsidies: self.subsidies.saved(),
