@@ -601,6 +601,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `LongIllness` in `engine/prism/city/src/long_illness.rs` owns the share of residents in each building who are ill for long, whether the city pays for check-ups, and what it owes for them. `City::follow_illness` brings it the air, stress, parks and doctors of each home at the end of a month; those stay with their own systems. `City::attendance` and `City::future_patients` read it. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+## Skilled newcomers (EDU-04)
+
+`Training` in `engine/prism/city/src/college.rs` also owns whether the city helps skilled people to move there, and counts them with the graduates. See [Skilled newcomers](EDU04_RECRUITING.md).
+
 ## Deadlines for permits (LAW-06)
 
 `Deadlines` in `engine/prism/city/src/deadlines.rs` owns whether the city has them and what they cost. `Permits` gets a `Procedure` that says whether there is a hearing and a deadline. See [Deadlines](LAW06_DEADLINES.md).

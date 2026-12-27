@@ -95,6 +95,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Long-term illness.** `longIllness` has `buildings`, with the place `x` and `y` of each residential building and the share `ill` of its residents, from 0 to 1. `lostWork` is the share of all work that was not done because of it at the end of the last month, from 0 to 1. `checkups` is there if the city pays for them, and `owed` has the dollars for them that it has not paid yet. A save is invalid if a place is not on land, a place comes twice, a share is not from 0 to 1, or `owed` is not a number or below 0. Without the field, 5% of all residents are ill until the next month ends. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+<a id="recruits"></a>
+
+**Skilled newcomers.** `recruits` in `training` is `true` if the city helps skilled people to move there, and absent if not. Those who came count in `graduates`. See [Skilled newcomers](EDU04_RECRUITING.md).
+
 <a id="deadlines"></a>
 
 **Deadlines.** `deadlines` says whether they `areSet` and what is `owed` for them since the last settlement, absent for nothing. A negative amount, or a field that says nothing, makes a save invalid. Permits keep their own ticks as before. See [Deadlines](LAW06_DEADLINES.md).

@@ -2572,6 +2572,28 @@ def check_deadlines() -> None:
         assert "deadlines" not in game.save()
 
 
+def check_recruiting() -> None:
+    """The city helps skilled people to move in, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-economy").click()
+        recruiting = page.get_by_test_id("recruiting")
+        status = page.get_by_test_id("recruiting-status")
+        expect(status).to_contain_text("jobs stay open because nobody has the skills.")
+        assert "training" not in game.save()
+        game.step(150)
+        expect(status).to_contain_text("would come for $600 each")
+        recruiting.select_option("help")
+        expect(page.locator("#notification")).to_contain_text("helps people with skills to move here")
+        game.step(50)
+        save = game.save()
+        assert save["training"]["recruits"] is True, save["training"]
+        assert sum(save["training"]["graduates"]) > 0, save["training"]
+        game.load(save)
+        expect(recruiting).to_have_value("help")
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -2946,6 +2968,7 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_recruiting()
     check_deadlines()
     check_crowds()
     check_advertising()

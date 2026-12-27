@@ -203,6 +203,7 @@ mod property;
 mod protests;
 mod public_homes;
 mod reconstruction;
+pub mod recruiting;
 mod renewables;
 mod renewal;
 mod rent_assistance;
@@ -2484,6 +2485,7 @@ impl City {
                 + self.research.pass_month()
                 + self.market_cost()
                 + self.settle_culture()
+                + self.settle_recruiting()
                 + self.settle_advertising()
                 + self.reconstruction.settle()
                 + self.rent_assistance.settle()

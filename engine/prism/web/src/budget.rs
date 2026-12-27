@@ -18,8 +18,8 @@ use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
     advertising, bonds, budget, counselors, credit_history, crowds, culture, deadlines, elections,
-    emission_tax, flu, hearings, inspections, justice, minimum_wage, pensions, profit_tax, rescue,
-    room_tax, seasons, sewage, specialties, subsidies, tariffs, water,
+    emission_tax, flu, hearings, inspections, justice, minimum_wage, pensions, profit_tax,
+    recruiting, rescue, room_tax, seasons, sewage, specialties, subsidies, tariffs, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -248,6 +248,8 @@ impl App {
         page::set_value("[data-sewage-price]", &plain(price));
         let share = self.city.sewage_charges().firm_share().value();
         page::set_value("[data-sewage-share]", &plain(share));
+        let recruits = self.city.is_recruiting();
+        page::set_value("[data-recruiting]", if recruits { "help" } else { "none" });
         let promoted = specialties::choice(self.city.specialties().promoted());
         page::set_value("[data-promoted]", &promoted);
         let pensions = self.city.pensions();
@@ -459,6 +461,8 @@ impl App {
             self.set_sewage_price(field);
         } else if field.has_attribute("data-sewage-share") {
             self.set_firm_share(field, "sewage");
+        } else if field.has_attribute("data-recruiting") {
+            self.recruit(field);
         } else if field.has_attribute("data-promoted") {
             self.promote_trade(field);
         } else if field.has_attribute("data-pensions") {
@@ -641,6 +645,13 @@ impl App {
         self.say(text, Mood::Good);
     }
 
+    fn recruit(&mut self, field: &Element) {
+        let recruits = page::value_of(field) == "help";
+        self.city.recruit(recruits);
+        self.edited();
+        self.show_panel();
+        self.say(recruiting::chosen(recruits), Mood::Good);
+    }
     fn promote_trade(&mut self, field: &Element) {
         let Some(sector) = specialties::of_choice(&page::value_of(field)) else {
             return;

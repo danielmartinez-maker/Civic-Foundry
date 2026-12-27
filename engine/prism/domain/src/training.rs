@@ -28,4 +28,11 @@ pub struct SavedTraining {
     pub college: Option<SavedCollege>,
     /// Workers who learned a trade, and those who have a degree.
     pub graduates: [f64; 2],
+    /// Whether the city helps people with skills to move there. Absent if not.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub recruits: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }

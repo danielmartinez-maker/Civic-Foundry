@@ -49,6 +49,7 @@ pub mod press;
 pub mod profit_tax;
 pub mod protests;
 pub mod reconstruction;
+pub mod recruiting;
 pub mod referendum;
 pub mod rent_assistance;
 pub mod rent_limit;
