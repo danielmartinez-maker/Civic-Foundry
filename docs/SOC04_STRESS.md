@@ -20,8 +20,12 @@ Many small worries together weigh on a household. The game measures them for eve
 
 **What it does.** People under stress go to a doctor half as often again as others, so clinics fill up faster. Households under stress have half as many children.
 
-**What players see.** The Housing panel has how many households are under stress, what weighs on them most, and what helps. The Inspector says it for a building, and the layer "Households under stress" shows it on the map.
+**Who leaves.** If more than half of the households in a building are under stress for 6 months in a row, 2% of the people under stress there leave the city each month. One better month is enough to start again. Only whole people leave, and parts add up for the next month. A town that nobody helps stops growing sooner: the sample town had 178 people after 12 years instead of 200.
 
-**Who owns it.** Nobody: `City::stress` in `engine/prism/city/src/city/stress.rs` works it out from what other systems measure. The rules are in `engine/prism/city/src/stress.rs`. Nothing is saved.
+**What players see.** The Housing panel has how many households are under stress, what weighs on them most, what helps, and how many people left in the last year and why. News comes if they are at least 10 and 3% of the city. The Inspector says it for a building, and the layer "Households under stress" shows it on the map.
 
-**Not there yet.** People do not leave the city because of stress. In a sample town that nobody helps, 4 of 10 households are in serious trouble after 4 years, but only one or two newcomers arrive each month. If a share of them left each month, large cities would never grow.
+**Who owns it.** Nobody owns stress: `City::stress` in `engine/prism/city/src/city/stress.rs` works it out from what other systems measure, with the rules in `engine/prism/city/src/stress.rs`. `Leaving` in `engine/prism/city/src/leaving.rs` owns for how long buildings are under stress and who left in the last year.
+
+**Saves.** The optional field [`leaving`](SAVE_FORMAT.md#leaving). In an older city, all months start to count anew.
+
+**Not there yet.** People do not move within the city because of stress.

@@ -47,6 +47,7 @@ pub mod inspections;
 pub mod junctions;
 pub mod justice;
 pub mod land_prices;
+pub mod leaving;
 pub mod libraries;
 pub mod long_illness;
 pub mod lots;

@@ -1,9 +1,13 @@
 //! What weighs on households, where, and what helps them.
 
 use prism_city::city::City;
-use prism_city::stress::{FEWER_BIRTHS, LIBRARY_HELPS, MORE_PATIENTS, PARKS_HELP, Strain, Stress};
+use prism_city::leaving::{LEAVE, LONG, Strain};
+use prism_city::stress::{FEWER_BIRTHS, LIBRARY_HELPS, MORE_PATIENTS, PARKS_HELP, Stress};
 
-use super::rows::{Row, capitalized, number, percent, rows_html};
+use std::collections::BTreeMap;
+
+use super::elections::months;
+use super::rows::{Row, capitalized, integer, number, percent, rows_html};
 
 /// The worst causes that are shown.
 const SHOWN_CAUSES: usize = 4;
@@ -28,6 +32,59 @@ fn count(stress: &Stress) -> String {
         number(stress.households),
         percent(stress.share())
     )
+}
+
+/// How many people left in the last year, and what weighed on most of them.
+fn left(city: &City) -> Option<(u32, Strain)> {
+    let mut causes: BTreeMap<Strain, u32> = BTreeMap::new();
+    for left in city.departures().last_year(city.tick) {
+        *causes.entry(left.cause).or_default() += left.people;
+    }
+    let (&cause, _) = causes
+        .iter()
+        .max_by_key(|&(&cause, &people)| (people, std::cmp::Reverse(cause)))?;
+    Some((causes.values().sum(), cause))
+}
+
+fn people(count: u32) -> String {
+    match count {
+        1 => "1 person".to_owned(),
+        _ => format!("{} people", integer(f64::from(count))),
+    }
+}
+
+/// Who leaves the city, and from where.
+fn leaving(city: &City) -> String {
+    let past = left(city).map_or_else(
+        || "Nobody in the last year".to_owned(),
+        |(count, cause)| {
+            let count = people(count);
+            format!(
+                "{count} in the last year, mostly because of {}",
+                name(cause)
+            )
+        },
+    );
+    match city.departures().buildings() {
+        0 => past,
+        1 => format!("{past}. More will leave from 1 building"),
+        count => format!("{past}. More will leave from {count} buildings"),
+    }
+}
+
+/// News if many people left.
+pub fn news(city: &City) -> Option<String> {
+    const MANY_PEOPLE: u32 = 10;
+    const LARGE_SHARE: f64 = 0.03;
+    let (count, cause) = left(city)?;
+    let is_many = count >= MANY_PEOPLE && f64::from(count) >= LARGE_SHARE * city.population();
+    is_many.then(|| {
+        format!(
+            "{} left the city in the last year because of stress, mostly from {}.",
+            people(count),
+            name(cause)
+        )
+    })
 }
 
 pub fn html(city: &City) -> String {
@@ -57,12 +114,17 @@ pub fn html(city: &City) -> String {
                 percent(LIBRARY_HELPS)
             ),
         ),
+        Row::new("Who left", leaving(city)),
         Row::new(
             "What it does",
             format!(
-                "People under stress go to a doctor {} more often and have {} fewer children",
+                "People under stress go to a doctor {} more often and have {} fewer children. If \
+                 most households in a building are under stress for {}, {} of them leave \
+                 each month",
                 percent(MORE_PATIENTS),
-                percent(FEWER_BIRTHS)
+                percent(FEWER_BIRTHS),
+                months(u64::from(LONG) * 50),
+                percent(LEAVE)
             ),
         ),
     ]);
@@ -73,9 +135,14 @@ pub fn html(city: &City) -> String {
 pub(crate) fn at(city: &City, cell: usize) -> Option<String> {
     let here = *city.stress().1.get(&cell)?;
     let (worst, _) = *here.causes().first()?;
+    let some_leave = if city.departures().is_leaving(cell) {
+        ". Some leave the city each month"
+    } else {
+        ""
+    };
     (here.stressed_households > 0.0).then(|| {
         format!(
-            "Under stress: {}, mostly from {}",
+            "Under stress: {}, mostly from {}{some_leave}",
             count(&here),
             name(worst)
         )
@@ -85,6 +152,7 @@ pub(crate) fn at(city: &City, cell: usize) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::alerts::alerts;
     use crate::overlays::{Layer, Overlay, Place, View};
 
     #[test]
@@ -117,5 +185,30 @@ mod tests {
         assert!((mark.value - here.share()).abs() < 1e-9);
         let lines = crate::inspect::cell(&city, cell).lines;
         assert!(lines.contains(&at(&city, cell).unwrap()));
+    }
+
+    #[test]
+    fn players_read_who_left_and_why() {
+        let city = City::living().ok().unwrap();
+        assert!(html(&city).contains("Nobody in the last year<"));
+        let save = serde_json::to_value(city.saved()).unwrap();
+        let left = |people: u32| {
+            let mut save = save.clone();
+            save["leaving"] = serde_json::json!({
+                "buildings": [{ "cell": 5, "months": 6 }, { "cell": 6, "months": 2 }],
+                "left": [{ "tick": city.tick / 50 * 50, "people": people, "cause": "supply" }],
+            });
+            City::load(save.to_string().as_bytes()).unwrap()
+        };
+        let one = left(1);
+        let text = html(&one);
+        let expected = "1 person in the last year, mostly because of power or water cuts. \
+                        More will leave from 1 building<";
+        assert!(text.contains(expected), "{text}");
+        assert_eq!(news(&one), None);
+        let many = left(50);
+        let text = news(&many).unwrap();
+        assert!(text.starts_with("50 people left the city"), "{text}");
+        assert!(alerts(&many).iter().any(|it| it.name == "leaving"));
     }
 }

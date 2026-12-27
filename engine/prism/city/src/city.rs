@@ -69,6 +69,7 @@ use crate::junctions::{
 };
 use crate::justice::{InvalidJustice, Justice};
 use crate::land_prices::{LandPrices, LotConditions, MarketInput};
+use crate::leaving::{InvalidLeaving, Leaving};
 use crate::libraries::{InvalidLibraries, Libraries, LibraryAccess};
 use crate::long_illness::{InvalidLongIllness, LongIllness};
 use crate::lots::{Lot, Plots, lot_cell};
@@ -166,6 +167,7 @@ mod heritage;
 pub mod insight;
 mod inspections;
 mod justice;
+mod leaving;
 mod libraries;
 mod long_illness;
 pub mod minimum_wage;
@@ -363,6 +365,8 @@ pub enum CityError {
     Specialties = 67,
     /// Impossible petitions of firms.
     Appeals = 68,
+    /// Impossible numbers of people who leave.
+    Leaving = 69,
 }
 
 impl From<P2AError> for CityError {
@@ -713,6 +717,12 @@ impl From<InvalidAppeals> for CityError {
     }
 }
 
+impl From<InvalidLeaving> for CityError {
+    fn from(_: InvalidLeaving) -> Self {
+        Self::Leaving
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1012,6 +1022,7 @@ pub struct City {
     emission_tax: EmissionTax,
     reversals: Reversals,
     appeals: Appeals,
+    leaving: Leaving,
     specialties: Specialties,
     pensions: Pensions,
     reputations: Reputations,
@@ -1211,6 +1222,8 @@ impl City {
         let school_attendance = Attendance::load(saved.attendance)?;
         let subsidies = Subsidies::load(saved.subsidies)?;
         let appeals = Appeals::load(saved.appeals, saved.land.tick)?;
+        let cells = roads.cells().len();
+        let leaving = Leaving::load(saved.leaving, saved.land.tick, cells)?;
         let specialties = Specialties::load(saved.specialties)?;
         let pensions = Pensions::load(saved.pensions)?;
         let emission_tax = EmissionTax::load(saved.emission_tax)?;
@@ -1391,6 +1404,7 @@ impl City {
             emission_tax,
             reversals: Reversals::default(),
             appeals,
+            leaving,
             specialties,
             pensions,
             reputations,

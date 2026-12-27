@@ -2374,6 +2374,21 @@ def check_profit_tax(game) -> None:
     page.get_by_test_id("tab-budget").click()
 
 
+def check_leaving() -> None:
+    """The Housing panel says who left the city because of stress, also after loading."""
+    with open_game(start="play-living") as game:
+        game.call("setSpeed", 0)
+        game.page.get_by_test_id("tab-housing").click()
+        panel = game.page.get_by_test_id("stress-panel")
+        expect(panel).to_contain_text("Nobody in the last year")
+        save = game.save()
+        left = {"tick": save["clock"]["tick"] // 50 * 50, "people": 3, "cause": "debt"}
+        save["leaving"] = {"left": [left]}
+        game.load(save)
+        expect(panel).to_contain_text("3 people in the last year, mostly because of debts")
+        assert game.save()["leaving"] == save["leaving"]
+
+
 def check_appeals() -> None:
     """Firms ask for a lower tax, and remember the answer."""
     with open_game(start="play-living") as game:
@@ -2709,6 +2724,7 @@ def main() -> None:
     check_reputation()
     check_specialties()
     check_appeals()
+    check_leaving()
     check_clusters()
     check_keys()
     check_reading()

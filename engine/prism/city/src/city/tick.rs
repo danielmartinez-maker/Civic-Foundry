@@ -66,6 +66,7 @@ impl City {
             self.run_property_month(tick);
             self.settle_households(tick, self.employment_rate());
             self.run_life_cycle(tick, self.graduates());
+            self.leave_because_of_stress(tick);
             self.change_incomes(tick, TICKS_PER_MONTH);
             self.follow_illness();
             self.follow_justice();

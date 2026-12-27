@@ -29,6 +29,7 @@ pub mod households;
 pub mod inspections;
 pub mod js_math;
 pub mod justice;
+pub mod leaving;
 pub mod libraries;
 pub mod long_illness;
 pub mod math;

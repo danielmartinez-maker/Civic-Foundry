@@ -32,6 +32,7 @@ use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use crate::inspections::SavedInspections;
 use crate::js_math::MAX_SAFE_INTEGER;
 use crate::justice::SavedJustice;
+use crate::leaving::SavedLeaving;
 use crate::libraries::SavedLibrary;
 use crate::long_illness::SavedLongIllness;
 use crate::minimum_wage::MinimumWage;
@@ -292,6 +293,9 @@ pub struct SavedCity {
     /// Absent if firms ask for nothing and remember no answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub appeals: Option<SavedAppeals>,
+    /// Absent if nobody left because of stress in the last year, and nobody is about to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaving: Option<SavedLeaving>,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1618,6 +1622,7 @@ pub struct ImportedCity {
     pub pensions: Option<SavedPensions>,
     pub specialties: Option<SavedSpecialties>,
     pub appeals: Option<SavedAppeals>,
+    pub leaving: Option<SavedLeaving>,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -1960,6 +1965,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         pensions: save.pensions,
         specialties: save.specialties,
         appeals: save.appeals,
+        leaving: save.leaving,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

@@ -69,10 +69,10 @@ mod tests {
             .unwrap_or(AT)
     }
 
-    /// A full town with a shelter, and the cell of the shelter.
+    /// A town with hardly a free home and a shelter, and the cell of the shelter.
     fn full_town() -> (City, usize) {
         let mut city = City::living().ok().unwrap();
-        while city.population() < city.outlook().affordability.physical_capacity
+        while city.population() < 0.97 * city.outlook().affordability.physical_capacity
             || !(city.tick + 10).is_multiple_of(50)
         {
             city.step().unwrap();
@@ -141,11 +141,20 @@ mod tests {
         assert!(city.residents().homeless() < 1.0);
     }
 
+    /// How many more people the homes have room for. Someone who leaves at the end of a
+    /// month leaves a place until the next.
+    fn free_homes(city: &City) -> f64 {
+        let housed = city.population() - city.residents().homeless();
+        city.outlook().affordability.physical_capacity - housed
+    }
+
     #[test]
     fn they_move_into_the_next_free_home_and_nobody_new_comes_before() {
         let (mut city, cell) = full_town();
         city.set_shelter_beds(cell, 80).unwrap();
-        lose_homes(&mut city, 5.0);
+        lose_homes(&mut city, 20.0);
+        // Some find the last free homes.
+        end_month(&mut city);
         let homeless = city.residents().homeless();
         for _ in 0..4 {
             let before = city.population();
@@ -155,9 +164,12 @@ mod tests {
                 "newcomers without a home"
             );
         }
-        assert!((city.residents().homeless() - homeless).abs() < 1.0);
+        // People die or leave because of stress, and those in the shelter get their homes.
+        assert!(free_homes(&city) < 1.5, "{}", free_homes(&city));
+        assert!(city.residents().homeless() <= homeless);
 
         // Someone leaves a home that is full.
+        let homeless = city.residents().homeless();
         let everyone = city.population();
         let mut full: Vec<_> = city.residents().housed().iter().collect();
         full.sort_by(|a, b| b.1.total_cmp(a.1));
@@ -167,8 +179,9 @@ mod tests {
         city.population -= 4.0;
         end_month(&mut city);
         let left = city.residents().homeless();
-        assert!((homeless - 4.0 - left).abs() < 1.0, "{homeless} {left}");
-        assert!((city.population() - everyone + 4.0).abs() < 1.0);
+        assert!(left <= homeless - 3.0, "{homeless} {left}");
+        assert!(free_homes(&city) < 1.5, "{}", free_homes(&city));
+        assert!(city.population() <= everyone - 3.0);
     }
 
     #[test]
