@@ -68,6 +68,7 @@ pub mod shelters;
 mod spatial;
 pub mod specialties;
 pub mod stadium;
+pub mod step_free;
 pub mod storm_crews;
 pub mod subsidies;
 pub mod tolls;

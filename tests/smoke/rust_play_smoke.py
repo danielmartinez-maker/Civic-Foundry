@@ -2681,6 +2681,26 @@ def check_wells() -> None:
         assert "groundwater" not in game.save()
 
 
+def check_step_free() -> None:
+    """The city builds ramps and lifts, and the save keeps them."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        ways = page.get_by_test_id("step-free")
+        status = page.get_by_test_id("step-free-status")
+        expect(status).to_contain_text("With ramps and lifts everywhere")
+        assert "stepFree" not in game.save()
+        ways.select_option("built")
+        expect(page.locator("#notification")).to_contain_text("The city builds ramps and lifts.")
+        save = game.save()
+        assert save["stepFree"] == {"isBuilt": True, "done": 0}, save["stepFree"]
+        game.load(save)
+        expect(ways).to_have_value("built")
+        ways.select_option("none")
+        assert "stepFree" not in game.save()
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -3056,6 +3076,7 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_step_free()
     check_wells()
     check_park_lights()
     check_recruiting()

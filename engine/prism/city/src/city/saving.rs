@@ -237,6 +237,7 @@ impl City {
             hearings: self.hearings.saved(),
             research: self.research.saved(),
             culture: self.culture.saved(),
+            step_free: self.step_free.saved(),
             groundwater: self.groundwater.saved(),
             deadlines: self.deadlines.saved(),
             family_allowance: self.family_allowance.saved(),

@@ -71,6 +71,7 @@ use crate::sewage_charges::SavedSewageCharges;
 use crate::shelters::SavedShelter;
 use crate::specialties::SavedSpecialties;
 use crate::stadium::SavedStadium;
+use crate::step_free::SavedStepFree;
 use crate::storm_crews::SavedStormCrews;
 use crate::subsidies::SavedSubsidies;
 use crate::tolls::SavedTolls;
@@ -342,6 +343,9 @@ pub struct SavedCity {
     /// Absent if the ground water is full and nobody pumps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub groundwater: Option<SavedGroundwater>,
+    /// Absent if the city has no ramps and lifts and builds none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_free: Option<SavedStepFree>,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1681,6 +1685,7 @@ pub struct ImportedCity {
     pub deadlines: Option<SavedDeadlines>,
     pub family_allowance: Option<SavedFamilyAllowance>,
     pub groundwater: Option<SavedGroundwater>,
+    pub step_free: Option<SavedStepFree>,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -2036,6 +2041,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         deadlines: save.deadlines,
         family_allowance: save.family_allowance,
         groundwater: save.groundwater,
+        step_free: save.step_free,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

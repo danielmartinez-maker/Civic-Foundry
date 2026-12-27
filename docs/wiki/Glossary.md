@@ -260,6 +260,8 @@
 
 **Ground water** — water below the city that deep wells pump and rain brings back.
 
+**Step-free** — a way that people can use without steps, because of ramps, lifts and low curbs.
+
 **Tuition fee** — what a student at the college pays each month.
 
 **Family allowance** — money that families get each month for each child.

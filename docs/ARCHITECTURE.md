@@ -613,6 +613,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 The college in `Training` has a fee. `City` works out who still wants to come, and the settlement gets the upkeep less the fees. See [Tuition fees](EDU02_TUITION.md).
 
+## Ramps and lifts (SOC-03)
+
+`StepFree` in `engine/prism/city/src/step_free.rs` owns whether the city builds them and how much is done. It raises the share of workers who get to work in the input of the economy; the network and trips stay as they are. See [Ramps and lifts](SOC03_STEP_FREE.md).
+
 ## Ground water (ENV-03)
 
 `Groundwater` in `engine/prism/city/src/groundwater.rs` owns how much there is and whether water plants pump it. `Sources` hands what wells bring to the plan of the water supply. The depth of ground water in the terrain is something else: it says how deep one can dig. See [Ground water](ENV03_GROUNDWATER.md).

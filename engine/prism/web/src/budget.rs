@@ -20,7 +20,7 @@ use prism_game::panels::{
     advertising, apprentices, bonds, budget, counselors, credit_history, crowds, culture,
     deadlines, elections, emission_tax, family_allowance, flu, groundwater, hearings, inspections,
     justice, minimum_wage, park_lights, pensions, profit_tax, recruiting, rescue, room_tax,
-    seasons, sewage, specialties, subsidies, tariffs, water,
+    seasons, sewage, specialties, step_free, subsidies, tariffs, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -225,6 +225,8 @@ impl App {
         page::set_value("[data-deadlines]", if are_set { "half" } else { "none" });
         let has_wells = self.city.groundwater().has_wells();
         page::set_value("[data-wells]", if has_wells { "deep" } else { "none" });
+        let is_built = self.city.step_free().is_built();
+        page::set_value("[data-step-free]", if is_built { "built" } else { "none" });
         let are_held = self.city.hearings().are_held();
         page::set_value("[data-hearings]", if are_held { "held" } else { "none" });
         let reach = self.city.advertising().reach();
@@ -548,6 +550,8 @@ impl App {
             self.set_deadlines(field);
         } else if field.has_attribute("data-wells") {
             self.drill_wells(field);
+        } else if field.has_attribute("data-step-free") {
+            self.build_step_free(field);
         } else if field.has_attribute("data-hearings") {
             self.hold_hearings(field);
         } else if field.has_attribute("data-winter-market") {
@@ -789,6 +793,14 @@ impl App {
         self.edited();
         self.show_mood();
         self.say(groundwater::chosen(has_wells), Mood::Good);
+    }
+
+    fn build_step_free(&mut self, field: &Element) {
+        let is_built = page::value_of(field) == "built";
+        self.city.build_step_free(is_built);
+        self.edited();
+        self.show_mood();
+        self.say(step_free::chosen(is_built), Mood::Good);
     }
 
     fn hold_hearings(&mut self, field: &Element) {
