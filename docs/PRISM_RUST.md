@@ -185,6 +185,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Public hearings | `city/src/hearings.rs`, `city/src/city/hearings.rs`, `domain/src/hearings.rs`, `game/src/panels/hearings.rs` | None. Only this game has it; see [Public hearings](LAW01_HEARINGS.md) |
 | Research at the college | `city/src/research.rs`, `city/src/city/research.rs`, `domain/src/research.rs`, `game/src/inspect/college.rs` | None. Only this game has it; see [Research](EDU03_RESEARCH.md) |
 | Seasons for visitors | `city/src/seasons.rs`, `city/src/city/seasons.rs`, `game/src/panels/seasons.rs` | None. Only this game has it; see [Seasons](TOU04_SEASONS.md) |
+| Culture and traditions | `city/src/culture.rs`, `city/src/city/culture.rs`, `domain/src/culture.rs`, `game/src/panels/culture.rs` | None. Only this game has it; see [Culture](LIF02_CULTURE.md) |
 | Rent assistance (only this game has that) | `city/src/rent_assistance.rs`, `city/src/city/rent_assistance.rs`, `city/src/homes.rs`, `domain/src/rent_assistance.rs`, `game/src/panels/rent_assistance.rs` | none |
 | Rent limit (only this game has that) | `city/src/rent_limit.rs`, `city/src/city/rent_limit.rs`, `city/src/homes.rs`, `city/src/projects.rs`, `domain/src/rent_limit.rs`, `game/src/panels/rent_limit.rs` | none |
 | Minimum wage | `city/src/city/minimum_wage.rs`, `city/src/homes.rs`, `domain/src/minimum_wage.rs`, `game/src/panels/minimum_wage.rs` | None. Only this game has it; see [Minimum wages](SOC01_MINIMUM_WAGE.md) |

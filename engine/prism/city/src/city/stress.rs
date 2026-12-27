@@ -74,7 +74,8 @@ impl City {
                     relief: relief(
                         parks.worth_at(self.streets(), cell),
                         libraries.worth_at(self.streets(), cell),
-                    ) + counseling,
+                    ) + counseling
+                        + self.traditions_at(cell),
                 }
             });
             let (who, cost) = (

@@ -16,6 +16,7 @@ use crate::chronicle::SavedChronicle;
 use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
 use crate::cooling_centers::SavedCoolingCenters;
 use crate::counselors::SavedCounselors;
+use crate::culture::SavedCulture;
 use crate::difficulty::Difficulty;
 use crate::economy::{Employment, SavedAccounts, SavedEconomy, SavedUnemployment};
 use crate::elections::{SavedCampaign, SavedElection, SavedOpponent};
@@ -315,6 +316,9 @@ pub struct SavedCity {
     /// Whether the city holds a market each winter. Absent if not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub winter_market: bool,
+    /// Absent if the city pays for none and has no traditions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub culture: Option<SavedCulture>,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1647,6 +1651,7 @@ pub struct ImportedCity {
     pub hearings: Option<SavedHearings>,
     pub research: Option<SavedResearch>,
     pub winter_market: bool,
+    pub culture: Option<SavedCulture>,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -1995,6 +2000,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         hearings: save.hearings,
         research: save.research,
         winter_market: save.winter_market,
+        culture: save.culture,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

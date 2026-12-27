@@ -2441,6 +2441,30 @@ def check_seasons() -> None:
         assert "winterMarket" not in game.save()
 
 
+def check_culture() -> None:
+    """Money for culture lets districts build traditions, and the save keeps them."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        culture = page.get_by_test_id("culture")
+        status = page.get_by_test_id("culture-status")
+        traditions = page.get_by_test_id("traditions")
+        expect(status).to_contain_text("The city pays nothing for culture.")
+        expect(traditions).to_contain_text("No district has traditions yet.")
+        assert "culture" not in game.save()
+        culture.select_option("generous")
+        expect(page.locator("#notification")).to_contain_text("a lot of money")
+        assert game.save()["culture"] == {"funding": "generous"}, game.save()["culture"]
+        game.step(100)
+        expect(traditions).to_contain_text("First steps")
+        save = game.save()
+        assert 0 < save["culture"]["traditions"][0]["strength"] < 0.15
+        game.load(save)
+        expect(culture).to_have_value("generous")
+        expect(traditions).to_contain_text("First steps")
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -2815,6 +2839,7 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_culture()
     check_seasons()
     check_hearings()
     check_chronicle()

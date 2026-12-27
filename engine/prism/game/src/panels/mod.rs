@@ -12,6 +12,7 @@ pub mod chronicle;
 pub mod climate;
 pub mod clusters;
 pub mod counselors;
+pub mod culture;
 pub mod difficulty;
 pub mod drought;
 pub mod earthquakes;

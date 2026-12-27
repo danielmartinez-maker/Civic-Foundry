@@ -17,9 +17,9 @@ use prism_domain::flu::Distance;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
-    bonds, budget, counselors, elections, emission_tax, flu, hearings, inspections, justice,
-    minimum_wage, pensions, profit_tax, rescue, room_tax, seasons, sewage, specialties, subsidies,
-    tariffs, water,
+    bonds, budget, counselors, culture, elections, emission_tax, flu, hearings, inspections,
+    justice, minimum_wage, pensions, profit_tax, rescue, room_tax, seasons, sewage, specialties,
+    subsidies, tariffs, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -219,6 +219,8 @@ impl App {
             "[data-winter-market]",
             if is_held { "held" } else { "none" },
         );
+        let funding = self.city.culture().funding();
+        page::set_value("[data-culture]", culture::name(funding));
         let are_paid = self.city.counselors().is_paid();
         page::set_value("[data-counselors]", if are_paid { OFFERED } else { "none" });
         let is_public = self.city.press().is_public();
@@ -502,6 +504,8 @@ impl App {
             self.hold_hearings(field);
         } else if field.has_attribute("data-winter-market") {
             self.hold_winter_market(field);
+        } else if field.has_attribute("data-culture") {
+            self.fund_culture(field);
         } else if field.has_attribute("data-counselors") {
             self.pay_counselors(field);
         } else if field.has_attribute("data-auditors") {
@@ -698,6 +702,16 @@ impl App {
         self.edited();
         self.show_bonds();
         self.say(seasons::chosen(is_held), Mood::Good);
+    }
+
+    fn fund_culture(&mut self, field: &Element) {
+        let Some(funding) = culture::choice(&page::value_of(field)) else {
+            return;
+        };
+        self.city.fund_culture(funding);
+        self.edited();
+        self.show_mood();
+        self.say(culture::chosen(funding), Mood::Good);
     }
 
     fn pay_counselors(&mut self, field: &Element) {

@@ -3,6 +3,7 @@
 use prism_city::bonds::TERMS;
 use prism_city::city::City;
 use prism_city::college::{COURSES, PLACES};
+use prism_city::culture::FUNDINGS;
 use prism_city::economy::names::Number;
 use prism_city::evictions::Rule;
 use prism_city::festivals::{PRICES, days};
@@ -35,7 +36,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 66] = [
+const EDITS: [(&str, Edit); 67] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -65,6 +66,7 @@ const EDITS: [(&str, Edit); 66] = [
     ("hearings", hold_hearings),
     ("research", fund_research),
     ("winter market", hold_winter_market),
+    ("culture", fund_culture),
     ("sentence", choose_sentence),
     ("meals", offer_meals),
     ("subsidies", support_firms),
@@ -418,6 +420,12 @@ fn fund_research(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcom
 
 fn hold_winter_market(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     city.hold_winter_market(random.next_below(2) == 0);
+    Ok(())
+}
+
+fn fund_culture(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let funding = pick(random, &FUNDINGS).ok_or("no funding")?;
+    city.fund_culture(funding);
     Ok(())
 }
 

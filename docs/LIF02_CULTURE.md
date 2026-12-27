@@ -1,0 +1,21 @@
+# Culture and traditions
+
+Clubs, choirs and theater groups bring the people of a district together. The city can give them money, and over the years traditions grow.
+
+| Money    | Each month, per resident | Traditions after many years |
+| -------- | ------------------------ | --------------------------- |
+| None     | $0                       | none                        |
+| Some     | $0.50                    | 55%                         |
+| Generous | $1.20                    | 100%                        |
+
+**How they grow.** Each month, the traditions of every district where people live come 4% closer to what the money can bring. That is about two fifths of the way in a year. Without money they fade as slowly, and also where nobody lives any more.
+
+**What they change.** Where traditions are strongest, they take away 10% of what [weighs on people](SOC04_STRESS.md), on top of parks, libraries and [counselors](HLT05_COUNSELORS.md). And more visitors want to come: the strongest traditions in all districts are worth as much to them as 12 shops.
+
+**What players see.** The City panel has the choice, what it costs, how much less weighs on people, and how strong traditions are in each district.
+
+**Who owns it.** `Culture` in `engine/prism/city/src/culture.rs` owns the funding and the traditions of districts. Stress and visitors read them.
+
+**Saves.** The optional field [`culture`](SAVE_FORMAT.md#culture).
+
+**Not there yet.** Buildings for culture, single events, and traditions of single groups. The prices and effects are first guesses.

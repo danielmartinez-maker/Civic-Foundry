@@ -12,11 +12,11 @@ use prism_game::panels::housing::Sample;
 use prism_game::panels::hud::Hud;
 use prism_game::panels::{
     air, appeals, attendance, bonds, budget, carbon, chronicle, climate, clusters, counselors,
-    drought, earthquakes, economy, emission_tax, evictions, finance, flood_insurance, floods, flu,
-    goals, hearings, housing, inspections, justice, lines, long_illness, minimum_wage, mobility,
-    opinion, oversight, pensions, people, policy, press, profit_tax, protests, rent_assistance,
-    rent_limit, reputation, rescue, reversals, room_tax, seasons, sewage, specialties, storms,
-    stress, subsidies, tariffs, transit, water, wealth, weather,
+    culture, drought, earthquakes, economy, emission_tax, evictions, finance, flood_insurance,
+    floods, flu, goals, hearings, housing, inspections, justice, lines, long_illness, minimum_wage,
+    mobility, opinion, oversight, pensions, people, policy, press, profit_tax, protests,
+    rent_assistance, rent_limit, reputation, rescue, reversals, room_tax, seasons, sewage,
+    specialties, storms, stress, subsidies, tariffs, transit, water, wealth, weather,
 };
 use prism_game::scene;
 use prism_game::scene::art::Sheet;
@@ -77,6 +77,8 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         long_illness::html(city),
         long_illness::checkups(city),
         counselors::status(city),
+        culture::status(city),
+        culture::html(city),
         seasons::html(city),
         seasons::market(city),
         hearings::status(city),

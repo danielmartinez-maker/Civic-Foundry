@@ -42,6 +42,7 @@ use crate::congestion::TrafficReport;
 use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
 use crate::counselors::{Counselors, InvalidCounselors};
 use crate::coverage::{Access, Classes, Streets, access, schooling};
+use crate::culture::{Culture, InvalidCulture};
 use crate::demand::{DemandInput, demand};
 use crate::developers::{Developers, InvalidDevelopers};
 use crate::difficulty::Difficulty;
@@ -154,6 +155,7 @@ mod chronicle;
 mod college;
 mod compensation;
 mod counselors;
+mod culture;
 mod difficulty;
 pub mod droughts;
 pub mod earthquakes;
@@ -384,6 +386,8 @@ pub enum CityError {
     Hearings = 72,
     /// Research without a college, or more knowledge than there can be.
     Research = 73,
+    /// Traditions in no district, or stronger than they can be.
+    Culture = 74,
 }
 
 impl From<P2AError> for CityError {
@@ -764,6 +768,12 @@ impl From<InvalidResearch> for CityError {
     }
 }
 
+impl From<InvalidCulture> for CityError {
+    fn from(_: InvalidCulture) -> Self {
+        Self::Culture
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1068,6 +1078,7 @@ pub struct City {
     chronicle: Chronicle,
     hearings: Hearings,
     research: Research,
+    culture: Culture,
     /// Whether the city holds a market each winter.
     winter_market: bool,
     specialties: Specialties,
@@ -1293,6 +1304,7 @@ impl City {
             FieldServices::load(saved.field_services, &places, &buildings, mirror)?;
         let districts = field_services.districts.names.len();
         let petitions = Petitions::load(saved.petitions, saved.land.tick, districts)?;
+        let culture = Culture::load(saved.culture, districts)?;
         let protests = Protests::load(saved.protests, saved.land.tick, districts)?;
         let casualties = saved.casualties.map(|it| {
             let is_a = |kind| {
@@ -1460,6 +1472,7 @@ impl City {
             chronicle,
             hearings,
             research,
+            culture,
             winter_market: saved.winter_market,
             specialties,
             pensions,
@@ -2431,6 +2444,7 @@ impl City {
                 + self.settle_specialties()
                 + self.research.pass_month()
                 + self.market_cost()
+                + self.settle_culture()
                 + self.reconstruction.settle()
                 + self.rent_assistance.settle()
                 + self.stadium_upkeep()
