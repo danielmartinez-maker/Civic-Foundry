@@ -22,6 +22,7 @@ pub mod grants;
 pub mod housing;
 pub mod hud;
 pub mod inspections;
+pub mod justice;
 pub mod lines;
 pub mod long_illness;
 pub mod minimum_wage;

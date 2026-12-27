@@ -64,6 +64,7 @@ use crate::inspections::{Inspections, InvalidInspections};
 use crate::junctions::{
     ControlRefusal, InvalidJunctions, Junctions, ROUNDABOUT_COST, controllable,
 };
+use crate::justice::{InvalidJustice, Justice};
 use crate::land_prices::{LandPrices, LotConditions, MarketInput};
 use crate::libraries::{InvalidLibraries, Libraries, LibraryAccess};
 use crate::long_illness::{InvalidLongIllness, LongIllness};
@@ -153,6 +154,7 @@ mod heat_waves;
 mod heritage;
 pub mod insight;
 mod inspections;
+mod justice;
 mod libraries;
 mod long_illness;
 pub mod minimum_wage;
@@ -326,6 +328,8 @@ pub enum CityError {
     Oversight = 58,
     /// Ill people where nobody can live, more than there are, or an impossible bill.
     LongIllness = 59,
+    /// Fewer than no people in prison or in training, or an impossible bill for them.
+    Justice = 60,
 }
 
 impl From<P2AError> for CityError {
@@ -652,6 +656,12 @@ impl From<InvalidGrants> for CityError {
     }
 }
 
+impl From<InvalidJustice> for CityError {
+    fn from(_: InvalidJustice) -> Self {
+        Self::Justice
+    }
+}
+
 impl From<InvalidLongIllness> for CityError {
     fn from(_: InvalidLongIllness) -> Self {
         Self::LongIllness
@@ -915,6 +925,7 @@ pub struct City {
     press: Press,
     public_homes: PublicHomes,
     flu: Flu,
+    justice: Justice,
     long_illness: LongIllness,
     goals: Goals,
     grants: Grants,
@@ -1107,6 +1118,7 @@ impl City {
         let rescue = Rescue::load(saved.rescue, saved.land.tick)?;
         let rent_limit = RentLimit::load(saved.rent_limit, grid, saved.land.tick)?;
         let flu = Flu::load(saved.flu, &world)?;
+        let justice = Justice::load(saved.justice)?;
         let long_illness = LongIllness::load(saved.long_illness, &world)?;
         let goals = Goals::load(saved.goals, saved.land.tick)?;
         let grants = Grants::load(saved.grants, saved.land.tick)?;
@@ -1276,6 +1288,7 @@ impl City {
             press,
             public_homes,
             flu,
+            justice,
             long_illness,
             goals,
             grants,
@@ -1731,7 +1744,12 @@ impl City {
         people: &People,
         at: impl Fn(usize) -> Situation,
     ) -> Vec<Needs> {
-        needs(sites, people, at, |cell| self.access.get(&cell))
+        let mut needs = needs(sites, people, at, |cell| self.access.get(&cell));
+        let crime = self.crime();
+        for needs in &mut needs {
+            needs.police *= crime;
+        }
+        needs
     }
 
     fn measure(
@@ -1868,6 +1886,8 @@ impl City {
             &mut self.obstructions,
             tick,
         );
+        let solved = self.field_services.emergencies.take_solved();
+        self.justice.judge(solved);
     }
 
     /// How likely each building in use is to burn at a tick, by cell.
@@ -2212,6 +2232,7 @@ impl City {
                 + self.flood_premium(self.flood_insurance.in_force())
                 + self.flu.settle()
                 + self.long_illness.settle()
+                + self.justice.settle()
                 + self.reconstruction.settle()
                 + self.rent_assistance.settle()
                 + self.stadium_upkeep()

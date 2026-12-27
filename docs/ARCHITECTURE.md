@@ -601,6 +601,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `LongIllness` in `engine/prism/city/src/long_illness.rs` owns the share of residents in each building who are ill for long, whether the city pays for check-ups, and what it owes for them. `City::follow_illness` brings it the air, stress, parks and doctors of each home at the end of a month; those stay with their own systems. `City::attendance` and `City::future_patients` read it. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+## Justice (LAW-05)
+
+`Justice` in `engine/prism/city/src/justice.rs` owns what follows for people whom the police caught, how many are in prison, in training or out again, and what the city owes for them. `Emergencies` counts the crimes to which the police came in time, and hands that over in the same tick. `City::find_needs` multiplies the need for police of each building with `Justice::crime`, and nothing else reads it. See [Justice](LAW05_JUSTICE.md).
+
 ## Heritage (LAW-04)
 
 `Heritage` in `engine/prism/city/src/heritage.rs` owns which buildings are protected, since when and until when, and what the city owes for their repairs. `City::clear` and the plan for redevelopment ask it before anyone replaces a building. `City::age_buildings` adds the part of the city to the care of a building, and the settlement pays for it. `HeritageAccess` is worked out for homes nearby and is not saved. See [Heritage](LAW04_HERITAGE.md).

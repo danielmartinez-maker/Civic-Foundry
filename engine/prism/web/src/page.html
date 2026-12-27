@@ -331,6 +331,19 @@
           </label>
           <p class="legend" data-vaccination-status data-testid="vaccination-status"></p>
         </section>
+        <section class="economy-summary" aria-label="Justice"><h3>Justice</h3>
+          <p class="legend">The police catch somebody in half of all crimes to which they come in time. What follows decides how much crime there is later.</p>
+          <label class="field-row">
+            <span>Sentence</span>
+            <select data-sentence data-testid="sentence">
+              <option value="warning" selected>A warning</option>
+              <option value="prison">Prison</option>
+              <option value="training">Work and training</option>
+            </select>
+          </label>
+          <p class="legend" data-sentence-status data-testid="sentence-status"></p>
+          <div data-justice data-testid="justice"></div>
+        </section>
         <section class="economy-summary" aria-label="Long-term illness"><h3>Long-term illness</h3>
           <p class="legend">Asthma, diabetes and weak hearts do not go away by themselves. Clean air, parks, less stress and doctors nearby help.</p>
           <div data-long-illness data-testid="long-illness"></div>

@@ -69,6 +69,7 @@ impl City {
             self.run_life_cycle(tick, self.graduates());
             self.change_incomes(tick, TICKS_PER_MONTH);
             self.follow_illness();
+            self.follow_justice();
             // People read the papers before they vote.
             self.print_newspapers(tick);
             self.hold_election(tick);

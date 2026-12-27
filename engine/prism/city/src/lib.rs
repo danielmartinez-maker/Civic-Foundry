@@ -42,6 +42,7 @@ pub mod hotels;
 pub mod households;
 pub mod inspections;
 pub mod junctions;
+pub mod justice;
 pub mod land_prices;
 pub mod libraries;
 pub mod long_illness;

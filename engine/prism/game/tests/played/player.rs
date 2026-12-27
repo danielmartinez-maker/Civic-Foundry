@@ -9,6 +9,7 @@ use prism_city::festivals::{PRICES, days};
 use prism_city::homes::MinimumWage;
 use prism_city::hotels::HOTELS;
 use prism_city::inspections::{Strictness, Visits};
+use prism_city::justice::Sentence;
 use prism_city::libraries::HOURS;
 use prism_city::parks::PARKS;
 use prism_city::reconstruction::First;
@@ -33,7 +34,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 52] = [
+const EDITS: [(&str, Edit); 53] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -59,6 +60,7 @@ const EDITS: [(&str, Edit); 52] = [
     ("city hall", watch_city_hall),
     ("minimum wage", set_minimum_wage),
     ("checkups", offer_checkups),
+    ("sentence", choose_sentence),
     ("evictions", rule_evictions),
     ("rent limit", limit_rents),
     ("heritage", protect),
@@ -321,6 +323,12 @@ fn require_filters(city: &mut City, random: &mut SeededRandom, _: usize) -> Outc
 
 fn prepare_buildings(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     city.prepare_buildings(random.next_below(2) == 0);
+    Ok(())
+}
+
+fn choose_sentence(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let sentences = [Sentence::Warning, Sentence::Prison, Sentence::Training];
+    city.choose_sentence(sentences[random.next_below(3)]);
     Ok(())
 }
 

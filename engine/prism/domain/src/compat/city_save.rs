@@ -28,6 +28,7 @@ use crate::hotels::SavedHotels;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use crate::inspections::SavedInspections;
 use crate::js_math::MAX_SAFE_INTEGER;
+use crate::justice::SavedJustice;
 use crate::libraries::SavedLibrary;
 use crate::long_illness::SavedLongIllness;
 use crate::minimum_wage::MinimumWage;
@@ -271,6 +272,9 @@ pub struct SavedCity {
     /// Absent if crews never stood by in storms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storm_crews: Option<SavedStormCrews>,
+    /// Absent as long as everyone who is caught gets away with a warning.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub justice: Option<SavedJustice>,
     /// Absent before the first month ends, and without check-ups.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub long_illness: Option<SavedLongIllness>,
@@ -1567,6 +1571,7 @@ pub struct ImportedCity {
     pub minimum_wage: Option<MinimumWage>,
     pub storm_crews: Option<SavedStormCrews>,
     pub flu: Option<SavedFlu>,
+    pub justice: Option<SavedJustice>,
     pub long_illness: Option<SavedLongIllness>,
     pub goals: Option<SavedGoals>,
     pub grants: Option<SavedGrants>,
@@ -1900,6 +1905,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         minimum_wage: save.minimum_wage,
         storm_crews: save.storm_crews,
         flu: save.flu,
+        justice: save.justice,
         long_illness: save.long_illness,
         goals: save.goals,
         grants: save.grants,

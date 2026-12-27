@@ -14,7 +14,7 @@ use prism_domain::compat::city_save::ByZone;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
-    bonds, budget, elections, inspections, minimum_wage, profit_tax, rescue, sewage, water,
+    bonds, budget, elections, inspections, justice, minimum_wage, profit_tax, rescue, sewage, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -197,6 +197,7 @@ impl App {
             "[data-vaccinations]",
             if is_offered { OFFERED } else { "none" },
         );
+        page::set_value("[data-sentence]", justice::choice(&self.city));
         let is_offered = self.city.long_illness().has_checkups();
         page::set_value("[data-checkups]", if is_offered { OFFERED } else { "none" });
         let is_public = self.city.press().is_public();
@@ -421,6 +422,8 @@ impl App {
             self.rule_evictions(field);
         } else if field.has_attribute("data-vaccinations") {
             self.set_vaccinations(field);
+        } else if field.has_attribute("data-sentence") {
+            self.set_sentence(field);
         } else if field.has_attribute("data-checkups") {
             self.set_checkups(field);
         } else if field.has_attribute("data-auditors") {
@@ -528,6 +531,16 @@ impl App {
             "The city no longer pays for vaccinations."
         };
         self.say(text, Mood::Good);
+    }
+
+    fn set_sentence(&mut self, field: &Element) {
+        let Some(sentence) = justice::of_choice(&page::value_of(field)) else {
+            return;
+        };
+        self.city.choose_sentence(sentence);
+        self.edited();
+        self.show_mood();
+        self.say(&justice::rule(sentence), Mood::Good);
     }
 
     fn set_checkups(&mut self, field: &Element) {

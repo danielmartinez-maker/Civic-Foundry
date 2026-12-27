@@ -2201,6 +2201,29 @@ def check_rent_limit(game) -> None:
     page.get_by_test_id("tab-housing").click()
 
 
+def check_justice(game) -> None:
+    """Players choose what follows for those whom the police catch, and see what it does."""
+    page = game.page
+    page.get_by_test_id("tab-city").click()
+    sentence = page.get_by_test_id("sentence")
+    status = page.get_by_test_id("sentence-status")
+    panel = page.get_by_test_id("justice")
+    expect(status).to_contain_text("get a warning")
+    expect(panel).to_contain_text("As with warnings only")
+    sentence.select_option("prison")
+    expect(page.locator("#notification")).to_contain_text("stay in prison")
+    expect(status).to_contain_text("$600 a month")
+    save = game.save()
+    assert save["justice"]["sentence"] == "prison"
+    save["justice"]["held"] = 2.5
+    game.load(save)
+    expect(sentence).to_have_value("prison")
+    expect(panel).to_contain_text("2.5 in prison")
+    expect(panel).to_contain_text("less than with warnings only")
+    sentence.select_option("warning")
+    page.get_by_test_id("tab-city").click()
+
+
 def check_long_illness(game) -> None:
     """Players see who is ill for long, and pay for check-ups."""
     page = game.page
@@ -2465,6 +2488,7 @@ def main() -> None:
         check_rent_limit(game)
         check_minimum_wage(game)
         check_long_illness(game)
+        check_justice(game)
         check_evictions(game)
         check_breakdowns(game)
         check_saves(game)

@@ -230,6 +230,8 @@
 
 **Long-term illness** — an illness that stays, such as asthma or diabetes. A doctor nearby keeps it under control.
 
+**Sentence** — what follows for somebody whom the police caught: a warning, prison, or work and training.
+
 **Heritage** — old buildings that the city protects, so that nobody replaces them.
 
 **Opponent** — somebody who stands against the mayor in the next election and calls for what the city is worst at.

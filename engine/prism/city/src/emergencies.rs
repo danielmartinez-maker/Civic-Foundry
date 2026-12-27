@@ -77,6 +77,8 @@ pub struct Emergencies {
     records: Records<Emergency>,
     /// How the last ones ended, oldest first.
     endings: VecDeque<SavedEnding>,
+    /// Crimes to which the police came in time in this tick.
+    solved: u32,
     random: SeededRandom,
 }
 
@@ -98,6 +100,7 @@ impl Emergencies {
         Ok(Self {
             records: Records::load(emergencies, next_number)?,
             endings: endings.into(),
+            solved: 0,
             random: SeededRandom::new(random),
         })
     }
@@ -277,15 +280,22 @@ impl Emergencies {
     fn end(&mut self, name: &str, success: bool, tick: u64) {
         let ended = self.records.change(name, |emergency| {
             emergency.is_over = true;
-            (emergency.kind, emergency.created)
+            let is_crime = emergency.kind == EmergencyKind::Police && emergency.crash.is_none();
+            (emergency.kind, emergency.created, is_crime)
         });
-        if let Some((kind, created)) = ended {
+        if let Some((kind, created, is_crime)) = ended {
+            self.solved += u32::from(is_crime && success);
             self.record(SavedEnding {
                 kind,
                 success,
                 response_ticks: tick.saturating_sub(created).max(1),
             });
         }
+    }
+
+    /// Hands over how many crimes the police came to in time since it was last asked.
+    pub(crate) fn take_solved(&mut self) -> u32 {
+        std::mem::take(&mut self.solved)
     }
 
     /// Ends what a call that was cancelled was for, as if nobody ever came.
