@@ -17,7 +17,7 @@ use prism_domain::mobility::SavedMoves;
 use prism_world::drainage::Grid;
 use serde::Serialize;
 
-use crate::homes::{Address, BANDS, Band, BandProfile, Home, Tenure};
+use crate::homes::{Address, BANDS, Band, BandProfile, Home, Incomes, Tenure};
 use crate::mobility::{Chances, above, below};
 use crate::residents::{NOBODY, Residents};
 
@@ -578,9 +578,15 @@ impl Households {
     /// Income pays for a home and other things. What is left pays off debts and is
     /// then saved, and what lacks comes from savings and is then borrowed.
     /// `home_cost` is for a month.
-    pub fn settle_month(&mut self, tick: u64, employment: f64, home_cost: impl Fn(Home) -> f64) {
+    pub fn settle_month(
+        &mut self,
+        tick: u64,
+        employment: f64,
+        incomes: Incomes,
+        home_cost: impl Fn(Home) -> f64,
+    ) {
         for ((Named { home, .. }, kind), cohort) in &mut self.cohorts {
-            let share = income_share(*kind, employment);
+            let share = income_share(*kind, employment, incomes.factor(home.band));
             let cost = f64::max(0.0, home_cost(*home));
             let left = round((spare_income(home.band, share) - cost) * 100.0);
             if left >= 0.0 {
@@ -636,10 +642,12 @@ impl Households {
     pub(crate) fn wealth(
         &self,
         employment: f64,
+        incomes: Incomes,
     ) -> impl Iterator<Item = (Home, HouseholdKind, f64, f64, f64)> {
         self.cohorts.iter().map(move |((home, kind), cohort)| {
             let usual = BandProfile::of(home.home.band).monthly_income;
-            let income = usual * income_share(*kind, employment);
+            let factor = incomes.factor(home.home.band);
+            let income = usual * income_share(*kind, employment, factor);
             let savings = cohort.savings / 100.0;
             (home.home, *kind, cohort.households, income, savings)
         })
@@ -953,13 +961,13 @@ fn months_until(tick: i64) -> Option<f64> {
 }
 
 /// What a household earns if this share of the workforce has work, as a share of the
-/// usual income of its band.
-fn income_share(kind: HouseholdKind, employment: f64) -> f64 {
+/// usual income of its band. Work brings `factor` times as much as usual.
+fn income_share(kind: HouseholdKind, employment: f64, factor: f64) -> f64 {
     let Members { youths, adults, .. } = members(kind);
     if youths + adults == 0.0 {
         PENSION
     } else {
-        JOBLESS_INCOME + (1.0 - JOBLESS_INCOME) * employment.clamp(0.0, 1.0)
+        JOBLESS_INCOME + (1.0 - JOBLESS_INCOME) * employment.clamp(0.0, 1.0) * factor
     }
 }
 

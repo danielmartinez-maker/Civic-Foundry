@@ -96,8 +96,8 @@ fn most_poor(wealth: &Wealth) -> Option<Row> {
 /// How many fewer would be poor with work for everyone, or with all help with the rent.
 fn remedies(city: &City, now: &Wealth) -> Option<Row> {
     let fewer = |then: Wealth| f64::max(0.0, now.all.poor - then.all.poor);
-    let work = fewer(city.wealth_if(1.0, city.rent_help()));
-    let help = fewer(city.wealth_if(city.employment_rate(), Help::Full));
+    let work = fewer(city.wealth_if(1.0, city.rent_help(), city.incomes()));
+    let help = fewer(city.wealth_if(city.employment_rate(), Help::Full, city.incomes()));
     (now.all.poor > 0.0).then(|| {
         Row::new(
             "Fewer would be poor",

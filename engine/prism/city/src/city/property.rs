@@ -8,7 +8,7 @@ use prism_domain::property::OwnerKind;
 
 use super::City;
 use crate::developers::Award;
-use crate::homes::{Address, BANDS, Band, BandProfile, Room, Tenure};
+use crate::homes::{Address, BANDS, Band, Room, Tenure};
 use crate::property::Property;
 use crate::property::displacement::Situation;
 use crate::property::home_market::Building;
@@ -246,8 +246,7 @@ impl City {
             .into_iter()
             .partition(|units| units.address.cell == award.cell);
         let here = here.first()?;
-        let poor = BandProfile::of(Band::Lower);
-        let affordable_rent = poor.monthly_income * poor.fair_burden;
+        let affordable_rent = self.incomes().fair_cost(Band::Lower);
         let affordable = elsewhere.iter().filter(|units| {
             let prices = self.market.prices_at(units.address);
             prices.is_some_and(|(rent, _)| rent <= affordable_rent)

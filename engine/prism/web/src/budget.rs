@@ -4,6 +4,7 @@ use std::str::FromStr;
 
 use prism_city::evictions::Rule;
 use prism_city::flood_insurance::Cover;
+use prism_city::inspections::Visits;
 use prism_city::profit_tax::ProfitRate;
 use prism_city::reconstruction::First;
 use prism_city::rent_assistance::Help;
@@ -12,7 +13,9 @@ use prism_city::services::Department;
 use prism_domain::compat::city_save::ByZone;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
-use prism_game::panels::{bonds, budget, elections, profit_tax, rescue, sewage, water};
+use prism_game::panels::{
+    bonds, budget, elections, inspections, minimum_wage, profit_tax, rescue, sewage, water,
+};
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
 use crate::app::App;
@@ -29,10 +32,14 @@ const ON_CALL: &str = "on-call";
 const OFFERED: &str = "offered";
 /// The choice that lets everyone read the books of the city.
 const PUBLIC: &str = "public";
+/// The choice that pays auditors.
+const PAID: &str = "paid";
 const INSURANCE: &str = "[data-flood-insurance]";
 const REBUILDING: &str = "[data-rebuilding]";
 const FILTERS: &str = "[data-factory-filters]";
 const SAFER: &str = "[data-safer-buildings]";
+const INSPECTIONS: &str = "[data-inspections]";
+const STRICTNESS: &str = "[data-strictness]";
 const REBUILT: &str = "[data-rebuilt]";
 const STRONGER: &str = "stronger";
 /// The choice that spares new firms the tax on profits.
@@ -146,6 +153,9 @@ impl App {
                 "none"
             },
         );
+        let [visits, strictness] = inspections::choices(&self.city);
+        page::set_value(INSPECTIONS, visits);
+        page::set_value(STRICTNESS, strictness);
         page::set_value(
             REBUILDING,
             match self.city.reconstruction().first() {
@@ -156,6 +166,7 @@ impl App {
         );
         let is_stronger = self.city.reconstruction().is_stronger();
         page::set_value(REBUILT, if is_stronger { STRONGER } else { "same" });
+        page::set_value("[data-minimum-wage]", minimum_wage::choice(&self.city));
         page::set_value(
             "[data-rent-limit]",
             match self.city.rent_limit().rise() {
@@ -186,7 +197,11 @@ impl App {
             "[data-vaccinations]",
             if is_offered { OFFERED } else { "none" },
         );
+        let is_offered = self.city.long_illness().has_checkups();
+        page::set_value("[data-checkups]", if is_offered { OFFERED } else { "none" });
         let is_public = self.city.press().is_public();
+        let has_auditors = self.city.oversight().has_auditors();
+        page::set_value("[data-auditors]", if has_auditors { PAID } else { "none" });
         page::set_value("[data-books]", if is_public { PUBLIC } else { "kept" });
         let price = self.city.water_charges().price();
         page::set_value("[data-water-price]", &plain(price));
@@ -393,14 +408,23 @@ impl App {
             self.require_filters(field);
         } else if field.has_attribute("data-safer-buildings") {
             self.prepare_buildings(field);
+        } else if field.has_attribute("data-inspections") || field.has_attribute("data-strictness")
+        {
+            self.plan_inspections();
         } else if field.has_attribute("data-rent-assistance") {
             self.set_rent_assistance(field);
         } else if field.has_attribute("data-rent-limit") {
             self.limit_rents(field);
+        } else if field.has_attribute("data-minimum-wage") {
+            self.set_minimum_wage(field);
         } else if field.has_attribute("data-evictions") {
             self.rule_evictions(field);
         } else if field.has_attribute("data-vaccinations") {
             self.set_vaccinations(field);
+        } else if field.has_attribute("data-checkups") {
+            self.set_checkups(field);
+        } else if field.has_attribute("data-auditors") {
+            self.pay_auditors(field);
         } else if field.has_attribute("data-books") {
             self.publish_books(field);
         } else {
@@ -467,6 +491,19 @@ impl App {
         self.tell(result.map_err(|_| "Toll rejected"));
     }
 
+    fn pay_auditors(&mut self, field: &Element) {
+        let is_paid = page::value_of(field) == PAID;
+        self.city.pay_auditors(is_paid);
+        self.edited();
+        self.show_mood();
+        let text = if is_paid {
+            "Auditors look at the books of the city each month."
+        } else {
+            "Nobody but newspapers looks for fraud."
+        };
+        self.say(text, Mood::Good);
+    }
+
     fn publish_books(&mut self, field: &Element) {
         let is_public = page::value_of(field) == PUBLIC;
         self.city.publish_books(is_public);
@@ -489,6 +526,19 @@ impl App {
             "Clinics and hospitals vaccinate people each autumn and winter."
         } else {
             "The city no longer pays for vaccinations."
+        };
+        self.say(text, Mood::Good);
+    }
+
+    fn set_checkups(&mut self, field: &Element) {
+        let offered = page::value_of(field) == OFFERED;
+        self.city.offer_checkups(offered);
+        self.edited();
+        self.show_mood();
+        let text = if offered {
+            "Clinics and hospitals check all residents near them."
+        } else {
+            "The city no longer pays for check-ups."
         };
         self.say(text, Mood::Good);
     }
@@ -596,6 +646,23 @@ impl App {
             "Crews make old buildings safer."
         } else {
             "Crews leave old buildings as they are."
+        };
+        self.say(text, Mood::Good);
+    }
+
+    fn plan_inspections(&mut self) {
+        let visits = inspections::visits_of(&page::value(INSPECTIONS));
+        let strictness = inspections::strictness_of(&page::value(STRICTNESS));
+        let (Some(visits), Some(strictness)) = (visits, strictness) else {
+            return;
+        };
+        self.city.plan_inspections(visits, strictness);
+        self.edited();
+        self.show_mood();
+        let text = if visits == Visits::None {
+            "Nobody inspects buildings."
+        } else {
+            "Inspectors check buildings from the next month on."
         };
         self.say(text, Mood::Good);
     }

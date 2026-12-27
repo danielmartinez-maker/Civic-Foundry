@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use prism_domain::wealth::SavedWealthYear;
 
 use super::City;
-use crate::homes::{Band, Home, Tenure};
+use crate::homes::{Band, Home, Incomes, Tenure};
 use crate::households::{HouseholdKind, size};
 use crate::rent_assistance::{Help, aid};
 use crate::wealth::{WealthYears, gap, median, needs};
@@ -51,37 +51,37 @@ pub struct Wealth {
 
 impl City {
     pub fn wealth(&self) -> Wealth {
-        self.wealth_if(self.employment_rate(), self.rent_help())
+        self.wealth_if(self.employment_rate(), self.rent_help(), self.incomes())
     }
 
     /// What it would be if this share of the workforce had work, and renters with low
-    /// incomes got this help.
-    pub fn wealth_if(&self, employment: f64, help: Help) -> Wealth {
+    /// incomes got this help and had these wages.
+    pub fn wealth_if(&self, employment: f64, help: Help, incomes: Incomes) -> Wealth {
         let mut wealth = Wealth::default();
-        let (mut incomes, mut savings) = (Vec::new(), Vec::new());
-        for (home, kind, households, income, saved) in self.households.wealth(employment) {
-            let is_poor = income - self.cost_at_home(home, help) < needs(size(kind));
+        let (mut earned, mut savings) = (Vec::new(), Vec::new());
+        for (home, kind, households, income, saved) in self.households.wealth(employment, incomes) {
+            let is_poor = income - self.cost_at_home(home, help, incomes) < needs(size(kind));
             wealth.all.add(households, is_poor);
             let of_kind = wealth.by_kind.entry(kind).or_default();
             of_kind.add(households, is_poor);
             let here = wealth.by_building.entry(home.address.cell).or_default();
             here.add(households, is_poor);
-            incomes.push((households, income));
+            earned.push((households, income));
             savings.push((households, saved));
         }
-        wealth.median_income = median(&incomes);
+        wealth.median_income = median(&earned);
         wealth.median_savings = median(&savings);
-        wealth.income_gap = gap(&incomes);
+        wealth.income_gap = gap(&earned);
         wealth.savings_gap = gap(&savings);
         wealth
     }
 
     /// What a household in this home pays for it in a month, with this help.
-    pub(super) fn cost_at_home(&self, home: Home, help: Help) -> f64 {
+    pub(super) fn cost_at_home(&self, home: Home, help: Help, incomes: Incomes) -> f64 {
         let offer = self.market.offer(home.address, home.tenure);
         let cost = offer.map_or(0.0, |it| it.monthly_cost);
         if home.band == Band::Lower && home.tenure == Tenure::Renter {
-            cost - aid(help, cost)
+            cost - aid(help, cost, incomes)
         } else {
             cost
         }
@@ -149,7 +149,7 @@ mod tests {
     fn work_and_help_with_the_rent_lift_people_out_of_poverty() {
         let mut city = town();
         pass(&mut city, 1_200);
-        let poor = |employment, help| city.wealth_if(employment, help).all.poor;
+        let poor = |employment, help| city.wealth_if(employment, help, city.incomes()).all.poor;
         let jobless = poor(0.0, Help::None);
         let working = poor(1.0, Help::None);
         let helped = poor(1.0, Help::Full);
@@ -164,7 +164,7 @@ mod tests {
     fn help_counts_as_it_does_for_what_homes_cost() {
         let mut city = town();
         pass(&mut city, 1_200);
-        let expected = city.wealth_if(city.employment_rate(), Help::Full);
+        let expected = city.wealth_if(city.employment_rate(), Help::Full, city.incomes());
         assert_ne!(expected, city.wealth());
         city.assist_renters(Help::Full);
         assert_eq!(city.wealth(), expected);

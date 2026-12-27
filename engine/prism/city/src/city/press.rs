@@ -13,7 +13,7 @@ use crate::press::{Facts, LUCK, Press, price};
 use crate::storms::Storm;
 use crate::weather::hash_unit;
 
-const TICKS_PER_MONTH: u64 = 50;
+pub(super) const TICKS_PER_MONTH: u64 = 50;
 /// Plants in a worse condition than this are news.
 const WORN: f64 = 40.0;
 /// So many people on the street are news.
@@ -88,6 +88,7 @@ impl City {
         };
         let is_sick = self.flu_report().sick > SICK * self.population;
         let others = [
+            (Event::Fraud, self.has_new_scandal(tick)),
             (Event::Hurt, self.has_many_hurt(tick)),
             (
                 Event::Earthquake,

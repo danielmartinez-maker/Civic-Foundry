@@ -498,6 +498,12 @@ impl City {
         Ok(tenancies.collect())
     }
 
+    /// The share of each standing building that tenants pay for, by its position.
+    pub(super) fn earning_shares(&self) -> Result<Vec<f64>, P2AError> {
+        let tenancies = self.tenancies()?.into_iter();
+        Ok(tenancies.map(|it| it.occupancy - it.unpaid).collect())
+    }
+
     /// The cells of the buildings on lots that stand as each building, by its position.
     fn lots_of_standing(&self) -> Result<BTreeMap<usize, Vec<usize>>, P2AError> {
         let width = self.world.terrain().grid.width;

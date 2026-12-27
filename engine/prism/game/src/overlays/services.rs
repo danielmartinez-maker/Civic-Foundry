@@ -26,10 +26,14 @@ pub enum ServiceView {
     Heat,
     /// Who has the flu.
     Flu,
+    /// Who has an illness that stays.
+    Illness,
     /// What the worst flood puts under water.
     Floods,
     /// Which buildings an earthquake would harm the most.
     Earthquakes,
+    /// Which buildings are run down, and what inspectors want.
+    Condition,
     /// How dirty the air is.
     Air,
 }
@@ -55,8 +59,10 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
         ServiceView::Parks => return parks(city),
         ServiceView::Heat => return heat(city),
         ServiceView::Flu => return flu(city),
+        ServiceView::Illness => return illness(city),
         ServiceView::Floods => return floods(city),
         ServiceView::Earthquakes => return earthquakes(city),
+        ServiceView::Condition => return condition(city),
         ServiceView::Air => return air(city),
     };
     let sites = city.sites();
@@ -73,8 +79,10 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
             | ServiceView::Parks
             | ServiceView::Heat
             | ServiceView::Flu
+            | ServiceView::Illness
             | ServiceView::Floods
             | ServiceView::Earthquakes
+            | ServiceView::Condition
             | ServiceView::Air => it.combined,
         });
         Mark::share(site.cell, quality)
@@ -156,6 +164,21 @@ fn flu(city: &City) -> Overlay {
     }
 }
 
+/// Homes by how many have an illness that stays. The color tells how healthy they are.
+fn illness(city: &City) -> Overlay {
+    let marks = city
+        .patients_at_home()
+        .into_iter()
+        .map(|(cell, here)| Mark {
+            value: known_share(1.0 - 4.0 * here.share()),
+            ..Mark::share(cell, here.share())
+        });
+    Overlay {
+        legend: "Residents with a long-term illness: 0% healthy → 25% or more are ill.".to_owned(),
+        marks: marks.collect(),
+    }
+}
+
 /// Land by how deep the worst flood puts it under water. The color tells how safe it is, as
 /// in the other views.
 fn floods(city: &City) -> Overlay {
@@ -196,6 +219,32 @@ fn earthquakes(city: &City) -> Overlay {
     });
     Overlay {
         legend: "Harm by earthquakes: 1.0× is a new building on usual ground. Soft ground and bad condition do more harm, and safer buildings take half.".to_owned(),
+        marks: marks.collect(),
+    }
+}
+
+/// Buildings by their condition. Those that inspectors want to be repaired stand out.
+fn condition(city: &City) -> Overlay {
+    /// Hardly any building gets worse than this.
+    const WORST: f64 = 40.0;
+    let orders = city.inspections().orders();
+    let cells = city.buildings().on_lots().keys();
+    let marks = cells.filter_map(|&cell| {
+        let building = city.standing_at(cell)?;
+        let condition = building.lifecycle.condition;
+        let order = if orders.contains_key(&building.id) {
+            "!"
+        } else {
+            ""
+        };
+        Some(Mark {
+            place: Place::Cell(cell),
+            value: known_share((condition - WORST) / (100.0 - WORST)),
+            label: format!("{}{order}", whole(condition)),
+        })
+    });
+    Overlay {
+        legend: "Condition of buildings: 40 run down → 100 as new. Inspectors want those with ! to be repaired.".to_owned(),
         marks: marks.collect(),
     }
 }

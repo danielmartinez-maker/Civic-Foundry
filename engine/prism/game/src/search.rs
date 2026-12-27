@@ -86,7 +86,7 @@ const TOOL_WORDS: [(&str, &str); 34] = [
 ];
 
 /// The title, the panel, the part of it and other words.
-const PANELS: [(&str, &str, Option<&str>, &str); 47] = [
+const PANELS: [(&str, &str, Option<&str>, &str); 52] = [
     ("City", "city", None, "overview"),
     (
         "Difficulty",
@@ -118,6 +118,12 @@ const PANELS: [(&str, &str, Option<&str>, &str); 47] = [
         "city",
         Some("petitions"),
         "residents ask promise decline signatures vote",
+    ),
+    (
+        "City hall",
+        "city",
+        Some("oversight"),
+        "auditors fraud scandal corruption trust oversight unexplained",
     ),
     (
         "Protests",
@@ -176,6 +182,12 @@ const PANELS: [(&str, &str, Option<&str>, &str); 47] = [
         "earthquakes strengthen prepare crews",
     ),
     (
+        "Inspections",
+        "city",
+        Some("inspections"),
+        "inspectors rules fines orders repair owners condition",
+    ),
+    (
         "Rebuilding after disasters",
         "city",
         Some("rebuilding"),
@@ -188,6 +200,18 @@ const PANELS: [(&str, &str, Option<&str>, &str); 47] = [
         "river lake water barriers disaster",
     ),
     ("Flu", "city", Some("flu"), "sick illness health"),
+    (
+        "Long-term illness",
+        "city",
+        Some("long-illness"),
+        "sick chronic asthma diabetes health air stress",
+    ),
+    (
+        "Check-ups",
+        "city",
+        Some("checkups"),
+        "prevention doctor clinic health ill",
+    ),
     ("Vaccinations", "city", Some("vaccinations"), "flu health"),
     (
         "On the streets",
@@ -233,6 +257,12 @@ const PANELS: [(&str, &str, Option<&str>, &str); 47] = [
         "housing",
         Some("rent-limit"),
         "rents control cap freeze owners landlord",
+    ),
+    (
+        "Minimum wage",
+        "housing",
+        Some("minimum-wage"),
+        "wages incomes work firms pay poor poverty jobs",
     ),
     (
         "Evictions",
@@ -312,7 +342,7 @@ const PANELS: [(&str, &str, Option<&str>, &str); 47] = [
 ];
 
 /// The title as the page has it, the kind of layer, the name of the view and other words.
-const LAYERS: [(&str, Layer, &str, &str); 42] = [
+const LAYERS: [(&str, Layer, &str, &str); 44] = [
     (
         "Congestion",
         Layer::Traffic,
@@ -342,6 +372,12 @@ const LAYERS: [(&str, Layer, &str, &str); 42] = [
     ("Parks within a walk", Layer::Service, "parks", "green"),
     ("Heat risk", Layer::Service, "heat", "heat wave cooling"),
     ("Flu", Layer::Service, "flu", "sick illness"),
+    (
+        "Long-term illness",
+        Layer::Service,
+        "illness",
+        "sick chronic health",
+    ),
     ("Flood risk", Layer::Service, "floods", "river lake water"),
     (
         "Dirty air",
@@ -354,6 +390,12 @@ const LAYERS: [(&str, Layer, &str, &str); 42] = [
         Layer::Service,
         "earthquakes",
         "disaster soil ground",
+    ),
+    (
+        "Condition of buildings",
+        Layer::Service,
+        "condition",
+        "inspections inspectors orders wear old repair",
     ),
     (
         "Routes / modes",

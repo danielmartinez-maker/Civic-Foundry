@@ -226,6 +226,10 @@
 
 **Rent limit** — how much private owners may raise the rent of a home in a year.
 
+**Minimum wage** — how much more firms have to pay people with low incomes than they would by themselves.
+
+**Long-term illness** — an illness that stays, such as asthma or diabetes. A doctor nearby keeps it under control.
+
 **Heritage** — old buildings that the city protects, so that nobody replaces them.
 
 **Opponent** — somebody who stands against the mayor in the next election and calls for what the city is worst at.
@@ -251,6 +255,10 @@
 **Earthquake** — shaking of the ground that nobody knows of before. It damages buildings, the more the softer the ground is.
 
 **People hurt** — those who need an ambulance because of an earthquake, a storm or a flood. Fires after an earthquake count apart.
+
+**Order** — what an owner gets from inspectors whose building is run down: repair it in two months, or pay a fine.
+
+**Distrust** — the share of voters who are against the mayor because of scandals in city hall. It fades with time, and sooner if the city pays auditors.
 
 **Safer building** — a building that crews made stronger. Floods and earthquakes take half as much from it.
 

@@ -60,6 +60,7 @@ impl City {
         }
         if is_month {
             self.age_buildings(tick)?;
+            self.inspect_buildings(tick)?;
             if tick.is_multiple_of(TICKS_PER_LAND_MARKET) {
                 self.run_land_market(tick, self.person_accessibility())?;
             }
@@ -67,6 +68,7 @@ impl City {
             self.settle_households(tick, self.employment_rate());
             self.run_life_cycle(tick, self.graduates());
             self.change_incomes(tick, TICKS_PER_MONTH);
+            self.follow_illness();
             // People read the papers before they vote.
             self.print_newspapers(tick);
             self.hold_election(tick);
@@ -76,6 +78,7 @@ impl City {
             self.review_petitions(tick);
             self.review_protests(tick);
             self.review_opponents(tick);
+            self.review_city_hall(tick);
         }
         if is_round {
             self.supply_water();
@@ -163,6 +166,7 @@ impl City {
             attendance: self.attendance(),
             person_accessibility: self.person_accessibility(),
             tax_rate: (rates.commercial + rates.industrial) / 2.0,
+            incomes: self.incomes(),
             filter_cost: if self.has_factory_filters() {
                 FILTER_COST
             } else {

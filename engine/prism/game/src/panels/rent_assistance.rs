@@ -1,7 +1,7 @@
 //! Help with the rent for households with low incomes: who gets it, and what it costs.
 
 use prism_city::city::City;
-use prism_city::homes::{Address, Band, BandProfile, Tenure};
+use prism_city::homes::{Address, Band, Tenure};
 use prism_city::rent_assistance::{CITY_SHARE, Help};
 
 use crate::numbers::{dollars, fixed, whole};
@@ -10,8 +10,7 @@ pub fn status(city: &City) -> String {
     let chosen = city.rent_assistance().help();
     let is_example = chosen == Help::None;
     let aided = city.rent_aid(if is_example { Help::Full } else { chosen });
-    let poor = BandProfile::of(Band::Lower);
-    let fair = dollars(poor.monthly_income * poor.fair_burden, 0);
+    let fair = dollars(city.incomes().fair_cost(Band::Lower), 0);
     if aided.households == 0.0 {
         let who = "No renter with a low income pays more than";
         return format!("{who} {fair} a month now, so nobody needs help.");

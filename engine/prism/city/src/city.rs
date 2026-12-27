@@ -57,14 +57,16 @@ use crate::flu::{Flu, InvalidFlu};
 use crate::goals::{Goals, InvalidGoals};
 use crate::grants::{Grants, InvalidGrants};
 use crate::heritage::{Heritage, HeritageAccess, InvalidHeritage};
-use crate::homes::{Address, Band, LivingQuality, Market, Quote, Room};
+use crate::homes::{Address, Band, Incomes, LivingQuality, Market, MinimumWage, Quote, Room};
 use crate::hotels::{HotelKind, Hotels, InvalidHotels, spending};
 use crate::households::{Households, InvalidHouseholds};
+use crate::inspections::{Inspections, InvalidInspections};
 use crate::junctions::{
     ControlRefusal, InvalidJunctions, Junctions, ROUNDABOUT_COST, controllable,
 };
 use crate::land_prices::{LandPrices, LotConditions, MarketInput};
 use crate::libraries::{InvalidLibraries, Libraries, LibraryAccess};
+use crate::long_illness::{InvalidLongIllness, LongIllness};
 use crate::lots::{Lot, Plots, lot_cell};
 use crate::massing::Drafts;
 use crate::mobility::{InvalidMobility, Mobility};
@@ -72,6 +74,7 @@ use crate::neighborhoods::{CallOutcomes, Neighborhoods, neighborhoods};
 use crate::network::{InvalidTurnBan, Network};
 use crate::obstructions::{InvalidObstructions, Obstructions};
 use crate::old_waste::{self, InvalidWaste, OldWaste};
+use crate::oversight::{InvalidOversight, Oversight};
 use crate::parking::{InvalidParking, Parking};
 use crate::parks::{MisplacedPark, ParkAccess, ParkKind, Parks};
 use crate::pavement::{InvalidPavement, Pavement};
@@ -149,11 +152,15 @@ mod grants;
 mod heat_waves;
 mod heritage;
 pub mod insight;
+mod inspections;
 mod libraries;
+mod long_illness;
+pub mod minimum_wage;
 mod mobility;
 pub mod on_street;
 mod opinion;
 mod outlook;
+mod oversight;
 mod parking;
 mod passes;
 pub mod persons;
@@ -313,6 +320,12 @@ pub enum CityError {
     Protests = 55,
     /// People hurt by a disaster, or fires after it, that are no emergencies.
     Casualties = 56,
+    /// Inspectors, orders or fines that cannot be.
+    Inspections = 57,
+    /// Fraud, a scandal or distrust that cannot be.
+    Oversight = 58,
+    /// Ill people where nobody can live, more than there are, or an impossible bill.
+    LongIllness = 59,
 }
 
 impl From<P2AError> for CityError {
@@ -615,6 +628,18 @@ impl From<InvalidCasualties> for CityError {
     }
 }
 
+impl From<InvalidOversight> for CityError {
+    fn from(_: InvalidOversight) -> Self {
+        Self::Oversight
+    }
+}
+
+impl From<InvalidInspections> for CityError {
+    fn from(_: InvalidInspections) -> Self {
+        Self::Inspections
+    }
+}
+
 impl From<InvalidProtests> for CityError {
     fn from(_: InvalidProtests) -> Self {
         Self::Protests
@@ -624,6 +649,12 @@ impl From<InvalidProtests> for CityError {
 impl From<InvalidGrants> for CityError {
     fn from(_: InvalidGrants) -> Self {
         Self::Grants
+    }
+}
+
+impl From<InvalidLongIllness> for CityError {
+    fn from(_: InvalidLongIllness) -> Self {
+        Self::LongIllness
     }
 }
 
@@ -868,6 +899,7 @@ pub struct City {
     is_saving_water: bool,
     /// Whether factories have to filter what they emit.
     has_factory_filters: bool,
+    minimum_wage: Option<MinimumWage>,
     storm_crews: StormCrews,
     flood_barriers: FloodBarriers,
     flood_insurance: FloodInsurance,
@@ -883,11 +915,14 @@ pub struct City {
     press: Press,
     public_homes: PublicHomes,
     flu: Flu,
+    long_illness: LongIllness,
     goals: Goals,
     grants: Grants,
     petitions: Petitions,
     protests: Protests,
     casualties: Option<Casualties>,
+    inspections: Inspections,
+    oversight: Oversight,
     festivals: Festivals,
     stadium: Option<Stadium>,
     pub(crate) training: Training,
@@ -1055,21 +1090,24 @@ impl City {
         let cooling_centers = CoolingCenters::load(saved.cooling_centers)?;
         let storm_crews = StormCrews::load(saved.storm_crews)?;
         let flood_barriers = FloodBarriers::load(saved.flood_barriers)?;
-        let (flood_insurance, reconstruction) = {
+        let (flood_insurance, reconstruction, inspections) = {
             let standing = buildings.standing().iter();
             let names: HashSet<_> = standing.map(|it| it.id.as_str()).collect();
             let is_building = |id: &str| names.contains(id);
             (
                 FloodInsurance::load(saved.flood_insurance, saved.land.tick, is_building)?,
                 Reconstruction::load(saved.reconstruction, is_building)?,
+                Inspections::load(saved.inspections, saved.land.tick, is_building)?,
             )
         };
+        let oversight = Oversight::load(saved.oversight, saved.land.tick)?;
         let profit_tax = ProfitTax::load(saved.profit_tax)?;
         let rent_assistance = RentAssistance::load(saved.rent_assistance)?;
         let press = Press::load(saved.press, saved.land.tick)?;
         let rescue = Rescue::load(saved.rescue, saved.land.tick)?;
         let rent_limit = RentLimit::load(saved.rent_limit, grid, saved.land.tick)?;
         let flu = Flu::load(saved.flu, &world)?;
+        let long_illness = LongIllness::load(saved.long_illness, &world)?;
         let goals = Goals::load(saved.goals, saved.land.tick)?;
         let grants = Grants::load(saved.grants, saved.land.tick)?;
         let festivals = Festivals::load(saved.festivals, &parks, &world, saved.land.tick)?;
@@ -1222,6 +1260,7 @@ impl City {
             difficulty: saved.difficulty,
             is_saving_water: saved.is_saving_water,
             has_factory_filters: saved.has_factory_filters,
+            minimum_wage: saved.minimum_wage,
             storm_crews,
             flood_barriers,
             flood_insurance,
@@ -1237,11 +1276,14 @@ impl City {
             press,
             public_homes,
             flu,
+            long_illness,
             goals,
             grants,
             petitions,
             protests,
             casualties,
+            inspections,
+            oversight,
             festivals,
             stadium,
             training,
@@ -2109,7 +2151,7 @@ impl City {
         });
         let rate = interest_rate(&self.conditions.settlement);
         let help = self.rent_help();
-        self.market = Market::with_aid(rate, quotes.collect(), help, |cell| {
+        self.market = Market::with_aid(rate, quotes.collect(), help, self.incomes(), |cell| {
             self.public_homes.is_at(cell)
         })
         .expect("all prices are numbers");
@@ -2161,6 +2203,7 @@ impl City {
             profits: self.profit_tax.settle(),
             rents: self.public_homes.settle(),
             climate: climate.revenue,
+            fines: self.inspections.hand_over(),
             utilities: self.utilities.operating_cost() + climate.clean_power,
             services: self.services.total_operating_cost()
                 + self.cooling_centers.settle()
@@ -2168,6 +2211,7 @@ impl City {
                 + self.flood_barriers.settle()
                 + self.flood_premium(self.flood_insurance.in_force())
                 + self.flu.settle()
+                + self.long_illness.settle()
                 + self.reconstruction.settle()
                 + self.rent_assistance.settle()
                 + self.stadium_upkeep()
@@ -2176,10 +2220,13 @@ impl City {
                 + self.shelters.operating_cost()
                 + self.public_homes_upkeep()
                 + self.heritage.settle()
+                + self.inspections.settle()
+                + self.auditors_cost()
                 + self.books_cost(),
             transit: input.transit_cost,
             parks: self.parks.operating_cost(),
             climate_charge: climate.charge,
+            unexplained: self.unexplained_cost(),
         };
         self.repay_region();
         let settlement = settle(&mut self.treasury, &bill, &mut self.bonds);
@@ -2234,7 +2281,9 @@ impl City {
         let aided = self.rent_aid(self.rent_help());
         self.rent_assistance.owe(aided.cost());
         self.public_homes.collect(self.public_rents(None));
-        self.households.settle_month(tick, employment, cost);
+        let incomes = Incomes::with(self.minimum_wage);
+        self.households
+            .settle_month(tick, employment, incomes, cost);
         self.hold_court();
         if WealthYears::ends_at(tick) {
             self.note_wealth();

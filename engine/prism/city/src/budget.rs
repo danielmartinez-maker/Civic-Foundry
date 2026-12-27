@@ -4,6 +4,7 @@ use prism_domain::compat::city_save::Settlement;
 use prism_world::js_math::{clamp, clamp01};
 
 use crate::bonds::Bonds;
+use crate::inspections::FINES;
 use crate::public_homes::RENTS;
 use crate::treasury::Treasury;
 
@@ -26,10 +27,14 @@ pub struct Bill {
     pub rents: f64,
     /// What the region pays for low emissions.
     pub climate: f64,
+    /// Of owners who did not repair their buildings.
+    pub fines: f64,
     pub utilities: f64,
     pub services: f64,
     pub transit: f64,
     pub parks: f64,
+    /// What an official takes.
+    pub unexplained: f64,
     /// What the region asks for high emissions.
     pub climate_charge: f64,
 }
@@ -62,7 +67,15 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
     if bill.climate > 0.0 {
         treasury.credit(bill.climate, "Climate agreement".into());
     }
-    let cost = bill.utilities + bill.services + bill.transit + bill.parks + bill.climate_charge;
+    if bill.fines > 0.0 {
+        treasury.credit(bill.fines, FINES.into());
+    }
+    let cost = bill.utilities
+        + bill.services
+        + bill.transit
+        + bill.parks
+        + bill.climate_charge
+        + bill.unexplained;
     let paid = f64::min(cost, treasury.balance());
     if paid > 0.0 {
         treasury
@@ -90,7 +103,9 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
         profit_tax_revenue: bill.profits,
         public_rent_revenue: bill.rents,
         climate_revenue: bill.climate,
+        fine_revenue: bill.fines,
         climate_charge: bill.climate_charge,
+        unexplained_cost: bill.unexplained,
         paid_operating_cost: paid,
         unpaid_operating_cost: cost - paid,
         debt_service_cost: debt.due,
@@ -104,6 +119,7 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
             + bill.profits
             + bill.rents
             + bill.climate
+            + bill.fines
             - cost
             - debt.due,
         cash_balance: treasury.balance(),
@@ -184,6 +200,7 @@ fn operating_grade(settlement: &Settlement) -> Grade {
         settlement.profit_tax_revenue,
         settlement.public_rent_revenue,
         settlement.climate_revenue,
+        settlement.fine_revenue,
     ];
     if [due, unpaid, cash, paid, debt, unpaid_debt]
         .into_iter()
@@ -269,7 +286,9 @@ mod tests {
             profits: 0.0,
             rents: 0.0,
             climate: 0.0,
+            fines: 0.0,
             climate_charge: 0.0,
+            unexplained: 0.0,
             utilities: 0.0,
             services: 0.0,
             transit: 0.0,
@@ -377,7 +396,9 @@ mod tests {
             profits: 0.0,
             rents: 0.0,
             climate: 0.0,
+            fines: 0.0,
             climate_charge: 0.0,
+            unexplained: 0.0,
             utilities: 60.0,
             services: 20.0,
             transit: 0.0,

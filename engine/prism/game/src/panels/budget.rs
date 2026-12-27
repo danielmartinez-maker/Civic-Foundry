@@ -9,7 +9,9 @@ use prism_city::elections::CAMPAIGN;
 use prism_city::festivals::{FESTIVAL, TICKETS};
 use prism_city::grants::{FIRST_PART, PAID_BACK, SECOND_PART};
 use prism_city::hotels::HOTELS;
+use prism_city::inspections::FINES;
 use prism_city::libraries;
+use prism_city::oversight::RETURNED;
 use prism_city::parks::PARKS;
 use prism_city::public_homes;
 use prism_city::referendums::REFERENDUM;
@@ -176,6 +178,8 @@ impl Category {
             | "Room tax"
             | "Profit tax"
             | "Climate agreement"
+            | FINES
+            | RETURNED
             | public_homes::RENTS
             | TICKETS
             | stadium::TICKETS
@@ -262,8 +266,16 @@ pub fn cash_statement(city: &City) -> String {
         money(settlement.paid_operating_cost),
         money(settlement.unpaid_operating_cost)
     ));
+    let gone = settlement.unexplained_cost;
+    let gone = (gone > 0.0).then(|| {
+        paragraph(format!(
+            "{} of what was due are costs that nobody can explain.",
+            money(gone)
+        ))
+    });
+    let gone = gone.unwrap_or_default();
     format!(
-        "{}<dl>{rows}</dl>{operating}{}{}{}{}{}{}{}{}{}",
+        "{}<dl>{rows}</dl>{operating}{gone}{}{}{}{}{}{}{}{}{}",
         paragraph(window(&audit)),
         parks(city),
         hotels(city),

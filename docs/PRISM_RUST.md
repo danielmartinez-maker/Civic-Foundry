@@ -173,6 +173,8 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Profit tax (only this game has that) | `city/src/profit_tax.rs`, `city/src/city/profit_tax.rs`, `city/src/economy/accounts.rs`, `domain/src/profit_tax.rs`, `game/src/panels/profit_tax.rs` | none |
 | Rent assistance (only this game has that) | `city/src/rent_assistance.rs`, `city/src/city/rent_assistance.rs`, `city/src/homes.rs`, `domain/src/rent_assistance.rs`, `game/src/panels/rent_assistance.rs` | none |
 | Rent limit (only this game has that) | `city/src/rent_limit.rs`, `city/src/city/rent_limit.rs`, `city/src/homes.rs`, `city/src/projects.rs`, `domain/src/rent_limit.rs`, `game/src/panels/rent_limit.rs` | none |
+| Minimum wage | `city/src/city/minimum_wage.rs`, `city/src/homes.rs`, `domain/src/minimum_wage.rs`, `game/src/panels/minimum_wage.rs` | None. Only this game has it; see [Minimum wages](SOC01_MINIMUM_WAGE.md) |
+| Long-term illness | `city/src/long_illness.rs`, `city/src/city/long_illness.rs`, `domain/src/long_illness.rs`, `game/src/panels/long_illness.rs` | None. Only this game has it; see [Long-term illness](HLT02_LONG_ILLNESS.md) |
 | Heritage (only this game has that) | `city/src/heritage.rs`, `city/src/city/heritage.rs`, `city/src/redevelopment.rs`, `city/src/city/renewal.rs`, `domain/src/heritage.rs`, `game/src/inspect/heritage.rs` | none |
 | Cities without money (only this game has that) | `city/src/rescue.rs`, `city/src/city/rescue.rs`, `city/src/bonds.rs`, `domain/src/rescue.rs`, `game/src/panels/rescue.rs` | none |
 | Newspapers (only this game has that) | `city/src/press.rs`, `city/src/city/press.rs`, `city/src/opinion.rs`, `domain/src/press.rs`, `game/src/panels/press.rs` | none |
@@ -184,6 +186,8 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Floods (only this game has that) | `city/src/floods.rs`, `city/src/city/floods.rs`, `domain/src/flood_barriers.rs`, `game/src/panels/floods.rs` | none |
 | Air pollution (only this game has that) | `city/src/air.rs`, `city/src/city/air.rs`, `game/src/panels/air.rs`, `game/src/overlays/services.rs` | none |
 | People hurt by disasters, and fires after earthquakes | `city/src/casualties.rs`, `city/src/city/casualties.rs`, `domain/src/casualties.rs`, `game/src/panels/casualties.rs` | None. Only this game has them; see [People hurt by disasters](RSK01_PEOPLE_HURT.md) |
+| Inspections of buildings | `city/src/inspections.rs`, `city/src/city/inspections.rs`, `domain/src/inspections.rs`, `game/src/panels/inspections.rs` | None. Only this game has them; see [Inspections of buildings](LAW04_INSPECTIONS.md) |
+| Fraud and oversight | `city/src/oversight.rs`, `city/src/city/oversight.rs`, `domain/src/oversight.rs`, `game/src/panels/oversight.rs` | None. Only this game has them; see [Fraud, scandals and oversight](POL06_OVERSIGHT.md) |
 | Earthquakes (only this game has that) | `city/src/earthquakes.rs`, `city/src/city/earthquakes.rs`, `game/src/panels/earthquakes.rs`, `game/src/overlays/services.rs` | none |
 | Cooling centers (only this game has that) | `city/src/cooling_centers.rs`, `city/src/city/heat_waves.rs`, `game/src/panels/weather.rs` | none |
 | Flu (only this game has that) | `city/src/flu.rs`, `city/src/city/flu.rs`, `game/src/panels/flu.rs` | none |

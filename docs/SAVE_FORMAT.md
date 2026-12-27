@@ -87,6 +87,14 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Rent limit.** `rentLimit` has the `rise` that players chose, which is `none`, `twoPercent` or `fivePercent` a year, and `buildings`. That has the name of each building with limited rents, the `rent` in dollars a month when the limit began for it, and the tick `from` which it counts. A save is invalid if a name is not of a lot on the map, a rent is not a number or below 0, or a tick is in the future. Without the field there is no limit.
 
+<a id="minimum-wage"></a>
+
+**Minimum wage.** `minimumWage` is `tenPercent`, `twentyPercent` or `thirtyPercent`: how much more people with low incomes earn with their work than firms would pay by themselves. Other values make a save invalid. Without the field firms can pay what they want, as in all cities before. See [Minimum wages](SOC01_MINIMUM_WAGE.md).
+
+<a id="long-illness"></a>
+
+**Long-term illness.** `longIllness` has `buildings`, with the place `x` and `y` of each residential building and the share `ill` of its residents, from 0 to 1. `lostWork` is the share of all work that was not done because of it at the end of the last month, from 0 to 1. `checkups` is there if the city pays for them, and `owed` has the dollars for them that it has not paid yet. A save is invalid if a place is not on land, a place comes twice, a share is not from 0 to 1, or `owed` is not a number or below 0. Without the field, 5% of all residents are ill until the next month ends. See [Long-term illness](HLT02_LONG_ILLNESS.md).
+
 <a id="heritage"></a>
 
 **Heritage.** `heritage` has `buildings`, which are the protected ones. Each has the place `x` and `y` of its lot, the tick `since` which it is protected, and `ends` if players chose to end that. `owed` has the dollars for repairs that the city has not paid yet. A save is invalid if there is no finished building at a place, a place comes twice, `since` is in the future, `ends` is not in the 300 ticks after the save, or `owed` is not a number or below 0. Without the field no building is protected.
@@ -190,6 +198,14 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 <a id="casualties"></a>
 
 **People hurt by disasters.** `casualties` has the `cause`, which is `earthquake`, `storm` or `flood`, the tick `since` which people were hurt, and the IDs of the emergencies in `incidents` that belong to it: `hurt` has those for people, and `fires` those for fires, left out if there are none. It is only about the last disaster that caused any. Emergencies in buildings that are gone are left out. A save is invalid if one of these is not known, is of another kind or is there twice, or if the time is in the future. Cities where no disaster hurt anybody leave the field out, as do all cities from before. The newspapers can name a new `event`, `hurt`. See [People hurt by disasters](RSK01_PEOPLE_HURT.md).
+
+<a id="inspections"></a>
+
+**Inspections of buildings.** `inspections` has how many inspectors make `visits`, which is `none`, `few` or `many`, their `strictness`, which is `lenient`, `usual` or `strict`, and the ID of the building that they saw `last`, which can be gone. `orders` has by the ID of a building the tick `until` which its owner has to repair it, and how many `fines` were paid for it, left out if there were none. `owed` is what the city has to pay the inspectors, `collected` the fines that the treasury has not got yet, `repaired` how many buildings were repaired because of an order, and `fined` the sum of all fines. A save is invalid if an order is for a building that does not exist, is over or ends more than 100 ticks from now, if there are orders without inspectors, or if a sum is not a number or below 0. Cities that never had inspectors leave the field out, as do all cities from before. A settlement can have `fineRevenue`. See [Inspections of buildings](LAW04_INSPECTIONS.md).
+
+<a id="oversight"></a>
+
+**Fraud and oversight.** `oversight` has whether the city pays `auditors`, left out if not. `fraud` has the tick `since` which an official takes money, and how much was `taken`. `scandal` has the same for a fraud that newspapers wrote about, and whether the mayor `denied` it. `last` has the `tick` at which the last one ended, its `end`, which is `audited`, `admitted`, `proven` or `forgotten`, and the money that was `returned`. `distrust` is the share of voters who are against the mayor for it. A save is invalid if there is a fraud and a scandal at once, a tick is later than the city, a scandal is 150 ticks old or more, `distrust` is below 0 or above 0.15, or a sum is not a number or below 0. Cities without any of this leave the field out, as do all cities from before. A settlement can have `unexplainedCost`. See [Fraud, scandals and oversight](POL06_OVERSIGHT.md).
 
 ## Road tolls
 

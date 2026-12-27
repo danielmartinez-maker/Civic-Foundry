@@ -543,7 +543,7 @@ impl Residents {
                 continue;
             };
             let fair = BandProfile::of(home.band).fair_burden;
-            if BandProfile::of(home.band).burden(offer.cost_for(home.band)) <= 2.0 * fair {
+            if offer.burden(home.band) <= 2.0 * fair {
                 continue;
             }
             let score = offer.score(home.band, home.tenure);
@@ -856,8 +856,7 @@ impl Spending {
     fn note(&mut self, home: &Home, residents: f64, offer: Option<&Offer>) {
         self.assigned += residents;
         if let Some(offer) = offer {
-            let profile = BandProfile::of(home.band);
-            self.burden += profile.burden(offer.cost_for(home.band)) * residents;
+            self.burden += offer.burden(home.band) * residents;
             if offer.burdens(home.band) {
                 self.burdened += residents;
             }
@@ -1039,6 +1038,7 @@ pub struct BuildingAffordability {
 mod report_tests {
     use super::*;
     use crate::building_types::Definition;
+    use crate::homes::Incomes;
     use crate::homes::{LivingQuality, Quote};
 
     #[test]
@@ -1126,7 +1126,7 @@ mod report_tests {
             ),
             (empty.cell, 0.0)
         );
-        let lower = BandProfile::of(Band::Lower);
+        let incomes = Incomes::default();
         let rent = market
             .offer(known, Tenure::Renter)
             .expect("rent")
@@ -1135,15 +1135,20 @@ mod report_tests {
             .offer(known, Tenure::Owner)
             .expect("owner")
             .monthly_cost;
-        let lower_burdened = if lower.is_burdened(owner) { 5.0 } else { 3.0 };
-        assert!(lower.is_burdened(rent));
+        let lower_burdened = if incomes.is_burdened(Band::Lower, owner) {
+            5.0
+        } else {
+            3.0
+        };
+        assert!(incomes.is_burdened(Band::Lower, rent));
         assert_eq!(report.by_band[0].cost_burdened_residents, lower_burdened);
         let affordability = residents.affordability(10.0, &market);
         let band = &affordability.by_band[0];
         assert_eq!(band.assigned_residents, 9.0);
         assert_eq!(
             band.average_rent_burden,
-            (lower.burden(rent) * 3.0 + lower.burden(owner) * 2.0) / 9.0
+            (incomes.burden(Band::Lower, rent) * 3.0 + incomes.burden(Band::Lower, owner) * 2.0)
+                / 9.0
         );
         assert_eq!(band.cost_burdened_residents, lower_burdened);
         assert_eq!(affordability.by_building[1].assigned_residents, 0.0);

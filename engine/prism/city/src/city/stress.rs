@@ -46,7 +46,7 @@ impl City {
             1.0 - self.person_accessibility(),
         );
         let debts = self.households.debts().map(|it| it.3 / 100.0);
-        let groups = self.households.wealth(employment);
+        let groups = self.households.wealth(employment, self.incomes());
         for ((home, kind, households, income, savings), owed) in groups.zip(debts) {
             let cell = home.address.cell;
             let place = places.entry(cell).or_insert_with(|| {
@@ -67,7 +67,10 @@ impl City {
                     ),
                 }
             });
-            let (who, cost) = (members(kind), self.cost_at_home(home, self.rent_help()));
+            let (who, cost) = (
+                members(kind),
+                self.cost_at_home(home, self.rent_help(), self.incomes()),
+            );
             let works = who.youths + who.adults > 0.0;
             let strains = [
                 money(income - cost, needs(size(kind)), savings, cost),
@@ -90,10 +93,11 @@ impl City {
         homes
     }
 
-    /// How many residents clinics have to be ready for. Those under stress count more.
+    /// How many residents clinics have to be ready for. Those under stress and the ill count
+    /// more.
     pub(super) fn future_patients(&self) -> u64 {
         let stressed = self.stress().0.stressed_people;
-        (self.population + stressed * MORE_PATIENTS) as u64
+        (self.population + stressed * MORE_PATIENTS + self.extra_patients()) as u64
     }
 }
 
@@ -157,7 +161,7 @@ mod tests {
     fn people_under_stress_need_doctors_more_often() {
         let city = town(600);
         let stressed = city.stress().0.stressed_people;
-        let expected = city.population() + stressed * MORE_PATIENTS;
+        let expected = city.population() + stressed * MORE_PATIENTS + city.extra_patients();
         assert!(stressed > 2.0);
         assert_eq!(city.future_patients(), expected as u64);
     }

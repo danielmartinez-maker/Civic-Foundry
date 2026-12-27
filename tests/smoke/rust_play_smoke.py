@@ -1084,6 +1084,81 @@ def check_wind_and_sun() -> None:
         expect(inspector).to_contain_text("Battery: 40% full, with 600 of 1500 units.")
 
 
+def check_scandal() -> None:
+    """The mayor pays auditors, reads of a scandal, denies it, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        message = page.locator("#notification")
+        game.call("setSpeed", 0)
+        assert "oversight" not in game.save()
+        page.get_by_test_id("tab-city").click()
+        status = page.get_by_test_id("oversight")
+        expect(status).to_contain_text("Auditors would cost $")
+        page.get_by_test_id("auditors").select_option("paid")
+        expect(message).to_contain_text("Auditors look at the books")
+        expect(status).to_contain_text("Auditors look at the books for $")
+        save = game.save()
+        assert save["oversight"] == {"auditors": True}, save["oversight"]
+        tick = save["clock"]["tick"]
+        save["oversight"] = {"scandal": {"since": tick, "taken": 900}, "distrust": 0.05}
+        game.load(save)
+        expect(page.get_by_test_id("auditors")).to_have_value("none")
+        scandal = page.get_by_test_id("scandal")
+        expect(scandal).to_contain_text("somebody in city hall took $900")
+        page.locator('[data-action="deny-fraud"]').click()
+        expect(message).to_contain_text("Now reporters look for a proof.")
+        expect(page.locator('[data-action="admit-fraud"]')).to_be_hidden()
+        assert game.save()["oversight"]["scandal"]["denied"]
+        game.load(save)
+        page.locator('[data-action="admit-fraud"]').click()
+        expect(scandal).to_contain_text("The city got $450 back.")
+        assert "scandal" not in game.save()["oversight"]
+
+
+def check_inspections() -> None:
+    """Inspectors order the owner of a worn building to repair it, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        save = game.save()
+        assert "inspections" not in save
+        worn = ("condition", "structuralCondition", "systemsCondition", "exteriorCondition")
+
+        def wear_out(value) -> None:
+            if isinstance(value, dict):
+                if "structuralCondition" in value:
+                    value.update(dict.fromkeys(worn, 66.0))
+                for part in value.values():
+                    wear_out(part)
+            elif isinstance(value, list):
+                for part in value:
+                    wear_out(part)
+
+        wear_out(save)
+        game.load(save)
+        page.get_by_test_id("tab-city").click()
+        status = page.get_by_test_id("inspections-status")
+        expect(status).to_contain_text("40 of 40 buildings are in a condition below 70%.")
+        expect(status).to_contain_text("Inspectors could make owners repair them.")
+        page.get_by_test_id("strictness").select_option("lenient")
+        expect(status).to_contain_text("0 of 40 buildings are in a condition below 60%.")
+        page.get_by_test_id("strictness").select_option("normal")
+        page.get_by_test_id("inspections").select_option("many")
+        expect(page.locator("#notification")).to_contain_text("Inspectors check buildings")
+        expect(status).to_contain_text("Inspectors check 7 buildings each month for $420.")
+        game.step(50)
+        expect(status).to_contain_text("7 owners have to repair a building within 100 ticks.")
+        page.get_by_test_id("service-overlay").select_option("condition")
+        expect(page.locator("#overlay-legend")).to_contain_text("Condition of buildings")
+        page.get_by_test_id("service-overlay").select_option("none")
+        save = game.save()
+        assert len(save["inspections"]["orders"]) == 7
+        game.load(save)
+        expect(page.get_by_test_id("inspections")).to_have_value("many")
+        game.step(100)
+        expect(status).to_contain_text("So far owners repaired")
+
+
 def check_heritage() -> None:
     """A player protects an old building, cannot tear it down, and ends the protection."""
     with open_game(start="play-living") as game:
@@ -2069,6 +2144,51 @@ def check_rent_limit(game) -> None:
     page.get_by_test_id("tab-housing").click()
 
 
+def check_long_illness(game) -> None:
+    """Players see who is ill for long, and pay for check-ups."""
+    page = game.page
+    page.get_by_test_id("tab-city").click()
+    illness = page.get_by_test_id("long-illness")
+    expect(illness).to_contain_text("Under control")
+    checkups = page.get_by_test_id("checkups")
+    status = page.get_by_test_id("checkups-status")
+    expect(status).to_contain_text("Without check-ups")
+    checkups.select_option("offered")
+    expect(page.locator("#notification")).to_contain_text("check all residents")
+    expect(status).to_contain_text("Check-ups cost $")
+    save = game.save()
+    assert save["longIllness"]["checkups"] is True
+    game.load(save)
+    expect(checkups).to_have_value("offered")
+    checkups.select_option("none")
+    expect(status).to_contain_text("Without check-ups")
+    page.get_by_test_id("tab-city").click()
+
+
+def check_minimum_wage(game) -> None:
+    """Players raise low wages and see whom that helps and what firms pay."""
+    page = game.page
+    page.get_by_test_id("tab-housing").click()
+    status = page.get_by_test_id("minimum-wage-status")
+    expect(status).to_contain_text("Firms can pay what they want.")
+    assert "minimumWage" not in game.save()
+    wage = page.get_by_test_id("minimum-wage")
+    wage.select_option("twenty")
+    expect(page.locator("#notification")).to_contain_text("at least $1,800 a month")
+    expect(status).to_contain_text("at least $1,800 a month")
+    effects = page.get_by_test_id("minimum-wage-effects")
+    is_inside = effects.evaluate("it => it.scrollWidth <= it.clientWidth")
+    assert is_inside, "the effects are wider than the panel"
+    save = game.save()
+    assert save["minimumWage"] == "twentyPercent"
+    game.load(save)
+    expect(wage).to_have_value("twenty")
+    wage.select_option("none")
+    expect(status).to_contain_text("Firms can pay what they want.")
+    assert "minimumWage" not in game.save()
+    page.get_by_test_id("tab-housing").click()
+
+
 def check_evictions(game) -> None:
     """Players choose when owners can evict renters who do not pay."""
     page = game.page
@@ -2285,6 +2405,8 @@ def main() -> None:
         check_profit_tax(game)
         check_rent_assistance(game)
         check_rent_limit(game)
+        check_minimum_wage(game)
+        check_long_illness(game)
         check_evictions(game)
         check_breakdowns(game)
         check_saves(game)
@@ -2308,6 +2430,8 @@ def main() -> None:
     check_libraries()
     check_shelters()
     check_city_homes()
+    check_scandal()
+    check_inspections()
     check_heritage()
     check_rescue()
     check_newspapers()

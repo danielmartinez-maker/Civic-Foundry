@@ -34,9 +34,10 @@ use crate::economy::labor::{
 };
 use crate::economy::names::{Number, Partner, Place};
 use crate::economy::orders::{Offer, Order, Orders, Supplier, save_partner};
+use crate::economy::sectors::Profile;
 use crate::economy::stocks::{COMMODITIES, Conditions, price, shop_price};
 use crate::economy::trucks::{Bay, Ending, Shipment, Truck, Trucks, shipment_id, truck_id};
-use crate::homes::Address;
+use crate::homes::{Address, Incomes};
 use crate::network::Network;
 use crate::planner::Planner;
 use crate::profit_tax::{Forecast, ProfitRate};
@@ -78,6 +79,9 @@ pub struct EconomyInput {
     pub tax_rate: f64,
     /// What each worker in a factory costs on top in a cycle of work, for filters.
     pub filter_cost: f64,
+    /// What people earn, which firms pay.
+    #[serde(skip)]
+    pub incomes: Incomes,
 }
 
 /// The city around the firms.
@@ -866,8 +870,9 @@ impl Economy {
             } else {
                 0.0
             };
+            let wages = input.incomes.wage_cost(Profile::of(firm.sector()));
             let book = firm.book();
-            book.wage_cost += jobs * WAGE_PER_JOB;
+            book.wage_cost += jobs * WAGE_PER_JOB * wages;
             book.utility_cost +=
                 jobs * UTILITIES_PER_JOB * (2.0 - input.utility_ratio.clamp(0.0, 1.0));
             book.utility_cost += jobs * filters;

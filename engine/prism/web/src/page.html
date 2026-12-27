@@ -165,6 +165,21 @@
           <p data-referendum-answers data-testid="referendum-answers"></p>
           <button class="action-btn" type="button" data-action="call-referendum">Call the vote</button>
         </section>
+        <section class="economy-summary" aria-label="City hall"><h3>City hall</h3>
+          <label class="field-row">
+            <span>Auditors</span>
+            <select data-auditors data-testid="auditors">
+              <option value="none" selected>None</option>
+              <option value="paid">Pay auditors</option>
+            </select>
+          </label>
+          <p data-oversight data-testid="oversight"></p>
+          <p data-scandal data-testid="scandal"></p>
+          <div data-scandal-answers hidden>
+            <button class="action-btn" type="button" data-action="admit-fraud">Admit it</button>
+            <button class="action-btn" type="button" data-action="deny-fraud">Deny it</button>
+          </div>
+        </section>
         <section class="economy-summary" aria-label="Petitions"><h3>Petitions</h3><p data-petitions data-testid="petitions"></p>
           <div data-petition-votes data-testid="petition-votes"></div>
           <div data-petition-answers hidden>
@@ -269,6 +284,25 @@
           </label>
           <p class="legend" data-safer-status data-testid="safer-status"></p>
         </section>
+        <section class="economy-summary" aria-label="Inspections"><h3>Inspections</h3>
+          <label class="field-row">
+            <span>Inspectors</span>
+            <select data-inspections data-testid="inspections">
+              <option value="none" selected>None</option>
+              <option value="few">Few</option>
+              <option value="many">Many</option>
+            </select>
+          </label>
+          <label class="field-row">
+            <span>Rules</span>
+            <select data-strictness data-testid="strictness">
+              <option value="lenient">Lenient: 60% is enough</option>
+              <option value="normal" selected>Usual: 70%</option>
+              <option value="strict">Strict: 80%</option>
+            </select>
+          </label>
+          <p class="legend" data-inspections-status data-testid="inspections-status"></p>
+        </section>
         <section class="economy-summary" aria-label="Rebuilding"><h3>Rebuilding</h3>
           <label class="field-row">
             <span>Rebuilding</span>
@@ -296,6 +330,18 @@
             </select>
           </label>
           <p class="legend" data-vaccination-status data-testid="vaccination-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Long-term illness"><h3>Long-term illness</h3>
+          <p class="legend">Asthma, diabetes and weak hearts do not go away by themselves. Clean air, parks, less stress and doctors nearby help.</p>
+          <div data-long-illness data-testid="long-illness"></div>
+          <label class="field-row">
+            <span>Check-ups</span>
+            <select data-checkups data-testid="checkups">
+              <option value="none" selected>Not offered</option>
+              <option value="offered">For all residents</option>
+            </select>
+          </label>
+          <p class="legend" data-checkups-status data-testid="checkups-status"></p>
         </section>
         <details class="panel-section">
           <summary data-testid="climate-scenario-toggle">Climate scenario</summary>
@@ -565,6 +611,20 @@
               </select>
             </label>
             <p class="legend" data-rent-limit-status data-testid="rent-limit-status"></p>
+          </section>
+          <section class="economy-summary" aria-label="Minimum wage"><h3>Minimum wage</h3>
+            <p class="legend">Firms pay people with low incomes at least so much more. They can pay for more homes and are poor less often. Weak firms may close, and then people lose their work.</p>
+            <label class="field-row">
+              <span>Wages</span>
+              <select data-minimum-wage data-testid="minimum-wage">
+                <option value="none" selected>Firms decide</option>
+                <option value="ten">10% more for low incomes</option>
+                <option value="twenty">20% more for low incomes</option>
+                <option value="thirty">30% more for low incomes</option>
+              </select>
+            </label>
+            <p class="legend" data-minimum-wage-status data-testid="minimum-wage-status"></p>
+            <div data-minimum-wage-effects data-testid="minimum-wage-effects"></div>
           </section>
           <section class="economy-summary" aria-label="Evictions"><h3>Evictions</h3>
             <p class="legend">Renters without savings fall behind with their rent. Courts decide a tenth of all cases each month. Those who lose their home need one that they can pay, or a bed in a shelter, or they leave the city.</p>
@@ -855,8 +915,10 @@
               <option value="parks">Parks within a walk</option>
               <option value="heat">Heat risk</option>
               <option value="flu">Flu</option>
+              <option value="illness">Long-term illness</option>
               <option value="floods">Flood risk</option>
               <option value="earthquakes">Earthquake risk</option>
+              <option value="condition">Condition of buildings</option>
               <option value="air">Dirty air</option>
             </select>
           </label>
