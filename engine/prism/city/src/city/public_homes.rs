@@ -137,11 +137,11 @@ mod tests {
         }
     }
 
-    /// A full town in which one building of homes was torn down, and its lot. Those who
-    /// lived there have beds in a shelter.
+    /// A town with hardly a free home, in which one building of homes was torn down, and
+    /// its lot. Those who lived there have beds in a shelter.
     fn town() -> (City, usize) {
         let mut city = City::living().ok().unwrap();
-        while city.population() < city.outlook().affordability.physical_capacity
+        while city.population() < 0.97 * city.outlook().affordability.physical_capacity
             || !(city.tick + 10).is_multiple_of(50)
         {
             city.step().unwrap();

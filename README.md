@@ -48,7 +48,7 @@ Click an intersection with the Roundabout tool (U) to build one for $2,500. All 
 
 ## Water charges
 
-Set a price for water in the Budget panel. Residents and businesses pay for what their meter shows, and the city gets the money each month. See [Water charges](docs/UTL09_WATER_CHARGES.md). The same panel can charge for the sewage that plants collect; see [Sewage charges](docs/UTL09_SEWAGE_CHARGES.md).
+Set a price for water in the Budget panel. Residents and businesses pay for what their meter shows, and the city gets the money each month. See [Water charges](docs/UTL09_WATER_CHARGES.md). The same panel can charge for the sewage that plants collect; see [Sewage charges](docs/UTL09_SEWAGE_CHARGES.md). For both, firms can pay half or twice the price of homes.
 
 ## Breakdowns
 
@@ -157,6 +157,7 @@ Current milestone status:
 - Economy: **clusters** — factories and warehouses of one trade that are near each other make more, and draw others of their trade. See [Clusters of firms](docs/IDN01_CLUSTERS.md).
 - Economy: **what a city is known for** — trades with many workers get better over the years, and players can promote one. See [What a city is known for](docs/IDN04_SPECIALTIES.md).
 - Politics: **petitions of firms** — firms ask for lower taxes or enough power, and founders remember the answer. See [Petitions of firms](docs/POL04_FIRMS.md).
+- People: **leaving because of stress** — where most households are under stress for long, some leave the city. See [Household stress](docs/SOC04_STRESS.md).
 - Housing: **rent assistance** — help renters with low incomes, who then keep more money and can choose better homes. The country pays most of it. See [Rent assistance](docs/SOC05_RENT_ASSISTANCE.md).
 - Housing: **rent limit** — choose how much private owners may raise rents in a year. They repair and build less for it. See [Limits on rents](docs/SOC05_RENT_LIMIT.md).
 - Housing: **minimum wage** — make firms pay people with low incomes more. Fewer are poor, but weak firms close sooner. See [Minimum wages](docs/SOC01_MINIMUM_WAGE.md).

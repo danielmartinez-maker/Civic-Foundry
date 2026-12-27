@@ -69,9 +69,9 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 <a id="water-charges"></a>
 
-**Water charges.** `waterCharges` has the `price` for each unit of water, from 0 to 1, and what was `collected` and is not in the treasury yet, which is not below 0. Other numbers make a save invalid. Without the field water is free and nothing is collected, as in all cities before, and a city like that leaves it out. A settlement has `waterRevenue`, the financials of a firm have `waterCost` and statements in `firmAccounts` have `water` if they are not 0. See [Water charges](UTL09_WATER_CHARGES.md).
+**Water charges.** `waterCharges` has the `price` for each unit of water, from 0 to 1, and what was `collected` and is not in the treasury yet, which is not below 0. `firmShare` is what firms pay for each dollar that homes pay, 0.5 or 2. It is absent if they pay the same. Other numbers make a save invalid. Without the field water is free and nothing is collected, as in all cities before, and a city like that leaves it out. A settlement has `waterRevenue`, the financials of a firm have `waterCost` and statements in `firmAccounts` have `water` if they are not 0. See [Water charges](UTL09_WATER_CHARGES.md).
 
-**Sewage charges.** `sewageCharges` has the `price` for each unit of sewage that plants collected, from 0 to 1, and what was `collected` and is not in the treasury yet, which is not below 0. Other numbers make a save invalid. Without the field sewage is free and nothing is collected, as in all cities before, and a city like that leaves it out. A settlement has `sewageRevenue`, the financials of a firm have `sewageCost` and statements in `firmAccounts` have `sewage` if they are not 0. See [Sewage charges](UTL09_SEWAGE_CHARGES.md).
+**Sewage charges.** `sewageCharges` has the `price` for each unit of sewage that plants collected, from 0 to 1, and what was `collected` and is not in the treasury yet, which is not below 0. `firmShare` is what firms pay for each dollar that homes pay, 0.5 or 2. It is absent if they pay the same. Other numbers make a save invalid. Without the field sewage is free and nothing is collected, as in all cities before, and a city like that leaves it out. A settlement has `sewageRevenue`, the financials of a firm have `sewageCost` and statements in `firmAccounts` have `sewage` if they are not 0. See [Sewage charges](UTL09_SEWAGE_CHARGES.md).
 
 **Flood insurance.** `floodInsurance` has the cover `inForce`, which is `none`, `half` or `full`. `coming`, if there is any, has more `cover` than that and the `tick` from which it counts, at most 150 ticks ahead. `lapsed` is there and true if the city did not pay, and then there is no cover. `damage` has what is still to repair, by the ID of a building: points of its structure, systems and exterior, from 0 to 100 and not all 0. Buildings that do not exist, and other numbers, make a save invalid. Without the field there never was any insurance, as in all cities before. See [Flood insurance](RSK03_FLOOD_INSURANCE.md).
 
@@ -94,6 +94,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 <a id="long-illness"></a>
 
 **Long-term illness.** `longIllness` has `buildings`, with the place `x` and `y` of each residential building and the share `ill` of its residents, from 0 to 1. `lostWork` is the share of all work that was not done because of it at the end of the last month, from 0 to 1. `checkups` is there if the city pays for them, and `owed` has the dollars for them that it has not paid yet. A save is invalid if a place is not on land, a place comes twice, a share is not from 0 to 1, or `owed` is not a number or below 0. Without the field, 5% of all residents are ill until the next month ends. See [Long-term illness](HLT02_LONG_ILLNESS.md).
+
+<a id="leaving"></a>
+
+**People who leave.** `leaving` has `buildings` in which most households are under stress, sorted by `cell`, each with the `months` in a row for which that is so, from 1 to 6, where 6 also means longer. `due` is the part of a person who will leave next, from 0 to below 1. `left` has who left in the last year, the oldest first: the `tick`, always the end of a month, how many `people`, and the `cause`, one of `money`, `debt`, `work`, `travel`, `services`, `supply`, `noise` and `air`. Empty parts are left out, and so is the field if all are. Anything else makes a save invalid. In an older city, nobody has left and all months count anew. See [Household stress](SOC04_STRESS.md).
 
 <a id="appeals"></a>
 

@@ -15,8 +15,8 @@ use prism_game::panels::{
     economy, emission_tax, evictions, finance, flood_insurance, floods, flu, goals, housing,
     inspections, justice, lines, long_illness, minimum_wage, mobility, opinion, oversight,
     pensions, people, policy, press, profit_tax, protests, rent_assistance, rent_limit, reputation,
-    rescue, reversals, room_tax, sewage, specialties, storms, stress, subsidies, transit, water,
-    wealth, weather,
+    rescue, reversals, room_tax, sewage, specialties, storms, stress, subsidies, tariffs, transit,
+    water, wealth, weather,
 };
 use prism_game::scene;
 use prism_game::scene::art::Sheet;
@@ -82,7 +82,9 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         budget::cash_audit(city),
         budget::cash_statement(city),
         water::status(city),
+        tariffs::of_water(city),
         sewage::status(city),
+        tariffs::of_sewage(city),
         profit_tax::status(city),
         room_tax::status(city),
         pensions::status(city),

@@ -232,6 +232,7 @@ impl City {
             pensions: self.pensions.saved(),
             specialties: self.specialties.saved(),
             appeals: self.appeals.saved(),
+            leaving: self.leaving.saved(self.tick),
             reversals: self.reversals.saved(&self.rules_of_now()),
             emission_tax: self.emission_tax.saved(),
             subsidies: self.subsidies.saved(),

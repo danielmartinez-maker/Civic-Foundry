@@ -601,6 +601,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `LongIllness` in `engine/prism/city/src/long_illness.rs` owns the share of residents in each building who are ill for long, whether the city pays for check-ups, and what it owes for them. `City::follow_illness` brings it the air, stress, parks and doctors of each home at the end of a month; those stay with their own systems. `City::attendance` and `City::future_patients` read it. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+## People who leave because of stress (SOC-04)
+
+`Leaving` in `engine/prism/city/src/leaving.rs` owns for how many months most households in a building are under stress, and who left in the last year. Each month, `leave_because_of_stress` reads the stress, which nobody owns, and asks `Residents` to count fewer people; households follow them. See [Household stress](SOC04_STRESS.md).
+
 ## Petitions of firms (POL-04)
 
 `Appeals` in `engine/prism/city/src/appeals.rs` owns what firms ask for, what the mayor promised them and which answers they remember. `review_appeals` tells it each month how high taxes are and how much power and water are missing. The economy reads the trust of firms, and public opinion the votes that it costs. See [Petitions of firms](POL04_FIRMS.md).
@@ -675,11 +679,11 @@ Nobody owns stress, and nothing of it is saved. `City::stress` in `engine/prism/
 
 ## Water charges
 
-`WaterCharges` (`engine/prism/city/src/water_charges.rs`) owns the price of water and the money that the treasury has not got yet. The water pass owns what each building gets, and stays the only record of it. After each pass, `city/src/city/water_charges.rs` multiplies readings by the price. `Households` takes the money from savings, and `Ledger` from the cash of firms; both lend what lacks. `budget::settle` credits the sum as "Water charges" once a month. See [Water charges](UTL09_WATER_CHARGES.md).
+`WaterCharges` (`engine/prism/city/src/water_charges.rs`) owns the price of water, how much more or less firms pay (`city/src/tariffs.rs`) and the money that the treasury has not got yet. The water pass owns what each building gets, and stays the only record of it. After each pass, `city/src/city/water_charges.rs` multiplies readings by the price. `Households` takes the money from savings, and `Ledger` from the cash of firms; both lend what lacks. `budget::settle` credits the sum as "Water charges" once a month. See [Water charges](UTL09_WATER_CHARGES.md).
 
 ## Sewage charges
 
-`SewageCharges` (`engine/prism/city/src/sewage_charges.rs`) owns the price of sewage and the money that the treasury has not got yet. The sewage pass owns what each building sent and what plants collected, and stays the only record of it. After each pass, `city/src/city/sewage_charges.rs` multiplies collected readings by the price. `Households` takes the money from savings, and `Ledger` from the cash of firms; both lend what lacks. `budget::settle` credits the sum as "Sewage charges" once a month. See [Sewage charges](UTL09_SEWAGE_CHARGES.md).
+`SewageCharges` (`engine/prism/city/src/sewage_charges.rs`) owns the price of sewage, how much more or less firms pay (`city/src/tariffs.rs`) and the money that the treasury has not got yet. The sewage pass owns what each building sent and what plants collected, and stays the only record of it. After each pass, `city/src/city/sewage_charges.rs` multiplies collected readings by the price. `Households` takes the money from savings, and `Ledger` from the cash of firms; both lend what lacks. `budget::settle` credits the sum as "Sewage charges" once a month. See [Sewage charges](UTL09_SEWAGE_CHARGES.md).
 
 ## Public opinion
 

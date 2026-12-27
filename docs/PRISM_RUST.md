@@ -158,7 +158,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Cars on their way, and how full streets are | `city/src/traffic.rs`, `city/src/congestion.rs` | `TrafficSystem.ts` and `TrafficAnalytics.ts` in `simulation/traffic/` |
 | Public transport: stops, lines, depots, vehicles and the people who wait and ride | `city/src/transit/`, `city/src/city/transit.rs`, `domain/src/transit.rs` | `simulation/transit/`, `data/transit.ts` |
 | Road tolls (only this game has them) | `city/src/tolls.rs`, `domain/src/tolls.rs` | none |
-| What people and firms pay for water (only this game has that) | `city/src/water_charges.rs`, `city/src/city/water_charges.rs`, `domain/src/water_charges.rs` | none |
+| What people and firms pay for water (only this game has that) | `city/src/tariffs.rs`, `city/src/water_charges.rs`, `city/src/city/water_charges.rs`, `domain/src/water_charges.rs` | none |
 | What people and firms pay for sewage (only this game has that) | `city/src/sewage_charges.rs`, `city/src/city/sewage_charges.rs`, `domain/src/sewage_charges.rs` | none |
 | Breakdowns of power stations and water plants (only this game has that) | `city/src/breakdowns.rs`, `city/src/city/breakdowns.rs`, `domain/src/utility_condition.rs` | none |
 | Public opinion (only this game has that) | `city/src/opinion.rs`, `city/src/city/opinion.rs`, `game/src/panels/opinion.rs` | none |
@@ -179,6 +179,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Clusters of firms | `city/src/economy/clusters.rs`, `game/src/panels/clusters.rs` | None. Only this game has it; see [Clusters of firms](IDN01_CLUSTERS.md) |
 | What a city is known for | `city/src/specialties.rs`, `city/src/city/specialties.rs`, `domain/src/specialties.rs`, `game/src/panels/specialties.rs` | None. Only this game has it; see [What a city is known for](IDN04_SPECIALTIES.md) |
 | Petitions of firms | `city/src/appeals.rs`, `city/src/city/appeals.rs`, `domain/src/appeals.rs`, `game/src/panels/appeals.rs` | None. Only this game has it; see [Petitions of firms](POL04_FIRMS.md) |
+| People who leave because of stress | `city/src/leaving.rs`, `city/src/city/leaving.rs`, `domain/src/leaving.rs`, `game/src/panels/stress.rs` | None. Only this game has it; see [Household stress](SOC04_STRESS.md) |
 | Rent assistance (only this game has that) | `city/src/rent_assistance.rs`, `city/src/city/rent_assistance.rs`, `city/src/homes.rs`, `domain/src/rent_assistance.rs`, `game/src/panels/rent_assistance.rs` | none |
 | Rent limit (only this game has that) | `city/src/rent_limit.rs`, `city/src/city/rent_limit.rs`, `city/src/homes.rs`, `city/src/projects.rs`, `domain/src/rent_limit.rs`, `game/src/panels/rent_limit.rs` | none |
 | Minimum wage | `city/src/city/minimum_wage.rs`, `city/src/homes.rs`, `domain/src/minimum_wage.rs`, `game/src/panels/minimum_wage.rs` | None. Only this game has it; see [Minimum wages](SOC01_MINIMUM_WAGE.md) |

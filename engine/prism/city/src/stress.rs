@@ -1,28 +1,8 @@
 //! What weighs on a household, and how much. Nothing here is saved, as all of it follows
 //! from what the city measures.
 
+pub use prism_domain::leaving::Strain;
 use prism_world::js_math::clamp01;
-
-/// Something that puts households under stress.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Strain {
-    /// Little is left after paying for the home.
-    Money,
-    /// They owe for their home.
-    Debt,
-    /// Many look for work.
-    Work,
-    /// It is hard to get around.
-    Travel,
-    /// Help, doctors or schools are missing.
-    Services,
-    /// Power or water fail.
-    Supply,
-    /// Streets nearby are loud.
-    Noise,
-    /// The air is dirty.
-    Air,
-}
 
 /// In the order in which they are declared.
 pub const STRAINS: [Strain; 8] = [

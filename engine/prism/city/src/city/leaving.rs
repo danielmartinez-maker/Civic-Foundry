@@ -1,0 +1,146 @@
+//! Who leaves a city because of stress.
+
+use std::collections::BTreeMap;
+
+use super::City;
+use crate::homes::Home;
+use crate::leaving::{LEAVE, Leaving, Left, MANY};
+use crate::stress::Stress;
+
+impl City {
+    pub fn departures(&self) -> &Leaving {
+        &self.leaving
+    }
+
+    /// At the end of a month, lets some of those leave who live where most have been under
+    /// stress for long.
+    pub(super) fn leave_because_of_stress(&mut self, tick: u64) {
+        let homes = self.stress_at_home();
+        let mut buildings: BTreeMap<usize, Stress> = BTreeMap::new();
+        for (home, stress) in &homes {
+            let here = buildings.entry(home.address.cell).or_default();
+            here.include(stress);
+        }
+        let strained = buildings.iter().filter(|(_, it)| it.share() > MANY);
+        self.leaving.follow(strained.map(|(&cell, _)| cell));
+        let mut all = Stress::default();
+        let mut going: Vec<(Home, f64)> = Vec::new();
+        for (home, stress) in &homes {
+            if self.leaving.is_leaving(home.address.cell) {
+                all.include(stress);
+                going.push((*home, stress.stressed_people));
+            }
+        }
+        let people = self.leaving.take(all.stressed_people * LEAVE);
+        let cause = all.causes().first().map(|it| it.0);
+        let Some(cause) = cause.filter(|_| people > 0) else {
+            return;
+        };
+        let share = f64::from(people) / all.stressed_people;
+        for (_, stressed) in &mut going {
+            *stressed *= -share;
+        }
+        self.residents.adjust(&going);
+        self.population = f64::max(0.0, self.population - f64::from(people));
+        self.leaving.note(Left {
+            tick,
+            people,
+            cause,
+        });
+        self.follow_residents();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::city::CityError;
+    use crate::leaving::LONG;
+    use crate::utilities::Utilities;
+
+    const MONTH: u64 = 50;
+
+    fn pass(city: &mut City, ticks: u64) {
+        for _ in 0..ticks {
+            city.step().unwrap();
+        }
+    }
+
+    /// A town without power and water.
+    fn hard() -> City {
+        let mut city = City::living().ok().unwrap();
+        let grid = &city.world.terrain().grid;
+        let mut empty = city.utilities().saved(grid);
+        empty.facilities.clear();
+        empty.isolated_plants.clear();
+        empty.condition.clear();
+        (empty.stored_water, empty.queued_sewage) = (None, None);
+        city.utilities = Utilities::load(empty, grid, city.tick).unwrap();
+        city
+    }
+
+    fn left(city: &City) -> u32 {
+        city.departures()
+            .last_year(city.tick)
+            .map(|it| it.people)
+            .sum()
+    }
+
+    #[test]
+    fn people_leave_only_after_long_stress() {
+        let mut city = hard();
+        let start = city.tick;
+        while city.departures().buildings() == 0 {
+            assert_eq!(left(&city), 0);
+            assert!(city.tick < start + 60 * MONTH, "nobody is under stress");
+            pass(&mut city, 1);
+        }
+        assert!(city.tick >= start + u64::from(LONG - 1) * MONTH);
+        while left(&city) == 0 {
+            assert!(city.tick < start + 100 * MONTH, "nobody leaves");
+            pass(&mut city, 1);
+        }
+        assert!(city.tick.is_multiple_of(MONTH));
+    }
+
+    #[test]
+    fn those_who_leave_are_gone_and_nobody_else() {
+        let mut city = hard();
+        while city.departures().buildings() == 0 || !(city.tick + 1).is_multiple_of(MONTH) {
+            pass(&mut city, 1);
+        }
+        let before = (city.population(), left(&city));
+        while left(&city) == before.1 {
+            let population = city.population();
+            city.leave_because_of_stress(city.tick / MONTH * MONTH + MONTH);
+            let gone = city.leaving.last_year(city.tick).map(|it| it.people);
+            let gone = f64::from(gone.sum::<u32>() - before.1);
+            assert_eq!(city.population(), population - gone);
+        }
+        let housed: f64 = city.residents().housed().values().sum();
+        let all = housed + city.residents().homeless();
+        assert!((all - city.population()).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_loaded_city_loses_the_same_people() {
+        let mut city = hard();
+        while left(&city) == 0 {
+            pass(&mut city, 1);
+        }
+        pass(&mut city, 20);
+        let saved = serde_json::to_vec(&city.saved()).unwrap();
+        let mut loaded = City::load(&saved).unwrap();
+        assert_eq!(loaded.departures(), city.departures());
+        pass(&mut city, 300);
+        pass(&mut loaded, 300);
+        assert_eq!(
+            serde_json::to_string(&loaded.saved()).unwrap(),
+            serde_json::to_string(&city.saved()).unwrap()
+        );
+        let mut save = serde_json::to_value(city.saved()).unwrap();
+        save["leaving"]["due"] = serde_json::json!(2);
+        let refused = City::load(save.to_string().as_bytes());
+        assert_eq!(refused.err(), Some(CityError::Leaving));
+    }
+}

@@ -34,7 +34,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 61] = [
+const EDITS: [(&str, Edit); 62] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -93,6 +93,7 @@ const EDITS: [(&str, Edit); 61] = [
     ("books", publish_books),
     ("water price", set_water_price),
     ("sewage price", set_sewage_price),
+    ("firm share", set_firm_share),
     ("referendum", ask_voters),
     ("clean power", buy_clean_power),
     ("climate agreement", change_agreement),
@@ -695,6 +696,16 @@ fn use_bonds(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
 fn set_water_price(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let price = pick(random, &[0.0, 0.1, 0.25, 0.5, 1.0, 1.5]).unwrap_or_default();
     city.set_water_price(price).map_err(refusal)
+}
+
+fn set_firm_share(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let share = pick(random, &[0.5, 1.0, 2.0, 3.0]).unwrap_or_default();
+    let result = if random.next_below(2) == 0 {
+        city.set_water_share(share)
+    } else {
+        city.set_sewage_share(share)
+    };
+    result.map_err(refusal)
 }
 
 fn set_sewage_price(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {

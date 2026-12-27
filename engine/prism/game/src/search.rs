@@ -378,13 +378,13 @@ const PANELS: [(&str, &str, Option<&str>, &str); 64] = [
         "Water charges",
         "budget",
         Some("water-price"),
-        "price money",
+        "price money tariffs firms",
     ),
     (
         "Sewage charges",
         "budget",
         Some("sewage-price"),
-        "wastewater price money",
+        "wastewater price money tariffs firms",
     ),
     (
         "Bonds",

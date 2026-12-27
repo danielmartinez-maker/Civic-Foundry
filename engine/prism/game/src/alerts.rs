@@ -12,7 +12,7 @@ use crate::panels::rows::money;
 use crate::panels::weather::heat_wave;
 use crate::panels::{
     air, appeals, casualties, drought, earthquakes, elections, floods, flu, grants, oversight,
-    petitions, protests, reconstruction, referendum, rescue, storms,
+    petitions, protests, reconstruction, referendum, rescue, storms, stress,
 };
 
 /// Trouble that players should know about. The page tells of each once, until it is over.
@@ -264,6 +264,9 @@ pub fn alerts(city: &City) -> Vec<Alert> {
     let news = appeals::news(city);
     let remedy = Remedy::Panel("economy", Some("appeals"));
     tell(news.is_some(), "appeal", remedy, news.unwrap_or_default());
+    let news = stress::news(city);
+    let remedy = Remedy::Panel("housing", Some("stress"));
+    tell(news.is_some(), "leaving", remedy, news.unwrap_or_default());
     alerts
 }
 

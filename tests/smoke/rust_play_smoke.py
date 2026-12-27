@@ -2374,6 +2374,21 @@ def check_profit_tax(game) -> None:
     page.get_by_test_id("tab-budget").click()
 
 
+def check_leaving() -> None:
+    """The Housing panel says who left the city because of stress, also after loading."""
+    with open_game(start="play-living") as game:
+        game.call("setSpeed", 0)
+        game.page.get_by_test_id("tab-housing").click()
+        panel = game.page.get_by_test_id("stress-panel")
+        expect(panel).to_contain_text("Nobody in the last year")
+        save = game.save()
+        left = {"tick": save["clock"]["tick"] // 50 * 50, "people": 3, "cause": "debt"}
+        save["leaving"] = {"left": [left]}
+        game.load(save)
+        expect(panel).to_contain_text("3 people in the last year, mostly because of debts")
+        assert game.save()["leaving"] == save["leaving"]
+
+
 def check_appeals() -> None:
     """Firms ask for a lower tax, and remember the answer."""
     with open_game(start="play-living") as game:
@@ -2510,11 +2525,18 @@ def check_water_charges(game) -> None:
     assert "waterCharges" not in game.save()
     price = page.get_by_test_id("water-price")
     price.select_option("0.25")
-    expect(page.locator("#notification")).to_contain_text("Everyone now pays $0.25")
+    expect(page.locator("#notification")).to_contain_text("Homes now pay $0.25")
     assert game.save()["waterCharges"]["price"] == 0.25
     game.step(100)
     save = game.save()
     assert save["economy"]["lastSettlement"]["waterRevenue"] > 0
+    firms = page.get_by_test_id("water-share")
+    expect(page.get_by_test_id("water-tariffs")).to_contain_text("Homes pay $")
+    firms.select_option("2")
+    expect(page.locator("#notification")).to_contain_text("Firms now pay twice the price")
+    assert game.save()["waterCharges"]["firmShare"] == 2
+    firms.select_option("1")
+    assert "firmShare" not in game.save()["waterCharges"]
     expect(status).to_contain_text("Last settlement: $")
     game.load(save)
     expect(price).to_have_value("0.25")
@@ -2534,11 +2556,18 @@ def check_sewage_charges(game) -> None:
     assert "sewageCharges" not in game.save()
     price = page.get_by_test_id("sewage-price")
     price.select_option("0.25")
-    expect(page.locator("#notification")).to_contain_text("Everyone now pays $0.25")
+    expect(page.locator("#notification")).to_contain_text("Homes now pay $0.25")
     assert game.save()["sewageCharges"]["price"] == 0.25
     game.step(100)
     save = game.save()
     assert save["economy"]["lastSettlement"]["sewageRevenue"] > 0
+    firms = page.get_by_test_id("sewage-share")
+    expect(page.get_by_test_id("sewage-tariffs")).to_contain_text("Homes pay $")
+    firms.select_option("2")
+    expect(page.locator("#notification")).to_contain_text("Firms now pay twice the price")
+    assert game.save()["sewageCharges"]["firmShare"] == 2
+    firms.select_option("1")
+    assert "firmShare" not in game.save()["sewageCharges"]
     expect(status).to_contain_text("Last settlement: $")
     game.load(save)
     expect(price).to_have_value("0.25")
@@ -2696,6 +2725,7 @@ def main() -> None:
     check_reputation()
     check_specialties()
     check_appeals()
+    check_leaving()
     check_clusters()
     check_keys()
     check_reading()
