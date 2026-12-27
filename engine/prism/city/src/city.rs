@@ -157,6 +157,7 @@ mod attendance;
 mod batteries;
 mod breakdowns;
 pub mod building;
+mod building_code;
 mod carbon;
 mod casualties;
 mod chronicle;
@@ -1339,7 +1340,7 @@ impl City {
             let is_building = |id: &str| names.contains(id);
             (
                 FloodInsurance::load(saved.flood_insurance, saved.land.tick, is_building)?,
-                Reconstruction::load(saved.reconstruction, is_building)?,
+                Reconstruction::load(saved.reconstruction, saved.land.tick, is_building)?,
                 Inspections::load(saved.inspections, saved.land.tick, is_building)?,
             )
         };
@@ -2416,6 +2417,7 @@ impl City {
         .with_heritage(self.heritage_worth(lot, &leisure.heritage))
         .with_air(leisure.air.harm(lot.cell))
         .with_name(self.reputation_at(lot.cell))
+        .with_code(self.code_cost())
     }
 
     /// Works out what land and homes cost now.

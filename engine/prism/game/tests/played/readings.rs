@@ -53,6 +53,7 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         storms::crews(city),
         earthquakes::html(city),
         earthquakes::preparation(city),
+        earthquakes::code(city),
         inspections::status(city),
         oversight::status(city),
         minimum_wage::status(city),

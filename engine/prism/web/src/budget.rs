@@ -225,6 +225,9 @@ impl App {
         page::set_value("[data-deadlines]", if are_set { "half" } else { "none" });
         let has_wells = self.city.groundwater().has_wells();
         page::set_value("[data-wells]", if has_wells { "deep" } else { "none" });
+        let is_strict = self.city.reconstruction().strict_since().is_some();
+        let code = if is_strict { "strict" } else { "none" };
+        page::set_value("[data-building-code]", code);
         let is_built = self.city.step_free().is_built();
         page::set_value("[data-step-free]", if is_built { "built" } else { "none" });
         let are_held = self.city.hearings().are_held();
@@ -517,6 +520,8 @@ impl App {
             self.tax_emissions(field);
         } else if field.has_attribute("data-factory-filters") {
             self.require_filters(field);
+        } else if field.has_attribute("data-building-code") {
+            self.require_strong_buildings(field);
         } else if field.has_attribute("data-safer-buildings") {
             self.prepare_buildings(field);
         } else if field.has_attribute("data-inspections") || field.has_attribute("data-strictness")
@@ -978,6 +983,19 @@ impl App {
             "Factories have to filter what they emit."
         } else {
             "Factories do not need filters."
+        };
+        self.say(text, Mood::Good);
+    }
+
+    fn require_strong_buildings(&mut self, field: &Element) {
+        let is_strict = page::value_of(field) == "strict";
+        self.city.require_strong_buildings(is_strict);
+        self.edited();
+        self.show_mood();
+        let text = if is_strict {
+            "New buildings have to be stronger."
+        } else {
+            "New buildings are built as before."
         };
         self.say(text, Mood::Good);
     }

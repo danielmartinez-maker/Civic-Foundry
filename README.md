@@ -147,6 +147,7 @@ Current milestone status:
 - Risks: **earthquakes** — now and then the ground shakes without a warning, damages buildings, breaks stations and leaves rubble on streets. Crews can make old buildings safer before. See [Earthquakes](docs/RSK01_EARTHQUAKES.md).
 - Risks: **people who are hurt** — earthquakes, storms and floods hurt people, and earthquakes start fires, all at once and while streets are blocked. Safer buildings protect the people in them. See [People hurt by disasters](docs/RSK01_PEOPLE_HURT.md).
 - Risks: **flood insurance** — pay a monthly premium, and insurers repair what floods damage. Barriers make it cheaper. See [Flood insurance](docs/RSK03_FLOOD_INSURANCE.md).
+- Risks: **building code** — new buildings can be required to withstand floods and earthquakes better, but they cost more to build. See [Building code](docs/RSK03_BUILDING_CODE.md).
 - Risks: **rebuilding** — crews of the city repair what a flood or an earthquake damaged and nobody insured, homes or firms first, and can make it stronger. The region helps after a bad disaster. See [Rebuilding after disasters](docs/RSK04_RECONSTRUCTION.md).
 - Economy: **shops that can live from their sales** — shops ask more than they pay for goods, and goods in stock no longer count as a loss, so more firms last. See [Profits of firms](docs/SIMULATION.md#profits-of-firms).
 - Economy: **profit tax** — take a share of what firms earn, and spare new ones if you like. Firms that pay are weaker, and fewer start. See [Profit tax](docs/ECO04_PROFIT_TAX.md).

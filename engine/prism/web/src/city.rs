@@ -175,6 +175,7 @@ impl App {
         page::write("[data-emission-status]", &emission_tax::status(&self.city));
         page::write_html("[data-earthquakes]", &earthquakes::html(&self.city));
         page::write("[data-safer-status]", &earthquakes::preparation(&self.city));
+        page::write("[data-code-status]", &earthquakes::code(&self.city));
         page::write(
             "[data-inspections-status]",
             &inspections::status(&self.city),

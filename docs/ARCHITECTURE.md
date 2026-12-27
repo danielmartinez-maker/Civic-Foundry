@@ -613,6 +613,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 The college in `Training` has a fee. `City` works out who still wants to come, and the settlement gets the upkeep less the fees. See [Tuition fees](EDU02_TUITION.md).
 
+## Building code (RSK-03)
+
+`Reconstruction` in `engine/prism/city/src/reconstruction.rs` owns since when new buildings have to be stronger. `City::check_new_buildings` notes those that were planned since then once they open, and `LotConditions::with_code` makes building dearer. See [Building code](RSK03_BUILDING_CODE.md).
+
 ## Ramps and lifts (SOC-03)
 
 `StepFree` in `engine/prism/city/src/step_free.rs` owns whether the city builds them and how much is done. It raises the share of workers who get to work in the input of the economy; the network and trips stay as they are. See [Ramps and lifts](SOC03_STEP_FREE.md).
