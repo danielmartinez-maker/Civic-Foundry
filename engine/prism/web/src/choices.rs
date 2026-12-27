@@ -6,7 +6,7 @@ use web_sys::Element;
 use crate::app::App;
 
 /// Fields that hold a value, by what finds them, and what they are called.
-const FIELDS: [(&str, &str); 63] = [
+const FIELDS: [(&str, &str); 64] = [
     (r#"[data-tax="residential"]"#, "Tax on homes"),
     (r#"[data-tax="commercial"]"#, "Tax on shops and offices"),
     (r#"[data-tax="industrial"]"#, "Tax on industry"),
@@ -59,6 +59,7 @@ const FIELDS: [(&str, &str); 63] = [
     ("[data-advertising]", "Advertising"),
     ("[data-winter-market]", "Winter market"),
     ("[data-hearings]", "Public hearings"),
+    ("[data-street-trees]", "Trees along streets"),
     ("[data-building-code]", "Building code"),
     ("[data-step-free]", "Ramps and lifts"),
     ("[data-wells]", "Deep wells"),

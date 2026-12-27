@@ -73,6 +73,7 @@ pub mod specialties;
 pub mod stadium;
 pub mod step_free;
 pub mod storm_crews;
+pub mod street_trees;
 pub mod subsidies;
 pub mod tolls;
 pub mod training;

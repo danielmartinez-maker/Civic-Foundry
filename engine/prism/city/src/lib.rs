@@ -119,6 +119,7 @@ pub mod specialties;
 pub mod stadium;
 pub mod step_free;
 pub mod storms;
+pub mod street_trees;
 pub mod stress;
 pub mod subsidies;
 pub mod tariffs;

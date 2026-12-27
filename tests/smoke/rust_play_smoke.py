@@ -2766,6 +2766,26 @@ def check_family_doctors() -> None:
         expect(doctors).to_have_value("paid")
 
 
+def check_street_trees() -> None:
+    """The city plants trees along streets, and the save keeps them."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        trees = page.get_by_test_id("street-trees")
+        status = page.get_by_test_id("street-trees-status")
+        expect(status).to_contain_text("No trees along streets.")
+        assert "streetTrees" not in game.save()
+        trees.select_option("planted")
+        expect(page.locator("#notification")).to_contain_text("The city plants trees along all streets.")
+        save = game.save()
+        assert save["streetTrees"] == {"arePlanted": True, "grown": 0}, save["streetTrees"]
+        game.load(save)
+        expect(trees).to_have_value("planted")
+        trees.select_option("none")
+        assert "streetTrees" not in game.save()
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -3141,6 +3161,7 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_street_trees()
     check_family_doctors()
     check_community()
     check_step_free()

@@ -76,6 +76,7 @@ use crate::specialties::SavedSpecialties;
 use crate::stadium::SavedStadium;
 use crate::step_free::SavedStepFree;
 use crate::storm_crews::SavedStormCrews;
+use crate::street_trees::SavedStreetTrees;
 use crate::subsidies::SavedSubsidies;
 use crate::tolls::SavedTolls;
 use crate::training::SavedTraining;
@@ -358,6 +359,9 @@ pub struct SavedCity {
     /// Absent if voters wait for nothing that the mayor promised.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub promise: Option<SavedPromise>,
+    /// Absent if there are no trees along streets and the city plants none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub street_trees: Option<SavedStreetTrees>,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1701,6 +1705,7 @@ pub struct ImportedCity {
     pub community: Option<SavedCommunity>,
     pub family_doctors: Option<SavedFamilyDoctors>,
     pub promise: Option<SavedPromise>,
+    pub street_trees: Option<SavedStreetTrees>,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -2060,6 +2065,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         community: save.community,
         family_doctors: save.family_doctors,
         promise: save.promise,
+        street_trees: save.street_trees,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

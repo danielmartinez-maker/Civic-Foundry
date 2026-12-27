@@ -613,6 +613,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 The college in `Training` has a fee. `City` works out who still wants to come, and the settlement gets the upkeep less the fees. See [Tuition fees](EDU02_TUITION.md).
 
+## Trees along streets (PUB-01)
+
+`StreetTrees` in `engine/prism/city/src/street_trees.rs` owns whether the city cares for them and how far they are. `City::air` and `City::local_heat` read it; streets stay with `Roads`. See [Trees along streets](PUB01_STREET_TREES.md).
+
 ## Promises before elections (POL-08)
 
 `City::promise` is the one promise of the mayor; its rules are in `engine/prism/city/src/promises.rs`. It is reviewed at the end of each month, before elections, and `opinion_among` adds what it wins or loses to the votes. How satisfied residents are never depends on it. See [Promises before elections](POL08_PROMISES.md).

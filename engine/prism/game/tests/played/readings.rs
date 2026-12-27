@@ -18,7 +18,7 @@ use prism_game::panels::{
     justice, lines, long_illness, minimum_wage, mobility, opinion, oversight, park_lights,
     pensions, people, policy, press, profit_tax, protests, recruiting, rent_assistance, rent_limit,
     reputation, rescue, reversals, room_tax, seasons, sewage, specialties, step_free, storms,
-    stress, subsidies, tariffs, transit, water, wealth, weather,
+    street_trees, stress, subsidies, tariffs, transit, water, wealth, weather,
 };
 use prism_game::scene;
 use prism_game::scene::art::Sheet;
@@ -84,6 +84,7 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         long_illness::html(city),
         long_illness::checkups(city),
         counselors::status(city),
+        street_trees::status(city),
         family_doctors::status(city),
         community::status(city),
         step_free::status(city),

@@ -21,8 +21,8 @@ use prism_game::panels::{
     advertising, apprentices, bonds, budget, community, counselors, credit_history, crowds,
     culture, deadlines, elections, emission_tax, family_allowance, family_doctors, flu,
     groundwater, hearings, inspections, justice, minimum_wage, park_lights, pensions, profit_tax,
-    recruiting, rescue, room_tax, seasons, sewage, specialties, step_free, subsidies, tariffs,
-    water,
+    recruiting, rescue, room_tax, seasons, sewage, specialties, step_free, street_trees, subsidies,
+    tariffs, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -244,6 +244,11 @@ impl App {
         );
         let is_built = self.city.step_free().is_built();
         page::set_value("[data-step-free]", if is_built { "built" } else { "none" });
+        let are_planted = self.city.street_trees().are_planted();
+        page::set_value(
+            "[data-street-trees]",
+            if are_planted { "planted" } else { "none" },
+        );
         let are_held = self.city.hearings().are_held();
         page::set_value("[data-hearings]", if are_held { "held" } else { "none" });
         let reach = self.city.advertising().reach();
@@ -573,6 +578,8 @@ impl App {
             self.drill_wells(field);
         } else if field.has_attribute("data-step-free") {
             self.build_step_free(field);
+        } else if field.has_attribute("data-street-trees") {
+            self.plant_street_trees(field);
         } else if field.has_attribute("data-hearings") {
             self.hold_hearings(field);
         } else if field.has_attribute("data-winter-market") {
@@ -839,6 +846,14 @@ impl App {
         self.edited();
         self.show_mood();
         self.say(step_free::chosen(is_built), Mood::Good);
+    }
+
+    fn plant_street_trees(&mut self, field: &Element) {
+        let are_planted = page::value_of(field) == "planted";
+        self.city.plant_street_trees(are_planted);
+        self.edited();
+        self.show_mood();
+        self.say(street_trees::chosen(are_planted), Mood::Good);
     }
 
     fn hold_hearings(&mut self, field: &Element) {

@@ -272,6 +272,8 @@
 
 **Promise** — what the mayor says before an election will become better by the next one.
 
+**Trees along streets** — trees that the city plants, which clean the air and give shade once they are big.
+
 **Tuition fee** — what a student at the college pays each month.
 
 **Family allowance** — money that families get each month for each child.

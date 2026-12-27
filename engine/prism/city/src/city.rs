@@ -130,6 +130,7 @@ use crate::specialties::{InvalidSpecialties, Specialties};
 use crate::stadium::{InvalidStadium, Stadium};
 use crate::step_free::{InvalidStepFree, StepFree};
 use crate::storms::{InvalidStormCrews, StormCrews};
+use crate::street_trees::{InvalidStreetTrees, StreetTrees};
 use crate::stress::Stress;
 use crate::subsidies::{InvalidSubsidies, Subsidies};
 use crate::taxes::{Comparison, InvalidRate, TaxRefusal, Taxes};
@@ -236,6 +237,7 @@ mod specialties;
 mod stadium;
 mod step_free;
 mod storms;
+mod street_trees;
 pub mod streets;
 mod stress;
 mod subsidies;
@@ -430,6 +432,8 @@ pub enum CityError {
     FamilyDoctors = 82,
     /// A promise that the mayor cannot have given.
     Promise = 83,
+    /// More trees along streets than there can be, or a field that says nothing.
+    StreetTrees = 84,
 }
 
 impl From<P2AError> for CityError {
@@ -870,6 +874,12 @@ impl From<InvalidPromise> for CityError {
     }
 }
 
+impl From<InvalidStreetTrees> for CityError {
+    fn from(_: InvalidStreetTrees) -> Self {
+        Self::StreetTrees
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1177,6 +1187,7 @@ pub struct City {
     culture: Culture,
     credit_history: CreditHistory,
     advertising: Advertising,
+    street_trees: StreetTrees,
     promise: Option<Promise>,
     family_doctors: FamilyDoctors,
     community: Community,
@@ -1582,6 +1593,7 @@ impl City {
             culture,
             credit_history: CreditHistory::load(saved.credit_history)?,
             advertising: Advertising::load(saved.advertising)?,
+            street_trees: StreetTrees::load(saved.street_trees)?,
             promise: crate::promises::load(saved.promise, tick)?,
             family_doctors: FamilyDoctors::load(saved.family_doctors)?,
             community: Community::load(saved.community)?,
@@ -2573,6 +2585,7 @@ impl City {
                 + self.long_illness.settle()
                 + self.counselors.settle()
                 + self.hearings.settle()
+                + self.settle_street_trees()
                 + self.settle_family_doctors()
                 + self.settle_groups()
                 + self.settle_step_free()
@@ -2714,12 +2727,12 @@ impl City {
                     .heat_at(cell, weather.reference_temperature, |near| {
                         is_used(near) || self.roads.cells()[near].is_some()
                     });
+                let celsius = heat.air_temperature - self.shade_of_now(cell);
                 let definition = building.definition;
                 Consumer {
                     cell,
                     definition,
-                    power_demand: definition.power_demand
-                        + cooling_demand(definition, heat.air_temperature),
+                    power_demand: definition.power_demand + cooling_demand(definition, celsius),
                     water_demand: if self.is_saving_water {
                         thrifty(definition.water_demand as u64)
                     } else {
