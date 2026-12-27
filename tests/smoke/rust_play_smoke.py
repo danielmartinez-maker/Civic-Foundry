@@ -2384,7 +2384,8 @@ def check_appeals() -> None:
         page.get_by_test_id("tab-economy").click()
         appeals = page.get_by_test_id("appeals")
         expect(appeals).to_contain_text("Firms ask for nothing now.")
-        game.step(250)
+        # Firms ask every five months, and wait for two.
+        game.step(250 - game.save()["clock"]["tick"])
         expect(appeals).to_contain_text("firms ask for a profit tax of 12% at most")
         page.locator('[data-action="promise-appeal"]').click()
         expect(appeals).to_contain_text("You promised firms")
