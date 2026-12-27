@@ -92,6 +92,7 @@ impl Colors {
             | View::Housing(
                 HousingView::Affordability
                 | HousingView::Approval
+                | HousingView::Names
                 | HousingView::Relocation
                 | HousingView::Redevelopment
                 | HousingView::Poverty

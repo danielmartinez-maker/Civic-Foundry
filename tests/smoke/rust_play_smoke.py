@@ -2374,6 +2374,19 @@ def check_profit_tax(game) -> None:
     page.get_by_test_id("tab-budget").click()
 
 
+def check_reputation() -> None:
+    """Districts have names, and the map shows them."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        game.step(110)
+        page.get_by_test_id("tab-city").click()
+        expect(page.get_by_test_id("reputation")).to_contain_text("District ")
+        assert all(-1 <= it <= 1 for it in game.save()["reputations"].values())
+        page.get_by_test_id("land-housing-overlay").select_option("names", force=True)
+        expect(page.locator("#overlay-legend")).to_contain_text("What people say about districts")
+
+
 def check_pensions() -> None:
     """A promise of pensions saves wages now, and claims grow."""
     with open_game(start="play-living") as game:
@@ -2608,6 +2621,7 @@ def main() -> None:
     check_carbon()
     check_reversals()
     check_pensions()
+    check_reputation()
     check_keys()
     check_reading()
     check_inspector_reading()

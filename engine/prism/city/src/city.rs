@@ -94,6 +94,7 @@ use crate::public_homes::{InvalidPublicHomes, PublicHomes};
 use crate::reconstruction::{InvalidReconstruction, Reconstruction};
 use crate::rent_assistance::{InvalidRentAssistance, RentAssistance};
 use crate::rent_limit::{InvalidRentLimit, RentLimit};
+use crate::reputation::{InvalidReputations, Reputations};
 use crate::rescue::{InvalidRescue, Rescue};
 use crate::residents::{InvalidResidents, Moves, Residents};
 use crate::reversals::{InvalidReversals, Reversals};
@@ -185,6 +186,7 @@ mod renewables;
 mod renewal;
 mod rent_assistance;
 pub mod rent_limit;
+mod reputation;
 mod rescue;
 mod reversals;
 mod saving;
@@ -350,6 +352,8 @@ pub enum CityError {
     Reversals = 64,
     /// Pensions of staff that cannot be.
     Pensions = 65,
+    /// Names of districts that there are not, or that cannot be.
+    Reputations = 66,
 }
 
 impl From<P2AError> for CityError {
@@ -682,6 +686,12 @@ impl From<InvalidPensions> for CityError {
     }
 }
 
+impl From<InvalidReputations> for CityError {
+    fn from(_: InvalidReputations) -> Self {
+        Self::Reputations
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -981,6 +991,7 @@ pub struct City {
     emission_tax: EmissionTax,
     reversals: Reversals,
     pensions: Pensions,
+    reputations: Reputations,
     long_illness: LongIllness,
     goals: Goals,
     grants: Grants,
@@ -1275,6 +1286,8 @@ impl City {
             &taxes,
         )?;
         let elections = elections.with_campaign(saved.campaign, saved.opponent, tick)?;
+        let names = &field_services.districts.names;
+        let reputations = Reputations::load(saved.reputations, names)?;
         let mut city = Self {
             renewal: RenewalReport::default(),
             papers: Papers {
@@ -1353,6 +1366,7 @@ impl City {
             emission_tax,
             reversals: Reversals::default(),
             pensions,
+            reputations,
             long_illness,
             goals,
             grants,
@@ -2200,6 +2214,7 @@ impl City {
         .with_library(self.library_worth(lot, &leisure.libraries))
         .with_heritage(self.heritage_worth(lot, &leisure.heritage))
         .with_air(leisure.air.harm(lot.cell))
+        .with_name(self.reputation_at(lot.cell))
     }
 
     /// Works out what land and homes cost now.
@@ -2267,6 +2282,7 @@ impl City {
         let buildings = taxed.map(|consumer| consumer.definition);
         self.conditions.revenue = self.taxes.revenue(buildings);
 
+        self.hear_of_districts();
         self.price_homes(input.person_accessibility);
         self.settle_residents(Moves::IfNeeded);
         let affordability = self.residents.affordability(self.population, &self.market);

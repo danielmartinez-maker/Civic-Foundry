@@ -48,6 +48,7 @@ pub mod reconstruction;
 pub mod referendums;
 pub mod rent_assistance;
 pub mod rent_limit;
+pub mod reputation;
 pub mod rescue;
 pub mod reversals;
 pub mod sewage_charges;

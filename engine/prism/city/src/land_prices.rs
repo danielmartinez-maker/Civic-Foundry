@@ -48,6 +48,8 @@ const PARKS_GAIN: f64 = 0.25;
 const LIBRARY_GAIN: f64 = 0.12;
 /// The same for protected buildings.
 const HERITAGE_GAIN: f64 = 0.1;
+/// What the best name of a district is worth. The worst takes as much away.
+const NAME_GAIN: f64 = 0.3;
 
 /// What a lot is like. Accessibilities, qualities and the ratio go from 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -112,6 +114,12 @@ impl LotConditions {
     /// The same lot with protected buildings nearby. `worth` is from 0 to 1.
     pub fn with_heritage(mut self, worth: f64) -> Self {
         self.neighborhood_quality = clamp01(self.neighborhood_quality + worth * HERITAGE_GAIN);
+        self
+    }
+
+    /// The same lot in a district that people say this about, from -1 to 1.
+    pub fn with_name(mut self, reputation: f64) -> Self {
+        self.neighborhood_quality = clamp01(self.neighborhood_quality + reputation * NAME_GAIN);
         self
     }
 

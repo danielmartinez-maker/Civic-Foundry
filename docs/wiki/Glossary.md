@@ -222,6 +222,8 @@
 
 **Pension claim** — money that the city owes to those who worked for it. A pension fund is money that it set aside for that.
 
+**Name of a district** — what people say about it, from bad to excellent. It follows slowly how life there is.
+
 **Flood insurance** — a monthly premium of the city, for which insurers repair buildings after floods.
 
 **Rebuilding** — repairs by the city of what a flood or an earthquake damaged and nobody insured. Rebuilt buildings can be stronger, so that the next disaster takes less from them.

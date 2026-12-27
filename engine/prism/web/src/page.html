@@ -130,6 +130,10 @@
         <h2>City</h2>
         <p class="legend" data-difficulty-status data-testid="difficulty-status"></p>
         <section class="economy-summary" aria-label="Public opinion"><h3>Public opinion</h3><div data-opinion data-testid="public-opinion"></div></section>
+        <section class="economy-summary" aria-label="Names of districts"><h3>Names of districts</h3>
+          <p class="legend">People prefer districts with a good name, and homes there cost more. Safety, doctors, schools, parks and clean streets make it, but slowly.</p>
+          <div data-reputation data-testid="reputation"></div>
+        </section>
         <section class="economy-summary" aria-label="Election campaign"><h3>Election campaign</h3>
           <p class="legend">Pay to talk about one topic. People then care twice as much about it when they vote, so choose what the city does well.</p>
           <label class="field-row">
@@ -1059,6 +1063,7 @@
                 <option value="approval">Approval of the city</option>
                 <option value="poverty">Poor households</option>
                 <option value="stress">Households under stress</option>
+                <option value="names">Names of districts</option>
               </select>
             </label>
           </div>

@@ -82,6 +82,7 @@ pub mod renewables;
 pub mod renovation;
 pub mod rent_assistance;
 pub mod rent_limit;
+pub mod reputation;
 pub mod rescue;
 pub mod residents;
 pub mod responders;

@@ -13,8 +13,8 @@ use prism_game::numbers::plain;
 use prism_game::panels::{
     air, attendance, budget, campaign, carbon, climate, difficulty, drought, earthquakes,
     emission_tax, escape, flood_insurance, floods, flu, goals, grants, inspections, justice,
-    long_illness, opinion, oversight, petitions, protests, reconstruction, referendum, reversals,
-    storms, weather,
+    long_illness, opinion, oversight, petitions, protests, reconstruction, referendum, reputation,
+    reversals, storms, weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -132,6 +132,7 @@ impl App {
     /// What people think, the weather, droughts, storms, floods, earthquakes and the flu.
     pub fn show_mood(&self) {
         page::write("[data-difficulty-status]", &difficulty::status(&self.city));
+        page::write_html("[data-reputation]", &reputation::html(&self.city));
         page::write_html("[data-opinion]", &opinion::html(&self.city));
         self.show_campaign();
         self.show_referendum();

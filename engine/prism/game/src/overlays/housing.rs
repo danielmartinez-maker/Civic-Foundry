@@ -23,6 +23,8 @@ pub enum HousingView {
     Poverty,
     /// How many households are under stress.
     Stress,
+    /// What people say about the districts.
+    Names,
 }
 
 /// The most pressure there can be on a building to make way.
@@ -45,6 +47,7 @@ pub fn overlay(city: &City, view: HousingView) -> Overlay {
         HousingView::Approval => return approval(city),
         HousingView::Poverty => return poverty(city),
         HousingView::Stress => return stress(city),
+        HousingView::Names => return names(city),
         HousingView::Redevelopment => {
             "Redevelopment pressure: 0.00 none → 1.25 maximum modeled pressure; labels show raw pressure."
         }
@@ -80,7 +83,8 @@ fn homes(city: &City, view: HousingView) -> Vec<Mark> {
             | HousingView::Redevelopment
             | HousingView::Approval
             | HousingView::Poverty
-            | HousingView::Stress => {
+            | HousingView::Stress
+            | HousingView::Names => {
                 let left = people.moved_out_residents_this_cycle;
                 let troubled =
                     left + people.displaced_residents_this_cycle + people.cost_burdened_residents;
@@ -128,6 +132,20 @@ fn stress(city: &City) -> Overlay {
         legend: "Households under stress: 0% nobody → 100% everyone.".to_owned(),
         marks: homes
             .map(|(cell, it)| Mark::share(cell, it.share()))
+            .collect(),
+    }
+}
+
+/// Homes by the name of their district. An ordinary one is in the middle.
+fn names(city: &City) -> Overlay {
+    let homes = city.homes();
+    Overlay {
+        legend: "What people say about districts: 0% bad → 50% ordinary → 100% excellent."
+            .to_owned(),
+        marks: homes
+            .iter()
+            .map(|it| it.address.cell)
+            .map(|cell| Mark::share(cell, 0.5 + city.reputation_at(cell) / 2.0))
             .collect(),
     }
 }
