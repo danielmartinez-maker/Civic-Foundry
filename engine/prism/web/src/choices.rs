@@ -6,7 +6,7 @@ use web_sys::Element;
 use crate::app::App;
 
 /// Fields that hold a value, by what finds them, and what they are called.
-const FIELDS: [(&str, &str); 42] = [
+const FIELDS: [(&str, &str); 43] = [
     (r#"[data-tax="residential"]"#, "Tax on homes"),
     (r#"[data-tax="commercial"]"#, "Tax on shops and offices"),
     (r#"[data-tax="industrial"]"#, "Tax on industry"),
@@ -21,6 +21,7 @@ const FIELDS: [(&str, &str); 42] = [
     ("[data-sewage-price]", "Sewage price"),
     ("[data-profit-tax]", "Tax on profits"),
     ("[data-promoted]", "The trade to promote"),
+    ("[data-room-tax]", "The room tax"),
     ("[data-pensions]", "Pensions of city staff"),
     ("[data-pension-fund]", "The pension fund"),
     ("[data-subsidy-share]", "Subsidies for firms"),
@@ -52,7 +53,7 @@ const FIELDS: [(&str, &str); 42] = [
 ];
 
 /// What adds something, or is about one place. Doing it twice is two steps.
-const DEEDS: [(&str, &str); 43] = [
+const DEEDS: [(&str, &str); 44] = [
     (r#"[data-action="issue-bond"]"#, "New bond"),
     (r#"[data-action="repay-bond"]"#, "Bond payment"),
     (r#"[data-action="accept-rescue"]"#, "Rescue loan"),
@@ -74,6 +75,10 @@ const DEEDS: [(&str, &str); 43] = [
     (
         r#"[data-action="promise-petition"], [data-action="decline-petition"]"#,
         "Answer to the petition",
+    ),
+    (
+        r#"[data-action="promise-appeal"], [data-action="decline-appeal"]"#,
+        "Answer to firms",
     ),
     (
         r#"[data-action="talk-with-protesters"], [data-action="clear-protest"]"#,

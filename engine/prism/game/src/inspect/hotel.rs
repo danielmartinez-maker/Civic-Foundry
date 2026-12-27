@@ -1,7 +1,7 @@
 //! Hotels, and what brings visitors to them.
 
 use prism_city::city::City;
-use prism_city::hotels::{Interest, ROOM_TAX};
+use prism_city::hotels::Interest;
 
 use super::Inspection;
 use super::controls::short_dollars;
@@ -39,7 +39,7 @@ pub fn hotel(city: &City, cell: usize) -> Inspection {
             ),
             format!(
                 "Room tax for the city: {} each month",
-                short_dollars(f64::from(guests) * ROOM_TAX * ROUNDS)
+                short_dollars(f64::from(guests) * f64::from(hotels.room_tax()) * ROUNDS)
             ),
             brings(&interest),
             format!("All hotels: {all} of {room} guests"),
@@ -57,6 +57,7 @@ fn brings(interest: &Interest) -> String {
         matches,
         heritage,
         comfort,
+        ..
     } = *interest;
     let festival = if festival > 0.0 { ", a festival" } else { "" };
     let old = if heritage > 0.0 {

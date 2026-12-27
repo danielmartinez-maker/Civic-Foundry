@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use crate::appeals::SavedAppeals;
 use crate::attendance::SavedAttendance;
 use crate::buildings::{Building, SavedLotBuilding};
 use crate::cadastre::types::CadastralSnapshot;
@@ -288,6 +289,9 @@ pub struct SavedCity {
     /// Absent if the city is known for no trade and promotes none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub specialties: Option<SavedSpecialties>,
+    /// Absent if firms ask for nothing and remember no answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appeals: Option<SavedAppeals>,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1613,6 +1617,7 @@ pub struct ImportedCity {
     pub reputations: Option<SavedReputations>,
     pub pensions: Option<SavedPensions>,
     pub specialties: Option<SavedSpecialties>,
+    pub appeals: Option<SavedAppeals>,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -1954,6 +1959,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         reputations: save.reputations,
         pensions: save.pensions,
         specialties: save.specialties,
+        appeals: save.appeals,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

@@ -121,7 +121,7 @@ Current milestone status:
 - Municipal finance: **cities without money** — a city that cannot pay its bills for months gets help from the region, which then sets the lowest taxes, or refuses to pay its bonds. See [Cities without money](docs/GOV06_RESCUE.md).
 - Regional money: **grants** — the region offers money for what the city lacks. Half comes at once and half when it is done, or the city pays the first half back. See [Grants](docs/GOV03_GRANTS.md).
 - Public space: **first parks** — pocket parks, playgrounds and sports courts with upkeep, a walking distance and limited room, which make homes nearby worth more. See [Parks](docs/PUB01_PARKS.md).
-- Tourism: **first hotels** — visitors drive in from outside the city if there is enough to see and streets and utilities work, stay in hotels, spend money in shops and pay room tax. See [Hotels and visitors](docs/TOU01_HOTELS.md).
+- Tourism: **first hotels** — visitors drive in from outside the city if there is enough to see and streets and utilities work, stay in hotels, spend money in shops and pay a room tax that players set. See [Hotels and visitors](docs/TOU01_HOTELS.md).
 - Events: **festivals** — hold a festival in a park for a date and a ticket price that you choose. Residents and guests of hotels travel there and buy tickets, and hotels fill up before it. See [Festivals in parks](docs/TOU03_FESTIVALS.md).
 - Sports: **a stadium** — build one, set the ticket price and see its club play every four months. More fans come if it wins, they fill the streets on their way, and a crowd helps the club. See [The stadium](docs/TOU02_STADIUM.md).
 - Education: **a college** — build one and choose what it teaches and for how many. Workers travel there every two months, graduates can do better jobs, and firms that lack staff get more done with them. See [The college](docs/EDU02_COLLEGE.md).
@@ -156,6 +156,7 @@ Current milestone status:
 - Districts: **their names** — good schools, parks and safe streets give a district a good name over the years, and homes there cost more. See [The name of a district](docs/IDN02_REPUTATION.md).
 - Economy: **clusters** — factories and warehouses of one trade that are near each other make more, and draw others of their trade. See [Clusters of firms](docs/IDN01_CLUSTERS.md).
 - Economy: **what a city is known for** — trades with many workers get better over the years, and players can promote one. See [What a city is known for](docs/IDN04_SPECIALTIES.md).
+- Politics: **petitions of firms** — firms ask for lower taxes or enough power, and founders remember the answer. See [Petitions of firms](docs/POL04_FIRMS.md).
 - Housing: **rent assistance** — help renters with low incomes, who then keep more money and can choose better homes. The country pays most of it. See [Rent assistance](docs/SOC05_RENT_ASSISTANCE.md).
 - Housing: **rent limit** — choose how much private owners may raise rents in a year. They repair and build less for it. See [Limits on rents](docs/SOC05_RENT_LIMIT.md).
 - Housing: **minimum wage** — make firms pay people with low incomes more. Fewer are poor, but weak firms close sooner. See [Minimum wages](docs/SOC01_MINIMUM_WAGE.md).

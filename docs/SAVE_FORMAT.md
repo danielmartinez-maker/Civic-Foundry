@@ -95,6 +95,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Long-term illness.** `longIllness` has `buildings`, with the place `x` and `y` of each residential building and the share `ill` of its residents, from 0 to 1. `lostWork` is the share of all work that was not done because of it at the end of the last month, from 0 to 1. `checkups` is there if the city pays for them, and `owed` has the dollars for them that it has not paid yet. A save is invalid if a place is not on land, a place comes twice, a share is not from 0 to 1, or `owed` is not a number or below 0. Without the field, 5% of all residents are ill until the next month ends. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+<a id="appeals"></a>
+
+**Petitions of firms.** `appeals` has `open`, if there is one: the `wish` (`profitTax`, `propertyTax` or `utilities`), how many `firms` ask, the `target` from 0 to 1, the tick `until` which the mayor has time, and `isPromised`, only if the mayor promised it. `remembered` has at most three answers of the last year, the oldest first: `wish`, `tick`, `ending` as in `petitions`, and `envy`, how much residents missed when firms got lower taxes, only if it is above 0. Fewer than four firms, other times than the end of a month or later than the mayor could have, ticks in the future and `envy` for anything else make a save invalid. The field is absent if it would be empty, and firms of an older city remember nothing. See [Petitions of firms](POL04_FIRMS.md).
+
 <a id="specialties"></a>
 
 **What a city is known for.** `specialties` has how well the city knows each trade, `known`, as numbers above 0 and up to 1, and the trade that it has `promoted`. Trades have the names that firms have in saves, but `retail` and `hospitality` make a save invalid here. The field is absent if it would be empty, and an older city starts without it. See [What a city is known for](IDN04_SPECIALTIES.md).
@@ -193,7 +197,7 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 <a id="hotels"></a>
 
-**Hotels.** `hotels` has the `buildings` that players built, by cell: `x`, `y`, `kind` (`hotel` or `grand-hotel`) and `guests`, two whole numbers: who came in the latest 10 ticks, and who came in the 10 before and leaves next. `collected` is the room tax since the last settlement. A save without the field has no hotels, and a city without hotels and without tax to settle leaves it out. A save is invalid if a hotel is off the map, on a road, on ground where nothing can be built, on a zone, on something else that stands there or in the same cell as another hotel, if it has more guests than room, or if the tax is negative or not a finite number. A settlement has `roomTaxRevenue` only if there was any. See [Hotels and visitors](TOU01_HOTELS.md).
+**Hotels.** `hotels` has the `buildings` that players built, by cell: `x`, `y`, `kind` (`hotel` or `grand-hotel`) and `guests`, two whole numbers: who came in the latest 10 ticks, and who came in the 10 before and leaves next. `collected` is the room tax since the last settlement. `roomTax` is what a guest pays every 10 ticks, one of 0, 1, 4, 6 or 8 dollars; without it, that is 2. A save without the field has no hotels, and a city without hotels, without tax to settle and with the usual room tax leaves it out. A save is invalid if a hotel is off the map, on a road, on ground where nothing can be built, on a zone, on something else that stands there or in the same cell as another hotel, if it has more guests than room, if the tax is negative or not a finite number, or if players cannot choose this `roomTax`. A settlement has `roomTaxRevenue` only if there was any. See [Hotels and visitors](TOU01_HOTELS.md).
 
 <a id="festivals"></a>
 

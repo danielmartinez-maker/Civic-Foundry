@@ -26,6 +26,7 @@ use prism_world::terrain_generator::Preset;
 use prism_world::world::{GroundHistory, Origin, World, WorldError};
 use serde::{Deserialize, Serialize};
 
+use crate::appeals::{Appeals, InvalidAppeals};
 use crate::attendance::{Attendance, InvalidAttendance};
 use crate::bonds::{
     BOND_ISSUE, BondRefusal, Bonds, EARLY_REPAYMENT, InvalidBonds, Offer, RepayRefusal,
@@ -137,6 +138,7 @@ pub use saving::watershed_name;
 use saving::{MapOrigin, Papers};
 
 pub mod air;
+mod appeals;
 mod attendance;
 mod batteries;
 mod breakdowns;
@@ -358,6 +360,8 @@ pub enum CityError {
     Reputations = 66,
     /// Trades that a city cannot be known for.
     Specialties = 67,
+    /// Impossible petitions of firms.
+    Appeals = 68,
 }
 
 impl From<P2AError> for CityError {
@@ -702,6 +706,12 @@ impl From<InvalidSpecialties> for CityError {
     }
 }
 
+impl From<InvalidAppeals> for CityError {
+    fn from(_: InvalidAppeals) -> Self {
+        Self::Appeals
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1000,6 +1010,7 @@ pub struct City {
     subsidies: Subsidies,
     emission_tax: EmissionTax,
     reversals: Reversals,
+    appeals: Appeals,
     specialties: Specialties,
     pensions: Pensions,
     reputations: Reputations,
@@ -1198,6 +1209,7 @@ impl City {
         let justice = Justice::load(saved.justice)?;
         let school_attendance = Attendance::load(saved.attendance)?;
         let subsidies = Subsidies::load(saved.subsidies)?;
+        let appeals = Appeals::load(saved.appeals, saved.land.tick)?;
         let specialties = Specialties::load(saved.specialties)?;
         let pensions = Pensions::load(saved.pensions)?;
         let emission_tax = EmissionTax::load(saved.emission_tax)?;
@@ -1377,6 +1389,7 @@ impl City {
             subsidies,
             emission_tax,
             reversals: Reversals::default(),
+            appeals,
             specialties,
             pensions,
             reputations,
@@ -2036,6 +2049,7 @@ impl City {
             profit_rate: self.profit_tax.rate(),
             support: self.subsidies.support(),
             specialties: &self.specialties,
+            trust: self.appeals.trust(tick),
             import_limits: &|cell, capacity| {
                 obstructions.import_limit(network, grid, cell, capacity, tick)
             },

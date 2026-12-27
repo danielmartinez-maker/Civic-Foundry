@@ -6,7 +6,9 @@ use prism_world::js_math::clamp01;
 use super::{City, PlaceRefusal};
 use crate::heritage::SIGHTS_EACH;
 use crate::homes::Address;
-use crate::hotels::{HotelKind, Hotels, Interest, SIGHTS_PER_PARK, Turnover};
+use crate::hotels::{
+    self, HotelKind, Hotels, Interest, NoSuchTax, SIGHTS_PER_PARK, TaxForecast, Turnover,
+};
 use crate::parks::within;
 use crate::planner::{Mover, Planner, Start};
 use crate::traffic::{Purpose, Trip};
@@ -42,6 +44,20 @@ impl City {
         Ok(())
     }
 
+    /// Sets what each guest of a hotel pays each round, in dollars.
+    pub fn set_room_tax(&mut self, dollars: u32) -> Result<(), NoSuchTax> {
+        self.hotels.set_room_tax(dollars)
+    }
+
+    /// What such a tax would bring if the city stays as it is.
+    pub fn forecast_room_tax(&self, dollars: u32) -> TaxForecast {
+        let interest = Interest {
+            room_tax: dollars,
+            ..self.interest()
+        };
+        hotels::forecast(interest.visitors(), self.hotels.capacity(), dollars)
+    }
+
     /// What brings visitors to the city now.
     pub fn interest(&self) -> Interest {
         Interest {
@@ -52,6 +68,7 @@ impl City {
             matches: self.stadium.as_ref().map_or(0.0, |it| it.sights(self.tick)),
             heritage: self.heritage.sights(),
             comfort: clamp01(self.supply.ratio()) * clamp01(self.person_accessibility()),
+            room_tax: self.hotels.room_tax(),
         }
     }
 

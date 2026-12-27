@@ -78,6 +78,7 @@ impl City {
             self.review_goals(tick);
             self.review_grants(tick);
             self.review_petitions(tick);
+            self.review_appeals(tick);
             self.review_protests(tick);
             self.review_opponents(tick);
             self.review_city_hall(tick);

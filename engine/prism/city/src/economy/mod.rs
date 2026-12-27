@@ -115,6 +115,8 @@ pub struct Surroundings<'a> {
     pub support: Support,
     /// What the city is known for.
     pub specialties: &'a Specialties,
+    /// How much firms trust the mayor, from -1 to 1.
+    pub trust: f64,
     /// How much of what a gateway could let in road works allow, by its cell. `None` for
     /// no limit.
     pub import_limits: &'a dyn Fn(usize, f64) -> Option<f64>,
@@ -771,6 +773,7 @@ impl Economy {
             profit_tax: around.profit_rate.deterrence(),
             subsidy: 0.0,
             cluster: 0.0,
+            trust: around.trust,
         };
         let founders = self.firms.values();
         let founders = founders.filter(|firm| firm.status == FirmStatus::Forming);
@@ -1883,6 +1886,7 @@ mod supplier_index_tests {
         let costs = vec![1.0; network.carriageways().len()];
         let around = Surroundings {
             specialties: &Specialties::default(),
+            trust: 0.0,
             profit_rate: ProfitRate::default(),
             support: Support::default(),
             network: &network,

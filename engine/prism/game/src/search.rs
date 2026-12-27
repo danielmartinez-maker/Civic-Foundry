@@ -86,7 +86,7 @@ const TOOL_WORDS: [(&str, &str); 34] = [
 ];
 
 /// The title, the panel, the part of it and other words.
-const PANELS: [(&str, &str, Option<&str>, &str); 62] = [
+const PANELS: [(&str, &str, Option<&str>, &str); 64] = [
     ("City", "city", None, "overview"),
     (
         "Difficulty",
@@ -339,6 +339,12 @@ const PANELS: [(&str, &str, Option<&str>, &str); 62] = [
         "trade specialty promote fairs courses industry identity",
     ),
     (
+        "Petitions of firms",
+        "economy",
+        Some("appeals"),
+        "lobby business tax promise trust founders",
+    ),
+    (
         "Clusters of firms",
         "economy",
         Some("clusters"),
@@ -349,6 +355,12 @@ const PANELS: [(&str, &str, Option<&str>, &str); 62] = [
         "city",
         Some("reversals"),
         "voters rules reversal plan mind promises votes",
+    ),
+    (
+        "Room tax",
+        "budget",
+        Some("room-tax"),
+        "hotels guests visitors tourism price",
     ),
     (
         "Pensions of city staff",

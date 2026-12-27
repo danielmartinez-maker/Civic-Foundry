@@ -11,7 +11,7 @@ use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
-    air, attendance, budget, campaign, carbon, climate, difficulty, drought, earthquakes,
+    air, appeals, attendance, budget, campaign, carbon, climate, difficulty, drought, earthquakes,
     emission_tax, escape, flood_insurance, floods, flu, goals, grants, inspections, justice,
     long_illness, opinion, oversight, petitions, protests, reconstruction, referendum, reputation,
     reversals, storms, weather,
@@ -278,6 +278,19 @@ impl App {
         self.show_books();
     }
 
+    fn answer_firms(&mut self, is_promise: bool) {
+        let result = if is_promise {
+            let result = self.city.promise_appeal();
+            result.map(|it| appeals::promised(&it))
+        } else {
+            let result = self.city.decline_appeal();
+            result.map(|it| appeals::declined(&it))
+        };
+        self.tell(result.map_err(|_| appeals::status(&self.city)));
+        self.edited();
+        self.show_panel();
+    }
+
     fn answer_petition(&mut self, is_promise: bool) {
         let result = if is_promise {
             let result = self.city.promise_petition();
@@ -398,6 +411,8 @@ impl App {
             "deny-fraud" => self.answer_scandal(false),
             "promise-petition" => self.answer_petition(true),
             "decline-petition" => self.answer_petition(false),
+            "promise-appeal" => self.answer_firms(true),
+            "decline-appeal" => self.answer_firms(false),
             "talk-with-protesters" => self.answer_protest(true),
             "clear-protest" => self.answer_protest(false),
             _ => return false,

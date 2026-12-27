@@ -178,6 +178,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Names of districts | `city/src/reputation.rs`, `city/src/city/reputation.rs`, `domain/src/reputation.rs`, `game/src/panels/reputation.rs` | None. Only this game has it; see [The name of a district](IDN02_REPUTATION.md) |
 | Clusters of firms | `city/src/economy/clusters.rs`, `game/src/panels/clusters.rs` | None. Only this game has it; see [Clusters of firms](IDN01_CLUSTERS.md) |
 | What a city is known for | `city/src/specialties.rs`, `city/src/city/specialties.rs`, `domain/src/specialties.rs`, `game/src/panels/specialties.rs` | None. Only this game has it; see [What a city is known for](IDN04_SPECIALTIES.md) |
+| Petitions of firms | `city/src/appeals.rs`, `city/src/city/appeals.rs`, `domain/src/appeals.rs`, `game/src/panels/appeals.rs` | None. Only this game has it; see [Petitions of firms](POL04_FIRMS.md) |
 | Rent assistance (only this game has that) | `city/src/rent_assistance.rs`, `city/src/city/rent_assistance.rs`, `city/src/homes.rs`, `domain/src/rent_assistance.rs`, `game/src/panels/rent_assistance.rs` | none |
 | Rent limit (only this game has that) | `city/src/rent_limit.rs`, `city/src/city/rent_limit.rs`, `city/src/homes.rs`, `city/src/projects.rs`, `domain/src/rent_limit.rs`, `game/src/panels/rent_limit.rs` | none |
 | Minimum wage | `city/src/city/minimum_wage.rs`, `city/src/homes.rs`, `domain/src/minimum_wage.rs`, `game/src/panels/minimum_wage.rs` | None. Only this game has it; see [Minimum wages](SOC01_MINIMUM_WAGE.md) |

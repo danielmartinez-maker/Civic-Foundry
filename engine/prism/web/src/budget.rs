@@ -18,7 +18,7 @@ use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
     bonds, budget, elections, emission_tax, flu, inspections, justice, minimum_wage, pensions,
-    profit_tax, rescue, sewage, specialties, subsidies, water,
+    profit_tax, rescue, room_tax, sewage, specialties, subsidies, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -217,6 +217,8 @@ impl App {
         page::set_value("[data-books]", if is_public { PUBLIC } else { "kept" });
         let price = self.city.water_charges().price();
         page::set_value("[data-water-price]", &plain(price));
+        let tax = self.city.hotels().room_tax();
+        page::set_value("[data-room-tax]", &tax.to_string());
         let price = self.city.sewage_charges().price();
         page::set_value("[data-sewage-price]", &plain(price));
         let promoted = specialties::choice(self.city.specialties().promoted());
@@ -272,6 +274,7 @@ impl App {
         let city = &self.city;
         page::write("[data-water-status]", &water::status(city));
         page::write("[data-sewage-status]", &sewage::status(city));
+        page::write("[data-room-tax-status]", &room_tax::status(city));
         page::write("[data-pension-status]", &pensions::status(city));
         page::write("[data-subsidy-status]", &subsidies::status(city));
         page::write("[data-profit-status]", &profit_tax::status(city));
@@ -412,6 +415,8 @@ impl App {
             self.set_parking(field);
         } else if field.has_attribute("data-toll-rate") {
             self.set_toll(field);
+        } else if field.has_attribute("data-room-tax") {
+            self.set_room_tax(field);
         } else if field.has_attribute("data-water-price") {
             self.set_water_price(field);
         } else if field.has_attribute("data-sewage-price") {
@@ -815,6 +820,20 @@ impl App {
             "Cooling centers stay closed."
         };
         self.say(text, Mood::Good);
+    }
+
+    fn set_room_tax(&mut self, field: &Element) {
+        let Ok(tax) = page::value_of(field).parse::<u32>() else {
+            return;
+        };
+        let result = match self.city.set_room_tax(tax) {
+            Err(_) => Err("Room tax rejected"),
+            Ok(()) if tax == 0 => Ok("Guests of hotels pay no tax now.".to_owned()),
+            Ok(()) => Ok(format!("Guests of hotels now pay ${tax} each week.")),
+        };
+        self.edited();
+        self.show_bonds();
+        self.tell(result);
     }
 
     fn set_water_price(&mut self, field: &Element) {

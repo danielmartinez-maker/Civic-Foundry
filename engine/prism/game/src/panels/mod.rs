@@ -1,6 +1,7 @@
 //! Panels as HTML, from `src/ui/`.
 
 pub mod air;
+pub mod appeals;
 pub mod attendance;
 pub mod bonds;
 pub mod budget;
@@ -46,6 +47,7 @@ pub mod rent_limit;
 pub mod reputation;
 pub mod rescue;
 pub mod reversals;
+pub mod room_tax;
 pub mod rows;
 pub mod sewage;
 pub mod specialties;

@@ -228,6 +228,8 @@
 
 **Specialty** — a trade that a city knows well, as many people have worked in it for years.
 
+**Trust of firms** — what founders think of the mayor, from the answers to petitions of firms in the last year.
+
 **Flood insurance** — a monthly premium of the city, for which insurers repair buildings after floods.
 
 **Rebuilding** — repairs by the city of what a flood or an earthquake damaged and nobody insured. Rebuilt buildings can be stronger, so that the next disaster takes less from them.
