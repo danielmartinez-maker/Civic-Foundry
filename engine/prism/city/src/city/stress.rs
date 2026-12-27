@@ -107,10 +107,11 @@ impl City {
     }
 
     /// How many residents clinics have to be ready for. Those under stress and the ill count
-    /// more.
+    /// more, and those whom a family doctor treats do not count.
     pub(super) fn future_patients(&self) -> u64 {
         let stressed = self.stress().0.stressed_people;
-        (self.population + stressed * MORE_PATIENTS + self.extra_patients()) as u64
+        let all = self.population + stressed * MORE_PATIENTS + self.extra_patients();
+        (all * self.family_doctors().left()) as u64
     }
 }
 

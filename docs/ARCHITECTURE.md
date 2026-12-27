@@ -613,6 +613,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 The college in `Training` has a fee. `City` works out who still wants to come, and the settlement gets the upkeep less the fees. See [Tuition fees](EDU02_TUITION.md).
 
+## Family doctors (HLT-01)
+
+`FamilyDoctors` in `engine/prism/city/src/family_doctors.rs` owns whether the city pays them and the share of residents who have one. `City::future_patients` sends fewer patients to clinics by it; beds and waiting stay with `Patients`. See [Family doctors](HLT01_FAMILY_DOCTORS.md).
+
 ## School buses (EDU-06)
 
 `Attendance` in `engine/prism/city/src/attendance.rs` owns whether there are school buses, and the bill for them. `coverage::access` and `coverage::schooling` get from it how long the way to school takes. See [School buses](EDU06_SCHOOL_BUSES.md).

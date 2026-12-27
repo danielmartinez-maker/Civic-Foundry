@@ -60,6 +60,7 @@ use crate::emergencies::EmergencyKind;
 use crate::emission_tax::{EmissionTax, InvalidEmissionTax};
 use crate::evictions::{Evictions, InvalidEvictions};
 use crate::family_allowance::{FamilyAllowance, InvalidFamilyAllowance};
+use crate::family_doctors::{FamilyDoctors, InvalidFamilyDoctors};
 use crate::festivals::{Festivals, InvalidFestivals};
 use crate::field_services::{FieldServices, InvalidFieldServices, Places};
 use crate::flood_insurance::{FloodInsurance, InvalidFloodInsurance};
@@ -178,6 +179,7 @@ mod elections;
 mod emission_tax;
 mod evictions;
 mod family_allowance;
+mod family_doctors;
 mod festivals;
 mod flood_insurance;
 mod floods;
@@ -422,6 +424,8 @@ pub enum CityError {
     StepFree = 80,
     /// More members of groups than there can be, or a field that says nothing.
     Community = 81,
+    /// More residents with a family doctor than there can be, or a field that says nothing.
+    FamilyDoctors = 82,
 }
 
 impl From<P2AError> for CityError {
@@ -850,6 +854,12 @@ impl From<InvalidCommunity> for CityError {
     }
 }
 
+impl From<InvalidFamilyDoctors> for CityError {
+    fn from(_: InvalidFamilyDoctors) -> Self {
+        Self::FamilyDoctors
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1157,6 +1167,7 @@ pub struct City {
     culture: Culture,
     credit_history: CreditHistory,
     advertising: Advertising,
+    family_doctors: FamilyDoctors,
     community: Community,
     step_free: StepFree,
     groundwater: Groundwater,
@@ -1560,6 +1571,7 @@ impl City {
             culture,
             credit_history: CreditHistory::load(saved.credit_history)?,
             advertising: Advertising::load(saved.advertising)?,
+            family_doctors: FamilyDoctors::load(saved.family_doctors)?,
             community: Community::load(saved.community)?,
             step_free: StepFree::load(saved.step_free)?,
             groundwater: Groundwater::load(saved.groundwater)?,
@@ -2549,6 +2561,7 @@ impl City {
                 + self.long_illness.settle()
                 + self.counselors.settle()
                 + self.hearings.settle()
+                + self.settle_family_doctors()
                 + self.settle_groups()
                 + self.settle_step_free()
                 + self.settle_groundwater()

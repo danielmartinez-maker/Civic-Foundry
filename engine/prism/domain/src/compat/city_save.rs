@@ -28,6 +28,7 @@ use crate::emission_tax::SavedEmissionTax;
 use crate::error::P2AError;
 use crate::evictions::SavedEvictions;
 use crate::family_allowance::SavedFamilyAllowance;
+use crate::family_doctors::SavedFamilyDoctors;
 use crate::festivals::SavedFestivals;
 use crate::flood_barriers::SavedFloodBarriers;
 use crate::flood_insurance::SavedFloodInsurance;
@@ -350,6 +351,9 @@ pub struct SavedCity {
     /// Absent if there are no groups of neighbors and the city helps none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub community: Option<SavedCommunity>,
+    /// Absent if nobody has a family doctor and the city pays none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family_doctors: Option<SavedFamilyDoctors>,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1691,6 +1695,7 @@ pub struct ImportedCity {
     pub groundwater: Option<SavedGroundwater>,
     pub step_free: Option<SavedStepFree>,
     pub community: Option<SavedCommunity>,
+    pub family_doctors: Option<SavedFamilyDoctors>,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -2048,6 +2053,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         groundwater: save.groundwater,
         step_free: save.step_free,
         community: save.community,
+        family_doctors: save.family_doctors,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

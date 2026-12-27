@@ -107,6 +107,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Tuition fees.** The `college` in `training` has a `tuition` of 5, 10 or 20 dollars a month, and none if it is free. Any other number makes a save invalid. See [Tuition fees](EDU02_TUITION.md).
 
+<a id="family-doctors"></a>
+
+**Family doctors.** `familyDoctors` has whether the city pays them, `arePaid`, and the `share` of residents who have one, from 0 to 0.9. It is absent if nobody has one and the city pays none. Another share, or a field that says nothing, makes a save invalid. See [Family doctors](HLT01_FAMILY_DOCTORS.md).
+
 <a id="community"></a>
 
 **Groups of neighbors.** `community` has how the city helps them, `support`, which is `rooms` or `staff` and absent for no help, and the share of residents who are `members`, from 0.001 to 1, or 0. It is absent if there are no groups and the city helps none. Another share, or a field that says nothing, makes a save invalid. See [Groups of neighbors](SOC06_COMMUNITY.md).

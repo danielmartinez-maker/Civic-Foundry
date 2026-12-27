@@ -27,6 +27,7 @@ pub mod elections;
 pub mod emission_tax;
 pub mod evictions;
 pub mod family_allowance;
+pub mod family_doctors;
 pub mod finance;
 pub mod flood_insurance;
 pub mod floods;

@@ -19,9 +19,10 @@ use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
     advertising, apprentices, bonds, budget, community, counselors, credit_history, crowds,
-    culture, deadlines, elections, emission_tax, family_allowance, flu, groundwater, hearings,
-    inspections, justice, minimum_wage, park_lights, pensions, profit_tax, recruiting, rescue,
-    room_tax, seasons, sewage, specialties, step_free, subsidies, tariffs, water,
+    culture, deadlines, elections, emission_tax, family_allowance, family_doctors, flu,
+    groundwater, hearings, inspections, justice, minimum_wage, park_lights, pensions, profit_tax,
+    recruiting, rescue, room_tax, seasons, sewage, specialties, step_free, subsidies, tariffs,
+    water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -236,6 +237,11 @@ impl App {
         page::set_value("[data-building-code]", code);
         let support = self.city.community().support();
         page::set_value("[data-community]", community::name(support));
+        let are_paid = self.city.family_doctors().are_paid();
+        page::set_value(
+            "[data-family-doctors]",
+            if are_paid { "paid" } else { "none" },
+        );
         let is_built = self.city.step_free().is_built();
         page::set_value("[data-step-free]", if is_built { "built" } else { "none" });
         let are_held = self.city.hearings().are_held();
@@ -579,6 +585,8 @@ impl App {
             self.fund_culture(field);
         } else if field.has_attribute("data-community") {
             self.support_groups(field);
+        } else if field.has_attribute("data-family-doctors") {
+            self.pay_family_doctors(field);
         } else if field.has_attribute("data-counselors") {
             self.pay_counselors(field);
         } else if field.has_attribute("data-auditors") {
@@ -891,6 +899,14 @@ impl App {
         self.edited();
         self.show_mood();
         self.say(community::chosen(support), Mood::Good);
+    }
+
+    fn pay_family_doctors(&mut self, field: &Element) {
+        let are_paid = page::value_of(field) == "paid";
+        self.city.pay_family_doctors(are_paid);
+        self.edited();
+        self.show_mood();
+        self.say(family_doctors::chosen(are_paid), Mood::Good);
     }
 
     fn pay_counselors(&mut self, field: &Element) {

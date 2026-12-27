@@ -2734,6 +2734,27 @@ def check_community() -> None:
         expect(groups).to_have_value("staff")
 
 
+def check_family_doctors() -> None:
+    """The city pays family doctors, and the save keeps them."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        doctors = page.get_by_test_id("family-doctors")
+        status = page.get_by_test_id("doctors-status")
+        expect(status).to_contain_text("Nobody has a family doctor.")
+        assert "familyDoctors" not in game.save()
+        doctors.select_option("paid")
+        expect(page.locator("#notification")).to_contain_text("The city pays family doctors.")
+        game.step(100)
+        expect(status).to_contain_text("and more each month up to 90%")
+        save = game.save()
+        assert save["familyDoctors"]["arePaid"] is True, save["familyDoctors"]
+        assert save["familyDoctors"]["share"] > 0, save["familyDoctors"]
+        game.load(save)
+        expect(doctors).to_have_value("paid")
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -3109,6 +3130,7 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_family_doctors()
     check_community()
     check_step_free()
     check_wells()

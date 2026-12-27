@@ -268,6 +268,8 @@
 
 **School bus** — a bus of the city that halves the time pupils need to get to school.
 
+**Family doctor** — a doctor who treats many patients of a neighborhood, so that these do not need a clinic.
+
 **Tuition fee** — what a student at the college pays each month.
 
 **Family allowance** — money that families get each month for each child.

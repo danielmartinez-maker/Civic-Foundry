@@ -40,6 +40,7 @@ pub mod emergencies;
 pub mod emission_tax;
 pub mod evictions;
 pub mod family_allowance;
+pub mod family_doctors;
 pub mod festivals;
 pub mod field_services;
 pub mod flood_insurance;
