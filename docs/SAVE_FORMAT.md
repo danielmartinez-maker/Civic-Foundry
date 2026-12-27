@@ -107,6 +107,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Tuition fees.** The `college` in `training` has a `tuition` of 5, 10 or 20 dollars a month, and none if it is free. Any other number makes a save invalid. See [Tuition fees](EDU02_TUITION.md).
 
+<a id="step-free"></a>
+
+**Ramps and lifts.** `stepFree` has whether the city builds and repairs them, `isBuilt`, and the share of the city that is `done`, from 0 to 1. It is absent if there are none and the city builds none. Another share, or a field that says nothing, makes a save invalid. See [Ramps and lifts](SOC03_STEP_FREE.md).
+
 <a id="groundwater"></a>
 
 **Ground water.** `groundwater` has whether water plants pump it, `hasWells`, and the `level` from 0 to 1. It is absent if the ground is full and nobody pumps. Another level, or a field that says nothing, makes a save invalid. See [Ground water](ENV03_GROUNDWATER.md).

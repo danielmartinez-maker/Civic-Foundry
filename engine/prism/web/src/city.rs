@@ -16,7 +16,7 @@ use prism_game::panels::{
     deadlines, difficulty, drought, earthquakes, emission_tax, escape, flood_insurance, floods,
     flu, goals, grants, groundwater, hearings, inspections, justice, long_illness, opinion,
     oversight, park_lights, petitions, protests, reconstruction, referendum, reputation, reversals,
-    storms, weather,
+    step_free, storms, weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -201,6 +201,7 @@ impl App {
             "[data-park-lights-status]",
             &park_lights::status(&self.city),
         );
+        page::write("[data-step-free-status]", &step_free::status(&self.city));
         page::write("[data-culture-status]", &culture::status(&self.city));
         page::write_html("[data-traditions]", &culture::html(&self.city));
         page::write("[data-counselors-status]", &counselors::status(&self.city));

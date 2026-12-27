@@ -114,6 +114,7 @@ pub mod shelters;
 pub mod signals;
 pub mod specialties;
 pub mod stadium;
+pub mod step_free;
 pub mod storms;
 pub mod stress;
 pub mod subsidies;
