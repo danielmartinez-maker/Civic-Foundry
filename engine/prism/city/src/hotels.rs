@@ -302,6 +302,8 @@ pub struct Interest {
     pub comfort: f64,
     /// The tax on each guest, in dollars.
     pub room_tax: u32,
+    /// How many come in this season, compared with the whole year.
+    pub season: f64,
 }
 
 impl Interest {
@@ -314,7 +316,8 @@ impl Interest {
             + self.festival
             + self.matches
             + self.heritage;
-        (PER_SIGHT * sights * clamp01(self.comfort) * willingness(self.room_tax)).floor() as u32
+        let visitors = PER_SIGHT * sights * clamp01(self.comfort) * willingness(self.room_tax);
+        (visitors * self.season).floor() as u32
     }
 }
 
@@ -400,6 +403,7 @@ mod tests {
             heritage: 0.0,
             comfort: 0.5,
             room_tax: USUAL_TAX,
+            season: 1.0,
         };
         assert_eq!(usual.visitors(), 9);
         assert_eq!(Interest { parks: 4, ..usual }.visitors(), 18);

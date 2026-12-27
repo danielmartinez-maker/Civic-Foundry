@@ -18,8 +18,8 @@ use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
     bonds, budget, counselors, elections, emission_tax, flu, hearings, inspections, justice,
-    minimum_wage, pensions, profit_tax, rescue, room_tax, sewage, specialties, subsidies, tariffs,
-    water,
+    minimum_wage, pensions, profit_tax, rescue, room_tax, seasons, sewage, specialties, subsidies,
+    tariffs, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -214,6 +214,11 @@ impl App {
         page::set_value("[data-checkups]", if is_offered { OFFERED } else { "none" });
         let are_held = self.city.hearings().are_held();
         page::set_value("[data-hearings]", if are_held { "held" } else { "none" });
+        let is_held = self.city.has_winter_market();
+        page::set_value(
+            "[data-winter-market]",
+            if is_held { "held" } else { "none" },
+        );
         let are_paid = self.city.counselors().is_paid();
         page::set_value("[data-counselors]", if are_paid { OFFERED } else { "none" });
         let is_public = self.city.press().is_public();
@@ -286,6 +291,8 @@ impl App {
         page::write("[data-sewage-status]", &sewage::status(city));
         page::write("[data-sewage-tariffs]", &tariffs::of_sewage(city));
         page::write("[data-room-tax-status]", &room_tax::status(city));
+        page::write_html("[data-seasons]", &seasons::html(city));
+        page::write("[data-winter-market-status]", &seasons::market(city));
         page::write("[data-pension-status]", &pensions::status(city));
         page::write("[data-subsidy-status]", &subsidies::status(city));
         page::write("[data-profit-status]", &profit_tax::status(city));
@@ -493,6 +500,8 @@ impl App {
             self.set_checkups(field);
         } else if field.has_attribute("data-hearings") {
             self.hold_hearings(field);
+        } else if field.has_attribute("data-winter-market") {
+            self.hold_winter_market(field);
         } else if field.has_attribute("data-counselors") {
             self.pay_counselors(field);
         } else if field.has_attribute("data-auditors") {
@@ -681,6 +690,14 @@ impl App {
         self.edited();
         self.show_mood();
         self.say(hearings::chosen(are_held), Mood::Good);
+    }
+
+    fn hold_winter_market(&mut self, field: &Element) {
+        let is_held = page::value_of(field) == "held";
+        self.city.hold_winter_market(is_held);
+        self.edited();
+        self.show_bonds();
+        self.say(seasons::chosen(is_held), Mood::Good);
     }
 
     fn pay_counselors(&mut self, field: &Element) {

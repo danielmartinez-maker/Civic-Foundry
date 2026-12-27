@@ -312,6 +312,9 @@ pub struct SavedCity {
     /// Absent if the college never did any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub research: Option<SavedResearch>,
+    /// Whether the city holds a market each winter. Absent if not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub winter_market: bool,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1643,6 +1646,7 @@ pub struct ImportedCity {
     pub chronicle: Option<SavedChronicle>,
     pub hearings: Option<SavedHearings>,
     pub research: Option<SavedResearch>,
+    pub winter_market: bool,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -1990,6 +1994,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         chronicle: save.chronicle,
         hearings: save.hearings,
         research: save.research,
+        winter_market: save.winter_market,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

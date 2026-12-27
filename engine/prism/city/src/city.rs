@@ -203,6 +203,7 @@ mod rescue;
 mod research;
 mod reversals;
 mod saving;
+mod seasons;
 mod sewage_charges;
 mod shelters;
 pub mod sights;
@@ -1067,6 +1068,8 @@ pub struct City {
     chronicle: Chronicle,
     hearings: Hearings,
     research: Research,
+    /// Whether the city holds a market each winter.
+    winter_market: bool,
     specialties: Specialties,
     pensions: Pensions,
     reputations: Reputations,
@@ -1457,6 +1460,7 @@ impl City {
             chronicle,
             hearings,
             research,
+            winter_market: saved.winter_market,
             specialties,
             pensions,
             reputations,
@@ -2426,6 +2430,7 @@ impl City {
                 + self.subsidies.settle()
                 + self.settle_specialties()
                 + self.research.pass_month()
+                + self.market_cost()
                 + self.reconstruction.settle()
                 + self.rent_assistance.settle()
                 + self.stadium_upkeep()

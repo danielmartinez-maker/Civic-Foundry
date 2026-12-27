@@ -238,6 +238,8 @@
 
 **Knowledge** — what researchers at the college found out, from 0 to 1. It grows and fades slowly, and factories make more with it.
 
+**Winter market** — a market that the city holds each winter, so that more visitors want to come in the quiet months.
+
 **Flood insurance** — a monthly premium of the city, for which insurers repair buildings after floods.
 
 **Rebuilding** — repairs by the city of what a flood or an earthquake damaged and nobody insured. Rebuilt buildings can be stronger, so that the next disaster takes less from them.

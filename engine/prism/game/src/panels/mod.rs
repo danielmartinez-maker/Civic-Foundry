@@ -52,6 +52,7 @@ pub mod rescue;
 pub mod reversals;
 pub mod room_tax;
 pub mod rows;
+pub mod seasons;
 pub mod sewage;
 pub mod specialties;
 pub mod storms;

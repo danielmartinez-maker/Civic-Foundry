@@ -95,6 +95,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Long-term illness.** `longIllness` has `buildings`, with the place `x` and `y` of each residential building and the share `ill` of its residents, from 0 to 1. `lostWork` is the share of all work that was not done because of it at the end of the last month, from 0 to 1. `checkups` is there if the city pays for them, and `owed` has the dollars for them that it has not paid yet. A save is invalid if a place is not on land, a place comes twice, a share is not from 0 to 1, or `owed` is not a number or below 0. Without the field, 5% of all residents are ill until the next month ends. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+<a id="winter-market"></a>
+
+**Winter market.** `winterMarket` is `true` if the city holds a market each winter, and absent if not. See [Seasons](TOU04_SEASONS.md).
+
 <a id="research"></a>
 
 **Research.** `research` has the `effort` (`small`, `large` or `leading`; absent for none) and the `knowledge`, which is 0 or from 0.001 to 1. An effort without a college, other numbers, or a field with neither effort nor knowledge make a save invalid. See [Research](EDU03_RESEARCH.md).

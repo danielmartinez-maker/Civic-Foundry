@@ -97,6 +97,7 @@ pub mod road_groups;
 pub mod roads;
 pub mod routes;
 pub mod routing;
+pub mod seasons;
 pub mod service_demand;
 pub mod service_reports;
 pub mod services;

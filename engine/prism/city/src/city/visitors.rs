@@ -11,6 +11,7 @@ use crate::hotels::{
 };
 use crate::parks::within;
 use crate::planner::{Mover, Planner, Start};
+use crate::seasons::{appeal, season_at};
 use crate::traffic::{Purpose, Trip};
 use crate::zones::ZoneKind;
 
@@ -69,6 +70,7 @@ impl City {
             heritage: self.heritage.sights(),
             comfort: clamp01(self.supply.ratio()) * clamp01(self.person_accessibility()),
             room_tax: self.hotels.room_tax(),
+            season: appeal(season_at(self.tick), self.winter_market),
         }
     }
 

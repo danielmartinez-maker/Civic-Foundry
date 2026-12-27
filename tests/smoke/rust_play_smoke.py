@@ -2419,6 +2419,28 @@ def check_hearings() -> None:
         assert "hearings" not in game.save()
 
 
+def check_seasons() -> None:
+    """Visitors come by season, and a winter market draws more."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-budget").click()
+        market = page.get_by_test_id("winter-market")
+        status = page.get_by_test_id("winter-market-status")
+        expect(page.get_by_test_id("seasons")).to_contain_text("Winter, now")
+        expect(status).to_contain_text("A market would cost $1,200")
+        assert "winterMarket" not in game.save()
+        market.select_option("held")
+        expect(page.locator("#notification")).to_contain_text("a market each winter")
+        expect(status).to_contain_text("The market costs $1,200")
+        save = game.save()
+        assert save["winterMarket"] is True
+        game.load(save)
+        expect(market).to_have_value("held")
+        market.select_option("none")
+        assert "winterMarket" not in game.save()
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -2793,6 +2815,7 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_seasons()
     check_hearings()
     check_chronicle()
     check_clusters()
