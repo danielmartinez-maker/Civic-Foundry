@@ -12,6 +12,16 @@ pub enum Project {
     Parks,
 }
 
+/// What the mayor asked the region for.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Ask {
+    /// More money, for more.
+    Money,
+    /// More time, for less money.
+    Time,
+}
+
 /// The numbers are not checked here.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub struct SavedGrant {
@@ -22,6 +32,9 @@ pub struct SavedGrant {
     pub amount: f64,
     /// The tick when an offer ends, or by when the city has to be done.
     pub until: u64,
+    /// Absent if it is the first offer of the region.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<Ask>,
 }
 
 /// How the last grant that the mayor accepted ended.

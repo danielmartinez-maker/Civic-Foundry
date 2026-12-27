@@ -2,7 +2,7 @@
 //! Half of it comes when the mayor accepts, the rest when the city has done it in time.
 //! If it has not, it pays the first half back.
 
-pub use prism_domain::grants::Project;
+pub use prism_domain::grants::{Ask, Project};
 use prism_domain::grants::{SavedGrant, SavedGrantResult, SavedGrants};
 
 use crate::treasury::Treasury;
@@ -33,6 +33,15 @@ const TICKS_PER_MONTH: u64 = 50;
 const BASE_AMOUNT: f64 = 10_000.0;
 const PER_RESIDENT: f64 = 40.0;
 const MOST: f64 = 250_000.0;
+/// How much more the region pays if the mayor asks for more, and how much more of the way
+/// the city then has to go.
+const MORE_MONEY: f64 = 1.3;
+const FURTHER: f64 = 1.5;
+/// The region never asks for all.
+const HIGHEST_TARGET: f64 = 0.99;
+/// What is left of the money if the mayor asks for time, and how long the city then has.
+const FOR_TIME: f64 = 0.8;
+const MORE_TICKS: u64 = 900;
 /// A city that lacks less than this lacks nothing.
 const LEAST_GAP: f64 = 0.05;
 
@@ -43,6 +52,16 @@ pub struct InvalidGrants;
 /// The mayor cannot accept what nobody offers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NoOffer;
+
+/// Why the region does not change its offer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BargainRefusal {
+    NoOffer,
+    /// It changes each offer once.
+    Again,
+    /// It gives no more money to a city that failed the last time.
+    Failed,
+}
 
 /// How well a city does what the region pays for, in the order of `PROJECTS`.
 pub type Standing = [f64; 4];
@@ -55,12 +74,46 @@ pub struct Grant {
     pub amount: f64,
     /// The tick when an offer ends, or by when the city has to be done.
     pub until: u64,
+    /// What the mayor asked for, if the offer was changed.
+    pub asked: Option<Ask>,
 }
 
 impl Grant {
     /// What the region pays at once. It pays as much again at the end.
     pub fn half(&self) -> f64 {
         self.amount / 2.0
+    }
+
+    /// How long the city has from the day when the mayor accepts.
+    pub fn ticks(&self) -> u64 {
+        if self.asked == Some(Ask::Time) {
+            MORE_TICKS
+        } else {
+            PROJECT_TICKS
+        }
+    }
+
+    /// What the region offers instead, if the city is at `now`.
+    pub fn changed(&self, ask: Ask, now: f64) -> Self {
+        let whole = |amount: f64| (amount / 1_000.0).round() * 1_000.0;
+        match ask {
+            Ask::Money => {
+                let target = now + (self.target - now) * FURTHER;
+                // Whole percents, and at least one more.
+                let target = f64::max((target * 100.0 - 1e-6).ceil() / 100.0, self.target + 0.01);
+                Self {
+                    target: f64::min(target, HIGHEST_TARGET),
+                    amount: whole(self.amount * MORE_MONEY),
+                    asked: Some(ask),
+                    ..*self
+                }
+            }
+            Ask::Time => Self {
+                amount: whole(self.amount * FOR_TIME),
+                asked: Some(ask),
+                ..*self
+            },
+        }
     }
 }
 
@@ -109,11 +162,17 @@ fn load_grant(saved: SavedGrant, tick: u64, latest: u64) -> Result<Grant, Invali
         target,
         amount,
         until,
+        asked,
     } = saved;
+    let (highest, most) = if asked == Some(Ask::Money) {
+        (HIGHEST_TARGET, MOST * MORE_MONEY)
+    } else {
+        (enough(project), MOST)
+    };
     let is_possible = target > 0.0
-        && target <= enough(project)
+        && target <= highest
         && amount > 0.0
-        && amount <= MOST
+        && amount <= most
         && until > tick
         && until <= latest
         && until.is_multiple_of(TICKS_PER_MONTH);
@@ -123,6 +182,7 @@ fn load_grant(saved: SavedGrant, tick: u64, latest: u64) -> Result<Grant, Invali
             target,
             amount,
             until,
+            asked,
         })
         .ok_or(InvalidGrants)
 }
@@ -133,12 +193,14 @@ fn save_grant(grant: Grant) -> SavedGrant {
         target,
         amount,
         until,
+        asked,
     } = grant;
     SavedGrant {
         project,
         target,
         amount,
         until,
+        asked,
     }
 }
 
@@ -166,6 +228,7 @@ fn offer(tick: u64, residents: f64, standing: Standing, last: Option<Project>) -
         target: f64::min(target, enough(project)),
         amount: f64::min((amount / 1_000.0).round() * 1_000.0, MOST),
         until: tick + OFFER_TICKS,
+        asked: None,
     })
 }
 
@@ -181,9 +244,16 @@ impl Grants {
             (None, None, None) => Stage::None,
             (Some(it), None, None) => Stage::Offered(load_grant(it, tick, tick + OFFER_TICKS)?),
             (None, Some(it), None) => {
-                Stage::Accepted(load_grant(it, tick, end_of_month(tick + PROJECT_TICKS))?)
+                let ticks = if it.asked == Some(Ask::Time) {
+                    MORE_TICKS
+                } else {
+                    PROJECT_TICKS
+                };
+                Stage::Accepted(load_grant(it, tick, end_of_month(tick + ticks))?)
             }
-            (None, None, Some(owed)) if owed > 0.0 && owed <= MOST / 2.0 => Stage::Owing(owed),
+            (None, None, Some(owed)) if owed > 0.0 && owed <= MOST * MORE_MONEY / 2.0 => {
+                Stage::Owing(owed)
+            }
             _ => return Err(InvalidGrants),
         };
         if last.is_some_and(|it| it.tick > tick) {
@@ -224,13 +294,34 @@ impl Grants {
         self.last
     }
 
+    /// Whether the region would change its offer.
+    pub fn can_ask(&self, ask: Ask) -> Result<Grant, BargainRefusal> {
+        let Stage::Offered(offer) = self.stage else {
+            return Err(BargainRefusal::NoOffer);
+        };
+        if offer.asked.is_some() {
+            return Err(BargainRefusal::Again);
+        }
+        if ask == Ask::Money && self.last.is_some_and(|it| !it.is_done) {
+            return Err(BargainRefusal::Failed);
+        }
+        Ok(offer)
+    }
+
+    /// Changes the offer. The city is at `now`.
+    pub(crate) fn bargain(&mut self, ask: Ask, now: f64) -> Result<Grant, BargainRefusal> {
+        let offer = self.can_ask(ask)?.changed(ask, now);
+        self.stage = Stage::Offered(offer);
+        Ok(offer)
+    }
+
     /// Takes the offer, and the first half of the money.
     pub(crate) fn accept(&mut self, tick: u64, treasury: &mut Treasury) -> Result<Grant, NoOffer> {
         let Stage::Offered(offer) = self.stage else {
             return Err(NoOffer);
         };
         let grant = Grant {
-            until: end_of_month(tick + PROJECT_TICKS),
+            until: end_of_month(tick + offer.ticks()),
             ..offer
         };
         treasury.credit(grant.half(), FIRST_PART.to_owned());
@@ -338,6 +429,7 @@ mod tests {
             target: 0.3,
             amount: 18_000.0,
             until: 400,
+            asked: None,
         };
         assert_eq!(*grants.stage(), Stage::Offered(offer));
         assert_eq!(money.balance(), 1_000.0);
@@ -490,7 +582,7 @@ mod tests {
         }
         let late = serde_json::json!({ "offer": grant(0.3, 18_000.0, 250) });
         assert_eq!(load(late), refused, "an offer that stands too long");
-        for owed in [0.0, -1.0, 125_001.0] {
+        for owed in [0.0, -1.0, 162_501.0] {
             assert_eq!(load(serde_json::json!({ "owed": owed })), refused);
         }
         let two = serde_json::json!({ "offer": good, "accepted": good });
@@ -498,5 +590,84 @@ mod tests {
         let last = |tick: u64| serde_json::json!({ "last": { "project": "work", "tick": tick, "isDone": true } });
         assert_eq!(load(last(tick)), Ok(()));
         assert_eq!(load(last(tick + 1)), refused, "in the future");
+    }
+
+    fn first_offer() -> Grant {
+        Grant {
+            project: Project::Parks,
+            target: 0.4,
+            amount: 20_000.0,
+            until: 400,
+            asked: None,
+        }
+    }
+
+    fn with(stage: Stage) -> Grants {
+        Grants { stage, last: None }
+    }
+
+    #[test]
+    fn the_mayor_can_ask_once_for_money_or_time() {
+        let mut more = with(Stage::Offered(first_offer()));
+        let offer = more.bargain(Ask::Money, 0.2).unwrap();
+        assert_eq!(
+            (offer.target, offer.amount, offer.until),
+            (0.5, 26_000.0, 400)
+        );
+        assert_eq!(more.bargain(Ask::Time, 0.2), Err(BargainRefusal::Again));
+        let mut longer = with(Stage::Offered(first_offer()));
+        let offer = longer.bargain(Ask::Time, 0.2).unwrap();
+        assert_eq!((offer.target, offer.amount), (0.4, 16_000.0));
+        assert_eq!((first_offer().ticks(), offer.ticks()), (600, 900));
+        // Where the city has nearly done it, the region still wants more for more.
+        assert!(first_offer().changed(Ask::Money, 0.4).target > 0.4);
+        assert_eq!(
+            with(Stage::None).bargain(Ask::Time, 0.2),
+            Err(BargainRefusal::NoOffer)
+        );
+    }
+
+    #[test]
+    fn a_city_that_failed_gets_time_but_no_more_money() {
+        let mut grants = with(Stage::Offered(first_offer()));
+        grants.last = Some(Outcome {
+            project: Project::Work,
+            tick: 100,
+            is_done: false,
+        });
+        let before = grants.clone();
+        assert_eq!(grants.bargain(Ask::Money, 0.2), Err(BargainRefusal::Failed));
+        assert_eq!(grants, before);
+        assert!(grants.bargain(Ask::Time, 0.2).is_ok());
+    }
+
+    #[test]
+    fn saves_keep_what_the_mayor_asked_for() {
+        for ask in [Ask::Money, Ask::Time] {
+            let grants = with(Stage::Offered(first_offer().changed(ask, 0.38)));
+            assert_eq!(Grants::load(grants.saved(), 350), Ok(grants));
+        }
+        // Only those who asked for it have more than a year.
+        let late = |asked| {
+            let grant = Grant {
+                until: 1_200,
+                asked,
+                ..first_offer()
+            };
+            Grants::load(with(Stage::Accepted(grant)).saved(), 350)
+        };
+        assert!(late(Some(Ask::Time)).is_ok());
+        assert_eq!(late(None), Err(InvalidGrants));
+        assert_eq!(late(Some(Ask::Money)), Err(InvalidGrants));
+        let high = |asked| {
+            let grant = Grant {
+                target: 0.7,
+                asked,
+                ..first_offer()
+            };
+            Grants::load(with(Stage::Offered(grant)).saved(), 350)
+        };
+        assert!(high(Some(Ask::Money)).is_ok());
+        assert_eq!(high(None), Err(InvalidGrants));
     }
 }

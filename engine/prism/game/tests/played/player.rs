@@ -8,6 +8,7 @@ use prism_city::culture::FUNDINGS;
 use prism_city::economy::names::Number;
 use prism_city::evictions::Rule;
 use prism_city::festivals::{PRICES, days};
+use prism_city::grants::Ask;
 use prism_city::homes::MinimumWage;
 use prism_city::hotels::HOTELS;
 use prism_city::inspections::{Strictness, Visits};
@@ -37,7 +38,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 69] = [
+const EDITS: [(&str, Edit); 70] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -68,6 +69,7 @@ const EDITS: [(&str, Edit); 69] = [
     ("research", fund_research),
     ("winter market", hold_winter_market),
     ("culture", fund_culture),
+    ("bargain", bargain),
     ("advertising", advertise),
     ("laboratory", run_laboratory),
     ("sentence", choose_sentence),
@@ -441,6 +443,11 @@ fn advertise(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let reach = pick(random, &REACHES).ok_or("no reach")?;
     city.advertise(reach);
     Ok(())
+}
+
+fn bargain(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let ask = pick(random, &[Ask::Money, Ask::Time]).ok_or("no ask")?;
+    city.bargain(ask).map(|_| ()).map_err(refusal)
 }
 
 fn offer_checkups(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {

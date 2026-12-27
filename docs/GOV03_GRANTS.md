@@ -13,6 +13,8 @@ The region helps cities that lack something. Every 300 ticks, half a year, it lo
 
 **What the mayor does.** Accepting pays half of the amount at once. The city then has 600 ticks, a year, up to the end of the month. At the end of each month the region looks. As soon as the city has reached the target, it pays the other half. The money is the city's to spend as it likes.
 
+**Another offer.** The mayor can ask once for [more money or more time](POL07_BARGAINING.md).
+
 **If it is not done in time.** The city pays the first half back at once. If it has too little cash, it pays what it has, and the rest at the end of each month as it can. Until that is paid, the region offers nothing new. There is no interest.
 
 **What players see.** The City panel says what the region offers, where the city stands and how much time is left, and has the button to accept. News tell of an offer, and players can mute that. A message tells how a grant ended. The cash statement has grants under capital receipts, and what is paid back too. They are not part of the monthly settlement, so they do not change what lenders think of the city.
@@ -21,4 +23,4 @@ The region helps cities that lack something. Every 300 ticks, half a year, it lo
 
 **Saves.** An optional field, without a new format. See [the save format](SAVE_FORMAT.md#grants).
 
-**Not there yet.** The mayor cannot apply for grants, choose the project or bargain. A city has one grant at a time. There are no grants for homes, transit, schools or roads, no regular transfers from the region, and no other governments to deal with.
+**Not there yet.** The mayor cannot apply for grants or choose the project. A city has one grant at a time. There are no grants for homes, transit, schools or roads, no regular transfers from the region, and no other governments to deal with.

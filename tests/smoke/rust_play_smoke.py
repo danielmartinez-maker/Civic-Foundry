@@ -420,6 +420,15 @@ def check_grants() -> None:
         expect(accept).to_be_hidden()
         game.step(300 - game.save()["clock"]["tick"])
         expect(status).to_contain_text("The region offers $17,000 for parks nearby")
+        bargain = page.get_by_test_id("bargain")
+        expect(bargain).to_contain_text("If you ask for more money, it pays $22,000")
+        offered = game.save()
+        page.locator('[data-action="ask-money"]').click()
+        expect(page.locator("#notification")).to_contain_text("The region now offers $22,000")
+        expect(status).to_contain_text("The region offers $22,000")
+        expect(page.locator('[data-action="ask-time"]')).to_be_hidden()
+        assert game.save()["grants"]["offer"]["asked"] == "money"
+        game.load(offered)
         cash = game.save()["treasury"]["balance"]
         accept.click()
         expect(page.locator("#notification")).to_contain_text("The city got $8,500 for parks.")

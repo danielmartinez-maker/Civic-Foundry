@@ -1,7 +1,9 @@
 //! What the region offers the city, and how the city gets on with it.
 
 use prism_city::city::City;
-use prism_city::grants::{Grant, LEAST_RESIDENTS, PROJECT_TICKS, Project, Stage, TICKS_PER_OFFER};
+use prism_city::grants::{
+    Ask, BargainRefusal, Grant, LEAST_RESIDENTS, Project, Stage, TICKS_PER_OFFER,
+};
 
 use super::elections::months;
 use super::rows::{money, percent};
@@ -40,7 +42,7 @@ pub fn status(city: &City) -> String {
             "The region offers {} for {}. The city has {} for it, and is at {} now. Half of the money comes when you accept, the rest when it is done. If it is not done in time, the city pays the first half back. The offer stands for {}.",
             money(grant.amount),
             aim(grant.project, grant.target),
-            months(PROJECT_TICKS),
+            months(grant.ticks()),
             now(city, grant),
             left(grant.until)
         ),
@@ -72,6 +74,58 @@ pub fn status(city: &City) -> String {
             )
         }
     }
+}
+
+/// What the mayor can ask for, or why not. Empty if there is no offer.
+pub fn bargain(city: &City) -> String {
+    let Stage::Offered(offer) = city.grants().stage() else {
+        return String::new();
+    };
+    if offer.asked.is_some() {
+        return "The region has changed this offer once, and does not do it again.".to_owned();
+    }
+    let money_text = match city.grant_after(Ask::Money) {
+        Ok(it) => format!(
+            "If you ask for more money, it pays {} for {}.",
+            money(it.amount),
+            aim(it.project, it.target)
+        ),
+        Err(refusal) => why_not(refusal).to_owned(),
+    };
+    let time_text = match city.grant_after(Ask::Time) {
+        Ok(it) => format!(
+            "If you ask for more time, the city has {}, and gets {}.",
+            months(it.ticks()),
+            money(it.amount)
+        ),
+        Err(refusal) => why_not(refusal).to_owned(),
+    };
+    format!("The region changes an offer once. {money_text} {time_text}")
+}
+
+pub fn why_not(refusal: BargainRefusal) -> &'static str {
+    match refusal {
+        BargainRefusal::NoOffer => "The region offers nothing now.",
+        BargainRefusal::Again => "The region changes an offer only once.",
+        BargainRefusal::Failed => {
+            "It gives no more money, because the city did not do what the last grant was for."
+        }
+    }
+}
+
+/// Whether the mayor can ask for this.
+pub fn can_ask(city: &City, ask: Ask) -> bool {
+    city.grants().can_ask(ask).is_ok()
+}
+
+/// What the player reads after the region changed its offer.
+pub fn changed(grant: &Grant) -> String {
+    format!(
+        "The region now offers {} for {}, within {}.",
+        money(grant.amount),
+        aim(grant.project, grant.target),
+        months(grant.ticks())
+    )
 }
 
 pub fn is_offered(city: &City) -> bool {
@@ -188,5 +242,35 @@ mod tests {
             "{}",
             unclassified(&city)
         );
+    }
+
+    #[test]
+    fn players_read_both_offers_before_they_ask() {
+        let mut city = City::living().ok().unwrap();
+        assert_eq!(bargain(&city), "");
+        while !is_offered(&city) {
+            city.step().ok().unwrap();
+            assert!(city.tick < 2_000, "no offer");
+        }
+        let text = bargain(&city);
+        assert!(
+            text.contains("If you ask for more money, it pays $"),
+            "{text}"
+        );
+        assert!(
+            text.contains("If you ask for more time, the city has "),
+            "{text}"
+        );
+        let expected = city.grant_after(Ask::Time).unwrap();
+        let mut asked = city.clone();
+        assert_eq!(asked.bargain(Ask::Time), Ok(expected));
+        assert!(changed(&expected).starts_with("The region now offers $"));
+        assert!(bargain(&asked).contains("does not do it again"));
+        assert!(!can_ask(&asked, Ask::Money) && can_ask(&city, Ask::Money));
+        let before = city.treasury.balance();
+        city.bargain(Ask::Money).unwrap();
+        let grant = city.accept_grant().unwrap();
+        assert_eq!(city.treasury.balance() - before, grant.half());
+        assert_eq!(bargain(&city), "");
     }
 }

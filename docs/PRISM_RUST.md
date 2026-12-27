@@ -189,6 +189,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Credit history | `city/src/credit_history.rs`, `city/src/city/credit_history.rs`, `domain/src/credit_history.rs`, `game/src/panels/credit_history.rs` | None. Only this game has it; see [Credit history](GOV05_CREDIT_HISTORY.md) |
 | Early warning of the flu | `city/src/flu.rs`, `city/src/city/flu.rs`, `game/src/panels/flu.rs` | None. Only this game has it; see [Early warning](HLT06_EARLY_WARNING.md) |
 | Advertising for the city | `city/src/advertising.rs`, `city/src/city/advertising.rs`, `domain/src/advertising.rs`, `game/src/panels/advertising.rs` | None. Only this game has it; see [Advertising](IDN03_ADVERTISING.md) |
+| Bargaining with the region | `city/src/grants.rs`, `city/src/city/grants.rs`, `game/src/panels/grants.rs` | None. Only this game has it; see [Bargaining](POL07_BARGAINING.md) |
 | Rent assistance (only this game has that) | `city/src/rent_assistance.rs`, `city/src/city/rent_assistance.rs`, `city/src/homes.rs`, `domain/src/rent_assistance.rs`, `game/src/panels/rent_assistance.rs` | none |
 | Rent limit (only this game has that) | `city/src/rent_limit.rs`, `city/src/city/rent_limit.rs`, `city/src/homes.rs`, `city/src/projects.rs`, `domain/src/rent_limit.rs`, `game/src/panels/rent_limit.rs` | none |
 | Minimum wage | `city/src/city/minimum_wage.rs`, `city/src/homes.rs`, `domain/src/minimum_wage.rs`, `game/src/panels/minimum_wage.rs` | None. Only this game has it; see [Minimum wages](SOC01_MINIMUM_WAGE.md) |

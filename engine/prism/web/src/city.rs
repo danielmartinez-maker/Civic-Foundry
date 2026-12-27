@@ -4,6 +4,7 @@
 use prism_city::city::City;
 use prism_city::city::sights::StormTest;
 use prism_city::difficulty::Difficulty;
+use prism_city::grants::Ask;
 use prism_city::maps::{VALLEY_ROAD, VALLEY_ROAD_END};
 use prism_city::opinion::Concern;
 use prism_city::referendums::Question;
@@ -41,6 +42,11 @@ const STORM: &str = r#"[data-testid="storm-surface-result"]"#;
 const JOIN_AGREEMENT: &str = r#"[data-action="join-agreement"]"#;
 const LEAVE_AGREEMENT: &str = r#"[data-action="leave-agreement"]"#;
 const ACCEPT_GRANT: &str = r#"[data-action="accept-grant"]"#;
+/// Those that ask the region for a better offer.
+const ASKS: [(Ask, &str); 2] = [
+    (Ask::Money, r#"[data-action="ask-money"]"#),
+    (Ask::Time, r#"[data-action="ask-time"]"#),
+];
 const SCANDAL_ANSWERS: &str = "[data-scandal-answers]";
 const PETITION_ANSWERS: &str = "[data-petition-answers]";
 const PROTEST_ANSWERS: &str = "[data-protest-answers]";
@@ -142,6 +148,10 @@ impl App {
         self.show_carbon();
         page::write("[data-grants]", &grants::status(&self.city));
         page::set_hidden(ACCEPT_GRANT, !grants::is_offered(&self.city));
+        page::write("[data-bargain]", &grants::bargain(&self.city));
+        for (ask, button) in ASKS {
+            page::set_hidden(button, !grants::can_ask(&self.city, ask));
+        }
         page::write("[data-oversight]", &oversight::status(&self.city));
         page::write("[data-reversals]", &reversals::status(&self.city));
         page::write("[data-scandal]", &oversight::scandal(&self.city));
@@ -273,6 +283,12 @@ impl App {
         if is_done {
             page::focus(next);
         }
+    }
+
+    fn bargain(&mut self, ask: Ask) {
+        let result = self.city.bargain(ask);
+        let result = result.map(|grant| grants::changed(&grant));
+        self.tell(result.map_err(|it| grants::why_not(it).to_owned()));
     }
 
     fn accept_grant(&mut self) {
@@ -411,6 +427,8 @@ impl App {
             "start-campaign" => self.start_campaign(),
             "call-referendum" => self.call_referendum(),
             "accept-grant" => self.accept_grant(),
+            "ask-money" => self.bargain(Ask::Money),
+            "ask-time" => self.bargain(Ask::Time),
             "join-agreement" => self.change_agreement(true),
             "leave-agreement" => self.change_agreement(false),
             "admit-fraud" => self.answer_scandal(true),

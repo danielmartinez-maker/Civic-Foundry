@@ -248,6 +248,8 @@
 
 **Advertising** — tells people outside what the city is known for, so that more of them visit it.
 
+**Bargaining** — asking the region once to change the offer of a grant: more money for more, or more time for less.
+
 **Flood insurance** — a monthly premium of the city, for which insurers repair buildings after floods.
 
 **Rebuilding** — repairs by the city of what a flood or an earthquake damaged and nobody insured. Rebuilt buildings can be stronger, so that the next disaster takes less from them.

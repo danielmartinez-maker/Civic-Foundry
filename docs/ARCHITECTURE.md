@@ -601,6 +601,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `LongIllness` in `engine/prism/city/src/long_illness.rs` owns the share of residents in each building who are ill for long, whether the city pays for check-ups, and what it owes for them. `City::follow_illness` brings it the air, stress, parks and doctors of each home at the end of a month; those stay with their own systems. `City::attendance` and `City::future_patients` read it. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+## Bargaining with the region (POL-07)
+
+`Grants` in `engine/prism/city/src/grants.rs` also owns whether the region changed its offer, and by which rules it does. See [Bargaining](POL07_BARGAINING.md).
+
 ## Advertising for the city (IDN-03)
 
 `Advertising` in `engine/prism/city/src/advertising.rs` owns where the city advertises and how many have heard of it. `City::interest` reads it together with what `Specialties` knows. See [Advertising](IDN03_ADVERTISING.md).
