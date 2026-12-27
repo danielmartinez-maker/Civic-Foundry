@@ -200,6 +200,16 @@
             <button class="action-btn" type="button" data-action="clear-protest">Send the police</button>
           </div>
         </section>
+        <section class="economy-summary" aria-label="Public hearings"><h3>Public hearings</h3>
+          <label class="field-row">
+            <span>Hearings</span>
+            <select data-hearings data-testid="hearings">
+              <option value="none" selected>Not held</option>
+              <option value="held">Before all building</option>
+            </select>
+          </label>
+          <p class="legend" data-hearings-status data-testid="hearings-status"></p>
+        </section>
         <section class="economy-summary" aria-label="Goals"><h3>Goals</h3><div data-goals data-testid="goals"></div></section>
         <section class="economy-summary" aria-label="Grants"><h3>Grants from the region</h3><p data-grants data-testid="grants"></p>
           <button class="action-btn" type="button" data-action="accept-grant" hidden>Accept the grant</button>

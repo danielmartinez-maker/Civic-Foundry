@@ -25,6 +25,7 @@ pub mod flood_insurance;
 pub mod flu;
 pub mod goals;
 pub mod grants;
+pub mod hearings;
 pub mod heritage;
 pub mod hotels;
 pub mod households;

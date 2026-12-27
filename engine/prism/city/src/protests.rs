@@ -11,10 +11,20 @@ use crate::elections::TICKS_PER_TERM;
 use crate::opinion::{CONCERNS, Concern, Opinion};
 
 const TICKS_PER_MONTH: u64 = 50;
-/// People are angry if fewer than this share of them approve of the city.
-pub const ANGRY: f64 = 0.35;
-/// They march after so many angry months in a row.
-pub const PATIENCE: u32 = 3;
+/// When people march.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Temper {
+    /// They are angry if fewer than this share of them approve of the city.
+    pub angry: f64,
+    /// They march after so many angry months in a row.
+    pub patience: u32,
+}
+
+/// People whom nobody asks before others build next to them.
+pub const USUAL: Temper = Temper {
+    angry: 0.35,
+    patience: 3,
+};
 /// After a broken promise they do not wait, unless more than this share approve.
 const FORGIVING: f64 = 0.5;
 /// Fewer adults do not make a march.
@@ -305,6 +315,7 @@ impl Protests {
         tick: u64,
         districts: &[(usize, Opinion)],
         betrayed: Option<usize>,
+        temper: Temper,
     ) -> Option<March> {
         let opinion_of = |district: usize| {
             let here = districts.iter().find(|it| it.0 == district);
@@ -330,7 +341,7 @@ impl Protests {
             }
         }
 
-        let is_angry = |it: &Opinion| it.adults >= FEWEST_ADULTS && it.approval < ANGRY;
+        let is_angry = |it: &Opinion| it.adults >= FEWEST_ADULTS && it.approval < temper.angry;
         for mood in self.moods.values_mut() {
             mood.months += 1;
         }
@@ -359,7 +370,7 @@ impl Protests {
                 && opinion.adults >= FEWEST_ADULTS
                 && opinion.approval < FORGIVING;
             let is_calm = mood.calm_until > tick || self.talks.contains_key(district);
-            !is_calm && (is_betrayed || mood.months >= PATIENCE)
+            !is_calm && (is_betrayed || mood.months >= temper.patience)
         });
         let most = ready.reduce(|most, it| {
             if opponents(&it.1) > opponents(&most.1) {
@@ -418,7 +429,7 @@ mod tests {
     ) -> Vec<u64> {
         let ticks = months.map(|it| it * TICKS_PER_MONTH);
         ticks
-            .filter(|&it| protests.review(it, of, None).is_some())
+            .filter(|&it| protests.review(it, of, None, USUAL).is_some())
             .collect()
     }
 
@@ -468,7 +479,7 @@ mod tests {
     #[test]
     fn a_broken_promise_brings_people_out_at_once() {
         let of = [(0, opinion(100.0, 0.45)), (1, opinion(100.0, 0.55))];
-        let review = |betrayed| Protests::default().review(50, &of, betrayed);
+        let review = |betrayed| Protests::default().review(50, &of, betrayed, USUAL);
         assert_eq!(review(None), None);
         assert_eq!(review(Some(0)).unwrap().district, 0);
         assert_eq!(review(Some(1)), None, "most there forgive it");

@@ -61,6 +61,7 @@ use crate::floods::{FloodBarriers, InvalidFloodBarriers};
 use crate::flu::{Flu, InvalidFlu};
 use crate::goals::{Goals, InvalidGoals};
 use crate::grants::{Grants, InvalidGrants};
+use crate::hearings::{Hearings, InvalidHearings};
 use crate::heritage::{Heritage, HeritageAccess, InvalidHeritage};
 use crate::homes::{Address, Band, Incomes, LivingQuality, Market, MinimumWage, Quote, Room};
 use crate::hotels::{HotelKind, Hotels, InvalidHotels, spending};
@@ -166,6 +167,7 @@ mod flu;
 pub mod founding;
 mod goals;
 mod grants;
+pub mod hearings;
 mod heat_waves;
 mod heritage;
 pub mod insight;
@@ -375,6 +377,8 @@ pub enum CityError {
     Counselors = 70,
     /// A chronicle of what cannot have happened.
     Chronicle = 71,
+    /// Hearings since later than now, or impossible bills of them.
+    Hearings = 72,
 }
 
 impl From<P2AError> for CityError {
@@ -743,6 +747,12 @@ impl From<InvalidChronicle> for CityError {
     }
 }
 
+impl From<InvalidHearings> for CityError {
+    fn from(_: InvalidHearings) -> Self {
+        Self::Hearings
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1045,6 +1055,7 @@ pub struct City {
     leaving: Leaving,
     counselors: Counselors,
     chronicle: Chronicle,
+    hearings: Hearings,
     specialties: Specialties,
     pensions: Pensions,
     reputations: Reputations,
@@ -1245,6 +1256,7 @@ impl City {
         let subsidies = Subsidies::load(saved.subsidies)?;
         let appeals = Appeals::load(saved.appeals, saved.land.tick)?;
         let counselors = Counselors::load(saved.counselors)?;
+        let hearings = Hearings::load(saved.hearings, saved.land.tick)?;
         let chronicle = Chronicle::load(saved.chronicle, saved.land.tick)?;
         let cells = roads.cells().len();
         let leaving = Leaving::load(saved.leaving, saved.land.tick, cells)?;
@@ -1431,6 +1443,7 @@ impl City {
             leaving,
             counselors,
             chronicle,
+            hearings,
             specialties,
             pensions,
             reputations,
@@ -2392,6 +2405,7 @@ impl City {
                 + self.flu.settle()
                 + self.long_illness.settle()
                 + self.counselors.settle()
+                + self.hearings.settle()
                 + self.justice.settle()
                 + self.school_attendance.settle()
                 + self.subsidies.settle()

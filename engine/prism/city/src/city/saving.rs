@@ -234,6 +234,7 @@ impl City {
             appeals: self.appeals.saved(),
             leaving: self.leaving.saved(self.tick),
             counselors: self.counselors.saved(),
+            hearings: self.hearings.saved(),
             chronicle: self.chronicle.saved(),
             reversals: self.reversals.saved(&self.rules_of_now()),
             emission_tax: self.emission_tax.saved(),

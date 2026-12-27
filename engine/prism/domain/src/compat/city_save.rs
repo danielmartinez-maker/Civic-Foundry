@@ -28,6 +28,7 @@ use crate::flood_insurance::SavedFloodInsurance;
 use crate::flu::SavedFlu;
 use crate::goals::SavedGoals;
 use crate::grants::SavedGrants;
+use crate::hearings::SavedHearings;
 use crate::heritage::SavedHeritage;
 use crate::hotels::SavedHotels;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
@@ -304,6 +305,9 @@ pub struct SavedCity {
     /// Absent if nothing worth telling has happened.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chronicle: Option<SavedChronicle>,
+    /// Absent if the city holds no hearings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hearings: Option<SavedHearings>,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1633,6 +1637,7 @@ pub struct ImportedCity {
     pub leaving: Option<SavedLeaving>,
     pub counselors: Option<SavedCounselors>,
     pub chronicle: Option<SavedChronicle>,
+    pub hearings: Option<SavedHearings>,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -1978,6 +1983,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         leaving: save.leaving,
         counselors: save.counselors,
         chronicle: save.chronicle,
+        hearings: save.hearings,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

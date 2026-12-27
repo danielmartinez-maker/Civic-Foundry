@@ -601,6 +601,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `LongIllness` in `engine/prism/city/src/long_illness.rs` owns the share of residents in each building who are ill for long, whether the city pays for check-ups, and what it owes for them. `City::follow_illness` brings it the air, stress, parks and doctors of each home at the end of a month; those stay with their own systems. `City::attendance` and `City::future_patients` read it. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+## Public hearings (LAW-01)
+
+`Hearings` in `engine/prism/city/src/hearings.rs` owns since when the city asks neighbors and what it still owes for hearings. `Permits` makes new projects wait for them, and `City::temper` tells `Protests` when people march. See [Public hearings](LAW01_HEARINGS.md).
+
 ## Chronicle (HIS-04)
 
 `Chronicle` in `engine/prism/city/src/chronicle.rs` owns the record of what happened. `City::write_chronicle` runs last in a round and reads the other systems; no rule reads the chronicle. See [Chronicle](HIS04_CHRONICLE.md).

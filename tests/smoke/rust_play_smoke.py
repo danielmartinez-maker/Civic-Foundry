@@ -2390,6 +2390,29 @@ def check_chronicle() -> None:
         expect(chronicle).to_contain_text("100 people live here")
 
 
+def check_hearings() -> None:
+    """The city asks neighbors before others build, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        hearings = page.get_by_test_id("hearings")
+        status = page.get_by_test_id("hearings-status")
+        expect(status).to_contain_text("With hearings, new projects would wait")
+        assert "hearings" not in game.save()
+        hearings.select_option("held")
+        expect(page.locator("#notification")).to_contain_text("asks the neighbors")
+        expect(status).to_contain_text("In 3 months, people march only")
+        save = game.save()
+        assert save["hearings"] == {"since": save["clock"]["tick"]}, save["hearings"]
+        game.step(150)
+        expect(status).to_contain_text("People feel heard")
+        game.load(save)
+        expect(hearings).to_have_value("held")
+        hearings.select_option("none")
+        assert "hearings" not in game.save()
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -2764,6 +2787,7 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_hearings()
     check_chronicle()
     check_clusters()
     check_keys()

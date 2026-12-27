@@ -2,7 +2,7 @@
 
 use prism_city::city::City;
 use prism_city::opinion::Concern;
-use prism_city::protests::{ANGRY, March, Outcome, PATIENCE, ProtestRefusal, TALK_TICKS};
+use prism_city::protests::{March, Outcome, ProtestRefusal, TALK_TICKS};
 
 use super::budget::plural;
 use super::elections::months;
@@ -77,14 +77,16 @@ pub fn status(city: &City) -> String {
     }
     match protests.angriest() {
         Some((district, count)) => format!(
-            "Nobody marches now. But in district {} most have been against you for {}. After {PATIENCE} months in a row, people march, at most every {}.",
+            "Nobody marches now. But in district {} most have been against you for {}. After {} months in a row, people march, at most every {}.",
             district + 1,
             plural(count as usize, "month", "months"),
+            city.temper().patience,
             months(prism_city::protests::CALM_TICKS)
         ),
         None => format!(
-            "Nobody marches now. People do if fewer than {} in a district approve of the city for {PATIENCE} months, or if you break a promise.",
-            percent(ANGRY)
+            "Nobody marches now. People do if fewer than {} in a district approve of the city for {} months, or if you break a promise.",
+            percent(city.temper().angry),
+            city.temper().patience
         ),
     }
 }
