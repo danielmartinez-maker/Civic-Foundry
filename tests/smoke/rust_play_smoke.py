@@ -762,6 +762,16 @@ def check_campaign() -> None:
         for name in topic.locator("option").evaluate_all("all => all.map(it => it.value)"):
             topic.select_option(name)
             expect(offer).to_contain_text("for you with this campaign")
+        promise = page.locator('[data-action="give-promise"]')
+        promised = page.get_by_test_id("promise-offer")
+        topic.select_option("homes")
+        expect(promised).to_contain_text("A promise wins 3 of 100 votes")
+        promise.click()
+        expect(page.locator("#notification")).to_contain_text("You promised to improve the cost of homes")
+        expect(promised).to_contain_text("You promised to improve the cost of homes")
+        expect(promise).to_be_disabled()
+        given = game.save()["promise"]
+        assert given["tick"] == 900 and given["topic"] == "homes", given
         topic.select_option("supply")
         cash = game.save()["treasury"]["balance"]
         start.click()
@@ -777,6 +787,7 @@ def check_campaign() -> None:
         game.step(300)
         assert "campaign" not in game.save()
         assert "opponent" not in game.save()
+        assert game.save()["promise"]["topic"] == "homes"
         assert len(game.save()["elections"]) == 1
 
 

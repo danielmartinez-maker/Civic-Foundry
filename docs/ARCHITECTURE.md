@@ -613,6 +613,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 The college in `Training` has a fee. `City` works out who still wants to come, and the settlement gets the upkeep less the fees. See [Tuition fees](EDU02_TUITION.md).
 
+## Promises before elections (POL-08)
+
+`City::promise` is the one promise of the mayor; its rules are in `engine/prism/city/src/promises.rs`. It is reviewed at the end of each month, before elections, and `opinion_among` adds what it wins or loses to the votes. How satisfied residents are never depends on it. See [Promises before elections](POL08_PROMISES.md).
+
 ## Family doctors (HLT-01)
 
 `FamilyDoctors` in `engine/prism/city/src/family_doctors.rs` owns whether the city pays them and the share of residents who have one. `City::future_patients` sends fewer patients to clinics by it; beds and waiting stay with `Patients`. See [Family doctors](HLT01_FAMILY_DOCTORS.md).

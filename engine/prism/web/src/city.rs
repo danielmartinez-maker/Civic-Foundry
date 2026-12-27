@@ -15,8 +15,8 @@ use prism_game::panels::{
     air, appeals, attendance, budget, campaign, carbon, chronicle, climate, community, counselors,
     culture, deadlines, difficulty, drought, earthquakes, emission_tax, escape, family_doctors,
     flood_insurance, floods, flu, goals, grants, groundwater, hearings, inspections, justice,
-    long_illness, opinion, oversight, park_lights, petitions, protests, reconstruction, referendum,
-    reputation, reversals, step_free, storms, weather,
+    long_illness, opinion, oversight, park_lights, petitions, promises, protests, reconstruction,
+    referendum, reputation, reversals, step_free, storms, weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -51,6 +51,7 @@ const ASKS: [(Ask, &str); 2] = [
 const SCANDAL_ANSWERS: &str = "[data-scandal-answers]";
 const PETITION_ANSWERS: &str = "[data-petition-answers]";
 const PROTEST_ANSWERS: &str = "[data-protest-answers]";
+const GIVE_PROMISE: &str = r#"[data-action="give-promise"]"#;
 const START_CAMPAIGN: &str = r#"[data-action="start-campaign"]"#;
 const CALL_REFERENDUM: &str = r#"[data-action="call-referendum"]"#;
 const IMPORT_STATUS: &str = "[data-terrain-import-status]";
@@ -219,12 +220,16 @@ impl App {
         page::write("[data-vaccination-status]", &flu::vaccinations(&self.city));
     }
 
-    /// What the campaign that the player looks at would do.
+    /// What the campaign and the promise that the player looks at would do.
     pub fn show_campaign(&self) {
         let offer = campaign_topic().map(|topic| campaign::offer(&self.city, topic));
         page::set_disabled(START_CAMPAIGN, !matches!(offer, Some(Ok(_))));
         let text = offer.map(|it| it.unwrap_or_else(|why| why));
         page::write("[data-campaign-offer]", &text.unwrap_or_default());
+        let offer = campaign_topic().map(|topic| promises::offer(&self.city, topic));
+        page::set_disabled(GIVE_PROMISE, !matches!(offer, Some(Ok(_))));
+        let text = offer.map(|it| it.unwrap_or_else(|why| why));
+        page::write("[data-promise-offer]", &text.unwrap_or_default());
     }
 
     /// What the vote that the player looks at would bring.
@@ -367,6 +372,17 @@ impl App {
         self.show_mood();
     }
 
+    fn give_promise(&mut self) {
+        let Some(topic) = campaign_topic() else {
+            return;
+        };
+        let result = self.city.give_promise(topic);
+        let result = result.map(|it| promises::given(&it));
+        self.tell(result.map_err(|why| promises::why_not(&self.city, why)));
+        self.edited();
+        self.show_mood();
+    }
+
     fn start_campaign(&mut self) {
         let Some(topic) = campaign_topic() else {
             return;
@@ -439,6 +455,7 @@ impl App {
             }
             "start-imported-city" => self.start_imported(),
             "start-campaign" => self.start_campaign(),
+            "give-promise" => self.give_promise(),
             "call-referendum" => self.call_referendum(),
             "accept-grant" => self.accept_grant(),
             "ask-money" => self.bargain(Ask::Money),

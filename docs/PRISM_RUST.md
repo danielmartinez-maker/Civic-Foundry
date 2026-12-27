@@ -200,6 +200,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Groups of neighbors | `city/src/community.rs`, `city/src/city/community.rs`, `domain/src/community.rs`, `game/src/panels/community.rs` | None. Only this game has it; see [Groups of neighbors](SOC06_COMMUNITY.md) |
 | School buses | `city/src/attendance.rs`, `city/src/coverage.rs`, `game/src/panels/attendance.rs` | None. Only this game has it; see [School buses](EDU06_SCHOOL_BUSES.md) |
 | Family doctors | `city/src/family_doctors.rs`, `city/src/city/family_doctors.rs`, `domain/src/family_doctors.rs`, `game/src/panels/family_doctors.rs` | None. Only this game has it; see [Family doctors](HLT01_FAMILY_DOCTORS.md) |
+| Promises before elections | `city/src/promises.rs`, `city/src/city/promises.rs`, `domain/src/promises.rs`, `game/src/panels/promises.rs` | None. Only this game has it; see [Promises before elections](POL08_PROMISES.md) |
 | Tuition fees | `city/src/college.rs`, `city/src/city/college.rs`, `game/src/inspect/college.rs` | None. Only this game has it; see [Tuition fees](EDU02_TUITION.md) |
 | Family allowance | `city/src/family_allowance.rs`, `city/src/city/family_allowance.rs`, `domain/src/family_allowance.rs`, `game/src/panels/family_allowance.rs` | None. Only this game has it; see [Family allowance](SOC01_FAMILY_ALLOWANCE.md) |
 | Lights in parks | `city/src/city/park_lights.rs`, `game/src/panels/park_lights.rs` | None. Only this game has it; see [Lights in parks](PUB01_PARK_LIGHTS.md) |

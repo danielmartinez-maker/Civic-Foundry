@@ -55,6 +55,7 @@ use crate::pensions::SavedPensions;
 use crate::petitions::SavedPetitions;
 use crate::press::SavedPress;
 use crate::profit_tax::SavedProfitTax;
+use crate::promises::SavedPromise;
 use crate::property::{
     SavedConstructionFinance, SavedDisplacements, SavedHomeMarket, SavedLandMarket, SavedMortgages,
     SavedPlanning, SavedProperty, SavedPropertyLedger,
@@ -354,6 +355,9 @@ pub struct SavedCity {
     /// Absent if nobody has a family doctor and the city pays none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub family_doctors: Option<SavedFamilyDoctors>,
+    /// Absent if voters wait for nothing that the mayor promised.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub promise: Option<SavedPromise>,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1696,6 +1700,7 @@ pub struct ImportedCity {
     pub step_free: Option<SavedStepFree>,
     pub community: Option<SavedCommunity>,
     pub family_doctors: Option<SavedFamilyDoctors>,
+    pub promise: Option<SavedPromise>,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -2054,6 +2059,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         step_free: save.step_free,
         community: save.community,
         family_doctors: save.family_doctors,
+        promise: save.promise,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

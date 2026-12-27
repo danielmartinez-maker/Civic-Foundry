@@ -75,6 +75,7 @@ impl City {
             self.review_rules(tick);
             // People read the papers before they vote.
             self.print_newspapers(tick);
+            self.review_promise();
             self.hold_election(tick);
             self.hold_referendum(tick);
             self.review_goals(tick);

@@ -84,7 +84,8 @@ impl City {
         let trust = self.rescue.swing(self.tick) + press.swing(self.tick)
             - self.oversight.distrust()
             - self.reversals.doubt(self.tick)
-            - self.appeals.envy(self.tick);
+            - self.appeals.envy(self.tick)
+            + self.promise_swing();
         let salience = press.salience(self.tick);
         let parks = self.park_access();
         let air = self.air();

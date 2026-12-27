@@ -27,6 +27,7 @@ impl City {
             self.elections.hold(tick, &opinion, self.taxes.rates());
         }
         self.elections.end_campaigns();
+        self.end_promise(tick);
         self.elections.referendums_mut().forget();
         self.petitions.forget();
         self.protests.forget();

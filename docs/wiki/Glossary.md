@@ -270,6 +270,8 @@
 
 **Family doctor** — a doctor who treats many patients of a neighborhood, so that these do not need a clinic.
 
+**Promise** — what the mayor says before an election will become better by the next one.
+
 **Tuition fee** — what a student at the college pays each month.
 
 **Family allowance** — money that families get each month for each child.

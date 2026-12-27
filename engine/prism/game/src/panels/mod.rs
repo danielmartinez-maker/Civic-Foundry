@@ -53,6 +53,7 @@ pub mod petitions;
 pub mod policy;
 pub mod press;
 pub mod profit_tax;
+pub mod promises;
 pub mod protests;
 pub mod reconstruction;
 pub mod recruiting;

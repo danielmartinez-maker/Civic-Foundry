@@ -107,6 +107,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Tuition fees.** The `college` in `training` has a `tuition` of 5, 10 or 20 dollars a month, and none if it is free. Any other number makes a save invalid. See [Tuition fees](EDU02_TUITION.md).
 
+<a id="promise"></a>
+
+**Promises.** `promise` is what the mayor promised before an election: the `tick`, the `topic`, as for campaigns, the `satisfaction` with it then, from 0 to 0.9, and `isKept`, only if it is true, if residents were satisfied enough at the end of the last month. It is absent if voters wait for nothing. A save is invalid if the promise was not given in the last 300 ticks before an election, is later than the city, or should be forgotten by now. See [Promises before elections](POL08_PROMISES.md).
+
 <a id="family-doctors"></a>
 
 **Family doctors.** `familyDoctors` has whether the city pays them, `arePaid`, and the `share` of residents who have one, from 0 to 0.9. It is absent if nobody has one and the city pays none. Another share, or a field that says nothing, makes a save invalid. See [Family doctors](HLT01_FAMILY_DOCTORS.md).

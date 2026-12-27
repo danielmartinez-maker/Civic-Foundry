@@ -100,6 +100,7 @@ use crate::policy::{InvalidPolicy, Policy};
 use crate::power::{BuildingRating, rate};
 use crate::press::{InvalidPress, Press};
 use crate::profit_tax::{InvalidProfitTax, ProfitTax};
+use crate::promises::{InvalidPromise, Promise};
 use crate::property::units::Units;
 use crate::property::{InvalidProperty, Property};
 use crate::protests::{InvalidProtests, Protests};
@@ -211,6 +212,7 @@ pub mod persons;
 mod petitions;
 mod press;
 mod profit_tax;
+mod promises;
 mod property;
 mod protests;
 mod public_homes;
@@ -426,6 +428,8 @@ pub enum CityError {
     Community = 81,
     /// More residents with a family doctor than there can be, or a field that says nothing.
     FamilyDoctors = 82,
+    /// A promise that the mayor cannot have given.
+    Promise = 83,
 }
 
 impl From<P2AError> for CityError {
@@ -860,6 +864,12 @@ impl From<InvalidFamilyDoctors> for CityError {
     }
 }
 
+impl From<InvalidPromise> for CityError {
+    fn from(_: InvalidPromise) -> Self {
+        Self::Promise
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1167,6 +1177,7 @@ pub struct City {
     culture: Culture,
     credit_history: CreditHistory,
     advertising: Advertising,
+    promise: Option<Promise>,
     family_doctors: FamilyDoctors,
     community: Community,
     step_free: StepFree,
@@ -1571,6 +1582,7 @@ impl City {
             culture,
             credit_history: CreditHistory::load(saved.credit_history)?,
             advertising: Advertising::load(saved.advertising)?,
+            promise: crate::promises::load(saved.promise, tick)?,
             family_doctors: FamilyDoctors::load(saved.family_doctors)?,
             community: Community::load(saved.community)?,
             step_free: StepFree::load(saved.step_free)?,

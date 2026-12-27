@@ -54,6 +54,7 @@ pub mod pensions;
 pub mod petitions;
 pub mod press;
 pub mod profit_tax;
+pub mod promises;
 pub mod property;
 pub mod protests;
 pub mod public_homes;
