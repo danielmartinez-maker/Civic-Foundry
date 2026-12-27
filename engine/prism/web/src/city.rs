@@ -185,6 +185,7 @@ impl App {
             "[data-checkups-status]",
             &long_illness::checkups(&self.city),
         );
+        page::write("[data-distance-status]", &flu::distance(&self.city));
         page::write("[data-vaccination-status]", &flu::vaccinations(&self.city));
     }
 

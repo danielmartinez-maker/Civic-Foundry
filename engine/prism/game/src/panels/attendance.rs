@@ -2,6 +2,7 @@
 
 use prism_city::attendance::{Absence, MEALS_COST, MEALS_HELP, Reason};
 use prism_city::city::City;
+use prism_domain::flu::Distance;
 
 use super::rows::{Row, capitalized, money, number, percent, rows_html};
 
@@ -80,6 +81,9 @@ pub(crate) fn at(city: &City, cell: usize) -> Option<String> {
 
 /// What the Inspector says of a school.
 pub(crate) fn at_school(city: &City) -> String {
+    if city.closed_by_flu() != Distance::None {
+        return "Closed because of the flu. Pupils learn at home, half as much.".to_owned();
+    }
     format!(
         "At school on a usual day: {} of all pupils in the city",
         percent(city.school_attendance().present())

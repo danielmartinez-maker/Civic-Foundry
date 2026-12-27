@@ -713,7 +713,7 @@ Nothing stores earthquakes. `Earthquake` in `engine/prism/city/src/earthquakes.r
 
 ## Flu
 
-`Flu` in `engine/prism/city/src/flu.rs` owns the shares of the residents of each building who are ill or immune, whether the city offers vaccinations, and what those cost since the last settlement. When flu comes follows from the seed of the map and the year. `run_service_round` lets it spread, before the needs of buildings are measured; the sick add to the need for healthcare. `City::attendance` tells the economy how many workers are there. Who lives where still belongs to `Households`, and jobs to the firms.
+`Flu` in `engine/prism/city/src/flu.rs` owns the shares of the residents of each building who are ill or immune, whether the city offers vaccinations, what closes while many are ill, and what those cost since the last settlement. When flu comes follows from the seed of the map and the year. `run_service_round` lets it spread, before the needs of buildings are measured; the sick add to the need for healthcare. `City::attendance` tells the economy how many workers are there. Who lives where still belongs to `Households`, and jobs to the firms.
 
 ## City news
 

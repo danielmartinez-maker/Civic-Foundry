@@ -34,7 +34,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 56] = [
+const EDITS: [(&str, Edit); 57] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -64,6 +64,7 @@ const EDITS: [(&str, Edit); 56] = [
     ("meals", offer_meals),
     ("subsidies", support_firms),
     ("emission-tax", tax_emissions),
+    ("distance", keep_distance),
     ("evictions", rule_evictions),
     ("rent limit", limit_rents),
     ("heritage", protect),
@@ -326,6 +327,11 @@ fn require_filters(city: &mut City, random: &mut SeededRandom, _: usize) -> Outc
 
 fn prepare_buildings(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     city.prepare_buildings(random.next_below(2) == 0);
+    Ok(())
+}
+
+fn keep_distance(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.keep_distance(prism_game::panels::flu::RULES[random.next_below(3)].0);
     Ok(())
 }
 

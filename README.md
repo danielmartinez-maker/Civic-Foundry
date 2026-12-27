@@ -78,7 +78,7 @@ In some springs, rivers and lakes rise and low ground beside them goes under wat
 
 ## Flu
 
-In some winters, the flu spreads between homes, workplaces and schools. The sick need care and cannot work. Clinics and hospitals can vaccinate people. See [Flu](docs/HLT03_FLU.md).
+In some winters, the flu spreads between homes, workplaces and schools. The sick need care and cannot work. Clinics and hospitals can vaccinate people, and the city can close schools or have people work at home. See [Flu](docs/HLT03_FLU.md).
 
 ## City news
 

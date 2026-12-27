@@ -14,6 +14,9 @@ pub const MEALS_HELP: f64 = 0.6;
 /// What meals for a pupil cost in a month.
 pub const MEALS_COST: f64 = 40.0;
 
+/// How much pupils learn at home while schools are closed, of what they would at school.
+pub const AT_HOME: f64 = 0.5;
+
 /// Saved attendance that cannot be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidAttendance;
@@ -162,9 +165,14 @@ impl Attendance {
         all
     }
 
-    /// The end of a month. So many pupils have a seat at a school.
-    pub(crate) fn advance(&mut self, homes: &[Home], enrolled: f64) {
+    /// The end of a month. So many pupils have a seat at a school. If schools are closed,
+    /// they learn at home, and there are no meals.
+    pub(crate) fn advance(&mut self, homes: &[Home], enrolled: f64, is_closed: bool) {
         self.present = self.report(homes).present();
+        if is_closed {
+            self.present *= AT_HOME;
+            return;
+        }
         if self.has_meals {
             self.owed += enrolled * MEALS_COST;
         }
@@ -225,13 +233,16 @@ mod tests {
         let mut with = Attendance::default();
         with.offer_meals(true);
         for schools in [&mut without, &mut with] {
-            schools.advance(&homes, 8.0);
+            schools.advance(&homes, 8.0, false);
         }
         let back = with.present() - without.present();
         assert!((back - POOR * MEALS_HELP).abs() < 1e-12);
         assert_eq!(without.owed(), 0.0);
         assert_eq!(with.settle(), 8.0 * MEALS_COST);
         assert_eq!(with.owed(), 0.0);
+        let open = with.present();
+        with.advance(&homes, 8.0, true);
+        assert_eq!((with.present(), with.owed()), (open * AT_HOME, 0.0));
     }
 
     #[test]

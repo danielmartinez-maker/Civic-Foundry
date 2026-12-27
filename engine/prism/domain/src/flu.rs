@@ -2,12 +2,32 @@
 
 use serde::{Deserialize, Serialize};
 
+/// What is closed while many are ill.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Distance {
+    #[default]
+    None,
+    Schools,
+    /// Schools, and a part of the workers stay at home.
+    SchoolsAndWork,
+}
+
+impl Distance {
+    fn is_none(&self) -> bool {
+        *self == Self::None
+    }
+}
+
 /// The numbers are not checked here.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedFlu {
     /// Whether the city offers vaccinations.
     pub vaccinating: bool,
+    /// Absent if nothing closes.
+    #[serde(default, skip_serializing_if = "Distance::is_none")]
+    pub distance: Distance,
     /// What they cost since the treasury last paid.
     pub owed: f64,
     /// Residential buildings with anybody who is ill or immune.

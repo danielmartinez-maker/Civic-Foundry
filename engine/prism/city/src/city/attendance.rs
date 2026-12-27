@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use prism_domain::flu::Distance;
+
 use super::City;
 use crate::attendance::{Absence, Attendance, Home, MEALS_COST};
 
@@ -36,8 +38,9 @@ impl City {
     /// The end of a month.
     pub(super) fn follow_attendance(&mut self) {
         let homes = self.homes_of_pupils();
+        let is_closed = self.closed_by_flu() != Distance::None;
         self.school_attendance
-            .advance(&homes, self.schooling.enrolled);
+            .advance(&homes, self.schooling.enrolled, is_closed);
     }
 
     /// In the order of their cells.

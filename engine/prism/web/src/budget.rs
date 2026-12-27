@@ -13,11 +13,12 @@ use prism_city::services::Department;
 use prism_city::subsidies::Support;
 use prism_domain::compat::city_save::ByZone;
 use prism_domain::emission_tax::EmissionRate;
+use prism_domain::flu::Distance;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
-    bonds, budget, elections, emission_tax, inspections, justice, minimum_wage, profit_tax, rescue,
-    sewage, subsidies, water,
+    bonds, budget, elections, emission_tax, flu, inspections, justice, minimum_wage, profit_tax,
+    rescue, sewage, subsidies, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -197,6 +198,7 @@ impl App {
                 Help::Full => "full",
             },
         );
+        page::set_value("[data-flu-distance]", flu::rule(self.city.flu().distance()));
         let is_offered = self.city.flu().is_vaccinating();
         page::set_value(
             "[data-vaccinations]",
@@ -437,6 +439,8 @@ impl App {
             self.set_minimum_wage(field);
         } else if field.has_attribute("data-evictions") {
             self.rule_evictions(field);
+        } else if field.has_attribute("data-flu-distance") {
+            self.keep_distance(field);
         } else if field.has_attribute("data-vaccinations") {
             self.set_vaccinations(field);
         } else if field.has_attribute("data-meals") {
@@ -535,6 +539,23 @@ impl App {
             "Everyone can read the books of the city now."
         } else {
             "The city no longer publishes its books."
+        };
+        self.say(text, Mood::Good);
+    }
+
+    fn keep_distance(&mut self, field: &Element) {
+        let Some(distance) = flu::of_rule(&page::value_of(field)) else {
+            return;
+        };
+        self.city.keep_distance(distance);
+        self.edited();
+        self.show_mood();
+        let text = match distance {
+            Distance::None => "Nothing closes because of the flu.",
+            Distance::Schools => "Schools close while many have the flu.",
+            Distance::SchoolsAndWork => {
+                "Schools close and people work at home while many have the flu."
+            }
         };
         self.say(text, Mood::Good);
     }

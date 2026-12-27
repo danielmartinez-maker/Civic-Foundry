@@ -15,6 +15,8 @@ A seat at a school is not enough: pupils also have to be there. On a usual day s
 
 **What players see.** The City panel says how many pupils there are, how many stay at home and why, and what meals cost. The Inspector says the same for a building where pupils live, and at a school how many are there on a usual day in the whole city.
 
+While [schools are closed because of the flu](HLT03_FLU.md), pupils learn at home, half as much.
+
 **When it counts.** At the end of each month. A new city counts everyone as there until then.
 
 **Who owns it.** `Attendance` in `engine/prism/city/src/attendance.rs` owns whether there are meals, the share of pupils who were at school, and what the city owes for meals. Seats and teachers stay with the schools, and poverty, stress and flu with their own systems. `City::graduates` reads the result. The save has it in `attendance`, see [Save format](SAVE_FORMAT.md#attendance).

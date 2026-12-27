@@ -2051,6 +2051,18 @@ def check_flu() -> None:
         assert game.save()["flu"]["vaccinating"]
         assert game.save()["flu"]["owed"] > 0
 
+        rule, status = page.get_by_test_id("flu-distance"), page.get_by_test_id("distance-status")
+        expect(status).to_contain_text("The city can close schools")
+        rule.select_option("work")
+        expect(page.locator("#notification")).to_contain_text("work at home while many have the flu")
+        expect(status).to_contain_text("In force now")
+        save = game.save()
+        assert save["flu"]["distance"] == "schoolsAndWork"
+        game.load(save)
+        expect(rule).to_have_value("work")
+        rule.select_option("none")
+        assert "distance" not in game.save()["flu"]
+
 
 def check_readings() -> None:
     """The page reads the city again after ticks and edits, but not with every frame."""
