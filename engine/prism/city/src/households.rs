@@ -588,7 +588,9 @@ impl Households {
         for ((Named { home, .. }, kind), cohort) in &mut self.cohorts {
             let share = income_share(*kind, employment, incomes.factor(home.band));
             let cost = f64::max(0.0, home_cost(*home));
-            let left = round((spare_income(home.band, share) - cost) * 100.0);
+            let more =
+                incomes.for_children(children_of(*kind)) * (1.0 - habits(home.band).living_costs);
+            let left = round((spare_income(home.band, share) + more - cost) * 100.0);
             if left >= 0.0 {
                 let repaid = f64::min(cohort.debt, left);
                 cohort.debt -= repaid;
@@ -647,7 +649,8 @@ impl Households {
         self.cohorts.iter().map(move |((home, kind), cohort)| {
             let usual = BandProfile::of(home.home.band).monthly_income;
             let factor = incomes.factor(home.home.band);
-            let income = usual * income_share(*kind, employment, factor);
+            let income = usual * income_share(*kind, employment, factor)
+                + incomes.for_children(children_of(*kind));
             let savings = cohort.savings / 100.0;
             (home.home, *kind, cohort.households, income, savings)
         })
@@ -958,6 +961,11 @@ fn months_until(tick: i64) -> Option<f64> {
     }
     let is_tick = tick >= 0 && is_safe_integer(tick as f64);
     is_tick.then(|| (tick as f64 / TICKS_PER_MONTH).floor() + 1.0)
+}
+
+/// Children who live in a household and do not work.
+pub(crate) fn children_of(kind: HouseholdKind) -> f64 {
+    members(kind).children
 }
 
 /// What a household earns if this share of the workforce has work, as a share of the

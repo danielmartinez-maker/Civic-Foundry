@@ -41,7 +41,7 @@ impl City {
         });
         let class = self.training.college().map(|it| Gathering {
             cell: it.cell,
-            people: self.students(it.course, it.places),
+            people: self.students(it.course, it.places, it.tuition),
         });
         let (has_festival, has_match) = (festival.is_some(), game.is_some());
         let has_class = class.is_some();

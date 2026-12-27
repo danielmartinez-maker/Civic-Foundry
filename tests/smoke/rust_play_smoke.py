@@ -993,6 +993,9 @@ def check_college() -> None:
         page.get_by_test_id("college-places").select_option("40")
         page.get_by_test_id("college-set-courses").click()
         expect(message).to_contain_text("The college teaches degrees now, with 40 places.")
+        page.get_by_test_id("tuition-fee").select_option("10")
+        page.get_by_test_id("tuition-set").click()
+        expect(message).to_contain_text("Students pay $10 a month.")
         page.get_by_test_id("research-effort").select_option("Large")
         page.get_by_test_id("research-fund").click()
         expect(message).to_contain_text("The city pays $4,000 each month for research.")
@@ -1000,7 +1003,7 @@ def check_college() -> None:
         save = game.save()
         college = save["training"]["college"]
         assert college == {
-            "x": 50, "y": 40, "course": "degrees", "places": 40, "students": 0,
+            "x": 50, "y": 40, "course": "degrees", "places": 40, "students": 0, "tuition": 10,
         }, college
         game.step(200 - save["clock"]["tick"])
         training = game.save()["training"]
@@ -1008,6 +1011,7 @@ def check_college() -> None:
         trades, degrees = training["graduates"]
         assert trades == 0 and degrees > 0, training
         expect(page.get_by_test_id("college-course")).to_have_value("Degrees")
+        expect(page.get_by_test_id("tuition-fee")).to_have_value("10")
         assert 0 < game.save()["research"]["knowledge"] < 0.1
         expect(page.get_by_test_id("research-effort")).to_have_value("Large")
 
@@ -2344,6 +2348,28 @@ def check_minimum_wage(game) -> None:
     page.get_by_test_id("tab-housing").click()
 
 
+def check_families(game) -> None:
+    """The city supports families, and players see whom that helps."""
+    page = game.page
+    page.get_by_test_id("tab-housing").click()
+    status = page.get_by_test_id("families-status")
+    expect(status).to_contain_text("Families get nothing for their children.")
+    assert "familyAllowance" not in game.save()
+    families = page.get_by_test_id("families")
+    families.select_option("large")
+    expect(page.locator("#notification")).to_contain_text("Families get $120 a month")
+    effects = page.get_by_test_id("families-effects")
+    is_inside = effects.evaluate("it => it.scrollWidth <= it.clientWidth")
+    assert is_inside, "the effects are wider than the panel"
+    save = game.save()
+    assert save["familyAllowance"] == {"allowance": "large"}, save["familyAllowance"]
+    game.load(save)
+    expect(families).to_have_value("large")
+    families.select_option("none")
+    assert "familyAllowance" not in game.save()
+    page.get_by_test_id("tab-housing").click()
+
+
 def check_evictions(game) -> None:
     """Players choose when owners can evict renters who do not pay."""
     page = game.page
@@ -2592,6 +2618,26 @@ def check_recruiting() -> None:
         assert sum(save["training"]["graduates"]) > 0, save["training"]
         game.load(save)
         expect(recruiting).to_have_value("help")
+
+
+def check_park_lights() -> None:
+    """The city lights its parks, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        lights = page.get_by_test_id("park-lights")
+        status = page.get_by_test_id("park-lights-status")
+        expect(status).to_contain_text("There are no parks yet.")
+        assert "parkLights" not in game.save()
+        lights.select_option("lit")
+        expect(page.locator("#notification")).to_contain_text("Parks have light at night.")
+        save = game.save()
+        assert save["parkLights"] is True
+        game.load(save)
+        expect(lights).to_have_value("lit")
+        lights.select_option("none")
+        assert "parkLights" not in game.save()
 
 
 def check_counselors() -> None:
@@ -2945,6 +2991,7 @@ def main() -> None:
         check_rent_assistance(game)
         check_rent_limit(game)
         check_minimum_wage(game)
+        check_families(game)
         check_long_illness(game)
         check_justice(game)
         check_attendance(game)
@@ -2968,6 +3015,7 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_park_lights()
     check_recruiting()
     check_deadlines()
     check_crowds()

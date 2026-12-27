@@ -8,8 +8,8 @@ use prism_domain::js_math::round;
 use prism_game::numbers::plain;
 use prism_game::panels::housing::{self, Sample};
 use prism_game::panels::{
-    evictions, finance, minimum_wage, mobility, people, policy, rent_assistance, rent_limit,
-    stress, wealth,
+    evictions, family_allowance, finance, minimum_wage, mobility, people, policy, rent_assistance,
+    rent_limit, stress, wealth,
 };
 use web_sys::{Element, HtmlInputElement};
 
@@ -47,6 +47,10 @@ impl App {
         page::write("[data-minimum-wage-status]", &status);
         let html = minimum_wage::html(&self.city);
         page::write_html("[data-minimum-wage-effects]", &html);
+        let status = family_allowance::status(&self.city);
+        page::write("[data-families-status]", &status);
+        let html = family_allowance::html(&self.city);
+        page::write_html("[data-families-effects]", &html);
         page::write("[data-evictions-status]", &evictions::status(&self.city));
         self.compare_housing();
     }
@@ -77,6 +81,18 @@ impl App {
         self.edited();
         self.show_housing();
         let text = minimum_wage::status(&self.city);
+        self.say(&text, Mood::Good);
+    }
+
+    /// Changes what families get for each child to what a field says.
+    pub fn support_families(&mut self, field: &Element) {
+        let Some(allowance) = family_allowance::of_choice(&page::value_of(field)) else {
+            return;
+        };
+        self.city.support_families(allowance);
+        self.edited();
+        self.show_housing();
+        let text = family_allowance::status(&self.city);
         self.say(&text, Mood::Good);
     }
 

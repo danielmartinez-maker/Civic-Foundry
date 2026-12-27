@@ -30,7 +30,7 @@ impl City {
     }
 
     pub fn incomes(&self) -> Incomes {
-        Incomes::with(self.minimum_wage)
+        self.incomes_with(self.minimum_wage, self.paid_allowance())
     }
 
     /// What this minimum wage would cost firms on top of what they paid lately.

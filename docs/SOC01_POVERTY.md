@@ -6,7 +6,7 @@ The Housing panel has a part called Incomes & Poverty. It says how many househol
 
 **The gap.** One number says how unequal incomes are, and another does so for savings. It is 0.00 if all households have the same, and 1.00 if one has everything. Economists call it the Gini coefficient. Debts count as no savings.
 
-**What would help.** The panel says how many fewer would be poor today if everyone had work, and how many fewer with full rent assistance. Nothing else changes in this calculation, so rents and the people in the city stay as they are. The panel has the same for a [minimum wage](SOC01_MINIMUM_WAGE.md).
+**What would help.** The panel says how many fewer would be poor today if everyone had work, and how many fewer with full rent assistance. Nothing else changes in this calculation, so rents and the people in the city stay as they are. The panel has the same for a [minimum wage](SOC01_MINIMUM_WAGE.md) and for a [family allowance](SOC01_FAMILY_ALLOWANCE.md).
 
 **Earlier years.** At the end of each year, which has 600 ticks, the city keeps these numbers. The panel compares the last three years. A save has the last ten.
 
@@ -14,4 +14,4 @@ The Housing panel has a part called Incomes & Poverty. It says how many househol
 
 **Who owns it.** Incomes and savings belong to `Households`, and prices to `Market`. `City::wealth` in `engine/prism/city/src/city/wealth.rs` works everything out from them. Only the earlier years are saved, by `WealthYears` in `engine/prism/city/src/wealth.rs`. See [the save format](SAVE_FORMAT.md#wealth).
 
-**Not there yet.** Incomes that differ within a band, wages of single jobs, and other help than with the rent.
+**Not there yet.** Incomes that differ within a band, wages of single jobs, and other help than with the rent and for families.

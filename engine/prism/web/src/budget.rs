@@ -18,8 +18,9 @@ use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
     advertising, bonds, budget, counselors, credit_history, crowds, culture, deadlines, elections,
-    emission_tax, flu, hearings, inspections, justice, minimum_wage, pensions, profit_tax,
-    recruiting, rescue, room_tax, seasons, sewage, specialties, subsidies, tariffs, water,
+    emission_tax, family_allowance, flu, hearings, inspections, justice, minimum_wage, park_lights,
+    pensions, profit_tax, recruiting, rescue, room_tax, seasons, sewage, specialties, subsidies,
+    tariffs, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -176,6 +177,7 @@ impl App {
         let is_stronger = self.city.reconstruction().is_stronger();
         page::set_value(REBUILT, if is_stronger { STRONGER } else { "same" });
         page::set_value("[data-minimum-wage]", minimum_wage::choice(&self.city));
+        page::set_value("[data-families]", family_allowance::choice(&self.city));
         page::set_value(
             "[data-rent-limit]",
             match self.city.rent_limit().rise() {
@@ -217,6 +219,8 @@ impl App {
         page::set_value("[data-sentence]", justice::choice(&self.city));
         let is_offered = self.city.long_illness().has_checkups();
         page::set_value("[data-checkups]", if is_offered { OFFERED } else { "none" });
+        let are_lit = self.city.has_park_lights();
+        page::set_value("[data-park-lights]", if are_lit { "lit" } else { "none" });
         let are_set = self.city.deadlines().are_set();
         page::set_value("[data-deadlines]", if are_set { "half" } else { "none" });
         let are_held = self.city.hearings().are_held();
@@ -504,6 +508,8 @@ impl App {
             self.set_rent_assistance(field);
         } else if field.has_attribute("data-rent-limit") {
             self.limit_rents(field);
+        } else if field.has_attribute("data-families") {
+            self.support_families(field);
         } else if field.has_attribute("data-minimum-wage") {
             self.set_minimum_wage(field);
         } else if field.has_attribute("data-evictions") {
@@ -520,6 +526,8 @@ impl App {
             self.set_sentence(field);
         } else if field.has_attribute("data-checkups") {
             self.set_checkups(field);
+        } else if field.has_attribute("data-park-lights") {
+            self.light_parks(field);
         } else if field.has_attribute("data-deadlines") {
             self.set_deadlines(field);
         } else if field.has_attribute("data-hearings") {
@@ -740,6 +748,14 @@ impl App {
         self.edited();
         self.show_mood();
         self.say(deadlines::chosen(are_set), Mood::Good);
+    }
+
+    fn light_parks(&mut self, field: &Element) {
+        let are_lit = page::value_of(field) == "lit";
+        self.city.light_parks(are_lit);
+        self.edited();
+        self.show_mood();
+        self.say(park_lights::chosen(are_lit), Mood::Good);
     }
 
     fn hold_hearings(&mut self, field: &Element) {

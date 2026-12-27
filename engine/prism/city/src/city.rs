@@ -58,6 +58,7 @@ use crate::elections::{Elections, InvalidElections, is_within};
 use crate::emergencies::EmergencyKind;
 use crate::emission_tax::{EmissionTax, InvalidEmissionTax};
 use crate::evictions::{Evictions, InvalidEvictions};
+use crate::family_allowance::{FamilyAllowance, InvalidFamilyAllowance};
 use crate::festivals::{Festivals, InvalidFestivals};
 use crate::field_services::{FieldServices, InvalidFieldServices, Places};
 use crate::flood_insurance::{FloodInsurance, InvalidFloodInsurance};
@@ -67,7 +68,7 @@ use crate::goals::{Goals, InvalidGoals};
 use crate::grants::{Grants, InvalidGrants};
 use crate::hearings::{Hearings, InvalidHearings};
 use crate::heritage::{Heritage, HeritageAccess, InvalidHeritage};
-use crate::homes::{Address, Band, Incomes, LivingQuality, Market, MinimumWage, Quote, Room};
+use crate::homes::{Address, Band, LivingQuality, Market, MinimumWage, Quote, Room};
 use crate::hotels::{HotelKind, Hotels, InvalidHotels, spending};
 use crate::households::{Households, InvalidHouseholds};
 use crate::inspections::{Inspections, InvalidInspections};
@@ -170,6 +171,7 @@ pub mod earthworks;
 mod elections;
 mod emission_tax;
 mod evictions;
+mod family_allowance;
 mod festivals;
 mod flood_insurance;
 mod floods;
@@ -192,6 +194,7 @@ pub mod on_street;
 mod opinion;
 mod outlook;
 mod oversight;
+pub mod park_lights;
 mod parking;
 mod passes;
 mod pensions;
@@ -402,6 +405,8 @@ pub enum CityError {
     Advertising = 76,
     /// Impossible bills of deadlines for permits, or a field that says nothing.
     Deadlines = 77,
+    /// Impossible bills for families, or a field that says nothing.
+    FamilyAllowance = 78,
 }
 
 impl From<P2AError> for CityError {
@@ -806,6 +811,12 @@ impl From<InvalidDeadlines> for CityError {
     }
 }
 
+impl From<InvalidFamilyAllowance> for CityError {
+    fn from(_: InvalidFamilyAllowance) -> Self {
+        Self::FamilyAllowance
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1114,8 +1125,11 @@ pub struct City {
     credit_history: CreditHistory,
     advertising: Advertising,
     deadlines: Deadlines,
+    family_allowance: FamilyAllowance,
     /// Whether the city holds a market each winter.
     winter_market: bool,
+    /// Whether parks have light at night.
+    park_lights: bool,
     specialties: Specialties,
     pensions: Pensions,
     reputations: Reputations,
@@ -1511,7 +1525,9 @@ impl City {
             credit_history: CreditHistory::load(saved.credit_history)?,
             advertising: Advertising::load(saved.advertising)?,
             deadlines: Deadlines::load(saved.deadlines)?,
+            family_allowance: FamilyAllowance::load(saved.family_allowance)?,
             winter_market: saved.winter_market,
+            park_lights: saved.park_lights,
             specialties,
             pensions,
             reputations,
@@ -1976,6 +1992,13 @@ impl City {
         let crime = self.crime();
         for needs in &mut needs {
             needs.police *= crime;
+        }
+        if let Some(light) = self.light_at_night() {
+            for (needs, site) in needs.iter_mut().zip(sites) {
+                if site.definition.zone == ZoneKind::Residential {
+                    needs.police *= light(site.cell);
+                }
+            }
         }
         needs
     }
@@ -2489,6 +2512,7 @@ impl City {
                 + self.settle_advertising()
                 + self.reconstruction.settle()
                 + self.rent_assistance.settle()
+                + self.family_allowance.settle()
                 + self.stadium_upkeep()
                 + self.college_upkeep()
                 + self.libraries.operating_cost()
@@ -2499,7 +2523,7 @@ impl City {
                 + self.auditors_cost()
                 + self.books_cost(),
             transit: input.transit_cost,
-            parks: self.parks.operating_cost(),
+            parks: self.parks.operating_cost() + self.lights_cost(),
             climate_charge: climate.charge,
             pensions: pensions.cost(),
             saved_wages: pensions.saved,
@@ -2560,7 +2584,9 @@ impl City {
         let aided = self.rent_aid(self.rent_help());
         self.rent_assistance.owe(aided.cost());
         self.public_homes.collect(self.public_rents(None));
-        let incomes = Incomes::with(self.minimum_wage);
+        let families = self.allowance_cost(self.paid_allowance());
+        self.family_allowance.owe(families);
+        let incomes = self.incomes();
         self.households
             .settle_month(tick, employment, incomes, cost);
         self.hold_court();

@@ -6,7 +6,7 @@ use web_sys::Element;
 use crate::app::App;
 
 /// Fields that hold a value, by what finds them, and what they are called.
-const FIELDS: [(&str, &str); 54] = [
+const FIELDS: [(&str, &str); 56] = [
     (r#"[data-tax="residential"]"#, "Tax on homes"),
     (r#"[data-tax="commercial"]"#, "Tax on shops and offices"),
     (r#"[data-tax="industrial"]"#, "Tax on industry"),
@@ -44,6 +44,7 @@ const FIELDS: [(&str, &str); 54] = [
     ("[data-rent-assistance]", "Help with rents"),
     ("[data-rent-limit]", "Limit on rents"),
     ("[data-minimum-wage]", "Minimum wage"),
+    ("[data-families]", "Family allowance"),
     ("[data-evictions]", "Rule for evictions"),
     ("[data-vaccinations]", "Vaccinations"),
     ("[data-laboratory]", "Laboratory against the flu"),
@@ -56,6 +57,7 @@ const FIELDS: [(&str, &str); 54] = [
     ("[data-winter-market]", "Winter market"),
     ("[data-hearings]", "Public hearings"),
     ("[data-deadlines]", "Deadlines for permits"),
+    ("[data-park-lights]", "Lights in parks"),
     ("[data-sentence]", "Sentence"),
     ("[data-meals]", "Free school meals"),
     ("[data-auditors]", "Auditors"),
@@ -64,7 +66,7 @@ const FIELDS: [(&str, &str); 54] = [
 ];
 
 /// What adds something, or is about one place. Doing it twice is two steps.
-const DEEDS: [(&str, &str); 47] = [
+const DEEDS: [(&str, &str); 48] = [
     (r#"[data-action="issue-bond"]"#, "New bond"),
     (r#"[data-action="repay-bond"]"#, "Bond payment"),
     (r#"[data-action="accept-rescue"]"#, "Rescue loan"),
@@ -126,6 +128,7 @@ const DEEDS: [(&str, &str); 47] = [
     (r#"[data-testid="festival-plan"]"#, "Festival"),
     ("[data-turn-id]", "Rule for left turns"),
     (r#"[data-testid="college-set-courses"]"#, "Courses"),
+    (r#"[data-testid="tuition-set"]"#, "Tuition fee"),
     (r#"[data-testid="research-fund"]"#, "Research"),
     (r#"[data-testid="library-set-hours"]"#, "Library hours"),
     (r#"[data-testid="shelter-set-beds"]"#, "Shelter beds"),

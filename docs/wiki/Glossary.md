@@ -256,6 +256,12 @@
 
 **Skilled newcomers** — people with a trade or a degree who move to the city because it helps them.
 
+**Tuition fee** — what a student at the college pays each month.
+
+**Family allowance** — money that families get each month for each child.
+
+**Park lights** — lamps in all parks, which make homes nearby safer at night.
+
 **Flood insurance** — a monthly premium of the city, for which insurers repair buildings after floods.
 
 **Rebuilding** — repairs by the city of what a flood or an earthquake damaged and nobody insured. Rebuilt buildings can be stronger, so that the next disaster takes less from them.

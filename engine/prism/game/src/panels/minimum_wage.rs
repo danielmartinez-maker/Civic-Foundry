@@ -63,7 +63,7 @@ fn for_firms(payers: Payers) -> String {
 /// What each choice would change today. Empty as long as nobody lives here.
 pub fn html(city: &City) -> String {
     let poor = |wage| {
-        let incomes = Incomes::with(wage);
+        let incomes = city.incomes_with(wage, city.paid_allowance());
         city.wealth_if(city.employment_rate(), city.rent_help(), incomes)
             .all
     };

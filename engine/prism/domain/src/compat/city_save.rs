@@ -26,6 +26,7 @@ use crate::elections::{SavedCampaign, SavedElection, SavedOpponent};
 use crate::emission_tax::SavedEmissionTax;
 use crate::error::P2AError;
 use crate::evictions::SavedEvictions;
+use crate::family_allowance::SavedFamilyAllowance;
 use crate::festivals::SavedFestivals;
 use crate::flood_barriers::SavedFloodBarriers;
 use crate::flood_insurance::SavedFloodInsurance;
@@ -319,6 +320,9 @@ pub struct SavedCity {
     /// Whether the city holds a market each winter. Absent if not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub winter_market: bool,
+    /// Whether parks have light at night. Absent if not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub park_lights: bool,
     /// Absent if the city pays for none and has no traditions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub culture: Option<SavedCulture>,
@@ -331,6 +335,9 @@ pub struct SavedCity {
     /// Absent if the city has no deadlines for permits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deadlines: Option<SavedDeadlines>,
+    /// Absent if families get nothing for their children.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family_allowance: Option<SavedFamilyAllowance>,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1663,10 +1670,12 @@ pub struct ImportedCity {
     pub hearings: Option<SavedHearings>,
     pub research: Option<SavedResearch>,
     pub winter_market: bool,
+    pub park_lights: bool,
     pub culture: Option<SavedCulture>,
     pub credit_history: Option<SavedCreditHistory>,
     pub advertising: Option<SavedAdvertising>,
     pub deadlines: Option<SavedDeadlines>,
+    pub family_allowance: Option<SavedFamilyAllowance>,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -2015,10 +2024,12 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         hearings: save.hearings,
         research: save.research,
         winter_market: save.winter_market,
+        park_lights: save.park_lights,
         culture: save.culture,
         credit_history: save.credit_history,
         advertising: save.advertising,
         deadlines: save.deadlines,
+        family_allowance: save.family_allowance,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,
