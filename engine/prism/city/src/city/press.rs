@@ -103,6 +103,7 @@ impl City {
             (Event::Drought, was(&|it| Drought::at(fate, it).is_some())),
             (Event::Protest, self.has_new_march(tick)),
             (Event::Opponent, self.has_new_opponent(tick)),
+            (Event::Reversal, self.has_new_reversal(tick)),
             (Event::Flu, is_sick),
         ];
         let others = others.into_iter().filter(|it| it.1).map(|it| it.0);

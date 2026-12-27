@@ -52,6 +52,7 @@ use crate::referendums::SavedReferendum;
 use crate::rent_assistance::SavedRentAssistance;
 use crate::rent_limit::SavedRentLimit;
 use crate::rescue::SavedRescue;
+use crate::reversals::SavedReversals;
 use crate::sewage_charges::SavedSewageCharges;
 use crate::shelters::SavedShelter;
 use crate::stadium::SavedStadium;
@@ -275,6 +276,9 @@ pub struct SavedCity {
     /// Absent if crews never stood by in storms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storm_crews: Option<SavedStormCrews>,
+    /// Absent as long as all rules are as in a new city.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reversals: Option<SavedReversals>,
     /// Absent as long as factories pay nothing for dirty air.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emission_tax: Option<SavedEmissionTax>,
@@ -1586,6 +1590,7 @@ pub struct ImportedCity {
     pub minimum_wage: Option<MinimumWage>,
     pub storm_crews: Option<SavedStormCrews>,
     pub flu: Option<SavedFlu>,
+    pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
     pub attendance: Option<SavedAttendance>,
@@ -1923,6 +1928,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         minimum_wage: save.minimum_wage,
         storm_crews: save.storm_crews,
         flu: save.flu,
+        reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,
         attendance: save.attendance,

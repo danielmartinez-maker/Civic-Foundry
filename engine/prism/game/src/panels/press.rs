@@ -65,6 +65,7 @@ fn event(issue: &Issue) -> Option<String> {
         Event::Flu => "The flu is going around.",
         Event::Protest => "Angry residents marched and closed a street.",
         Event::Opponent => "Somebody stands against the mayor in the next election.",
+        Event::Reversal => "The mayor changes course again. Is there a plan?",
         Event::Growth => {
             return Some(format!(
                 "The city grows fast. It has {} residents now.",

@@ -2226,6 +2226,21 @@ def check_rent_limit(game) -> None:
     page.get_by_test_id("tab-housing").click()
 
 
+def check_reversals() -> None:
+    """Voters doubt a mayor who takes a rule back soon."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        status = page.get_by_test_id("reversals")
+        expect(status).to_contain_text("Voters see a clear course.")
+        for choice in ("paid", "none"):
+            page.get_by_test_id("auditors").select_option(choice)
+            game.step(55)
+        expect(status).to_contain_text("You changed your mind about auditors")
+        assert game.save()["reversals"]["changes"][-1]["reversal"] is True
+
+
 def check_attendance(game) -> None:
     """Players see which pupils stay at home, and pay for meals at schools."""
     page = game.page
@@ -2570,6 +2585,7 @@ def main() -> None:
     check_petitions()
     check_protests()
     check_carbon()
+    check_reversals()
     check_keys()
     check_reading()
     check_inspector_reading()

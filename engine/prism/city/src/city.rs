@@ -95,6 +95,7 @@ use crate::rent_assistance::{InvalidRentAssistance, RentAssistance};
 use crate::rent_limit::{InvalidRentLimit, RentLimit};
 use crate::rescue::{InvalidRescue, Rescue};
 use crate::residents::{InvalidResidents, Moves, Residents};
+use crate::reversals::{InvalidReversals, Reversals};
 use crate::road_groups::RoadGroups;
 use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
 use crate::routing::Routing;
@@ -183,6 +184,7 @@ mod renewal;
 mod rent_assistance;
 pub mod rent_limit;
 mod rescue;
+mod reversals;
 mod saving;
 mod sewage_charges;
 mod shelters;
@@ -342,6 +344,8 @@ pub enum CityError {
     Subsidies = 62,
     /// An impossible sum of tax on dirty air.
     EmissionTax = 63,
+    /// Rules that the mayor changed in the future, or in no order.
+    Reversals = 64,
 }
 
 impl From<P2AError> for CityError {
@@ -668,6 +672,12 @@ impl From<InvalidGrants> for CityError {
     }
 }
 
+impl From<InvalidReversals> for CityError {
+    fn from(_: InvalidReversals) -> Self {
+        Self::Reversals
+    }
+}
+
 impl From<InvalidEmissionTax> for CityError {
     fn from(_: InvalidEmissionTax) -> Self {
         Self::EmissionTax
@@ -959,6 +969,7 @@ pub struct City {
     school_attendance: Attendance,
     subsidies: Subsidies,
     emission_tax: EmissionTax,
+    reversals: Reversals,
     long_illness: LongIllness,
     goals: Goals,
     grants: Grants,
@@ -1328,6 +1339,7 @@ impl City {
             school_attendance,
             subsidies,
             emission_tax,
+            reversals: Reversals::default(),
             long_illness,
             goals,
             grants,
@@ -1360,6 +1372,7 @@ impl City {
             drafts: Drafts::default(),
             treasury: saved.treasury.into(),
         };
+        city.reversals = Reversals::load(saved.reversals, tick, &city.rules_of_now())?;
         city.measure_streets(&city.obstructions.effects(&city.network, tick));
         if !city.has_known_owners() {
             return Err(CityError::Property);

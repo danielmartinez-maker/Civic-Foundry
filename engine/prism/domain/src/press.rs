@@ -24,6 +24,8 @@ pub enum Event {
     Protest,
     /// Somebody stands against the mayor.
     Opponent,
+    /// The mayor went back to an old rule.
+    Reversal,
     Growth,
     Decline,
 }

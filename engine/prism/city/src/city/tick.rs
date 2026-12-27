@@ -70,6 +70,7 @@ impl City {
             self.follow_illness();
             self.follow_justice();
             self.follow_attendance();
+            self.review_rules(tick);
             // People read the papers before they vote.
             self.print_newspapers(tick);
             self.hold_election(tick);

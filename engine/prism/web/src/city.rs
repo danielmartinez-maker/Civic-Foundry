@@ -13,8 +13,8 @@ use prism_game::numbers::plain;
 use prism_game::panels::{
     air, attendance, budget, campaign, carbon, climate, difficulty, drought, earthquakes,
     emission_tax, escape, flood_insurance, floods, flu, goals, grants, inspections, justice,
-    long_illness, opinion, oversight, petitions, protests, reconstruction, referendum, storms,
-    weather,
+    long_illness, opinion, oversight, petitions, protests, reconstruction, referendum, reversals,
+    storms, weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -142,6 +142,7 @@ impl App {
         page::write("[data-grants]", &grants::status(&self.city));
         page::set_hidden(ACCEPT_GRANT, !grants::is_offered(&self.city));
         page::write("[data-oversight]", &oversight::status(&self.city));
+        page::write("[data-reversals]", &reversals::status(&self.city));
         page::write("[data-scandal]", &oversight::scandal(&self.city));
         page::set_hidden(SCANDAL_ANSWERS, !oversight::can_answer(&self.city));
         page::write("[data-petitions]", &petitions::status(&self.city));

@@ -84,6 +84,7 @@ pub mod rent_limit;
 pub mod rescue;
 pub mod residents;
 pub mod responders;
+pub mod reversals;
 pub mod road_groups;
 pub mod roads;
 pub mod routes;
