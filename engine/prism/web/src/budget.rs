@@ -17,9 +17,9 @@ use prism_domain::flu::Distance;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
-    bonds, budget, counselors, culture, elections, emission_tax, flu, hearings, inspections,
-    justice, minimum_wage, pensions, profit_tax, rescue, room_tax, seasons, sewage, specialties,
-    subsidies, tariffs, water,
+    bonds, budget, counselors, credit_history, culture, elections, emission_tax, flu, hearings,
+    inspections, justice, minimum_wage, pensions, profit_tax, rescue, room_tax, seasons, sewage,
+    specialties, subsidies, tariffs, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -299,6 +299,7 @@ impl App {
         page::write("[data-subsidy-status]", &subsidies::status(city));
         page::write("[data-profit-status]", &profit_tax::status(city));
         page::write("[data-bond-status]", &bonds::status(city));
+        page::write("[data-credit-history]", &credit_history::status(city));
         let (amount, months) = bond_wish();
         let offer = bonds::offer(city, amount, months);
         page::set_disabled(ISSUE, offer.is_err());

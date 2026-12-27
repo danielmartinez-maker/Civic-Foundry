@@ -60,6 +60,7 @@ impl City {
         let relief = self.default_relief()?;
         self.bonds.forgive();
         self.rescue.default_at(self.tick);
+        self.credit_history.ruin();
         Ok(relief)
     }
 

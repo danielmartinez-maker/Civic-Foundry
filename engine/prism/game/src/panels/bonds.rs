@@ -1,6 +1,6 @@
 //! What the city owes, and what it could borrow.
 
-use prism_city::bonds::{self, BondRefusal, LEAST, MOST_BONDS, RepayRefusal};
+use prism_city::bonds::{BondRefusal, LEAST, MOST_BONDS, RepayRefusal};
 use prism_city::city::City;
 
 use super::escape;
@@ -24,7 +24,7 @@ fn room(city: &City) -> f64 {
 }
 
 fn most(city: &City) -> f64 {
-    bonds::limit(&city.conditions().settlement)
+    city.debt_limit()
 }
 
 /// What the city owes altogether.

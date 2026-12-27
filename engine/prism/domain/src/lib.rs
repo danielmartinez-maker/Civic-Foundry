@@ -13,6 +13,7 @@ mod clipper;
 pub mod compat;
 pub mod cooling_centers;
 pub mod counselors;
+pub mod credit_history;
 pub mod culture;
 pub mod difficulty;
 pub mod economy;

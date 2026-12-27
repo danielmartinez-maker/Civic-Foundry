@@ -16,6 +16,7 @@ use crate::chronicle::SavedChronicle;
 use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
 use crate::cooling_centers::SavedCoolingCenters;
 use crate::counselors::SavedCounselors;
+use crate::credit_history::SavedCreditHistory;
 use crate::culture::SavedCulture;
 use crate::difficulty::Difficulty;
 use crate::economy::{Employment, SavedAccounts, SavedEconomy, SavedUnemployment};
@@ -319,6 +320,9 @@ pub struct SavedCity {
     /// Absent if the city pays for none and has no traditions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub culture: Option<SavedCulture>,
+    /// Absent as long as the city had no bills.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit_history: Option<SavedCreditHistory>,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1652,6 +1656,7 @@ pub struct ImportedCity {
     pub research: Option<SavedResearch>,
     pub winter_market: bool,
     pub culture: Option<SavedCulture>,
+    pub credit_history: Option<SavedCreditHistory>,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -2001,6 +2006,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         research: save.research,
         winter_market: save.winter_market,
         culture: save.culture,
+        credit_history: save.credit_history,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

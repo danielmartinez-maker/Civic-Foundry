@@ -22,6 +22,7 @@ pub mod congestion;
 pub mod cooling_centers;
 pub mod counselors;
 pub mod coverage;
+pub mod credit_history;
 pub mod culture;
 pub mod demand;
 pub mod developers;

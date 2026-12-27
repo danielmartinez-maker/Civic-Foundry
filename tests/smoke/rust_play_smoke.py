@@ -2465,6 +2465,21 @@ def check_culture() -> None:
         expect(traditions).to_contain_text("First steps")
 
 
+def check_credit_history() -> None:
+    """Lenders remember that the city paid its bills, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        game.call("setSpeed", 0)
+        game.page.get_by_test_id("tab-budget").click()
+        history = game.page.get_by_test_id("credit-history")
+        expect(history).to_contain_text("Rating: BBB.")
+        game.step(100)
+        expect(history).to_contain_text("The city has paid all its bills for")
+        save = game.save()
+        assert 0 < save["creditHistory"]["trust"] < 0.2, save["creditHistory"]
+        game.load(save)
+        expect(history).to_contain_text("Lenders trust it: new bonds cost")
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -2839,6 +2854,7 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_credit_history()
     check_culture()
     check_seasons()
     check_hearings()

@@ -42,6 +42,7 @@ use crate::congestion::TrafficReport;
 use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
 use crate::counselors::{Counselors, InvalidCounselors};
 use crate::coverage::{Access, Classes, Streets, access, schooling};
+use crate::credit_history::{CreditHistory, InvalidCreditHistory};
 use crate::culture::{Culture, InvalidCulture};
 use crate::demand::{DemandInput, demand};
 use crate::developers::{Developers, InvalidDevelopers};
@@ -155,6 +156,7 @@ mod chronicle;
 mod college;
 mod compensation;
 mod counselors;
+mod credit_history;
 mod culture;
 mod difficulty;
 pub mod droughts;
@@ -388,6 +390,8 @@ pub enum CityError {
     Research = 73,
     /// Traditions in no district, or stronger than they can be.
     Culture = 74,
+    /// More or less trust of lenders than there can be.
+    CreditHistory = 75,
 }
 
 impl From<P2AError> for CityError {
@@ -774,6 +778,12 @@ impl From<InvalidCulture> for CityError {
     }
 }
 
+impl From<InvalidCreditHistory> for CityError {
+    fn from(_: InvalidCreditHistory) -> Self {
+        Self::CreditHistory
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1079,6 +1089,7 @@ pub struct City {
     hearings: Hearings,
     research: Research,
     culture: Culture,
+    credit_history: CreditHistory,
     /// Whether the city holds a market each winter.
     winter_market: bool,
     specialties: Specialties,
@@ -1473,6 +1484,7 @@ impl City {
             hearings,
             research,
             culture,
+            credit_history: CreditHistory::load(saved.credit_history)?,
             winter_market: saved.winter_market,
             specialties,
             pensions,
@@ -2466,6 +2478,7 @@ impl City {
         self.repay_region();
         let settlement = settle(&mut self.treasury, &bill, &mut self.bonds);
         self.rescue.note(&settlement);
+        self.credit_history.note(&settlement);
         self.conditions.settlement = settlement;
         self.papers.last_settlement = settlement;
         self.check_flood_insurance(&settlement);
@@ -2848,7 +2861,8 @@ impl City {
         if self.rescue.no_lenders_until(self.tick).is_some() {
             return Err(BondRefusal::Defaulted);
         }
-        self.bonds.offer(amount, months, settlement)
+        let history = &self.credit_history;
+        self.bonds.offer(amount, months, settlement, history)
     }
 
     /// Borrows money, or changes nothing.
