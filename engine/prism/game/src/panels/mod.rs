@@ -13,6 +13,7 @@ pub mod drought;
 pub mod earthquakes;
 pub mod economy;
 pub mod elections;
+pub mod emission_tax;
 pub mod evictions;
 pub mod finance;
 pub mod flood_insurance;

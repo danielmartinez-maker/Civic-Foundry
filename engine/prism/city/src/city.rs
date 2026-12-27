@@ -49,6 +49,7 @@ use crate::economy::names::Place;
 use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
 use crate::elections::{Elections, InvalidElections, is_within};
 use crate::emergencies::EmergencyKind;
+use crate::emission_tax::{EmissionTax, InvalidEmissionTax};
 use crate::evictions::{Evictions, InvalidEvictions};
 use crate::festivals::{Festivals, InvalidFestivals};
 use crate::field_services::{FieldServices, InvalidFieldServices, Places};
@@ -145,6 +146,7 @@ pub mod droughts;
 pub mod earthquakes;
 pub mod earthworks;
 mod elections;
+mod emission_tax;
 mod evictions;
 mod festivals;
 mod flood_insurance;
@@ -338,6 +340,8 @@ pub enum CityError {
     Attendance = 61,
     /// Too large a share of the wages of firms, or an impossible bill for it.
     Subsidies = 62,
+    /// An impossible sum of tax on dirty air.
+    EmissionTax = 63,
 }
 
 impl From<P2AError> for CityError {
@@ -664,6 +668,12 @@ impl From<InvalidGrants> for CityError {
     }
 }
 
+impl From<InvalidEmissionTax> for CityError {
+    fn from(_: InvalidEmissionTax) -> Self {
+        Self::EmissionTax
+    }
+}
+
 impl From<InvalidSubsidies> for CityError {
     fn from(_: InvalidSubsidies) -> Self {
         Self::Subsidies
@@ -948,6 +958,7 @@ pub struct City {
     justice: Justice,
     school_attendance: Attendance,
     subsidies: Subsidies,
+    emission_tax: EmissionTax,
     long_illness: LongIllness,
     goals: Goals,
     grants: Grants,
@@ -1143,6 +1154,7 @@ impl City {
         let justice = Justice::load(saved.justice)?;
         let school_attendance = Attendance::load(saved.attendance)?;
         let subsidies = Subsidies::load(saved.subsidies)?;
+        let emission_tax = EmissionTax::load(saved.emission_tax)?;
         let long_illness = LongIllness::load(saved.long_illness, &world)?;
         let goals = Goals::load(saved.goals, saved.land.tick)?;
         let grants = Grants::load(saved.grants, saved.land.tick)?;
@@ -1315,6 +1327,7 @@ impl City {
             justice,
             school_attendance,
             subsidies,
+            emission_tax,
             long_illness,
             goals,
             grants,
@@ -1973,13 +1986,16 @@ impl City {
                 obstructions.import_limit(network, grid, cell, capacity, tick)
             },
         };
-        let given = self.economy.ledger().flows.subsidy;
+        let before = self.economy.ledger().flows;
         let paid = self.economy.run(tick, input, &around, |firm, truck| {
             self.parking.unload(firm, width, truck, tick)
         });
         self.profit_tax.collect(paid as f64 / 100.0);
-        let given = self.economy.ledger().flows.subsidy - given;
+        let after = self.economy.ledger().flows;
+        let given = after.subsidy - before.subsidy;
         self.subsidies.owe(given as f64 / 100.0);
+        let taxed = after.emission_tax - before.emission_tax;
+        self.emission_tax.collect(taxed as f64 / 100.0);
     }
 
     pub fn market(&self) -> &Market {
@@ -2254,6 +2270,7 @@ impl City {
             rents: self.public_homes.settle(),
             climate: climate.revenue,
             fines: self.inspections.hand_over(),
+            emissions: self.emission_tax.settle(),
             utilities: self.utilities.operating_cost() + climate.clean_power,
             services: self.services.total_operating_cost()
                 + self.cooling_centers.settle()

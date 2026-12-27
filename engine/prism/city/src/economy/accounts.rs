@@ -194,6 +194,7 @@ impl Ledger {
             taxes: round(revenue as f64 * f64::max(0.0, tax_rate)) as i64,
             profit_tax: 0,
             subsidy: 0,
+            emission_tax: cents(values.emission_cost),
             interest: round(account.debt as f64 * INTEREST) as i64,
             capex: cents(jobs * profile.capex_per_job * CYCLES_PER_SETTLEMENT),
         };
@@ -208,7 +209,7 @@ impl Ledger {
         balances.households += lines.payroll;
         balances.landlords += lines.rent;
         balances.utilities += lines.utilities;
-        balances.municipal += lines.taxes + lines.profit_tax - lines.subsidy;
+        balances.municipal += lines.taxes + lines.profit_tax + lines.emission_tax - lines.subsidy;
         balances.lenders += lines.interest;
         // Water and sewage are paid already, and goods in stock are no money.
         account.cash += profit(&lines) + lines.water + lines.sewage - lines.stocked - lines.capex;
@@ -364,12 +365,13 @@ pub fn profit(lines: &Statement) -> i64 {
         + lines.logistics
         + lines.taxes
         + lines.profit_tax
+        + lines.emission_tax
         + lines.interest;
     lines.revenue + lines.subsidy + lines.stocked - costs
 }
 
 /// All that cannot be below zero.
-fn lines(statement: &Statement) -> [i64; 13] {
+fn lines(statement: &Statement) -> [i64; 14] {
     let Statement {
         revenue,
         inputs,
@@ -383,12 +385,25 @@ fn lines(statement: &Statement) -> [i64; 13] {
         taxes,
         profit_tax,
         subsidy,
+        emission_tax,
         interest,
         capex,
     } = *statement;
     [
-        revenue, inputs, payroll, rent, utilities, water, sewage, logistics, taxes, profit_tax,
-        subsidy, interest, capex,
+        revenue,
+        inputs,
+        payroll,
+        rent,
+        utilities,
+        water,
+        sewage,
+        logistics,
+        taxes,
+        profit_tax,
+        subsidy,
+        emission_tax,
+        interest,
+        capex,
     ]
 }
 
@@ -405,6 +420,7 @@ fn add(sum: &mut Statement, lines: &Statement) {
     sum.taxes += lines.taxes;
     sum.profit_tax += lines.profit_tax;
     sum.subsidy += lines.subsidy;
+    sum.emission_tax += lines.emission_tax;
     sum.interest += lines.interest;
     sum.capex += lines.capex;
 }

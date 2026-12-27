@@ -16,6 +16,7 @@ use crate::cooling_centers::SavedCoolingCenters;
 use crate::difficulty::Difficulty;
 use crate::economy::{Employment, SavedAccounts, SavedEconomy, SavedUnemployment};
 use crate::elections::{SavedCampaign, SavedElection, SavedOpponent};
+use crate::emission_tax::SavedEmissionTax;
 use crate::error::P2AError;
 use crate::evictions::SavedEvictions;
 use crate::festivals::SavedFestivals;
@@ -274,6 +275,9 @@ pub struct SavedCity {
     /// Absent if crews never stood by in storms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storm_crews: Option<SavedStormCrews>,
+    /// Absent as long as factories pay nothing for dirty air.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emission_tax: Option<SavedEmissionTax>,
     /// Absent as long as the city pays nothing to firms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subsidies: Option<SavedSubsidies>,
@@ -928,6 +932,9 @@ pub struct Settlement {
     /// Fines of owners who did not repair their buildings. Absent if there were none.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub fine_revenue: f64,
+    /// What factories paid for dirty air. Absent if it was nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub emission_revenue: f64,
     /// What an official took, a part of the operating cost. Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub unexplained_cost: f64,
@@ -1579,6 +1586,7 @@ pub struct ImportedCity {
     pub minimum_wage: Option<MinimumWage>,
     pub storm_crews: Option<SavedStormCrews>,
     pub flu: Option<SavedFlu>,
+    pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
     pub attendance: Option<SavedAttendance>,
     pub justice: Option<SavedJustice>,
@@ -1915,6 +1923,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         minimum_wage: save.minimum_wage,
         storm_crews: save.storm_crews,
         flu: save.flu,
+        emission_tax: save.emission_tax,
         subsidies: save.subsidies,
         attendance: save.attendance,
         justice: save.justice,

@@ -24,6 +24,7 @@ Factories, gas power stations, cars and trucks, and waste depots make the air di
 
 - Build homes upwind of factories and gas stations, and keep trees or parks between them.
 - Rebuild gas stations for wind or sun, see [Wind and solar parks](ENV06_WIND_SUN.md), and let people walk or ride instead of drive.
+- Tax what factories emit, so that some buy filters by themselves; see [A tax on emissions](ENV02_EMISSION_TAX.md).
 - Make all factories use filters, in the City panel under Air. They take away 60% of what factories emit. Factories pay for them with each worker, half as much again as for power and water, so some earn too little.
 
 **What players see.** The City panel says how good the air at home is, how many residents live in bad air, what makes it dirty and where the wind comes from. The map layer "Dirty air", under Services, shows it for all land. The Inspector tells of the air in each place with its two main sources. A message comes when a fifth of the residents live in bad air.
@@ -32,4 +33,4 @@ Factories, gas power stations, cars and trucks, and waste depots make the air di
 
 **Who owns it.** Nothing stores the air. `City::air` in `engine/prism/city/src/city/air.rs` works it out from the firms, the power stations, the vehicles on the road, the depots, the trees and the parks each time that anyone asks. Only the rule for factories is saved, see [the save format](SAVE_FORMAT.md#factory-filters).
 
-**Not there yet.** Dirty water and soil, noise in decibels, taxes on emissions, exhaust of buses, chimneys that smoke more, and air that slows down plants.
+**Not there yet.** Dirty water and soil, noise in decibels, exhaust of buses, chimneys that smoke more, and air that slows down plants.

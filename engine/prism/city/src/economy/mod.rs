@@ -37,6 +37,7 @@ use crate::economy::orders::{Offer, Order, Orders, Supplier, save_partner};
 use crate::economy::sectors::Profile;
 use crate::economy::stocks::{COMMODITIES, Conditions, price, shop_price};
 use crate::economy::trucks::{Bay, Ending, Shipment, Truck, Trucks, shipment_id, truck_id};
+use crate::emission_tax::EmissionRules;
 use crate::homes::{Address, Incomes};
 use crate::network::Network;
 use crate::planner::Planner;
@@ -78,8 +79,9 @@ pub struct EconomyInput {
     /// How well people get around, from 0 to 1.
     pub person_accessibility: f64,
     pub tax_rate: f64,
-    /// What each worker in a factory costs on top in a cycle of work, for filters.
-    pub filter_cost: f64,
+    /// What factories do about dirty air, and pay for it.
+    #[serde(skip)]
+    pub emissions: EmissionRules,
     /// What people earn, which firms pay.
     #[serde(skip)]
     pub incomes: Incomes,
@@ -792,6 +794,7 @@ impl Economy {
                 - values.utility_cost
                 - values.water_cost
                 - values.sewage_cost
+                - values.emission_cost
                 - values.tax_cost
                 - values.logistics_cost
                 - values.shortage_penalty;
@@ -892,10 +895,12 @@ impl Economy {
                 totals.wholesale_throughput += output.units;
             }
             totals.retail_sales += sales;
-            let filters = if is_manufacturer(firm.kind) {
-                input.filter_cost
+            let (filters, emission_tax) = if is_manufacturer(firm.kind) {
+                let rules = &input.emissions;
+                let places = firm.job_capacity;
+                (rules.filter_cost(places), rules.tax(places))
             } else {
-                0.0
+                (0.0, 0.0)
             };
             let wages = input.incomes.wage_cost(Profile::of(firm.sector()));
             let book = firm.book();
@@ -903,6 +908,7 @@ impl Economy {
             book.utility_cost +=
                 jobs * UTILITIES_PER_JOB * (2.0 - input.utility_ratio.clamp(0.0, 1.0));
             book.utility_cost += jobs * filters;
+            book.emission_cost += jobs * emission_tax;
             book.shortage_penalty += output.missed * PENALTY_PER_MISSED_UNIT;
             book.revenue += sales;
         }

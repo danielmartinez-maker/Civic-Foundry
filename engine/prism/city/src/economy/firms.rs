@@ -301,7 +301,7 @@ fn largest_cost(values: &Financials) -> Trouble {
         (Trouble::InputCost, values.input_cost),
         (Trouble::LogisticsCost, values.logistics_cost),
         (Trouble::ShortagePenalty, values.shortage_penalty),
-        (Trouble::TaxBurden, values.tax_cost),
+        (Trouble::TaxBurden, values.tax_cost + values.emission_cost),
         (
             Trouble::UtilityCost,
             values.utility_cost + values.water_cost + values.sewage_cost,

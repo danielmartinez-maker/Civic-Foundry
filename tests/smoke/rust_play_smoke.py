@@ -1687,6 +1687,19 @@ def check_air() -> None:
         page.get_by_test_id("factory-filters").select_option("none")
         assert "factoryFilters" not in game.save()
 
+        tax = page.get_by_test_id("emission-tax")
+        status = page.get_by_test_id("emission-status")
+        expect(status).to_contain_text("At a medium rate")
+        tax.select_option("high")
+        expect(page.locator("#notification")).to_contain_text("Factories pay a high tax for dirty air.")
+        expect(status).to_contain_text("factories use filters")
+        save = game.save()
+        assert save["emissionTax"] == {"rate": "high", "collected": 0}
+        game.load(save)
+        expect(tax).to_have_value("high")
+        tax.select_option("none")
+        assert "emissionTax" not in game.save()
+
 
 def check_earthquakes() -> None:
     """Crews make buildings safer, and an earthquake that nobody announced closes streets."""

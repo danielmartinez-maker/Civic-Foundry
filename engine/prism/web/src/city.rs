@@ -11,9 +11,10 @@ use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
-    air, attendance, budget, campaign, carbon, climate, difficulty, drought, earthquakes, escape,
-    flood_insurance, floods, flu, goals, grants, inspections, justice, long_illness, opinion,
-    oversight, petitions, protests, reconstruction, referendum, storms, weather,
+    air, attendance, budget, campaign, carbon, climate, difficulty, drought, earthquakes,
+    emission_tax, escape, flood_insurance, floods, flu, goals, grants, inspections, justice,
+    long_illness, opinion, oversight, petitions, protests, reconstruction, referendum, storms,
+    weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -157,6 +158,7 @@ impl App {
         page::write("[data-crew-status]", &storms::crews(&self.city));
         page::write_html("[data-air]", &air::html(&self.city));
         page::write("[data-filters-status]", &air::filters(&self.city));
+        page::write("[data-emission-status]", &emission_tax::status(&self.city));
         page::write_html("[data-earthquakes]", &earthquakes::html(&self.city));
         page::write("[data-safer-status]", &earthquakes::preparation(&self.city));
         page::write(

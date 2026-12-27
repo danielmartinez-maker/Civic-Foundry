@@ -80,7 +80,7 @@ pub fn html(city: &City) -> String {
     rows_html(&rows)
 }
 
-/// What filters for factories do.
+/// What a rule for filters does.
 pub fn filters(city: &City) -> String {
     let less = percent(1.0 - FILTERED);
     if city.has_factory_filters() {

@@ -28,6 +28,7 @@ pub mod earthquakes;
 pub mod economy;
 pub mod elections;
 pub mod emergencies;
+pub mod emission_tax;
 pub mod evictions;
 pub mod festivals;
 pub mod field_services;

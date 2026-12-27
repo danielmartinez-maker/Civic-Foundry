@@ -12,11 +12,12 @@ use prism_city::rent_limit::Rise;
 use prism_city::services::Department;
 use prism_city::subsidies::Support;
 use prism_domain::compat::city_save::ByZone;
+use prism_domain::emission_tax::EmissionRate;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
-    bonds, budget, elections, inspections, justice, minimum_wage, profit_tax, rescue, sewage,
-    subsidies, water,
+    bonds, budget, elections, emission_tax, inspections, justice, minimum_wage, profit_tax, rescue,
+    sewage, subsidies, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -139,6 +140,8 @@ impl App {
                 Cover::Full => "full",
             },
         );
+        let rate = self.city.emission_tax().rate();
+        page::set_value("[data-emission-tax]", emission_tax::choice(rate));
         page::set_value(
             FILTERS,
             if self.city.has_factory_filters() {
@@ -417,6 +420,8 @@ impl App {
             self.set_flood_insurance(field);
         } else if field.has_attribute("data-rebuilding") || field.has_attribute("data-rebuilt") {
             self.plan_rebuilding();
+        } else if field.has_attribute("data-emission-tax") {
+            self.tax_emissions(field);
         } else if field.has_attribute("data-factory-filters") {
             self.require_filters(field);
         } else if field.has_attribute("data-safer-buildings") {
@@ -660,6 +665,22 @@ impl App {
             )
         } else {
             format!("The city repairs what floods and earthquakes damage, {who}.")
+        };
+        self.say(&text, Mood::Good);
+    }
+
+    fn tax_emissions(&mut self, field: &Element) {
+        let Some(rate) = emission_tax::of_choice(&page::value_of(field)) else {
+            return;
+        };
+        self.city.tax_emissions(rate);
+        self.edited();
+        self.show_mood();
+        let text = if rate == EmissionRate::None {
+            "Factories pay nothing for dirty air.".to_owned()
+        } else {
+            let rate = emission_tax::choice(rate);
+            format!("Factories pay a {rate} tax for dirty air.")
         };
         self.say(&text, Mood::Good);
     }

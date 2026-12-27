@@ -95,6 +95,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Long-term illness.** `longIllness` has `buildings`, with the place `x` and `y` of each residential building and the share `ill` of its residents, from 0 to 1. `lostWork` is the share of all work that was not done because of it at the end of the last month, from 0 to 1. `checkups` is there if the city pays for them, and `owed` has the dollars for them that it has not paid yet. A save is invalid if a place is not on land, a place comes twice, a share is not from 0 to 1, or `owed` is not a number or below 0. Without the field, 5% of all residents are ill until the next month ends. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+<a id="emission-tax"></a>
+
+**Tax on emissions.** `emissionTax` has the `rate` (`none`, `low`, `medium` or `high`) that factories pay for dirty air, and what was `collected` and is not in the treasury yet, in dollars that are not below 0. It is absent without such a tax. Books of firms have `emissionCost`, statements `emissionTax` in whole cents, and the settlement of the city `emissionRevenue`, each only if it is not 0. See [A tax on emissions](ENV02_EMISSION_TAX.md).
+
 <a id="subsidies"></a>
 
 **Subsidies for firms.** `subsidies` has the `share` of their wages that firms get, from 0 to 0.3, which `trade` gets it (`all`, `shops`, `warehouses` or `factories`), and `owed`, the dollars that the treasury has not paid yet. It is absent if the city never chose any. Statements in `firmAccounts` have `subsidy`, whole cents that are not below 0, if there was any. A save with other values is invalid. See [Subsidies for firms](ECO04_SUBSIDIES.md).

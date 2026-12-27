@@ -13,6 +13,7 @@ pub mod cooling_centers;
 pub mod difficulty;
 pub mod economy;
 pub mod elections;
+pub mod emission_tax;
 pub mod error;
 pub mod evictions;
 pub mod festivals;
