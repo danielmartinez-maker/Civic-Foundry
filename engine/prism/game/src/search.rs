@@ -204,7 +204,7 @@ const PANELS: [(&str, &str, Option<&str>, &str); 83] = [
         "Schools",
         "city",
         Some("attendance"),
-        "education pupils children attendance free meals lunch",
+        "education pupils children attendance free meals lunch school bus buses",
     ),
     (
         "Justice",

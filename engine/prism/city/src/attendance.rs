@@ -14,6 +14,11 @@ pub const MEALS_HELP: f64 = 0.6;
 /// What meals for a pupil cost in a month.
 pub const MEALS_COST: f64 = 40.0;
 
+/// What school buses cost in a month for a pupil.
+pub const BUSES_COST: f64 = 15.0;
+/// How long the way to school takes with a bus, of what it does without.
+pub const BY_BUS: f64 = 0.5;
+
 /// How much pupils learn at home while schools are closed, of what they would at school.
 pub const AT_HOME: f64 = 0.5;
 
@@ -95,6 +100,7 @@ impl Absence {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Attendance {
     has_meals: bool,
+    has_buses: bool,
     present: f64,
     owed: f64,
 }
@@ -104,6 +110,7 @@ impl Default for Attendance {
     fn default() -> Self {
         Self {
             has_meals: false,
+            has_buses: false,
             present: 1.0,
             owed: 0.0,
         }
@@ -120,6 +127,7 @@ impl Attendance {
         is_valid
             .then_some(Self {
                 has_meals: saved.meals,
+                has_buses: saved.buses,
                 present: saved.present,
                 owed: saved.owed,
             })
@@ -129,6 +137,7 @@ impl Attendance {
     pub(crate) fn saved(&self) -> Option<SavedAttendance> {
         (*self != Self::default()).then_some(SavedAttendance {
             meals: self.has_meals,
+            buses: self.has_buses,
             present: self.present,
             owed: self.owed,
         })
@@ -140,6 +149,19 @@ impl Attendance {
 
     pub(crate) fn offer_meals(&mut self, offered: bool) {
         self.has_meals = offered;
+    }
+
+    pub fn has_buses(&self) -> bool {
+        self.has_buses
+    }
+
+    pub(crate) fn run_buses(&mut self, has_buses: bool) {
+        self.has_buses = has_buses;
+    }
+
+    /// How long the way to school takes, of what it does without buses.
+    pub(crate) fn way_to_school(&self) -> f64 {
+        if self.has_buses { BY_BUS } else { 1.0 }
     }
 
     /// The share of the pupils who were at school in the last month.
@@ -166,7 +188,7 @@ impl Attendance {
     }
 
     /// The end of a month. So many pupils have a seat at a school. If schools are closed,
-    /// they learn at home, and there are no meals.
+    /// they learn at home, and there are no meals and buses.
     pub(crate) fn advance(&mut self, homes: &[Home], enrolled: f64, is_closed: bool) {
         self.present = self.report(homes).present();
         if is_closed {
@@ -175,6 +197,9 @@ impl Attendance {
         }
         if self.has_meals {
             self.owed += enrolled * MEALS_COST;
+        }
+        if self.has_buses {
+            self.owed += enrolled * BUSES_COST;
         }
     }
 }

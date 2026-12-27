@@ -1,8 +1,10 @@
 //! Who goes to school, why others stay at home, and what meals do about it.
 
-use prism_city::attendance::{Absence, MEALS_COST, MEALS_HELP, Reason};
+use prism_city::attendance::{Absence, BUSES_COST, BY_BUS, MEALS_COST, MEALS_HELP, Reason};
 use prism_city::city::City;
 use prism_domain::flu::Distance;
+
+use crate::numbers::fixed;
 
 use super::rows::{Row, capitalized, money, number, percent, rows_html};
 
@@ -67,6 +69,26 @@ pub fn meals(city: &City) -> String {
     )
 }
 
+/// What school buses do and cost.
+pub fn buses(city: &City) -> String {
+    let schools = city.schooling();
+    let cost = money(city.school_buses_cost());
+    if schools.reachable <= 0.0 {
+        return "No pupils can get to a school yet.".to_owned();
+    }
+    let ticks = fixed(schools.average_ticks, 0);
+    if city.school_attendance().has_buses() {
+        return format!(
+            "The way to school takes {ticks} ticks on average by bus. That costs {cost} a month, together with the bill for meals."
+        );
+    }
+    format!(
+        "The way to school takes {ticks} ticks on average, and {} with buses. Schools close to home teach better. They would cost {cost} a month, {} for each pupil.",
+        fixed(schools.average_ticks * BY_BUS, 0),
+        money(BUSES_COST)
+    )
+}
+
 /// What the Inspector says of a building where pupils live.
 pub(crate) fn at(city: &City, cell: usize) -> Option<String> {
     let homes = city.absence_at_home();
@@ -115,5 +137,22 @@ mod tests {
             assert!(at(&city, cell).unwrap().starts_with("Pupils who stay"));
         }
         assert_eq!(at(&city, 0), None);
+    }
+
+    #[test]
+    fn players_read_what_school_buses_change() {
+        let empty = City::starter().ok().unwrap();
+        assert!(buses(&empty).starts_with("No pupils"));
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..100 {
+            city.step().ok().unwrap();
+        }
+        assert!(
+            buses(&city).ends_with(" a month, $15 for each pupil."),
+            "{}",
+            buses(&city)
+        );
+        city.run_school_buses(true);
+        assert!(buses(&city).contains(" on average by bus."));
     }
 }

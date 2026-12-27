@@ -2289,6 +2289,11 @@ def check_attendance(game) -> None:
     expect(status).to_contain_text("Meals cost $")
     save = game.save()
     assert save["attendance"]["meals"] is True
+    buses = page.get_by_test_id("school-buses")
+    buses.select_option("offered")
+    expect(page.locator("#notification")).to_contain_text("Buses bring all pupils to school.")
+    save = game.save()
+    assert save["attendance"]["buses"] is True
     game.load(save)
     expect(meals).to_have_value("offered")
     meals.select_option("none")

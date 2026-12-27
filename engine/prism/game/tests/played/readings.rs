@@ -78,6 +78,7 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         reversals::status(city),
         attendance::html(city),
         attendance::meals(city),
+        attendance::buses(city),
         justice::html(city),
         justice::status(city),
         long_illness::html(city),

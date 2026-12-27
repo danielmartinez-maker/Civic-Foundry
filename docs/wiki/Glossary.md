@@ -266,6 +266,8 @@
 
 **Group of neighbors** — a club or other group whose members help each other, so that money and debts weigh less on them.
 
+**School bus** — a bus of the city that halves the time pupils need to get to school.
+
 **Tuition fee** — what a student at the college pays each month.
 
 **Family allowance** — money that families get each month for each child.

@@ -209,7 +209,7 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 <a id="attendance"></a>
 
-**Going to school.** `attendance` has `present`, the share of all pupils who were at school on a usual day of the last month, from 0 to 1. `meals` is there if the city pays for free meals at schools, and `owed` has the dollars for them that it has not paid yet. A save is invalid if `present` is not from 0 to 1, or `owed` is not a number or below 0. Without the field, all pupils are there until the next month ends. See [Going to school](EDU01_ATTENDANCE.md).
+**Going to school.** `attendance` has `present`, the share of all pupils who were at school on a usual day of the last month, from 0 to 1. `meals` is there if the city pays for free meals at schools, `buses` if it runs [school buses](EDU06_SCHOOL_BUSES.md), and `owed` has the dollars for both that it has not paid yet. A save is invalid if `present` is not from 0 to 1, or `owed` is not a number or below 0. Without the field, all pupils are there until the next month ends. See [Going to school](EDU01_ATTENDANCE.md).
 
 <a id="justice"></a>
 

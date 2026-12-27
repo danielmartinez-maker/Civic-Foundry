@@ -2051,8 +2051,17 @@ impl City {
         outcomes: &CallOutcomes,
     ) -> ServiceReview {
         let streets = self.streets();
-        let access = access(streets, &self.services, sites, &needs, &waste, open_calls);
-        let (schooling, classes) = schooling(streets, &self.services, sites, &needs);
+        let to_school = self.school_attendance.way_to_school();
+        let access = access(
+            streets,
+            &self.services,
+            sites,
+            &needs,
+            &waste,
+            open_calls,
+            to_school,
+        );
+        let (schooling, classes) = schooling(streets, &self.services, sites, &needs, to_school);
         self.schooling = schooling;
         self.classes = Some(classes);
         let neighborhoods = neighborhoods(sites, &access, outcomes, waste);

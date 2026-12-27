@@ -131,7 +131,7 @@ impl Department {
 }
 
 /// How well services reach each site. `busy` is the number of open calls of each
-/// facility, by its position in the list.
+/// facility, by its position in the list. `to_school` is how long pupils travel, of the usual.
 pub fn access(
     streets: Streets,
     services: &Services,
@@ -139,6 +139,7 @@ pub fn access(
     needs: &[Needs],
     waste: impl Fn(usize) -> f64,
     busy: &[f64],
+    to_school: f64,
 ) -> Vec<Access> {
     let doors: Vec<_> = sites.iter().map(|site| streets.doors(site.cell)).collect();
     let mut routes = streets.routes_to(streets.network.ends(doors.iter().flatten().copied()));
@@ -180,6 +181,11 @@ pub fn access(
                 let Some(travel) = routes(&facility.doors, doors) else {
                     continue;
                 };
+                let travel = if *department == Department::Education {
+                    travel * to_school
+                } else {
+                    travel
+                };
                 let cost = travel + facility.preparation;
                 // The first of equal ones is kept. They come in the order of their names.
                 if best.is_none_or(|(best, _)| cost < best - TOLERANCE) {
@@ -210,12 +216,14 @@ struct Facility {
 /// Pupils by the cell of their school. Those without any may be missing.
 pub(crate) type Classes = HashMap<usize, f64>;
 
-/// Sends pupils to the nearest schools with seats. `needs` belong to the sites.
+/// Sends pupils to the nearest schools with seats. `needs` belong to the sites, and
+/// `to_school` is how long pupils travel, of the usual.
 pub fn schooling(
     streets: Streets,
     services: &Services,
     sites: &[Site],
     needs: &[Needs],
+    to_school: f64,
 ) -> (Schooling, Classes) {
     // Only homes have pupils.
     let pupils = needs.iter().fold(0.0, |sum, needs| sum + needs.pupils);
@@ -279,7 +287,7 @@ pub fn schooling(
             continue;
         };
         result.reachable += needs.pupils;
-        travel += nearest * needs.pupils;
+        travel += nearest * to_school * needs.pupils;
         let mut left = needs.pupils;
         for (_, at) in choices {
             if left <= TOLERANCE {

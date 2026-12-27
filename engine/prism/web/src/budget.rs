@@ -217,6 +217,11 @@ impl App {
         );
         let has_meals = self.city.school_attendance().has_meals();
         page::set_value("[data-meals]", if has_meals { OFFERED } else { "none" });
+        let has_buses = self.city.school_attendance().has_buses();
+        page::set_value(
+            "[data-school-buses]",
+            if has_buses { OFFERED } else { "none" },
+        );
         page::set_value("[data-sentence]", justice::choice(&self.city));
         let is_offered = self.city.long_illness().has_checkups();
         page::set_value("[data-checkups]", if is_offered { OFFERED } else { "none" });
@@ -546,6 +551,8 @@ impl App {
             self.run_laboratory(field);
         } else if field.has_attribute("data-vaccinations") {
             self.set_vaccinations(field);
+        } else if field.has_attribute("data-school-buses") {
+            self.run_school_buses(field);
         } else if field.has_attribute("data-meals") {
             self.set_meals(field);
         } else if field.has_attribute("data-sentence") {
@@ -754,6 +761,19 @@ impl App {
             "Clinics and hospitals vaccinate people each autumn and winter."
         } else {
             "The city no longer pays for vaccinations."
+        };
+        self.say(text, Mood::Good);
+    }
+
+    fn run_school_buses(&mut self, field: &Element) {
+        let has_buses = page::value_of(field) == OFFERED;
+        self.city.run_school_buses(has_buses);
+        self.edited();
+        self.show_mood();
+        let text = if has_buses {
+            "Buses bring all pupils to school."
+        } else {
+            "The city no longer runs school buses."
         };
         self.say(text, Mood::Good);
     }
