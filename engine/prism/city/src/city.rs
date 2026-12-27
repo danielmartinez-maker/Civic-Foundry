@@ -207,6 +207,7 @@ mod protests;
 mod public_homes;
 mod reconstruction;
 pub mod recruiting;
+pub mod refinancing;
 mod renewables;
 mod renewal;
 mod rent_assistance;
@@ -2911,11 +2912,8 @@ impl City {
             return Err(BondRefusal::Council);
         }
         let settlement = &self.conditions.settlement;
-        if self.rescue.loan().is_some() {
-            return Err(BondRefusal::Region);
-        }
-        if self.rescue.no_lenders_until(self.tick).is_some() {
-            return Err(BondRefusal::Defaulted);
+        if let Some(refusal) = self.no_lenders() {
+            return Err(refusal);
         }
         let history = &self.credit_history;
         self.bonds.offer(amount, months, settlement, history)

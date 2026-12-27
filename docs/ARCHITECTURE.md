@@ -359,7 +359,7 @@ The live core registers the `civic-institutions-consistent` kernel invariant in 
 
 ## Municipal bonds (GOV-02)
 
-`Bonds` in `engine/prism/city/src/bonds.rs` is the only authority on what the city owes. The monthly settlement in `budget.rs` lets it charge the lenders' part, and `Treasury` moves the cash. The limit and the rate of a new bond are worked out from the last settlement and are not stored. See [Municipal bonds](GOV02_BONDS.md).
+`Bonds` in `engine/prism/city/src/bonds.rs` is the only authority on what the city owes. The monthly settlement in `budget.rs` lets it charge the lenders' part, and `Treasury` moves the cash. The limit and the rate of a new bond are worked out from the last settlement and are not stored. A lower rate for an old bond is worked out in the same way, and `Bonds` changes it; see [Lower rates for old bonds](GOV02_REFINANCING.md). See [Municipal bonds](GOV02_BONDS.md).
 
 ## Grants from the region (GOV-03)
 

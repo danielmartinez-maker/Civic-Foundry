@@ -2198,7 +2198,16 @@ def check_bonds(game) -> None:
     assert save["economy"]["lastSettlement"]["debtServiceCost"] > 0
     assert save["bonds"][0]["monthsLeft"] == 23
     expect(status).to_contain_text("Due next month")
-    page.get_by_test_id("bond-list").get_by_role("button").click()
+    # A second bond costs more while the first one is there, and less after that.
+    page.get_by_test_id("bond-months").select_option("60")
+    borrow.click()
+    listed = page.get_by_test_id("bond-list")
+    listed.get_by_role("button", name="Repay").first.click()
+    rate = game.save()["bonds"][0]["rate"]
+    listed.get_by_role("button", name="Lower the rate of bond 2").click()
+    expect(page.locator("#notification")).to_contain_text("Bond 2 costs")
+    assert game.save()["bonds"][0]["rate"] < rate
+    listed.get_by_role("button", name="Repay").click()
     expect(status).to_contain_text("No debt.")
     assert "bonds" not in game.save()
     page.get_by_test_id("tab-budget").click()

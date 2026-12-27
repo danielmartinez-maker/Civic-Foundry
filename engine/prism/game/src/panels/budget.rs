@@ -3,6 +3,7 @@
 use prism_city::bonds::{BOND_ISSUE, EARLY_REPAYMENT};
 use prism_city::budget::{DEBT_SERVICE, Grade, operating_credit};
 use prism_city::city::City;
+use prism_city::city::refinancing::REFINANCING;
 use prism_city::college;
 use prism_city::compensation::COMPENSATION;
 use prism_city::elections::CAMPAIGN;
@@ -191,7 +192,7 @@ impl Category {
             }
             "Operating costs" | CAMPAIGN | REFERENDUM | FESTIVAL if is_debit => Self::Operations,
             BOND_ISSUE | HELP if is_credit => Self::Borrowing,
-            DEBT_SERVICE | EARLY_REPAYMENT | REPAYMENT if is_debit => Self::Borrowing,
+            DEBT_SERVICE | EARLY_REPAYMENT | REFINANCING | REPAYMENT if is_debit => Self::Borrowing,
             "Regional starter roads grant" | FIRST_PART | SECOND_PART if is_credit => {
                 Self::CapitalReceipts
             }
