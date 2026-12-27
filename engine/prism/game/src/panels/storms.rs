@@ -1,12 +1,13 @@
 //! Storms, what they may break, and crews that stand by.
 
+use prism_city::casualties::Disaster;
 use prism_city::city::City;
 use prism_city::storms::risk;
 use prism_city::utilities::Utility;
 
-use super::escape;
 use super::rows::{Row, capitalized, money, percent, rows_html};
 use super::weather::ticks;
+use super::{casualties, escape};
 
 /// What people know of the storm of now or the next one. `None` if there is nothing to say.
 pub fn news(city: &City) -> Option<String> {
@@ -64,6 +65,7 @@ pub fn html(city: &City) -> String {
         "Streets blocked by trees",
         city.fallen_trees().len().to_string(),
     )];
+    rows.extend(casualties::rows(city, Disaster::Storm));
     if let Some(weakest) = weakest(city) {
         let condition = weakest.health.condition;
         rows.push(Row::new(

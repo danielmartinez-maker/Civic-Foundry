@@ -260,6 +260,20 @@ impl FieldServices {
         }
     }
 
+    /// Calls for help at a building and returns the name of the emergency, unless one of
+    /// this kind is open there.
+    pub(crate) fn report(
+        &mut self,
+        kind: EmergencyKind,
+        building: usize,
+        severity: f64,
+        tick: u64,
+    ) -> Option<String> {
+        let (emergencies, calls) = (&mut self.emergencies, &mut self.calls);
+        let is_new = !emergencies.is_at(kind, building);
+        is_new.then(|| emergencies.start(kind, building, severity, None, calls, tick))
+    }
+
     /// Whether the crashes that calls are for are known, and each has one open call.
     /// The street of one can be gone once helpers are on their way home.
     pub(crate) fn fits(&self, obstructions: &Obstructions, network: &Network) -> bool {

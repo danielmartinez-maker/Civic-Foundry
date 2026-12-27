@@ -88,6 +88,7 @@ impl City {
         };
         let is_sick = self.flu_report().sick > SICK * self.population;
         let others = [
+            (Event::Hurt, self.has_many_hurt(tick)),
             (
                 Event::Earthquake,
                 was(&|it| Earthquake::at(fate, it).is_some()),

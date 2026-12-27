@@ -16,6 +16,7 @@ In a few years, about one in eight, the ground shakes. Nobody knows it before. I
 
 - **Buildings** lose condition: at most 25 points of the structure and 20 each of the systems and the exterior if they are in perfect condition, and up to twice as much if they are in a bad one. Weak shaking does hardly any harm.
 - **Power stations and water plants** can break, worn ones more often. Repairs take 120 ticks, as after any breakdown.
+- **People** are hurt and fires start; see [People hurt by disasters](RSK01_PEOPLE_HURT.md).
 - **Rubble** closes some streets for 40 ticks. Cars, buses and people on foot go around it.
 
 **What players can do.**
@@ -30,4 +31,4 @@ In a few years, about one in eight, the ground shakes. Nobody knows it before. I
 
 **Who owns it.** Nothing stores earthquakes. `Earthquake` in `engine/prism/city/src/earthquakes.rs` works out from the seed of the map and the year whether, when and where one comes. `Reconstruction` owns which buildings are safer and whether crews prepare them; see [the save format](SAVE_FORMAT.md#reconstruction).
 
-**Not there yet.** People who are hurt, evacuation, tsunamis, damage to bridges and parks, buildings that collapse, and insurance against earthquakes.
+**Not there yet.** Evacuation, tsunamis, damage to bridges and parks, buildings that collapse, and insurance against earthquakes.

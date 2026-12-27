@@ -675,6 +675,10 @@ Nothing stores the air. `City::air` in `engine/prism/city/src/city/air.rs` adds 
 
 Nothing stores earthquakes. `Earthquake` in `engine/prism/city/src/earthquakes.rs` works out from the seed of the map and the year whether, when and where one comes, and how much the ground shakes at a distance. How soft the ground is comes from the `Terrain` of `World`. `Obstructions` stays the only owner of what is in the way on streets and adds rubble, `Health` of the state of stations and plants, and `Lifecycle` of the condition of buildings. `Reconstruction` owns which buildings are safer and what the crews are owed. See [Earthquakes](RSK01_EARTHQUAKES.md).
 
+## People hurt by disasters
+
+`Emergencies` stays the only owner of who needs help and of fires, `Calls` of whom that help is for, and `Responders` of the vehicles. `Casualties` in `engine/prism/city/src/casualties.rs` owns only which emergencies belong to the last disaster. `City::hurt_people` runs in each round before `soak_buildings` and `shake_buildings`, and works out by chance from the seed of the map who is hurt, so nothing takes numbers from the streams of other systems. Panels ask `City::help_for` what became of them. See [People hurt by disasters](RSK01_PEOPLE_HURT.md) and [the save format](SAVE_FORMAT.md#casualties).
+
 ## Flu
 
 `Flu` in `engine/prism/city/src/flu.rs` owns the shares of the residents of each building who are ill or immune, whether the city offers vaccinations, and what those cost since the last settlement. When flu comes follows from the seed of the map and the year. `run_service_round` lets it spread, before the needs of buildings are measured; the sick add to the need for healthcare. `City::attendance` tells the economy how many workers are there. Who lives where still belongs to `Households`, and jobs to the firms.

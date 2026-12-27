@@ -1,11 +1,12 @@
 //! Earthquakes, how soft the ground is, and buildings that are ready for them.
 
+use prism_city::casualties::Disaster;
 use prism_city::city::City;
 use prism_city::reconstruction::STRONGER_LOSS;
 
 use super::budget::plural;
-use super::escape;
 use super::rows::{Row, money, rows_html};
+use super::{casualties, escape};
 use crate::numbers::{fixed, whole};
 
 /// From this magnitude on, an earthquake is a strong one.
@@ -40,6 +41,7 @@ pub fn html(city: &City) -> String {
             city.rubble().len().to_string(),
         ));
     }
+    rows.extend(casualties::rows(city, Disaster::Earthquake));
     let ready = city.readiness();
     rows.push(Row::new(
         "Safer buildings",

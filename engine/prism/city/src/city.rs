@@ -33,6 +33,7 @@ use crate::budget::{Appeal, Bill, interest_rate, paid_share, settle};
 use crate::building_types::Definition;
 use crate::buildings::{Buildings, InvalidBuilding, LotBuilding};
 use crate::carbon::{Carbon, InvalidCarbon};
+use crate::casualties::{Casualties, InvalidCasualties};
 use crate::college::{InvalidTraining, Training};
 use crate::congestion::TrafficReport;
 use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
@@ -117,6 +118,7 @@ use crate::water::{self, Sources, WaterPass};
 use crate::water_charges::{InvalidWaterCharges, WaterCharges};
 use crate::wealth::{InvalidWealth, WealthYears};
 use crate::zones::{MisplacedZone, ZoneKind, Zones};
+pub use casualties::Help;
 use libraries::Leisure;
 use passes::Passes;
 pub use passes::{PlantView, SourceShare, Waterworks};
@@ -128,6 +130,7 @@ mod batteries;
 mod breakdowns;
 pub mod building;
 mod carbon;
+mod casualties;
 mod college;
 mod compensation;
 mod difficulty;
@@ -308,6 +311,8 @@ pub enum CityError {
     Mobility = 54,
     /// Marches that cannot be.
     Protests = 55,
+    /// People hurt by a disaster, or fires after it, that are no emergencies.
+    Casualties = 56,
 }
 
 impl From<P2AError> for CityError {
@@ -604,6 +609,12 @@ impl From<InvalidPetitions> for CityError {
     }
 }
 
+impl From<InvalidCasualties> for CityError {
+    fn from(_: InvalidCasualties) -> Self {
+        Self::Casualties
+    }
+}
+
 impl From<InvalidProtests> for CityError {
     fn from(_: InvalidProtests) -> Self {
         Self::Protests
@@ -876,6 +887,7 @@ pub struct City {
     grants: Grants,
     petitions: Petitions,
     protests: Protests,
+    casualties: Option<Casualties>,
     festivals: Festivals,
     stadium: Option<Stadium>,
     pub(crate) training: Training,
@@ -1073,6 +1085,15 @@ impl City {
         let districts = field_services.districts.names.len();
         let petitions = Petitions::load(saved.petitions, saved.land.tick, districts)?;
         let protests = Protests::load(saved.protests, saved.land.tick, districts)?;
+        let casualties = saved.casualties.map(|it| {
+            let is_a = |kind| {
+                let known = field_services.emergencies();
+                move |name: &str| known.get(name).is_some_and(|it| it.kind == kind)
+            };
+            let [hurt, fires] = [EmergencyKind::Medical, EmergencyKind::Fire];
+            Casualties::load(it, saved.land.tick, is_a(hurt), is_a(fires))
+        });
+        let casualties = casualties.transpose()?;
         let obstructions = Obstructions::load(saved.obstructions, &network)?;
         let pavement = Pavement::load(&saved.wear.unwrap_or_default(), &network)?;
         if !field_services.fits(&obstructions, &network) {
@@ -1220,6 +1241,7 @@ impl City {
             grants,
             petitions,
             protests,
+            casualties,
             festivals,
             stadium,
             training,
