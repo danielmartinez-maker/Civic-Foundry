@@ -21,7 +21,7 @@ use crate::massing::Drafts;
 use crate::projects::{Plot, Project};
 use crate::property::construction::{Refusal, Request};
 use crate::property::displacement::{Block, Eviction};
-use crate::property::permits::Stage;
+use crate::property::permits::{Procedure, Stage};
 use crate::redevelopment::{self, Home, HousingStock, Redevelopment};
 use crate::residents::{Affordability, Moves};
 use crate::zones::ZoneKind;
@@ -134,12 +134,20 @@ impl City {
             return Err(Decision::Displacement(block));
         }
         let (place, kind) = (&award.place, award.definition);
-        let has_hearing = self.hearings.are_held();
+        let procedure = Procedure {
+            has_hearing: self.hearings.are_held(),
+            has_deadline: self.deadlines.are_set(),
+        };
         let known = property.permits.filed();
         let permits = &mut property.permits;
-        let stage = permits.stage(place, kind, tick, &self.policy, has_hearing);
-        if has_hearing && property.permits.filed() > known {
-            self.hearings.charge();
+        let stage = permits.stage(place, kind, tick, &self.policy, procedure);
+        if property.permits.filed() > known {
+            if procedure.has_hearing {
+                self.hearings.charge();
+            }
+            if procedure.has_deadline {
+                self.deadlines.charge();
+            }
         }
         if stage != Stage::Financing {
             return Err(Decision::Permit(stage));

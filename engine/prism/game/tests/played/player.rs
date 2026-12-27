@@ -1,13 +1,17 @@
 //! Plays a city at random, but always in the same way for the same seed.
 
+use prism_city::advertising::REACHES;
 use prism_city::bonds::TERMS;
 use prism_city::city::City;
 use prism_city::college::{COURSES, PLACES};
+use prism_city::culture::FUNDINGS;
 use prism_city::economy::names::Number;
 use prism_city::evictions::Rule;
 use prism_city::festivals::{PRICES, days};
+use prism_city::grants::Ask;
 use prism_city::homes::MinimumWage;
 use prism_city::hotels::HOTELS;
+use prism_city::hotels::LIMITS;
 use prism_city::inspections::{Strictness, Visits};
 use prism_city::justice::Sentence;
 use prism_city::libraries::HOURS;
@@ -35,7 +39,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 65] = [
+const EDITS: [(&str, Edit); 73] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -64,6 +68,14 @@ const EDITS: [(&str, Edit); 65] = [
     ("counselors", pay_counselors),
     ("hearings", hold_hearings),
     ("research", fund_research),
+    ("winter market", hold_winter_market),
+    ("culture", fund_culture),
+    ("recruiting", recruit),
+    ("deadlines", set_deadlines),
+    ("room limit", limit_rooms),
+    ("bargain", bargain),
+    ("advertising", advertise),
+    ("laboratory", run_laboratory),
     ("sentence", choose_sentence),
     ("meals", offer_meals),
     ("subsidies", support_firms),
@@ -413,6 +425,48 @@ fn hold_hearings(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcom
 fn fund_research(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let effort = pick(random, &EFFORTS).ok_or("no effort")?;
     city.fund_research(effort).map_err(refusal)
+}
+
+fn hold_winter_market(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.hold_winter_market(random.next_below(2) == 0);
+    Ok(())
+}
+
+fn fund_culture(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let funding = pick(random, &FUNDINGS).ok_or("no funding")?;
+    city.fund_culture(funding);
+    Ok(())
+}
+
+fn run_laboratory(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
+    city.run_laboratory(!city.flu().has_laboratory());
+    Ok(())
+}
+
+fn advertise(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let reach = pick(random, &REACHES).ok_or("no reach")?;
+    city.advertise(reach);
+    Ok(())
+}
+
+fn bargain(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let ask = pick(random, &[Ask::Money, Ask::Time]).ok_or("no ask")?;
+    city.bargain(ask).map(|_| ()).map_err(refusal)
+}
+
+fn limit_rooms(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let limit = pick(random, &LIMITS).ok_or("no limit")?;
+    city.limit_rooms(limit).map_err(refusal)
+}
+
+fn set_deadlines(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
+    city.set_deadlines(!city.deadlines().are_set());
+    Ok(())
+}
+
+fn recruit(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
+    city.recruit(!city.is_recruiting());
+    Ok(())
 }
 
 fn offer_checkups(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {

@@ -17,12 +17,17 @@ impl City {
 
     /// When the flu comes that people know of.
     pub fn coming_flu(&self) -> Option<u64> {
-        flu::coming(self.fate(), self.tick)
+        flu::coming(self.fate(), self.tick, self.flu.notice())
     }
 
     /// Has clinics and hospitals vaccinate people each autumn and winter from now on.
     pub fn offer_vaccinations(&mut self, offered: bool) {
         self.flu.set_vaccinating(offered);
+    }
+
+    /// Pays a laboratory that looks for the flu in sewage and clinics, or stops that.
+    pub fn run_laboratory(&mut self, runs: bool) {
+        self.flu.run_laboratory(runs);
     }
 
     /// Closes schools, or also a part of the workplaces, whenever many are ill.
@@ -115,6 +120,53 @@ mod tests {
         assert!(closed < present(&city) * 0.6);
         assert!(less_work < city.attendance());
         assert_eq!(city.work_lost_by_distance(), 0.0);
+    }
+
+    #[test]
+    fn with_a_laboratory_people_know_earlier_and_fewer_fall_ill() {
+        let mut with = City::living().ok().unwrap();
+        with.keep_distance(Distance::SchoolsAndWork);
+        with.offer_vaccinations(true);
+        let mut without = with.clone();
+        with.run_laboratory(true);
+        let mut known = [None; 2];
+        let mut most: [f64; 2] = [0.0; 2];
+        while with.tick < 2_500 {
+            for (at, city) in [&mut with, &mut without].into_iter().enumerate() {
+                city.step().unwrap();
+                if city.coming_flu().is_some() {
+                    known[at].get_or_insert(city.tick);
+                }
+                let report = city.flu_report();
+                most[at] = most[at].max(report.sick / report.people);
+            }
+        }
+        assert_eq!(known[0].unwrap() + 60, known[1].unwrap());
+        assert!(most[0] > 0.0 && most[0] < most[1], "{most:?}");
+    }
+
+    #[test]
+    fn the_laboratory_costs_the_same_each_month_and_stays_after_loading() {
+        let mut city = City::living().ok().unwrap();
+        let mut other = city.clone();
+        assert!(city.saved().city.flu.is_none());
+        city.run_laboratory(true);
+        let save = serde_json::to_value(city.saved()).unwrap();
+        assert_eq!(save["flu"]["laboratory"], true);
+        assert!(
+            City::load(save.to_string().as_bytes())
+                .ok()
+                .unwrap()
+                .flu()
+                .has_laboratory()
+        );
+        for city in [&mut city, &mut other] {
+            for _ in 0..50 {
+                city.step().unwrap();
+            }
+        }
+        let cost = |city: &City| city.conditions().settlement.service_operating_cost;
+        assert!((cost(&city) - cost(&other) - 800.0).abs() < 1e-6);
     }
 
     #[test]

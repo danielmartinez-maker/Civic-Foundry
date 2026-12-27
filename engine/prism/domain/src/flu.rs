@@ -19,6 +19,10 @@ impl Distance {
     }
 }
 
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
 /// The numbers are not checked here.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,6 +32,9 @@ pub struct SavedFlu {
     /// Absent if nothing closes.
     #[serde(default, skip_serializing_if = "Distance::is_none")]
     pub distance: Distance,
+    /// Whether a laboratory looks for the flu. Absent if not.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub laboratory: bool,
     /// What they cost since the treasury last paid.
     pub owed: f64,
     /// Residential buildings with anybody who is ill or immune.

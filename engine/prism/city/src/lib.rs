@@ -1,5 +1,6 @@
 //! A whole city: its world, and the systems that run on it.
 
+pub mod advertising;
 pub mod air;
 pub mod appeals;
 pub mod attendance;
@@ -22,6 +23,10 @@ pub mod congestion;
 pub mod cooling_centers;
 pub mod counselors;
 pub mod coverage;
+pub mod credit_history;
+pub mod crowds;
+pub mod culture;
+pub mod deadlines;
 pub mod demand;
 pub mod developers;
 pub mod difficulty;
@@ -97,6 +102,7 @@ pub mod road_groups;
 pub mod roads;
 pub mod routes;
 pub mod routing;
+pub mod seasons;
 pub mod service_demand;
 pub mod service_reports;
 pub mod services;

@@ -26,6 +26,7 @@ use prism_world::terrain_generator::Preset;
 use prism_world::world::{GroundHistory, Origin, World, WorldError};
 use serde::{Deserialize, Serialize};
 
+use crate::advertising::{Advertising, InvalidAdvertising};
 use crate::appeals::{Appeals, InvalidAppeals};
 use crate::attendance::{Attendance, InvalidAttendance};
 use crate::bonds::{
@@ -42,6 +43,9 @@ use crate::congestion::TrafficReport;
 use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
 use crate::counselors::{Counselors, InvalidCounselors};
 use crate::coverage::{Access, Classes, Streets, access, schooling};
+use crate::credit_history::{CreditHistory, InvalidCreditHistory};
+use crate::culture::{Culture, InvalidCulture};
+use crate::deadlines::{Deadlines, InvalidDeadlines};
 use crate::demand::{DemandInput, demand};
 use crate::developers::{Developers, InvalidDevelopers};
 use crate::difficulty::Difficulty;
@@ -142,6 +146,7 @@ pub use passes::{PlantView, SourceShare, Waterworks};
 pub use saving::watershed_name;
 use saving::{MapOrigin, Papers};
 
+mod advertising;
 pub mod air;
 mod appeals;
 mod attendance;
@@ -154,6 +159,10 @@ mod chronicle;
 mod college;
 mod compensation;
 mod counselors;
+mod credit_history;
+mod crowds;
+mod culture;
+mod deadlines;
 mod difficulty;
 pub mod droughts;
 pub mod earthquakes;
@@ -194,6 +203,7 @@ mod property;
 mod protests;
 mod public_homes;
 mod reconstruction;
+pub mod recruiting;
 mod renewables;
 mod renewal;
 mod rent_assistance;
@@ -203,6 +213,7 @@ mod rescue;
 mod research;
 mod reversals;
 mod saving;
+mod seasons;
 mod sewage_charges;
 mod shelters;
 pub mod sights;
@@ -383,6 +394,14 @@ pub enum CityError {
     Hearings = 72,
     /// Research without a college, or more knowledge than there can be.
     Research = 73,
+    /// Traditions in no district, or stronger than they can be.
+    Culture = 74,
+    /// More or less trust of lenders than there can be.
+    CreditHistory = 75,
+    /// Advertising that nobody or more than everybody has heard of.
+    Advertising = 76,
+    /// Impossible bills of deadlines for permits, or a field that says nothing.
+    Deadlines = 77,
 }
 
 impl From<P2AError> for CityError {
@@ -763,6 +782,30 @@ impl From<InvalidResearch> for CityError {
     }
 }
 
+impl From<InvalidCulture> for CityError {
+    fn from(_: InvalidCulture) -> Self {
+        Self::Culture
+    }
+}
+
+impl From<InvalidCreditHistory> for CityError {
+    fn from(_: InvalidCreditHistory) -> Self {
+        Self::CreditHistory
+    }
+}
+
+impl From<InvalidAdvertising> for CityError {
+    fn from(_: InvalidAdvertising) -> Self {
+        Self::Advertising
+    }
+}
+
+impl From<InvalidDeadlines> for CityError {
+    fn from(_: InvalidDeadlines) -> Self {
+        Self::Deadlines
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1067,6 +1110,12 @@ pub struct City {
     chronicle: Chronicle,
     hearings: Hearings,
     research: Research,
+    culture: Culture,
+    credit_history: CreditHistory,
+    advertising: Advertising,
+    deadlines: Deadlines,
+    /// Whether the city holds a market each winter.
+    winter_market: bool,
     specialties: Specialties,
     pensions: Pensions,
     reputations: Reputations,
@@ -1290,6 +1339,7 @@ impl City {
             FieldServices::load(saved.field_services, &places, &buildings, mirror)?;
         let districts = field_services.districts.names.len();
         let petitions = Petitions::load(saved.petitions, saved.land.tick, districts)?;
+        let culture = Culture::load(saved.culture, districts)?;
         let protests = Protests::load(saved.protests, saved.land.tick, districts)?;
         let casualties = saved.casualties.map(|it| {
             let is_a = |kind| {
@@ -1457,6 +1507,11 @@ impl City {
             chronicle,
             hearings,
             research,
+            culture,
+            credit_history: CreditHistory::load(saved.credit_history)?,
+            advertising: Advertising::load(saved.advertising)?,
+            deadlines: Deadlines::load(saved.deadlines)?,
+            winter_market: saved.winter_market,
             specialties,
             pensions,
             reputations,
@@ -2418,14 +2473,20 @@ impl City {
                 + self.flood_barriers.settle()
                 + self.flood_premium(self.flood_insurance.in_force())
                 + self.flu.settle()
+                + self.flu.laboratory_cost()
                 + self.long_illness.settle()
                 + self.counselors.settle()
                 + self.hearings.settle()
+                + self.deadlines.settle()
                 + self.justice.settle()
                 + self.school_attendance.settle()
                 + self.subsidies.settle()
                 + self.settle_specialties()
                 + self.research.pass_month()
+                + self.market_cost()
+                + self.settle_culture()
+                + self.settle_recruiting()
+                + self.settle_advertising()
                 + self.reconstruction.settle()
                 + self.rent_assistance.settle()
                 + self.stadium_upkeep()
@@ -2447,6 +2508,7 @@ impl City {
         self.repay_region();
         let settlement = settle(&mut self.treasury, &bill, &mut self.bonds);
         self.rescue.note(&settlement);
+        self.credit_history.note(&settlement);
         self.conditions.settlement = settlement;
         self.papers.last_settlement = settlement;
         self.check_flood_insurance(&settlement);
@@ -2829,7 +2891,8 @@ impl City {
         if self.rescue.no_lenders_until(self.tick).is_some() {
             return Err(BondRefusal::Defaulted);
         }
-        self.bonds.offer(amount, months, settlement)
+        let history = &self.credit_history;
+        self.bonds.offer(amount, months, settlement, history)
     }
 
     /// Borrows money, or changes nothing.

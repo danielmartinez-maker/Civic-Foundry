@@ -1,7 +1,10 @@
 //! The flu, and vaccinations against it.
 
 use prism_city::city::City;
-use prism_city::flu::{CLOSES_AT, COST_PER_DOSE, Outbreak, is_season};
+use prism_city::flu::{
+    CLOSES_AT, CLOSES_EARLY_AT, COST_PER_DOSE, EARLY_NOTICE, LABORATORY_PRICE, NOTICE, Outbreak,
+    is_season,
+};
 use prism_domain::flu::Distance;
 
 use super::escape;
@@ -77,7 +80,7 @@ pub fn of_rule(name: &str) -> Option<Distance> {
 
 /// What the rule against the flu does.
 pub fn distance(city: &City) -> String {
-    let from = percent(CLOSES_AT);
+    let from = percent(city.flu().closes_at());
     let what = match city.flu().distance() {
         Distance::None => {
             return format!(
@@ -93,6 +96,23 @@ pub fn distance(city: &City) -> String {
     format!(
         "In force now, as many have the flu. Pupils learn at home, half as much, and {} of the work is not done.",
         percent(city.work_lost_by_distance())
+    )
+}
+
+/// What the laboratory does and costs.
+pub fn laboratory(city: &City) -> String {
+    let price = money(LABORATORY_PRICE);
+    let early = percent(CLOSES_EARLY_AT);
+    if city.flu().has_laboratory() {
+        return format!(
+            "People hear of the flu {} before it comes. Schools and firms can close from {early} ill residents on, and clinics vaccinate faster. It costs {price} a month.",
+            ticks(EARLY_NOTICE)
+        );
+    }
+    format!(
+        "A laboratory looks for the flu in sewage and clinics, for {price} a month. People hear of it {} earlier, and things can close at {early} ill residents instead of {}.",
+        ticks(EARLY_NOTICE - NOTICE),
+        percent(CLOSES_AT)
     )
 }
 
@@ -140,6 +160,20 @@ mod tests {
             "{text}"
         );
         assert!(crate::panels::attendance::at_school(&city).starts_with("Closed"));
+    }
+
+    #[test]
+    fn players_read_what_the_laboratory_does() {
+        let mut city = City::living().ok().unwrap();
+        let text = laboratory(&city);
+        assert!(
+            text.contains("$800 a month") && text.contains("60 ticks earlier"),
+            "{text}"
+        );
+        assert!(distance(&city).contains("while 2%"));
+        city.run_laboratory(true);
+        assert!(laboratory(&city).starts_with("People hear of the flu 180 ticks before"));
+        assert!(distance(&city).contains("while 1%"));
     }
 
     #[test]

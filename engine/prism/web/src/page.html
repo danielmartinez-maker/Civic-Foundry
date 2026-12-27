@@ -209,9 +209,20 @@
             </select>
           </label>
           <p class="legend" data-hearings-status data-testid="hearings-status"></p>
+          <label class="field-row">
+            <span>Permits</span>
+            <select data-deadlines data-testid="deadlines">
+              <option value="none" selected>No deadline</option>
+              <option value="half">In half of the time</option>
+            </select>
+          </label>
+          <p class="legend" data-deadlines-status data-testid="deadlines-status"></p>
         </section>
         <section class="economy-summary" aria-label="Goals"><h3>Goals</h3><div data-goals data-testid="goals"></div></section>
         <section class="economy-summary" aria-label="Grants"><h3>Grants from the region</h3><p data-grants data-testid="grants"></p>
+          <p class="legend" data-bargain data-testid="bargain"></p>
+          <button class="action-btn" type="button" data-action="ask-money" hidden>Ask for more money</button>
+          <button class="action-btn" type="button" data-action="ask-time" hidden>Ask for more time</button>
           <button class="action-btn" type="button" data-action="accept-grant" hidden>Accept the grant</button>
         </section>
         <section class="economy-summary" aria-label="Air"><h3>Air</h3><div data-air data-testid="air"></div>
@@ -356,6 +367,14 @@
           </label>
           <p class="legend" data-vaccination-status data-testid="vaccination-status"></p>
           <label class="field-row">
+            <span>Warning</span>
+            <select data-laboratory data-testid="laboratory">
+              <option value="none" selected>No laboratory</option>
+              <option value="run">Laboratory</option>
+            </select>
+          </label>
+          <p class="legend" data-laboratory-status data-testid="laboratory-status"></p>
+          <label class="field-row">
             <span>Rules</span>
             <select data-flu-distance data-testid="flu-distance">
               <option value="none" selected>Nothing closes</option>
@@ -401,6 +420,19 @@
             </select>
           </label>
           <p class="legend" data-checkups-status data-testid="checkups-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Culture"><h3>Culture and traditions</h3>
+          <p class="legend">Clubs, choirs and theater groups bring people of a district together.</p>
+          <label class="field-row">
+            <span>Money</span>
+            <select data-culture data-testid="culture">
+              <option value="none" selected>None</option>
+              <option value="some">Some</option>
+              <option value="generous">Generous</option>
+            </select>
+          </label>
+          <p class="legend" data-culture-status data-testid="culture-status"></p>
+          <div data-traditions data-testid="traditions"></div>
         </section>
         <section class="economy-summary" aria-label="Chronicle"><h3>Chronicle</h3>
           <p class="legend">What happened in the city, the newest year first.</p>
@@ -677,6 +709,15 @@
           </select>
         </label>
         <p data-promoted-status data-testid="promoted-status" role="status"></p></section>
+        <section class="economy-summary" aria-label="Skilled workers"><h3>Skilled workers</h3>
+        <label class="field-row">
+          <span>Moving</span>
+          <select data-recruiting data-testid="recruiting">
+            <option value="none" selected>No help</option>
+            <option value="help">The city helps</option>
+          </select>
+        </label>
+        <p data-recruiting-status data-testid="recruiting-status" role="status"></p></section>
         <section class="economy-summary" aria-label="Clusters of firms"><h3>Clusters of firms</h3><div data-clusters data-testid="clusters"></div></section>
       </section>
       <section class="dock-page" id="dock-housing" data-dock="housing" hidden>
@@ -890,6 +931,34 @@
           </select>
         </label>
         <p data-room-tax-status data-testid="room-tax-status" role="status"></p>
+        <label class="field-row">
+          <span>Rooms</span>
+          <select data-room-limit data-testid="room-limit">
+            <option value="100" selected>All can be rented</option>
+            <option value="75">75% at most</option>
+            <option value="50">50% at most</option>
+          </select>
+        </label>
+        <p data-crowds data-testid="crowds" role="status"></p>
+        <h4>Who wants to come</h4>
+        <div data-seasons data-testid="seasons"></div>
+        <label class="field-row">
+          <span>Winter market</span>
+          <select data-winter-market data-testid="winter-market">
+            <option value="none" selected>Not held</option>
+            <option value="held">Each winter</option>
+          </select>
+        </label>
+        <p data-winter-market-status data-testid="winter-market-status" role="status"></p>
+        <label class="field-row">
+          <span>Advertising</span>
+          <select data-advertising data-testid="advertising">
+            <option value="none" selected>None</option>
+            <option value="region">In the region</option>
+            <option value="country">In the whole country</option>
+          </select>
+        </label>
+        <p data-advertising-status data-testid="advertising-status" role="status"></p>
       </section> <section class="panel-section" aria-labelledby="water-heading">
         <h3 id="water-heading">Water charges</h3>
         <p class="legend">Residents and businesses pay for the water that their meter shows. Those who lack the money borrow it.</p>
@@ -942,6 +1011,7 @@
         <h3 id="bonds-heading">Bonds</h3>
         <p class="legend">Borrow money now and pay it back each month, with interest. Lenders look at income and debt.</p>
         <p data-bond-status data-testid="bond-status"></p>
+        <p class="legend" data-credit-history data-testid="credit-history"></p>
         <label class="field-row">
           <span>Amount</span>
           <select data-bond-amount data-testid="bond-amount">

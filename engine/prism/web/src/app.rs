@@ -9,7 +9,7 @@ use prism_game::alerts;
 use prism_game::overlays::{Layer, View};
 use prism_game::pace::{Pace, Thread, Turn};
 use prism_game::panels::housing::Sample;
-use prism_game::panels::{appeals, clusters, economy, specialties};
+use prism_game::panels::{appeals, clusters, economy, recruiting, specialties};
 use prism_game::scene::camera::{Lay, Point};
 use prism_game::scene::mesh::Mesh;
 use prism_game::scene::palette::Colors;
@@ -497,6 +497,7 @@ impl App {
                 page::set_hidden("[data-appeal-answers]", !can_answer);
                 page::write_html("[data-specialties]", &specialties::html(&self.city));
                 page::write("[data-promoted-status]", &specialties::status(&self.city));
+                page::write("[data-recruiting-status]", &recruiting::status(&self.city));
                 page::write_html("[data-clusters]", &clusters::html(&self.city));
             }
             Some("housing") => self.show_housing(),

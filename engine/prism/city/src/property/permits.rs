@@ -33,6 +33,15 @@ pub enum Stage {
     Financing,
 }
 
+/// How the city decides about a project.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Procedure {
+    /// It asks the neighbors.
+    pub has_hearing: bool,
+    /// It takes half of the time.
+    pub has_deadline: bool,
+}
+
 fn stage(permit: &SavedPermit, tick: i64) -> Stage {
     if tick < permit.filed_tick + CONCEPT_TICKS {
         Stage::Concept
@@ -162,13 +171,13 @@ impl Permits {
         kind: &'static Definition,
         tick: i64,
         policy: &Policy,
-        has_hearing: bool,
+        procedure: Procedure,
     ) -> Stage {
         let key = key(place, kind);
         if let Some(permit) = self.requests.get(&key) {
             return stage(permit, tick);
         }
-        let permit = request(place, kind, tick, policy, has_hearing);
+        let permit = request(place, kind, tick, policy, procedure);
         self.filed += 1;
         self.variances += i64::from(permit.variance);
         let first = stage(&permit, tick);
@@ -219,7 +228,7 @@ fn request(
     kind: &Definition,
     tick: i64,
     policy: &Policy,
-    has_hearing: bool,
+    procedure: Procedure,
 ) -> SavedPermit {
     let usual_limit = match kind.zone {
         ZoneKind::Residential if policy.state().density_bonus == 1.0 => Intensity::High,
@@ -228,20 +237,20 @@ fn request(
     };
     let variance = kind.intensity > usual_limit;
     let share = 1.0 - policy.state().permitting_cost_reduction.clamp(0.0, 0.5);
-    let zoning_tick = tick
-        + CONCEPT_TICKS
-        + if variance || has_hearing {
-            HEARING_TICKS
-        } else {
-            ZONING_TICKS
-        };
+    let pace = if procedure.has_deadline { 0.5 } else { 1.0 };
+    let zoning = if variance || procedure.has_hearing {
+        HEARING_TICKS
+    } else {
+        ZONING_TICKS
+    };
+    let zoning_tick = tick + CONCEPT_TICKS + round(zoning as f64 * pace) as i64;
     // Nobody reviews small buildings.
     let review = if kind.intensity == Intensity::Low {
         0
     } else {
-        round(REVIEW_TICKS * share) as i64
+        round(REVIEW_TICKS * share * pace) as i64
     };
-    let permit_tick = zoning_tick + review + round(PERMIT_TICKS * share) as i64;
+    let permit_tick = zoning_tick + review + round(PERMIT_TICKS * share * pace) as i64;
     SavedPermit {
         key: key(place, kind),
         lot_id: place.into(),
@@ -268,13 +277,19 @@ mod tests {
             .iter()
             .find(|it| it.zone == ZoneKind::Residential && it.intensity == Intensity::Low)
             .unwrap();
-        let wait = |has_hearing: bool| {
+        let wait = |has_hearing, has_deadline| {
+            let procedure = Procedure {
+                has_hearing,
+                has_deadline,
+            };
             let mut permits = Permits::default();
-            let mut ask = |tick| permits.stage("here", kind, tick, &policy, has_hearing);
+            let mut ask = |tick| permits.stage("here", kind, tick, &policy, procedure);
             let ready = (0..500).find(|&tick| ask(tick) == Stage::Financing);
             assert_eq!(permits.filed(), 1);
             ready.unwrap()
         };
-        assert_eq!(wait(true) - wait(false), 50);
+        assert_eq!(wait(true, false) - wait(false, false), 50);
+        assert_eq!((wait(false, false), wait(false, true)), (25, 15));
+        assert_eq!((wait(true, false), wait(true, true)), (75, 40));
     }
 }

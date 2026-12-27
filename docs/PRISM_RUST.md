@@ -184,6 +184,15 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Chronicle | `city/src/chronicle.rs`, `city/src/city/chronicle.rs`, `domain/src/chronicle.rs`, `game/src/panels/chronicle.rs` | None. Only this game has it; see [Chronicle](HIS04_CHRONICLE.md) |
 | Public hearings | `city/src/hearings.rs`, `city/src/city/hearings.rs`, `domain/src/hearings.rs`, `game/src/panels/hearings.rs` | None. Only this game has it; see [Public hearings](LAW01_HEARINGS.md) |
 | Research at the college | `city/src/research.rs`, `city/src/city/research.rs`, `domain/src/research.rs`, `game/src/inspect/college.rs` | None. Only this game has it; see [Research](EDU03_RESEARCH.md) |
+| Seasons for visitors | `city/src/seasons.rs`, `city/src/city/seasons.rs`, `game/src/panels/seasons.rs` | None. Only this game has it; see [Seasons](TOU04_SEASONS.md) |
+| Culture and traditions | `city/src/culture.rs`, `city/src/city/culture.rs`, `domain/src/culture.rs`, `game/src/panels/culture.rs` | None. Only this game has it; see [Culture](LIF02_CULTURE.md) |
+| Credit history | `city/src/credit_history.rs`, `city/src/city/credit_history.rs`, `domain/src/credit_history.rs`, `game/src/panels/credit_history.rs` | None. Only this game has it; see [Credit history](GOV05_CREDIT_HISTORY.md) |
+| Early warning of the flu | `city/src/flu.rs`, `city/src/city/flu.rs`, `game/src/panels/flu.rs` | None. Only this game has it; see [Early warning](HLT06_EARLY_WARNING.md) |
+| Advertising for the city | `city/src/advertising.rs`, `city/src/city/advertising.rs`, `domain/src/advertising.rs`, `game/src/panels/advertising.rs` | None. Only this game has it; see [Advertising](IDN03_ADVERTISING.md) |
+| Bargaining with the region | `city/src/grants.rs`, `city/src/city/grants.rs`, `game/src/panels/grants.rs` | None. Only this game has it; see [Bargaining](POL07_BARGAINING.md) |
+| Crowds of visitors | `city/src/crowds.rs`, `city/src/city/crowds.rs`, `city/src/hotels.rs`, `game/src/panels/crowds.rs` | None. Only this game has it; see [Crowds](TOU05_CROWDS.md) |
+| Deadlines for permits | `city/src/deadlines.rs`, `city/src/city/deadlines.rs`, `domain/src/deadlines.rs`, `game/src/panels/deadlines.rs` | None. Only this game has it; see [Deadlines](LAW06_DEADLINES.md) |
+| Skilled newcomers | `city/src/city/recruiting.rs`, `city/src/college.rs`, `game/src/panels/recruiting.rs` | None. Only this game has it; see [Skilled newcomers](EDU04_RECRUITING.md) |
 | Rent assistance (only this game has that) | `city/src/rent_assistance.rs`, `city/src/city/rent_assistance.rs`, `city/src/homes.rs`, `domain/src/rent_assistance.rs`, `game/src/panels/rent_assistance.rs` | none |
 | Rent limit (only this game has that) | `city/src/rent_limit.rs`, `city/src/city/rent_limit.rs`, `city/src/homes.rs`, `city/src/projects.rs`, `domain/src/rent_limit.rs`, `game/src/panels/rent_limit.rs` | none |
 | Minimum wage | `city/src/city/minimum_wage.rs`, `city/src/homes.rs`, `domain/src/minimum_wage.rs`, `game/src/panels/minimum_wage.rs` | None. Only this game has it; see [Minimum wages](SOC01_MINIMUM_WAGE.md) |

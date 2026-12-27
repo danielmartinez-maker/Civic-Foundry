@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use crate::advertising::SavedAdvertising;
 use crate::appeals::SavedAppeals;
 use crate::attendance::SavedAttendance;
 use crate::buildings::{Building, SavedLotBuilding};
@@ -16,6 +17,9 @@ use crate::chronicle::SavedChronicle;
 use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
 use crate::cooling_centers::SavedCoolingCenters;
 use crate::counselors::SavedCounselors;
+use crate::credit_history::SavedCreditHistory;
+use crate::culture::SavedCulture;
+use crate::deadlines::SavedDeadlines;
 use crate::difficulty::Difficulty;
 use crate::economy::{Employment, SavedAccounts, SavedEconomy, SavedUnemployment};
 use crate::elections::{SavedCampaign, SavedElection, SavedOpponent};
@@ -312,6 +316,21 @@ pub struct SavedCity {
     /// Absent if the college never did any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub research: Option<SavedResearch>,
+    /// Whether the city holds a market each winter. Absent if not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub winter_market: bool,
+    /// Absent if the city pays for none and has no traditions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub culture: Option<SavedCulture>,
+    /// Absent as long as the city had no bills.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit_history: Option<SavedCreditHistory>,
+    /// Absent if nobody has heard of the city through advertising, and there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub advertising: Option<SavedAdvertising>,
+    /// Absent if the city has no deadlines for permits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadlines: Option<SavedDeadlines>,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1643,6 +1662,11 @@ pub struct ImportedCity {
     pub chronicle: Option<SavedChronicle>,
     pub hearings: Option<SavedHearings>,
     pub research: Option<SavedResearch>,
+    pub winter_market: bool,
+    pub culture: Option<SavedCulture>,
+    pub credit_history: Option<SavedCreditHistory>,
+    pub advertising: Option<SavedAdvertising>,
+    pub deadlines: Option<SavedDeadlines>,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -1990,6 +2014,11 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         chronicle: save.chronicle,
         hearings: save.hearings,
         research: save.research,
+        winter_market: save.winter_market,
+        culture: save.culture,
+        credit_history: save.credit_history,
+        advertising: save.advertising,
+        deadlines: save.deadlines,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

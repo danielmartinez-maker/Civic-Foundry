@@ -23,4 +23,4 @@ Players build hotels beside roads, on free land without a zone. The toolbar has 
 
 **Saves.** Optional fields, without a new format. See [the save format](SAVE_FORMAT.md#hotels).
 
-**Not there yet.** Nobody comes by train or plane. Hotels do not use power, water or services themselves, and nobody works in them. Visitors go to shops but not to parks. A guest has the room from the moment of setting off, not from arriving. There are no conventions and no seasons.
+**Not there yet.** Nobody comes by train or plane. Hotels do not use power, water or services themselves, and nobody works in them. Visitors go to shops but not to parks. A guest has the room from the moment of setting off, not from arriving. There are no conventions. More come in summer than in winter; see [Seasons](TOU04_SEASONS.md).

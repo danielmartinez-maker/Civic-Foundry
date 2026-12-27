@@ -420,6 +420,15 @@ def check_grants() -> None:
         expect(accept).to_be_hidden()
         game.step(300 - game.save()["clock"]["tick"])
         expect(status).to_contain_text("The region offers $17,000 for parks nearby")
+        bargain = page.get_by_test_id("bargain")
+        expect(bargain).to_contain_text("If you ask for more money, it pays $22,000")
+        offered = game.save()
+        page.locator('[data-action="ask-money"]').click()
+        expect(page.locator("#notification")).to_contain_text("The region now offers $22,000")
+        expect(status).to_contain_text("The region offers $22,000")
+        expect(page.locator('[data-action="ask-time"]')).to_be_hidden()
+        assert game.save()["grants"]["offer"]["asked"] == "money"
+        game.load(offered)
         cash = game.save()["treasury"]["balance"]
         accept.click()
         expect(page.locator("#notification")).to_contain_text("The city got $8,500 for parks.")
@@ -2419,6 +2428,172 @@ def check_hearings() -> None:
         assert "hearings" not in game.save()
 
 
+def check_seasons() -> None:
+    """Visitors come by season, and a winter market draws more."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-budget").click()
+        market = page.get_by_test_id("winter-market")
+        status = page.get_by_test_id("winter-market-status")
+        expect(page.get_by_test_id("seasons")).to_contain_text("Winter, now")
+        expect(status).to_contain_text("A market would cost $1,200")
+        assert "winterMarket" not in game.save()
+        market.select_option("held")
+        expect(page.locator("#notification")).to_contain_text("a market each winter")
+        expect(status).to_contain_text("The market costs $1,200")
+        save = game.save()
+        assert save["winterMarket"] is True
+        game.load(save)
+        expect(market).to_have_value("held")
+        market.select_option("none")
+        assert "winterMarket" not in game.save()
+
+
+def check_culture() -> None:
+    """Money for culture lets districts build traditions, and the save keeps them."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        culture = page.get_by_test_id("culture")
+        status = page.get_by_test_id("culture-status")
+        traditions = page.get_by_test_id("traditions")
+        expect(status).to_contain_text("The city pays nothing for culture.")
+        expect(traditions).to_contain_text("No district has traditions yet.")
+        assert "culture" not in game.save()
+        culture.select_option("generous")
+        expect(page.locator("#notification")).to_contain_text("a lot of money")
+        assert game.save()["culture"] == {"funding": "generous"}, game.save()["culture"]
+        game.step(100)
+        expect(traditions).to_contain_text("First steps")
+        save = game.save()
+        assert 0 < save["culture"]["traditions"][0]["strength"] < 0.15
+        game.load(save)
+        expect(culture).to_have_value("generous")
+        expect(traditions).to_contain_text("First steps")
+
+
+def check_credit_history() -> None:
+    """Lenders remember that the city paid its bills, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        game.call("setSpeed", 0)
+        game.page.get_by_test_id("tab-budget").click()
+        history = game.page.get_by_test_id("credit-history")
+        expect(history).to_contain_text("Rating: BBB.")
+        game.step(100)
+        expect(history).to_contain_text("The city has paid all its bills for")
+        save = game.save()
+        assert 0 < save["creditHistory"]["trust"] < 0.2, save["creditHistory"]
+        game.load(save)
+        expect(history).to_contain_text("Lenders trust it: new bonds cost")
+
+
+def check_laboratory() -> None:
+    """A laboratory warns of the flu earlier, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        laboratory = page.get_by_test_id("laboratory")
+        status = page.get_by_test_id("laboratory-status")
+        expect(status).to_contain_text("A laboratory looks for the flu in sewage and clinics")
+        assert "flu" not in game.save()
+        laboratory.select_option("run")
+        expect(page.locator("#notification")).to_contain_text("now looks for the flu")
+        expect(status).to_contain_text("People hear of the flu")
+        save = game.save()
+        assert save["flu"]["laboratory"] is True, save["flu"]
+        game.load(save)
+        expect(laboratory).to_have_value("run")
+        laboratory.select_option("none")
+        assert "flu" not in game.save()
+
+
+def check_advertising() -> None:
+    """With advertising, more people hear of the city, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-budget").click()
+        advertising = page.get_by_test_id("advertising")
+        status = page.get_by_test_id("advertising-status")
+        expect(status).to_contain_text("In the region it costs $1,000 a month")
+        assert "advertising" not in game.save()
+        advertising.select_option("country")
+        expect(page.locator("#notification")).to_contain_text("advertises in the whole country")
+        assert game.save()["advertising"] == {"reach": "country", "heard": 0}
+        game.step(50)
+        expect(status).to_contain_text("8% of the people outside have heard of it")
+        save = game.save()
+        assert 0.07 < save["advertising"]["heard"] < 0.09, save["advertising"]
+        game.load(save)
+        expect(advertising).to_have_value("country")
+        expect(status).to_contain_text("It costs $2,800 a month")
+
+
+def check_crowds() -> None:
+    """A limit on rooms is kept, and the panel tells how crowded the city is."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-budget").click()
+        limit = page.get_by_test_id("room-limit")
+        crowds = page.get_by_test_id("crowds")
+        expect(crowds).to_contain_text("more than 10 guests for 100 residents")
+        assert "hotels" not in game.save()
+        limit.select_option("50")
+        expect(page.locator("#notification")).to_contain_text("50% of their rooms at most")
+        save = game.save()
+        assert save["hotels"]["roomLimit"] == 50, save["hotels"]
+        game.load(save)
+        expect(limit).to_have_value("50")
+        limit.select_option("100")
+        assert "hotels" not in game.save()
+
+
+def check_deadlines() -> None:
+    """The city sets deadlines for permits, and the save keeps them."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        deadlines = page.get_by_test_id("deadlines")
+        status = page.get_by_test_id("deadlines-status")
+        expect(status).to_contain_text("Extra staff would cost $250 for each.")
+        assert "deadlines" not in game.save()
+        deadlines.select_option("half")
+        expect(page.locator("#notification")).to_contain_text("in half of the time")
+        save = game.save()
+        assert save["deadlines"] == {"areSet": True}, save["deadlines"]
+        game.load(save)
+        expect(deadlines).to_have_value("half")
+        deadlines.select_option("none")
+        assert "deadlines" not in game.save()
+
+
+def check_recruiting() -> None:
+    """The city helps skilled people to move in, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-economy").click()
+        recruiting = page.get_by_test_id("recruiting")
+        status = page.get_by_test_id("recruiting-status")
+        expect(status).to_contain_text("jobs stay open because nobody has the skills.")
+        assert "training" not in game.save()
+        game.step(150)
+        expect(status).to_contain_text("would come for $600 each")
+        recruiting.select_option("help")
+        expect(page.locator("#notification")).to_contain_text("helps people with skills to move here")
+        game.step(50)
+        save = game.save()
+        assert save["training"]["recruits"] is True, save["training"]
+        assert sum(save["training"]["graduates"]) > 0, save["training"]
+        game.load(save)
+        expect(recruiting).to_have_value("help")
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -2793,6 +2968,14 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_recruiting()
+    check_deadlines()
+    check_crowds()
+    check_advertising()
+    check_laboratory()
+    check_credit_history()
+    check_culture()
+    check_seasons()
     check_hearings()
     check_chronicle()
     check_clusters()

@@ -2,6 +2,7 @@
 
 use prism_city::city::City;
 use prism_city::counselors::COUNSELORS_HELP;
+use prism_city::culture::{TRADITIONS_HELP, relief};
 use prism_city::leaving::{LEAVE, LONG, Strain};
 use prism_city::stress::{FEWER_BIRTHS, LIBRARY_HELPS, MORE_PATIENTS, PARKS_HELP, Stress};
 
@@ -145,15 +146,21 @@ pub(crate) fn at(city: &City, cell: usize) -> Option<String> {
 
 /// What takes stress away.
 fn helpers(city: &City) -> String {
-    let (parks, library) = (percent(PARKS_HELP), percent(LIBRARY_HELPS));
     let counselors = percent(COUNSELORS_HELP);
-    if city.counselors().is_paid() {
-        return format!(
-            "Parks nearby take away up to {parks}, a library up to {library}, and counselors up to {counselors}"
-        );
-    }
+    let counselors = if city.counselors().is_paid() {
+        format!("counselors up to {counselors}")
+    } else {
+        format!("counselors could take away {counselors}")
+    };
+    let traditions = percent(TRADITIONS_HELP);
+    let traditions = match relief(city.traditions()) {
+        it if it > 0.0 => format!("traditions {}", percent(it)),
+        _ => format!("traditions could take away {traditions}"),
+    };
     format!(
-        "Parks nearby take away up to {parks}, and a library up to {library}. Counselors could take away up to {counselors}; the City panel has them"
+        "Parks nearby take away up to {} · a library up to {} · {counselors} · {traditions}",
+        percent(PARKS_HELP),
+        percent(LIBRARY_HELPS)
     )
 }
 

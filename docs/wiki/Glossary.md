@@ -238,6 +238,24 @@
 
 **Knowledge** — what researchers at the college found out, from 0 to 1. It grows and fades slowly, and factories make more with it.
 
+**Winter market** — a market that the city holds each winter, so that more visitors want to come in the quiet months.
+
+**Traditions** — what clubs, choirs and theater groups build in a district over the years if the city gives them money.
+
+**Credit rating** — how far lenders trust the city to pay its bills, from AAA to C. It changes the rate of new bonds and how much the city can owe.
+
+**Laboratory** — looks for the flu in sewage and clinics, so that people know of it earlier.
+
+**Advertising** — tells people outside what the city is known for, so that more of them visit it.
+
+**Bargaining** — asking the region once to change the offer of a grant: more money for more, or more time for less.
+
+**Crowds** — more guests than 10 for 100 residents, which those who live near hotels mind.
+
+**Deadline** — the promise of the city to decide about a permit in half of the time.
+
+**Skilled newcomers** — people with a trade or a degree who move to the city because it helps them.
+
 **Flood insurance** — a monthly premium of the city, for which insurers repair buildings after floods.
 
 **Rebuilding** — repairs by the city of what a flood or an earthquake damaged and nobody insured. Rebuilt buildings can be stronger, so that the next disaster takes less from them.

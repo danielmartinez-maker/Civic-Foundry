@@ -17,9 +17,9 @@ use prism_domain::flu::Distance;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
-    bonds, budget, counselors, elections, emission_tax, flu, hearings, inspections, justice,
-    minimum_wage, pensions, profit_tax, rescue, room_tax, sewage, specialties, subsidies, tariffs,
-    water,
+    advertising, bonds, budget, counselors, credit_history, crowds, culture, deadlines, elections,
+    emission_tax, flu, hearings, inspections, justice, minimum_wage, pensions, profit_tax,
+    recruiting, rescue, room_tax, seasons, sewage, specialties, subsidies, tariffs, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -202,6 +202,11 @@ impl App {
             },
         );
         page::set_value("[data-flu-distance]", flu::rule(self.city.flu().distance()));
+        let has_laboratory = self.city.flu().has_laboratory();
+        page::set_value(
+            "[data-laboratory]",
+            if has_laboratory { "run" } else { "none" },
+        );
         let is_offered = self.city.flu().is_vaccinating();
         page::set_value(
             "[data-vaccinations]",
@@ -212,8 +217,21 @@ impl App {
         page::set_value("[data-sentence]", justice::choice(&self.city));
         let is_offered = self.city.long_illness().has_checkups();
         page::set_value("[data-checkups]", if is_offered { OFFERED } else { "none" });
+        let are_set = self.city.deadlines().are_set();
+        page::set_value("[data-deadlines]", if are_set { "half" } else { "none" });
         let are_held = self.city.hearings().are_held();
         page::set_value("[data-hearings]", if are_held { "held" } else { "none" });
+        let reach = self.city.advertising().reach();
+        page::set_value("[data-advertising]", advertising::name(reach));
+        let limit = self.city.hotels().room_limit();
+        page::set_value("[data-room-limit]", &limit.to_string());
+        let is_held = self.city.has_winter_market();
+        page::set_value(
+            "[data-winter-market]",
+            if is_held { "held" } else { "none" },
+        );
+        let funding = self.city.culture().funding();
+        page::set_value("[data-culture]", culture::name(funding));
         let are_paid = self.city.counselors().is_paid();
         page::set_value("[data-counselors]", if are_paid { OFFERED } else { "none" });
         let is_public = self.city.press().is_public();
@@ -230,6 +248,8 @@ impl App {
         page::set_value("[data-sewage-price]", &plain(price));
         let share = self.city.sewage_charges().firm_share().value();
         page::set_value("[data-sewage-share]", &plain(share));
+        let recruits = self.city.is_recruiting();
+        page::set_value("[data-recruiting]", if recruits { "help" } else { "none" });
         let promoted = specialties::choice(self.city.specialties().promoted());
         page::set_value("[data-promoted]", &promoted);
         let pensions = self.city.pensions();
@@ -286,10 +306,15 @@ impl App {
         page::write("[data-sewage-status]", &sewage::status(city));
         page::write("[data-sewage-tariffs]", &tariffs::of_sewage(city));
         page::write("[data-room-tax-status]", &room_tax::status(city));
+        page::write_html("[data-seasons]", &seasons::html(city));
+        page::write("[data-winter-market-status]", &seasons::market(city));
+        page::write("[data-crowds]", &crowds::status(city));
+        page::write("[data-advertising-status]", &advertising::status(city));
         page::write("[data-pension-status]", &pensions::status(city));
         page::write("[data-subsidy-status]", &subsidies::status(city));
         page::write("[data-profit-status]", &profit_tax::status(city));
         page::write("[data-bond-status]", &bonds::status(city));
+        page::write("[data-credit-history]", &credit_history::status(city));
         let (amount, months) = bond_wish();
         let offer = bonds::offer(city, amount, months);
         page::set_disabled(ISSUE, offer.is_err());
@@ -436,6 +461,8 @@ impl App {
             self.set_sewage_price(field);
         } else if field.has_attribute("data-sewage-share") {
             self.set_firm_share(field, "sewage");
+        } else if field.has_attribute("data-recruiting") {
+            self.recruit(field);
         } else if field.has_attribute("data-promoted") {
             self.promote_trade(field);
         } else if field.has_attribute("data-pensions") {
@@ -483,6 +510,8 @@ impl App {
             self.rule_evictions(field);
         } else if field.has_attribute("data-flu-distance") {
             self.keep_distance(field);
+        } else if field.has_attribute("data-laboratory") {
+            self.run_laboratory(field);
         } else if field.has_attribute("data-vaccinations") {
             self.set_vaccinations(field);
         } else if field.has_attribute("data-meals") {
@@ -491,8 +520,18 @@ impl App {
             self.set_sentence(field);
         } else if field.has_attribute("data-checkups") {
             self.set_checkups(field);
+        } else if field.has_attribute("data-deadlines") {
+            self.set_deadlines(field);
         } else if field.has_attribute("data-hearings") {
             self.hold_hearings(field);
+        } else if field.has_attribute("data-winter-market") {
+            self.hold_winter_market(field);
+        } else if field.has_attribute("data-advertising") {
+            self.advertise(field);
+        } else if field.has_attribute("data-room-limit") {
+            self.limit_rooms(field);
+        } else if field.has_attribute("data-culture") {
+            self.fund_culture(field);
         } else if field.has_attribute("data-counselors") {
             self.pay_counselors(field);
         } else if field.has_attribute("data-auditors") {
@@ -606,6 +645,13 @@ impl App {
         self.say(text, Mood::Good);
     }
 
+    fn recruit(&mut self, field: &Element) {
+        let recruits = page::value_of(field) == "help";
+        self.city.recruit(recruits);
+        self.edited();
+        self.show_panel();
+        self.say(recruiting::chosen(recruits), Mood::Good);
+    }
     fn promote_trade(&mut self, field: &Element) {
         let Some(sector) = specialties::of_choice(&page::value_of(field)) else {
             return;
@@ -637,6 +683,19 @@ impl App {
         self.edited();
         self.show_mood();
         self.say("The pension fund changes with the next bill.", Mood::Good);
+    }
+
+    fn run_laboratory(&mut self, field: &Element) {
+        let runs = page::value_of(field) == "run";
+        self.city.run_laboratory(runs);
+        self.edited();
+        self.show_mood();
+        let text = if runs {
+            "A laboratory now looks for the flu, for a price each month."
+        } else {
+            "Nobody looks for the flu any more."
+        };
+        self.say(text, Mood::Good);
     }
 
     fn set_vaccinations(&mut self, field: &Element) {
@@ -675,12 +734,60 @@ impl App {
         self.say(&justice::rule(sentence), Mood::Good);
     }
 
+    fn set_deadlines(&mut self, field: &Element) {
+        let are_set = page::value_of(field) == "half";
+        self.city.set_deadlines(are_set);
+        self.edited();
+        self.show_mood();
+        self.say(deadlines::chosen(are_set), Mood::Good);
+    }
+
     fn hold_hearings(&mut self, field: &Element) {
         let are_held = page::value_of(field) == "held";
         self.city.hold_hearings(are_held);
         self.edited();
         self.show_mood();
         self.say(hearings::chosen(are_held), Mood::Good);
+    }
+
+    fn advertise(&mut self, field: &Element) {
+        let Some(reach) = advertising::choice(&page::value_of(field)) else {
+            return;
+        };
+        self.city.advertise(reach);
+        self.edited();
+        self.show_bonds();
+        self.say(advertising::chosen(reach), Mood::Good);
+    }
+
+    fn limit_rooms(&mut self, field: &Element) {
+        let Ok(limit) = page::value_of(field).parse() else {
+            return;
+        };
+        if self.city.limit_rooms(limit).is_err() {
+            return;
+        }
+        self.edited();
+        self.show_bonds();
+        self.say(&crowds::chosen(limit), Mood::Good);
+    }
+
+    fn hold_winter_market(&mut self, field: &Element) {
+        let is_held = page::value_of(field) == "held";
+        self.city.hold_winter_market(is_held);
+        self.edited();
+        self.show_bonds();
+        self.say(seasons::chosen(is_held), Mood::Good);
+    }
+
+    fn fund_culture(&mut self, field: &Element) {
+        let Some(funding) = culture::choice(&page::value_of(field)) else {
+            return;
+        };
+        self.city.fund_culture(funding);
+        self.edited();
+        self.show_mood();
+        self.say(culture::chosen(funding), Mood::Good);
     }
 
     fn pay_counselors(&mut self, field: &Element) {

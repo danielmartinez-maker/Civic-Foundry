@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod advertising;
 pub mod appeals;
 pub mod attendance;
 pub mod buildings;
@@ -13,6 +14,9 @@ mod clipper;
 pub mod compat;
 pub mod cooling_centers;
 pub mod counselors;
+pub mod credit_history;
+pub mod culture;
+pub mod deadlines;
 pub mod difficulty;
 pub mod economy;
 pub mod elections;

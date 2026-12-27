@@ -1,5 +1,6 @@
 //! Panels as HTML, from `src/ui/`.
 
+pub mod advertising;
 pub mod air;
 pub mod appeals;
 pub mod attendance;
@@ -12,6 +13,10 @@ pub mod chronicle;
 pub mod climate;
 pub mod clusters;
 pub mod counselors;
+pub mod credit_history;
+pub mod crowds;
+pub mod culture;
+pub mod deadlines;
 pub mod difficulty;
 pub mod drought;
 pub mod earthquakes;
@@ -44,6 +49,7 @@ pub mod press;
 pub mod profit_tax;
 pub mod protests;
 pub mod reconstruction;
+pub mod recruiting;
 pub mod referendum;
 pub mod rent_assistance;
 pub mod rent_limit;
@@ -52,6 +58,7 @@ pub mod rescue;
 pub mod reversals;
 pub mod room_tax;
 pub mod rows;
+pub mod seasons;
 pub mod sewage;
 pub mod specialties;
 pub mod storms;

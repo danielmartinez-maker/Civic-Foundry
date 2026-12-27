@@ -14,7 +14,7 @@ Many small worries together weigh on a household. The game measures them for eve
 | Power or water cuts                                                                           | 10%     |
 | Loud streets nearby                                                                           | 10%     |
 
-**What helps.** The best parks nearby take away 20% of it, and an open library 10%. [Counselors](HLT05_COUNSELORS.md) take away up to 20% more, if the city pays them.
+**What helps.** The best parks nearby take away 20% of it, and an open library 10%. [Counselors](HLT05_COUNSELORS.md) take away up to 20% more, if the city pays them. Strong [traditions](LIF02_CULTURE.md) take away up to 10% more.
 
 **Who is under stress.** Up to a level of 20%, nobody is. From 60% on, everyone is. In between, the share grows evenly.
 

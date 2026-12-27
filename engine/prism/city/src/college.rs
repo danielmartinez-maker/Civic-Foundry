@@ -90,12 +90,15 @@ pub(crate) fn know_how(share: f64) -> f64 {
     1.0 + KNOW_HOW * clamp01(share)
 }
 
-/// The college, if there is one, and all who learned there and still work.
+/// The college, if there is one, and all who learned there or came with skills and still
+/// work.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Training {
     college: Option<College>,
     /// By course.
     graduates: [f64; 2],
+    /// Whether the city helps people with skills to move here.
+    recruits: bool,
 }
 
 impl Training {
@@ -134,10 +137,11 @@ impl Training {
         Ok(Self {
             college: college.transpose()?,
             graduates: saved.graduates,
+            recruits: saved.recruits,
         })
     }
 
-    /// `None` if there never was a college.
+    /// `None` if there never was a college and nobody came with skills.
     pub(crate) fn saved(&self, width: usize) -> Option<SavedTraining> {
         let college = self.college.map(|it| SavedCollege {
             x: (it.cell % width) as f64,
@@ -149,11 +153,27 @@ impl Training {
         (*self != Self::default()).then_some(SavedTraining {
             college,
             graduates: self.graduates,
+            recruits: self.recruits,
         })
     }
 
     pub fn college(&self) -> Option<&College> {
         self.college.as_ref()
+    }
+
+    pub(crate) fn is_recruiting(&self) -> bool {
+        self.recruits
+    }
+
+    pub(crate) fn recruit(&mut self, recruits: bool) {
+        self.recruits = recruits;
+    }
+
+    /// So many people came who learned what each course teaches.
+    pub(crate) fn welcome(&mut self, came: [f64; 2]) {
+        for (count, came) in self.graduates.iter_mut().zip(came) {
+            *count += came;
+        }
     }
 
     /// By course.

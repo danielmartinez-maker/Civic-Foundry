@@ -47,7 +47,7 @@ impl City {
     }
 
     /// Workers with the skill that a course needs, by where they live.
-    fn workers_for(&self, course: Course) -> Vec<(usize, f64)> {
+    pub(super) fn workers_for(&self, course: Course) -> Vec<(usize, f64)> {
         let width = self.world.terrain().grid.width;
         let pools = pools(&self.residents, &self.buildings, width).into_iter();
         let workers = pools.filter_map(|pool| {

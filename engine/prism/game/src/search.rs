@@ -86,7 +86,7 @@ const TOOL_WORDS: [(&str, &str); 34] = [
 ];
 
 /// The title, the panel, the part of it and other words.
-const PANELS: [(&str, &str, Option<&str>, &str); 67] = [
+const PANELS: [(&str, &str, Option<&str>, &str); 76] = [
     ("City", "city", None, "overview"),
     (
         "Difficulty",
@@ -230,6 +230,12 @@ const PANELS: [(&str, &str, Option<&str>, &str); 67] = [
         Some("flu-distance"),
         "flu health distance work home rules epidemic",
     ),
+    (
+        "Laboratory against the flu",
+        "city",
+        Some("laboratory"),
+        "early warning sewage health disease",
+    ),
     ("Vaccinations", "city", Some("vaccinations"), "flu health"),
     (
         "On the streets",
@@ -349,6 +355,54 @@ const PANELS: [(&str, &str, Option<&str>, &str); 67] = [
         "city",
         Some("hearings"),
         "neighbors permits building protests objections",
+    ),
+    (
+        "Seasons and winter market",
+        "budget",
+        Some("winter-market"),
+        "visitors tourists summer hotels season",
+    ),
+    (
+        "Culture and traditions",
+        "city",
+        Some("culture"),
+        "clubs choirs theater arts funding neighborhoods",
+    ),
+    (
+        "Credit history and rating",
+        "budget",
+        Some("credit-history"),
+        "lenders bonds trust debt interest",
+    ),
+    (
+        "Advertising for the city",
+        "budget",
+        Some("advertising"),
+        "visitors brand tourism campaign hotels",
+    ),
+    (
+        "Bargaining about grants",
+        "city",
+        Some("bargain"),
+        "region money time offer negotiate",
+    ),
+    (
+        "Crowds of visitors",
+        "budget",
+        Some("crowds"),
+        "tourists hotels rooms limit residents",
+    ),
+    (
+        "Deadlines for permits",
+        "city",
+        Some("deadlines"),
+        "building faster procedure staff homes",
+    ),
+    (
+        "Skilled workers from outside",
+        "economy",
+        Some("recruiting"),
+        "migration jobs degrees trades moving",
     ),
     (
         "Counselors",

@@ -11,6 +11,7 @@ use crate::hotels::{
 };
 use crate::parks::within;
 use crate::planner::{Mover, Planner, Start};
+use crate::seasons::{appeal, season_at};
 use crate::traffic::{Purpose, Trip};
 use crate::zones::ZoneKind;
 
@@ -67,8 +68,11 @@ impl City {
             festival: self.festivals.sights(&self.parks, self.tick),
             matches: self.stadium.as_ref().map_or(0.0, |it| it.sights(self.tick)),
             heritage: self.heritage.sights(),
+            culture: self.culture_sights(),
             comfort: clamp01(self.supply.ratio()) * clamp01(self.person_accessibility()),
             room_tax: self.hotels.room_tax(),
+            advertised: self.advertised(self.advertising.heard()),
+            season: appeal(season_at(self.tick), self.winter_market),
         }
     }
 

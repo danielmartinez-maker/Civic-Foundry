@@ -11,11 +11,12 @@ use prism_game::overlays::{Overlay, View};
 use prism_game::panels::housing::Sample;
 use prism_game::panels::hud::Hud;
 use prism_game::panels::{
-    air, appeals, attendance, bonds, budget, carbon, chronicle, climate, clusters, counselors,
-    drought, earthquakes, economy, emission_tax, evictions, finance, flood_insurance, floods, flu,
-    goals, hearings, housing, inspections, justice, lines, long_illness, minimum_wage, mobility,
-    opinion, oversight, pensions, people, policy, press, profit_tax, protests, rent_assistance,
-    rent_limit, reputation, rescue, reversals, room_tax, sewage, specialties, storms, stress,
+    advertising, air, appeals, attendance, bonds, budget, carbon, chronicle, climate, clusters,
+    counselors, credit_history, crowds, culture, deadlines, drought, earthquakes, economy,
+    emission_tax, evictions, finance, flood_insurance, floods, flu, goals, grants, hearings,
+    housing, inspections, justice, lines, long_illness, minimum_wage, mobility, opinion, oversight,
+    pensions, people, policy, press, profit_tax, protests, recruiting, rent_assistance, rent_limit,
+    reputation, rescue, reversals, room_tax, seasons, sewage, specialties, storms, stress,
     subsidies, tariffs, transit, water, wealth, weather,
 };
 use prism_game::scene;
@@ -62,6 +63,7 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         flu::html(city),
         goals::html(city),
         flu::vaccinations(city),
+        flu::laboratory(city),
         flu::distance(city),
         clusters::html(city),
         specialties::html(city),
@@ -77,6 +79,17 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         long_illness::html(city),
         long_illness::checkups(city),
         counselors::status(city),
+        recruiting::status(city),
+        deadlines::status(city),
+        crowds::status(city),
+        grants::status(city),
+        grants::bargain(city),
+        advertising::status(city),
+        credit_history::status(city),
+        culture::status(city),
+        culture::html(city),
+        seasons::html(city),
+        seasons::market(city),
         hearings::status(city),
         chronicle::html(city),
         finance::html(city),

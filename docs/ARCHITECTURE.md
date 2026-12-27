@@ -601,6 +601,42 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `LongIllness` in `engine/prism/city/src/long_illness.rs` owns the share of residents in each building who are ill for long, whether the city pays for check-ups, and what it owes for them. `City::follow_illness` brings it the air, stress, parks and doctors of each home at the end of a month; those stay with their own systems. `City::attendance` and `City::future_patients` read it. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+## Skilled newcomers (EDU-04)
+
+`Training` in `engine/prism/city/src/college.rs` also owns whether the city helps skilled people to move there, and counts them with the graduates. See [Skilled newcomers](EDU04_RECRUITING.md).
+
+## Deadlines for permits (LAW-06)
+
+`Deadlines` in `engine/prism/city/src/deadlines.rs` owns whether the city has them and what they cost. `Permits` gets a `Procedure` that says whether there is a hearing and a deadline. See [Deadlines](LAW06_DEADLINES.md).
+
+## Crowds of visitors (TOU-05)
+
+`Hotels` owns how many of their rooms hotels rent out. `engine/prism/city/src/crowds.rs` has how many residents mind the guests, which public opinion reads. See [Crowds](TOU05_CROWDS.md).
+
+## Bargaining with the region (POL-07)
+
+`Grants` in `engine/prism/city/src/grants.rs` also owns whether the region changed its offer, and by which rules it does. See [Bargaining](POL07_BARGAINING.md).
+
+## Advertising for the city (IDN-03)
+
+`Advertising` in `engine/prism/city/src/advertising.rs` owns where the city advertises and how many have heard of it. `City::interest` reads it together with what `Specialties` knows. See [Advertising](IDN03_ADVERTISING.md).
+
+## Early warning of the flu (HLT-06)
+
+`Flu` in `engine/prism/city/src/flu.rs` also owns whether a laboratory looks for the flu. See [Early warning](HLT06_EARLY_WARNING.md).
+
+## Credit history (GOV-05)
+
+`CreditHistory` in `engine/prism/city/src/credit_history.rs` owns how far lenders trust the city. It notes each settlement, and `Bonds::offer` reads it. See [Credit history](GOV05_CREDIT_HISTORY.md).
+
+## Culture and traditions (LIF-02)
+
+`Culture` in `engine/prism/city/src/culture.rs` owns how much the city pays for culture and how strong the traditions of each district are. `City::stress_with` and `City::interest` read them. See [Culture](LIF02_CULTURE.md).
+
+## Seasons for visitors (TOU-04)
+
+`engine/prism/city/src/seasons.rs` has how many visitors want to come in each season. `City` keeps whether it holds a winter market. See [Seasons](TOU04_SEASONS.md).
+
 ## Research at the college (EDU-03)
 
 `Research` in `engine/prism/city/src/research.rs` owns how much research the city pays for and how much is known. `Economy` gets the gain of factories from it with each run, and closing the college ends the effort. See [Research](EDU03_RESEARCH.md).

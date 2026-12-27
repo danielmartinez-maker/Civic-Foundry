@@ -6,7 +6,7 @@ use web_sys::Element;
 use crate::app::App;
 
 /// Fields that hold a value, by what finds them, and what they are called.
-const FIELDS: [(&str, &str); 47] = [
+const FIELDS: [(&str, &str); 54] = [
     (r#"[data-tax="residential"]"#, "Tax on homes"),
     (r#"[data-tax="commercial"]"#, "Tax on shops and offices"),
     (r#"[data-tax="industrial"]"#, "Tax on industry"),
@@ -23,6 +23,7 @@ const FIELDS: [(&str, &str); 47] = [
     ("[data-sewage-share]", "Sewage price for firms"),
     ("[data-profit-tax]", "Tax on profits"),
     ("[data-promoted]", "The trade to promote"),
+    ("[data-recruiting]", "Help for skilled newcomers"),
     ("[data-room-tax]", "The room tax"),
     ("[data-pensions]", "Pensions of city staff"),
     ("[data-pension-fund]", "The pension fund"),
@@ -45,10 +46,16 @@ const FIELDS: [(&str, &str); 47] = [
     ("[data-minimum-wage]", "Minimum wage"),
     ("[data-evictions]", "Rule for evictions"),
     ("[data-vaccinations]", "Vaccinations"),
+    ("[data-laboratory]", "Laboratory against the flu"),
     ("[data-flu-distance]", "Rules during the flu"),
     ("[data-checkups]", "Check-ups"),
     ("[data-counselors]", "Counselors"),
+    ("[data-culture]", "Money for culture"),
+    ("[data-room-limit]", "Rooms of hotels"),
+    ("[data-advertising]", "Advertising"),
+    ("[data-winter-market]", "Winter market"),
     ("[data-hearings]", "Public hearings"),
+    ("[data-deadlines]", "Deadlines for permits"),
     ("[data-sentence]", "Sentence"),
     ("[data-meals]", "Free school meals"),
     ("[data-auditors]", "Auditors"),
@@ -57,7 +64,7 @@ const FIELDS: [(&str, &str); 47] = [
 ];
 
 /// What adds something, or is about one place. Doing it twice is two steps.
-const DEEDS: [(&str, &str); 45] = [
+const DEEDS: [(&str, &str); 47] = [
     (r#"[data-action="issue-bond"]"#, "New bond"),
     (r#"[data-action="repay-bond"]"#, "Bond payment"),
     (r#"[data-action="accept-rescue"]"#, "Rescue loan"),
@@ -67,6 +74,8 @@ const DEEDS: [(&str, &str); 45] = [
     (r#"[data-action="start-campaign"]"#, "Campaign"),
     (r#"[data-action="call-referendum"]"#, "Referendum"),
     (r#"[data-action="accept-grant"]"#, "Grant"),
+    (r#"[data-action="ask-money"]"#, "Bargain for money"),
+    (r#"[data-action="ask-time"]"#, "Bargain for time"),
     (r#"[data-action="join-agreement"]"#, "Joining the agreement"),
     (
         r#"[data-action="leave-agreement"]"#,
