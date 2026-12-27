@@ -256,6 +256,10 @@
 
 **Skilled newcomers** — people with a trade or a degree who move to the city because it helps them.
 
+**Apprentice** — somebody without skills who learns a trade in a firm, which the city pays for that.
+
+**Ground water** — water below the city that deep wells pump and rain brings back.
+
 **Tuition fee** — what a student at the college pays each month.
 
 **Family allowance** — money that families get each month for each child.

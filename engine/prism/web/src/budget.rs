@@ -17,10 +17,10 @@ use prism_domain::flu::Distance;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
-    advertising, bonds, budget, counselors, credit_history, crowds, culture, deadlines, elections,
-    emission_tax, family_allowance, flu, hearings, inspections, justice, minimum_wage, park_lights,
-    pensions, profit_tax, recruiting, rescue, room_tax, seasons, sewage, specialties, subsidies,
-    tariffs, water,
+    advertising, apprentices, bonds, budget, counselors, credit_history, crowds, culture,
+    deadlines, elections, emission_tax, family_allowance, flu, groundwater, hearings, inspections,
+    justice, minimum_wage, park_lights, pensions, profit_tax, recruiting, rescue, room_tax,
+    seasons, sewage, specialties, subsidies, tariffs, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -223,6 +223,8 @@ impl App {
         page::set_value("[data-park-lights]", if are_lit { "lit" } else { "none" });
         let are_set = self.city.deadlines().are_set();
         page::set_value("[data-deadlines]", if are_set { "half" } else { "none" });
+        let has_wells = self.city.groundwater().has_wells();
+        page::set_value("[data-wells]", if has_wells { "deep" } else { "none" });
         let are_held = self.city.hearings().are_held();
         page::set_value("[data-hearings]", if are_held { "held" } else { "none" });
         let reach = self.city.advertising().reach();
@@ -252,6 +254,8 @@ impl App {
         page::set_value("[data-sewage-price]", &plain(price));
         let share = self.city.sewage_charges().firm_share().value();
         page::set_value("[data-sewage-share]", &plain(share));
+        let are_paid = self.city.has_apprentices();
+        page::set_value("[data-apprentices]", if are_paid { "paid" } else { "none" });
         let recruits = self.city.is_recruiting();
         page::set_value("[data-recruiting]", if recruits { "help" } else { "none" });
         let promoted = specialties::choice(self.city.specialties().promoted());
@@ -475,6 +479,8 @@ impl App {
             self.set_sewage_price(field);
         } else if field.has_attribute("data-sewage-share") {
             self.set_firm_share(field, "sewage");
+        } else if field.has_attribute("data-apprentices") {
+            self.pay_for_apprentices(field);
         } else if field.has_attribute("data-recruiting") {
             self.recruit(field);
         } else if field.has_attribute("data-promoted") {
@@ -540,6 +546,8 @@ impl App {
             self.light_parks(field);
         } else if field.has_attribute("data-deadlines") {
             self.set_deadlines(field);
+        } else if field.has_attribute("data-wells") {
+            self.drill_wells(field);
         } else if field.has_attribute("data-hearings") {
             self.hold_hearings(field);
         } else if field.has_attribute("data-winter-market") {
@@ -663,6 +671,13 @@ impl App {
         self.say(text, Mood::Good);
     }
 
+    fn pay_for_apprentices(&mut self, field: &Element) {
+        let are_paid = page::value_of(field) == "paid";
+        self.city.pay_for_apprentices(are_paid);
+        self.edited();
+        self.show_panel();
+        self.say(apprentices::chosen(are_paid), Mood::Good);
+    }
     fn recruit(&mut self, field: &Element) {
         let recruits = page::value_of(field) == "help";
         self.city.recruit(recruits);
@@ -766,6 +781,14 @@ impl App {
         self.edited();
         self.show_mood();
         self.say(park_lights::chosen(are_lit), Mood::Good);
+    }
+
+    fn drill_wells(&mut self, field: &Element) {
+        let has_wells = page::value_of(field) == "deep";
+        self.city.drill_wells(has_wells);
+        self.edited();
+        self.show_mood();
+        self.say(groundwater::chosen(has_wells), Mood::Good);
     }
 
     fn hold_hearings(&mut self, field: &Element) {

@@ -66,6 +66,7 @@ use crate::floods::{FloodBarriers, InvalidFloodBarriers};
 use crate::flu::{Flu, InvalidFlu};
 use crate::goals::{Goals, InvalidGoals};
 use crate::grants::{Grants, InvalidGrants};
+use crate::groundwater::{Groundwater, InvalidGroundwater};
 use crate::hearings::{Hearings, InvalidHearings};
 use crate::heritage::{Heritage, HeritageAccess, InvalidHeritage};
 use crate::homes::{Address, Band, LivingQuality, Market, MinimumWage, Quote, Room};
@@ -136,7 +137,7 @@ use crate::travel::{InvalidTravel, Travel, TravelReport};
 use crate::treasury::Treasury;
 use crate::upkeep::{Asset, RenewalQuote};
 use crate::utilities::{Consumer, InvalidUtilities, Utilities, UtilityKind};
-use crate::water::{self, Sources, WaterPass};
+use crate::water::{self, WaterPass};
 use crate::water_charges::{InvalidWaterCharges, WaterCharges};
 use crate::wealth::{InvalidWealth, WealthYears};
 use crate::zones::{MisplacedZone, ZoneKind, Zones};
@@ -150,6 +151,7 @@ use saving::{MapOrigin, Papers};
 mod advertising;
 pub mod air;
 mod appeals;
+pub mod apprentices;
 mod attendance;
 mod batteries;
 mod breakdowns;
@@ -179,6 +181,7 @@ mod flu;
 pub mod founding;
 mod goals;
 mod grants;
+mod groundwater;
 pub mod hearings;
 mod heat_waves;
 mod heritage;
@@ -408,6 +411,8 @@ pub enum CityError {
     Deadlines = 77,
     /// Impossible bills for families, or a field that says nothing.
     FamilyAllowance = 78,
+    /// More or less ground water than there can be, or a field that says nothing.
+    Groundwater = 79,
 }
 
 impl From<P2AError> for CityError {
@@ -818,6 +823,12 @@ impl From<InvalidFamilyAllowance> for CityError {
     }
 }
 
+impl From<InvalidGroundwater> for CityError {
+    fn from(_: InvalidGroundwater) -> Self {
+        Self::Groundwater
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1125,6 +1136,7 @@ pub struct City {
     culture: Culture,
     credit_history: CreditHistory,
     advertising: Advertising,
+    groundwater: Groundwater,
     deadlines: Deadlines,
     family_allowance: FamilyAllowance,
     /// Whether the city holds a market each winter.
@@ -1525,6 +1537,7 @@ impl City {
             culture,
             credit_history: CreditHistory::load(saved.credit_history)?,
             advertising: Advertising::load(saved.advertising)?,
+            groundwater: Groundwater::load(saved.groundwater)?,
             deadlines: Deadlines::load(saved.deadlines)?,
             family_allowance: FamilyAllowance::load(saved.family_allowance)?,
             winter_market: saved.winter_market,
@@ -1780,7 +1793,7 @@ impl City {
 
     /// How much water plants would send to the buildings in use.
     fn plan_water(&self, consumers: &[Consumer]) -> WaterPass {
-        let sources = Sources::of(&self.world, self.dryness());
+        let sources = self.sources(self.dryness());
         water::plan(&self.utilities, &self.road_groups, &sources, consumers)
     }
 
@@ -2501,6 +2514,7 @@ impl City {
                 + self.long_illness.settle()
                 + self.counselors.settle()
                 + self.hearings.settle()
+                + self.settle_groundwater()
                 + self.deadlines.settle()
                 + self.justice.settle()
                 + self.school_attendance.settle()
@@ -2510,6 +2524,7 @@ impl City {
                 + self.market_cost()
                 + self.settle_culture()
                 + self.settle_recruiting()
+                + self.settle_apprentices()
                 + self.settle_advertising()
                 + self.reconstruction.settle()
                 + self.rent_assistance.settle()

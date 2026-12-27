@@ -2627,6 +2627,18 @@ def check_recruiting() -> None:
         assert sum(save["training"]["graduates"]) > 0, save["training"]
         game.load(save)
         expect(recruiting).to_have_value("help")
+        apprentices = page.get_by_test_id("apprentices")
+        status = page.get_by_test_id("apprentices-status")
+        expect(status).to_contain_text("Nobody counted the workers yet.")
+        game.step(50)
+        expect(status).to_contain_text("people without skills would learn a trade in firms")
+        apprentices.select_option("paid")
+        expect(page.locator("#notification")).to_contain_text("The city pays firms that take apprentices.")
+        expect(status).to_contain_text("people without skills learn a trade in firms")
+        save = game.save()
+        assert save["training"]["apprentices"] is True, save["training"]
+        game.load(save)
+        expect(apprentices).to_have_value("paid")
 
 
 def check_park_lights() -> None:
@@ -2647,6 +2659,26 @@ def check_park_lights() -> None:
         expect(lights).to_have_value("lit")
         lights.select_option("none")
         assert "parkLights" not in game.save()
+
+
+def check_wells() -> None:
+    """Water plants pump ground water, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        wells = page.get_by_test_id("wells")
+        status = page.get_by_test_id("wells-status")
+        expect(status).to_contain_text("Ground water: 100%.")
+        assert "groundwater" not in game.save()
+        wells.select_option("deep")
+        expect(page.locator("#notification")).to_contain_text("Water plants pump ground water.")
+        save = game.save()
+        assert save["groundwater"] == {"hasWells": True, "level": 1}, save["groundwater"]
+        game.load(save)
+        expect(wells).to_have_value("deep")
+        wells.select_option("none")
+        assert "groundwater" not in game.save()
 
 
 def check_counselors() -> None:
@@ -3024,6 +3056,7 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_wells()
     check_park_lights()
     check_recruiting()
     check_deadlines()

@@ -187,10 +187,10 @@ impl City {
             pump_limit_units: intake.pump_limit_units,
         };
         for (peer, plant) in peers {
-            share.used_units += plant.production_units;
+            share.used_units += plant.intake_units();
             share.pumps += 1;
             if peer < at {
-                share.available_units -= plant.production_units;
+                share.available_units -= plant.intake_units();
             }
         }
         Some(share)

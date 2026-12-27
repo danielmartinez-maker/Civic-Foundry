@@ -6,12 +6,17 @@ use prism_city::city::recruiting::PRICE;
 use super::rows::money;
 use crate::numbers::fixed;
 
+/// What players read of a city that was just loaded.
+pub const UNCOUNTED: &str = "Nobody counted the workers yet. Let time run to see it.";
+
 pub fn status(city: &City) -> String {
+    let Some(labor) = city.economy().labor_report() else {
+        return UNCOUNTED.to_owned();
+    };
     let [trades, degrees] = city.newcomers();
     let price = money(PRICE);
-    let jobs = city.economy().labor_report().map_or(0, |it| {
-        it.skill_shortage_vacancies.mid + it.skill_shortage_vacancies.high
-    });
+    let open = labor.skill_shortage_vacancies;
+    let jobs = open.mid + open.high;
     let who = if trades + degrees > 0.0 {
         format!(
             "Each month about {} with a trade and {} with a degree {} for {price} each, {} in all.",
@@ -47,7 +52,11 @@ mod tests {
 
     #[test]
     fn players_read_who_would_come_and_for_how_much() {
-        let empty = City::starter().ok().unwrap();
+        let mut empty = City::starter().ok().unwrap();
+        assert_eq!(status(&empty), UNCOUNTED);
+        for _ in 0..50 {
+            empty.step().ok().unwrap();
+        }
         let text = status(&empty);
         assert!(text.ends_with("Nobody would come now."), "{text}");
         let mut city = City::living().ok().unwrap();

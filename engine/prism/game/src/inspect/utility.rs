@@ -128,8 +128,11 @@ fn plant(city: &City, name: &str) -> Vec<String> {
             name,
             tick,
             water.connected,
-            water.production_units,
+            water.intake_units(),
         ));
+        if water.well_units > 0 {
+            lines.push(format!("Deep wells: {} units/pass", water.well_units));
+        }
     } else {
         lines.push("Water flows: pending next pass".to_owned());
     }

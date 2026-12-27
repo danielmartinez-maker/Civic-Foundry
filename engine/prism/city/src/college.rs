@@ -117,8 +117,8 @@ pub(crate) fn know_how(share: f64) -> f64 {
     1.0 + KNOW_HOW * clamp01(share)
 }
 
-/// The college, if there is one, and all who learned there or came with skills and still
-/// work.
+/// The college, if there is one, and all who learned there or in firms, or came with
+/// skills, and still work.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Training {
     college: Option<College>,
@@ -126,6 +126,8 @@ pub struct Training {
     graduates: [f64; 2],
     /// Whether the city helps people with skills to move here.
     recruits: bool,
+    /// Whether the city pays firms that take apprentices.
+    apprentices: bool,
 }
 
 impl Training {
@@ -167,10 +169,11 @@ impl Training {
             college: college.transpose()?,
             graduates: saved.graduates,
             recruits: saved.recruits,
+            apprentices: saved.apprentices,
         })
     }
 
-    /// `None` if there never was a college and nobody came with skills.
+    /// `None` if there never was a college and nobody has more skills in another way.
     pub(crate) fn saved(&self, width: usize) -> Option<SavedTraining> {
         let college = self.college.map(|it| SavedCollege {
             x: (it.cell % width) as f64,
@@ -184,6 +187,7 @@ impl Training {
             college,
             graduates: self.graduates,
             recruits: self.recruits,
+            apprentices: self.apprentices,
         })
     }
 
@@ -199,7 +203,15 @@ impl Training {
         self.recruits = recruits;
     }
 
-    /// So many people came who learned what each course teaches.
+    pub(crate) fn has_apprentices(&self) -> bool {
+        self.apprentices
+    }
+
+    pub(crate) fn pay_for_apprentices(&mut self, are_paid: bool) {
+        self.apprentices = are_paid;
+    }
+
+    /// So many more people know now what each course teaches.
     pub(crate) fn welcome(&mut self, came: [f64; 2]) {
         for (count, came) in self.graduates.iter_mut().zip(came) {
             *count += came;

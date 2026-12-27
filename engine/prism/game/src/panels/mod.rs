@@ -3,6 +3,7 @@
 pub mod advertising;
 pub mod air;
 pub mod appeals;
+pub mod apprentices;
 pub mod attendance;
 pub mod bonds;
 pub mod budget;
@@ -31,6 +32,7 @@ pub mod floods;
 pub mod flu;
 pub mod goals;
 pub mod grants;
+pub mod groundwater;
 pub mod hearings;
 pub mod housing;
 pub mod hud;

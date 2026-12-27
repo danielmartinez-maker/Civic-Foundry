@@ -44,6 +44,8 @@ pub struct Sources<'a> {
     world: &'a World,
     /// From 0 for a usual year to 1 for the worst drought.
     dryness: f64,
+    /// What deep wells add to each plant, in units.
+    wells: u64,
     has_channel: Vec<bool>,
 }
 
@@ -52,8 +54,15 @@ impl<'a> Sources<'a> {
         Self {
             world,
             dryness,
+            wells: 0,
             has_channel: channel_cells(world.hydrology()),
         }
+    }
+
+    /// The same, with so many units from deep wells at each plant.
+    #[must_use]
+    pub fn with_wells(self, wells: u64) -> Self {
+        Self { wells, ..self }
     }
 
     /// The best intake near a cell. Lakes and rivers come before channels, then
@@ -161,6 +170,8 @@ pub struct PlantWater {
     pub connected: bool,
     pub intake: Option<Intake>,
     pub production_units: u64,
+    /// The part of it from deep wells.
+    pub well_units: u64,
     pub delivered_units: u64,
     pub alternate_delivered_units: u64,
     pub spilled_units: u64,
@@ -168,6 +179,13 @@ pub struct PlantWater {
     /// For its whole group of roads.
     pub zone_demand_units: u64,
     pub zone_delivered_units: u64,
+}
+
+impl PlantWater {
+    /// What it took from its lake or river, or made without one.
+    pub fn intake_units(&self) -> u64 {
+        self.production_units - self.well_units
+    }
 }
 
 /// A building beside roads, and its share of the water so far.
@@ -199,20 +217,20 @@ pub fn plan(
     for plant in &plants {
         let group = groups.beside(plant.cell).first().copied();
         let intake = sources.best_near(plant.cell);
-        let mut made = 0;
+        let (mut made, mut wells) = (0, 0);
         if let Some(group) = group {
-            made = if plant.health.is_broken() {
-                0
-            } else {
-                intake.map_or(well, |intake| {
-                    let left = left_at_source
-                        .entry(intake.cell)
-                        .or_insert(intake.source_yield_units);
-                    let made = intake.pump_limit_units.min(*left);
-                    *left -= made;
-                    made
-                })
-            };
+            if !plant.health.is_broken() {
+                wells = sources.wells;
+                made = wells
+                    + intake.map_or(well, |intake| {
+                        let left = left_at_source
+                            .entry(intake.cell)
+                            .or_insert(intake.source_yield_units);
+                        let made = intake.pump_limit_units.min(*left);
+                        *left -= made;
+                        made
+                    });
+            }
             production[group] += made;
             available[group] += plant.stored_water + made;
         }
@@ -221,6 +239,7 @@ pub fn plan(
             connected: group.is_some(),
             intake,
             production_units: made,
+            well_units: wells,
             storage_units: plant.stored_water,
             ..PlantWater::default()
         };

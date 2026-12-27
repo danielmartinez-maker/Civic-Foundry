@@ -1,6 +1,6 @@
 # Skilled newcomers
 
-Some jobs stay open because nobody in the city has the skills. The city can teach its workers at the [college](EDU02_COLLEGE.md), or help people who have the skills already to move there.
+Some jobs stay open because nobody in the city has the skills. The city can teach its workers at the [college](EDU02_COLLEGE.md), or help people who have the skills already to move there. It can also pay firms that take [apprentices](ECO05_APPRENTICES.md).
 
 **Who comes.** Each month, for trades and for degrees:
 
