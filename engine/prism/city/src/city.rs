@@ -36,6 +36,7 @@ use crate::building_types::Definition;
 use crate::buildings::{Buildings, InvalidBuilding, LotBuilding};
 use crate::carbon::{Carbon, InvalidCarbon};
 use crate::casualties::{Casualties, InvalidCasualties};
+use crate::chronicle::{Chronicle, InvalidChronicle};
 use crate::college::{InvalidTraining, Training};
 use crate::congestion::TrafficReport;
 use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
@@ -147,6 +148,7 @@ mod breakdowns;
 pub mod building;
 mod carbon;
 mod casualties;
+mod chronicle;
 mod college;
 mod compensation;
 mod counselors;
@@ -371,6 +373,8 @@ pub enum CityError {
     Leaving = 69,
     /// Impossible bills of counselors.
     Counselors = 70,
+    /// A chronicle of what cannot have happened.
+    Chronicle = 71,
 }
 
 impl From<P2AError> for CityError {
@@ -733,6 +737,12 @@ impl From<InvalidCounselors> for CityError {
     }
 }
 
+impl From<InvalidChronicle> for CityError {
+    fn from(_: InvalidChronicle) -> Self {
+        Self::Chronicle
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1034,6 +1044,7 @@ pub struct City {
     appeals: Appeals,
     leaving: Leaving,
     counselors: Counselors,
+    chronicle: Chronicle,
     specialties: Specialties,
     pensions: Pensions,
     reputations: Reputations,
@@ -1234,6 +1245,7 @@ impl City {
         let subsidies = Subsidies::load(saved.subsidies)?;
         let appeals = Appeals::load(saved.appeals, saved.land.tick)?;
         let counselors = Counselors::load(saved.counselors)?;
+        let chronicle = Chronicle::load(saved.chronicle, saved.land.tick)?;
         let cells = roads.cells().len();
         let leaving = Leaving::load(saved.leaving, saved.land.tick, cells)?;
         let specialties = Specialties::load(saved.specialties)?;
@@ -1418,6 +1430,7 @@ impl City {
             appeals,
             leaving,
             counselors,
+            chronicle,
             specialties,
             pensions,
             reputations,

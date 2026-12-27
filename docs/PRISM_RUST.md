@@ -181,6 +181,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Petitions of firms | `city/src/appeals.rs`, `city/src/city/appeals.rs`, `domain/src/appeals.rs`, `game/src/panels/appeals.rs` | None. Only this game has it; see [Petitions of firms](POL04_FIRMS.md) |
 | People who leave because of stress | `city/src/leaving.rs`, `city/src/city/leaving.rs`, `domain/src/leaving.rs`, `game/src/panels/stress.rs` | None. Only this game has it; see [Household stress](SOC04_STRESS.md) |
 | Counselors | `city/src/counselors.rs`, `city/src/city/counselors.rs`, `domain/src/counselors.rs`, `game/src/panels/counselors.rs` | None. Only this game has it; see [Counselors](HLT05_COUNSELORS.md) |
+| Chronicle | `city/src/chronicle.rs`, `city/src/city/chronicle.rs`, `domain/src/chronicle.rs`, `game/src/panels/chronicle.rs` | None. Only this game has it; see [Chronicle](HIS04_CHRONICLE.md) |
 | Rent assistance (only this game has that) | `city/src/rent_assistance.rs`, `city/src/city/rent_assistance.rs`, `city/src/homes.rs`, `domain/src/rent_assistance.rs`, `game/src/panels/rent_assistance.rs` | none |
 | Rent limit (only this game has that) | `city/src/rent_limit.rs`, `city/src/city/rent_limit.rs`, `city/src/homes.rs`, `city/src/projects.rs`, `domain/src/rent_limit.rs`, `game/src/panels/rent_limit.rs` | none |
 | Minimum wage | `city/src/city/minimum_wage.rs`, `city/src/homes.rs`, `domain/src/minimum_wage.rs`, `game/src/panels/minimum_wage.rs` | None. Only this game has it; see [Minimum wages](SOC01_MINIMUM_WAGE.md) |

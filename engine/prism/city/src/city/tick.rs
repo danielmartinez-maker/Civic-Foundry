@@ -107,6 +107,9 @@ impl City {
             self.units = None;
         }
         self.refill_treasury();
+        if is_round {
+            self.write_chronicle(tick);
+        }
         Ok(())
     }
 

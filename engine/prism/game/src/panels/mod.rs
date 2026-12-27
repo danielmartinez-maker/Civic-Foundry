@@ -8,6 +8,7 @@ pub mod budget;
 pub mod campaign;
 pub mod carbon;
 pub mod casualties;
+pub mod chronicle;
 pub mod climate;
 pub mod clusters;
 pub mod counselors;

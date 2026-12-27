@@ -12,6 +12,7 @@ use crate::cadastre::types::CadastralSnapshot;
 use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::carbon::SavedCarbon;
 use crate::casualties::SavedCasualties;
+use crate::chronicle::SavedChronicle;
 use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
 use crate::cooling_centers::SavedCoolingCenters;
 use crate::counselors::SavedCounselors;
@@ -300,6 +301,9 @@ pub struct SavedCity {
     /// Absent if the city pays no counselors.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub counselors: Option<SavedCounselors>,
+    /// Absent if nothing worth telling has happened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chronicle: Option<SavedChronicle>,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1628,6 +1632,7 @@ pub struct ImportedCity {
     pub appeals: Option<SavedAppeals>,
     pub leaving: Option<SavedLeaving>,
     pub counselors: Option<SavedCounselors>,
+    pub chronicle: Option<SavedChronicle>,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -1972,6 +1977,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         appeals: save.appeals,
         leaving: save.leaving,
         counselors: save.counselors,
+        chronicle: save.chronicle,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

@@ -155,6 +155,11 @@ impl Rescue {
         self.loan.as_ref()
     }
 
+    /// When the city last did not pay its bonds back.
+    pub fn defaulted(&self) -> Option<u64> {
+        self.defaulted
+    }
+
     /// The tick at which lenders come back, if they stay away now.
     pub fn no_lenders_until(&self, now: u64) -> Option<u64> {
         let until = self.defaulted? + NO_LENDERS;

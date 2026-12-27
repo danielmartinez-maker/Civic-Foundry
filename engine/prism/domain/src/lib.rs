@@ -7,6 +7,7 @@ pub mod cadastre;
 pub mod canonical;
 pub mod carbon;
 pub mod casualties;
+pub mod chronicle;
 pub mod chrono;
 mod clipper;
 pub mod compat;

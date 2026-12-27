@@ -95,6 +95,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Long-term illness.** `longIllness` has `buildings`, with the place `x` and `y` of each residential building and the share `ill` of its residents, from 0 to 1. `lostWork` is the share of all work that was not done because of it at the end of the last month, from 0 to 1. `checkups` is there if the city pays for them, and `owed` has the dollars for them that it has not paid yet. A save is invalid if a place is not on land, a place comes twice, a share is not from 0 to 1, or `owed` is not a number or below 0. Without the field, 5% of all residents are ill until the next month ends. See [Long-term illness](HLT02_LONG_ILLNESS.md).
 
+<a id="chronicle"></a>
+
+**Chronicle.** `chronicle` has `events` and `years`, each absent if empty, with the oldest first. An event has its `tick`, `what` happened and, for `residents`, how many `people`. Events are sorted by tick and then by kind, none is in the future, and a size or a first building is there once. A year has the `tick` at which it ended, `people`, `jobs`, `cash` and, unless nobody lived there, `approval` from 0 to 1. At most 300 events and 200 years. Anything else makes a save invalid. A city without the field starts its chronicle when it is opened. See [Chronicle](HIS04_CHRONICLE.md).
+
 <a id="counselors"></a>
 
 **Counselors.** `counselors` has `paid`, only if the city pays them, and what the city `owed` them since the last settlement, only if it is above 0. Other numbers, or a field without either, make a save invalid. Older cities have no counselors. See [Counselors](HLT05_COUNSELORS.md).

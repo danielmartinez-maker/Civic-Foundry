@@ -2374,6 +2374,22 @@ def check_profit_tax(game) -> None:
     page.get_by_test_id("tab-budget").click()
 
 
+def check_chronicle() -> None:
+    """The city writes down what happened, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        game.call("setSpeed", 0)
+        game.page.get_by_test_id("tab-city").click()
+        chronicle = game.page.get_by_test_id("chronicle")
+        expect(chronicle).to_contain_text("Month 1: 100 people live here")
+        assert "years" not in game.save()["chronicle"]
+        game.step(600 - game.save()["clock"]["tick"])
+        expect(chronicle).to_contain_text("approve of the mayor")
+        save = game.save()
+        assert save["chronicle"]["years"][0]["tick"] == 600
+        game.load(save)
+        expect(chronicle).to_contain_text("100 people live here")
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -2748,6 +2764,7 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_chronicle()
     check_clusters()
     check_keys()
     check_reading()
