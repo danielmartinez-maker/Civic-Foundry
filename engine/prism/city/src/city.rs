@@ -39,6 +39,7 @@ use crate::carbon::{Carbon, InvalidCarbon};
 use crate::casualties::{Casualties, InvalidCasualties};
 use crate::chronicle::{Chronicle, InvalidChronicle};
 use crate::college::{InvalidTraining, Training};
+use crate::community::{Community, InvalidCommunity};
 use crate::congestion::TrafficReport;
 use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
 use crate::counselors::{Counselors, InvalidCounselors};
@@ -162,6 +163,7 @@ mod carbon;
 mod casualties;
 mod chronicle;
 mod college;
+mod community;
 mod compensation;
 mod counselors;
 mod credit_history;
@@ -418,6 +420,8 @@ pub enum CityError {
     Groundwater = 79,
     /// More ramps and lifts than there can be, or a field that says nothing.
     StepFree = 80,
+    /// More members of groups than there can be, or a field that says nothing.
+    Community = 81,
 }
 
 impl From<P2AError> for CityError {
@@ -840,6 +844,12 @@ impl From<InvalidStepFree> for CityError {
     }
 }
 
+impl From<InvalidCommunity> for CityError {
+    fn from(_: InvalidCommunity) -> Self {
+        Self::Community
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1147,6 +1157,7 @@ pub struct City {
     culture: Culture,
     credit_history: CreditHistory,
     advertising: Advertising,
+    community: Community,
     step_free: StepFree,
     groundwater: Groundwater,
     deadlines: Deadlines,
@@ -1549,6 +1560,7 @@ impl City {
             culture,
             credit_history: CreditHistory::load(saved.credit_history)?,
             advertising: Advertising::load(saved.advertising)?,
+            community: Community::load(saved.community)?,
             step_free: StepFree::load(saved.step_free)?,
             groundwater: Groundwater::load(saved.groundwater)?,
             deadlines: Deadlines::load(saved.deadlines)?,
@@ -2528,6 +2540,7 @@ impl City {
                 + self.long_illness.settle()
                 + self.counselors.settle()
                 + self.hearings.settle()
+                + self.settle_groups()
                 + self.settle_step_free()
                 + self.settle_groundwater()
                 + self.deadlines.settle()

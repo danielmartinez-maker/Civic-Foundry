@@ -2,6 +2,7 @@
 
 use std::str::FromStr;
 
+use prism_city::community::SUPPORTS;
 use prism_city::evictions::Rule;
 use prism_city::flood_insurance::Cover;
 use prism_city::inspections::Visits;
@@ -17,10 +18,10 @@ use prism_domain::flu::Distance;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
-    advertising, apprentices, bonds, budget, counselors, credit_history, crowds, culture,
-    deadlines, elections, emission_tax, family_allowance, flu, groundwater, hearings, inspections,
-    justice, minimum_wage, park_lights, pensions, profit_tax, recruiting, rescue, room_tax,
-    seasons, sewage, specialties, step_free, subsidies, tariffs, water,
+    advertising, apprentices, bonds, budget, community, counselors, credit_history, crowds,
+    culture, deadlines, elections, emission_tax, family_allowance, flu, groundwater, hearings,
+    inspections, justice, minimum_wage, park_lights, pensions, profit_tax, recruiting, rescue,
+    room_tax, seasons, sewage, specialties, step_free, subsidies, tariffs, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -228,6 +229,8 @@ impl App {
         let is_strict = self.city.reconstruction().strict_since().is_some();
         let code = if is_strict { "strict" } else { "none" };
         page::set_value("[data-building-code]", code);
+        let support = self.city.community().support();
+        page::set_value("[data-community]", community::name(support));
         let is_built = self.city.step_free().is_built();
         page::set_value("[data-step-free]", if is_built { "built" } else { "none" });
         let are_held = self.city.hearings().are_held();
@@ -567,6 +570,8 @@ impl App {
             self.limit_rooms(field);
         } else if field.has_attribute("data-culture") {
             self.fund_culture(field);
+        } else if field.has_attribute("data-community") {
+            self.support_groups(field);
         } else if field.has_attribute("data-counselors") {
             self.pay_counselors(field);
         } else if field.has_attribute("data-auditors") {
@@ -854,6 +859,18 @@ impl App {
         self.edited();
         self.show_mood();
         self.say(culture::chosen(funding), Mood::Good);
+    }
+
+    fn support_groups(&mut self, field: &Element) {
+        let value = page::value_of(field);
+        let mut all = SUPPORTS.into_iter();
+        let Some(support) = all.find(|&it| community::name(it) == value) else {
+            return;
+        };
+        self.city.support_groups(support);
+        self.edited();
+        self.show_mood();
+        self.say(community::chosen(support), Mood::Good);
     }
 
     fn pay_counselors(&mut self, field: &Element) {

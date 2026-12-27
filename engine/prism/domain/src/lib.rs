@@ -11,6 +11,7 @@ pub mod casualties;
 pub mod chronicle;
 pub mod chrono;
 mod clipper;
+pub mod community;
 pub mod compat;
 pub mod cooling_centers;
 pub mod counselors;

@@ -107,6 +107,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Tuition fees.** The `college` in `training` has a `tuition` of 5, 10 or 20 dollars a month, and none if it is free. Any other number makes a save invalid. See [Tuition fees](EDU02_TUITION.md).
 
+<a id="community"></a>
+
+**Groups of neighbors.** `community` has how the city helps them, `support`, which is `rooms` or `staff` and absent for no help, and the share of residents who are `members`, from 0.001 to 1, or 0. It is absent if there are no groups and the city helps none. Another share, or a field that says nothing, makes a save invalid. See [Groups of neighbors](SOC06_COMMUNITY.md).
+
 <a id="step-free"></a>
 
 **Ramps and lifts.** `stepFree` has whether the city builds and repairs them, `isBuilt`, and the share of the city that is `done`, from 0 to 1. It is absent if there are none and the city builds none. Another share, or a field that says nothing, makes a save invalid. See [Ramps and lifts](SOC03_STEP_FREE.md).

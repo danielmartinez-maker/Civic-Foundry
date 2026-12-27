@@ -12,9 +12,9 @@ use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
-    air, appeals, attendance, budget, campaign, carbon, chronicle, climate, counselors, culture,
-    deadlines, difficulty, drought, earthquakes, emission_tax, escape, flood_insurance, floods,
-    flu, goals, grants, groundwater, hearings, inspections, justice, long_illness, opinion,
+    air, appeals, attendance, budget, campaign, carbon, chronicle, climate, community, counselors,
+    culture, deadlines, difficulty, drought, earthquakes, emission_tax, escape, flood_insurance,
+    floods, flu, goals, grants, groundwater, hearings, inspections, justice, long_illness, opinion,
     oversight, park_lights, petitions, protests, reconstruction, referendum, reputation, reversals,
     step_free, storms, weather,
 };
@@ -206,6 +206,7 @@ impl App {
         page::write("[data-culture-status]", &culture::status(&self.city));
         page::write_html("[data-traditions]", &culture::html(&self.city));
         page::write("[data-counselors-status]", &counselors::status(&self.city));
+        page::write("[data-community-status]", &community::status(&self.city));
         page::write_html("[data-long-illness]", &long_illness::html(&self.city));
         page::write(
             "[data-checkups-status]",

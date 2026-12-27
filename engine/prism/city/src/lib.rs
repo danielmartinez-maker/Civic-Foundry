@@ -18,6 +18,7 @@ pub mod chronicle;
 pub mod city;
 pub mod collection;
 pub mod college;
+pub mod community;
 pub mod compensation;
 pub mod congestion;
 pub mod cooling_centers;

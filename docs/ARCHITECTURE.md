@@ -613,6 +613,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 The college in `Training` has a fee. `City` works out who still wants to come, and the settlement gets the upkeep less the fees. See [Tuition fees](EDU02_TUITION.md).
 
+## Groups of neighbors (SOC-06)
+
+`Community` in `engine/prism/city/src/community.rs` owns how the city helps groups and the share of residents in one. `City::stress_with` lowers what money and debts weigh by it, and members join more slowly the more households are under stress. See [Groups of neighbors](SOC06_COMMUNITY.md).
+
 ## Building code (RSK-03)
 
 `Reconstruction` in `engine/prism/city/src/reconstruction.rs` owns since when new buildings have to be stronger. `City::check_new_buildings` notes those that were planned since then once they open, and `LotConditions::with_code` makes building dearer. See [Building code](RSK03_BUILDING_CODE.md).

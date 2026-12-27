@@ -14,6 +14,7 @@ use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::carbon::SavedCarbon;
 use crate::casualties::SavedCasualties;
 use crate::chronicle::SavedChronicle;
+use crate::community::SavedCommunity;
 use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
 use crate::cooling_centers::SavedCoolingCenters;
 use crate::counselors::SavedCounselors;
@@ -346,6 +347,9 @@ pub struct SavedCity {
     /// Absent if the city has no ramps and lifts and builds none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_free: Option<SavedStepFree>,
+    /// Absent if there are no groups of neighbors and the city helps none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub community: Option<SavedCommunity>,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1686,6 +1690,7 @@ pub struct ImportedCity {
     pub family_allowance: Option<SavedFamilyAllowance>,
     pub groundwater: Option<SavedGroundwater>,
     pub step_free: Option<SavedStepFree>,
+    pub community: Option<SavedCommunity>,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -2042,6 +2047,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         family_allowance: save.family_allowance,
         groundwater: save.groundwater,
         step_free: save.step_free,
+        community: save.community,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

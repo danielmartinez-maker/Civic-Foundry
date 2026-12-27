@@ -2708,6 +2708,27 @@ def check_step_free() -> None:
         assert "stepFree" not in game.save()
 
 
+def check_community() -> None:
+    """The city helps groups of neighbors, and the save keeps them."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        groups = page.get_by_test_id("community")
+        status = page.get_by_test_id("community-status")
+        expect(status).to_contain_text("No groups yet.")
+        assert "community" not in game.save()
+        groups.select_option("staff")
+        expect(page.locator("#notification")).to_contain_text("The city pays for rooms and staff")
+        game.step(100)
+        expect(status).to_contain_text("of the residents are in a group")
+        save = game.save()
+        assert save["community"]["support"] == "staff", save["community"]
+        assert save["community"]["members"] > 0, save["community"]
+        game.load(save)
+        expect(groups).to_have_value("staff")
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -3083,6 +3104,7 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_community()
     check_step_free()
     check_wells()
     check_park_lights()

@@ -40,7 +40,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 81] = [
+const EDITS: [(&str, Edit); 82] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -69,6 +69,7 @@ const EDITS: [(&str, Edit); 81] = [
     ("family allowance", support_families),
     ("checkups", offer_checkups),
     ("counselors", pay_counselors),
+    ("groups", support_groups),
     ("hearings", hold_hearings),
     ("research", fund_research),
     ("winter market", hold_winter_market),
@@ -423,6 +424,12 @@ fn offer_meals(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome 
 fn choose_sentence(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let sentences = [Sentence::Warning, Sentence::Prison, Sentence::Training];
     city.choose_sentence(sentences[random.next_below(3)]);
+    Ok(())
+}
+
+fn support_groups(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let supports = prism_city::community::SUPPORTS;
+    city.support_groups(supports[random.next_below(3)]);
     Ok(())
 }
 
