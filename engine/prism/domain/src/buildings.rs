@@ -39,6 +39,10 @@ impl Use {
 #[serde(rename_all = "camelCase")]
 pub struct SavedLotBuilding {
     pub id: String,
+    /// Packed generational kernel identity (KRN-05). Absent in older saves,
+    /// which are assigned identities in saved order on load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kernel_id: Option<u64>,
     pub lot_id: String,
     pub x: f64,
     pub y: f64,
@@ -77,6 +81,10 @@ pub enum LotBuildingStatus {
 #[serde(rename_all = "camelCase")]
 pub struct Building {
     pub id: String,
+    /// Packed generational kernel identity of the same building (KRN-05):
+    /// the lot building and the standing building are one entity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kernel_id: Option<u64>,
     pub parcel_ids: Vec<String>,
     pub typology_id: String,
     pub footprint: PolygonRing,

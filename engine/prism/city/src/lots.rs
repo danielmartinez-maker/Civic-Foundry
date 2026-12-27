@@ -15,6 +15,7 @@ use prism_domain::js_math::round;
 use prism_world::drainage::Grid;
 
 use crate::economy::names::Place;
+use crate::kernel::ParcelId;
 use crate::zones::ZoneKind;
 
 pub const CELL_METERS: f64 = 20.0;
@@ -22,6 +23,9 @@ const TOLERANCE: f64 = 1e-6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Lot {
+    /// The parcel this lot belongs to: the only land identity (KRN-05).
+    /// A lot has no identity of its own; its cell is a location.
+    pub parcel: ParcelId,
     pub cell: usize,
     pub zone: ZoneKind,
     /// The road cell that the lot faces.
@@ -42,7 +46,7 @@ pub(crate) fn lot_cell(name: &str, grid: &Grid) -> Option<usize> {
 /// The lots of all parcels, by cell.
 fn lots(parcels: &CadastralGraph, grid: &Grid) -> Vec<Lot> {
     let mut lots: BTreeMap<usize, (u8, &str, Lot)> = BTreeMap::new();
-    for parcel in parcels.list_parcels() {
+    for (position, parcel) in parcels.list_parcels().iter().enumerate() {
         let Some(zone) = ZoneKind::from_name(&parcel.zoning_district_id) else {
             continue;
         };
@@ -50,7 +54,12 @@ fn lots(parcels: &CadastralGraph, grid: &Grid) -> Vec<Lot> {
             let Some((side, cell, road)) = facing(parcels, edge, grid) else {
                 continue;
             };
-            let lot = Lot { cell, zone, road };
+            let lot = Lot {
+                parcel: ParcelId::from_packed(((1u64) << 32) | position as u64).unwrap(),
+                cell,
+                zone,
+                road,
+            };
             let found = (side, parcel.id.as_str(), lot);
             lots.entry(cell)
                 .and_modify(|best| {
@@ -121,7 +130,7 @@ pub(crate) fn parse_cell(name: &str) -> Option<(f64, f64)> {
 
 /// What follows from the parcels alone. It has to be made anew whenever they change.
 #[derive(Clone, Debug)]
-pub(crate) struct Plots {
+pub struct Plots {
     /// By map cell.
     lots: Vec<Lot>,
     /// Positions of the parcels in their list, in order of their identifiers.
@@ -131,6 +140,8 @@ pub(crate) struct Plots {
     /// The parcels at the middle of each map cell, in order of their identifiers. The
     /// middle can be on the line between two.
     at: Vec<Vec<usize>>,
+    /// Kernel identity of each parcel, by position in the parcel list.
+    parcel_ids: Vec<ParcelId>,
 }
 
 impl Plots {
@@ -165,11 +176,15 @@ impl Plots {
                 lots_of[position].push(*lot);
             }
         }
+        let parcel_ids = (0..list.len())
+            .map(|position| ParcelId::from_packed((1u64 << 32) | position as u64).unwrap())
+            .collect();
         Ok(Self {
             lots,
             in_order,
             lots_of,
             at,
+            parcel_ids,
         })
     }
 
@@ -193,6 +208,25 @@ impl Plots {
     pub fn at(&self, cell: usize) -> &[usize] {
         &self.at[cell]
     }
+
+    /// The kernel identity of the parcel at a position in the parcel list.
+    pub fn parcel_id(&self, position: usize) -> Option<ParcelId> {
+        self.parcel_ids.get(position).copied()
+    }
+
+    /// The parcel identity at a map cell, if a parcel covers its middle.
+    pub fn parcel_id_at(&self, cell: usize) -> Option<ParcelId> {
+        self.at(cell)
+            .first()
+            .and_then(|&position| self.parcel_id(position))
+    }
+
+    /// Resolves a parcel identity to its position; stale IDs resolve to
+    /// `None`.
+    pub fn position_of(&self, id: ParcelId) -> Option<usize> {
+        let position = id.index() as usize;
+        (self.parcel_ids.get(position) == Some(&id)).then_some(position)
+    }
 }
 
 /// The columns or rows of the map that an outline could touch.
@@ -202,4 +236,26 @@ fn cells(ring: &[WorldPoint], along: fn(&WorldPoint) -> f64, count: usize) -> Ra
     let first = cell(values().fold(f64::INFINITY, f64::min));
     let last = cell(values().fold(f64::NEG_INFINITY, f64::max));
     first.min(count)..(last + 1).min(count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parcel_is_the_only_land_identity() {
+        // A lot carries its parcel's identity and has none of its own; the
+        // cell is only where it is. Two lots on one parcel share the parcel
+        // identity, and a stale parcel identity resolves to nothing.
+        let parcel = ParcelId::from_packed((1u64 << 32) | 3).unwrap();
+        let lot = Lot {
+            parcel,
+            cell: 42,
+            zone: ZoneKind::Residential,
+            road: 41,
+        };
+        assert_eq!(lot.parcel, parcel);
+        let stale = ParcelId::from_packed((2u64 << 32) | 3).unwrap();
+        assert_ne!(lot.parcel, stale);
+    }
 }

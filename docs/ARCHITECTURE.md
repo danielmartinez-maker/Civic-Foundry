@@ -38,7 +38,7 @@ The City panel uses active traffic, municipal, surface transit and freight vehic
 
 ## Authority matrix
 
-Entity identity is scoped to its authoritative owner. Cross-domain consumers preserve full opaque IDs and resolve typed references through that owner; canonical and legacy compatibility identities remain separate. The [identifier policy and checked save allocation record](KRN01_ENTITY_COUNTERS.md) document the existing counter contracts and the repository integration procedure. The allocation gate reads the live serializer; it creates no runtime authority or persisted state.
+Entity identity is typed and generational ([ADR 0008](adr/0008-kernel-authority.md)): each entity kind has one packed-`u64` ID type (`BuildingId`, `ParcelId`, … in `engine/prism/city/src/kernel/`) and one arena store owned by exactly one system. A stale ID resolves to nothing, never to a different entity; demolishing and rebuilding on the same lot mints a new identity. A map cell is a location, never an identity, and a lot carries its parcel's identity rather than its own. Systems not yet migrated (firms, transit, services, utilities, vehicles, trips) still use string/counter identity; that remainder is tracked as KRN-07/KRN-08 in the roadmap. The [identifier policy and checked save allocation record](KRN01_ENTITY_COUNTERS.md) document the older counter contracts.
 
 ### `WorldFoundation`
 
@@ -674,6 +674,10 @@ Nothing stores the air. `City::air` in `engine/prism/city/src/city/air.rs` adds 
 ## Earthquakes
 
 Nothing stores earthquakes. `Earthquake` in `engine/prism/city/src/earthquakes.rs` works out from the seed of the map and the year whether, when and where one comes, and how much the ground shakes at a distance. How soft the ground is comes from the `Terrain` of `World`. `Obstructions` stays the only owner of what is in the way on streets and adds rubble, `Health` of the state of stations and plants, and `Lifecycle` of the condition of buildings. `Reconstruction` owns which buildings are safer and what the crews are owed. See [Earthquakes](RSK01_EARTHQUAKES.md).
+
+## People hurt by disasters
+
+`Emergencies` stays the only owner of who needs help and of fires, `Calls` of whom that help is for, and `Responders` of the vehicles. `Casualties` in `engine/prism/city/src/casualties.rs` owns only which emergencies belong to the last disaster. `City::hurt_people` runs in each round before `soak_buildings` and `shake_buildings`, and works out by chance from the seed of the map who is hurt, so nothing takes numbers from the streams of other systems. Panels ask `City::help_for` what became of them. See [People hurt by disasters](RSK01_PEOPLE_HURT.md) and [the save format](SAVE_FORMAT.md#casualties).
 
 ## Flu
 

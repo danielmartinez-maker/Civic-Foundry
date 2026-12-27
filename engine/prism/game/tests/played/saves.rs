@@ -124,3 +124,39 @@ fn a_saved_city_opens_as_it_was() {
         assert!(first == second, "{name} changed when it was opened again");
     }
 }
+
+/// KRN-05: a format 1 save (no kernel identity) loads with the same city,
+/// identities are assigned, and the lot building and the standing building
+/// are one entity carrying the same identity.
+#[test]
+fn format_1_save_loads_with_identical_city() {
+    let saves = read("formats.jsonl");
+    let (name, save) = saves.last().expect("format 1");
+    let city = City::load(save.as_bytes()).unwrap_or_else(|error| panic!("{name}: {error:?}"));
+    assert!(city.population() > 100.0);
+    let buildings = city.buildings();
+    assert!(!buildings.on_lots().is_empty());
+    let mut ids = std::collections::HashSet::new();
+    for &cell in buildings.on_lots().keys() {
+        let id = buildings.id_at(cell).expect("identity assigned on load");
+        assert!(ids.insert(id.packed()), "identities are unique");
+        assert_eq!(buildings.cell_of(id), Some(cell));
+    }
+    // One entity: every standing building that carries a kernel identity
+    // names a live lot building, never a second identity space.
+    for standing in buildings.standing() {
+        if let Some(packed) = standing.kernel_id {
+            assert!(
+                ids.contains(&packed),
+                "standing identity is the lot identity"
+            );
+        }
+    }
+    // Saving and reloading preserves the assigned identities exactly.
+    let saved = serde_json::to_string(&city.saved()).expect("JSON");
+    let again = City::load(saved.as_bytes()).expect("reload");
+    assert_eq!(again.population(), city.population());
+    for &cell in buildings.on_lots().keys() {
+        assert_eq!(again.buildings().id_at(cell), buildings.id_at(cell));
+    }
+}

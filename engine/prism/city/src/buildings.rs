@@ -20,6 +20,8 @@ use prism_domain::error::P2AError;
 use prism_world::drainage::Grid;
 
 use crate::building_types::{Definition, Typology};
+use crate::kernel::id::Building as BuildingKind;
+use crate::kernel::{BuildingId, Store};
 use crate::lots::{CELL_METERS, Plots, lot_id};
 use crate::massing::{gross_area_by_use, legal_use_mix, shrink, split_by_use};
 use crate::uses::ByUse;
@@ -50,6 +52,12 @@ pub struct InvalidBuilding;
 pub struct Buildings {
     /// By map cell.
     on_lots: BTreeMap<usize, LotBuilding>,
+    /// The one identity authority (KRN-05): slot -> map cell. A demolished
+    /// building's ID is freed here and never resolves again; rebuilding on
+    /// the same lot mints a new generation. The cell map below is an index.
+    identity: Store<BuildingKind, usize>,
+    /// Index from map cell to identity, kept in step with `identity`.
+    id_at_cell: BTreeMap<usize, BuildingId>,
     /// In order of their identifiers.
     standing: Arc<Vec<Building>>,
     /// Whether a building on a lot changed since `settle`.
@@ -60,14 +68,38 @@ impl Buildings {
     pub fn load(
         on_lots: Vec<SavedLotBuilding>,
         mut standing: Vec<Building>,
+        identity: Option<(Vec<u32>, Vec<u32>)>,
         grid: &Grid,
         parcels: &CadastralGraph,
     ) -> Result<Self, InvalidBuilding> {
-        let on_lots = on_lots
-            .into_iter()
-            .map(|saved| load_lot_building(saved, grid))
-            .collect::<Option<_>>()
-            .ok_or(InvalidBuilding)?;
+        let mut identity = match identity {
+            Some((generations, free)) => {
+                Store::from_identity_state(generations, free).ok_or(InvalidBuilding)?
+            }
+            None => Store::new(),
+        };
+        let mut id_at_cell = BTreeMap::new();
+        let mut loaded = BTreeMap::new();
+        for saved in on_lots {
+            let kernel_id = saved.kernel_id;
+            let (cell, building) = load_lot_building(saved, grid).ok_or(InvalidBuilding)?;
+            if loaded.insert(cell, building).is_some() {
+                return Err(InvalidBuilding);
+            }
+            // Older saves have no kernel identity: assign in saved order.
+            let id = match kernel_id {
+                Some(packed) => {
+                    let id = BuildingId::from_packed(packed).ok_or(InvalidBuilding)?;
+                    if !identity.insert_at(id, cell) {
+                        return Err(InvalidBuilding);
+                    }
+                    id
+                }
+                None => identity.insert(cell).ok_or(InvalidBuilding)?,
+            };
+            id_at_cell.insert(cell, id);
+        }
+        let on_lots = loaded;
         let mut ids = HashSet::new();
         for building in &standing {
             let mut own_parcels = HashSet::new();
@@ -84,6 +116,8 @@ impl Buildings {
         standing.sort_by_cached_key(|building| id_key(&building.id));
         Ok(Self {
             on_lots,
+            identity,
+            id_at_cell,
             standing: Arc::new(standing),
             is_unsettled: true,
         })
@@ -153,6 +187,7 @@ impl Buildings {
                 let lot_id = lot_id(cell, map_width);
                 SavedLotBuilding {
                     id: format!("building:{lot_id}"),
+                    kernel_id: self.id_at_cell.get(&cell).map(|id| id.packed()),
                     lot_id,
                     x: (cell % map_width) as f64,
                     y: (cell / map_width) as f64,
@@ -170,13 +205,45 @@ impl Buildings {
     /// Removes the building on a lot. It still stands until `settle`.
     pub fn remove(&mut self, cell: usize) -> Option<LotBuilding> {
         self.is_unsettled = true;
+        if let Some(id) = self.id_at_cell.remove(&cell) {
+            self.identity.remove(id);
+        }
         self.on_lots.remove(&cell)
+    }
+
+    /// The kernel identity of the building on a lot, if any.
+    pub fn id_at(&self, cell: usize) -> Option<BuildingId> {
+        self.id_at_cell.get(&cell).copied()
+    }
+
+    /// Resolves an identity to its map cell. A demolished building's ID
+    /// resolves to `None`, never to whatever was rebuilt on its lot.
+    pub fn cell_of(&self, id: BuildingId) -> Option<usize> {
+        self.identity.get(id).copied()
+    }
+
+    /// The building an identity names, if it still stands.
+    pub fn by_id(&self, id: BuildingId) -> Option<&LotBuilding> {
+        self.on_lots.get(&self.cell_of(id)?)
+    }
+
+    /// Identity state for the save: generations and free list.
+    pub fn identity_state(&self) -> (Vec<u32>, Vec<u32>) {
+        self.identity.identity_state()
     }
 
     /// Puts a building on a lot, and returns what was there. What stands changes with
     /// `settle`.
     pub fn put(&mut self, cell: usize, building: LotBuilding) -> Option<LotBuilding> {
         self.is_unsettled = true;
+        // Replacing a building demolishes the old identity first, so the
+        // new building can never inherit a stale reference.
+        if let Some(old) = self.id_at_cell.remove(&cell) {
+            self.identity.remove(old);
+        }
+        if let Some(id) = self.identity.insert(cell) {
+            self.id_at_cell.insert(cell, id);
+        }
         self.on_lots.insert(cell, building)
     }
 
@@ -251,14 +318,18 @@ impl Buildings {
                 Some(position) => Some(position),
                 None => find_alike(&before, parcel, building.definition, cell, map_width)?,
             };
-            standing.push(match known.and_then(|position| before[position].take()) {
+            let mut entity = match known.and_then(|position| before[position].take()) {
                 Some(known) => still_standing(known, building.status),
                 None => {
                     let district = District::of(zone);
                     let envelope = Envelope::of(parcel, parcels, district)?;
                     newly_standing(id, building, (cell, map_width), parcel, &envelope)?
                 }
-            });
+            };
+            // One entity: the standing building carries the lot building's
+            // kernel identity (KRN-05).
+            entity.kernel_id = self.id_at_cell.get(&cell).map(|id| id.packed());
+            standing.push(entity);
         }
 
         standing.sort_by_cached_key(|building: &Building| id_key(&building.id));
@@ -468,6 +539,7 @@ fn newly_standing(
     };
     Ok(Building {
         id,
+        kernel_id: None,
         parcel_ids: vec![parcel.id.clone()],
         typology_id: typology.id.into(),
         gross_floor_area_m2: gross_area,
@@ -522,4 +594,76 @@ fn floors(
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn home() -> LotBuilding {
+        LotBuilding {
+            definition: Definition::by_id("residential_cottage").unwrap(),
+            status: LotBuildingStatus::Occupied,
+            construction_started_tick: 0,
+            completion_tick: 0,
+            terms: ProjectTerms::default(),
+        }
+    }
+
+    #[test]
+    fn demolished_and_rebuilt_building_gets_a_new_identity() {
+        let mut buildings = Buildings::default();
+        buildings.put(7, home());
+        let first = buildings.id_at(7).unwrap();
+        buildings.remove(7);
+        assert_eq!(buildings.by_id(first), None);
+        buildings.put(7, home());
+        let second = buildings.id_at(7).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(
+            buildings.by_id(first),
+            None,
+            "stale reference must not bind"
+        );
+        assert!(buildings.by_id(second).is_some());
+    }
+
+    #[test]
+    fn save_round_trip_preserves_ids_and_generations() {
+        let mut buildings = Buildings::default();
+        buildings.put(7, home());
+        let demolished = buildings.id_at(7).unwrap();
+        buildings.remove(7);
+        buildings.put(9, home());
+        let standing = buildings.id_at(9).unwrap();
+        let saved = buildings.saved_on_lots(20);
+        let identity = buildings.identity_state();
+
+        let grid = Grid {
+            width: 20,
+            height: 20,
+        };
+        let parcels =
+            CadastralGraph::try_from_snapshot(prism_domain::cadastre::types::CadastralSnapshot {
+                nodes: Vec::new(),
+                edges: Vec::new(),
+                blocks: Vec::new(),
+                parcels: Vec::new(),
+                easements: Vec::new(),
+                lineage: Vec::new(),
+            })
+            .unwrap();
+        let loaded = Buildings::load(saved, Vec::new(), Some(identity), &grid, &parcels).unwrap();
+        assert_eq!(loaded.id_at(9), Some(standing));
+        assert_eq!(
+            loaded.by_id(demolished),
+            None,
+            "stale stays stale after reload"
+        );
+        // Rebuilding on the demolished lot must not resurrect its identity.
+        let mut loaded = loaded;
+        loaded.put(7, home());
+        assert_ne!(loaded.id_at(7), Some(demolished));
+        assert_eq!(loaded.by_id(demolished), None);
+    }
 }

@@ -9,6 +9,7 @@ use crate::buildings::{Building, SavedLotBuilding};
 use crate::cadastre::types::CadastralSnapshot;
 use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::carbon::SavedCarbon;
+use crate::casualties::SavedCasualties;
 use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
 use crate::cooling_centers::SavedCoolingCenters;
 use crate::difficulty::Difficulty;
@@ -224,6 +225,9 @@ pub struct SavedCity {
     pub transportation_3r: Option<Transportation>,
     pub zoning: Cells<SavedZonedCell>,
     pub buildings: Items<SavedLotBuilding>,
+    /// Generational building identity state (KRN-05). Absent in older saves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub building_identity: Option<SavedBuildingIdentity>,
     pub utilities: SavedFacilities,
     /// Absent if there are no parks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -278,6 +282,9 @@ pub struct SavedCity {
     /// Absent if nobody is angry, marches or remembers a march.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protests: Option<SavedProtests>,
+    /// Absent if no disaster hurt anybody or started a fire yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub casualties: Option<SavedCasualties>,
     /// Absent if there never was one and none is planned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub festivals: Option<SavedFestivals>,
@@ -1513,6 +1520,15 @@ pub struct SaveClock {
     pub speed: f64,
 }
 
+/// Slot generations and the free list of the building identity store, so a
+/// demolished building's ID stays stale across a reload (KRN-05).
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedBuildingIdentity {
+    pub generations: Vec<u32>,
+    pub free: Vec<u32>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImportedCity {
     pub land: ImportedLand,
@@ -1522,6 +1538,7 @@ pub struct ImportedCity {
     pub private_car_left_turn_bans: Vec<String>,
     pub zones: Vec<SavedZonedCell>,
     pub lot_buildings: Vec<SavedLotBuilding>,
+    pub building_identity: Option<SavedBuildingIdentity>,
     pub buildings: Vec<Building>,
     pub utilities: SavedUtilities,
     pub parks: Vec<SavedPark>,
@@ -1544,6 +1561,7 @@ pub struct ImportedCity {
     pub grants: Option<SavedGrants>,
     pub petitions: Option<SavedPetitions>,
     pub protests: Option<SavedProtests>,
+    pub casualties: Option<SavedCasualties>,
     pub festivals: Option<SavedFestivals>,
     pub stadium: Option<SavedStadium>,
     pub training: Option<SavedTraining>,
@@ -1836,6 +1854,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         private_car_left_turn_bans,
         zones: save.zoning.cells,
         lot_buildings: save.buildings.items,
+        building_identity: save.building_identity,
         buildings: save.buildings_v2,
         utilities,
         parks: save.parks.unwrap_or_default(),
@@ -1872,6 +1891,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         grants: save.grants,
         petitions: save.petitions,
         protests: save.protests,
+        casualties: save.casualties,
         festivals: save.festivals,
         stadium: save.stadium,
         training: save.training,

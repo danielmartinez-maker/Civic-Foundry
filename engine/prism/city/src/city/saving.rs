@@ -191,6 +191,12 @@ impl City {
             buildings: Items {
                 items: self.buildings.saved_on_lots(width),
             },
+            building_identity: {
+                let (generations, free) = self.buildings.identity_state();
+                (!generations.is_empty()).then_some(
+                    prism_domain::compat::city_save::SavedBuildingIdentity { generations, free },
+                )
+            },
             utilities: SavedFacilities {
                 facilities: utilities.facilities,
                 next_id: utilities.next_id,
@@ -229,6 +235,10 @@ impl City {
             grants: self.grants.saved(),
             petitions: self.petitions.saved(),
             protests: self.protests.saved(),
+            casualties: self.casualties.as_ref().map(|it| {
+                let known = self.field_services.emergencies();
+                it.saved(|name| known.get(name).is_some())
+            }),
             festivals: self.festivals.saved(self.world.terrain().grid.width),
             stadium: {
                 let width = self.world.terrain().grid.width;
