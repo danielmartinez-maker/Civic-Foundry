@@ -10,12 +10,12 @@ The rest is exactly the city data that Save V34 held. Players never see the form
 | File | Result |
 | --- | --- |
 | `saveFormat: 1` | Loads. |
-| No `saveFormat` | Loads through the V1 to V34 readers in `engine/prism/domain/src/compat/`. The next save writes format 1. |
+| No `saveFormat` | Loads through the V9 to V34 readers. V1 to V8 are refused. The readers are in `engine/prism/domain/src/compat/`. The next save writes format 1. |
 | A `saveFormat` above 1 | Refused: "This city was saved by a newer version of Civic Foundry." |
 | `saveFormat` that is not a positive integer | Refused. |
 | `saveFormat` together with `saveVersion` or `gameVersion` | Refused. |
 
-A refused file changes neither the running city nor the stored save. V1 to V34 are frozen: keep their readers working and never add another V number. The game version in `package.json` and `GAME_VERSION` is separate and rises only when the owner makes a release.
+A refused file changes neither the running city nor the stored save. V1 to V34 are frozen: keep the readers of V9 to V34 working and never add another V number. The game version in `package.json` and `GAME_VERSION` is separate and rises only when the owner makes a release.
 
 <a id="when-the-save-version-may-go-up"></a>
 
@@ -322,6 +322,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 <a id="petitions"></a>
 
 **Petitions.** `petitions` has `open`, if there is one: the number of the `district` from 1, what it is `about`, how many `signed`, the `target` from 0 to 1, the tick `until` which the mayor has time, and `isPromised`, only if the mayor promised it. `remembered` has those that ended since the last election, oldest first, each with its `district`, what it was `about`, the `tick` and the `ending`: `kept`, `declined`, `ignored` or `broken`. A save without the field has neither, and a city without both leaves it out. A save is invalid if there is no such district, if a petition is about work or homes, has fewer than 5 or more than 1,000,000,000 signatures or a target below 0.5 or above 1, if its time is over, is longer than the 100 or 400 ticks that there are, or does not end with a month, or if more than eight are remembered, one of them from before the last election day, from the future or before the one that precedes it. See [Petitions](POL04_PETITIONS.md).
+
+<a id="building-identity"></a>
+
+**Identity of buildings.** Each of `buildings.items` has a `kernelId`, a whole number: its generation times 2^32, plus its slot. `buildingIdentity` has the `generations` of all slots, which is how often each was given out, and the `free` slots, of which the last is given out next. So the identity of a demolished building stays stale. A save is invalid if only some buildings have a `kernelId`, if there are some without `buildingIdentity` or the other way round, if two are the same or one does not fit its generation, if a slot is free and in use, free twice or neither, or if a generation is 0. A slot with the highest generation, 2^32 - 1, is never free again. Saves from before leave both out, and their buildings get identities in the order of `items`. Cities that never had a building leave `buildingIdentity` out. See [ADR 0008](adr/0008-kernel-authority.md).
 
 <a id="protests"></a>
 

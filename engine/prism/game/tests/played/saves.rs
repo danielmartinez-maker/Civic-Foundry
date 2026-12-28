@@ -9,6 +9,8 @@ use prism_city::city::City;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::readings;
+
 #[derive(Deserialize)]
 struct Line {
     name: String,
@@ -123,4 +125,41 @@ fn a_saved_city_opens_as_it_was() {
         let second = serde_json::to_string(&again.saved()).expect("JSON");
         assert!(first == second, "{name} changed when it was opened again");
     }
+}
+
+#[test]
+fn format_1_save_loads_with_identical_city() {
+    let saves = read("formats.jsonl");
+    let (_, before) = saves.last().expect("format 1");
+    assert!(!before.contains("kernelId"));
+    let mut city = City::load(before.as_bytes()).expect("opens");
+    let cells: Vec<_> = city.buildings().on_lots().keys().copied().collect();
+    let ids: Vec<_> = cells.iter().map(|&it| city.buildings().id_at(it)).collect();
+    assert!(!ids.is_empty() && ids.iter().all(Option::is_some));
+
+    // All but the identities is saved as it was opened.
+    let saved = readings::save(&city);
+    let mut without: Value = serde_json::from_str(&saved).expect("JSON");
+    without
+        .as_object_mut()
+        .expect("city")
+        .remove("buildingIdentity");
+    for lot in without["buildings"]["items"].as_array_mut().expect("lots") {
+        assert!(
+            lot.as_object_mut()
+                .expect("lot")
+                .remove("kernelId")
+                .is_some()
+        );
+    }
+    let mut plain = City::load(without.to_string().as_bytes()).expect("opens");
+    assert_eq!(readings::save(&plain), saved);
+
+    // It goes on the same, whether it was saved and opened or not.
+    let mut again = City::load(saved.as_bytes()).expect("opens again");
+    for city in [&mut city, &mut again, &mut plain] {
+        (0..600).for_each(|_| city.step().expect("ticks"));
+    }
+    assert!(readings::save(&city) == readings::save(&again));
+    assert!(readings::save(&city) == readings::save(&plain));
 }
