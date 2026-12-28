@@ -229,7 +229,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | RES-05 | AVAILABLE | - | - | - | - | food processing; rural labor and logistics | - |
 | RES-06 | AVAILABLE | - | - | - | - | reclamation | - |
 | FIN-01 | AVAILABLE | - | - | - | - | Deposit and lending balance sheets; credit risk | - |
-| FIN-02 | AVAILABLE | - | - | - | - | reserves; interest rates | - |
+| FIN-02 | CLAIMED | 12690 | Claude | 2026-12-28T13:13:40Z | feature/fin-02-12690-reserve-fund | A reserve fund. The city can put half of what is left over each month into a fund, until it holds 1, 3 or 6 months of its costs. The fund earns interest, pays bills and bonds that the city could not pay, and makes new bonds cheaper; players see it in the Budget panel. Rust `domain`, `city`, `game` and `web`; one optional save field, format 1 stays. Not included: banks with deposits and their reserves, and a central bank that sets rates. | Claim: this row; earlier slices in completed claims. |
 | FIN-03 | AVAILABLE | - | - | - | - | municipal bonds; refinancing | - |
 | FIN-04 | AVAILABLE | - | - | - | - | business loans; insurance premiums/claims | - |
 | FIN-05 | AVAILABLE | - | - | - | - | bankruptcy priority; financial shocks | - |
