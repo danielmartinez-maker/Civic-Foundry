@@ -236,6 +236,7 @@ mod saving;
 mod seasons;
 mod sewage_charges;
 mod shelters;
+mod shortages;
 pub mod sights;
 mod slumps;
 mod specialties;
@@ -2290,6 +2291,7 @@ impl City {
             visitor_spending: spending(f64::from(self.hotels.guests()), self.population)
                 * (1.0 + self.nights().sales),
             sales: self.sales(),
+            surcharges: self.surcharges(),
             pools: &|| pools(&self.residents, &self.buildings, width),
             civic_staff: self.services.resident_staff()
                 + self.libraries.staff()

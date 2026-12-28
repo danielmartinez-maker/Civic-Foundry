@@ -70,6 +70,9 @@ def check_help(game) -> None:
     page.get_by_test_id("tab-economy").click()
     expect(panel).to_be_visible()
     expect(page.get_by_test_id("region-trade")).to_have_text("The region buys as much as usual.")
+    expect(page.get_by_test_id("region-prices")).to_have_text(
+        "Goods from the region cost as much as usual."
+    )
     page.get_by_test_id("tab-economy").click()
     expect(panel).to_be_hidden()
 

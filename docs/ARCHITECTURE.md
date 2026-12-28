@@ -613,6 +613,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 The college in `Training` has a fee. `City` works out who still wants to come, and the settlement gets the upkeep less the fees. See [Tuition fees](EDU02_TUITION.md).
 
+## Scarce goods in the region (ECO-07)
+
+`Shortage` in `engine/prism/city/src/shortages.rs` follows from the fate of the city and the year, and nothing about it is saved. The economy adds its surcharge to what gateways ask for and to the loads that arrive from there. See [Scarce goods](ECO07_SHORTAGES.md).
+
 ## Opening hours (LIF-01)
 
 `City` holds until when shops may be open, and `engine/prism/city/src/nightlife.rs` has what that changes. Sales, visitors, crime and stress read it and stay with their owners. See [Opening hours](LIF01_OPENING_HOURS.md).

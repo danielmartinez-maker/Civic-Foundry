@@ -116,6 +116,7 @@ pub mod services;
 pub mod sewage;
 pub mod sewage_charges;
 pub mod shelters;
+pub mod shortages;
 pub mod signals;
 pub mod slumps;
 pub mod specialties;
