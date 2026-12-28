@@ -9,6 +9,7 @@ use prism_domain::economy::{SavedUnemployment, Sector};
 use prism_world::js_math::clamp01;
 
 use super::escape;
+use super::slumps;
 use crate::numbers::{fixed, whole};
 
 /// Advice that shows at once.
@@ -545,7 +546,8 @@ pub fn html(city: &City) -> String {
         })
         .collect();
     format!(
-        r#"{}<h3 class="dashboard-heading">Economic indicators</h3><div class="economy-grid">{rows}</div>"#,
+        r#"<p data-testid="region-trade">{}</p>{}<h3 class="dashboard-heading">Economic indicators</h3><div class="economy-grid">{rows}</div>"#,
+        slumps::status(city),
         advice_html(&report, labor)
     )
 }

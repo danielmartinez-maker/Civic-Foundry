@@ -274,6 +274,8 @@
 
 **Trees along streets** — trees that the city plants, which clean the air and give shade once they are big.
 
+**Slump** — some months in which people in the region buy less from the city.
+
 **Tuition fee** — what a student at the college pays each month.
 
 **Family allowance** — money that families get each month for each child.
