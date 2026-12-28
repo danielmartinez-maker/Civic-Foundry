@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use super::City;
 use crate::households::members;
 use crate::long_illness::{Home, LongIllness, MEDICINES_PRICE, Patients};
+use crate::stress::Stress;
 
 impl City {
     pub fn long_illness(&self) -> &LongIllness {
@@ -61,12 +62,18 @@ impl City {
     }
 
     /// How many patients the ill are on top of what others need.
-    pub(super) fn extra_patients(&self) -> f64 {
-        self.patients().ill * self.long_illness.more_visits()
+    pub(super) fn extra_patients(&self, stress: &BTreeMap<usize, Stress>) -> f64 {
+        let ill = self.long_illness.report(&self.homes_with(stress)).ill;
+        ill * self.long_illness.more_visits()
     }
 
     /// In the order of their cells.
     fn homes_of_patients(&self) -> Vec<Home> {
+        self.homes_with(&self.stress().1)
+    }
+
+    /// The same if people in each building are under that much stress.
+    fn homes_with(&self, stress: &BTreeMap<usize, Stress>) -> Vec<Home> {
         let mut homes: BTreeMap<usize, Home> = BTreeMap::new();
         for (home, kind, households) in self.households.groups() {
             let (cell, who) = (home.address.cell, members(kind));
@@ -76,7 +83,7 @@ impl City {
             home.workers += households * (who.youths + who.adults);
             home.seniors += households * who.seniors;
         }
-        let (air, parks, stress) = (self.air(), self.park_access(), self.stress().1);
+        let (air, parks) = (self.air(), self.park_access());
         let homes = homes.into_values().filter(|it| it.people > 0.0);
         let homes = homes.map(|home| Home {
             bad_air: air.harm(home.cell),
@@ -197,10 +204,10 @@ mod tests {
         assert!(!text(&city).contains("\"medicines\""));
         let ((before, visits), (after, fewer)) =
             (city.patients_with(false), city.patients_with(true));
-        assert_eq!(visits, city.extra_patients());
+        assert_eq!(visits, city.extra_patients(&city.stress().1));
         assert!(after.controlled > before.controlled && after.ill == before.ill);
         city.pay_medicines(true);
-        assert_eq!(city.extra_patients(), fewer);
+        assert_eq!(city.extra_patients(&city.stress().1), fewer);
         assert!(fewer < visits && city.medicines_cost() > 0.0);
         let mut loaded = City::load(text(&city).as_bytes()).ok().unwrap();
         assert!(loaded.long_illness().has_medicines());

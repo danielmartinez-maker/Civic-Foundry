@@ -231,7 +231,7 @@ impl Calls {
         self.0.open_if(holds)
     }
 
-    /// Those that nobody answers yet, in no order that means anything.
+    /// Those that nobody answers yet, in the order of their names.
     pub(crate) fn waiting(&self) -> Vec<&Call> {
         let open = self.0.open();
         open.filter(|call| call.status == SavedCallStatus::Waiting)

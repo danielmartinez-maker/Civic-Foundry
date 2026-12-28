@@ -4,6 +4,7 @@
 //! queues at junctions will still be, and which lights will be green. Everything here follows
 //! from what is on the streets, so nothing of it is saved.
 
+use std::cell::{RefCell, RefMut};
 use std::collections::BinaryHeap;
 
 use crate::congestion::Congestion;
@@ -194,6 +195,56 @@ pub(crate) struct Planner<'a> {
     /// Who gets to each junction with stop signs, after those, who gets to each turn, and
     /// after those, who gets to a roundabout on each carriageway, in the order of time.
     arrivals: Vec<Queue>,
+    notes: RefCell<Notes>,
+}
+
+/// What a search notes down. Others use it again, as making it takes long.
+#[derive(Debug, Default)]
+pub(crate) struct Notes {
+    /// By carriageway.
+    known: Vec<Known>,
+    queue: BinaryHeap<Candidate>,
+    /// The number of searches.
+    search: u32,
+}
+
+/// How someone gets to the end of a carriageway.
+#[derive(Clone, Copy, Debug, Default)]
+struct Known {
+    cost: f64,
+    at: f64,
+    /// `NOWHERE` at the start.
+    from: u32,
+    /// The search that found this. It says nothing about others.
+    search: u32,
+}
+
+const NOWHERE: u32 = u32::MAX;
+
+impl Notes {
+    fn begin(&mut self, ways: usize) {
+        self.queue.clear();
+        self.search = self.search.wrapping_add(1);
+        if self.known.len() != ways || self.search == 0 {
+            self.known.clear();
+            self.known.resize(ways, Known::default());
+            self.search = 1;
+        }
+    }
+
+    fn get(&self, way: usize) -> Option<&Known> {
+        let known = &self.known[way];
+        (known.search == self.search).then_some(known)
+    }
+
+    fn set(&mut self, way: usize, cost: f64, at: f64, from: Option<usize>) {
+        self.known[way] = Known {
+            cost,
+            at,
+            from: from.map_or(NOWHERE, |from| from as u32),
+            search: self.search,
+        };
+    }
 }
 
 impl<'a> Planner<'a> {
@@ -228,6 +279,7 @@ impl<'a> Planner<'a> {
             cars: vec![0.0; others.len() * SLOTS],
             others,
             arrivals: vec![Queue::default(); places],
+            notes: RefCell::default(),
         }
     }
 
@@ -235,6 +287,11 @@ impl<'a> Planner<'a> {
     pub(crate) fn with_tolls(mut self, tolls: &'a [f64]) -> Self {
         self.tolls = tolls;
         self
+    }
+
+    /// For searches of others.
+    pub(crate) fn notes(&self) -> RefMut<'_, Notes> {
+        self.notes.borrow_mut()
     }
 
     /// What someone pays at the end of a carriageway, in ticks.
@@ -247,9 +304,10 @@ impl<'a> Planner<'a> {
 
     /// The travelers on a carriageway at a time.
     pub(crate) fn load(&self, way: usize, at: f64) -> f64 {
-        let slot = (at / SLOT_TICKS).floor();
-        let cars = if slot < SLOTS as f64 {
-            self.cars[way * SLOTS + slot as usize]
+        // No time is before now, so this rounds down.
+        let slot = (at / SLOT_TICKS) as usize;
+        let cars = if slot < SLOTS {
+            self.cars[way * SLOTS + slot]
         } else {
             0.0
         };
@@ -432,7 +490,18 @@ impl<'a> Planner<'a> {
             let dislike = dislike + self.toll_ticks(way, mover);
             Some((enter + self.street_ticks(way, enter, mover), dislike))
         };
-        let found = search(self.network, start, end, FASTEST_CELL, limit, step);
+        // Nobody is faster than on an empty road.
+        let least = |way| self.network.road_kind(way).free_flow_ticks();
+        let mut notes = self.notes();
+        let way = (start, end);
+        let found = search(
+            self.network,
+            way,
+            (FASTEST_CELL, least),
+            limit,
+            step,
+            &mut notes,
+        );
         found.map(|(ways, _)| ways)
     }
 
@@ -468,31 +537,24 @@ impl<'a> Planner<'a> {
 
 /// Finds the way with the least cost, and returns it with that cost. `step` is given a turn,
 /// the carriageway after it and when someone gets to the turn. At the start there is no turn.
-/// `cell_ticks` is the least that a carriageway can cost. Ways that cost more than `limit`
+/// `cell_ticks` is the least that any carriageway can cost, and `least` that of one. Ways that cost more than `limit`
 /// are not looked for.
 ///
 /// Among equal ways, a carriageway is reached from the lowest numbered one.
 pub(crate) fn search(
     network: &Network,
-    start: Start,
-    end: usize,
-    cell_ticks: f64,
+    (start, end): (Start, usize),
+    (cell_ticks, least): (f64, impl Fn(usize) -> f64),
     limit: f64,
     step: impl Fn(Option<usize>, usize, f64) -> Step,
+    notes: &mut Notes,
 ) -> Option<(Vec<usize>, f64)> {
-    struct Known {
-        cost: f64,
-        at: f64,
-        from: Option<usize>,
-    }
     let target = network.position(end);
     let estimate = |way: usize| {
         let (x, y) = network.position(network.carriageways()[way].to);
         (x.abs_diff(target.0) + y.abs_diff(target.1)) as f64 * cell_ticks
     };
-    let mut best: Vec<Option<Known>> = Vec::new();
-    best.resize_with(network.carriageways().len(), || None);
-    let mut queue = BinaryHeap::new();
+    notes.begin(network.carriageways().len());
     let first = match start {
         Start::Junction(junction) => {
             if junction == end {
@@ -504,32 +566,28 @@ pub(crate) fn search(
                     continue;
                 };
                 let cost = at + dislike;
-                best[way] = Some(Known {
-                    cost,
-                    at,
-                    from: None,
-                });
-                queue.push(Candidate::new(way, cost, cost + estimate(way)));
+                notes.set(way, cost, at, None);
+                notes
+                    .queue
+                    .push(Candidate::new(way, cost, cost + estimate(way)));
             }
             None
         }
         Start::Along(way, left) => {
-            best[way] = Some(Known {
-                cost: left,
-                at: left,
-                from: None,
-            });
-            queue.push(Candidate::new(way, left, left + estimate(way)));
+            notes.set(way, left, left, None);
+            notes
+                .queue
+                .push(Candidate::new(way, left, left + estimate(way)));
             Some(way)
         }
     };
     let mut continuation = None;
-    while let Some(candidate) = continuation.take().or_else(|| queue.pop()) {
+    while let Some(candidate) = continuation.take().or_else(|| notes.queue.pop()) {
         if candidate.expected() > limit {
             return None;
         }
         let (place, cost) = (candidate.place, candidate.cost());
-        let known = best[place].as_ref().expect("queued places are known");
+        let known = *notes.get(place).expect("queued places are known");
         if cost > known.cost + TOLERANCE {
             continue;
         }
@@ -537,9 +595,9 @@ pub(crate) fn search(
         if network.carriageways()[place].to == end {
             let mut ways = vec![place];
             let mut way = place;
-            while let Some(from) = best[way].as_ref().and_then(|known| known.from) {
-                ways.push(from);
-                way = from;
+            while let Some(known) = notes.get(way).filter(|it| it.from != NOWHERE) {
+                way = known.from as usize;
+                ways.push(way);
             }
             ways.reverse();
             if first.is_some() {
@@ -552,9 +610,9 @@ pub(crate) fn search(
         for turn in turns {
             let way = network.turns()[turn].to;
             // To work out a step takes longer than to see that it cannot be of use.
-            let least = cost + cell_ticks;
+            let least = cost + least(way);
             let is_known = |known: &Known| known.cost + TOLERANCE < least;
-            if best[way].as_ref().is_some_and(is_known) || least + estimate(way) > limit {
+            if notes.get(way).is_some_and(is_known) || least + estimate(way) > limit {
                 continue;
             }
             let Some((then, dislike)) = step(Some(turn), way, at) else {
@@ -564,17 +622,14 @@ pub(crate) fn search(
             if !total.is_finite() {
                 continue;
             }
-            let is_better = best[way].as_ref().is_none_or(|known| {
+            let is_better = notes.get(way).is_none_or(|known| {
                 total < known.cost - TOLERANCE
                     || (total - known.cost).abs() <= TOLERANCE
-                        && known.from.is_some_and(|before| place < before)
+                        && known.from != NOWHERE
+                        && place < known.from as usize
             });
             if is_better {
-                best[way] = Some(Known {
-                    cost: total,
-                    at: then,
-                    from: Some(place),
-                });
+                notes.set(way, total, then, Some(place));
                 let expected = total + estimate(way);
                 if expected <= limit {
                     let next = Candidate::new(way, total, expected);
@@ -587,7 +642,7 @@ pub(crate) fn search(
                     {
                         continuation = Some(next);
                     } else {
-                        queue.push(next);
+                        notes.queue.push(next);
                     }
                 }
             }
@@ -775,7 +830,10 @@ mod tests {
             let slow = network.ends_of(way)[1] == 5;
             Some((at + if slow { 7.0 } else { 1.0 }, 0.0))
         };
-        let route = |limit| search(&network, start, end, 1.0, limit, step);
+        let route = |limit| {
+            let notes = &mut Notes::default();
+            search(&network, (start, end), (1.0, |_| 1.0), limit, step, notes)
+        };
         assert!(route(7.9).is_none());
         let (ways, cost) = route(8.0).unwrap();
         assert_eq!(cost, 8.0);
