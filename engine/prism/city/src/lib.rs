@@ -58,6 +58,7 @@ pub mod households;
 pub mod inspections;
 pub mod junctions;
 pub mod justice;
+pub mod kernel;
 pub mod land_prices;
 pub mod leaving;
 pub mod libraries;

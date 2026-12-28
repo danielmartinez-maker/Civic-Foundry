@@ -1320,7 +1320,13 @@ impl City {
         let parcels = saved.land.mirror.cadastre;
         let grid = &world.terrain().grid;
         let plots = Plots::new(&parcels, grid)?;
-        let buildings = Buildings::load(saved.lot_buildings, saved.buildings, grid, &parcels)?;
+        let buildings = Buildings::load(
+            saved.lot_buildings,
+            saved.buildings,
+            saved.building_identity,
+            grid,
+            &parcels,
+        )?;
         let utilities = Utilities::load(saved.utilities, grid, saved.land.tick)?;
         let services = Services::load(saved.services, grid)?;
         let mut parcel_rules = BTreeMap::new();
