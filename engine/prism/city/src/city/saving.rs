@@ -238,6 +238,8 @@ impl City {
             hearings: self.hearings.saved(),
             research: self.research.saved(),
             culture: self.culture.saved(),
+            loan_guarantees: self.loan_guarantees.saved(),
+            fire_aid: self.fire_aid.saved(),
             utility_board: self.utility_board.saved(),
             opening_hours: self.opening_hours,
             reserve_fund: self.reserve_fund.saved(),

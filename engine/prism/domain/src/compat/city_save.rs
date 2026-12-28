@@ -30,6 +30,7 @@ use crate::evictions::SavedEvictions;
 use crate::family_allowance::SavedFamilyAllowance;
 use crate::family_doctors::SavedFamilyDoctors;
 use crate::festivals::SavedFestivals;
+use crate::fire_aid::SavedFireAid;
 use crate::flood_barriers::SavedFloodBarriers;
 use crate::flood_insurance::SavedFloodInsurance;
 use crate::flu::SavedFlu;
@@ -45,6 +46,7 @@ use crate::js_math::MAX_SAFE_INTEGER;
 use crate::justice::SavedJustice;
 use crate::leaving::SavedLeaving;
 use crate::libraries::SavedLibrary;
+use crate::loan_guarantees::SavedLoanGuarantees;
 use crate::long_illness::SavedLongIllness;
 use crate::minimum_wage::MinimumWage;
 use crate::mobility::SavedMobility;
@@ -377,6 +379,12 @@ pub struct SavedCity {
     /// if the mayor sets them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub utility_board: Option<u64>,
+    /// Absent if no fire crews of other towns can come.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fire_aid: Option<SavedFireAid>,
+    /// Absent if the city vouches for no loans of firms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loan_guarantees: Option<SavedLoanGuarantees>,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1725,6 +1733,8 @@ pub struct ImportedCity {
     pub reserve_fund: Option<SavedReserveFund>,
     pub opening_hours: OpeningHours,
     pub utility_board: Option<u64>,
+    pub fire_aid: Option<SavedFireAid>,
+    pub loan_guarantees: Option<SavedLoanGuarantees>,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -2089,6 +2099,8 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         reserve_fund: save.reserve_fund,
         opening_hours: save.opening_hours,
         utility_board: save.utility_board,
+        fire_aid: save.fire_aid,
+        loan_guarantees: save.loan_guarantees,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

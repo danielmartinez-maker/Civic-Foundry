@@ -1687,6 +1687,49 @@ def check_drought() -> None:
         expect(page.get_by_test_id("water-saving")).to_have_value("saving")
 
 
+def check_loan_guarantees() -> None:
+    """The city vouches for the loans of new firms, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-budget").click()
+        loans = page.get_by_test_id("loan-guarantees")
+        status = page.get_by_test_id("loan-guarantees-status")
+        expect(status).to_contain_text("The city vouches for nobody.")
+        assert "loanGuarantees" not in game.save()
+        loans.select_option("yes")
+        expect(page.locator("#notification")).to_contain_text("The city vouches for the debts")
+        expect(status).to_contain_text("The city vouches for the debts of new firms")
+        save = game.save()
+        assert save["loanGuarantees"]["isOffered"] is True, save["loanGuarantees"]
+        loans.select_option("no")
+        expect(status).to_contain_text("The city vouches for no")
+        game.load(save)
+        expect(loans).to_have_value("yes")
+
+
+def check_fire_aid() -> None:
+    """The city agrees with other towns on help with fires, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        aid = page.get_by_test_id("fire-aid")
+        status = page.get_by_test_id("fire-aid-status")
+        expect(status).to_contain_text("Nobody comes if the city has no fire engine to send.")
+        assert "fireAid" not in game.save()
+        aid.select_option("agreed")
+        expect(page.locator("#notification")).to_contain_text("Fire crews of other towns come")
+        expect(status).to_contain_text("so the city pays $40.")
+        save = game.save()
+        assert save["fireAid"] == {"isAgreed": True}, save["fireAid"]
+        aid.select_option("none")
+        expect(page.locator("#notification")).to_contain_text("no longer come")
+        assert "fireAid" not in game.save()
+        game.load(save)
+        expect(aid).to_have_value("agreed")
+
+
 def check_storms() -> None:
     """A storm is announced, crews stand by, and a fallen tree closes a street."""
     with open_game(start="play-living") as game:
@@ -3349,6 +3392,8 @@ def main() -> None:
     check_heat_wave()
     check_drought()
     check_storms()
+    check_fire_aid()
+    check_loan_guarantees()
     check_floods()
     check_earthquakes()
     check_air()

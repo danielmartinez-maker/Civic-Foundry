@@ -107,6 +107,14 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Tuition fees.** The `college` in `training` has a `tuition` of 5, 10 or 20 dollars a month, and none if it is free. Any other number makes a save invalid. See [Tuition fees](EDU02_TUITION.md).
 
+<a id="loan-guarantees"></a>
+
+**Loan guarantees.** `loanGuarantees` has `isOffered`, whether the city vouches for the debts of new firms; `loans`, each with the number of the `firm` and how many eighths (`parts`) of the first sum are left, from 1 to 7, in the order of the numbers; `owed`, what the city has to pay at the end of the month; and `paid`, what it paid so far. The last three are left out if there are none, and the whole field if there is no offer either. A firm that is not open, or is named twice, makes a save invalid. See [Loans of new firms](FIN04_LOAN_GUARANTEES.md).
+
+<a id="fire-aid"></a>
+
+**Fire aid.** `fireAid` has `isAgreed`, whether other towns send fire crews to new fires; `calls`, the ids of the jobs for fires that such crews fight now; and `came`, to how many fires they came since the last end of a month. The last two are left out if there are none, and the whole field if there is no agreement either. A job that is unknown, named twice or not for a fire that still burns makes a save invalid. See [Fire crews from other towns](CIV03_OUTSIDE_FIRE_AID.md).
+
 <a id="utility-board"></a>
 
 **Utility board.** `utilityBoard` is the tick in which the mayor let a board set the prices of water and sewage, and absent if there is none. A tick after now makes a save invalid. The prices themselves stay in `waterCharges` and `sewageCharges`. See [A board for water prices](INS01_UTILITY_BOARD.md).
