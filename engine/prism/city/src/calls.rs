@@ -285,6 +285,17 @@ impl Calls {
         }
     }
 
+    /// Ends a call for a fire that others put out. A vehicle on its way must be called
+    /// back first.
+    pub(crate) fn finish(&mut self, name: &str, tick: u64) {
+        if self.is_open(name) {
+            self.0.change(name, |call| {
+                call.end(SavedCallStatus::Completed, tick);
+                call.response = Response::NONE;
+            });
+        }
+    }
+
     /// Ends a call whose building is not in use any more.
     pub(crate) fn give_up(&mut self, name: &str, tick: u64) {
         self.0

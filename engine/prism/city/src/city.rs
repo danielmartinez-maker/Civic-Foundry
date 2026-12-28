@@ -56,13 +56,14 @@ use crate::economy::labor::Pool;
 use crate::economy::names::Place;
 use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
 use crate::elections::{Elections, InvalidElections, is_within};
-use crate::emergencies::EmergencyKind;
+use crate::emergencies::{Course, EmergencyKind};
 use crate::emission_tax::{EmissionTax, InvalidEmissionTax};
 use crate::evictions::{Evictions, InvalidEvictions};
 use crate::family_allowance::{FamilyAllowance, InvalidFamilyAllowance};
 use crate::family_doctors::{FamilyDoctors, InvalidFamilyDoctors};
 use crate::festivals::{Festivals, InvalidFestivals};
 use crate::field_services::{FieldServices, InvalidFieldServices, Places};
+use crate::fire_aid::{FireAid, InvalidFireAid};
 use crate::flood_insurance::{FloodInsurance, InvalidFloodInsurance};
 use crate::floods::{FloodBarriers, InvalidFloodBarriers};
 use crate::flu::{Flu, InvalidFlu};
@@ -83,6 +84,7 @@ use crate::justice::{InvalidJustice, Justice};
 use crate::land_prices::{LandPrices, LotConditions, MarketInput};
 use crate::leaving::{InvalidLeaving, Leaving};
 use crate::libraries::{InvalidLibraries, Libraries, LibraryAccess};
+use crate::loan_guarantees::{InvalidLoanGuarantees, LoanGuarantees};
 use crate::long_illness::{InvalidLongIllness, LongIllness};
 use crate::lots::{Lot, Plots, lot_cell};
 use crate::massing::Drafts;
@@ -188,6 +190,7 @@ mod evictions;
 mod family_allowance;
 mod family_doctors;
 mod festivals;
+mod fire_aid;
 mod flood_insurance;
 mod floods;
 mod flu;
@@ -203,6 +206,7 @@ mod inspections;
 mod justice;
 mod leaving;
 mod libraries;
+mod loan_guarantees;
 mod long_illness;
 pub mod minimum_wage;
 mod mobility;
@@ -449,6 +453,10 @@ pub enum CityError {
     ReserveFund = 85,
     /// A board for water and sewage that was founded after now.
     UtilityBoard = 86,
+    /// Fire crews of other towns at something that is no fire, or a field that says nothing.
+    FireAid = 87,
+    /// A guarantee for a firm that is not open, or a field that says nothing.
+    LoanGuarantees = 88,
 }
 
 impl From<P2AError> for CityError {
@@ -907,6 +915,18 @@ impl From<InvalidUtilityBoard> for CityError {
     }
 }
 
+impl From<InvalidFireAid> for CityError {
+    fn from(_: InvalidFireAid) -> Self {
+        Self::FireAid
+    }
+}
+
+impl From<InvalidLoanGuarantees> for CityError {
+    fn from(_: InvalidLoanGuarantees) -> Self {
+        Self::LoanGuarantees
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1216,6 +1236,8 @@ pub struct City {
     culture: Culture,
     credit_history: CreditHistory,
     advertising: Advertising,
+    loan_guarantees: LoanGuarantees,
+    fire_aid: FireAid,
     utility_board: UtilityBoard,
     opening_hours: OpeningHours,
     reserve_fund: ReserveFund,
@@ -1458,6 +1480,7 @@ impl City {
         let mirror = &saved.land.mirror.world;
         let field_services =
             FieldServices::load(saved.field_services, &places, &buildings, mirror)?;
+        let fire_aid = FireAid::load(saved.fire_aid, |call| field_services.is_burning(call))?;
         let districts = field_services.districts.names.len();
         let petitions = Petitions::load(saved.petitions, saved.land.tick, districts)?;
         let culture = Culture::load(saved.culture, districts)?;
@@ -1632,6 +1655,8 @@ impl City {
             culture,
             credit_history: CreditHistory::load(saved.credit_history)?,
             advertising: Advertising::load(saved.advertising)?,
+            loan_guarantees: LoanGuarantees::default(),
+            fire_aid,
             utility_board: UtilityBoard::load(saved.utility_board, tick)?,
             opening_hours: saved.opening_hours,
             reserve_fund: ReserveFund::load(saved.reserve_fund)?,
@@ -1680,6 +1705,10 @@ impl City {
             drafts: Drafts::default(),
             treasury: saved.treasury.into(),
         };
+        city.loan_guarantees = LoanGuarantees::load(saved.loan_guarantees, |number| {
+            let mut firms = city.economy.firms();
+            firms.any(|firm| firm.number.0 == number && firm.is_open())
+        })?;
         city.reversals = Reversals::load(saved.reversals, tick, &city.rules_of_now())?;
         city.measure_streets(&city.obstructions.effects(&city.network, tick));
         if !city.has_known_owners() {
@@ -2251,6 +2280,7 @@ impl City {
     /// follows from it.
     pub fn step_field_services(&mut self, tick: u64) {
         self.tick = tick;
+        self.bring_fire_aid(tick);
         self.field_services.step(
             Streets {
                 network: &self.network,
@@ -2259,7 +2289,10 @@ impl City {
             },
             &mut self.junctions,
             &mut self.services,
-            |cell| self.buildings.in_use(cell),
+            Course {
+                used: |cell| self.buildings.in_use(cell),
+                aided: self.fire_aid.calls(),
+            },
             &mut self.obstructions,
             tick,
         );
@@ -2324,6 +2357,7 @@ impl City {
             graduates: self.training.graduates(),
             profit_rate: self.profit_tax.rate(),
             support: self.subsidies.support(),
+            guarantees: &self.loan_guarantees,
             specialties: &self.specialties,
             research: boost(self.research.knowledge()),
             trust: self.appeals.trust(tick),
@@ -2339,6 +2373,9 @@ impl City {
         let after = self.economy.ledger().flows;
         let given = after.subsidy - before.subsidy;
         self.subsidies.owe(given as f64 / 100.0);
+        let called = self.economy.take_called();
+        self.loan_guarantees.owe(called as f64 / 100.0);
+        self.follow_loans(tick);
         let taxed = after.emission_tax - before.emission_tax;
         self.emission_tax.collect(taxed as f64 / 100.0);
     }
@@ -2631,6 +2668,8 @@ impl City {
                 + self.long_illness.settle()
                 + self.counselors.settle()
                 + self.hearings.settle()
+                + self.loan_guarantees.settle()
+                + self.fire_aid.settle()
                 + self.settle_street_trees()
                 + self.settle_family_doctors()
                 + self.settle_groups()

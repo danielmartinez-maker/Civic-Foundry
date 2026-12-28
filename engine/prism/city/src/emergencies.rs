@@ -1,6 +1,6 @@
 //! Fires, crimes and patients.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 use prism_domain::cadastre::id_order::id_key;
 use prism_domain::compat::city_save::{
@@ -70,6 +70,24 @@ impl Emergency {
         };
         self.damage = f64::min(1.5, self.damage + self.intensity * 0.0015);
     }
+}
+
+/// What decides how emergencies go on.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Course<'a, Used> {
+    /// Whether the building at a cell is in use.
+    pub(crate) used: Used,
+    /// The calls for fires that crews of other towns fight.
+    pub(crate) aided: &'a BTreeSet<String>,
+}
+
+/// The calls for fires that ended in a tick before the city's own vehicles were done.
+#[derive(Debug, Default)]
+pub(crate) struct EndedFires {
+    /// Nothing was left to save.
+    pub(crate) lost: Vec<String>,
+    /// Others put them out.
+    pub(crate) put_out: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -203,16 +221,22 @@ impl Emergencies {
         }
     }
 
-    /// Lets everything take its course for a tick. `used` checks occupancy.
-    /// Returns the calls for fires that have left nothing to save.
+    /// Whether a call is for a fire that is not over.
+    pub(crate) fn is_burning(&self, call: &str) -> bool {
+        let mut open = self.records.open();
+        open.any(|it| it.kind == EmergencyKind::Fire && it.call == call)
+    }
+
+    /// Lets everything take its course for a tick.
     pub(crate) fn advance(
         &mut self,
-        used: impl Fn(usize) -> bool,
+        course: Course<impl Fn(usize) -> bool>,
         calls: &mut Calls,
         grid: &Grid,
         tick: u64,
-    ) -> Vec<String> {
-        let mut lost = Vec::new();
+    ) -> EndedFires {
+        let Course { used, aided } = course;
+        let mut ended = EndedFires::default();
         let open = self.records.open_by_name();
         let open: Vec<_> = open.into_iter().map(|open| open.name.clone()).collect();
         for name in open {
@@ -239,7 +263,9 @@ impl Emergencies {
                 continue;
             }
 
+            let is_aided = aided.contains(&call.name);
             let is_fought = is_done
+                || is_aided
                 || matches!(
                     call.status,
                     SavedCallStatus::Servicing | SavedCallStatus::Returning
@@ -266,14 +292,17 @@ impl Emergencies {
             }
             if is_fought && intensity <= FIRE_IS_OUT {
                 self.end(&name, true, answered);
+                if is_aided && !is_done {
+                    ended.put_out.push(call.name);
+                }
             } else if damage >= 1.0 {
                 self.end(&name, false, answered);
                 if !is_done {
-                    lost.push(call.name);
+                    ended.lost.push(call.name);
                 }
             }
         }
-        lost
+        ended
     }
 
     /// Ends an emergency that somebody came for at a tick, if anybody did.

@@ -21,6 +21,12 @@ pub struct SavedCollege {
     /// What a student pays each month, in dollars. Absent for nothing.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub tuition: u32,
+    /// Whether those from poor homes come for free. Absent if not.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub scholarships: bool,
+    /// How many of those who came the last time did not have to pay. Absent for nobody.
+    #[serde(default, skip_serializing_if = "is_nobody")]
+    pub helped: f64,
 }
 
 /// The numbers are not checked here.
@@ -41,6 +47,14 @@ pub struct SavedTraining {
 
 fn is_false(value: &bool) -> bool {
     !value
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "Serde passes a reference."
+)]
+fn is_nobody(people: &f64) -> bool {
+    *people == 0.0
 }
 
 fn is_zero(dollars: &u32) -> bool {

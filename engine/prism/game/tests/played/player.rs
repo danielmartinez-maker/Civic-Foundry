@@ -40,7 +40,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 89] = [
+const EDITS: [(&str, Edit); 92] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -69,6 +69,8 @@ const EDITS: [(&str, Edit); 89] = [
     ("family allowance", support_families),
     ("checkups", offer_checkups),
     ("counselors", pay_counselors),
+    ("loan guarantees", vouch_for_loans),
+    ("fire aid", agree_on_fire_aid),
     ("family doctors", pay_family_doctors),
     ("groups", support_groups),
     ("hearings", hold_hearings),
@@ -77,6 +79,7 @@ const EDITS: [(&str, Edit); 89] = [
     ("culture", fund_culture),
     ("recruiting", recruit),
     ("tuition", set_tuition),
+    ("scholarships", offer_scholarships),
     ("deadlines", set_deadlines),
     ("park lights", light_parks),
     ("refinancing", refinance),
@@ -450,6 +453,16 @@ fn pay_family_doctors(city: &mut City, random: &mut SeededRandom, _: usize) -> O
     Ok(())
 }
 
+fn agree_on_fire_aid(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.agree_on_fire_aid(random.next_below(3) > 0);
+    Ok(())
+}
+
+fn vouch_for_loans(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.vouch_for_loans(random.next_below(3) > 0);
+    Ok(())
+}
+
 fn pay_counselors(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     city.pay_counselors(random.next_below(2) == 0);
     Ok(())
@@ -505,6 +518,11 @@ fn set_deadlines(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
 fn recruit(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
     city.recruit(!city.is_recruiting());
     Ok(())
+}
+
+fn offer_scholarships(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let are_offered = random.next_below(3) > 0;
+    city.offer_scholarships(are_offered).map_err(refusal)
 }
 
 fn set_tuition(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {

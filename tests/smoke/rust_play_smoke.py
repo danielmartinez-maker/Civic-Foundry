@@ -1009,6 +1009,7 @@ def check_college() -> None:
         page.get_by_test_id("college-set-courses").click()
         expect(message).to_contain_text("The college teaches degrees now, with 40 places.")
         page.get_by_test_id("tuition-fee").select_option("10")
+        page.get_by_test_id("scholarships").select_option("yes")
         page.get_by_test_id("tuition-set").click()
         expect(message).to_contain_text("Students pay $10 a month.")
         page.get_by_test_id("research-effort").select_option("Large")
@@ -1019,6 +1020,7 @@ def check_college() -> None:
         college = save["training"]["college"]
         assert college == {
             "x": 50, "y": 40, "course": "degrees", "places": 40, "students": 0, "tuition": 10,
+            "scholarships": True,
         }, college
         game.step(200 - save["clock"]["tick"])
         training = game.save()["training"]
@@ -1027,6 +1029,7 @@ def check_college() -> None:
         assert trades == 0 and degrees > 0, training
         expect(page.get_by_test_id("college-course")).to_have_value("Degrees")
         expect(page.get_by_test_id("tuition-fee")).to_have_value("10")
+        expect(page.get_by_test_id("scholarships")).to_have_value("yes")
         assert 0 < game.save()["research"]["knowledge"] < 0.1
         expect(page.get_by_test_id("research-effort")).to_have_value("Large")
 
@@ -1685,6 +1688,49 @@ def check_drought() -> None:
         assert saving != dry
         game.load(game.save())
         expect(page.get_by_test_id("water-saving")).to_have_value("saving")
+
+
+def check_loan_guarantees() -> None:
+    """The city vouches for the loans of new firms, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-budget").click()
+        loans = page.get_by_test_id("loan-guarantees")
+        status = page.get_by_test_id("loan-guarantees-status")
+        expect(status).to_contain_text("The city vouches for nobody.")
+        assert "loanGuarantees" not in game.save()
+        loans.select_option("yes")
+        expect(page.locator("#notification")).to_contain_text("The city vouches for the debts")
+        expect(status).to_contain_text("The city vouches for the debts of new firms")
+        save = game.save()
+        assert save["loanGuarantees"]["isOffered"] is True, save["loanGuarantees"]
+        loans.select_option("no")
+        expect(status).to_contain_text("The city vouches for no")
+        game.load(save)
+        expect(loans).to_have_value("yes")
+
+
+def check_fire_aid() -> None:
+    """The city agrees with other towns on help with fires, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        aid = page.get_by_test_id("fire-aid")
+        status = page.get_by_test_id("fire-aid-status")
+        expect(status).to_contain_text("Nobody comes if the city has no fire engine to send.")
+        assert "fireAid" not in game.save()
+        aid.select_option("agreed")
+        expect(page.locator("#notification")).to_contain_text("Fire crews of other towns come")
+        expect(status).to_contain_text("so the city pays $40.")
+        save = game.save()
+        assert save["fireAid"] == {"isAgreed": True}, save["fireAid"]
+        aid.select_option("none")
+        expect(page.locator("#notification")).to_contain_text("no longer come")
+        assert "fireAid" not in game.save()
+        game.load(save)
+        expect(aid).to_have_value("agreed")
 
 
 def check_storms() -> None:
@@ -3349,6 +3395,8 @@ def main() -> None:
     check_heat_wave()
     check_drought()
     check_storms()
+    check_fire_aid()
+    check_loan_guarantees()
     check_floods()
     check_earthquakes()
     check_air()
