@@ -9,11 +9,11 @@ impl City {
     }
 
     /// Whether staff earn pensions from now on. What they earned before stays theirs.
-    pub fn promise_pensions(&mut self, is_promised: bool) {
+    pub(super) fn do_promise_pensions(&mut self, is_promised: bool) {
         self.pensions.promise(is_promised);
     }
 
-    pub fn save_for_pensions(&mut self, set_aside: SetAside) {
+    pub(super) fn do_save_for_pensions(&mut self, set_aside: SetAside) {
         self.pensions.save_up(set_aside);
     }
 

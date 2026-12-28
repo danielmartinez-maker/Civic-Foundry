@@ -9,7 +9,7 @@ impl City {
     }
 
     /// Advertises there from now on.
-    pub fn advertise(&mut self, reach: Reach) {
+    pub(super) fn do_advertise(&mut self, reach: Reach) {
         self.advertising.advertise(reach);
     }
 

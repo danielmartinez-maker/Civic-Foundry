@@ -39,7 +39,8 @@ const SPENDING: f64 = 3.0;
 /// Shops cannot sell more than this on top of what residents buy.
 const MOST_SPENDING: f64 = 0.5;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum HotelKind {
     Hotel,
     GrandHotel,

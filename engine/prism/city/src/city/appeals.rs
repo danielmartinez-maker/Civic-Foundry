@@ -22,11 +22,11 @@ impl City {
     }
 
     /// Promises what firms ask for.
-    pub fn promise_appeal(&mut self) -> Result<Appeal, NothingToAnswer> {
+    pub(super) fn do_promise_appeal(&mut self) -> Result<Appeal, NothingToAnswer> {
         self.appeals.promise(self.tick)
     }
 
-    pub fn decline_appeal(&mut self) -> Result<Appeal, NothingToAnswer> {
+    pub(super) fn do_decline_appeal(&mut self) -> Result<Appeal, NothingToAnswer> {
         self.appeals.decline(self.tick)
     }
 

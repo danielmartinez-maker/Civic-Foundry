@@ -198,7 +198,7 @@ impl City {
     }
 
     /// Makes the streets at a cell as new and pays for it. Returns the cost.
-    pub fn resurface(&mut self, cell: usize) -> Result<u32, ResurfaceRefusal> {
+    pub(super) fn do_resurface(&mut self, cell: usize) -> Result<u32, ResurfaceRefusal> {
         let quote = self.resurfacing(cell).ok_or(ResurfaceRefusal::NoStreets)?;
         let cost = quote.cost;
         if cost == 0 {
@@ -217,7 +217,7 @@ impl City {
     }
 
     /// Starts road works between two cells for some ticks, or stops them.
-    pub fn set_road_works(
+    pub(super) fn do_set_road_works(
         &mut self,
         cells: [usize; 2],
         duration: Option<f64>,

@@ -29,7 +29,7 @@ impl City {
     }
 
     /// Decides whether everyone can read the books of the city.
-    pub fn publish_books(&mut self, is_public: bool) {
+    pub(super) fn do_publish_books(&mut self, is_public: bool) {
         self.press.publish_books(is_public, self.tick);
     }
 

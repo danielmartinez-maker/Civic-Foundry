@@ -9,7 +9,7 @@ impl City {
     }
 
     /// Helps groups of neighbors in this way from now on.
-    pub fn support_groups(&mut self, support: Support) {
+    pub(super) fn do_support_groups(&mut self, support: Support) {
         self.community.give(support);
     }
 

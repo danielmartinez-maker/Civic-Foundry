@@ -17,107 +17,179 @@ const TICKS_PER_ROUND: u64 = 10;
 const TICKS_PER_MONTH: u64 = 50;
 const TICKS_PER_LAND_MARKET: u64 = 250;
 
-impl City {
-    /// Lets one tick pass. After an error, the city is between two ticks and must not be
-    /// used any more.
-    pub fn step(&mut self) -> Result<(), P2AError> {
-        let tick = self.tick + 1;
-        let is_round = tick.is_multiple_of(TICKS_PER_ROUND);
-        let is_month = tick.is_multiple_of(TICKS_PER_MONTH);
+/// When a system runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum When {
+    Tick,
+    Round,
+    Month,
+    LandMarket,
+}
 
-        self.heritage.expire(tick);
-        self.prepare_streets(tick);
-        let unemployed = self.economy.employment().unemployed;
-        self.run_services(tick, unemployed, self.population as u64);
-        self.step_field_services(tick);
-        self.run_economy(tick, &self.economy_input());
-        self.step_travel(tick);
-        self.divert(tick);
-        self.step_traffic(tick, &[], &HashSet::new());
-        self.advance_projects(tick);
-        if is_round {
-            let input = self.round_input();
-            self.run_service_round(tick, &input);
-            self.build(tick, self.person_accessibility())?;
-        }
-        if is_round {
-            self.host_visitors(tick);
-        }
-        if is_month {
-            let [transit_cost, transit_fares] = self.settle_transit();
+impl When {
+    fn is_at(self, tick: u64) -> bool {
+        tick.is_multiple_of(match self {
+            Self::Tick => 1,
+            Self::Round => TICKS_PER_ROUND,
+            Self::Month => TICKS_PER_MONTH,
+            Self::LandMarket => TICKS_PER_LAND_MARKET,
+        })
+    }
+}
+
+/// A part of a tick.
+pub struct System {
+    /// For errors and measurements.
+    pub name: &'static str,
+    pub when: When,
+    run: fn(&mut City, u64) -> Result<(), P2AError>,
+}
+
+/// What stopped a tick, and in which system.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TickError {
+    pub system: &'static str,
+    pub reason: P2AError,
+}
+
+impl From<TickError> for P2AError {
+    fn from(error: TickError) -> Self {
+        error.reason
+    }
+}
+
+trait Passed {
+    fn passed(self) -> Result<(), P2AError>;
+}
+
+impl Passed for () {
+    fn passed(self) -> Result<(), P2AError> {
+        Ok(())
+    }
+}
+
+impl Passed for Result<(), P2AError> {
+    fn passed(self) -> Result<(), P2AError> {
+        self
+    }
+}
+
+macro_rules! systems {
+    ($($when:ident $name:literal => |$city:ident, $tick:pat_param| $run:expr;)*) => {
+        &[$(System {
+            name: $name,
+            when: When::$when,
+            run: |$city, $tick| Passed::passed($run),
+        }),*]
+    };
+}
+
+impl City {
+    /// All that happens in a tick, in this order. Many systems read what others just wrote,
+    /// so another order is another game: `game/tests/futures.txt` notices it.
+    pub const SYSTEMS: &[System] = systems! {
+        Tick "protected buildings" => |city, tick| city.heritage.expire(tick);
+        Tick "streets" => |city, tick| city.prepare_streets(tick);
+        Tick "services" => |city, tick| {
+            let unemployed = city.economy.employment().unemployed;
+            city.run_services(tick, unemployed, city.population as u64);
+        };
+        Tick "calls and crews" => |city, tick| city.step_field_services(tick);
+        Tick "economy" => |city, tick| city.run_economy(tick, &city.economy_input());
+        Tick "journeys" => |city, tick| city.step_travel(tick);
+        Tick "better ways" => |city, tick| city.divert(tick);
+        Tick "traffic" => |city, tick| city.step_traffic(tick, &[], &HashSet::new());
+        Tick "building sites" => |city, tick| city.advance_projects(tick);
+        Round "needs for services" => |city, tick| {
+            let input = city.round_input();
+            city.run_service_round(tick, &input);
+        };
+        Round "developers" => |city, tick| city.build(tick, city.person_accessibility());
+        Round "visitors" => |city, tick| city.host_visitors(tick);
+        Month "budget and moves" => |city, tick| {
+            let [transit_cost, transit_fares] = city.settle_transit();
             let input = CityInput {
-                person_accessibility: self.person_accessibility(),
+                person_accessibility: city.person_accessibility(),
                 transit_cost,
                 transit_fares,
             };
-            self.run_city_round(tick, &input);
-        }
+            city.run_city_round(tick, &input);
+        };
+        Tick "households follow" => |city, _| city.follow_residents();
+        Round "renovations" => |city, tick| city.advance_renovations(tick);
+        Month "wear of buildings" => |city, tick| city.age_buildings(tick);
+        Month "inspections" => |city, tick| city.inspect_buildings(tick);
+        LandMarket "land market" => |city, tick| city.run_land_market(tick, city.person_accessibility());
+        Month "property" => |city, tick| city.run_property_month(tick);
+        Month "money of households" => |city, tick| city.settle_households(tick, city.employment_rate());
+        Month "births and deaths" => |city, tick| city.run_life_cycle(tick, city.graduates());
+        Month "leaving because of stress" => |city, tick| city.leave_because_of_stress(tick);
+        Month "incomes" => |city, tick| city.change_incomes(tick, TICKS_PER_MONTH);
+        Month "long illness" => |city, _| city.follow_illness();
+        Month "counselors" => |city, _| city.charge_for_counselors();
+        Month "courts" => |city, _| city.follow_justice();
+        Month "attendance" => |city, _| city.follow_attendance();
+        Month "review of rules" => |city, tick| city.review_rules(tick);
+        // People read the papers before they vote.
+        Month "newspapers" => |city, tick| city.print_newspapers(tick);
+        Month "promises" => |city, _| city.review_promise();
+        Month "elections" => |city, tick| city.hold_election(tick);
+        Month "referendums" => |city, tick| city.hold_referendum(tick);
+        Month "goals" => |city, tick| city.review_goals(tick);
+        Month "grants" => |city, tick| city.review_grants(tick);
+        Month "petitions" => |city, tick| city.review_petitions(tick);
+        Month "appeals of firms" => |city, tick| city.review_appeals(tick);
+        Month "protests" => |city, tick| city.review_protests(tick);
+        Month "opponents" => |city, tick| city.review_opponents(tick);
+        Month "city hall" => |city, tick| city.review_city_hall(tick);
+        Round "water supply" => |city, _| city.supply_water();
+        Round "water charges" => |city, _| city.charge_for_water();
+        Round "sewage charges" => |city, _| city.charge_for_sewage();
+        Round "batteries" => |city, _| city.use_batteries();
+        Round "breakdowns" => |city, tick| city.check_utilities(tick);
+        Round "earthquakes at utilities" => |city, tick| city.shake_utilities(tick);
+        Round "flood repairs" => |city, _| city.repair_flood_damage();
+        Round "reconstruction" => |city, _| city.rebuild();
+        Round "building code" => |city, _| city.check_new_buildings();
+        Round "stronger buildings" => |city, _| city.strengthen_buildings();
+        Round "people hurt" => |city, tick| city.hurt_people(tick);
+        Round "floods in buildings" => |city, _| city.soak_buildings();
+        Round "earthquakes at buildings" => |city, tick| city.shake_buildings(tick);
+        Tick "standing buildings" => |city, _| city.settle_buildings();
+        // Births, deaths, evictions and income mobility can change residents after the market
+        // round. This publishes the final count, without moving anyone again.
+        Month "count of residents" => |city, _| {
+            city.residents.recount(city.population, &city.market);
+            city.units = None;
+        };
+        Tick "treasury" => |city, _| city.refill_treasury();
+        Round "chronicle" => |city, tick| city.write_chronicle(tick);
+    };
 
-        self.follow_residents();
-        if is_round {
-            self.advance_renovations(tick);
-        }
-        if is_month {
-            self.age_buildings(tick)?;
-            self.inspect_buildings(tick)?;
-            if tick.is_multiple_of(TICKS_PER_LAND_MARKET) {
-                self.run_land_market(tick, self.person_accessibility())?;
+    /// Lets one tick pass. After an error, the city is between two ticks and must not be
+    /// used any more.
+    pub fn step(&mut self) -> Result<(), TickError> {
+        self.step_watched(|_| {})
+    }
+
+    /// Like `step`. Tells `watch` which system comes next, to measure them.
+    pub fn step_watched(&mut self, mut watch: impl FnMut(&'static str)) -> Result<(), TickError> {
+        let tick = self.tick + 1;
+        for System { name, when, run } in Self::SYSTEMS {
+            if when.is_at(tick) {
+                watch(name);
+                run(self, tick).map_err(|reason| TickError {
+                    system: name,
+                    reason,
+                })?;
             }
-            self.run_property_month(tick);
-            self.settle_households(tick, self.employment_rate());
-            self.run_life_cycle(tick, self.graduates());
-            self.leave_because_of_stress(tick);
-            self.change_incomes(tick, TICKS_PER_MONTH);
-            self.follow_illness();
-            self.charge_for_counselors();
-            self.follow_justice();
-            self.follow_attendance();
-            self.review_rules(tick);
-            // People read the papers before they vote.
-            self.print_newspapers(tick);
-            self.review_promise();
-            self.hold_election(tick);
-            self.hold_referendum(tick);
-            self.review_goals(tick);
-            self.review_grants(tick);
-            self.review_petitions(tick);
-            self.review_appeals(tick);
-            self.review_protests(tick);
-            self.review_opponents(tick);
-            self.review_city_hall(tick);
-        }
-        if is_round {
-            self.supply_water();
-            self.charge_for_water();
-            self.charge_for_sewage();
-            self.use_batteries();
-            self.check_utilities(tick);
-            self.shake_utilities(tick);
-            self.repair_flood_damage();
-            self.rebuild();
-            self.check_new_buildings();
-            self.strengthen_buildings();
-            self.hurt_people(tick);
-            self.soak_buildings();
-            self.shake_buildings(tick);
-        }
-        self.settle_buildings();
-        if is_month {
-            // Births, deaths, evictions and income mobility can change residents after
-            // the market round. Publish the final count, without moving anyone again.
-            self.residents.recount(self.population, &self.market);
-            self.units = None;
-        }
-        self.refill_treasury();
-        if is_round {
-            self.write_chronicle(tick);
         }
         Ok(())
     }
 
     /// Bulldozes a cell between two ticks, as `clear`. Those who lose their home look for
     /// another at once.
-    pub fn tear_down(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
+    pub(super) fn do_tear_down(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
         let cleared = self.clear(cell)?;
         if cleared == Cleared::Building(ZoneKind::Residential) {
             self.rehome(self.person_accessibility());
@@ -129,7 +201,7 @@ impl City {
     }
 
     /// Changes the policy between two ticks. That changes what homes cost.
-    pub fn change_policy(&mut self, policy: SavedPolicy) -> Result<(), InvalidPolicy> {
+    pub(super) fn do_change_policy(&mut self, policy: SavedPolicy) -> Result<(), InvalidPolicy> {
         self.set_policy(policy)?;
         self.reprice_homes();
         Ok(())
@@ -206,6 +278,25 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn systems_have_names_of_their_own_and_run_when_they_are_due() {
+        let names: HashSet<_> = City::SYSTEMS.iter().map(|it| it.name).collect();
+        assert_eq!(names.len(), City::SYSTEMS.len());
+        let mut city = City::living().ok().unwrap();
+        while !(city.tick + 1).is_multiple_of(TICKS_PER_ROUND) {
+            let mut seen = Vec::new();
+            city.step_watched(|name| seen.push(name)).unwrap();
+            let due = City::SYSTEMS.iter().filter(|it| it.when == When::Tick);
+            assert_eq!(seen, due.map(|it| it.name).collect::<Vec<_>>());
+        }
+        let mut seen = HashSet::new();
+        city.step_watched(|name| {
+            seen.insert(name);
+        })
+        .unwrap();
+        assert!(seen.contains("water supply"));
+    }
 
     /// The page plays ticks on a thread, on a copy of the city that it shows.
     #[test]

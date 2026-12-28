@@ -25,7 +25,7 @@ impl City {
     }
 
     /// Changes when owners can evict households, between two ticks.
-    pub fn rule_evictions(&mut self, rule: Option<Rule>) {
+    pub(super) fn do_rule_evictions(&mut self, rule: Option<Rule>) {
         self.evictions.choose(rule, self.tick);
     }
 

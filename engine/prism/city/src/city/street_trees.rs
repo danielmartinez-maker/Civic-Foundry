@@ -9,7 +9,7 @@ impl City {
     }
 
     /// Plants trees along all streets and cares for them from now on, or no longer.
-    pub fn plant_street_trees(&mut self, are_planted: bool) {
+    pub(super) fn do_plant_street_trees(&mut self, are_planted: bool) {
         self.street_trees.plant(are_planted);
     }
 

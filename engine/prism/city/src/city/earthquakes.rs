@@ -116,7 +116,7 @@ impl City {
     }
 
     /// Has crews make buildings safer before anything happens, or no longer.
-    pub fn prepare_buildings(&mut self, prepares: bool) {
+    pub(super) fn do_prepare_buildings(&mut self, prepares: bool) {
         self.reconstruction.prepare(prepares);
     }
 

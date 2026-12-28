@@ -23,7 +23,7 @@ impl City {
     }
 
     /// Has public buildings take people in, in this and all later heat waves.
-    pub fn open_cooling_centers(&mut self, open: bool) {
+    pub(super) fn do_open_cooling_centers(&mut self, open: bool) {
         self.cooling_centers.set_open(open);
     }
 

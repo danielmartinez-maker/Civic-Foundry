@@ -26,7 +26,7 @@ impl City {
     }
 
     /// Has the city pay for meals at schools from now on, or no longer.
-    pub fn offer_meals(&mut self, offered: bool) {
+    pub(super) fn do_offer_meals(&mut self, offered: bool) {
         self.school_attendance.offer_meals(offered);
     }
 
@@ -37,7 +37,7 @@ impl City {
 
     /// Runs school buses from now on, or no longer. Pupils get to school faster from the
     /// next round of the services on.
-    pub fn run_school_buses(&mut self, has_buses: bool) {
+    pub(super) fn do_run_school_buses(&mut self, has_buses: bool) {
         self.school_attendance.run_buses(has_buses);
     }
 

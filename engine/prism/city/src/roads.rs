@@ -13,7 +13,8 @@ use crate::treasury::{InsufficientFunds, Treasury};
 const BRIDGE_PRICE: f64 = 10.0;
 
 /// Codes are shared with `scripts/prism/`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 #[repr(u8)]
 pub enum RoadKind {
     Local = 1,

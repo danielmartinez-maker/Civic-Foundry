@@ -10,11 +10,11 @@ impl City {
     }
 
     /// Promises what the open petition asks for.
-    pub fn promise_petition(&mut self) -> Result<Petition, NothingToAnswer> {
+    pub(super) fn do_promise_petition(&mut self) -> Result<Petition, NothingToAnswer> {
         self.petitions.promise(self.tick)
     }
 
-    pub fn decline_petition(&mut self) -> Result<Petition, NothingToAnswer> {
+    pub(super) fn do_decline_petition(&mut self) -> Result<Petition, NothingToAnswer> {
         self.petitions.decline(self.tick)
     }
 

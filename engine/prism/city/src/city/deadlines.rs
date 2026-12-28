@@ -10,7 +10,7 @@ impl City {
 
     /// Decides about new projects in half of the time from now on, or as before. Projects
     /// that already asked for a permit go on as they are.
-    pub fn set_deadlines(&mut self, are_set: bool) {
+    pub(super) fn do_set_deadlines(&mut self, are_set: bool) {
         self.deadlines.set(are_set);
     }
 }

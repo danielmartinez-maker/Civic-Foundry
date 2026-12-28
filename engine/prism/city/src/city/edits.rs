@@ -1,0 +1,475 @@
+//! Everything that players can change in a city.
+//!
+//! Each edit here has a public method of [`City`], which does what the method that starts with
+//! `do_` says, and notes it in the [`Journal`] if it was not refused. So a session can be
+//! played again from where its journal starts. Whatever changes a city between two ticks must
+//! be one of them.
+
+use prism_domain::advertising::Reach;
+use prism_domain::appeals::SavedAppeal as Appeal;
+use prism_domain::cadastre::resurvey::SurveyRefusal;
+use prism_domain::community::Support;
+use prism_domain::compat::city_save::{ByZone, SavedPolicy};
+use prism_domain::culture::Funding;
+use prism_domain::difficulty::Difficulty;
+use prism_domain::economy::Sector;
+use prism_domain::elections::Concern;
+use prism_domain::emission_tax::EmissionRate;
+use prism_domain::evictions::Rule;
+use prism_domain::family_allowance::Allowance;
+use prism_domain::flood_insurance::Cover;
+use prism_domain::flu::Distance;
+use prism_domain::grants::Ask;
+use prism_domain::inspections::{Strictness, Visits};
+use prism_domain::justice::Sentence;
+use prism_domain::minimum_wage::MinimumWage;
+use prism_domain::parking::CurbRule;
+use prism_domain::pensions::SetAside;
+use prism_domain::reconstruction::First;
+use prism_domain::referendums::Question;
+use prism_domain::rent_assistance::Help;
+use prism_domain::rent_limit::Rise;
+use prism_domain::research::Effort;
+use prism_domain::transit::{DepotKind, StopKind, TransitMode};
+use prism_world::earthworks::{Earthworks, Operation, Quote};
+use serde::{Deserialize, Serialize};
+
+use super::earthworks::EarthworksRefusal;
+use super::streets::ResurfaceRefusal;
+use super::transit::{LineService, PlaceDepotRefusal};
+use super::{
+    BuildRoadRefusal, City, ClearRefusal, Cleared, IsolationRefusal, PlaceRefusal,
+    PlaceUtilityRefusal, RenewalRefusal,
+};
+use crate::batteries::BatteryRefusal;
+use crate::bonds::{BondRefusal, Offer, Refinancing, RefinancingRefusal, RepayRefusal};
+use crate::breakdowns::CareRefusal;
+
+use crate::carbon::{AgreementRefusal, InvalidShare};
+use crate::college::{Course, NoSuchFee, NoSuchPlaces};
+use crate::economy::names::Number;
+use crate::elections::CampaignRefusal;
+use crate::festivals::FestivalRefusal;
+use crate::grants::NoOffer as NothingOffered;
+use crate::grants::{BargainRefusal, Grant};
+use crate::heritage::HeritageRefusal;
+use crate::hotels::{HotelKind, NoSuchLimit, NoSuchTax};
+use crate::journal::Journal;
+use crate::junctions::ControlRefusal;
+use crate::libraries::{Hours, NoLibrary};
+use crate::obstructions::WorksRefusal;
+use crate::oversight::NothingToSay;
+use crate::parking::{CurbRefusal, InvalidMeterRate};
+use crate::parks::ParkKind;
+use crate::petitions::{NothingToAnswer, Petition};
+use crate::policy::InvalidPolicy;
+use crate::profit_tax::ProfitRate;
+use crate::promises::{Promise, PromiseRefusal};
+use crate::property::mortgages::{LoanOffer, LoanRefusal};
+use crate::protests::{March, ProtestRefusal};
+use crate::public_homes::{HomesRefusal, Plan};
+use crate::referendums::ReferendumRefusal;
+use crate::renewables::{Source, SourceRefusal};
+use crate::rescue::RescueRefusal;
+use crate::research::NoCollege;
+use crate::roads::RoadKind;
+use crate::service_reports::ClosingRefusal;
+use crate::services::{Department, ServiceKind};
+use crate::sewage_charges::InvalidSewagePrice;
+use crate::shelters::BedsRefusal;
+use crate::signals::{Control, SignalTiming};
+use crate::stadium::NoSuchPrice;
+use crate::subsidies::Support as Subsidy;
+use crate::tariffs::NoSuchShare;
+use crate::taxes::TaxRefusal;
+use crate::tolls::{InvalidTollRate, TollRefusal};
+use crate::transit::StopsRefusal;
+use crate::upkeep::RenewalQuote;
+use crate::utilities::UtilityKind;
+use crate::water_charges::InvalidWaterPrice;
+use crate::zones::ZoneKind;
+
+/// Whether an edit did anything that has to be noted.
+trait Outcome {
+    fn is_refusal(&self) -> bool {
+        false
+    }
+}
+
+impl Outcome for () {}
+impl Outcome for bool {}
+impl Outcome for f64 {}
+impl<T> Outcome for Option<T> {
+    fn is_refusal(&self) -> bool {
+        self.is_none()
+    }
+}
+impl<T, E> Outcome for Result<T, E> {
+    fn is_refusal(&self) -> bool {
+        self.is_err()
+    }
+}
+
+/// How an argument is kept.
+macro_rules! kept {
+    ($given:ty) => {
+        $given
+    };
+    ($given:ty, $kept:ty) => {
+        $kept
+    };
+}
+
+/// An argument from one that was kept.
+macro_rules! given {
+    ($name:ident) => {
+        *$name
+    };
+    ($name:ident, $kept:ty) => {
+        $name
+    };
+}
+
+/// Lists edits: the name of the [`Edit`], of the public method and of the one that does it.
+/// `=>` says how an argument is kept that is only borrowed.
+macro_rules! edits {
+    ($($edit:ident $method:ident $does:ident(
+        $($(#[$meta:meta])? $name:ident: $given:ty $(=> $kept:ty)?),*
+    ) -> $outcome:ty;)*) => {
+        /// An edit, with all that is needed to make it again.
+        #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+        #[serde(tag = "do", rename_all = "camelCase", rename_all_fields = "camelCase")]
+        pub enum Edit {
+            $($edit { $($(#[$meta])? $name: kept!($given $(, $kept)?)),* },)*
+        }
+
+        impl Edit {
+            /// The names of the methods of [`City`] that are edits.
+            pub const METHODS: &[&str] = &[$(stringify!($method)),*];
+        }
+
+        impl City {
+            $(
+                #[doc = concat!("See `", stringify!($does), "`.")]
+                pub fn $method(&mut self, $($name: $given),*) -> $outcome {
+                    let edit = Edit::$edit { $($name: $name.to_owned()),* };
+                    self.start_journal();
+                    let outcome = self.$does($($name),*);
+                    if !Outcome::is_refusal(&outcome) {
+                        self.journal.note(self.tick, edit);
+                    }
+                    outcome
+                }
+            )*
+
+            /// Makes an edit again. Returns whether it was possible.
+            pub fn redo(&mut self, edit: &Edit) -> bool {
+                match edit {
+                    $(Edit::$edit { $($name),* } => {
+                        let outcome = self.$method($(given!($name $(, $kept)?)),*);
+                        !Outcome::is_refusal(&outcome)
+                    })*
+                }
+            }
+        }
+    };
+}
+
+/// What [`Earthworks`] are, for a journal.
+#[derive(Deserialize, Serialize)]
+#[serde(remote = "Earthworks", rename_all = "camelCase")]
+struct WorkOnGround {
+    x: f64,
+    y: f64,
+    radius: f64,
+    #[serde(with = "Change")]
+    operation: Operation,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(remote = "Operation", rename_all = "camelCase")]
+enum Change {
+    Raise(f64),
+    Lower(f64),
+    Level,
+}
+
+edits! {
+    AcceptGrant accept_grant do_accept_grant() -> Result<Grant, NothingOffered>;
+    AcceptLoan accept_loan do_accept_loan(cell: usize, offer: &LoanOffer => LoanOffer) -> Result<(), LoanRefusal>;
+    AcceptRescue accept_rescue do_accept_rescue() -> Result<f64, RescueRefusal>;
+    AddBattery add_battery do_add_battery(cell: usize) -> Result<(), BatteryRefusal>;
+    AdmitFraud admit_fraud do_admit_fraud() -> Result<f64, NothingToSay>;
+    Advertise advertise do_advertise(reach: Reach) -> ();
+    AssistRenters assist_renters do_assist_renters(help: Help) -> ();
+    Bargain bargain do_bargain(ask: Ask) -> Result<Grant, BargainRefusal>;
+    Begin begin do_begin(difficulty: Difficulty) -> ();
+    BuildPublicHomes build_public_homes do_build_public_homes(cell: usize, kind: &str => String) -> Result<Plan, HomesRefusal>;
+    BuildRoad build_road do_build_road(path: &[(f64, f64)] => Vec<(f64, f64)>, kind: RoadKind) -> Result<f64, BuildRoadRefusal>;
+    BuildStepFree build_step_free do_build_step_free(is_built: bool) -> ();
+    CallReferendum call_referendum do_call_referendum(question: Question) -> Result<f64, ReferendumRefusal>;
+    ChangePolicy change_policy do_change_policy(policy: SavedPolicy) -> Result<(), InvalidPolicy>;
+    ChangeSource change_source do_change_source(cell: usize, source: Source) -> Result<(), SourceRefusal>;
+    ChooseSentence choose_sentence do_choose_sentence(sentence: Sentence) -> ();
+    ClearProtest clear_protest do_clear_protest() -> Result<March, ProtestRefusal>;
+    CloseLandfill close_landfill do_close_landfill(name: &str => String) -> Result<(), ClosingRefusal>;
+    CreateLine create_line do_create_line(mode: TransitMode, name: &str => String) -> Option<Number>;
+    DeclineAppeal decline_appeal do_decline_appeal() -> Result<Appeal, NothingToAnswer>;
+    DeclinePetition decline_petition do_decline_petition() -> Result<Petition, NothingToAnswer>;
+    DefaultOnBonds default_on_bonds do_default_on_bonds() -> Result<f64, RescueRefusal>;
+    DenyFraud deny_fraud do_deny_fraud() -> Result<(), NothingToSay>;
+    DrillWells drill_wells do_drill_wells(has_wells: bool) -> ();
+    EndProtection end_protection do_end_protection(cell: usize) -> Result<u64, HeritageRefusal>;
+    FundCulture fund_culture do_fund_culture(funding: Funding) -> ();
+    FundResearch fund_research do_fund_research(effort: Effort) -> Result<(), NoCollege>;
+    GivePromise give_promise do_give_promise(topic: Concern) -> Result<Promise, PromiseRefusal>;
+    HoldHearings hold_hearings do_hold_hearings(are_held: bool) -> ();
+    HoldWinterMarket hold_winter_market do_hold_winter_market(is_held: bool) -> ();
+    InsureAgainstFloods insure_against_floods do_insure_against_floods(cover: Cover) -> ();
+    IsolateStation isolate_station do_isolate_station(cell: usize, isolated: bool) -> Result<(), IsolationRefusal>;
+    IssueBond issue_bond do_issue_bond(amount: f64, months: u32) -> Result<Offer, BondRefusal>;
+    JoinClimateAgreement join_climate_agreement do_join_climate_agreement() -> Result<(), AgreementRefusal>;
+    KeepDistance keep_distance do_keep_distance(distance: Distance) -> ();
+    LeaveClimateAgreement leave_climate_agreement do_leave_climate_agreement() -> Result<(), AgreementRefusal>;
+    LightParks light_parks do_light_parks(are_lit: bool) -> ();
+    LimitRents limit_rents do_limit_rents(rise: Option<Rise>) -> ();
+    LimitRooms limit_rooms do_limit_rooms(percent: u32) -> Result<(), NoSuchLimit>;
+    OfferCheckups offer_checkups do_offer_checkups(offered: bool) -> ();
+    OfferMeals offer_meals do_offer_meals(offered: bool) -> ();
+    OfferVaccinations offer_vaccinations do_offer_vaccinations(offered: bool) -> ();
+    OpenCoolingCenters open_cooling_centers do_open_cooling_centers(open: bool) -> ();
+    OverhaulUtility overhaul_utility do_overhaul_utility(cell: usize, agreed: f64) -> Result<f64, CareRefusal>;
+    PaintZone paint_zone do_paint_zone(cells: &[(f64, f64)] => Vec<(f64, f64)>, kind: ZoneKind) -> Result<usize, SurveyRefusal>;
+    PayAuditors pay_auditors do_pay_auditors(is_paid: bool) -> ();
+    PayCounselors pay_counselors do_pay_counselors(is_paid: bool) -> ();
+    PayFamilyDoctors pay_family_doctors do_pay_family_doctors(are_paid: bool) -> ();
+    PayForApprentices pay_for_apprentices do_pay_for_apprentices(are_paid: bool) -> ();
+    PlaceCollege place_college do_place_college(x: f64, y: f64) -> Result<(), PlaceRefusal>;
+    PlaceDepot place_depot do_place_depot(kind: DepotKind, x: f64, y: f64) -> Result<(), PlaceDepotRefusal>;
+    PlaceHotel place_hotel do_place_hotel(kind: HotelKind, x: f64, y: f64) -> Result<(), PlaceRefusal>;
+    PlaceLibrary place_library do_place_library(x: f64, y: f64) -> Result<(), PlaceRefusal>;
+    PlacePark place_park do_place_park(kind: ParkKind, x: f64, y: f64) -> Result<(), PlaceRefusal>;
+    PlaceService place_service do_place_service(kind: ServiceKind, x: f64, y: f64) -> Result<(), PlaceRefusal>;
+    PlaceShelter place_shelter do_place_shelter(x: f64, y: f64) -> Result<(), PlaceRefusal>;
+    PlaceStadium place_stadium do_place_stadium(x: f64, y: f64) -> Result<(), PlaceRefusal>;
+    PlaceStop place_stop do_place_stop(kind: StopKind, x: f64, y: f64) -> Result<(), PlaceRefusal>;
+    PlaceUtility place_utility do_place_utility(kind: UtilityKind, x: f64, y: f64) -> Result<(), PlaceUtilityRefusal>;
+    PlanCourses plan_courses do_plan_courses(course: Course, places: u32) -> Result<(), NoSuchPlaces>;
+    PlanFestival plan_festival do_plan_festival(park: usize, tick: u64, price: u32) -> Result<f64, FestivalRefusal>;
+    PlanInspections plan_inspections do_plan_inspections(visits: Visits, strictness: Strictness) -> ();
+    PlanReconstruction plan_reconstruction do_plan_reconstruction(first: Option<First>, stronger: bool) -> ();
+    PlantStreetTrees plant_street_trees do_plant_street_trees(are_planted: bool) -> ();
+    PrepareBuildings prepare_buildings do_prepare_buildings(prepares: bool) -> ();
+    PromiseAppeal promise_appeal do_promise_appeal() -> Result<Appeal, NothingToAnswer>;
+    PromisePensions promise_pensions do_promise_pensions(is_promised: bool) -> ();
+    PromisePetition promise_petition do_promise_petition() -> Result<Petition, NothingToAnswer>;
+    PromoteTrade promote_trade do_promote_trade(sector: Option<Sector>) -> ();
+    Protect protect do_protect(cell: usize) -> Result<(), HeritageRefusal>;
+    PublishBooks publish_books do_publish_books(is_public: bool) -> ();
+    PutCrewsOnCall put_crews_on_call do_put_crews_on_call(on_call: bool) -> ();
+    PutUpFloodBarriers put_up_flood_barriers do_put_up_flood_barriers(on_call: bool) -> ();
+    Recruit recruit do_recruit(recruits: bool) -> ();
+    Refinance refinance do_refinance(number: u32) -> Result<Refinancing, RefinancingRefusal>;
+    RenewService renew_service do_renew_service(expected: &RenewalQuote => RenewalQuote) -> Result<f64, RenewalRefusal>;
+    RepayBond repay_bond do_repay_bond(number: u32) -> Result<f64, RepayRefusal>;
+    RepayRescue repay_rescue do_repay_rescue() -> Result<f64, RescueRefusal>;
+    RequireFactoryFilters require_factory_filters do_require_factory_filters(required: bool) -> ();
+    RequireStrongBuildings require_strong_buildings do_require_strong_buildings(is_strict: bool) -> ();
+    Resurface resurface do_resurface(cell: usize) -> Result<u32, ResurfaceRefusal>;
+    RuleEvictions rule_evictions do_rule_evictions(rule: Option<Rule>) -> ();
+    RunLaboratory run_laboratory do_run_laboratory(runs: bool) -> ();
+    RunSchoolBuses run_school_buses do_run_school_buses(has_buses: bool) -> ();
+    RushRepair rush_repair do_rush_repair(cell: usize) -> Result<f64, CareRefusal>;
+    SaveForPensions save_for_pensions do_save_for_pensions(set_aside: SetAside) -> ();
+    SaveWater save_water do_save_water(saves: bool) -> ();
+    Sculpt sculpt do_sculpt(#[serde(with = "WorkOnGround")] work: Earthworks) -> Result<Quote, EarthworksRefusal>;
+    SetCleanPower set_clean_power do_set_clean_power(share: f64) -> Result<(), InvalidShare>;
+    SetCurbRule set_curb_rule do_set_curb_rule(cell: usize, rule: Option<CurbRule>) -> Result<(), CurbRefusal>;
+    SetDeadlines set_deadlines do_set_deadlines(are_set: bool) -> ();
+    SetFunding set_funding do_set_funding(department: Department, percent: f64) -> f64;
+    SetJunctionControl set_junction_control do_set_junction_control(cell: usize, control: Control) -> Result<(), ControlRefusal>;
+    SetLibraryHours set_library_hours do_set_library_hours(cell: usize, hours: Hours) -> Result<(), NoLibrary>;
+    SetLineService set_line_service do_set_line_service(line: Number, service: LineService) -> ();
+    SetLineStops set_line_stops do_set_line_stops(line: Number, stops: &[Number] => Vec<Number>) -> Result<(), StopsRefusal>;
+    SetMatchPrice set_match_price do_set_match_price(price: u32) -> Result<(), NoSuchPrice>;
+    SetMeterRate set_meter_rate do_set_meter_rate(rate: f64) -> Result<(), InvalidMeterRate>;
+    SetMinimumWage set_minimum_wage do_set_minimum_wage(wage: Option<MinimumWage>) -> ();
+    SetProfitTax set_profit_tax do_set_profit_tax(rate: ProfitRate) -> ();
+    SetRoadWorks set_road_works do_set_road_works(cells: [usize; 2], duration: Option<f64>) -> Result<(), WorksRefusal>;
+    SetRoomTax set_room_tax do_set_room_tax(dollars: u32) -> Result<(), NoSuchTax>;
+    SetSewagePrice set_sewage_price do_set_sewage_price(price: f64) -> Result<(), InvalidSewagePrice>;
+    SetSewageShare set_sewage_share do_set_sewage_share(share: f64) -> Result<(), NoSuchShare>;
+    SetShelterBeds set_shelter_beds do_set_shelter_beds(cell: usize, beds: u32) -> Result<(), BedsRefusal>;
+    SetSignalTiming set_signal_timing do_set_signal_timing(cell: usize, timing: Option<SignalTiming>) -> Result<(), ControlRefusal>;
+    SetTaxes set_taxes do_set_taxes(rates: ByZone) -> Result<(), TaxRefusal>;
+    SetTollRate set_toll_rate do_set_toll_rate(rate: f64) -> Result<(), InvalidTollRate>;
+    SetTuition set_tuition do_set_tuition(dollars: u32) -> Result<(), NoSuchFee>;
+    SetTurnBan set_turn_ban do_set_turn_ban(turn: usize, banned: bool) -> bool;
+    SetWaterPrice set_water_price do_set_water_price(price: f64) -> Result<(), InvalidWaterPrice>;
+    SetWaterShare set_water_share do_set_water_share(share: f64) -> Result<(), NoSuchShare>;
+    StartCampaign start_campaign do_start_campaign(topic: Concern) -> Result<f64, CampaignRefusal>;
+    SupportFamilies support_families do_support_families(allowance: Allowance) -> ();
+    SupportFirms support_firms do_support_firms(support: Subsidy) -> ();
+    SupportGroups support_groups do_support_groups(support: Support) -> ();
+    TalkWithProtesters talk_with_protesters do_talk_with_protesters() -> Result<March, ProtestRefusal>;
+    TaxEmissions tax_emissions do_tax_emissions(rate: EmissionRate) -> ();
+    TearDown tear_down do_tear_down(cell: usize) -> Result<Cleared, ClearRefusal>;
+    ToggleRoundabout toggle_roundabout do_toggle_roundabout(cell: usize) -> Result<bool, ControlRefusal>;
+    ToggleTollPoint toggle_toll_point do_toggle_toll_point(cell: usize) -> Result<bool, TollRefusal>;
+}
+
+impl City {
+    /// What players did since the journal starts.
+    pub fn journal(&self) -> &Journal {
+        &self.journal
+    }
+
+    /// Goes on with the journal of the city from which this one was saved.
+    pub fn go_on_with(&mut self, journal: Journal) {
+        self.journal = journal;
+    }
+
+    /// The journal starts with the city from before the first edit.
+    fn start_journal(&mut self) {
+        if self.journal.is_full() {
+            self.journal = Journal::default();
+        }
+        if !self.journal.has_start() {
+            // Without one, there is nothing to play again.
+            if let Some(start) = self.save_file() {
+                self.journal.start(start);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    /// What changes a city, but only as a part of a tick, or on its own page.
+    const NO_EDITS: [&str; 36] = [
+        "advance_parking",
+        "advance_projects",
+        "advance_renovations",
+        "age_buildings",
+        "build",
+        "clear",
+        "divert",
+        "follow_residents",
+        "go_on_with",
+        "grow",
+        "prepare_streets",
+        "price_homes",
+        "redo",
+        "rehome",
+        "run_city_round",
+        "run_economy",
+        "run_land_market",
+        "run_life_cycle",
+        "run_property_month",
+        "run_service_round",
+        "run_services",
+        "set_payment_ratio",
+        "set_policy",
+        // The city never reads it.
+        "set_speed",
+        "settle",
+        "settle_buildings",
+        "settle_households",
+        "settle_residents",
+        "settle_transit",
+        "step",
+        "step_field_services",
+        "step_traffic",
+        "step_transit",
+        "step_travel",
+        "step_watched",
+        "transit_mut",
+    ];
+
+    /// The names of all public methods with `&mut self` in the files of [`City`].
+    fn changing_methods() -> BTreeSet<String> {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = vec![folder.join("city.rs")];
+        let inner = std::fs::read_dir(folder.join("city")).unwrap();
+        files.extend(inner.map(|it| it.unwrap().path()));
+        let mut names = BTreeSet::new();
+        for file in files.iter().filter(|it| !it.ends_with("edits.rs")) {
+            let text = std::fs::read_to_string(file).unwrap();
+            for method in text.split("\n    pub fn ").skip(1) {
+                let (name, rest) = method.split_once('(').unwrap();
+                if rest.trim_start().starts_with("&mut self") {
+                    names.insert(name.split('<').next().unwrap().to_owned());
+                }
+            }
+        }
+        names
+    }
+
+    #[test]
+    fn whatever_players_can_change_is_an_edit() {
+        let known: BTreeSet<_> = NO_EDITS.iter().map(|it| (*it).to_owned()).collect();
+        let others: Vec<_> = changing_methods()
+            .into_iter()
+            .filter(|it| !known.contains(it) && it != "units")
+            .collect();
+        assert_eq!(
+            others,
+            Vec::<String>::new(),
+            "add them to `edits!`, or to `NO_EDITS` if players cannot reach them"
+        );
+        assert!(Edit::METHODS.iter().all(|it| !known.contains(*it)));
+    }
+
+    #[test]
+    fn a_journal_has_what_was_not_refused() {
+        let mut city = City::living().ok().unwrap();
+        assert_eq!(city.journal().first_save(), None);
+        let before = city.save_file().unwrap();
+        city.set_water_price(1.0).unwrap();
+        assert!(city.set_water_price(-1.0).is_err());
+        city.step().unwrap();
+        city.light_parks(true);
+
+        let journal = city.journal();
+        assert_eq!(journal.first_save(), Some(before.as_slice()));
+        let edits: Vec<_> = journal.entries().iter().map(|it| &it.edit).collect();
+        assert_eq!(
+            edits,
+            [
+                &Edit::SetWaterPrice { price: 1.0 },
+                &Edit::LightParks { are_lit: true }
+            ]
+        );
+        let ticks: Vec<_> = journal.entries().iter().map(|it| it.tick).collect();
+        assert_eq!(ticks, [city.tick - 1, city.tick]);
+    }
+
+    #[test]
+    fn edits_can_be_written_down() {
+        let work = Earthworks {
+            x: 1.5,
+            y: 2.0,
+            radius: 3.0,
+            operation: Operation::Raise(0.1),
+        };
+        let edits = [
+            Edit::Sculpt { work },
+            Edit::BuildRoad {
+                path: vec![(1.0, 2.0), (1.5, 2.0)],
+                kind: RoadKind::Local,
+            },
+            Edit::AcceptGrant {},
+            Edit::SetSignalTiming {
+                cell: 7,
+                timing: None,
+            },
+        ];
+        let text = serde_json::to_string(&edits).unwrap();
+        assert!(text.contains(r#""do":"buildRoad""#), "{text}");
+        assert_eq!(serde_json::from_str::<Vec<Edit>>(&text).unwrap(), edits);
+    }
+}

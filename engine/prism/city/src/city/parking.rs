@@ -28,7 +28,7 @@ impl City {
     }
 
     /// Multiplies what all parking costs, from 0 to 4.
-    pub fn set_meter_rate(&mut self, rate: f64) -> Result<(), InvalidMeterRate> {
+    pub(super) fn do_set_meter_rate(&mut self, rate: f64) -> Result<(), InvalidMeterRate> {
         self.parking.set_meter_rate(rate)?;
         self.survey_parking();
         Ok(())
@@ -36,7 +36,7 @@ impl City {
 
     /// Sets the rule for the kerb along the road on a cell, or goes back to that of the
     /// buildings.
-    pub fn set_curb_rule(
+    pub(super) fn do_set_curb_rule(
         &mut self,
         cell: usize,
         rule: Option<CurbRule>,

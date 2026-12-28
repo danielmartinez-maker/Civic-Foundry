@@ -261,7 +261,11 @@ impl City {
     }
 
     /// Replaces a loan with a cheaper one, if this still is the offer for it.
-    pub fn accept_loan(&mut self, cell: usize, offer: &LoanOffer) -> Result<(), LoanRefusal> {
+    pub(super) fn do_accept_loan(
+        &mut self,
+        cell: usize,
+        offer: &LoanOffer,
+    ) -> Result<(), LoanRefusal> {
         let (address, worth) = self.owned_homes_at(cell).ok_or(LoanRefusal::Property)?;
         let rate = self.market.interest_rate;
         let tick = self.tick as i64;

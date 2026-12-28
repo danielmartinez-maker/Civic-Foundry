@@ -13,7 +13,7 @@ impl City {
     }
 
     /// Sets what each unit of collected sewage costs, from the next reading on.
-    pub fn set_sewage_price(&mut self, price: f64) -> Result<(), InvalidSewagePrice> {
+    pub(super) fn do_set_sewage_price(&mut self, price: f64) -> Result<(), InvalidSewagePrice> {
         self.sewage_charges.set_price(price)
     }
 

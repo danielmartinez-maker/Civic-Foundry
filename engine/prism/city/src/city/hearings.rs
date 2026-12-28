@@ -17,7 +17,7 @@ impl City {
 
     /// Asks the neighbors about each project from now on, or no longer. Projects that
     /// already asked for a permit go on as before.
-    pub fn hold_hearings(&mut self, are_held: bool) {
+    pub(super) fn do_hold_hearings(&mut self, are_held: bool) {
         self.hearings.hold(are_held, self.tick);
     }
 

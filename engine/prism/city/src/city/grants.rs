@@ -26,14 +26,14 @@ impl City {
     }
 
     /// Asks the region to change its offer, once.
-    pub fn bargain(&mut self, ask: Ask) -> Result<Grant, BargainRefusal> {
+    pub(super) fn do_bargain(&mut self, ask: Ask) -> Result<Grant, BargainRefusal> {
         let offer = self.grants.can_ask(ask)?;
         let now = self.grant_standing(offer.project);
         self.grants.bargain(ask, now)
     }
 
     /// Accepts the offer of the region, and gets the first half of the money.
-    pub fn accept_grant(&mut self) -> Result<Grant, NoOffer> {
+    pub(super) fn do_accept_grant(&mut self) -> Result<Grant, NoOffer> {
         self.grants.accept(self.tick, &mut self.treasury)
     }
 

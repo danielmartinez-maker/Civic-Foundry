@@ -27,14 +27,14 @@ impl City {
     }
 
     /// Talks with those who march. They go home and expect that things get better.
-    pub fn talk_with_protesters(&mut self) -> Result<March, ProtestRefusal> {
+    pub(super) fn do_talk_with_protesters(&mut self) -> Result<March, ProtestRefusal> {
         let march = self.protests.talk(self.tick)?;
         self.reopen_march_street();
         Ok(march)
     }
 
     /// Has the police clear the street.
-    pub fn clear_protest(&mut self) -> Result<March, ProtestRefusal> {
+    pub(super) fn do_clear_protest(&mut self) -> Result<March, ProtestRefusal> {
         if self.protests.march().is_some() && !self.has_police() {
             return Err(ProtestRefusal::NoPolice);
         }

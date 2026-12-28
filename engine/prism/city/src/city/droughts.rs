@@ -43,7 +43,7 @@ impl City {
         self.is_saving_water
     }
 
-    pub fn save_water(&mut self, saves: bool) {
+    pub(super) fn do_save_water(&mut self, saves: bool) {
         self.is_saving_water = saves;
     }
 
