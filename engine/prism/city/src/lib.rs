@@ -43,6 +43,7 @@ pub mod family_allowance;
 pub mod family_doctors;
 pub mod festivals;
 pub mod field_services;
+pub mod fire_aid;
 pub mod flood_insurance;
 pub mod floods;
 pub mod flu;

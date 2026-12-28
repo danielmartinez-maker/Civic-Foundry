@@ -613,6 +613,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 The college in `Training` has a fee. `City` works out who still wants to come, and the settlement gets the upkeep less the fees. See [Tuition fees](EDU02_TUITION.md).
 
+## Fire crews from other towns (CIV-03)
+
+`FireAid` in `engine/prism/city/src/fire_aid.rs` owns whether crews of other towns come, which calls they answer, and what the city owes for them. `Emergencies` still owns the fires, and `Calls` the calls. See [Fire crews from other towns](CIV03_OUTSIDE_FIRE_AID.md).
+
 ## A board for water prices (INS-01)
 
 `UtilityBoard` in `engine/prism/city/src/utility_board.rs` owns whether a board sets the prices of water and sewage, and works them out after each settlement. `WaterCharges` and `SewageCharges` still own the prices, and the mayor cannot change them meanwhile. See [A board for water prices](INS01_UTILITY_BOARD.md).

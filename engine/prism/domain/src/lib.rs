@@ -27,6 +27,7 @@ pub mod evictions;
 pub mod family_allowance;
 pub mod family_doctors;
 pub mod festivals;
+pub mod fire_aid;
 pub mod flood_barriers;
 pub mod flood_insurance;
 pub mod flu;
