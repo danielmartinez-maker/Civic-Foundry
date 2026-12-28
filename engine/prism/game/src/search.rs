@@ -86,7 +86,7 @@ const TOOL_WORDS: [(&str, &str); 34] = [
 ];
 
 /// The title, the panel, the part of it and other words.
-const PANELS: [(&str, &str, Option<&str>, &str); 90] = [
+const PANELS: [(&str, &str, Option<&str>, &str); 91] = [
     ("City", "city", None, "overview"),
     (
         "Difficulty",
@@ -325,6 +325,12 @@ const PANELS: [(&str, &str, Option<&str>, &str); 90] = [
         "budget",
         Some("service-budget"),
         "fire police health education money",
+    ),
+    (
+        "Loans of new firms",
+        "budget",
+        Some("loan-guarantees"),
+        "guarantee bank credit founders startups vouch debts",
     ),
     (
         "Subsidies for firms",
@@ -1076,7 +1082,7 @@ mod tests {
     #[test]
     fn words_in_any_order_and_other_words_find_things() {
         assert_eq!(titles("  RATES tax ")[0], "Tax rates");
-        assert_eq!(titles("loan"), ["Bonds"]);
+        assert_eq!(titles("loan"), ["Loans of new firms", "Bonds"]);
         assert!(titles("homes").contains(&"Residential zone".to_owned()));
         // What is called like that comes before what only has to do with it.
         assert_eq!(titles("water")[0], "Water works");

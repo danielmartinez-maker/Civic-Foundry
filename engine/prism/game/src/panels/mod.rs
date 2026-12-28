@@ -42,6 +42,7 @@ pub mod hud;
 pub mod inspections;
 pub mod justice;
 pub mod lines;
+pub mod loan_guarantees;
 pub mod long_illness;
 pub mod medicines;
 pub mod minimum_wage;

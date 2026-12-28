@@ -292,6 +292,8 @@
 
 **Fire aid** — crews of other towns that fight a fire for a price when the city has nobody to send.
 
+**Loan guarantee** — a promise of the city to pay the bank a part of the debts of a new firm if it fails.
+
 **Tuition fee** — what a student at the college pays each month.
 
 **Family allowance** — money that families get each month for each child.

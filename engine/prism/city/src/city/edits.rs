@@ -322,6 +322,7 @@ edits! {
     ToggleRoundabout toggle_roundabout do_toggle_roundabout(cell: usize) -> Result<bool, ControlRefusal>;
     ToggleTollPoint toggle_toll_point do_toggle_toll_point(cell: usize) -> Result<bool, TollRefusal>;
     UseUtilityBoard use_utility_board do_use_utility_board(is_wanted: bool) -> Result<(), TooEarly>;
+    VouchForLoans vouch_for_loans do_vouch_for_loans(is_offered: bool) -> ();
 }
 
 impl City {

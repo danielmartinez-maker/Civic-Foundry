@@ -64,6 +64,7 @@ pub mod kernel;
 pub mod land_prices;
 pub mod leaving;
 pub mod libraries;
+pub mod loan_guarantees;
 pub mod long_illness;
 pub mod lots;
 pub mod maps;

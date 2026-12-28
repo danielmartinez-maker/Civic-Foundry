@@ -41,6 +41,7 @@ use crate::economy::stocks::{COMMODITIES, Conditions, price, shop_price};
 use crate::economy::trucks::{Bay, Ending, Shipment, Truck, Trucks, shipment_id, truck_id};
 use crate::emission_tax::EmissionRules;
 use crate::homes::{Address, Incomes};
+use crate::loan_guarantees::LoanGuarantees;
 use crate::neighbors::Neighbors;
 use crate::network::Network;
 use crate::planner::Planner;
@@ -55,7 +56,7 @@ use crate::zones::ZoneKind;
 
 const TICKS_PER_SHIFT: u64 = 50;
 const TICKS_PER_ORDERS: u64 = 100;
-const TICKS_PER_SETTLEMENT: u64 = 250;
+pub(crate) const TICKS_PER_SETTLEMENT: u64 = 250;
 
 const UTILITIES_PER_JOB: f64 = 0.08;
 const PENALTY_PER_MISSED_UNIT: f64 = 2.0;
@@ -121,6 +122,8 @@ pub struct Surroundings<'a> {
     pub profit_rate: ProfitRate,
     /// What firms get from the city.
     pub support: Support,
+    /// The young firms that the city vouches for.
+    pub guarantees: &'a LoanGuarantees,
     /// What the city is known for.
     pub specialties: &'a Specialties,
     /// How much more factories make thanks to research, from 1.
@@ -179,9 +182,17 @@ pub struct Economy {
     civic_staff: u64,
     /// `None` until jobs are filled after loading.
     clearing: Option<Clearing>,
+    /// What banks ask the city for since anyone took note of it, in cents.
+    called: i64,
 }
 
 impl Economy {
+    /// What banks ask the city for, since it vouched for firms that failed, in cents. It is
+    /// up to the caller to pay it.
+    pub fn take_called(&mut self) -> i64 {
+        std::mem::take(&mut self.called)
+    }
+
     /// `civic_staff` is how many residents work for the city.
     pub fn load(
         saved: SavedBusinesses,
@@ -252,6 +263,7 @@ impl Economy {
             premises: premises(sites),
             civic_staff,
             clearing: None,
+            called: 0,
         };
         loaded
             .are_shipments_consistent(&economy.inventories.cargo)
@@ -632,7 +644,7 @@ impl Economy {
         };
         let was_open = firm.is_open();
         firm.close(tick, Trouble::Removed);
-        self.wind_up(number, was_open);
+        self.wind_up(number, was_open, 0);
     }
 
     fn find_gateways(&mut self, network: &Network, revision: u64) {
@@ -848,6 +860,7 @@ impl Economy {
             };
             let mut values = firm.financials.unwrap_or_default();
             let bought = values;
+            let cover = around.guarantees.cover(firm);
             // Only goods that are gone are a cost.
             values.input_cost -= stocked(firm) as f64 / 100.0;
             values.tax_cost = values.revenue * f64::max(0.0, tax_rate);
@@ -868,7 +881,7 @@ impl Economy {
             }
             let verdict = self
                 .ledger
-                .settle(firm, &bought, tax_rate, profit_rate, support);
+                .settle(firm, &bought, tax_rate, profit_rate, support, cover);
             firm.judge(&values, tick);
             match verdict {
                 Verdict::Insolvent => firm.close(tick, Trouble::Insolvent),
@@ -880,17 +893,17 @@ impl Economy {
                 Verdict::Solvent(_) => {}
             }
             if firm.is_closed() {
-                self.wind_up(number, true);
+                self.wind_up(number, true, cover);
             } else {
                 firm.financials = Some(Financials::default());
             }
         }
     }
 
-    /// Ends the business of a closed firm.
-    fn wind_up(&mut self, number: Number, was_open: bool) {
+    /// Ends the business of a closed firm. The city vouches for so many cents of its debts.
+    fn wind_up(&mut self, number: Number, was_open: bool, cover: i64) {
         if let Some(account) = self.firms.get_mut(&number).and_then(|it| it.account.take()) {
-            self.ledger.close(account);
+            self.called += self.ledger.close(account, cover);
         }
         let us = Partner::Firm(number);
         self.orders
@@ -1914,6 +1927,7 @@ mod supplier_index_tests {
             trust: 0.0,
             profit_rate: ProfitRate::default(),
             support: Support::default(),
+            guarantees: &LoanGuarantees::default(),
             network: &network,
             groups: &groups,
             road_revision: 0,
@@ -1999,6 +2013,7 @@ mod supplier_index_tests {
                 .collect(),
             civic_staff: 0,
             clearing: None,
+            called: 0,
         };
         let mut original = indexed.clone();
         let waiting: Vec<_> = original.orders.waiting().copied().collect();

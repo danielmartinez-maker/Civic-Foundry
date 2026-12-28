@@ -20,9 +20,10 @@ use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
     advertising, apprentices, bonds, budget, community, counselors, credit_history, crowds,
     culture, deadlines, elections, emission_tax, family_allowance, family_doctors, fire_aid, flu,
-    groundwater, hearings, inspections, justice, medicines, minimum_wage, neighbors, nightlife,
-    park_lights, pensions, profit_tax, recruiting, rescue, reserve_fund, room_tax, seasons, sewage,
-    specialties, step_free, street_trees, subsidies, tariffs, utility_board, water,
+    groundwater, hearings, inspections, justice, loan_guarantees, medicines, minimum_wage,
+    neighbors, nightlife, park_lights, pensions, profit_tax, recruiting, rescue, reserve_fund,
+    room_tax, seasons, sewage, specialties, step_free, street_trees, subsidies, tariffs,
+    utility_board, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -246,6 +247,11 @@ impl App {
         );
         let is_agreed = self.city.fire_aid().is_agreed();
         page::set_value("[data-fire-aid]", if is_agreed { AGREED } else { "none" });
+        let is_offered = self.city.loan_guarantees().is_offered();
+        page::set_value(
+            "[data-loan-guarantees]",
+            if is_offered { "yes" } else { "no" },
+        );
         let is_built = self.city.step_free().is_built();
         page::set_value("[data-step-free]", if is_built { "built" } else { "none" });
         let are_planted = self.city.street_trees().are_planted();
@@ -353,6 +359,10 @@ impl App {
         page::write("[data-advertising-status]", &advertising::status(city));
         page::write("[data-pension-status]", &pensions::status(city));
         page::write("[data-subsidy-status]", &subsidies::status(city));
+        page::write(
+            "[data-loan-guarantees-status]",
+            &loan_guarantees::status(city),
+        );
         page::write("[data-profit-status]", &profit_tax::status(city));
         page::write("[data-reserve-fund-status]", &reserve_fund::status(city));
         page::write("[data-utility-board-status]", &utility_board::status(city));
@@ -617,6 +627,8 @@ impl App {
             self.pay_family_doctors(field);
         } else if field.has_attribute("data-fire-aid") {
             self.agree_on_fire_aid(field);
+        } else if field.has_attribute("data-loan-guarantees") {
+            self.vouch_for_loans(field);
         } else if field.has_attribute("data-counselors") {
             self.pay_counselors(field);
         } else if field.has_attribute("data-auditors") {
@@ -988,6 +1000,14 @@ impl App {
         self.edited();
         self.show_mood();
         self.say(fire_aid::chosen(is_agreed), Mood::Good);
+    }
+
+    fn vouch_for_loans(&mut self, field: &Element) {
+        let is_offered = page::value_of(field) == "yes";
+        self.city.vouch_for_loans(is_offered);
+        self.edited();
+        self.show_bonds();
+        self.say(loan_guarantees::chosen(is_offered), Mood::Good);
     }
 
     fn pay_counselors(&mut self, field: &Element) {
