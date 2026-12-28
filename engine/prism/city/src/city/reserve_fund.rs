@@ -17,7 +17,7 @@ impl City {
 
     /// Changes how many months of costs the fund is meant to hold, or changes nothing.
     /// Returns how much money came back.
-    pub fn set_reserve_fund(&mut self, months: u32) -> Result<f64, InvalidReserveFund> {
+    pub(super) fn do_set_reserve_fund(&mut self, months: u32) -> Result<f64, InvalidReserveFund> {
         let freed = self.reserve_fund.resize(months, self.monthly_costs())?;
         if freed > 0.0 {
             self.treasury.credit(freed, FROM_FUND.into());
