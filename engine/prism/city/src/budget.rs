@@ -46,6 +46,35 @@ pub struct Bill {
     pub climate_charge: f64,
 }
 
+impl Bill {
+    /// What comes in.
+    pub fn income(&self) -> f64 {
+        self.taxes
+            + self.fares
+            + self.tolls
+            + self.water
+            + self.sewage
+            + self.rooms
+            + self.profits
+            + self.rents
+            + self.climate
+            + self.fines
+            + self.emissions
+    }
+
+    /// What it costs to run things.
+    pub fn cost(&self) -> f64 {
+        self.utilities
+            + self.services
+            + self.transit
+            + self.parks
+            + self.climate_charge
+            + self.unexplained
+            + self.pensions
+            - self.saved_wages
+    }
+}
+
 /// Collects taxes, fares, tolls and charges, then pays as much of the bill as the
 /// city can, and with what is left the lenders.
 pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settlement {
@@ -80,14 +109,7 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
     if bill.emissions > 0.0 {
         treasury.credit(bill.emissions, EMISSION_TAX.into());
     }
-    let cost = bill.utilities
-        + bill.services
-        + bill.transit
-        + bill.parks
-        + bill.climate_charge
-        + bill.unexplained
-        + bill.pensions
-        - bill.saved_wages;
+    let cost = bill.cost();
     let paid = f64::min(cost, treasury.balance());
     if paid > 0.0 {
         treasury
@@ -125,19 +147,7 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
         unpaid_operating_cost: cost - paid,
         debt_service_cost: debt.due,
         unpaid_debt_service: debt.due - debt.paid,
-        net_recurring_balance: bill.taxes
-            + bill.fares
-            + bill.tolls
-            + bill.water
-            + bill.sewage
-            + bill.rooms
-            + bill.profits
-            + bill.rents
-            + bill.climate
-            + bill.fines
-            + bill.emissions
-            - cost
-            - debt.due,
+        net_recurring_balance: bill.income() - cost - debt.due,
         cash_balance: treasury.balance(),
     }
 }

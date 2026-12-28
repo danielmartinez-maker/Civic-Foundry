@@ -26,7 +26,7 @@ impl City {
         }
         let settlement = &self.conditions.settlement;
         self.bonds
-            .refinancing(number, settlement, &self.credit_history)
+            .refinancing(number, settlement, self.lending_terms())
     }
 
     /// Pays the fee and lowers the rate of a bond, or changes nothing.

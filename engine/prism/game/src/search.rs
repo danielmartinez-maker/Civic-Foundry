@@ -86,7 +86,7 @@ const TOOL_WORDS: [(&str, &str); 34] = [
 ];
 
 /// The title, the panel, the part of it and other words.
-const PANELS: [(&str, &str, Option<&str>, &str); 85] = [
+const PANELS: [(&str, &str, Option<&str>, &str); 88] = [
     ("City", "city", None, "overview"),
     (
         "Difficulty",
@@ -459,6 +459,18 @@ const PANELS: [(&str, &str, Option<&str>, &str); 85] = [
         "tree green shade heat air pollution streets",
     ),
     (
+        "Medicines",
+        "city",
+        Some("medicines"),
+        "drugs pharmacy ill health",
+    ),
+    (
+        "Opening hours",
+        "city",
+        Some("opening-hours"),
+        "night bars shops late noise",
+    ),
+    (
         "Counselors",
         "city",
         Some("counselors"),
@@ -511,6 +523,12 @@ const PANELS: [(&str, &str, Option<&str>, &str); 85] = [
         "budget",
         Some("sewage-price"),
         "wastewater price money tariffs firms",
+    ),
+    (
+        "Reserve fund",
+        "budget",
+        Some("reserve-fund"),
+        "savings set aside bad times money",
     ),
     (
         "Bonds",

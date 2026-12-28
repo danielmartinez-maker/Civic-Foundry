@@ -478,6 +478,14 @@
             </select>
           </label>
           <p class="legend" data-checkups-status data-testid="checkups-status"></p>
+          <label class="field-row">
+            <span>Medicine</span>
+            <select data-medicines data-testid="medicines">
+              <option value="none" selected>Not paid</option>
+              <option value="paid">Paid by the city</option>
+            </select>
+          </label>
+          <p class="legend" data-medicines-status data-testid="medicines-status"></p>
         </section>
         <section class="economy-summary" aria-label="Family doctors"><h3>Family doctors</h3>
           <p class="legend">They treat many patients themselves, so that clinics and hospitals have room for the others.</p>
@@ -502,6 +510,18 @@
           </label>
           <p class="legend" data-culture-status data-testid="culture-status"></p>
           <div data-traditions data-testid="traditions"></div>
+        </section>
+        <section class="economy-summary" aria-label="Opening hours"><h3>Nights out</h3>
+          <p class="legend">Shops, bars and restaurants that stay open late sell more, but not everyone can sleep near them.</p>
+          <label class="field-row">
+            <span>Open</span>
+            <select data-opening-hours data-testid="opening-hours">
+              <option value="usual-hours" selected>Until the evening</option>
+              <option value="late">Until midnight</option>
+              <option value="all-night">All night</option>
+            </select>
+          </label>
+          <p class="legend" data-opening-hours-status data-testid="opening-hours-status"></p>
         </section>
         <section class="economy-summary" aria-label="Chronicle"><h3>Chronicle</h3>
           <p class="legend">What happened in the city, the newest year first.</p>
@@ -1109,6 +1129,19 @@
         </label>
         <p data-sewage-tariffs data-testid="sewage-tariffs" role="status"></p>
         <p data-sewage-status data-testid="sewage-status" role="status"></p>
+      </section> <section class="panel-section" aria-labelledby="reserve-fund-heading">
+        <h3 id="reserve-fund-heading">Reserve fund</h3>
+        <p class="legend">Half of what is left over each month goes into it until it is full. It pays bills that the city could not pay.</p>
+        <label class="field-row">
+          <span>Holds</span>
+          <select data-reserve-fund data-testid="reserve-fund">
+            <option value="0" selected>No fund</option>
+            <option value="1">Costs of 1 month</option>
+            <option value="3">Costs of 3 months</option>
+            <option value="6">Costs of 6 months</option>
+          </select>
+        </label>
+        <p data-reserve-fund-status data-testid="reserve-fund-status" role="status"></p>
       </section> <section class="panel-section" aria-labelledby="bonds-heading">
         <h3 id="bonds-heading">Bonds</h3>
         <p class="legend">Borrow money now and pay it back each month, with interest. Lenders look at income and debt.</p>

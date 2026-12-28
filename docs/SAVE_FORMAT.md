@@ -107,6 +107,18 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Tuition fees.** The `college` in `training` has a `tuition` of 5, 10 or 20 dollars a month, and none if it is free. Any other number makes a save invalid. See [Tuition fees](EDU02_TUITION.md).
 
+<a id="opening-hours"></a>
+
+**Opening hours.** `openingHours` is `late` or `allNight`, and absent if shops close in the evening. Another word makes a save invalid. See [Opening hours](LIF01_OPENING_HOURS.md).
+
+<a id="medicines"></a>
+
+**Medicines.** `medicines` in `longIllness` is true if the city pays for them, and absent if not. See [Medicines](HLT04_MEDICINES.md).
+
+<a id="reserve-fund"></a>
+
+**Reserve fund.** `reserveFund` has how many `months` of costs the fund is meant to hold, 1, 3 or 6, and its `balance`. It is absent if the city has no fund. Another size, or a balance below 0, makes a save invalid. See [Reserve fund](FIN02_RESERVE_FUND.md).
+
 <a id="street-trees"></a>
 
 **Trees along streets.** `streetTrees` has whether the city plants them and cares for them, `arePlanted`, and how far they have `grown`, from 0 to 1. It is absent if there are none and the city plants none. Another number, or a field that says nothing, makes a save invalid. See [Trees along streets](PUB01_STREET_TREES.md).

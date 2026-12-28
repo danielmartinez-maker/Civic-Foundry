@@ -32,6 +32,13 @@ pub const MORE_VISITS: f64 = 1.0;
 /// What check-ups cost in a month for each resident whom clinics reach.
 pub const COST_PER_HEAD: f64 = 0.5;
 
+/// The share of the ill without care who have it under control with free medicines.
+pub const MEDICINES_HELP: f64 = 0.4;
+/// How many fewer of the additional visits the ill need with free medicines.
+pub const FEWER_VISITS: f64 = 0.3;
+/// What medicines cost in a month for each of the ill.
+pub const MEDICINES_PRICE: f64 = 8.0;
+
 /// Saved illness that cannot be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidLongIllness;
@@ -88,14 +95,20 @@ impl Home {
     }
 
     /// The share of the ill who have it under control.
-    fn controlled(&self, has_checkups: bool) -> f64 {
-        clamp01(self.care) * if has_checkups { 1.0 } else { KNOWN }
+    fn controlled(&self, has_checkups: bool, has_medicines: bool) -> f64 {
+        let treated = clamp01(self.care) * if has_checkups { 1.0 } else { KNOWN };
+        if has_medicines {
+            treated + (1.0 - treated) * MEDICINES_HELP
+        } else {
+            treated
+        }
     }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LongIllness {
     has_checkups: bool,
+    has_medicines: bool,
     owed: f64,
     lost_work: f64,
     /// The share of the ill, by cell.
@@ -156,6 +169,7 @@ impl LongIllness {
         }
         Ok(Self {
             has_checkups: saved.checkups,
+            has_medicines: saved.medicines,
             owed: saved.owed,
             lost_work: saved.lost_work,
             buildings,
@@ -173,6 +187,7 @@ impl LongIllness {
         });
         Some(SavedLongIllness {
             checkups: self.has_checkups,
+            medicines: self.has_medicines,
             owed: self.owed,
             lost_work: self.lost_work,
             buildings: buildings.collect(),
@@ -185,6 +200,23 @@ impl LongIllness {
 
     pub(crate) fn offer_checkups(&mut self, offered: bool) {
         self.has_checkups = offered;
+    }
+
+    pub fn has_medicines(&self) -> bool {
+        self.has_medicines
+    }
+
+    pub(crate) fn pay_medicines(&mut self, are_paid: bool) {
+        self.has_medicines = are_paid;
+    }
+
+    /// How many more visits to a doctor each of the ill needs, compared to others.
+    pub(crate) fn more_visits(&self) -> f64 {
+        if self.has_medicines {
+            MORE_VISITS * (1.0 - FEWER_VISITS)
+        } else {
+            MORE_VISITS
+        }
     }
 
     /// The share of all work that is not done because of it, from 0 to 1.
@@ -222,7 +254,7 @@ impl LongIllness {
     }
 
     fn controlled_in(&self, home: &Home) -> f64 {
-        home.controlled(self.has_checkups)
+        home.controlled(self.has_checkups, self.has_medicines)
     }
 
     /// The end of a month. Some fall ill and others are not there any more.
@@ -239,6 +271,9 @@ impl LongIllness {
             lost += home.workers * ill * (1.0 - self.controlled_in(home)) * LOST_WORK;
             if self.has_checkups {
                 self.owed += home.checkups_cost();
+            }
+            if self.has_medicines {
+                self.owed += home.people * ill * MEDICINES_PRICE;
             }
         }
         self.buildings = buildings;
@@ -351,5 +386,30 @@ mod tests {
         );
         illness.advance(&[]);
         assert_eq!(illness, LongIllness::default());
+    }
+
+    #[test]
+    fn medicines_help_those_whom_no_doctor_reaches() {
+        let home = |care| Home {
+            people: 100.0,
+            workers: 50.0,
+            care,
+            ..Home::default()
+        };
+        let mut illness = LongIllness::default();
+        let share = |illness: &LongIllness, care| {
+            let all = illness.report([&home(care)]);
+            all.controlled / all.ill
+        };
+        assert_eq!([0.0, 1.0].map(|it| share(&illness, it)), [0.0, 0.6]);
+        assert_eq!(illness.more_visits(), 1.0);
+        illness.pay_medicines(true);
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-12;
+        assert!(close(share(&illness, 0.0), 0.4) && close(share(&illness, 1.0), 0.76));
+        assert!(close(illness.more_visits(), 0.7));
+        illness.advance(&[home(0.0)]);
+        let ill = illness.report([&home(0.0)]).ill;
+        assert!(close(illness.owed(), ill * MEDICINES_PRICE));
+        assert!(close(illness.lost_work(), ill / 100.0 * 0.6 * LOST_WORK));
     }
 }

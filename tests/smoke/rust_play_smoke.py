@@ -70,6 +70,9 @@ def check_help(game) -> None:
     page.get_by_test_id("tab-economy").click()
     expect(panel).to_be_visible()
     expect(page.get_by_test_id("region-trade")).to_have_text("The region buys as much as usual.")
+    expect(page.get_by_test_id("region-prices")).to_have_text(
+        "Goods from the region cost as much as usual."
+    )
     page.get_by_test_id("tab-economy").click()
     expect(panel).to_be_hidden()
 
@@ -2821,6 +2824,74 @@ def check_street_trees() -> None:
         assert "streetTrees" not in game.save()
 
 
+def check_reserve_fund() -> None:
+    """The city sets money aside, gets it back, and the save keeps the fund."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-budget").click()
+        fund = page.get_by_test_id("reserve-fund")
+        status = page.get_by_test_id("reserve-fund-status")
+        expect(status).to_contain_text("No reserve fund.")
+        assert "reserveFund" not in game.save()
+        fund.select_option("3")
+        expect(page.locator("#notification")).to_contain_text("grows until it holds 3 months of costs")
+        save = game.save()
+        assert save["reserveFund"] == {"months": 3, "balance": 0}, save["reserveFund"]
+        save["reserveFund"]["balance"] = 1200
+        cash = save["treasury"]["balance"]
+        game.load(save)
+        expect(fund).to_have_value("3")
+        expect(status).to_contain_text("The fund holds $1,200")
+        fund.select_option("0")
+        expect(page.locator("#notification")).to_contain_text("$1,200")
+        save = game.save()
+        assert "reserveFund" not in save
+        assert save["treasury"]["balance"] == cash + 1200
+
+
+def check_medicines() -> None:
+    """The city pays for medicines, and the save keeps the choice."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        game.step(200 - game.save()["clock"]["tick"])
+        page.get_by_test_id("tab-city").click()
+        medicines = page.get_by_test_id("medicines")
+        status = page.get_by_test_id("medicines-status")
+        expect(status).to_contain_text("If the city pays for medicines")
+        medicines.select_option("paid")
+        expect(page.locator("#notification")).to_contain_text("The city pays for medicines")
+        expect(status).to_contain_text("a month")
+        save = game.save()
+        assert save["longIllness"]["medicines"] is True
+        game.load(save)
+        expect(medicines).to_have_value("paid")
+        medicines.select_option("none")
+        assert "medicines" not in game.save()["longIllness"]
+
+
+def check_opening_hours() -> None:
+    """Shops may stay open late, and the save keeps the hours."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        hours = page.get_by_test_id("opening-hours")
+        status = page.get_by_test_id("opening-hours-status")
+        expect(status).to_contain_text("Shops close in the evening")
+        assert "openingHours" not in game.save()
+        hours.select_option("all-night")
+        expect(page.locator("#notification")).to_contain_text("may stay open all night")
+        expect(status).to_contain_text("Compared with usual hours")
+        save = game.save()
+        assert save["openingHours"] == "allNight", save["openingHours"]
+        game.load(save)
+        expect(hours).to_have_value("all-night")
+        hours.select_option("usual-hours")
+        assert "openingHours" not in game.save()
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -3196,6 +3267,9 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_opening_hours()
+    check_medicines()
+    check_reserve_fund()
     check_street_trees()
     check_family_doctors()
     check_community()

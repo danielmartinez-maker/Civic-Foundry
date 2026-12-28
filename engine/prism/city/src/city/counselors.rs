@@ -38,7 +38,7 @@ impl City {
 
     /// Who would be under stress now with counselors, or without.
     pub fn stress_if(&self, has_counselors: bool) -> Stress {
-        let homes = self.stress_with(has_counselors);
+        let homes = self.stress_with(has_counselors, self.opening_hours);
         homes.values().fold(Stress::default(), |mut all, it| {
             all.include(it);
             all
