@@ -165,7 +165,8 @@ fn best_offer(
     services: &Services,
     streets: Streets,
 ) -> Option<Offer> {
-    if ends.is_empty() {
+    // Often everyone is busy, and then many calls wait.
+    if ends.is_empty() || ready.is_empty() {
         return None;
     }
     let department = call.kind.department();
