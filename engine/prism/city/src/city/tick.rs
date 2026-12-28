@@ -96,8 +96,7 @@ impl City {
         };
         Tick "calls and crews" => |city, tick| city.step_field_services(tick);
         Tick "economy" => |city, tick| city.run_economy(tick, &city.economy_input());
-        Tick "journeys" => |city, tick| city.step_travel(tick);
-        Tick "better ways" => |city, tick| city.divert(tick);
+        Tick "journeys and better ways" => |city, tick| city.step_travel(tick);
         Tick "traffic" => |city, tick| city.step_traffic(tick, &[], &HashSet::new());
         Tick "building sites" => |city, tick| city.advance_projects(tick);
         Round "needs for services" => |city, tick| {

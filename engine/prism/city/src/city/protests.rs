@@ -125,11 +125,15 @@ mod tests {
         }
     }
 
-    /// The town after three years with little that anyone did for it.
+    /// The town in its third year with little that anyone did for it, when people begin to
+    /// march.
     fn marching() -> City {
         let mut city = City::living().ok().unwrap();
-        run(&mut city, 1_800);
-        assert!(city.protests().march().is_some());
+        run(&mut city, 1_200);
+        while city.protests().march().is_none() {
+            assert!(city.tick < 2_400, "nobody marches");
+            city.step().unwrap();
+        }
         city
     }
 
@@ -164,7 +168,8 @@ mod tests {
                 .all(|&it| district[it] == Some(march.district))
         );
         assert!(is_closed(&city, street));
-        assert!(city.has_new_march(1_850) && !city.has_new_march(1_900));
+        let began = city.tick;
+        assert!(city.has_new_march(began + 50) && !city.has_new_march(began + 100));
         let before = city.public_opinion().city.unwrap();
         run(&mut city, march.until - 1);
         assert_eq!(city.march_street(), Some(street));
@@ -217,13 +222,14 @@ mod tests {
         run(&mut early, 200);
         assert!(saved(&early).get("protests").is_none(), "nobody is angry");
         let mut city = marching();
-        run(&mut city, 1_820);
+        let began = city.tick;
+        run(&mut city, began + 20);
         let save = saved(&city);
         let mut again = City::load(save.to_string().as_bytes()).ok().unwrap();
         assert_eq!(again.march_street(), city.march_street());
         for city in [&mut city, &mut again] {
             city.talk_with_protesters().unwrap();
-            run(city, 1_900);
+            run(city, began + 100);
         }
         assert_eq!(saved(&again), saved(&city));
 

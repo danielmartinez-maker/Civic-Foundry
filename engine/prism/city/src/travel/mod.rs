@@ -36,6 +36,12 @@ pub mod journeys;
 
 /// People travel this often.
 pub(crate) const TICKS_PER_ROUND: u64 = 100;
+/// Homes are in so many groups that leave one after the other. All at once, they would take
+/// too long for one tick, and fill the streets at the same time.
+const GROUPS: usize = 10;
+const TICKS_PER_GROUP: u64 = TICKS_PER_ROUND / GROUPS as u64;
+/// Not when a round or a month ends, as much else happens then.
+const GROUPS_LEAVE_AT: u64 = 5;
 /// Share of the residents who go shopping in a round.
 const SHOPPERS: f64 = 0.25;
 /// Decisions and journeys that are remembered.
@@ -169,6 +175,22 @@ pub(crate) struct Gathering {
     pub cell: usize,
     /// How many set off from where.
     pub people: Vec<(usize, f64)>,
+}
+
+/// Those who set off in the same tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Leaving {
+    /// Guests of hotels, and all who go to an event.
+    Guests,
+    /// Residents of the homes in this group.
+    Homes(usize),
+}
+
+impl Leaving {
+    /// Each home is always in the same group, whatever is built elsewhere.
+    fn has(self, home: usize) -> bool {
+        self == Self::Homes(home % GROUPS)
+    }
 }
 
 /// Why someone travels.
@@ -516,9 +538,14 @@ impl Travel {
         }
     }
 
-    /// Whether people travel in a tick.
-    pub(crate) fn is_due(tick: u64) -> bool {
-        tick.is_multiple_of(TICKS_PER_ROUND)
+    /// Who leaves in a tick, if someone does.
+    pub(crate) fn leaving(tick: u64) -> Option<Leaving> {
+        let at = tick % TICKS_PER_ROUND;
+        if at == 0 {
+            return Some(Leaving::Guests);
+        }
+        let is_due = at % TICKS_PER_GROUP == GROUPS_LEAVE_AT;
+        is_due.then_some(Leaving::Homes((at / TICKS_PER_GROUP) as usize))
     }
 
     /// Forgets those who have crossed.
@@ -530,14 +557,14 @@ impl Travel {
     /// who go there find a way.
     pub(crate) fn run(
         &mut self,
-        tick: u64,
+        (tick, leaving): (u64, Leaving),
         places: &Places,
         demand: &Demand,
         people: People,
         mut scene: Scene,
     ) -> Vec<f64> {
         let mut arrived = vec![0.0; places.events.len()];
-        let trips = self.trips(tick, places, demand, people);
+        let trips = self.trips((tick, leaving), places, demand, people);
         if trips.is_empty() {
             return arrived;
         }
@@ -554,7 +581,7 @@ impl Travel {
     /// One trip from each home for each purpose, in the order of their names.
     fn trips(
         &mut self,
-        tick: u64,
+        (tick, leaving): (u64, Leaving),
         places: &Places,
         demand: &Demand,
         people: People,
@@ -563,6 +590,9 @@ impl Travel {
         let homes = &places.homes;
         let count = homes.len() as f64;
         let mut add = |home: usize, to: &[usize], weight: f64, purpose| {
+            if !leaving.has(homes[home]) {
+                return;
+            }
             let offset = self.random.next_below(to.len() as u32);
             // The game stops here when it runs out of numbers.
             if weight <= 0.0 || self.next_trip >= MAX_SAFE_INTEGER as u64 {
@@ -601,7 +631,7 @@ impl Travel {
                 add(home, &places.shops, weight, Purpose::Shopping);
             }
         }
-        if !places.shops.is_empty() {
+        if leaving == Leaving::Guests && !places.shops.is_empty() {
             for &(hotel, guests) in &places.hotels {
                 let shop = self.random.next_below(places.shops.len() as u32);
                 if guests <= 0.0 || self.next_trip >= MAX_SAFE_INTEGER as u64 {
@@ -1055,6 +1085,20 @@ fn weights(travelers: f64, segments: &[Segment]) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_home_leaves_once_in_a_round_but_not_all_at_once() {
+        let leaving: Vec<_> = (1..=TICKS_PER_ROUND).filter_map(Travel::leaving).collect();
+        assert_eq!(leaving.last(), Some(&Leaving::Guests));
+        for home in 0..50 {
+            let times = leaving.iter().filter(|it| it.has(home)).count();
+            assert_eq!(times, 1, "{home}");
+        }
+        let most = leaving
+            .iter()
+            .map(|it| (0..50).filter(|&home| it.has(home)).count());
+        assert_eq!(most.max(), Some(5));
+    }
 
     #[test]
     fn people_avoid_hills_and_busy_streets() {

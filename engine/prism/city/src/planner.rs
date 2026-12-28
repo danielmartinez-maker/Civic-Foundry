@@ -404,7 +404,11 @@ impl<'a> Planner<'a> {
 
     /// When the carriageways of a way are passed. They must follow each other.
     pub(crate) fn follow(&self, start: Start, ways: &[usize], mover: Mover) -> Plan {
-        let mut plan = Plan::default();
+        let mut plan = Plan {
+            stays: Vec::with_capacity(ways.len() + 1),
+            arrivals: Vec::with_capacity(ways.len()),
+            ..Plan::default()
+        };
         let mut before = None;
         if let Start::Along(way, left) = start {
             plan.stays.push((way, 0.0, left));

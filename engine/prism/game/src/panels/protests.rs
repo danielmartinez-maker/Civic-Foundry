@@ -190,8 +190,10 @@ mod tests {
         assert!(!has_news(&city) && votes(&city).is_empty());
         // A broken promise.
         city.promise_petition().unwrap();
-        run(&mut city, 600);
-        assert!(has_news(&city));
+        while !has_news(&city) {
+            assert!(city.tick < 2_400, "nobody marches");
+            city.step().unwrap();
+        }
         let text = status(&city);
         assert!(text.contains("of district 1 march for "), "{text}");
         assert!(text.contains("and close a street. If you wait, they go home in 2 months."));
@@ -206,9 +208,10 @@ mod tests {
             status(&talks)
         );
         assert!(!has_news(&talks));
-        run(&mut city, 700);
-        let (text, is_good) = ended_after(&city, 699).unwrap();
+        let end = city.protests().march().unwrap().until;
+        run(&mut city, end);
+        let (text, is_good) = ended_after(&city, end - 1).unwrap();
         assert!(text.contains("went home") && !is_good);
-        assert_eq!(ended_after(&city, 700), None, "old news");
+        assert_eq!(ended_after(&city, end), None, "old news");
     }
 }
