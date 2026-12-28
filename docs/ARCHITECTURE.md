@@ -613,6 +613,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 The college in `Training` has a fee. `City` works out who still wants to come, and the settlement gets the upkeep less the fees. See [Tuition fees](EDU02_TUITION.md).
 
+## Medicines (HLT-04)
+
+`LongIllness` in `engine/prism/city/src/long_illness.rs` owns whether the city pays for medicines, together with check-ups and the bill for both. See [Medicines](HLT04_MEDICINES.md).
+
 ## Reserve fund (FIN-02)
 
 `ReserveFund` in `engine/prism/city/src/reserve_fund.rs` owns its size and balance. The city round takes from it before `settle` and pays into it afterwards, always with a posting of the treasury. See [Reserve fund](FIN02_RESERVE_FUND.md).

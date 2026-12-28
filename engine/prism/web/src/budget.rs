@@ -20,9 +20,9 @@ use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
     advertising, apprentices, bonds, budget, community, counselors, credit_history, crowds,
     culture, deadlines, elections, emission_tax, family_allowance, family_doctors, flu,
-    groundwater, hearings, inspections, justice, minimum_wage, park_lights, pensions, profit_tax,
-    recruiting, rescue, reserve_fund, room_tax, seasons, sewage, specialties, step_free,
-    street_trees, subsidies, tariffs, water,
+    groundwater, hearings, inspections, justice, medicines, minimum_wage, park_lights, pensions,
+    profit_tax, recruiting, rescue, reserve_fund, room_tax, seasons, sewage, specialties,
+    step_free, street_trees, subsidies, tariffs, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -250,6 +250,8 @@ impl App {
             if are_planted { "planted" } else { "none" },
         );
         page::set_value("[data-reserve-fund]", &reserve_fund::choice(&self.city));
+        let are_paid = self.city.long_illness().has_medicines();
+        page::set_value("[data-medicines]", if are_paid { "paid" } else { "none" });
         let are_held = self.city.hearings().are_held();
         page::set_value("[data-hearings]", if are_held { "held" } else { "none" });
         let reach = self.city.advertising().reach();
@@ -584,6 +586,8 @@ impl App {
             self.plant_street_trees(field);
         } else if field.has_attribute("data-reserve-fund") {
             self.set_reserve_fund(field);
+        } else if field.has_attribute("data-medicines") {
+            self.pay_medicines(field);
         } else if field.has_attribute("data-hearings") {
             self.hold_hearings(field);
         } else if field.has_attribute("data-winter-market") {
@@ -872,6 +876,14 @@ impl App {
         self.show_books();
         let text = reserve_fund::chosen(&self.city, freed);
         self.say(&text, Mood::Good);
+    }
+
+    fn pay_medicines(&mut self, field: &Element) {
+        let are_paid = page::value_of(field) == "paid";
+        self.city.pay_medicines(are_paid);
+        self.edited();
+        self.show_mood();
+        self.say(medicines::chosen(are_paid), Mood::Good);
     }
 
     fn hold_hearings(&mut self, field: &Element) {

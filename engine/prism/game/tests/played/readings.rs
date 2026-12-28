@@ -15,10 +15,11 @@ use prism_game::panels::{
     clusters, community, counselors, credit_history, crowds, culture, deadlines, drought,
     earthquakes, economy, emission_tax, evictions, family_allowance, family_doctors, finance,
     flood_insurance, floods, flu, goals, grants, groundwater, hearings, housing, inspections,
-    justice, lines, long_illness, minimum_wage, mobility, opinion, oversight, park_lights,
-    pensions, people, policy, press, profit_tax, protests, recruiting, rent_assistance, rent_limit,
-    reputation, rescue, reserve_fund, reversals, room_tax, seasons, sewage, specialties, step_free,
-    storms, street_trees, stress, subsidies, tariffs, transit, water, wealth, weather,
+    justice, lines, long_illness, medicines, minimum_wage, mobility, opinion, oversight,
+    park_lights, pensions, people, policy, press, profit_tax, protests, recruiting,
+    rent_assistance, rent_limit, reputation, rescue, reserve_fund, reversals, room_tax, seasons,
+    sewage, specialties, step_free, storms, street_trees, stress, subsidies, tariffs, transit,
+    water, wealth, weather,
 };
 use prism_game::scene;
 use prism_game::scene::art::Sheet;
@@ -84,6 +85,7 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         long_illness::html(city),
         long_illness::checkups(city),
         counselors::status(city),
+        medicines::status(city),
         reserve_fund::status(city),
         street_trees::status(city),
         family_doctors::status(city),

@@ -2813,6 +2813,27 @@ def check_reserve_fund() -> None:
         assert save["treasury"]["balance"] == cash + 1200
 
 
+def check_medicines() -> None:
+    """The city pays for medicines, and the save keeps the choice."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        game.step(200 - game.save()["clock"]["tick"])
+        page.get_by_test_id("tab-city").click()
+        medicines = page.get_by_test_id("medicines")
+        status = page.get_by_test_id("medicines-status")
+        expect(status).to_contain_text("If the city pays for medicines")
+        medicines.select_option("paid")
+        expect(page.locator("#notification")).to_contain_text("The city pays for medicines")
+        expect(status).to_contain_text("a month")
+        save = game.save()
+        assert save["longIllness"]["medicines"] is True
+        game.load(save)
+        expect(medicines).to_have_value("paid")
+        medicines.select_option("none")
+        assert "medicines" not in game.save()["longIllness"]
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -3188,6 +3209,7 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_medicines()
     check_reserve_fund()
     check_street_trees()
     check_family_doctors()

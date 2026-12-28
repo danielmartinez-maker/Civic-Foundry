@@ -278,6 +278,8 @@
 
 **Reserve fund** — money that the city sets aside, which pays bills that it could not pay otherwise.
 
+**Medicines** — what people with a long-term illness need for years, and what the city can pay for.
+
 **Tuition fee** — what a student at the college pays each month.
 
 **Family allowance** — money that families get each month for each child.

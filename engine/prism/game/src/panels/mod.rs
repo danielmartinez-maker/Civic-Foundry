@@ -42,6 +42,7 @@ pub mod inspections;
 pub mod justice;
 pub mod lines;
 pub mod long_illness;
+pub mod medicines;
 pub mod minimum_wage;
 pub mod mobility;
 pub mod opinion;
