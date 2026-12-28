@@ -613,6 +613,14 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 The college in `Training` has a fee. `City` works out who still wants to come, and the settlement gets the upkeep less the fees. See [Tuition fees](EDU02_TUITION.md).
 
+## A board for water prices (INS-01)
+
+`UtilityBoard` in `engine/prism/city/src/utility_board.rs` owns whether a board sets the prices of water and sewage, and works them out after each settlement. `WaterCharges` and `SewageCharges` still own the prices, and the mayor cannot change them meanwhile. See [A board for water prices](INS01_UTILITY_BOARD.md).
+
+## Taxes of other towns (REG-04)
+
+`Neighbors` in `engine/prism/city/src/neighbors.rs` follows from the seed of the map and the year, and nothing about it is saved. Demand and founders of firms ask it how high a tax rate seems; what the city collects does not change. See [Taxes of other towns](REG04_NEIGHBORS.md).
+
 ## A warmer climate (ENV-07)
 
 `Fate` in `engine/prism/city/src/weather.rs` decides what comes in which year. It also has how much warmer each year is, which brings more heat waves, droughts, storms and floods. Nothing is saved. See [A warmer climate](ENV07_WARMING.md).

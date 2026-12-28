@@ -77,7 +77,6 @@ use crate::reserve_fund::InvalidReserveFund;
 use crate::roads::RoadKind;
 use crate::service_reports::ClosingRefusal;
 use crate::services::{Department, ServiceKind};
-use crate::sewage_charges::InvalidSewagePrice;
 use crate::shelters::BedsRefusal;
 use crate::signals::{Control, SignalTiming};
 use crate::stadium::NoSuchPrice;
@@ -88,7 +87,7 @@ use crate::tolls::{InvalidTollRate, TollRefusal};
 use crate::transit::StopsRefusal;
 use crate::upkeep::RenewalQuote;
 use crate::utilities::UtilityKind;
-use crate::water_charges::InvalidWaterPrice;
+use crate::utility_board::{PriceRefusal, TooEarly};
 use crate::zones::ZoneKind;
 
 /// Whether an edit did anything that has to be noted.
@@ -302,7 +301,7 @@ edits! {
     SetReserveFund set_reserve_fund do_set_reserve_fund(months: u32) -> Result<f64, InvalidReserveFund>;
     SetRoadWorks set_road_works do_set_road_works(cells: [usize; 2], duration: Option<f64>) -> Result<(), WorksRefusal>;
     SetRoomTax set_room_tax do_set_room_tax(dollars: u32) -> Result<(), NoSuchTax>;
-    SetSewagePrice set_sewage_price do_set_sewage_price(price: f64) -> Result<(), InvalidSewagePrice>;
+    SetSewagePrice set_sewage_price do_set_sewage_price(price: f64) -> Result<(), PriceRefusal>;
     SetSewageShare set_sewage_share do_set_sewage_share(share: f64) -> Result<(), NoSuchShare>;
     SetShelterBeds set_shelter_beds do_set_shelter_beds(cell: usize, beds: u32) -> Result<(), BedsRefusal>;
     SetSignalTiming set_signal_timing do_set_signal_timing(cell: usize, timing: Option<SignalTiming>) -> Result<(), ControlRefusal>;
@@ -310,7 +309,7 @@ edits! {
     SetTollRate set_toll_rate do_set_toll_rate(rate: f64) -> Result<(), InvalidTollRate>;
     SetTuition set_tuition do_set_tuition(dollars: u32) -> Result<(), NoSuchFee>;
     SetTurnBan set_turn_ban do_set_turn_ban(turn: usize, banned: bool) -> bool;
-    SetWaterPrice set_water_price do_set_water_price(price: f64) -> Result<(), InvalidWaterPrice>;
+    SetWaterPrice set_water_price do_set_water_price(price: f64) -> Result<(), PriceRefusal>;
     SetWaterShare set_water_share do_set_water_share(share: f64) -> Result<(), NoSuchShare>;
     StartCampaign start_campaign do_start_campaign(topic: Concern) -> Result<f64, CampaignRefusal>;
     SupportFamilies support_families do_support_families(allowance: Allowance) -> ();
@@ -321,6 +320,7 @@ edits! {
     TearDown tear_down do_tear_down(cell: usize) -> Result<Cleared, ClearRefusal>;
     ToggleRoundabout toggle_roundabout do_toggle_roundabout(cell: usize) -> Result<bool, ControlRefusal>;
     ToggleTollPoint toggle_toll_point do_toggle_toll_point(cell: usize) -> Result<bool, TollRefusal>;
+    UseUtilityBoard use_utility_board do_use_utility_board(is_wanted: bool) -> Result<(), TooEarly>;
 }
 
 impl City {
