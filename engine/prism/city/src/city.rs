@@ -233,6 +233,7 @@ mod seasons;
 mod sewage_charges;
 mod shelters;
 pub mod sights;
+mod slumps;
 mod specialties;
 mod stadium;
 mod step_free;
@@ -2277,6 +2278,7 @@ impl City {
             buildings: &self.buildings,
             population: self.population,
             visitor_spending: spending(f64::from(self.hotels.guests()), self.population),
+            sales: self.sales(),
             pools: &|| pools(&self.residents, &self.buildings, width),
             civic_staff: self.services.resident_staff()
                 + self.libraries.staff()

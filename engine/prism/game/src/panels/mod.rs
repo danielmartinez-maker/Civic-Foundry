@@ -67,6 +67,7 @@ pub mod room_tax;
 pub mod rows;
 pub mod seasons;
 pub mod sewage;
+pub mod slumps;
 pub mod specialties;
 pub mod step_free;
 pub mod storms;

@@ -116,6 +116,7 @@ pub mod sewage;
 pub mod sewage_charges;
 pub mod shelters;
 pub mod signals;
+pub mod slumps;
 pub mod specialties;
 pub mod stadium;
 pub mod step_free;

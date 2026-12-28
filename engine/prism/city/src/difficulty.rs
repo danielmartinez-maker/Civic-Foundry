@@ -42,9 +42,9 @@ mod tests {
     }
 
     /// In how many ticks of a hundred years there is each kind of trouble.
-    fn troubles(difficulty: Difficulty) -> [usize; 6] {
+    fn troubles(difficulty: Difficulty) -> [usize; 7] {
         let mut city = new(difficulty);
-        let mut count = [0; 6];
+        let mut count = [0; 7];
         for tick in 0..60_000 {
             city.tick = tick;
             count[0] += usize::from(city.heat_wave().is_some());
@@ -54,6 +54,7 @@ mod tests {
             // On this map, nothing can rise.
             count[4] += usize::from(Flood::at(city.fate(), tick).is_some());
             count[5] += usize::from(city.recent_earthquake().is_some());
+            count[6] += usize::from(city.slump().is_some());
         }
         count
     }
@@ -71,8 +72,8 @@ mod tests {
     #[test]
     fn harder_cities_have_trouble_more_often() {
         let [sandbox, easy, usual, hard] = Difficulty::ALL.map(troubles);
-        assert_eq!(sandbox, [0; 6]);
-        for kind in 0..6 {
+        assert_eq!(sandbox, [0; 7]);
+        for kind in 0..7 {
             assert!(0 < easy[kind], "{kind}");
             assert!(easy[kind] < usual[kind], "{kind}: {easy:?} {usual:?}");
             assert!(usual[kind] < hard[kind], "{kind}: {usual:?} {hard:?}");
