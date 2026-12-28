@@ -6,7 +6,7 @@ use web_sys::Element;
 use crate::app::App;
 
 /// Fields that hold a value, by what finds them, and what they are called.
-const FIELDS: [(&str, &str); 60] = [
+const FIELDS: [(&str, &str); 64] = [
     (r#"[data-tax="residential"]"#, "Tax on homes"),
     (r#"[data-tax="commercial"]"#, "Tax on shops and offices"),
     (r#"[data-tax="industrial"]"#, "Tax on industry"),
@@ -52,11 +52,14 @@ const FIELDS: [(&str, &str); 60] = [
     ("[data-flu-distance]", "Rules during the flu"),
     ("[data-checkups]", "Check-ups"),
     ("[data-counselors]", "Counselors"),
+    ("[data-family-doctors]", "Family doctors"),
+    ("[data-community]", "Groups of neighbors"),
     ("[data-culture]", "Money for culture"),
     ("[data-room-limit]", "Rooms of hotels"),
     ("[data-advertising]", "Advertising"),
     ("[data-winter-market]", "Winter market"),
     ("[data-hearings]", "Public hearings"),
+    ("[data-street-trees]", "Trees along streets"),
     ("[data-building-code]", "Building code"),
     ("[data-step-free]", "Ramps and lifts"),
     ("[data-wells]", "Deep wells"),
@@ -64,13 +67,14 @@ const FIELDS: [(&str, &str); 60] = [
     ("[data-park-lights]", "Lights in parks"),
     ("[data-sentence]", "Sentence"),
     ("[data-meals]", "Free school meals"),
+    ("[data-school-buses]", "School buses"),
     ("[data-auditors]", "Auditors"),
     ("[data-books]", "Open books"),
     (r#"[data-testid="stadium-set-price"]"#, "Ticket price"),
 ];
 
 /// What adds something, or is about one place. Doing it twice is two steps.
-const DEEDS: [(&str, &str); 49] = [
+const DEEDS: [(&str, &str); 50] = [
     (r#"[data-action="issue-bond"]"#, "New bond"),
     (r#"[data-action="repay-bond"]"#, "Bond payment"),
     (r#"[data-action="refinance-bond"]"#, "Bond rate"),
@@ -79,6 +83,7 @@ const DEEDS: [(&str, &str); 49] = [
     (r#"[data-action="default-on-bonds"]"#, "Default on bonds"),
     (r#"[data-action="apply-tax-scenario"]"#, "New tax rates"),
     (r#"[data-action="start-campaign"]"#, "Campaign"),
+    (r#"[data-action="give-promise"]"#, "Promise"),
     (r#"[data-action="call-referendum"]"#, "Referendum"),
     (r#"[data-action="accept-grant"]"#, "Grant"),
     (r#"[data-action="ask-money"]"#, "Bargain for money"),

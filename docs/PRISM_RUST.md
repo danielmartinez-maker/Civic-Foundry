@@ -197,6 +197,11 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Ground water and deep wells | `city/src/groundwater.rs`, `city/src/city/groundwater.rs`, `domain/src/groundwater.rs`, `game/src/panels/groundwater.rs` | None. Only this game has it; see [Ground water](ENV03_GROUNDWATER.md) |
 | Ramps and lifts | `city/src/step_free.rs`, `city/src/city/step_free.rs`, `domain/src/step_free.rs`, `game/src/panels/step_free.rs` | None. Only this game has it; see [Ramps and lifts](SOC03_STEP_FREE.md) |
 | Building code | `city/src/city/building_code.rs`, `city/src/reconstruction.rs`, `game/src/panels/earthquakes.rs` | None. Only this game has it; see [Building code](RSK03_BUILDING_CODE.md) |
+| Groups of neighbors | `city/src/community.rs`, `city/src/city/community.rs`, `domain/src/community.rs`, `game/src/panels/community.rs` | None. Only this game has it; see [Groups of neighbors](SOC06_COMMUNITY.md) |
+| School buses | `city/src/attendance.rs`, `city/src/coverage.rs`, `game/src/panels/attendance.rs` | None. Only this game has it; see [School buses](EDU06_SCHOOL_BUSES.md) |
+| Family doctors | `city/src/family_doctors.rs`, `city/src/city/family_doctors.rs`, `domain/src/family_doctors.rs`, `game/src/panels/family_doctors.rs` | None. Only this game has it; see [Family doctors](HLT01_FAMILY_DOCTORS.md) |
+| Promises before elections | `city/src/promises.rs`, `city/src/city/promises.rs`, `domain/src/promises.rs`, `game/src/panels/promises.rs` | None. Only this game has it; see [Promises before elections](POL08_PROMISES.md) |
+| Trees along streets | `city/src/street_trees.rs`, `city/src/city/street_trees.rs`, `domain/src/street_trees.rs`, `game/src/panels/street_trees.rs` | None. Only this game has it; see [Trees along streets](PUB01_STREET_TREES.md) |
 | Tuition fees | `city/src/college.rs`, `city/src/city/college.rs`, `game/src/inspect/college.rs` | None. Only this game has it; see [Tuition fees](EDU02_TUITION.md) |
 | Family allowance | `city/src/family_allowance.rs`, `city/src/city/family_allowance.rs`, `domain/src/family_allowance.rs`, `game/src/panels/family_allowance.rs` | None. Only this game has it; see [Family allowance](SOC01_FAMILY_ALLOWANCE.md) |
 | Lights in parks | `city/src/city/park_lights.rs`, `game/src/panels/park_lights.rs` | None. Only this game has it; see [Lights in parks](PUB01_PARK_LIGHTS.md) |

@@ -14,6 +14,7 @@ use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::carbon::SavedCarbon;
 use crate::casualties::SavedCasualties;
 use crate::chronicle::SavedChronicle;
+use crate::community::SavedCommunity;
 use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
 use crate::cooling_centers::SavedCoolingCenters;
 use crate::counselors::SavedCounselors;
@@ -27,6 +28,7 @@ use crate::emission_tax::SavedEmissionTax;
 use crate::error::P2AError;
 use crate::evictions::SavedEvictions;
 use crate::family_allowance::SavedFamilyAllowance;
+use crate::family_doctors::SavedFamilyDoctors;
 use crate::festivals::SavedFestivals;
 use crate::flood_barriers::SavedFloodBarriers;
 use crate::flood_insurance::SavedFloodInsurance;
@@ -53,6 +55,7 @@ use crate::pensions::SavedPensions;
 use crate::petitions::SavedPetitions;
 use crate::press::SavedPress;
 use crate::profit_tax::SavedProfitTax;
+use crate::promises::SavedPromise;
 use crate::property::{
     SavedConstructionFinance, SavedDisplacements, SavedHomeMarket, SavedLandMarket, SavedMortgages,
     SavedPlanning, SavedProperty, SavedPropertyLedger,
@@ -73,6 +76,7 @@ use crate::specialties::SavedSpecialties;
 use crate::stadium::SavedStadium;
 use crate::step_free::SavedStepFree;
 use crate::storm_crews::SavedStormCrews;
+use crate::street_trees::SavedStreetTrees;
 use crate::subsidies::SavedSubsidies;
 use crate::tolls::SavedTolls;
 use crate::training::SavedTraining;
@@ -346,6 +350,18 @@ pub struct SavedCity {
     /// Absent if the city has no ramps and lifts and builds none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_free: Option<SavedStepFree>,
+    /// Absent if there are no groups of neighbors and the city helps none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub community: Option<SavedCommunity>,
+    /// Absent if nobody has a family doctor and the city pays none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family_doctors: Option<SavedFamilyDoctors>,
+    /// Absent if voters wait for nothing that the mayor promised.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub promise: Option<SavedPromise>,
+    /// Absent if there are no trees along streets and the city plants none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub street_trees: Option<SavedStreetTrees>,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1686,6 +1702,10 @@ pub struct ImportedCity {
     pub family_allowance: Option<SavedFamilyAllowance>,
     pub groundwater: Option<SavedGroundwater>,
     pub step_free: Option<SavedStepFree>,
+    pub community: Option<SavedCommunity>,
+    pub family_doctors: Option<SavedFamilyDoctors>,
+    pub promise: Option<SavedPromise>,
+    pub street_trees: Option<SavedStreetTrees>,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -2042,6 +2062,10 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         family_allowance: save.family_allowance,
         groundwater: save.groundwater,
         step_free: save.step_free,
+        community: save.community,
+        family_doctors: save.family_doctors,
+        promise: save.promise,
+        street_trees: save.street_trees,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

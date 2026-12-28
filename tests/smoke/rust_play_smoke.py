@@ -762,6 +762,16 @@ def check_campaign() -> None:
         for name in topic.locator("option").evaluate_all("all => all.map(it => it.value)"):
             topic.select_option(name)
             expect(offer).to_contain_text("for you with this campaign")
+        promise = page.locator('[data-action="give-promise"]')
+        promised = page.get_by_test_id("promise-offer")
+        topic.select_option("homes")
+        expect(promised).to_contain_text("A promise wins 3 of 100 votes")
+        promise.click()
+        expect(page.locator("#notification")).to_contain_text("You promised to improve the cost of homes")
+        expect(promised).to_contain_text("You promised to improve the cost of homes")
+        expect(promise).to_be_disabled()
+        given = game.save()["promise"]
+        assert given["tick"] == 900 and given["topic"] == "homes", given
         topic.select_option("supply")
         cash = game.save()["treasury"]["balance"]
         start.click()
@@ -777,6 +787,7 @@ def check_campaign() -> None:
         game.step(300)
         assert "campaign" not in game.save()
         assert "opponent" not in game.save()
+        assert game.save()["promise"]["topic"] == "homes"
         assert len(game.save()["elections"]) == 1
 
 
@@ -2289,6 +2300,11 @@ def check_attendance(game) -> None:
     expect(status).to_contain_text("Meals cost $")
     save = game.save()
     assert save["attendance"]["meals"] is True
+    buses = page.get_by_test_id("school-buses")
+    buses.select_option("offered")
+    expect(page.locator("#notification")).to_contain_text("Buses bring all pupils to school.")
+    save = game.save()
+    assert save["attendance"]["buses"] is True
     game.load(save)
     expect(meals).to_have_value("offered")
     meals.select_option("none")
@@ -2708,6 +2724,68 @@ def check_step_free() -> None:
         assert "stepFree" not in game.save()
 
 
+def check_community() -> None:
+    """The city helps groups of neighbors, and the save keeps them."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        groups = page.get_by_test_id("community")
+        status = page.get_by_test_id("community-status")
+        expect(status).to_contain_text("No groups yet.")
+        assert "community" not in game.save()
+        groups.select_option("staff")
+        expect(page.locator("#notification")).to_contain_text("The city pays for rooms and staff")
+        game.step(100)
+        expect(status).to_contain_text("of the residents are in a group")
+        save = game.save()
+        assert save["community"]["support"] == "staff", save["community"]
+        assert save["community"]["members"] > 0, save["community"]
+        game.load(save)
+        expect(groups).to_have_value("staff")
+
+
+def check_family_doctors() -> None:
+    """The city pays family doctors, and the save keeps them."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        doctors = page.get_by_test_id("family-doctors")
+        status = page.get_by_test_id("doctors-status")
+        expect(status).to_contain_text("Nobody has a family doctor.")
+        assert "familyDoctors" not in game.save()
+        doctors.select_option("paid")
+        expect(page.locator("#notification")).to_contain_text("The city pays family doctors.")
+        game.step(100)
+        expect(status).to_contain_text("and more each month up to 90%")
+        save = game.save()
+        assert save["familyDoctors"]["arePaid"] is True, save["familyDoctors"]
+        assert save["familyDoctors"]["share"] > 0, save["familyDoctors"]
+        game.load(save)
+        expect(doctors).to_have_value("paid")
+
+
+def check_street_trees() -> None:
+    """The city plants trees along streets, and the save keeps them."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        trees = page.get_by_test_id("street-trees")
+        status = page.get_by_test_id("street-trees-status")
+        expect(status).to_contain_text("No trees along streets.")
+        assert "streetTrees" not in game.save()
+        trees.select_option("planted")
+        expect(page.locator("#notification")).to_contain_text("The city plants trees along all streets.")
+        save = game.save()
+        assert save["streetTrees"] == {"arePlanted": True, "grown": 0}, save["streetTrees"]
+        game.load(save)
+        expect(trees).to_have_value("planted")
+        trees.select_option("none")
+        assert "streetTrees" not in game.save()
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -3083,6 +3161,9 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_street_trees()
+    check_family_doctors()
+    check_community()
     check_step_free()
     check_wells()
     check_park_lights()

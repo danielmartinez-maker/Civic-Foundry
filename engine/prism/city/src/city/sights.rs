@@ -91,8 +91,13 @@ impl City {
 
     pub(super) fn local_heat(&self, cell: usize, reference_temperature: f64) -> LocalHeat {
         let is_developed = |near| self.is_built_on(near) || self.roads.cells()[near].is_some();
-        self.world
-            .heat_at(cell, reference_temperature, is_developed)
+        let mut heat = self
+            .world
+            .heat_at(cell, reference_temperature, is_developed);
+        let shade = self.shade_of_now(cell);
+        heat.cover_offset -= shade;
+        heat.air_temperature -= shade;
+        heat
     }
 
     pub fn green_corridor(&self, cell: usize) -> GreenCorridor {

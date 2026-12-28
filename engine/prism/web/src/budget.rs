@@ -2,6 +2,7 @@
 
 use std::str::FromStr;
 
+use prism_city::community::SUPPORTS;
 use prism_city::evictions::Rule;
 use prism_city::flood_insurance::Cover;
 use prism_city::inspections::Visits;
@@ -17,10 +18,11 @@ use prism_domain::flu::Distance;
 use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
-    advertising, apprentices, bonds, budget, counselors, credit_history, crowds, culture,
-    deadlines, elections, emission_tax, family_allowance, flu, groundwater, hearings, inspections,
-    justice, minimum_wage, park_lights, pensions, profit_tax, recruiting, rescue, room_tax,
-    seasons, sewage, specialties, step_free, subsidies, tariffs, water,
+    advertising, apprentices, bonds, budget, community, counselors, credit_history, crowds,
+    culture, deadlines, elections, emission_tax, family_allowance, family_doctors, flu,
+    groundwater, hearings, inspections, justice, minimum_wage, park_lights, pensions, profit_tax,
+    recruiting, rescue, room_tax, seasons, sewage, specialties, step_free, street_trees, subsidies,
+    tariffs, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -216,6 +218,11 @@ impl App {
         );
         let has_meals = self.city.school_attendance().has_meals();
         page::set_value("[data-meals]", if has_meals { OFFERED } else { "none" });
+        let has_buses = self.city.school_attendance().has_buses();
+        page::set_value(
+            "[data-school-buses]",
+            if has_buses { OFFERED } else { "none" },
+        );
         page::set_value("[data-sentence]", justice::choice(&self.city));
         let is_offered = self.city.long_illness().has_checkups();
         page::set_value("[data-checkups]", if is_offered { OFFERED } else { "none" });
@@ -228,8 +235,20 @@ impl App {
         let is_strict = self.city.reconstruction().strict_since().is_some();
         let code = if is_strict { "strict" } else { "none" };
         page::set_value("[data-building-code]", code);
+        let support = self.city.community().support();
+        page::set_value("[data-community]", community::name(support));
+        let are_paid = self.city.family_doctors().are_paid();
+        page::set_value(
+            "[data-family-doctors]",
+            if are_paid { "paid" } else { "none" },
+        );
         let is_built = self.city.step_free().is_built();
         page::set_value("[data-step-free]", if is_built { "built" } else { "none" });
+        let are_planted = self.city.street_trees().are_planted();
+        page::set_value(
+            "[data-street-trees]",
+            if are_planted { "planted" } else { "none" },
+        );
         let are_held = self.city.hearings().are_held();
         page::set_value("[data-hearings]", if are_held { "held" } else { "none" });
         let reach = self.city.advertising().reach();
@@ -543,6 +562,8 @@ impl App {
             self.run_laboratory(field);
         } else if field.has_attribute("data-vaccinations") {
             self.set_vaccinations(field);
+        } else if field.has_attribute("data-school-buses") {
+            self.run_school_buses(field);
         } else if field.has_attribute("data-meals") {
             self.set_meals(field);
         } else if field.has_attribute("data-sentence") {
@@ -557,6 +578,8 @@ impl App {
             self.drill_wells(field);
         } else if field.has_attribute("data-step-free") {
             self.build_step_free(field);
+        } else if field.has_attribute("data-street-trees") {
+            self.plant_street_trees(field);
         } else if field.has_attribute("data-hearings") {
             self.hold_hearings(field);
         } else if field.has_attribute("data-winter-market") {
@@ -567,6 +590,10 @@ impl App {
             self.limit_rooms(field);
         } else if field.has_attribute("data-culture") {
             self.fund_culture(field);
+        } else if field.has_attribute("data-community") {
+            self.support_groups(field);
+        } else if field.has_attribute("data-family-doctors") {
+            self.pay_family_doctors(field);
         } else if field.has_attribute("data-counselors") {
             self.pay_counselors(field);
         } else if field.has_attribute("data-auditors") {
@@ -753,6 +780,19 @@ impl App {
         self.say(text, Mood::Good);
     }
 
+    fn run_school_buses(&mut self, field: &Element) {
+        let has_buses = page::value_of(field) == OFFERED;
+        self.city.run_school_buses(has_buses);
+        self.edited();
+        self.show_mood();
+        let text = if has_buses {
+            "Buses bring all pupils to school."
+        } else {
+            "The city no longer runs school buses."
+        };
+        self.say(text, Mood::Good);
+    }
+
     fn set_meals(&mut self, field: &Element) {
         let offered = page::value_of(field) == OFFERED;
         self.city.offer_meals(offered);
@@ -808,6 +848,14 @@ impl App {
         self.say(step_free::chosen(is_built), Mood::Good);
     }
 
+    fn plant_street_trees(&mut self, field: &Element) {
+        let are_planted = page::value_of(field) == "planted";
+        self.city.plant_street_trees(are_planted);
+        self.edited();
+        self.show_mood();
+        self.say(street_trees::chosen(are_planted), Mood::Good);
+    }
+
     fn hold_hearings(&mut self, field: &Element) {
         let are_held = page::value_of(field) == "held";
         self.city.hold_hearings(are_held);
@@ -854,6 +902,26 @@ impl App {
         self.edited();
         self.show_mood();
         self.say(culture::chosen(funding), Mood::Good);
+    }
+
+    fn support_groups(&mut self, field: &Element) {
+        let value = page::value_of(field);
+        let mut all = SUPPORTS.into_iter();
+        let Some(support) = all.find(|&it| community::name(it) == value) else {
+            return;
+        };
+        self.city.support_groups(support);
+        self.edited();
+        self.show_mood();
+        self.say(community::chosen(support), Mood::Good);
+    }
+
+    fn pay_family_doctors(&mut self, field: &Element) {
+        let are_paid = page::value_of(field) == "paid";
+        self.city.pay_family_doctors(are_paid);
+        self.edited();
+        self.show_mood();
+        self.say(family_doctors::chosen(are_paid), Mood::Good);
     }
 
     fn pay_counselors(&mut self, field: &Element) {

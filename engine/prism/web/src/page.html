@@ -153,6 +153,8 @@
           </label>
           <p data-campaign-offer data-testid="campaign-offer"></p>
           <button class="action-btn" type="button" data-action="start-campaign">Start campaign</button>
+          <p data-promise-offer data-testid="promise-offer"></p>
+          <button class="action-btn" type="button" data-action="give-promise">Promise to improve it</button>
         </section>
         <section class="economy-summary" aria-label="Referendum" data-referendum data-testid="referendum"><h3>Referendum</h3>
           <p class="legend">After a lost election, ask voters to allow what the council forbids. It takes more yes than no, and lasts until the next election. People who miss services say yes more, and fewer do the more you ask for.</p>
@@ -227,6 +229,17 @@
             </select>
           </label>
           <p class="legend" data-park-lights-status data-testid="park-lights-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Trees along streets"><h3>Trees along streets</h3>
+          <p class="legend">Trees clean the air and give shade. They grow slowly, and die slowly without care.</p>
+          <label class="field-row">
+            <span>Trees</span>
+            <select data-street-trees data-testid="street-trees">
+              <option value="none" selected>None</option>
+              <option value="planted">Along all streets</option>
+            </select>
+          </label>
+          <p class="legend" data-street-trees-status data-testid="street-trees-status"></p>
         </section>
         <section class="economy-summary" aria-label="Ramps and lifts"><h3>Ramps and lifts</h3>
           <p class="legend">With ramps, lifts and low curbs, more people who cannot use steps get to work.</p>
@@ -432,6 +445,14 @@
             </select>
           </label>
           <p class="legend" data-meals-status data-testid="meals-status"></p>
+          <label class="field-row">
+            <span>Buses</span>
+            <select data-school-buses data-testid="school-buses">
+              <option value="none" selected>None</option>
+              <option value="offered">To all schools</option>
+            </select>
+          </label>
+          <p class="legend" data-buses-status data-testid="buses-status"></p>
         </section>
         <section class="economy-summary" aria-label="Justice"><h3>Justice</h3>
           <p class="legend">The police catch somebody in half of all crimes to which they come in time. What follows decides how much crime there is later.</p>
@@ -457,6 +478,17 @@
             </select>
           </label>
           <p class="legend" data-checkups-status data-testid="checkups-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Family doctors"><h3>Family doctors</h3>
+          <p class="legend">They treat many patients themselves, so that clinics and hospitals have room for the others.</p>
+          <label class="field-row">
+            <span>Doctors</span>
+            <select data-family-doctors data-testid="family-doctors">
+              <option value="none" selected>Not paid</option>
+              <option value="paid">Paid by the city</option>
+            </select>
+          </label>
+          <p class="legend" data-doctors-status data-testid="doctors-status"></p>
         </section>
         <section class="economy-summary" aria-label="Culture"><h3>Culture and traditions</h3>
           <p class="legend">Clubs, choirs and theater groups bring people of a district together.</p>
@@ -485,6 +517,18 @@
             </select>
           </label>
           <p class="legend" data-counselors-status data-testid="counselors-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Groups of neighbors"><h3>Groups of neighbors</h3>
+          <p class="legend">Clubs and groups of neighbors help each other, so that money and debts weigh less on people.</p>
+          <label class="field-row">
+            <span>Groups</span>
+            <select data-community data-testid="community">
+              <option value="none" selected>No help</option>
+              <option value="rooms">Free rooms</option>
+              <option value="staff">Rooms and staff</option>
+            </select>
+          </label>
+          <p class="legend" data-community-status data-testid="community-status"></p>
         </section>
         <details class="panel-section">
           <summary data-testid="climate-scenario-toggle">Climate scenario</summary>

@@ -40,7 +40,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 81] = [
+const EDITS: [(&str, Edit); 85] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -69,6 +69,8 @@ const EDITS: [(&str, Edit); 81] = [
     ("family allowance", support_families),
     ("checkups", offer_checkups),
     ("counselors", pay_counselors),
+    ("family doctors", pay_family_doctors),
+    ("groups", support_groups),
     ("hearings", hold_hearings),
     ("research", fund_research),
     ("winter market", hold_winter_market),
@@ -80,12 +82,14 @@ const EDITS: [(&str, Edit); 81] = [
     ("refinancing", refinance),
     ("apprentices", pay_for_apprentices),
     ("wells", drill_wells),
+    ("street trees", plant_street_trees),
     ("room limit", limit_rooms),
     ("bargain", bargain),
     ("advertising", advertise),
     ("laboratory", run_laboratory),
     ("sentence", choose_sentence),
     ("meals", offer_meals),
+    ("school buses", run_school_buses),
     ("subsidies", support_firms),
     ("emission-tax", tax_emissions),
     ("distance", keep_distance),
@@ -415,6 +419,11 @@ fn support_firms(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcom
     })
 }
 
+fn run_school_buses(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.run_school_buses(random.next_below(2) == 0);
+    Ok(())
+}
+
 fn offer_meals(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     city.offer_meals(random.next_below(2) == 0);
     Ok(())
@@ -423,6 +432,17 @@ fn offer_meals(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome 
 fn choose_sentence(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let sentences = [Sentence::Warning, Sentence::Prison, Sentence::Training];
     city.choose_sentence(sentences[random.next_below(3)]);
+    Ok(())
+}
+
+fn support_groups(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let supports = prism_city::community::SUPPORTS;
+    city.support_groups(supports[random.next_below(3)]);
+    Ok(())
+}
+
+fn pay_family_doctors(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.pay_family_doctors(random.next_below(2) == 0);
     Ok(())
 }
 
@@ -518,6 +538,11 @@ fn drill_wells(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
 
 fn build_step_free(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
     city.build_step_free(!city.step_free().is_built());
+    Ok(())
+}
+
+fn plant_street_trees(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.plant_street_trees(random.next_below(3) != 0);
     Ok(())
 }
 

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use prism_domain::flu::Distance;
 
 use super::City;
-use crate::attendance::{Absence, Attendance, Home, MEALS_COST};
+use crate::attendance::{Absence, Attendance, BUSES_COST, Home, MEALS_COST};
 
 impl City {
     pub fn school_attendance(&self) -> &Attendance {
@@ -33,6 +33,17 @@ impl City {
     /// What meals cost in a month with the pupils of now.
     pub fn meals_cost(&self) -> f64 {
         self.schooling().enrolled * MEALS_COST
+    }
+
+    /// Runs school buses from now on, or no longer. Pupils get to school faster from the
+    /// next round of the services on.
+    pub fn run_school_buses(&mut self, has_buses: bool) {
+        self.school_attendance.run_buses(has_buses);
+    }
+
+    /// What buses cost in a month with the pupils of now.
+    pub fn school_buses_cost(&self) -> f64 {
+        self.schooling().enrolled * BUSES_COST
     }
 
     /// The end of a month.
@@ -114,14 +125,38 @@ mod tests {
     }
 
     #[test]
+    fn buses_shorten_the_way_to_school() {
+        let mut city = town(600);
+        let mut other = city.clone();
+        city.run_school_buses(true);
+        pass(&mut city, 10);
+        pass(&mut other, 10);
+        let [with, without] = [&city, &other].map(|it| *it.schooling());
+        assert!(without.average_ticks > 0.0);
+        assert!(with.average_ticks < without.average_ticks * 0.6);
+        assert!(with.quality > without.quality);
+        let schools = |city: &City| {
+            let quality = city.quality.values();
+            quality.fold(0.0, |sum, it| sum + it.education_access)
+        };
+        assert!(schools(&city) > schools(&other));
+        let owed = city.school_attendance().owed();
+        city.follow_attendance();
+        let more = city.school_attendance().owed() - owed;
+        assert!((more - city.school_buses_cost()).abs() < 1e-9 && more > 0.0);
+    }
+
+    #[test]
     fn a_loaded_city_has_the_same_pupils() {
         let empty = City::starter().ok().unwrap();
         assert!(empty.saved().city.attendance.is_none());
         let mut city = town(20);
         city.offer_meals(true);
+        city.run_school_buses(true);
         pass(&mut city, 120);
         let save = serde_json::to_value(city.saved()).unwrap();
         assert_eq!(save["attendance"]["meals"], true);
+        assert_eq!(save["attendance"]["buses"], true);
         let load = |save: &serde_json::Value| City::load(save.to_string().as_bytes());
         let mut loaded = load(&save).ok().unwrap();
         pass(&mut city, 120);

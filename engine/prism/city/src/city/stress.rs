@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::City;
+use crate::community::worries;
 use crate::homes::Home;
 use crate::households::{members, size};
 use crate::opinion::with_work;
@@ -51,6 +52,7 @@ impl City {
             1.0 - self.person_accessibility(),
         );
         let debts = self.households.debts().map(|it| it.3 / 100.0);
+        let alone = worries(self.community().members());
         let groups = self.households.wealth(employment, self.incomes());
         for ((home, kind, households, income, savings), owed) in groups.zip(debts) {
             let cell = home.address.cell;
@@ -84,8 +86,8 @@ impl City {
             );
             let works = who.youths + who.adults > 0.0;
             let strains = [
-                money(income - cost, needs(size(kind)), savings, cost),
-                debt(owed, cost),
+                alone * money(income - cost, needs(size(kind)), savings, cost),
+                alone * debt(owed, cost),
                 if works { jobless } else { 0.0 },
                 // Pensioners do not have to go anywhere each day.
                 if works { stuck } else { stuck / 2.0 },
@@ -105,10 +107,11 @@ impl City {
     }
 
     /// How many residents clinics have to be ready for. Those under stress and the ill count
-    /// more.
+    /// more, and those whom a family doctor treats do not count.
     pub(super) fn future_patients(&self) -> u64 {
         let stressed = self.stress().0.stressed_people;
-        (self.population + stressed * MORE_PATIENTS + self.extra_patients()) as u64
+        let all = self.population + stressed * MORE_PATIENTS + self.extra_patients();
+        (all * self.family_doctors().left()) as u64
     }
 }
 

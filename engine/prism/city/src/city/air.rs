@@ -7,6 +7,7 @@ use crate::air::{Air, BAD, Dirt, Layer, PER_DEPOT, PER_JOB, PER_UNIT, PER_VEHICL
 use crate::economy::firms::is_manufacturer;
 use crate::renewables::Source;
 use crate::services::ServiceKind;
+use crate::street_trees::GREEN;
 use crate::utilities::UtilityKind;
 
 /// Who breathes which air.
@@ -28,6 +29,11 @@ impl City {
 
     /// The air everywhere now.
     pub fn air(&self) -> Air {
+        self.air_with_trees(self.street_trees().grown())
+    }
+
+    /// The same if trees along streets were that far.
+    pub fn air_with_trees(&self, grown: f64) -> Air {
         let grid = &self.world.terrain().grid;
         let empty = || Layer::new(grid.width, grid.height);
         let [mut factories, mut stations, mut traffic, mut waste] = [(); 4].map(|()| empty());
@@ -66,6 +72,8 @@ impl City {
             let is_used = self.roads.cells()[cell].is_some() || self.is_built_on(cell);
             if plants == Vegetation::Forest as u8 && !is_used || self.parks.at(cell).is_some() {
                 green.add(cell, 1.0);
+            } else if grown > 0.0 && self.has_room_for_trees(cell) {
+                green.add(cell, GREEN * grown);
             }
         }
         Air::of([factories, stations, traffic, waste], green, self.wind())

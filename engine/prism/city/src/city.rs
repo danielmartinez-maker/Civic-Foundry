@@ -39,6 +39,7 @@ use crate::carbon::{Carbon, InvalidCarbon};
 use crate::casualties::{Casualties, InvalidCasualties};
 use crate::chronicle::{Chronicle, InvalidChronicle};
 use crate::college::{InvalidTraining, Training};
+use crate::community::{Community, InvalidCommunity};
 use crate::congestion::TrafficReport;
 use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
 use crate::counselors::{Counselors, InvalidCounselors};
@@ -59,6 +60,7 @@ use crate::emergencies::EmergencyKind;
 use crate::emission_tax::{EmissionTax, InvalidEmissionTax};
 use crate::evictions::{Evictions, InvalidEvictions};
 use crate::family_allowance::{FamilyAllowance, InvalidFamilyAllowance};
+use crate::family_doctors::{FamilyDoctors, InvalidFamilyDoctors};
 use crate::festivals::{Festivals, InvalidFestivals};
 use crate::field_services::{FieldServices, InvalidFieldServices, Places};
 use crate::flood_insurance::{FloodInsurance, InvalidFloodInsurance};
@@ -98,6 +100,7 @@ use crate::policy::{InvalidPolicy, Policy};
 use crate::power::{BuildingRating, rate};
 use crate::press::{InvalidPress, Press};
 use crate::profit_tax::{InvalidProfitTax, ProfitTax};
+use crate::promises::{InvalidPromise, Promise};
 use crate::property::units::Units;
 use crate::property::{InvalidProperty, Property};
 use crate::protests::{InvalidProtests, Protests};
@@ -127,6 +130,7 @@ use crate::specialties::{InvalidSpecialties, Specialties};
 use crate::stadium::{InvalidStadium, Stadium};
 use crate::step_free::{InvalidStepFree, StepFree};
 use crate::storms::{InvalidStormCrews, StormCrews};
+use crate::street_trees::{InvalidStreetTrees, StreetTrees};
 use crate::stress::Stress;
 use crate::subsidies::{InvalidSubsidies, Subsidies};
 use crate::taxes::{Comparison, InvalidRate, TaxRefusal, Taxes};
@@ -162,6 +166,7 @@ mod carbon;
 mod casualties;
 mod chronicle;
 mod college;
+mod community;
 mod compensation;
 mod counselors;
 mod credit_history;
@@ -176,6 +181,7 @@ mod elections;
 mod emission_tax;
 mod evictions;
 mod family_allowance;
+mod family_doctors;
 mod festivals;
 mod flood_insurance;
 mod floods;
@@ -207,6 +213,7 @@ pub mod persons;
 mod petitions;
 mod press;
 mod profit_tax;
+mod promises;
 mod property;
 mod protests;
 mod public_homes;
@@ -230,6 +237,7 @@ mod specialties;
 mod stadium;
 mod step_free;
 mod storms;
+mod street_trees;
 pub mod streets;
 mod stress;
 mod subsidies;
@@ -418,6 +426,14 @@ pub enum CityError {
     Groundwater = 79,
     /// More ramps and lifts than there can be, or a field that says nothing.
     StepFree = 80,
+    /// More members of groups than there can be, or a field that says nothing.
+    Community = 81,
+    /// More residents with a family doctor than there can be, or a field that says nothing.
+    FamilyDoctors = 82,
+    /// A promise that the mayor cannot have given.
+    Promise = 83,
+    /// More trees along streets than there can be, or a field that says nothing.
+    StreetTrees = 84,
 }
 
 impl From<P2AError> for CityError {
@@ -840,6 +856,30 @@ impl From<InvalidStepFree> for CityError {
     }
 }
 
+impl From<InvalidCommunity> for CityError {
+    fn from(_: InvalidCommunity) -> Self {
+        Self::Community
+    }
+}
+
+impl From<InvalidFamilyDoctors> for CityError {
+    fn from(_: InvalidFamilyDoctors) -> Self {
+        Self::FamilyDoctors
+    }
+}
+
+impl From<InvalidPromise> for CityError {
+    fn from(_: InvalidPromise) -> Self {
+        Self::Promise
+    }
+}
+
+impl From<InvalidStreetTrees> for CityError {
+    fn from(_: InvalidStreetTrees) -> Self {
+        Self::StreetTrees
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1147,6 +1187,10 @@ pub struct City {
     culture: Culture,
     credit_history: CreditHistory,
     advertising: Advertising,
+    street_trees: StreetTrees,
+    promise: Option<Promise>,
+    family_doctors: FamilyDoctors,
+    community: Community,
     step_free: StepFree,
     groundwater: Groundwater,
     deadlines: Deadlines,
@@ -1549,6 +1593,10 @@ impl City {
             culture,
             credit_history: CreditHistory::load(saved.credit_history)?,
             advertising: Advertising::load(saved.advertising)?,
+            street_trees: StreetTrees::load(saved.street_trees)?,
+            promise: crate::promises::load(saved.promise, tick)?,
+            family_doctors: FamilyDoctors::load(saved.family_doctors)?,
+            community: Community::load(saved.community)?,
             step_free: StepFree::load(saved.step_free)?,
             groundwater: Groundwater::load(saved.groundwater)?,
             deadlines: Deadlines::load(saved.deadlines)?,
@@ -2039,8 +2087,17 @@ impl City {
         outcomes: &CallOutcomes,
     ) -> ServiceReview {
         let streets = self.streets();
-        let access = access(streets, &self.services, sites, &needs, &waste, open_calls);
-        let (schooling, classes) = schooling(streets, &self.services, sites, &needs);
+        let to_school = self.school_attendance.way_to_school();
+        let access = access(
+            streets,
+            &self.services,
+            sites,
+            &needs,
+            &waste,
+            open_calls,
+            to_school,
+        );
+        let (schooling, classes) = schooling(streets, &self.services, sites, &needs, to_school);
         self.schooling = schooling;
         self.classes = Some(classes);
         let neighborhoods = neighborhoods(sites, &access, outcomes, waste);
@@ -2528,6 +2585,9 @@ impl City {
                 + self.long_illness.settle()
                 + self.counselors.settle()
                 + self.hearings.settle()
+                + self.settle_street_trees()
+                + self.settle_family_doctors()
+                + self.settle_groups()
                 + self.settle_step_free()
                 + self.settle_groundwater()
                 + self.deadlines.settle()
@@ -2667,12 +2727,12 @@ impl City {
                     .heat_at(cell, weather.reference_temperature, |near| {
                         is_used(near) || self.roads.cells()[near].is_some()
                     });
+                let celsius = heat.air_temperature - self.shade_of_now(cell);
                 let definition = building.definition;
                 Consumer {
                     cell,
                     definition,
-                    power_demand: definition.power_demand
-                        + cooling_demand(definition, heat.air_temperature),
+                    power_demand: definition.power_demand + cooling_demand(definition, celsius),
                     water_demand: if self.is_saving_water {
                         thrifty(definition.water_demand as u64)
                     } else {

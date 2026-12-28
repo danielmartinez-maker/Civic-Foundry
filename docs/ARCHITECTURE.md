@@ -613,6 +613,26 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 The college in `Training` has a fee. `City` works out who still wants to come, and the settlement gets the upkeep less the fees. See [Tuition fees](EDU02_TUITION.md).
 
+## Trees along streets (PUB-01)
+
+`StreetTrees` in `engine/prism/city/src/street_trees.rs` owns whether the city cares for them and how far they are. `City::air` and `City::local_heat` read it; streets stay with `Roads`. See [Trees along streets](PUB01_STREET_TREES.md).
+
+## Promises before elections (POL-08)
+
+`City::promise` is the one promise of the mayor; its rules are in `engine/prism/city/src/promises.rs`. It is reviewed at the end of each month, before elections, and `opinion_among` adds what it wins or loses to the votes. How satisfied residents are never depends on it. See [Promises before elections](POL08_PROMISES.md).
+
+## Family doctors (HLT-01)
+
+`FamilyDoctors` in `engine/prism/city/src/family_doctors.rs` owns whether the city pays them and the share of residents who have one. `City::future_patients` sends fewer patients to clinics by it; beds and waiting stay with `Patients`. See [Family doctors](HLT01_FAMILY_DOCTORS.md).
+
+## School buses (EDU-06)
+
+`Attendance` in `engine/prism/city/src/attendance.rs` owns whether there are school buses, and the bill for them. `coverage::access` and `coverage::schooling` get from it how long the way to school takes. See [School buses](EDU06_SCHOOL_BUSES.md).
+
+## Groups of neighbors (SOC-06)
+
+`Community` in `engine/prism/city/src/community.rs` owns how the city helps groups and the share of residents in one. `City::stress_with` lowers what money and debts weigh by it, and members join more slowly the more households are under stress. See [Groups of neighbors](SOC06_COMMUNITY.md).
+
 ## Building code (RSK-03)
 
 `Reconstruction` in `engine/prism/city/src/reconstruction.rs` owns since when new buildings have to be stronger. `City::check_new_buildings` notes those that were planned since then once they open, and `LotConditions::with_code` makes building dearer. See [Building code](RSK03_BUILDING_CODE.md).
