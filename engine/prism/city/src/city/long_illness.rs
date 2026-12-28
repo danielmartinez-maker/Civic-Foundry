@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use super::City;
 use crate::households::members;
-use crate::long_illness::{Home, LongIllness, MORE_VISITS, Patients};
+use crate::long_illness::{Home, LongIllness, MEDICINES_PRICE, Patients};
 use crate::stress::Stress;
 
 impl City {
@@ -36,6 +36,25 @@ impl City {
         homes.iter().fold(0.0, |sum, it| sum + it.checkups_cost())
     }
 
+    /// Has the city pay for medicines of the ill from now on, or no longer.
+    pub fn pay_medicines(&mut self, are_paid: bool) {
+        self.long_illness.pay_medicines(are_paid);
+    }
+
+    /// What medicines cost in a month, with the ill of now.
+    pub fn medicines_cost(&self) -> f64 {
+        self.patients().ill * MEDICINES_PRICE
+    }
+
+    /// How the ill do with or without free medicines, and how many more patients they are.
+    pub fn patients_with(&self, has_medicines: bool) -> (Patients, f64) {
+        let mut illness = self.long_illness.clone();
+        illness.pay_medicines(has_medicines);
+        let all = illness.report(&self.homes_of_patients());
+        let more = all.ill * illness.more_visits();
+        (all, more)
+    }
+
     /// The end of a month.
     pub(super) fn follow_illness(&mut self) {
         let homes = self.homes_of_patients();
@@ -44,7 +63,8 @@ impl City {
 
     /// How many patients the ill are on top of what others need.
     pub(super) fn extra_patients(&self, stress: &BTreeMap<usize, Stress>) -> f64 {
-        self.long_illness.report(&self.homes_with(stress)).ill * MORE_VISITS
+        let ill = self.long_illness.report(&self.homes_with(stress)).ill;
+        ill * self.long_illness.more_visits()
     }
 
     /// In the order of their cells.
@@ -86,6 +106,7 @@ impl City {
 mod tests {
     use super::*;
     use crate::city::CityError;
+    use crate::long_illness::MORE_VISITS;
     use crate::long_illness::USUAL;
 
     fn town(ticks: u64) -> City {
@@ -171,5 +192,30 @@ mod tests {
             it["buildings"].as_array_mut().unwrap().push(first);
         };
         assert_eq!(refused(&twice), wrong);
+    }
+
+    #[test]
+    fn free_medicines_leave_clinics_more_room_and_are_saved() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..150 {
+            city.step().unwrap();
+        }
+        let text = |city: &City| serde_json::to_string(&city.saved()).unwrap();
+        assert!(!text(&city).contains("\"medicines\""));
+        let ((before, visits), (after, fewer)) =
+            (city.patients_with(false), city.patients_with(true));
+        assert_eq!(visits, city.extra_patients(&city.stress().1));
+        assert!(after.controlled > before.controlled && after.ill == before.ill);
+        city.pay_medicines(true);
+        assert_eq!(city.extra_patients(&city.stress().1), fewer);
+        assert!(fewer < visits && city.medicines_cost() > 0.0);
+        let mut loaded = City::load(text(&city).as_bytes()).ok().unwrap();
+        assert!(loaded.long_illness().has_medicines());
+        for city in [&mut city, &mut loaded] {
+            for _ in 0..130 {
+                city.step().unwrap();
+            }
+        }
+        assert_eq!(text(&loaded), text(&city));
     }
 }

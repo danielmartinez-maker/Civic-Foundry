@@ -29,6 +29,15 @@ pub struct CreditHistory {
     paid_months: u32,
 }
 
+/// What lenders ask of a city that they know.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Terms {
+    /// What they add to the rate of a new bond.
+    pub premium: f64,
+    /// How much the city can owe compared with one that nobody knows.
+    pub limit: f64,
+}
+
 /// From the least trust that has a rating.
 const RATINGS: [(f64, &str); 6] = [
     (0.85, "AAA"),
@@ -86,6 +95,13 @@ impl CreditHistory {
     /// How much the city can owe compared with one that nobody knows.
     pub fn limit(&self) -> f64 {
         1.0 + LIMIT * self.trust
+    }
+
+    pub(crate) fn terms(&self) -> Terms {
+        Terms {
+            premium: self.premium(),
+            limit: self.limit(),
+        }
     }
 
     /// The end of a month. A city without bills shows nothing.

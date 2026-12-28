@@ -613,6 +613,26 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 The college in `Training` has a fee. `City` works out who still wants to come, and the settlement gets the upkeep less the fees. See [Tuition fees](EDU02_TUITION.md).
 
+## A warmer climate (ENV-07)
+
+`Fate` in `engine/prism/city/src/weather.rs` decides what comes in which year. It also has how much warmer each year is, which brings more heat waves, droughts, storms and floods. Nothing is saved. See [A warmer climate](ENV07_WARMING.md).
+
+## Scarce goods in the region (ECO-07)
+
+`Shortage` in `engine/prism/city/src/shortages.rs` follows from the fate of the city and the year, and nothing about it is saved. The economy adds its surcharge to what gateways ask for and to the loads that arrive from there. See [Scarce goods](ECO07_SHORTAGES.md).
+
+## Opening hours (LIF-01)
+
+`City` holds until when shops may be open, and `engine/prism/city/src/nightlife.rs` has what that changes. Sales, visitors, crime and stress read it and stay with their owners. See [Opening hours](LIF01_OPENING_HOURS.md).
+
+## Medicines (HLT-04)
+
+`LongIllness` in `engine/prism/city/src/long_illness.rs` owns whether the city pays for medicines, together with check-ups and the bill for both. See [Medicines](HLT04_MEDICINES.md).
+
+## Reserve fund (FIN-02)
+
+`ReserveFund` in `engine/prism/city/src/reserve_fund.rs` owns its size and balance. The city round takes from it before `settle` and pays into it afterwards, always with a posting of the treasury. See [Reserve fund](FIN02_RESERVE_FUND.md).
+
 ## Bad times in the region (REG-05)
 
 `Slump` in `engine/prism/city/src/slumps.rs` follows from the fate of the city and the year, and nothing about it is saved. `City::sales` gives firms, exports and visitors how much people buy of the usual. See [Bad times in the region](REG05_SLUMPS.md).

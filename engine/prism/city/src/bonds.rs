@@ -8,7 +8,7 @@ use prism_domain::compat::city_save::{SavedBond, Settlement};
 use prism_world::js_math::round;
 
 use crate::budget::interest_rate;
-use crate::credit_history::CreditHistory;
+use crate::credit_history::Terms;
 use crate::homes::level_payment;
 use crate::rescue::FORGIVEN;
 
@@ -163,18 +163,18 @@ fn rate_of(
     owed: f64,
     months: u32,
     settlement: &Settlement,
-    history: &CreditHistory,
+    terms: Terms,
 ) -> Result<f64, BondRefusal> {
     let term = TERMS.iter().position(|&it| it == months);
     let term = term.ok_or(BondRefusal::Term)?;
     if settlement.unpaid_operating_cost > 0.0 || settlement.unpaid_debt_service > 0.0 {
         return Err(BondRefusal::MissedPayments);
     }
-    let share = owed / (limit(settlement) * history.limit());
+    let share = owed / (limit(settlement) * terms.limit);
     if share > 1.0 {
         return Err(BondRefusal::Limit);
     }
-    let premiums = TERM_PREMIUMS[term] + FULL_DEBT_PREMIUM * share + history.premium();
+    let premiums = TERM_PREMIUMS[term] + FULL_DEBT_PREMIUM * share + terms.premium;
     Ok(interest_rate(settlement) + premiums)
 }
 
@@ -257,17 +257,17 @@ impl Bonds {
     }
 
     /// What lenders ask for a new bond, after the last settlement.
-    pub fn offer(
+    pub(crate) fn offer(
         &self,
         amount: f64,
         months: u32,
         settlement: &Settlement,
-        history: &CreditHistory,
+        terms: Terms,
     ) -> Result<Offer, BondRefusal> {
         if !(amount >= LEAST && amount.is_finite() && amount.fract() == 0.0) {
             return Err(BondRefusal::Amount);
         }
-        let rate = rate_of(self.owed() + amount, months, settlement, history)?;
+        let rate = rate_of(self.owed() + amount, months, settlement, terms)?;
         if self.list.len() >= MOST_BONDS {
             return Err(BondRefusal::TooMany);
         }
@@ -303,11 +303,11 @@ impl Bonds {
         &self,
         number: u32,
         settlement: &Settlement,
-        history: &CreditHistory,
+        terms: Terms,
     ) -> Result<Refinancing, RefinancingRefusal> {
         let bond = self.list.iter().find(|it| it.number == number);
         let bond = bond.ok_or(RefinancingRefusal::NoBond)?;
-        let rate = rate_of(self.owed(), bond.months, settlement, history);
+        let rate = rate_of(self.owed(), bond.months, settlement, terms);
         let rate = rate.map_err(RefinancingRefusal::Lenders)?;
         let fee = cents(bond.balance * REFINANCING_FEE);
         let less = bond.payment() - Bond { rate, ..*bond }.payment();
@@ -356,6 +356,7 @@ mod tests {
     use super::*;
     use crate::budget::{Bill, settle};
     use crate::city::City;
+    use crate::credit_history::CreditHistory;
     use crate::treasury::Treasury;
 
     /// The books of a city that earns this much each month and owes no bills.
@@ -374,7 +375,12 @@ mod tests {
     fn with(amount: f64, months: u32) -> Bonds {
         let mut bonds = Bonds::default();
         let offer = bonds
-            .offer(amount, months, &earning(1e6), &CreditHistory::default())
+            .offer(
+                amount,
+                months,
+                &earning(1e6),
+                CreditHistory::default().terms(),
+            )
             .unwrap();
         bonds.add(&offer);
         bonds
@@ -428,7 +434,7 @@ mod tests {
             let mut bonds = with(24_000.0, 24);
             for amount in [13_333.0, 17_771.0] {
                 let offer = bonds
-                    .offer(amount, 60, &earning(1e6), &CreditHistory::default())
+                    .offer(amount, 60, &earning(1e6), CreditHistory::default().terms())
                     .unwrap();
                 bonds.add(&offer);
             }
@@ -443,7 +449,12 @@ mod tests {
     fn the_oldest_bond_is_paid_first() {
         let mut bonds = with(24_000.0, 24);
         let offer = bonds
-            .offer(48_000.0, 60, &earning(1e6), &CreditHistory::default())
+            .offer(
+                48_000.0,
+                60,
+                &earning(1e6),
+                CreditHistory::default().terms(),
+            )
             .unwrap();
         bonds.add(&offer);
         let first = bonds.list()[0].payment();
@@ -461,12 +472,12 @@ mod tests {
         assert_eq!(limit(&poor), 50_000.0);
         assert_eq!(limit(&rich), 290_000.0);
         assert_eq!(
-            none.offer(60_000.0, 24, &poor, &CreditHistory::default()),
+            none.offer(60_000.0, 24, &poor, CreditHistory::default().terms()),
             Err(BondRefusal::Limit)
         );
         let rate = |bonds: &Bonds, amount, months| {
             let offer = bonds
-                .offer(amount, months, &rich, &CreditHistory::default())
+                .offer(amount, months, &rich, CreditHistory::default().terms())
                 .unwrap();
             offer.rate
         };
@@ -474,24 +485,24 @@ mod tests {
         assert!(rate(&none, 200_000.0, 24) > rate(&none, 20_000.0, 24));
         let indebted = with(200_000.0, 24);
         assert!(rate(&indebted, 20_000.0, 24) > rate(&none, 20_000.0, 24));
-        let more = indebted.offer(100_000.0, 24, &rich, &CreditHistory::default());
+        let more = indebted.offer(100_000.0, 24, &rich, CreditHistory::default().terms());
         assert_eq!(more, Err(BondRefusal::Limit));
         for amount in [0.0, -1e5, 9_999.0, 10_000.5, f64::NAN, f64::INFINITY] {
-            let result = none.offer(amount, 24, &rich, &CreditHistory::default());
+            let result = none.offer(amount, 24, &rich, CreditHistory::default().terms());
             assert!(result.is_err(), "{amount}");
         }
         assert_eq!(
-            none.offer(2e4, 25, &rich, &CreditHistory::default()),
+            none.offer(2e4, 25, &rich, CreditHistory::default().terms()),
             Err(BondRefusal::Term)
         );
         let mut many = Bonds::default();
         for _ in 0..MOST_BONDS {
             let offer = many
-                .offer(LEAST, 24, &earning(1e6), &CreditHistory::default())
+                .offer(LEAST, 24, &earning(1e6), CreditHistory::default().terms())
                 .unwrap();
             many.add(&offer);
         }
-        let result = many.offer(LEAST, 24, &earning(1e6), &CreditHistory::default());
+        let result = many.offer(LEAST, 24, &earning(1e6), CreditHistory::default().terms());
         assert_eq!(result, Err(BondRefusal::TooMany));
     }
 

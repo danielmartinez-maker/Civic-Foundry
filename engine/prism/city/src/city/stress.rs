@@ -6,6 +6,7 @@ use super::City;
 use crate::community::worries;
 use crate::homes::Home;
 use crate::households::{members, size};
+use crate::nightlife::OpeningHours;
 use crate::opinion::with_work;
 use crate::stress::{MORE_PATIENTS, Stress, debt, money, relief};
 use crate::wealth::needs;
@@ -36,14 +37,18 @@ impl City {
 
     /// Those who live in the same homes, together.
     pub(super) fn stress_at_home(&self) -> BTreeMap<Home, Stress> {
-        self.stress_with(self.counselors.is_paid())
+        self.stress_with(self.counselors.is_paid(), self.opening_hours)
     }
 
-    /// The same if counselors help, or if they do not.
-    pub(super) fn stress_with(&self, has_counselors: bool) -> BTreeMap<Home, Stress> {
+    /// The same if counselors help, or if they do not, and if shops are open that long.
+    pub(super) fn stress_with(
+        &self,
+        has_counselors: bool,
+        hours: OpeningHours,
+    ) -> BTreeMap<Home, Stress> {
         let mut homes: BTreeMap<Home, Stress> = BTreeMap::new();
         let (parks, libraries) = (self.park_access(), self.library_access());
-        let noise = self.noise_everywhere();
+        let (noise, nights) = (self.noise_everywhere(), self.noise_at_night(hours));
         let air = self.air();
         let mut places: BTreeMap<usize, Place> = BTreeMap::new();
         let employment = self.employment_rate();
@@ -71,7 +76,8 @@ impl City {
                         (it.fire_safety + it.police_safety + it.healthcare_access) / 3.0
                     })),
                     schools: missing(quality.map(|it| it.education_access)),
-                    noise: noise.get(&cell).map_or(0.0, |it| it / 100.0),
+                    noise: noise.get(&cell).map_or(0.0, |it| it / 100.0)
+                        + nights.get(&cell).copied().unwrap_or(0.0),
                     air: air.harm(cell),
                     relief: relief(
                         parks.worth_at(self.streets(), cell),

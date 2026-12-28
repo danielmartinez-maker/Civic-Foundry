@@ -47,6 +47,7 @@ use crate::profit_tax::{Forecast, ProfitRate};
 use crate::road_groups::RoadGroups;
 use crate::routes::{Ends, Reach, Route};
 use crate::service_demand::Site;
+use crate::shortages::Surcharges;
 use crate::specialties::Specialties;
 use crate::subsidies::{Outlook, Support};
 use crate::zones::ZoneKind;
@@ -105,6 +106,8 @@ pub struct Surroundings<'a> {
     pub visitor_spending: f64,
     /// How much people buy, of what they usually do.
     pub sales: f64,
+    /// How much more goods from the region cost.
+    pub surcharges: Surcharges,
     /// Everyone who has a home, by building in the order of names.
     pub pools: &'a dyn Fn() -> Vec<Pool>,
     /// Residents who work for the city.
@@ -606,7 +609,8 @@ impl Economy {
     pub fn follow_roads(&mut self, network: &Network, revision: u64) {
         self.find_gateways(network, revision);
         let lost = self.trucks.follow_roads(network);
-        self.end_shipments(lost);
+        // None of them arrived.
+        self.end_shipments(lost, [0.0; 3]);
     }
 
     /// Closes the firm in a building that is gone.
@@ -672,10 +676,10 @@ impl Economy {
             firm.map_or(Bay::None, |firm| unload(firm.cell, &truck_id(truck)))
         };
         let endings = self.trucks.step(around.network, around.costs, tick, arrive);
-        self.end_shipments(endings);
+        self.end_shipments(endings, around.surcharges);
     }
 
-    fn end_shipments(&mut self, endings: Vec<Ending>) {
+    fn end_shipments(&mut self, endings: Vec<Ending>, surcharges: Surcharges) {
         for Ending { shipment, lateness } in endings {
             let Some(lateness) = lateness else {
                 self.return_goods(&shipment);
@@ -687,7 +691,10 @@ impl Economy {
                 quantity,
                 ..
             } = shipment;
-            let value = quantity * price(commodity);
+            let mut value = quantity * price(commodity);
+            if let Partner::Gateway(_) = shipment.from {
+                value *= 1.0 + surcharges[commodity as usize];
+            }
             match shipment.from {
                 Partner::Firm(number) => {
                     if let Some(firm) = self.firms.get_mut(&number) {
@@ -1119,7 +1126,7 @@ impl Economy {
                 continue;
             }
             let mut best: Option<(Offer, Way, f64)> = None;
-            for offer in self.offers(order, &limits, suppliers) {
+            for offer in self.offers(order, &limits, around.surcharges, suppliers) {
                 let starts = frontages
                     .entry(offer.from)
                     .or_insert_with(|| self.doors_of(offer.from, network));
@@ -1158,6 +1165,7 @@ impl Economy {
         &self,
         order: &Order,
         limits: &HashMap<usize, f64>,
+        surcharges: Surcharges,
         suppliers: &SupplierIndex,
     ) -> Vec<Offer> {
         let mut offers = Vec::new();
@@ -1169,7 +1177,11 @@ impl Economy {
             }
             offers.extend(self.gateways.iter().map(|&gateway| {
                 let limit = limits.get(&gateway.cell(self.grid.width));
-                Offer::by_gateway(gateway, limit.copied().unwrap_or(f64::INFINITY))
+                Offer::by_gateway(
+                    gateway,
+                    limit.copied().unwrap_or(f64::INFINITY),
+                    surcharges[order.commodity as usize],
+                )
             }));
         }
         offers.retain(|offer| offer.has(order.quantity));
@@ -1908,6 +1920,7 @@ mod supplier_index_tests {
             population: 0.0,
             visitor_spending: 1.0,
             sales: 1.0,
+            surcharges: [0.0; 3],
             pools: &Vec::new,
             graduates: [0.0; 2],
             civic_staff: 0,
