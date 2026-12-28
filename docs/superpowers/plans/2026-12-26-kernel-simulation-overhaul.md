@@ -87,7 +87,7 @@ Dependency order is strict for Phases 1–4 (identity → journal/scheduler → 
 
 **Acceptance:** Review Focus 3 (40k month, no tick >150 ms native; speed 4 achieved); 10k fixture month spike <150 ms; perf gate red on deliberate regression (proven in PR).
 
-**So far (2026-12-28):** only less work in ticks, with the same cities. No step above is done. What was measured, and what did not help, is in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
+**So far (2026-12-28):** less work in ticks, with the same cities, and homes that send out travelers in ten groups instead of all at once. The groups follow from the tick, so there is no cursor in saves, but cities develop differently, and `futures.txt` was recorded again. This is a change to the plan, which kept futures as they were. Months still take more than 150 ms, and no step above is done as a whole. What was measured, and what did not help, is in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
 
 ### Phase 4 — PER-05: Household agents and person records
 
