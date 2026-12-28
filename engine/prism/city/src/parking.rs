@@ -418,7 +418,8 @@ impl Parking {
         let facilities = &mut self.facilities;
         self.reservations.retain(|vehicle, reservation| {
             let leaves = is_leaving(vehicle, reservation);
-            if let (true, Some(facility)) = (leaves, facilities.get_mut(&reservation.spot)) {
+            // Most stay, and to look up where takes long.
+            if leaves && let Some(facility) = facilities.get_mut(&reservation.spot) {
                 facility.occupied -= 1;
             }
             !leaves

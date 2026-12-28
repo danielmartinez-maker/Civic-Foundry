@@ -87,6 +87,8 @@ Dependency order is strict for Phases 1–4 (identity → journal/scheduler → 
 
 **Acceptance:** Review Focus 3 (40k month, no tick >150 ms native; speed 4 achieved); 10k fixture month spike <150 ms; perf gate red on deliberate regression (proven in PR).
 
+**So far (2026-12-28):** only less work in ticks, with the same cities. No step above is done. What was measured, and what did not help, is in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
+
 ### Phase 4 — PER-05: Household agents and person records
 
 **Goal:** Population is households and persons with identity, age, education, job, school, health, and money; cohorts become derived; migration is a flow.
