@@ -145,6 +145,7 @@ use crate::travel::{InvalidTravel, Travel, TravelReport};
 use crate::treasury::Treasury;
 use crate::upkeep::{Asset, RenewalQuote};
 use crate::utilities::{Consumer, InvalidUtilities, Utilities, UtilityKind};
+use crate::utility_board::{InvalidUtilityBoard, UtilityBoard};
 use crate::water::{self, WaterPass};
 use crate::water_charges::{InvalidWaterCharges, WaterCharges};
 use crate::wealth::{InvalidWealth, WealthYears};
@@ -205,6 +206,7 @@ mod libraries;
 mod long_illness;
 pub mod minimum_wage;
 mod mobility;
+mod neighbors;
 mod nightlife;
 pub mod on_street;
 mod opinion;
@@ -253,6 +255,7 @@ mod tariffs;
 mod tick;
 pub mod transit;
 mod travel;
+mod utility_board;
 mod visitors;
 mod water_charges;
 pub mod wealth;
@@ -444,6 +447,8 @@ pub enum CityError {
     StreetTrees = 84,
     /// A reserve fund of a size that none has, or with an amount that cannot be.
     ReserveFund = 85,
+    /// A board for water and sewage that was founded after now.
+    UtilityBoard = 86,
 }
 
 impl From<P2AError> for CityError {
@@ -896,6 +901,12 @@ impl From<InvalidReserveFund> for CityError {
     }
 }
 
+impl From<InvalidUtilityBoard> for CityError {
+    fn from(_: InvalidUtilityBoard) -> Self {
+        Self::UtilityBoard
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1205,6 +1216,7 @@ pub struct City {
     culture: Culture,
     credit_history: CreditHistory,
     advertising: Advertising,
+    utility_board: UtilityBoard,
     opening_hours: OpeningHours,
     reserve_fund: ReserveFund,
     street_trees: StreetTrees,
@@ -1620,6 +1632,7 @@ impl City {
             culture,
             credit_history: CreditHistory::load(saved.credit_history)?,
             advertising: Advertising::load(saved.advertising)?,
+            utility_board: UtilityBoard::load(saved.utility_board, tick)?,
             opening_hours: saved.opening_hours,
             reserve_fund: ReserveFund::load(saved.reserve_fund)?,
             street_trees: StreetTrees::load(saved.street_trees)?,
@@ -2303,6 +2316,7 @@ impl City {
                 * (1.0 + self.nights().sales),
             sales: self.sales(),
             surcharges: self.surcharges(),
+            neighbors: self.neighbors(),
             pools: &|| pools(&self.residents, &self.buildings, width),
             civic_staff: self.services.resident_staff()
                 + self.libraries.staff()
@@ -2586,7 +2600,7 @@ impl City {
             power: self.supply.power.service_ratio,
             water: self.supply.water.service_ratio,
             waste: self.conditions.waste.service_ratio,
-            tax_rates: self.taxes.rates(),
+            tax_rates: &self.neighbors().felt(self.taxes.rates()),
             person_accessibility: input.person_accessibility,
             homes_quality: self.service_quality(ZoneKind::Residential),
             shops_quality: self.service_quality(ZoneKind::Commercial),
@@ -2660,6 +2674,7 @@ impl City {
         self.conditions.settlement = settlement;
         self.papers.last_settlement = settlement;
         self.fill_reserve_fund();
+        self.set_fair_prices();
         self.check_flood_insurance(&settlement);
         let paid_share = paid_share(&settlement);
         self.set_payment_ratio(paid_share);
@@ -2677,7 +2692,7 @@ impl City {
             service_quality: self.service_quality(ZoneKind::Residential),
             affordability: affordability.affordability_index,
             parks: self.park_access().share(),
-            water_price: self.water_charges.appeal() * self.sewage_charges.appeal(),
+            water_price: self.price_appeal(),
         };
         self.grow(appeal.attractiveness());
         self.price_homes(input.person_accessibility);

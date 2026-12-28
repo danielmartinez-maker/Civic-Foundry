@@ -238,6 +238,7 @@ impl City {
             hearings: self.hearings.saved(),
             research: self.research.saved(),
             culture: self.culture.saved(),
+            utility_board: self.utility_board.saved(),
             opening_hours: self.opening_hours,
             reserve_fund: self.reserve_fund.saved(),
             street_trees: self.street_trees.saved(),

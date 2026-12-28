@@ -2871,6 +2871,45 @@ def check_medicines() -> None:
         assert "medicines" not in game.save()["longIllness"]
 
 
+def check_neighbors() -> None:
+    """Players see what other towns take in taxes, and how the city compares."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-budget").click()
+        neighbors = page.get_by_test_id("neighbors")
+        expect(neighbors).to_contain_text("residents pay as much as there")
+        rate = page.locator('[data-tax="residential"]')
+        rate.fill("14")
+        rate.press("Tab")
+        expect(neighbors).to_contain_text("residents pay more than they would there")
+
+
+def check_utility_board() -> None:
+    """A board sets the prices of water and sewage, and the mayor cannot until later."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-budget").click()
+        board = page.get_by_test_id("utility-board")
+        status = page.get_by_test_id("utility-board-status")
+        expect(status).to_contain_text("You set the prices below.")
+        assert "utilityBoard" not in game.save()
+        board.select_option("board")
+        expect(page.locator("#notification")).to_contain_text("A board sets the prices")
+        expect(status).to_contain_text("The board asks")
+        expect(page.get_by_test_id("water-price")).to_be_disabled()
+        expect(page.get_by_test_id("sewage-price")).to_be_disabled()
+        save = game.save()
+        assert save["utilityBoard"] == save["clock"]["tick"], save["utilityBoard"]
+        board.select_option("mayor")
+        expect(page.locator("#notification")).to_contain_text("The board stays for another 12 months")
+        expect(board).to_have_value("board")
+        save["utilityBoard"] = 0
+        game.load(save)
+        expect(board).to_have_value("board")
+
+
 def check_opening_hours() -> None:
     """Shops may stay open late, and the save keeps the hours."""
     with open_game(start="play-living") as game:
@@ -3268,6 +3307,8 @@ def main() -> None:
     check_leaving()
     check_counselors()
     check_opening_hours()
+    check_utility_board()
+    check_neighbors()
     check_medicines()
     check_reserve_fund()
     check_street_trees()

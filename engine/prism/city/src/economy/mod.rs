@@ -41,6 +41,7 @@ use crate::economy::stocks::{COMMODITIES, Conditions, price, shop_price};
 use crate::economy::trucks::{Bay, Ending, Shipment, Truck, Trucks, shipment_id, truck_id};
 use crate::emission_tax::EmissionRules;
 use crate::homes::{Address, Incomes};
+use crate::neighbors::Neighbors;
 use crate::network::Network;
 use crate::planner::Planner;
 use crate::profit_tax::{Forecast, ProfitRate};
@@ -108,6 +109,8 @@ pub struct Surroundings<'a> {
     pub sales: f64,
     /// How much more goods from the region cost.
     pub surcharges: Surcharges,
+    /// Other towns where firms could open.
+    pub neighbors: Neighbors,
     /// Everyone who has a home, by building in the order of names.
     pub pools: &'a dyn Fn() -> Vec<Pool>,
     /// Residents who work for the city.
@@ -780,7 +783,7 @@ impl Economy {
             },
             accessibility: input.person_accessibility,
             local_demand: local_demand(around.population) * around.visitor_spending * around.sales,
-            tax_rate: input.tax_rate,
+            tax_rate: around.neighbors.felt_by_firms(input.tax_rate),
             profit_tax: around.profit_rate.deterrence(),
             subsidy: 0.0,
             cluster: 0.0,
@@ -1921,6 +1924,7 @@ mod supplier_index_tests {
             visitor_spending: 1.0,
             sales: 1.0,
             surcharges: [0.0; 3],
+            neighbors: Neighbors::at(0, 0),
             pools: &Vec::new,
             graduates: [0.0; 2],
             civic_staff: 0,
