@@ -29,14 +29,20 @@ Before the work of that day, the same cities took 3.33, 29.83 and 89.32 ms, and 
 up to a minute in the larger one. The largest tick there is now one in which some of the drivers look
 for a better way.
 
-On 2026-12-28, on another machine of the same kind, before and after the first part of PRF-07. Milliseconds as above, and the median of the usual tick, which is neither a round nor a month:
+On 2026-12-28, on another machine of the same kind, before and after the first part of PRF-07. Milliseconds as above, and the median of the usual tick, which is neither a round nor a month. Before was measured once, and after twice:
 
 | 81 × 81 cells, 10,000 people | Tick | Round | Month | 500 ticks |
 | --- | --- | --- | --- | --- |
 | Before | 6.08 / 238.40 | 56.50 / 65.47 | 658.51 / 746.62 | 14.85 s |
-| After | 4.82 / 220.69 | 55.92 / 63.49 | 619.03 / 740.84 | 14.16 s |
+| After | 3.69 / 224.09 | 52.13 / 57.06 | 597.95 / 702.57 | 12.79 s |
+| After, again | 3.40 / 217.97 | 50.01 / 58.75 | 621.78 / 699.32 | 12.51 s |
 
-Each tick had looked up where every parked car stands, only to let a few leave. `pace` now also lists how long each system takes. Of those 500 ticks, drivers who look for a better way take 30%, needs for services 13% and journeys 11%. Most of the first and the last is the search for ways. Leaving out streets that are too far from the end on empty roads was tried and did not help, because in full streets the limit of a search is far above that.
+Each tick had looked up where every parked car stands, only to let a few leave, and had put the names of all open calls in order. `pace` now also lists how long each system takes. Of the 500 ticks after, drivers who look for a better way take about 32%, needs for services 14% and journeys 12%.
+
+Two things were tried and left out:
+
+- **Leaving out streets that are too far from the end on empty roads.** It did not help, because in full streets the limit of a search is far above that.
+- **Fifteen small looks for better ways instead of three large ones.** The largest of these ticks fell from about 220 to 90 ms, but 500 ticks took 18.3 instead of about 13 s, as each look first has to foresee where all cars go. Ticks run on a thread of their own, so the time of all ticks matters more here.
 
 The metropolis has no row: with 40,000 people it takes too long to measure in passing. Older results
 were for cities without people, so they cannot be compared.
