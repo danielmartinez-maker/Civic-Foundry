@@ -9,7 +9,7 @@ impl City {
     }
 
     /// Sets who gets money when books are settled next, and how much.
-    pub fn support_firms(&mut self, support: Support) {
+    pub(super) fn do_support_firms(&mut self, support: Support) {
         self.subsidies.choose(support);
     }
 

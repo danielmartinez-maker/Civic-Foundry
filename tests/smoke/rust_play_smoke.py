@@ -1496,8 +1496,12 @@ def check_save_files() -> None:
         expect(menu).to_be_hidden()
         assert game.save() == first
 
-        # What is no city changes nothing.
+        # An opened city has no recording until something is changed.
         open_menu()
+        page.locator('[data-action="download-recording"]').click()
+        expect(note).to_have_text("Nothing was changed yet, so there is nothing to record.")
+
+        # What is no city changes nothing.
         for data, why in [
             (b"", "This save cannot be opened."),
             (b"hello", "This save cannot be opened."),
@@ -1516,6 +1520,36 @@ def check_save_files() -> None:
         assert game.save() != first
         open_menu()
         expect(page.get_by_test_id("slots")).to_have_text("Saved cities (1)")
+
+
+def check_recording() -> None:
+    """What the player did becomes a file with which anyone can play it again."""
+    with open_game() as game:
+        page = game.page
+        game.open_plain(40, 24, seed=6060, funds=2_000_000)
+        start = game.save()
+        tick = start["clock"]["tick"]
+        game.use("road-collector", (0, 12), (39, 12))
+        game.use("zone-residential", (4, 11), (14, 11))
+        game.use("zone-industrial", (28, 11), (36, 11))
+        for x, tool in ((6, "power"), (18, "water"), (30, "landfill")):
+            game.use(tool, (x, 13))
+        game.step(700)
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("k")
+        game.click_cell(8, 13)
+        game.step(80)
+        page.locator('[data-do="menu"]').click()
+        page.get_by_test_id("slots").click()
+        with page.expect_download() as started:
+            page.locator('[data-action="download-recording"]').click()
+        end = tick + 780
+        assert started.value.suggested_filename == f"civic-foundry-recording-tick-{end}.json.gz"
+        recording = json.loads(gzip.decompress(started.value.path().read_bytes()))
+        assert recording["start"] == start
+        ticks = [it["tick"] for it in recording["edits"]]
+        assert ticks[0] == tick and ticks[-1] == tick + 700 and len(ticks) >= 7, ticks
+        assert recording["end"] == end
 
 
 def check_slots() -> None:
@@ -3321,6 +3355,7 @@ def main() -> None:
     check_difficulty()
     check_slots()
     check_save_files()
+    check_recording()
     check_flu()
     check_readings()
     check_closed_panels()

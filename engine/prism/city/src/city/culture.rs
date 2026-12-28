@@ -11,7 +11,7 @@ impl City {
     }
 
     /// Pays so much for clubs, choirs and theater groups from now on.
-    pub fn fund_culture(&mut self, funding: Funding) {
+    pub(super) fn do_fund_culture(&mut self, funding: Funding) {
         self.culture.fund(funding);
     }
 

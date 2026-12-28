@@ -644,7 +644,7 @@ fn add_line(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
         TransitMode::Metro,
     ];
     let mode = pick(random, &modes).ok_or("no mode")?;
-    let line = city.transit_mut().create_line(mode, "Line & <more>");
+    let line = city.create_line(mode, "Line & <more>");
     let line = line.ok_or("no number left")?;
     let stops: Vec<_> = city.transit().stops().keys().copied().collect();
     for _ in 0..3 {

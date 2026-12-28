@@ -11,7 +11,7 @@ impl City {
     }
 
     /// Decides whether the city pays auditors.
-    pub fn pay_auditors(&mut self, is_paid: bool) {
+    pub(super) fn do_pay_auditors(&mut self, is_paid: bool) {
         self.oversight.pay_auditors(is_paid);
     }
 
@@ -46,14 +46,14 @@ impl City {
     }
 
     /// The mayor admits that money is gone. Returns what comes back.
-    pub fn admit_fraud(&mut self) -> Result<f64, NothingToSay> {
+    pub(super) fn do_admit_fraud(&mut self) -> Result<f64, NothingToSay> {
         let returned = self.oversight.admit(self.tick)?;
         self.bring_back(returned);
         Ok(returned)
     }
 
     /// The mayor says that no money is gone.
-    pub fn deny_fraud(&mut self) -> Result<(), NothingToSay> {
+    pub(super) fn do_deny_fraud(&mut self) -> Result<(), NothingToSay> {
         self.oversight.deny()
     }
 

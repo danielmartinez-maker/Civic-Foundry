@@ -43,7 +43,7 @@ impl City {
     }
 
     /// Builds one at these coordinates and pays for it.
-    pub fn place_library(&mut self, x: f64, y: f64) -> Result<(), PlaceRefusal> {
+    pub(super) fn do_place_library(&mut self, x: f64, y: f64) -> Result<(), PlaceRefusal> {
         let cell = self.free_cell(x, y)?;
         self.treasury
             .try_debit(CONSTRUCTION_COST, format!("Build {LABEL}"))
@@ -53,7 +53,11 @@ impl City {
     }
 
     /// Changes how long the library in a cell is open.
-    pub fn set_library_hours(&mut self, cell: usize, hours: Hours) -> Result<(), NoLibrary> {
+    pub(super) fn do_set_library_hours(
+        &mut self,
+        cell: usize,
+        hours: Hours,
+    ) -> Result<(), NoLibrary> {
         self.libraries.set_hours(cell, hours)
     }
 

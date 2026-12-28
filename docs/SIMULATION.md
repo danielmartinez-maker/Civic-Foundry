@@ -2,17 +2,16 @@
 
 ## Deterministic execution
 
-`SimulationCore` remains the gameplay facade and advances through the deterministic `SimulationKernel`. The kernel owns the shared clock, command ordering, system scheduling, invariant execution, diagnostic events, and named RNG streams.
+`City::step` in `engine/prism/city/src/city/tick.rs` lets one tick pass. It goes through the table `City::SYSTEMS` from top to bottom. Each system has a name and runs at one of these times:
 
-Inherited city systems continue to use their established cadences. At a high level:
+- every tick: streets, services, calls and crews, the economy, journeys, traffic and building sites;
+- every round (10 ticks): needs for services, developers, visitors, renovations, water and sewage, breakdowns, floods and earthquakes;
+- every month (50 ticks): the budget and moves, wear of buildings, property, money of households, births and deaths, courts, elections and all that people ask of the city;
+- every 250 ticks: the land market.
 
-- every tick: topology refresh when required, service/transit/freight/traffic vehicle progression, intersection service, traffic analytics, and active construction progression;
-- short cadence: public-service demand, incidents, garbage jobs, accessibility, education/neighborhood quality, and development evaluation;
-- 50-tick cadence: utilities, employment, taxes, R/C/I demand, municipal obligations, migration, housing/economic reconciliation;
-- 100-tick cadence: person-trip generation, mobility choice, freight ordering/dispatch windows, and related deterministic demand work;
-- longer lifecycle cadences: establishment formation/distress/closure, developer capital recycling, building lifecycle and redevelopment evaluation.
+Most systems read what others wrote in the same tick, so another order is another game. `engine/prism/game/tests/futures.txt` fails if it changes. `cargo run --release -p prism-game --example pace` shows how long each system takes.
 
-The exact subsystem cadence is owned by the corresponding scheduler/system. New Urban Fabric logic does not introduce a second independent clock.
+Between two ticks, players change the city only through the edits in `city/src/city/edits.rs`, which are noted in a journal. The same city with the same edits at the same ticks always has the same future, also on another machine. See [Recordings](KRN06_RECORDINGS.md) and [ADR 0009](adr/0009-journal-and-systems.md).
 
 ## Physical world and land authority
 

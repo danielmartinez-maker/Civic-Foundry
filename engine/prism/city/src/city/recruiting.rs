@@ -16,7 +16,7 @@ impl City {
     }
 
     /// Helps people with skills to move here from now on, or no longer.
-    pub fn recruit(&mut self, recruits: bool) {
+    pub(super) fn do_recruit(&mut self, recruits: bool) {
         self.training.recruit(recruits);
     }
 

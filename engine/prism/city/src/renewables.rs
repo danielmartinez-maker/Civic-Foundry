@@ -21,7 +21,8 @@ const CLOUDS: f64 = 0.6;
 /// The mean of `wetness` over time.
 const USUAL_WETNESS: f64 = 0.2;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Source {
     #[default]
     Gas,

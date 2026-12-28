@@ -11,7 +11,7 @@ impl City {
 
     /// Lets a board set the prices of water and sewage from the next settlement on, or the
     /// mayor from now on.
-    pub fn use_utility_board(&mut self, is_wanted: bool) -> Result<(), TooEarly> {
+    pub(super) fn do_use_utility_board(&mut self, is_wanted: bool) -> Result<(), TooEarly> {
         if is_wanted {
             self.utility_board.found(self.tick);
             Ok(())

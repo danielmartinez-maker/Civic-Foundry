@@ -73,7 +73,7 @@ impl City {
         let path: Vec<_> = rows
             .map(|y| (maps::VALLEY_ROAD as f64, f64::from(y)))
             .collect();
-        city.build_road(&path, RoadKind::Arterial)?;
+        city.do_build_road(&path, RoadKind::Arterial)?;
         city.grant_roads(STARTER_FUNDS);
         Ok(city)
     }
@@ -144,7 +144,7 @@ impl City {
             (RoadKind::Local, down(64, 31, 11)),
         ];
         for (kind, path) in streets {
-            city.build_road(&path, kind)?;
+            city.do_build_road(&path, kind)?;
         }
         city.grant_roads(funds);
         Ok(city)
@@ -165,7 +165,7 @@ impl City {
             (Water, 50),
         ];
         for (kind, x) in utilities {
-            city.place_utility(kind, x.into(), 30.0)?;
+            city.do_place_utility(kind, x.into(), 30.0)?;
         }
         // The gaps are for stops and services.
         for y in [32, 35, 37, 40, 42] {
@@ -175,7 +175,7 @@ impl City {
                     (_, ..=35) => ZoneKind::Commercial,
                     _ => ZoneKind::Industrial,
                 };
-                if city.paint_zone(&[(x.into(), y.into())], zone)? == 0 {
+                if city.do_paint_zone(&[(x.into(), y.into())], zone)? == 0 {
                     return Err(("no zone at", x, y).into());
                 }
             }
@@ -188,15 +188,15 @@ impl City {
             (ServiceKind::ElementarySchool, 54),
         ];
         for (kind, x) in services {
-            city.place_service(kind, x.into(), 42.0)?;
+            city.do_place_service(kind, x.into(), 42.0)?;
         }
         for x in [50, 54, 58, 62] {
-            city.place_stop(StopKind::SurfaceStop, x.into(), 35.0)?;
+            city.do_place_stop(StopKind::SurfaceStop, x.into(), 35.0)?;
         }
         let stops: Vec<_> = city.transit.stops().keys().copied().collect();
         let line = city.transit.create_line(TransitMode::Bus, "Market Street");
         let line = line.ok_or("no name for a line")?;
-        city.set_line_stops(line, &stops)?;
+        city.do_set_line_stops(line, &stops)?;
         let tick = city.tick;
         city.transit.set_enabled(line, true, tick);
         for _ in 0..LIVING_CITY_TICKS {

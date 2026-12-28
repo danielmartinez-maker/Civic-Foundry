@@ -29,7 +29,7 @@ impl City {
     }
 
     /// Takes the money of the region, which raises low taxes. Returns how much it is.
-    pub fn accept_rescue(&mut self) -> Result<f64, RescueRefusal> {
+    pub(super) fn do_accept_rescue(&mut self) -> Result<f64, RescueRefusal> {
         let amount = self.rescue_offer()?;
         let floor = tax_floor(self.elections.tax_limit(self.tick).as_ref());
         let now = self.taxes.rates();
@@ -56,7 +56,7 @@ impl City {
     }
 
     /// Does not pay a part of all bonds back. Returns how much that is.
-    pub fn default_on_bonds(&mut self) -> Result<f64, RescueRefusal> {
+    pub(super) fn do_default_on_bonds(&mut self) -> Result<f64, RescueRefusal> {
         let relief = self.default_relief()?;
         self.bonds.forgive();
         self.rescue.default_at(self.tick);
@@ -65,7 +65,7 @@ impl City {
     }
 
     /// Pays all that the city owes the region. Returns how much that was.
-    pub fn repay_rescue(&mut self) -> Result<f64, RescueRefusal> {
+    pub(super) fn do_repay_rescue(&mut self) -> Result<f64, RescueRefusal> {
         let owed = self.rescue.loan().ok_or(RescueRefusal::NoLoan)?.owed;
         let paid = self.treasury.try_debit(owed, REPAYMENT.into());
         paid.map_err(|_| RescueRefusal::InsufficientFunds)?;

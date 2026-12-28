@@ -9,7 +9,7 @@ impl City {
     }
 
     /// Pays for family doctors from now on, or no longer.
-    pub fn pay_family_doctors(&mut self, are_paid: bool) {
+    pub(super) fn do_pay_family_doctors(&mut self, are_paid: bool) {
         self.family_doctors.pay(are_paid);
     }
 

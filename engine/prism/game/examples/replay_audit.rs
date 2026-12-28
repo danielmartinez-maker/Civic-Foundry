@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use prism_city::city::City;
+use prism_city::recording::{self, Recording};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -15,12 +16,16 @@ const MAX_TICKS: u64 = 2_000;
 const MAX_INTERVALS: u64 = 100;
 const MAX_INPUT: u64 = 64 * 1024 * 1024;
 const HELP: &str = "Usage: replay_audit [--save FILE] [--ticks N] [--every N]\n\
+    \u{20}      replay_audit --recording FILE [--against FILE]\n\
     Defaults: living city, 100 ticks, checkpoints every 10 ticks.\n\
     Limits: 1-2000 ticks, 100 checkpoint intervals, 64 MiB regular input file.\n\
     Prints deterministic JSON; exit 0 exact match, 2 divergence, 1 error.";
 
 #[derive(Debug, PartialEq, Eq)]
 struct Options {
+    /// A recording to play again, and one to compare it with.
+    recording: Option<PathBuf>,
+    against: Option<PathBuf>,
     save: Option<PathBuf>,
     ticks: u64,
     every: u64,
@@ -29,6 +34,7 @@ struct Options {
 fn options(args: impl IntoIterator<Item = OsString>) -> Result<Option<Options>, String> {
     let mut args = args.into_iter();
     let (mut save, mut ticks, mut every) = (None, None, None);
+    let (mut recording, mut against) = (None, None);
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--help")
@@ -39,12 +45,12 @@ fn options(args: impl IntoIterator<Item = OsString>) -> Result<Option<Options>, 
             {
                 return Ok(None);
             }
-            Some("--save") if save.is_none() => {
-                let path = args.next().ok_or("missing --save file")?;
-                if path.is_empty() || path.to_string_lossy().starts_with("--") {
-                    return Err("missing --save file".into());
-                }
-                save = Some(PathBuf::from(path));
+            Some("--save") if save.is_none() => save = Some(path(args.next(), "--save")?),
+            Some("--recording") if recording.is_none() => {
+                recording = Some(path(args.next(), "--recording")?);
+            }
+            Some("--against") if against.is_none() => {
+                against = Some(path(args.next(), "--against")?);
             }
             Some("--ticks") if ticks.is_none() => {
                 ticks = Some(number(args.next(), "--ticks")?);
@@ -55,10 +61,26 @@ fn options(args: impl IntoIterator<Item = OsString>) -> Result<Option<Options>, 
             _ => return Err("unknown, repeated or misplaced option".into()),
         }
     }
+    let has_others = save.is_some() || ticks.is_some() || every.is_some();
+    if recording.is_some() && has_others || recording.is_none() && against.is_some() {
+        return Err("a recording has its own city and ticks; --against needs --recording".into());
+    }
     let ticks = ticks.unwrap_or(100);
     let every = every.unwrap_or(10);
     checkpoints(ticks, every)?;
-    Ok(Some(Options { save, ticks, every }))
+    Ok(Some(Options {
+        recording,
+        against,
+        save,
+        ticks,
+        every,
+    }))
+}
+
+fn path(arg: Option<OsString>, name: &str) -> Result<PathBuf, String> {
+    arg.filter(|it| !it.is_empty() && !it.to_string_lossy().starts_with("--"))
+        .map(PathBuf::from)
+        .ok_or_else(|| format!("missing {name} file"))
 }
 
 fn number(arg: Option<OsString>, name: &str) -> Result<u64, String> {
@@ -253,11 +275,53 @@ fn audit(mut live: City, opts: &Options) -> Result<Report, String> {
     Ok(report)
 }
 
+#[derive(Debug, Serialize)]
+struct Replay {
+    schema: u8,
+    source: &'static str,
+    edits: usize,
+    recorded: String,
+    replayed: String,
+    exact: bool,
+    /// Between this recording and the other one, if there is one.
+    first_difference: Option<u64>,
+}
+
+fn recording(path: &Path) -> Result<Recording, String> {
+    Recording::open(&read_save(path)?).map_err(|error| format!("cannot open: {error:?}"))
+}
+
+/// Plays a recording again. It is exact if the city ends as it did for the player.
+fn replay(path: &Path, against: Option<&Path>) -> Result<Replay, String> {
+    let failed = |error| format!("cannot be played again: {error:?}");
+    let this = recording(path)?;
+    let replayed = recording::mark(&this.play(|_| {}).map_err(failed)?).ok_or("no save")?;
+    let first_difference = match against {
+        Some(other) => this.first_difference(&recording(other)?).map_err(failed)?,
+        None => None,
+    };
+    Ok(Replay {
+        schema: 1,
+        source: "recording",
+        edits: this.edits().len(),
+        exact: replayed == this.mark() && first_difference.is_none(),
+        recorded: this.mark().to_owned(),
+        replayed,
+        first_difference,
+    })
+}
+
 fn run() -> Result<ExitCode, String> {
     let Some(opts) = options(std::env::args_os().skip(1))? else {
         println!("{HELP}");
         return Ok(ExitCode::SUCCESS);
     };
+    if let Some(path) = &opts.recording {
+        let report = replay(path, opts.against.as_deref())?;
+        let json = serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?;
+        println!("{json}");
+        return Ok(ExitCode::from(if report.exact { 0 } else { 2 }));
+    }
     let city = match &opts.save {
         Some(path) => load(&read_save(path)?)?,
         None => City::living().map_err(|_| "cannot build living city")?,
@@ -320,6 +384,8 @@ mod tests {
         assert_eq!(
             parse(&[]).unwrap().unwrap(),
             Options {
+                recording: None,
+                against: None,
                 save: None,
                 ticks: 100,
                 every: 10
@@ -327,6 +393,8 @@ mod tests {
         );
         assert_eq!(parse(&["--help"]).unwrap(), None);
         for bad in [
+            vec!["--against", "a"],
+            vec!["--recording", "a", "--ticks", "5"],
             vec!["--ticks"],
             vec!["--ticks", "-1"],
             vec!["--ticks", "1", "--ticks", "2"],
@@ -377,6 +445,8 @@ mod tests {
     #[test]
     fn living_fixture_has_reproducible_report_and_inclusive_final_checkpoint() {
         let opts = Options {
+            recording: None,
+            against: None,
             save: None,
             ticks: 11,
             every: 10,
@@ -392,5 +462,32 @@ mod tests {
             serde_json::to_vec(&one).unwrap(),
             serde_json::to_vec(&run()).unwrap()
         );
+    }
+
+    #[test]
+    fn recordings_are_compared_with_what_happened() {
+        let mut city = City::living().ok().unwrap();
+        city.publish_books(true);
+        for _ in 0..12 {
+            city.step().unwrap();
+        }
+        let file = Recording::of(&city).unwrap().file().unwrap();
+        let folder = std::env::temp_dir().join(format!("replay-audit-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let (real, other) = (folder.join("real.json"), folder.join("other.json"));
+        fs::write(&real, &file).unwrap();
+        let text = String::from_utf8(file).unwrap();
+        fs::write(
+            &other,
+            text.replace(r#""isPublic":true"#, r#""isPublic":false"#),
+        )
+        .unwrap();
+
+        let same = replay(&real, None).unwrap();
+        assert!(same.exact && same.edits == 1);
+        assert!(!replay(&other, None).unwrap().exact);
+        let compared = replay(&real, Some(&other)).unwrap();
+        assert!(!compared.exact && compared.first_difference.is_some());
+        fs::remove_dir_all(folder).unwrap();
     }
 }

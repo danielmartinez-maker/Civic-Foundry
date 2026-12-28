@@ -12,7 +12,7 @@ impl City {
     }
 
     /// Holds the market in this winter and those to come, or no longer.
-    pub fn hold_winter_market(&mut self, is_held: bool) {
+    pub(super) fn do_hold_winter_market(&mut self, is_held: bool) {
         self.winter_market = is_held;
     }
 

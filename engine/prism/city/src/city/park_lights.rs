@@ -13,7 +13,7 @@ impl City {
     }
 
     /// Lights all parks from now on, also those that are built later, or none.
-    pub fn light_parks(&mut self, are_lit: bool) {
+    pub(super) fn do_light_parks(&mut self, are_lit: bool) {
         self.park_lights = are_lit;
     }
 

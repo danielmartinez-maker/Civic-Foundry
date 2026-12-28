@@ -75,6 +75,7 @@ use crate::homes::{Address, Band, LivingQuality, Market, MinimumWage, Quote, Roo
 use crate::hotels::{HotelKind, Hotels, InvalidHotels, spending};
 use crate::households::{Households, InvalidHouseholds};
 use crate::inspections::{Inspections, InvalidInspections};
+use crate::journal::Journal;
 use crate::junctions::{
     ControlRefusal, InvalidJunctions, Junctions, ROUNDABOUT_COST, controllable,
 };
@@ -180,6 +181,7 @@ mod difficulty;
 pub mod droughts;
 pub mod earthquakes;
 pub mod earthworks;
+pub mod edits;
 mod elections;
 mod emission_tax;
 mod evictions;
@@ -251,7 +253,7 @@ mod stress;
 mod subsidies;
 mod tariffs;
 mod tick;
-mod transit;
+pub mod transit;
 mod travel;
 mod utility_board;
 mod visitors;
@@ -1153,6 +1155,8 @@ impl From<SurveyRefusal> for ClearRefusal {
 #[derive(Clone, Debug)]
 pub struct City {
     pub tick: u64,
+    /// Not saved.
+    journal: Journal,
     pub world: World,
     pub treasury: Treasury,
     renewal: RenewalReport,
@@ -1577,6 +1581,7 @@ impl City {
             developers,
             auction: Auction::default(),
             tick: saved.land.tick,
+            journal: Journal::default(),
             road_groups: RoadGroups::build(&roads, *grid),
             roads,
             zones,
@@ -1690,7 +1695,7 @@ impl City {
 
     /// Builds a road along a path and returns its cost. Zones under it go, and
     /// the parcels are surveyed again.
-    pub fn build_road(
+    fn do_build_road(
         &mut self,
         path: &[(f64, f64)],
         kind: RoadKind,
@@ -1722,7 +1727,7 @@ impl City {
 
     /// Zones the cells where that is possible, and returns how many, counting
     /// ones that already had this zone and cells listed twice.
-    pub fn paint_zone(
+    fn do_paint_zone(
         &mut self,
         cells: &[(f64, f64)],
         kind: ZoneKind,
@@ -1825,7 +1830,7 @@ impl City {
     }
 
     /// Builds a utility at these coordinates and pays for it.
-    pub fn place_utility(
+    fn do_place_utility(
         &mut self,
         kind: UtilityKind,
         x: f64,
@@ -1873,7 +1878,7 @@ impl City {
 
     /// Decides whether the power station at a cell keeps its spare power from
     /// the other groups of roads beside it.
-    pub fn isolate_station(&mut self, cell: usize, isolated: bool) -> Result<(), IsolationRefusal> {
+    fn do_isolate_station(&mut self, cell: usize, isolated: bool) -> Result<(), IsolationRefusal> {
         let has_others = self.road_groups.beside(cell).len() > 1;
         let station = self
             .utilities
@@ -1987,7 +1992,7 @@ impl City {
     }
 
     /// Opens a service facility at these coordinates and pays for it.
-    pub fn place_service(&mut self, kind: ServiceKind, x: f64, y: f64) -> Result<(), PlaceRefusal> {
+    fn do_place_service(&mut self, kind: ServiceKind, x: f64, y: f64) -> Result<(), PlaceRefusal> {
         if !self.services.has_names_left() {
             return Err(PlaceRefusal::NoNamesLeft);
         }
@@ -2005,7 +2010,7 @@ impl City {
     }
 
     /// Builds a park at these coordinates and pays for it.
-    pub fn place_park(&mut self, kind: ParkKind, x: f64, y: f64) -> Result<(), PlaceRefusal> {
+    fn do_place_park(&mut self, kind: ParkKind, x: f64, y: f64) -> Result<(), PlaceRefusal> {
         let cell = self.free_cell(x, y)?;
         let definition = kind.definition();
         self.treasury
@@ -2020,7 +2025,7 @@ impl City {
 
     /// Pays for a renewal as quoted, if nothing about it has changed. Returns the
     /// cost.
-    pub fn renew_service(&mut self, expected: &RenewalQuote) -> Result<f64, RenewalRefusal> {
+    fn do_renew_service(&mut self, expected: &RenewalQuote) -> Result<f64, RenewalRefusal> {
         let at = self
             .services
             .find(&expected.facility_id)
@@ -2064,7 +2069,7 @@ impl City {
     }
 
     /// Closes an empty landfill if others can take over.
-    pub fn close_landfill(&mut self, name: &str) -> Result<(), ClosingRefusal> {
+    fn do_close_landfill(&mut self, name: &str) -> Result<(), ClosingRefusal> {
         let at = closable_landfill(name, &self.services, &self.field_services, self.streets())?;
         self.services.remove(at);
         self.field_services.forget_facility(at);
@@ -2376,7 +2381,7 @@ impl City {
         &self.taxes
     }
 
-    pub fn set_taxes(&mut self, rates: ByZone) -> Result<(), TaxRefusal> {
+    fn do_set_taxes(&mut self, rates: ByZone) -> Result<(), TaxRefusal> {
         let taxes = Taxes::new(rates)?;
         let limit = self.elections.tax_limit(self.tick);
         if limit.is_some_and(|limit| !is_within(&rates, &limit)) {
@@ -2880,7 +2885,7 @@ impl City {
         }
     }
 
-    pub fn set_funding(&mut self, department: Department, percent: f64) -> f64 {
+    fn do_set_funding(&mut self, department: Department, percent: f64) -> f64 {
         let set = self.services.set_funding(department, percent);
         self.field_services.responders.sync(&self.services);
         set
@@ -2938,7 +2943,7 @@ impl City {
     }
 
     /// See `Network::set_ban`.
-    pub fn set_turn_ban(&mut self, turn: usize, banned: bool) -> bool {
+    fn do_set_turn_ban(&mut self, turn: usize, banned: bool) -> bool {
         Arc::make_mut(&mut self.network).set_ban(turn, banned)
     }
 
@@ -3054,7 +3059,7 @@ impl City {
     }
 
     /// Borrows money, or changes nothing.
-    pub fn issue_bond(&mut self, amount: f64, months: u32) -> Result<Offer, BondRefusal> {
+    fn do_issue_bond(&mut self, amount: f64, months: u32) -> Result<Offer, BondRefusal> {
         let offer = self.bond_offer(amount, months)?;
         self.bonds.add(&offer);
         self.treasury.credit(amount, BOND_ISSUE.into());
@@ -3062,7 +3067,7 @@ impl City {
     }
 
     /// Pays all that the city owes on a bond, or changes nothing. Returns how much that was.
-    pub fn repay_bond(&mut self, number: u32) -> Result<f64, RepayRefusal> {
+    fn do_repay_bond(&mut self, number: u32) -> Result<f64, RepayRefusal> {
         let bond = self.bonds.list().iter().find(|it| it.number == number);
         let owed = bond.ok_or(RepayRefusal::NoBond)?.balance;
         let paid = self.treasury.try_debit(owed, EARLY_REPAYMENT.into());
@@ -3076,13 +3081,13 @@ impl City {
     }
 
     /// Sets what each traveler in a car pays at a toll point.
-    pub fn set_toll_rate(&mut self, rate: f64) -> Result<(), InvalidTollRate> {
+    fn do_set_toll_rate(&mut self, rate: f64) -> Result<(), InvalidTollRate> {
         self.tolls.set_rate(rate)
     }
 
     /// Builds a toll point on a road, or removes the one that is there. Returns whether
     /// there is one now.
-    pub fn toggle_toll_point(&mut self, cell: usize) -> Result<bool, TollRefusal> {
+    fn do_toggle_toll_point(&mut self, cell: usize) -> Result<bool, TollRefusal> {
         if self.roads.cells().get(cell).copied().flatten().is_none() {
             return Err(TollRefusal::NoRoad);
         }
@@ -3095,7 +3100,7 @@ impl City {
     }
 
     /// See `Junctions::set_control`. A new roundabout costs money.
-    pub fn set_junction_control(
+    fn do_set_junction_control(
         &mut self,
         cell: usize,
         control: Control,
@@ -3118,17 +3123,17 @@ impl City {
 
     /// Builds a roundabout, or removes the one that is there. Returns whether there is one
     /// now.
-    pub fn toggle_roundabout(&mut self, cell: usize) -> Result<bool, ControlRefusal> {
+    fn do_toggle_roundabout(&mut self, cell: usize) -> Result<bool, ControlRefusal> {
         if self.has_roundabout(cell) {
             self.junctions.reset_control(cell);
             return Ok(false);
         }
-        self.set_junction_control(cell, Control::Roundabout)?;
+        self.do_set_junction_control(cell, Control::Roundabout)?;
         Ok(true)
     }
 
     /// See `Junctions::set_timing`.
-    pub fn set_signal_timing(
+    fn do_set_signal_timing(
         &mut self,
         cell: usize,
         timing: Option<SignalTiming>,

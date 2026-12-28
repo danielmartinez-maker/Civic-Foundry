@@ -6,7 +6,7 @@ use crate::hotels::NoSuchLimit;
 
 impl City {
     /// Lets hotels rent out this many percent of their rooms at most.
-    pub fn limit_rooms(&mut self, percent: u32) -> Result<(), NoSuchLimit> {
+    pub(super) fn do_limit_rooms(&mut self, percent: u32) -> Result<(), NoSuchLimit> {
         self.hotels.limit_rooms(percent)
     }
 

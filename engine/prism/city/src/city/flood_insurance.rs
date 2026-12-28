@@ -34,7 +34,7 @@ impl City {
     }
 
     /// Less cover counts at once, more only after some time.
-    pub fn insure_against_floods(&mut self, cover: Cover) {
+    pub(super) fn do_insure_against_floods(&mut self, cover: Cover) {
         self.flood_insurance.choose(cover, self.tick);
     }
 

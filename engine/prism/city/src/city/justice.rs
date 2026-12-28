@@ -9,7 +9,7 @@ impl City {
     }
 
     /// Decides what follows for those who are caught from now on.
-    pub fn choose_sentence(&mut self, sentence: Sentence) {
+    pub(super) fn do_choose_sentence(&mut self, sentence: Sentence) {
         self.justice.choose(sentence);
     }
 

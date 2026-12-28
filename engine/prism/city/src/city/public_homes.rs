@@ -51,7 +51,11 @@ impl City {
     }
 
     /// Lets the city build homes on the lot in a cell, and pays for them.
-    pub fn build_public_homes(&mut self, cell: usize, kind: &str) -> Result<Plan, HomesRefusal> {
+    pub(super) fn do_build_public_homes(
+        &mut self,
+        cell: usize,
+        kind: &str,
+    ) -> Result<Plan, HomesRefusal> {
         let plans = self.public_home_plans(cell)?.into_iter();
         let mut plans = plans.filter(|plan| plan.definition.id == kind);
         let plan = plans.next().ok_or(HomesRefusal::NotAllowed)?;

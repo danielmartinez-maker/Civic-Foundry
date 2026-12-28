@@ -14,7 +14,7 @@ impl City {
     }
 
     /// Sets how hard a city is that has just been founded, and gives it the money for that.
-    pub fn begin(&mut self, difficulty: Difficulty) {
+    pub(super) fn do_begin(&mut self, difficulty: Difficulty) {
         self.difficulty = difficulty;
         let funds = self.treasury.balance();
         if difficulty.is_usual() {

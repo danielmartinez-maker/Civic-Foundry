@@ -9,7 +9,7 @@ impl City {
     }
 
     /// Sets what firms pay when their books are settled next.
-    pub fn set_profit_tax(&mut self, rate: ProfitRate) {
+    pub(super) fn do_set_profit_tax(&mut self, rate: ProfitRate) {
         self.profit_tax.set_rate(rate);
     }
 

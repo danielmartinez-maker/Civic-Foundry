@@ -18,7 +18,11 @@ impl City {
     }
 
     /// Rebuilds a station, which is as good as new then.
-    pub fn change_source(&mut self, cell: usize, source: Source) -> Result<(), SourceRefusal> {
+    pub(super) fn do_change_source(
+        &mut self,
+        cell: usize,
+        source: Source,
+    ) -> Result<(), SourceRefusal> {
         let stations = self.utilities.of_kind_mut(UtilityKind::Power);
         let station = stations.into_iter().find(|it| it.cell == cell);
         let station = station.ok_or(SourceRefusal::NoStation)?;

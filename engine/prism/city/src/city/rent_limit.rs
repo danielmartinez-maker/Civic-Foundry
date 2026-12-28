@@ -21,7 +21,7 @@ impl City {
 
     /// Changes how much rents may rise, between two ticks. It counts from the rents that
     /// people pay now.
-    pub fn limit_rents(&mut self, rise: Option<Rise>) {
+    pub(super) fn do_limit_rents(&mut self, rise: Option<Rise>) {
         self.reprice_homes();
         self.rent_limit.choose(rise);
         self.follow_rents();

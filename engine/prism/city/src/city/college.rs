@@ -27,7 +27,7 @@ impl City {
     }
 
     /// Builds it at these coordinates and pays for it.
-    pub fn place_college(&mut self, x: f64, y: f64) -> Result<(), PlaceRefusal> {
+    pub(super) fn do_place_college(&mut self, x: f64, y: f64) -> Result<(), PlaceRefusal> {
         if self.training.college().is_some() {
             return Err(PlaceRefusal::OnlyOne);
         }
@@ -40,7 +40,11 @@ impl City {
     }
 
     /// Changes what it teaches, and for how many.
-    pub fn plan_courses(&mut self, course: Course, places: u32) -> Result<(), NoSuchPlaces> {
+    pub(super) fn do_plan_courses(
+        &mut self,
+        course: Course,
+        places: u32,
+    ) -> Result<(), NoSuchPlaces> {
         self.training.plan(course, places)
     }
 
@@ -57,7 +61,7 @@ impl City {
     }
 
     /// Asks each student for so much from now on.
-    pub fn set_tuition(&mut self, dollars: u32) -> Result<(), NoSuchFee> {
+    pub(super) fn do_set_tuition(&mut self, dollars: u32) -> Result<(), NoSuchFee> {
         self.training.set_tuition(dollars)
     }
 

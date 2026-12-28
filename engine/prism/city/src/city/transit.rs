@@ -1,6 +1,7 @@
 //! Public transport in the city.
 
-use prism_domain::transit::{DepotKind, SavedTransit, StopKind};
+use prism_domain::transit::{DepotKind, SavedTransit, StopKind, TransitMode};
+use serde::{Deserialize, Serialize};
 
 use super::{City, PlaceRefusal};
 use crate::economy::names::Number;
@@ -34,19 +35,51 @@ impl Reserve {
     }
 }
 
+/// How a line runs.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LineService {
+    /// Ticks between departures.
+    pub headway: f64,
+    pub fare: f64,
+    /// Most vehicles, or 0 for as many as it needs.
+    pub fleet: f64,
+    pub is_enabled: bool,
+}
+
 impl City {
     pub fn transit(&self) -> &Transit {
         &self.transit
     }
 
-    /// Lines can be changed freely, but `place_stop`, `place_depot` and
-    /// `set_line_stops` have to do with the rest of the city.
+    /// For tests, which queue passengers by hand. What players change goes through the edits,
+    /// or it would be missing in the journal.
+    #[doc(hidden)]
     pub fn transit_mut(&mut self) -> &mut Transit {
         &mut self.transit
     }
 
+    /// Adds a line without stops, which does not run yet. `None` if there are too many.
+    pub(super) fn do_create_line(&mut self, mode: TransitMode, name: &str) -> Option<Number> {
+        self.transit.create_line(mode, name)
+    }
+
+    /// Changes how a line runs, as far as that is possible.
+    pub(super) fn do_set_line_service(&mut self, line: Number, service: LineService) {
+        self.transit.set_headway(line, service.headway);
+        self.transit.set_fare(line, service.fare);
+        self.transit.set_fleet_limit(line, service.fleet);
+        self.transit
+            .set_enabled(line, service.is_enabled, self.tick);
+    }
+
     /// Builds a stop at these coordinates and pays for it.
-    pub fn place_stop(&mut self, kind: StopKind, x: f64, y: f64) -> Result<(), PlaceRefusal> {
+    pub(super) fn do_place_stop(
+        &mut self,
+        kind: StopKind,
+        x: f64,
+        y: f64,
+    ) -> Result<(), PlaceRefusal> {
         if !self.transit.has_stop_names_left() {
             return Err(PlaceRefusal::NoNamesLeft);
         }
@@ -68,7 +101,7 @@ impl City {
     }
 
     /// Builds a depot at these coordinates and pays for it.
-    pub fn place_depot(
+    pub(super) fn do_place_depot(
         &mut self,
         kind: DepotKind,
         x: f64,
@@ -99,7 +132,11 @@ impl City {
     }
 
     /// Sends a line by these stops. Vehicles and passengers follow.
-    pub fn set_line_stops(&mut self, line: Number, stops: &[Number]) -> Result<(), StopsRefusal> {
+    pub(super) fn do_set_line_stops(
+        &mut self,
+        line: Number,
+        stops: &[Number],
+    ) -> Result<(), StopsRefusal> {
         self.transit.set_stops(line, stops, self.tick)
     }
 

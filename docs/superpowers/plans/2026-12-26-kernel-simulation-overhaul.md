@@ -73,6 +73,8 @@ Dependency order is strict for Phases 1–4 (identity → journal/scheduler → 
 
 **Acceptance:** Review Focus 2 and 7; every `step()` call site is a registered system; no system reads undeclared state (enforced by view types, not convention).
 
+**Changed when it was built (2026-12-28; the owner allowed changes to phases):** the journal is not in saves but in a recording that players download; undo loads the city from before an edit and brings back its journal, instead of playing the journal again; the order of systems is a table and not worked out from declared reads and writes; a failed tick is not rolled back. Reasons are in [ADR 0009](../../adr/0009-journal-and-systems.md). So these planned tests do not exist: `scheduler_orders_systems_by_declared_dependencies`, `dependency_cycle_is_refused_at_startup` and `phase_error_aborts_to_last_committed_boundary`.
+
 ### Phase 3 — PRF-07: Amortized passes, pathfinding cache, deterministic parallelism, perf gate
 
 **Goal:** No tick spikes: month/round work amortizes across ticks; pathfinding is cached and budgeted; disjoint systems run in parallel with worker-count-independent results; CI enforces budgets.

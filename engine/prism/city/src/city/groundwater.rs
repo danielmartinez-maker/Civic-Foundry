@@ -10,7 +10,7 @@ impl City {
     }
 
     /// Pumps ground water at all water plants from now on, or no longer.
-    pub fn drill_wells(&mut self, has_wells: bool) {
+    pub(super) fn do_drill_wells(&mut self, has_wells: bool) {
         self.groundwater.drill(has_wells);
     }
 
