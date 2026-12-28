@@ -294,6 +294,8 @@
 
 **Loan guarantee** — a promise of the city to pay the bank a part of the debts of a new firm if it fails.
 
+**Scholarship** — the city lets a student from a poor home learn at the college without paying the fee.
+
 **Tuition fee** — what a student at the college pays each month.
 
 **Family allowance** — money that families get each month for each child.

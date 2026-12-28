@@ -613,6 +613,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 The college in `Training` has a fee. `City` works out who still wants to come, and the settlement gets the upkeep less the fees. See [Tuition fees](EDU02_TUITION.md).
 
+## Scholarships (EDU-02)
+
+`Training` in `engine/prism/city/src/college.rs` owns whether students from poor homes have to pay the fee, and how many did not the last time. How many homes are poor comes from `City::wealth`. See [Scholarships](EDU02_SCHOLARSHIPS.md).
+
 ## Loans of new firms (FIN-04)
 
 `LoanGuarantees` in `engine/prism/city/src/loan_guarantees.rs` owns whether the city vouches for new firms, for which ones, and what it owes for those that failed. The ledger of `Economy` still owns the debts of firms: it lets covered firms borrow more, and tells the city what banks ask for. See [Loans of new firms](FIN04_LOAN_GUARANTEES.md).

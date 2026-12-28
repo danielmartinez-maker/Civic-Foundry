@@ -191,6 +191,7 @@ Current milestone status:
 - Institutions: **a board for water prices** — experts set the prices of water and sewage, so that they cover the costs and no more. See [A board for water prices](docs/INS01_UTILITY_BOARD.md).
 - Safety: **fire crews from other towns** — they come for a price when the city has nobody to send. See [Fire crews from other towns](docs/CIV03_OUTSIDE_FIRE_AID.md).
 - Economy: **loans of new firms** — the city vouches for their debts, so that more of them survive, and pays if one fails. See [Loans of new firms](docs/FIN04_LOAN_GUARANTEES.md).
+- Education: **scholarships** — workers from poor homes come to the college for free. See [Scholarships](docs/EDU02_SCHOLARSHIPS.md).
 - Education: **tuition fees** — students pay for a part of the college, and fewer of them come. See [Tuition fees](docs/EDU02_TUITION.md).
 - Residents: **family allowance** — families get money for each child, which lifts some of them out of poverty. See [Family allowance](docs/SOC01_FAMILY_ALLOWANCE.md).
 - Parks: **lights in parks** — they cost money each month and make homes near parks safer. See [Lights in parks](docs/PUB01_PARK_LIGHTS.md).

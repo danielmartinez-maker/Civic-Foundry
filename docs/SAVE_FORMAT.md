@@ -107,6 +107,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Tuition fees.** The `college` in `training` has a `tuition` of 5, 10 or 20 dollars a month, and none if it is free. Any other number makes a save invalid. See [Tuition fees](EDU02_TUITION.md).
 
+<a id="scholarships"></a>
+
+**Scholarships.** `scholarships` in the `college` of `training` is true if students from poor homes come for free, and `helped` is how many of the last `students` did. Both are left out if not. More `helped` than `students` make a save invalid. See [Scholarships](EDU02_SCHOLARSHIPS.md).
+
 <a id="loan-guarantees"></a>
 
 **Loan guarantees.** `loanGuarantees` has `isOffered`, whether the city vouches for the debts of new firms; `loans`, each with the number of the `firm` and how many eighths (`parts`) of the first sum are left, from 1 to 7, in the order of the numbers; `owed`, what the city has to pay at the end of the month; and `paid`, what it paid so far. The last three are left out if there are none, and the whole field if there is no offer either. A firm that is not open, or is named twice, makes a save invalid. See [Loans of new firms](FIN04_LOAN_GUARANTEES.md).

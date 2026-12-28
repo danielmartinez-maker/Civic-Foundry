@@ -10,6 +10,7 @@ use super::Inspection;
 use super::controls::{option, short_dollars};
 use crate::numbers::{fixed, whole};
 use crate::panels::budget::plural;
+use crate::panels::rows::percent;
 
 /// The college in a cell that has it.
 pub fn college(city: &City, college: &College) -> Inspection {
@@ -35,6 +36,10 @@ pub fn college(city: &City, college: &College) -> Inspection {
             college.tuition,
             short_dollars(college.fees())
         ));
+        if college.helped > 0.0 {
+            let helped = whole(college.helped);
+            lines.push(format!("Students with a scholarship: {helped}"));
+        }
     }
     let more = city.economy().know_how() - 1.0;
     if more > 0.0 {
@@ -122,9 +127,21 @@ pub fn tuition(city: &City, cell: usize) -> String {
         option(&fee.to_string(), &label, fee == college.tuition)
     });
     format!(
-        r#"<section class="facility-renewal-editor festival-editor" data-testid="tuition" aria-labelledby="tuition-heading"><h4 id="tuition-heading" tabindex="-1">Tuition fees</h4><p id="tuition-detail">Fees pay for a part of the upkeep, and never for more than all of it. Fewer workers want to come if they have to pay.</p><label class="field-row"><span>Fee</span><select data-testid="tuition-fee">{}</select></label><button type="button" class="plate-btn" data-testid="tuition-set" aria-describedby="tuition-detail">Set fee</button></section>"#,
-        fees.concat()
+        r#"<section class="facility-renewal-editor festival-editor" data-testid="tuition" aria-labelledby="tuition-heading"><h4 id="tuition-heading" tabindex="-1">Tuition fees</h4><p id="tuition-detail">Fees pay for a part of the upkeep, and never for more than all of it. Fewer workers want to come if they have to pay. With scholarships, those from poor homes ({} of all) come for free.</p><label class="field-row"><span>Fee</span><select data-testid="tuition-fee">{}</select></label><label class="field-row"><span>Poor homes</span><select data-testid="scholarships">{}{}</select></label><button type="button" class="plate-btn" data-testid="tuition-set" aria-describedby="tuition-detail">Set fee</button></section>"#,
+        percent(city.poor_students()),
+        fees.concat(),
+        option("no", "Pay the fee, too", !college.scholarships),
+        option("yes", "Get a scholarship", college.scholarships)
     )
+}
+
+/// What the player reads after a choice about scholarships.
+pub fn helped(are_offered: bool) -> String {
+    if are_offered {
+        "Students from poor homes come for free now.".to_owned()
+    } else {
+        "Students from poor homes pay the fee now.".to_owned()
+    }
 }
 
 /// What the player reads after changing the fee.
