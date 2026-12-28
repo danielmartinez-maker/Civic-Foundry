@@ -103,6 +103,8 @@ pub struct Surroundings<'a> {
     pub population: f64,
     /// How much more shops can sell because of visitors, from 1.
     pub visitor_spending: f64,
+    /// How much people buy, of what they usually do.
+    pub sales: f64,
     /// Everyone who has a home, by building in the order of names.
     pub pools: &'a dyn Fn() -> Vec<Pool>,
     /// Residents who work for the city.
@@ -770,7 +772,7 @@ impl Economy {
                 _ => f64::max(0.0, 1.0 - self.employment.unemployment_rate),
             },
             accessibility: input.person_accessibility,
-            local_demand: local_demand(around.population) * around.visitor_spending,
+            local_demand: local_demand(around.population) * around.visitor_spending * around.sales,
             tax_rate: input.tax_rate,
             profit_tax: around.profit_rate.deterrence(),
             subsidy: 0.0,
@@ -929,7 +931,7 @@ impl Economy {
             utility_ratio: input.utility_ratio,
             service_ratio: input.service_ratio,
             attendance: input.attendance,
-            local_demand: local_demand(around.population) * around.visitor_spending,
+            local_demand: local_demand(around.population) * around.visitor_spending * around.sales,
             know_how: self.know_how(),
             cluster: 1.0,
         };
@@ -1033,7 +1035,7 @@ impl Economy {
                 }
             }
             if let Some((gateway, _)) = best {
-                let quantity = f64::min(LARGEST_EXPORT, surplus);
+                let quantity = f64::min(LARGEST_EXPORT * around.sales, surplus);
                 let to = Partner::Gateway(gateway);
                 self.orders
                     .add(commodity, quantity, to, Some(firm.number), tick);
@@ -1905,6 +1907,7 @@ mod supplier_index_tests {
             buildings: &buildings,
             population: 0.0,
             visitor_spending: 1.0,
+            sales: 1.0,
             pools: &Vec::new,
             graduates: [0.0; 2],
             civic_staff: 0,

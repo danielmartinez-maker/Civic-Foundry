@@ -613,6 +613,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 The college in `Training` has a fee. `City` works out who still wants to come, and the settlement gets the upkeep less the fees. See [Tuition fees](EDU02_TUITION.md).
 
+## Bad times in the region (REG-05)
+
+`Slump` in `engine/prism/city/src/slumps.rs` follows from the fate of the city and the year, and nothing about it is saved. `City::sales` gives firms, exports and visitors how much people buy of the usual. See [Bad times in the region](REG05_SLUMPS.md).
+
 ## Trees along streets (PUB-01)
 
 `StreetTrees` in `engine/prism/city/src/street_trees.rs` owns whether the city cares for them and how far they are. `City::air` and `City::local_heat` read it; streets stay with `Roads`. See [Trees along streets](PUB01_STREET_TREES.md).
