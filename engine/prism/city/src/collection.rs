@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 use prism_domain::cadastre::id_order::id_key;
 use prism_domain::compat::city_save::{SavedBuildingWaste, SavedCallStatus, SavedCollection};
 
-use crate::calls::{CallKind, Calls};
+use crate::calls::{Call, CallKind, Calls};
 use crate::field_services::{InvalidFieldServices, Places};
 use crate::service_demand::Site;
 use crate::services::{Department, Services};
@@ -186,7 +186,19 @@ impl Collection {
 
     /// Loads and unloads trucks, then lets facilities work through their waste.
     pub(crate) fn advance(&mut self, calls: &Calls, services: &mut Services, tick: u64) {
-        let known: BTreeSet<_> = self.known_calls().cloned().collect();
+        // Most calls still wait, and to put their names in order takes long.
+        let needs_work = |call: &Call| {
+            let has_news = matches!(
+                call.status,
+                SavedCallStatus::Completed | SavedCallStatus::Servicing | SavedCallStatus::Failed
+            );
+            call.kind == CallKind::Garbage && has_news
+        };
+        let known = self.known_calls();
+        let known: BTreeSet<_> = known
+            .filter(|name| calls.get(name).is_some_and(needs_work))
+            .cloned()
+            .collect();
         let mut known: Vec<_> = known.into_iter().collect();
         known.sort_by_cached_key(|call| id_key(call));
         for name in known {

@@ -999,11 +999,12 @@ fn stroll(
     // The first carriageway only takes half as long.
     let (ways, _) = search(
         network,
-        Start::Junction(start),
-        end,
-        ticks,
+        (Start::Junction(start), end),
+        // They only go half of the first one.
+        (ticks, |_| ticks),
         f64::INFINITY,
         step,
+        &mut scene.planner.notes(),
     )?;
     let ends = ways.iter().map(|&way| network.ends_of(way)[1]);
     let first = network.junctions()[start].cell;
