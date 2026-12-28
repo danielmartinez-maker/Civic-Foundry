@@ -18,6 +18,8 @@ pub const TOO_LARGE: &str = "This file is too large for a city.";
 pub enum Source<'a> {
     Map,
     Slot(&'a str),
+    /// What the player did.
+    Recording,
 }
 
 /// Whether bytes are packed, whatever the file is called.
@@ -29,6 +31,7 @@ pub fn is_packed(bytes: &[u8]) -> bool {
 pub fn name(source: Source, tick: Option<u64>, is_packed: bool) -> String {
     let place = match source {
         Source::Map => String::new(),
+        Source::Recording => "-recording".to_owned(),
         Source::Slot(AUTOSAVE) => "-autosave".to_owned(),
         Source::Slot(slot) => format!("-slot-{slot}"),
     };

@@ -39,7 +39,7 @@ impl City {
     }
 
     /// Whether and how the city repairs what floods damaged, now and later.
-    pub fn plan_reconstruction(&mut self, first: Option<First>, stronger: bool) {
+    pub(super) fn do_plan_reconstruction(&mut self, first: Option<First>, stronger: bool) {
         self.reconstruction.plan(first, stronger);
     }
 

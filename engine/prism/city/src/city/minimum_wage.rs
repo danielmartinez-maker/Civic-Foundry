@@ -22,7 +22,7 @@ impl City {
 
     /// Decides what firms have to pay at least. Residents look at homes again, as some can
     /// pay for more.
-    pub fn set_minimum_wage(&mut self, wage: Option<MinimumWage>) {
+    pub(super) fn do_set_minimum_wage(&mut self, wage: Option<MinimumWage>) {
         if self.minimum_wage != wage {
             self.minimum_wage = wage;
             self.reprice_homes();

@@ -81,7 +81,7 @@ impl City {
 
     /// Pays for a campaign that lasts until the election, or changes nothing. Returns the
     /// price.
-    pub fn start_campaign(&mut self, topic: Concern) -> Result<f64, CampaignRefusal> {
+    pub(super) fn do_start_campaign(&mut self, topic: Concern) -> Result<f64, CampaignRefusal> {
         let price = self.campaign_price(topic)?;
         let paid = self.treasury.try_debit(price, CAMPAIGN.to_owned());
         paid.map_err(|_| CampaignRefusal::InsufficientFunds)?;
@@ -138,7 +138,10 @@ impl City {
     }
 
     /// Pays for a vote that comes later, or changes nothing. Returns the price.
-    pub fn call_referendum(&mut self, question: Question) -> Result<f64, ReferendumRefusal> {
+    pub(super) fn do_call_referendum(
+        &mut self,
+        question: Question,
+    ) -> Result<f64, ReferendumRefusal> {
         let price = self.referendum_price(question)?;
         let paid = self.treasury.try_debit(price, REFERENDUM.to_owned());
         paid.map_err(|_| ReferendumRefusal::InsufficientFunds)?;

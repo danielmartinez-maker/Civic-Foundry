@@ -11,6 +11,8 @@ use prism_world::random::SeededRandom;
 use prism_world::terrain_generator::Preset;
 use prism_world::world::World;
 
+use prism_city::recording::{Recording, mark as mark_of};
+
 use crate::{player, readings, saves};
 
 /// How often the marks are taken.
@@ -239,4 +241,43 @@ fn cities_have_the_futures_that_they_had() {
         assert!(done.contains(what), "{what} never worked: {why:?}");
     }
     assert!(refused.len() > 40, "too little was refused");
+}
+
+/// What players do is noted whole: a city that is played again from its journal is the same,
+/// whatever they did.
+#[test]
+fn replayed_session_matches_played_session_byte_for_byte() {
+    let towns = saves::read("towns.jsonl");
+    let sessions = towns
+        .iter()
+        .zip(100_u32..)
+        .step_by(3)
+        .map(|((name, save), seed)| {
+            move || {
+                let mut city = City::load(save.as_bytes()).expect(name);
+                let mut random = SeededRandom::new(seed);
+                player::found_utilities(&mut city, &mut random);
+                player::play_all(&mut city, &mut random);
+                for _ in 0..250 {
+                    city.step().expect(name);
+                    let _ = player::play(&mut city, &mut random);
+                }
+                let recording = Recording::of(&city).expect(name);
+                let file = recording.file().expect(name);
+                let opened = Recording::open(&file).expect(name);
+                assert!(
+                    opened.edits().len() > 50,
+                    "{name}: {}",
+                    opened.edits().len()
+                );
+                let again = opened.play(|_| {}).expect(name);
+                assert_eq!(mark_of(&again).as_deref(), Some(opened.mark()), "{name}");
+            }
+        });
+    thread::scope(|scope| {
+        let players: Vec<_> = sessions.map(|it| scope.spawn(it)).collect();
+        for player in players {
+            player.join().expect("plays");
+        }
+    });
 }

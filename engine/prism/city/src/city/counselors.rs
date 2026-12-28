@@ -10,7 +10,7 @@ impl City {
     }
 
     /// Has the city pay for counselors from now on, or no longer.
-    pub fn pay_counselors(&mut self, is_paid: bool) {
+    pub(super) fn do_pay_counselors(&mut self, is_paid: bool) {
         self.counselors.pay(is_paid);
     }
 

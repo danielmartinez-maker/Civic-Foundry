@@ -51,7 +51,7 @@ impl City {
     }
 
     /// Pays for a festival in a park, or changes nothing. Returns what it cost.
-    pub fn plan_festival(
+    pub(super) fn do_plan_festival(
         &mut self,
         park: usize,
         tick: u64,

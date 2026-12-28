@@ -22,7 +22,7 @@ impl City {
     }
 
     /// Hires inspectors or sends them home.
-    pub fn plan_inspections(&mut self, visits: Visits, strictness: Strictness) {
+    pub(super) fn do_plan_inspections(&mut self, visits: Visits, strictness: Strictness) {
         self.inspections.plan(visits, strictness);
     }
 

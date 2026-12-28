@@ -5,7 +5,8 @@ use prism_domain::js_math::MAX_SAFE_INTEGER;
 
 use crate::network::TurnKind;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Control {
     /// Vehicles go one after the other, whichever way they come.
     Stop,
@@ -25,7 +26,8 @@ impl From<SavedControl> for Control {
 
 /// How long each light is green in a cycle, in ticks. They follow each other in
 /// this order. Streets that run east and west are horizontal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SignalTiming {
     horizontal: u64,
     horizontal_left: u64,

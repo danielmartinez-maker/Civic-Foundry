@@ -9,7 +9,7 @@ impl City {
     }
 
     /// Builds one at these coordinates and pays for it.
-    pub fn place_shelter(&mut self, x: f64, y: f64) -> Result<(), PlaceRefusal> {
+    pub(super) fn do_place_shelter(&mut self, x: f64, y: f64) -> Result<(), PlaceRefusal> {
         let cell = self.free_cell(x, y)?;
         self.treasury
             .try_debit(CONSTRUCTION_COST, format!("Build {LABEL}"))
@@ -19,7 +19,11 @@ impl City {
     }
 
     /// Changes how many beds the shelter in a cell has.
-    pub fn set_shelter_beds(&mut self, cell: usize, beds: u32) -> Result<(), BedsRefusal> {
+    pub(super) fn do_set_shelter_beds(
+        &mut self,
+        cell: usize,
+        beds: u32,
+    ) -> Result<(), BedsRefusal> {
         self.shelters.set_beds(cell, beds)
     }
 

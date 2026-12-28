@@ -34,14 +34,14 @@ impl City {
     }
 
     /// Protects the building in a cell, or keeps the protection that players wanted to end.
-    pub fn protect(&mut self, cell: usize) -> Result<(), HeritageRefusal> {
+    pub(super) fn do_protect(&mut self, cell: usize) -> Result<(), HeritageRefusal> {
         self.can_protect(cell)?;
         self.heritage.protect(cell, self.tick);
         Ok(())
     }
 
     /// Lets protection end after the time of notice. Returns when.
-    pub fn end_protection(&mut self, cell: usize) -> Result<u64, HeritageRefusal> {
+    pub(super) fn do_end_protection(&mut self, cell: usize) -> Result<u64, HeritageRefusal> {
         let ends = self.heritage.give_notice(cell, self.tick);
         ends.ok_or(HeritageRefusal::NoChange)
     }

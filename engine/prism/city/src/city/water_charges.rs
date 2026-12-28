@@ -13,7 +13,7 @@ impl City {
     }
 
     /// Sets what each unit of water costs, from the next reading on.
-    pub fn set_water_price(&mut self, price: f64) -> Result<(), InvalidWaterPrice> {
+    pub(super) fn do_set_water_price(&mut self, price: f64) -> Result<(), InvalidWaterPrice> {
         self.water_charges.set_price(price)
     }
 

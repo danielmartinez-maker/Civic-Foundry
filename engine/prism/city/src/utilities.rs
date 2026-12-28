@@ -21,7 +21,8 @@ pub const WATER_STORAGE: u64 = 150;
 pub const SEWAGE_QUEUE: u64 = 150;
 
 /// Codes are shared with `scripts/prism/`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 #[repr(u8)]
 pub enum UtilityKind {
     Power = 1,

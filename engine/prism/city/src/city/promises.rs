@@ -36,7 +36,7 @@ impl City {
     }
 
     /// Promises that something becomes better, or changes nothing.
-    pub fn give_promise(&mut self, topic: Concern) -> Result<Promise, PromiseRefusal> {
+    pub(super) fn do_give_promise(&mut self, topic: Concern) -> Result<Promise, PromiseRefusal> {
         let promise = self.possible_promise(topic)?;
         self.promise = Some(promise);
         Ok(promise)

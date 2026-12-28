@@ -4,6 +4,7 @@
 //! on the same machine. The state at the end shows whether two versions did the same work.
 //! With a number, only that many of them are timed, and with a folder too, a save of each goes there.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -126,10 +127,22 @@ fn time(blocks: usize, population: f64, growth: u64, folder: Option<&Path>) {
     }
     let mut kinds: [(&str, Vec<f64>); 3] =
         ["tick", "round", "month"].map(|name| (name, Vec::new()));
+    let mut systems = BTreeMap::new();
     let simulation = Instant::now();
     for _ in 0..500 {
         let start = Instant::now();
-        city.step().expect("a tick");
+        let mut last = (None, start);
+        let mut end = |next| {
+            let now = Instant::now();
+            if let Some(name) = std::mem::replace(&mut last.0, next) {
+                let spent: &mut (f64, f64) = systems.entry(name).or_default();
+                let took = (now - last.1).as_secs_f64() * 1_000.0;
+                *spent = (spent.0 + took, spent.1.max(took));
+            }
+            last.1 = now;
+        };
+        city.step_watched(|name| end(Some(name))).expect("a tick");
+        end(None);
         let took = start.elapsed().as_secs_f64() * 1_000.0;
         let kind = match city.tick {
             tick if tick.is_multiple_of(50) => 2,
@@ -199,6 +212,12 @@ fn time(blocks: usize, population: f64, growth: u64, folder: Option<&Path>) {
     println!("  copy + drop  {}", spread(copies));
     for (name, times) in kinds {
         println!("  {name:12} {}", spread(times));
+    }
+    println!("  system                     all ticks  largest");
+    let mut systems: Vec<_> = systems.into_iter().collect();
+    systems.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
+    for (name, (all, largest)) in systems.into_iter().take(12) {
+        println!("  {name:26} {all:9.1} {largest:8.2}");
     }
     println!("  picture      {}", spread(pictures.split_off(1)));
     println!("  first picture{:8.2}", pictures[0]);

@@ -24,7 +24,8 @@ pub struct InvalidProfitRate;
 pub struct InvalidProfitTax;
 
 /// One rate for all firms.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProfitRate {
     share: f64,
     spares_new: bool,

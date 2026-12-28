@@ -32,7 +32,8 @@ const KNOW_HOW: f64 = 0.5;
 
 pub const COURSES: [Course; 2] = [Course::Trades, Course::Degrees];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Course {
     /// From low to middle skills.
     Trades = 0,

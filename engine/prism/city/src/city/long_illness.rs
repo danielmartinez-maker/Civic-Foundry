@@ -25,7 +25,7 @@ impl City {
     }
 
     /// Has the city pay for check-ups from now on, or no longer.
-    pub fn offer_checkups(&mut self, offered: bool) {
+    pub(super) fn do_offer_checkups(&mut self, offered: bool) {
         self.long_illness.offer_checkups(offered);
     }
 

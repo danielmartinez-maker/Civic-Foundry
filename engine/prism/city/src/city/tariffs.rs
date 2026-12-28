@@ -6,13 +6,13 @@ use crate::water_charges::{READINGS_PER_MONTH, units_each};
 
 impl City {
     /// Sets how much more or less than homes firms pay for water, from the next reading on.
-    pub fn set_water_share(&mut self, share: f64) -> Result<(), NoSuchShare> {
+    pub(super) fn do_set_water_share(&mut self, share: f64) -> Result<(), NoSuchShare> {
         self.water_charges.set_firm_share(FirmShare::new(share)?);
         Ok(())
     }
 
     /// Sets how much more or less than homes firms pay for sewage.
-    pub fn set_sewage_share(&mut self, share: f64) -> Result<(), NoSuchShare> {
+    pub(super) fn do_set_sewage_share(&mut self, share: f64) -> Result<(), NoSuchShare> {
         self.sewage_charges.set_firm_share(FirmShare::new(share)?);
         Ok(())
     }
