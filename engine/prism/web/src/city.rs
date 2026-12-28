@@ -14,10 +14,10 @@ use prism_game::numbers::plain;
 use prism_game::panels::{
     air, appeals, attendance, budget, campaign, carbon, chronicle, climate, community, counselors,
     culture, deadlines, difficulty, drought, earthquakes, emission_tax, escape, family_doctors,
-    flood_insurance, floods, flu, goals, grants, groundwater, hearings, inspections, justice,
-    long_illness, medicines, nightlife, opinion, oversight, park_lights, petitions, promises,
-    protests, reconstruction, referendum, reputation, reversals, step_free, storms, street_trees,
-    weather,
+    fire_aid, flood_insurance, floods, flu, goals, grants, groundwater, hearings, inspections,
+    justice, long_illness, medicines, nightlife, opinion, oversight, park_lights, petitions,
+    promises, protests, reconstruction, referendum, reputation, reversals, step_free, storms,
+    street_trees, weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -172,6 +172,7 @@ impl App {
         page::write("[data-wells-status]", &groundwater::status(&self.city));
         page::write_html("[data-storms]", &storms::html(&self.city));
         page::write("[data-crew-status]", &storms::crews(&self.city));
+        page::write("[data-fire-aid-status]", &fire_aid::status(&self.city));
         page::write_html("[data-air]", &air::html(&self.city));
         page::write("[data-filters-status]", &air::filters(&self.city));
         page::write("[data-emission-status]", &emission_tax::status(&self.city));

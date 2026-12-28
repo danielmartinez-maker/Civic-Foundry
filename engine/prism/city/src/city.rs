@@ -56,13 +56,14 @@ use crate::economy::labor::Pool;
 use crate::economy::names::Place;
 use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
 use crate::elections::{Elections, InvalidElections, is_within};
-use crate::emergencies::EmergencyKind;
+use crate::emergencies::{Course, EmergencyKind};
 use crate::emission_tax::{EmissionTax, InvalidEmissionTax};
 use crate::evictions::{Evictions, InvalidEvictions};
 use crate::family_allowance::{FamilyAllowance, InvalidFamilyAllowance};
 use crate::family_doctors::{FamilyDoctors, InvalidFamilyDoctors};
 use crate::festivals::{Festivals, InvalidFestivals};
 use crate::field_services::{FieldServices, InvalidFieldServices, Places};
+use crate::fire_aid::{FireAid, InvalidFireAid};
 use crate::flood_insurance::{FloodInsurance, InvalidFloodInsurance};
 use crate::floods::{FloodBarriers, InvalidFloodBarriers};
 use crate::flu::{Flu, InvalidFlu};
@@ -186,6 +187,7 @@ mod evictions;
 mod family_allowance;
 mod family_doctors;
 mod festivals;
+mod fire_aid;
 mod flood_insurance;
 mod floods;
 mod flu;
@@ -447,6 +449,8 @@ pub enum CityError {
     ReserveFund = 85,
     /// A board for water and sewage that was founded after now.
     UtilityBoard = 86,
+    /// Fire crews of other towns at something that is no fire, or a field that says nothing.
+    FireAid = 87,
 }
 
 impl From<P2AError> for CityError {
@@ -905,6 +909,12 @@ impl From<InvalidUtilityBoard> for CityError {
     }
 }
 
+impl From<InvalidFireAid> for CityError {
+    fn from(_: InvalidFireAid) -> Self {
+        Self::FireAid
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1212,6 +1222,7 @@ pub struct City {
     culture: Culture,
     credit_history: CreditHistory,
     advertising: Advertising,
+    fire_aid: FireAid,
     utility_board: UtilityBoard,
     opening_hours: OpeningHours,
     reserve_fund: ReserveFund,
@@ -1454,6 +1465,7 @@ impl City {
         let mirror = &saved.land.mirror.world;
         let field_services =
             FieldServices::load(saved.field_services, &places, &buildings, mirror)?;
+        let fire_aid = FireAid::load(saved.fire_aid, |call| field_services.is_burning(call))?;
         let districts = field_services.districts.names.len();
         let petitions = Petitions::load(saved.petitions, saved.land.tick, districts)?;
         let culture = Culture::load(saved.culture, districts)?;
@@ -1627,6 +1639,7 @@ impl City {
             culture,
             credit_history: CreditHistory::load(saved.credit_history)?,
             advertising: Advertising::load(saved.advertising)?,
+            fire_aid,
             utility_board: UtilityBoard::load(saved.utility_board, tick)?,
             opening_hours: saved.opening_hours,
             reserve_fund: ReserveFund::load(saved.reserve_fund)?,
@@ -2246,6 +2259,7 @@ impl City {
     /// follows from it.
     pub fn step_field_services(&mut self, tick: u64) {
         self.tick = tick;
+        self.bring_fire_aid(tick);
         self.field_services.step(
             Streets {
                 network: &self.network,
@@ -2254,7 +2268,10 @@ impl City {
             },
             &mut self.junctions,
             &mut self.services,
-            |cell| self.buildings.in_use(cell),
+            Course {
+                used: |cell| self.buildings.in_use(cell),
+                aided: self.fire_aid.calls(),
+            },
             &mut self.obstructions,
             tick,
         );
@@ -2626,6 +2643,7 @@ impl City {
                 + self.long_illness.settle()
                 + self.counselors.settle()
                 + self.hearings.settle()
+                + self.fire_aid.settle()
                 + self.settle_street_trees()
                 + self.settle_family_doctors()
                 + self.settle_groups()

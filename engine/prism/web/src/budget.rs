@@ -19,7 +19,7 @@ use prism_domain::js_math::round;
 use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
     advertising, apprentices, bonds, budget, community, counselors, credit_history, crowds,
-    culture, deadlines, elections, emission_tax, family_allowance, family_doctors, flu,
+    culture, deadlines, elections, emission_tax, family_allowance, family_doctors, fire_aid, flu,
     groundwater, hearings, inspections, justice, medicines, minimum_wage, neighbors, nightlife,
     park_lights, pensions, profit_tax, recruiting, rescue, reserve_fund, room_tax, seasons, sewage,
     specialties, step_free, street_trees, subsidies, tariffs, utility_board, water,
@@ -58,6 +58,7 @@ const ZONES: [&str; 3] = ["residential", "commercial", "industrial"];
 const COMPARISON: &str = "[data-tax-scenario]";
 const STATUS: &str = "[data-tax-scenario-status]";
 const BOARD: &str = "board";
+const AGREED: &str = "agreed";
 const SUMMARY: &str = "[data-tax-scenario-summary]";
 const ISSUE: &str = r#"[data-action="issue-bond"]"#;
 const APPLY: &str = r#"[data-action="apply-tax-scenario"]"#;
@@ -243,6 +244,8 @@ impl App {
             "[data-family-doctors]",
             if are_paid { "paid" } else { "none" },
         );
+        let is_agreed = self.city.fire_aid().is_agreed();
+        page::set_value("[data-fire-aid]", if is_agreed { AGREED } else { "none" });
         let is_built = self.city.step_free().is_built();
         page::set_value("[data-step-free]", if is_built { "built" } else { "none" });
         let are_planted = self.city.street_trees().are_planted();
@@ -612,6 +615,8 @@ impl App {
             self.support_groups(field);
         } else if field.has_attribute("data-family-doctors") {
             self.pay_family_doctors(field);
+        } else if field.has_attribute("data-fire-aid") {
+            self.agree_on_fire_aid(field);
         } else if field.has_attribute("data-counselors") {
             self.pay_counselors(field);
         } else if field.has_attribute("data-auditors") {
@@ -975,6 +980,14 @@ impl App {
         self.edited();
         self.show_mood();
         self.say(family_doctors::chosen(are_paid), Mood::Good);
+    }
+
+    fn agree_on_fire_aid(&mut self, field: &Element) {
+        let is_agreed = page::value_of(field) == AGREED;
+        self.city.agree_on_fire_aid(is_agreed);
+        self.edited();
+        self.show_mood();
+        self.say(fire_aid::chosen(is_agreed), Mood::Good);
     }
 
     fn pay_counselors(&mut self, field: &Element) {
