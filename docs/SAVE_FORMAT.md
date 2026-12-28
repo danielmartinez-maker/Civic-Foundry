@@ -107,6 +107,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Tuition fees.** The `college` in `training` has a `tuition` of 5, 10 or 20 dollars a month, and none if it is free. Any other number makes a save invalid. See [Tuition fees](EDU02_TUITION.md).
 
+<a id="opening-hours"></a>
+
+**Opening hours.** `openingHours` is `late` or `allNight`, and absent if shops close in the evening. Another word makes a save invalid. See [Opening hours](LIF01_OPENING_HOURS.md).
+
 <a id="medicines"></a>
 
 **Medicines.** `medicines` in `longIllness` is true if the city pays for them, and absent if not. See [Medicines](HLT04_MEDICINES.md).

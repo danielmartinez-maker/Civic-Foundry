@@ -13,9 +13,10 @@ impl City {
         self.justice.choose(sentence);
     }
 
-    /// How many crimes there are for each one that there would be with warnings only.
+    /// How many crimes there are for each one that there would be with warnings only and
+    /// usual opening hours.
     pub fn crime(&self) -> f64 {
-        self.justice.crime(self.population())
+        self.justice.crime(self.population()) * (1.0 + self.nights().crime)
     }
 
     /// The end of a month.

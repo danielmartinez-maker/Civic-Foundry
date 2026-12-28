@@ -68,6 +68,7 @@ pub mod massing;
 pub mod mobility;
 pub mod neighborhoods;
 pub mod network;
+pub mod nightlife;
 pub mod obstructions;
 pub mod old_waste;
 pub mod opinion;

@@ -184,6 +184,7 @@ Current milestone status:
 - Region: **bad times** — in some years shops, hotels and exporters sell less, and players know it before. See [Bad times in the region](docs/REG05_SLUMPS.md).
 - Money: a **reserve fund** — the city sets money aside, which pays bills in bad months. See [Reserve fund](docs/FIN02_RESERVE_FUND.md).
 - Health: **medicines** — the city pays for them, so that more of the ill can work. See [Medicines](docs/HLT04_MEDICINES.md).
+- Leisure: **opening hours** — shops and bars can stay open late, with more visitors, noise and crime. See [Opening hours](docs/LIF01_OPENING_HOURS.md).
 - Education: **tuition fees** — students pay for a part of the college, and fewer of them come. See [Tuition fees](docs/EDU02_TUITION.md).
 - Residents: **family allowance** — families get money for each child, which lifts some of them out of poverty. See [Family allowance](docs/SOC01_FAMILY_ALLOWANCE.md).
 - Parks: **lights in parks** — they cost money each month and make homes near parks safer. See [Lights in parks](docs/PUB01_PARK_LIGHTS.md).

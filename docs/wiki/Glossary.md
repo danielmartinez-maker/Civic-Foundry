@@ -280,6 +280,8 @@
 
 **Medicines** — what people with a long-term illness need for years, and what the city can pay for.
 
+**Opening hours** — until when shops and bars may be open, which brings visitors, noise and crime.
+
 **Tuition fee** — what a student at the college pays each month.
 
 **Family allowance** — money that families get each month for each child.

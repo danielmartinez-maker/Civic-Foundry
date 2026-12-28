@@ -2834,6 +2834,27 @@ def check_medicines() -> None:
         assert "medicines" not in game.save()["longIllness"]
 
 
+def check_opening_hours() -> None:
+    """Shops may stay open late, and the save keeps the hours."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        hours = page.get_by_test_id("opening-hours")
+        status = page.get_by_test_id("opening-hours-status")
+        expect(status).to_contain_text("Shops close in the evening")
+        assert "openingHours" not in game.save()
+        hours.select_option("all-night")
+        expect(page.locator("#notification")).to_contain_text("may stay open all night")
+        expect(status).to_contain_text("Compared with usual hours")
+        save = game.save()
+        assert save["openingHours"] == "allNight", save["openingHours"]
+        game.load(save)
+        expect(hours).to_have_value("all-night")
+        hours.select_option("usual-hours")
+        assert "openingHours" not in game.save()
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -3209,6 +3230,7 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_opening_hours()
     check_medicines()
     check_reserve_fund()
     check_street_trees()

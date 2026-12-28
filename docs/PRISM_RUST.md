@@ -205,6 +205,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Bad times in the region | `city/src/slumps.rs`, `city/src/city/slumps.rs`, `game/src/panels/slumps.rs` | None. Only this game has it; see [Bad times in the region](REG05_SLUMPS.md) |
 | Reserve fund | `city/src/reserve_fund.rs`, `city/src/city/reserve_fund.rs`, `domain/src/reserve_fund.rs`, `game/src/panels/reserve_fund.rs` | None. Only this game has it; see [Reserve fund](FIN02_RESERVE_FUND.md) |
 | Medicines | `city/src/long_illness.rs`, `game/src/panels/medicines.rs` | None. Only this game has it; see [Medicines](HLT04_MEDICINES.md) |
+| Opening hours | `city/src/nightlife.rs`, `city/src/city/nightlife.rs`, `domain/src/nightlife.rs`, `game/src/panels/nightlife.rs` | None. Only this game has it; see [Opening hours](LIF01_OPENING_HOURS.md) |
 | Tuition fees | `city/src/college.rs`, `city/src/city/college.rs`, `game/src/inspect/college.rs` | None. Only this game has it; see [Tuition fees](EDU02_TUITION.md) |
 | Family allowance | `city/src/family_allowance.rs`, `city/src/city/family_allowance.rs`, `domain/src/family_allowance.rs`, `game/src/panels/family_allowance.rs` | None. Only this game has it; see [Family allowance](SOC01_FAMILY_ALLOWANCE.md) |
 | Lights in parks | `city/src/city/park_lights.rs`, `game/src/panels/park_lights.rs` | None. Only this game has it; see [Lights in parks](PUB01_PARK_LIGHTS.md) |

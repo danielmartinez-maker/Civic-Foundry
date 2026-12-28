@@ -88,6 +88,7 @@ use crate::massing::Drafts;
 use crate::mobility::{InvalidMobility, Mobility};
 use crate::neighborhoods::{CallOutcomes, Neighborhoods, neighborhoods};
 use crate::network::{InvalidTurnBan, Network};
+use crate::nightlife::OpeningHours;
 use crate::obstructions::{InvalidObstructions, Obstructions};
 use crate::old_waste::{self, InvalidWaste, OldWaste};
 use crate::oversight::{InvalidOversight, Oversight};
@@ -202,6 +203,7 @@ mod libraries;
 mod long_illness;
 pub mod minimum_wage;
 mod mobility;
+mod nightlife;
 pub mod on_street;
 mod opinion;
 mod outlook;
@@ -1198,6 +1200,7 @@ pub struct City {
     culture: Culture,
     credit_history: CreditHistory,
     advertising: Advertising,
+    opening_hours: OpeningHours,
     reserve_fund: ReserveFund,
     street_trees: StreetTrees,
     promise: Option<Promise>,
@@ -1605,6 +1608,7 @@ impl City {
             culture,
             credit_history: CreditHistory::load(saved.credit_history)?,
             advertising: Advertising::load(saved.advertising)?,
+            opening_hours: saved.opening_hours,
             reserve_fund: ReserveFund::load(saved.reserve_fund)?,
             street_trees: StreetTrees::load(saved.street_trees)?,
             promise: crate::promises::load(saved.promise, tick)?,
@@ -2283,7 +2287,8 @@ impl City {
             sites: &|| sites(&self.buildings, width),
             buildings: &self.buildings,
             population: self.population,
-            visitor_spending: spending(f64::from(self.hotels.guests()), self.population),
+            visitor_spending: spending(f64::from(self.hotels.guests()), self.population)
+                * (1.0 + self.nights().sales),
             sales: self.sales(),
             pools: &|| pools(&self.residents, &self.buildings, width),
             civic_staff: self.services.resident_staff()

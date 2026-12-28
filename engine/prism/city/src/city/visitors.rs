@@ -72,11 +72,13 @@ impl City {
             comfort: clamp01(self.supply.ratio()) * clamp01(self.person_accessibility()),
             room_tax: self.hotels.room_tax(),
             advertised: self.advertised(self.advertising.heard()),
-            season: appeal(season_at(self.tick), self.winter_market) * self.sales(),
+            season: appeal(season_at(self.tick), self.winter_market)
+                * self.sales()
+                * (1.0 + self.nights().visitors),
         }
     }
 
-    fn open_shops(&self) -> impl Iterator<Item = usize> {
+    pub(super) fn open_shops(&self) -> impl Iterator<Item = usize> {
         let buildings = self.buildings.on_lots().iter();
         let shops = buildings.filter(|(_, it)| {
             it.status == LotBuildingStatus::Occupied && it.definition.zone == ZoneKind::Commercial

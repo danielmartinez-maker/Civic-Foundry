@@ -48,6 +48,7 @@ use crate::libraries::SavedLibrary;
 use crate::long_illness::SavedLongIllness;
 use crate::minimum_wage::MinimumWage;
 use crate::mobility::SavedMobility;
+use crate::nightlife::OpeningHours;
 use crate::obstructions::{SavedObstructions, SavedWear};
 use crate::oversight::SavedOversight;
 use crate::parking::SavedParking;
@@ -366,6 +367,9 @@ pub struct SavedCity {
     /// Absent if the city sets no money aside.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reserve_fund: Option<SavedReserveFund>,
+    /// Until when shops and bars may be open. Absent if it is as usual.
+    #[serde(default, skip_serializing_if = "OpeningHours::is_usual")]
+    pub opening_hours: OpeningHours,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1711,6 +1715,7 @@ pub struct ImportedCity {
     pub promise: Option<SavedPromise>,
     pub street_trees: Option<SavedStreetTrees>,
     pub reserve_fund: Option<SavedReserveFund>,
+    pub opening_hours: OpeningHours,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -2072,6 +2077,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         promise: save.promise,
         street_trees: save.street_trees,
         reserve_fund: save.reserve_fund,
+        opening_hours: save.opening_hours,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

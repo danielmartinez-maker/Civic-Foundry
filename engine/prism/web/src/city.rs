@@ -15,8 +15,9 @@ use prism_game::panels::{
     air, appeals, attendance, budget, campaign, carbon, chronicle, climate, community, counselors,
     culture, deadlines, difficulty, drought, earthquakes, emission_tax, escape, family_doctors,
     flood_insurance, floods, flu, goals, grants, groundwater, hearings, inspections, justice,
-    long_illness, medicines, opinion, oversight, park_lights, petitions, promises, protests,
-    reconstruction, referendum, reputation, reversals, step_free, storms, street_trees, weather,
+    long_illness, medicines, nightlife, opinion, oversight, park_lights, petitions, promises,
+    protests, reconstruction, referendum, reputation, reversals, step_free, storms, street_trees,
+    weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -216,6 +217,10 @@ impl App {
         page::write("[data-community-status]", &community::status(&self.city));
         page::write_html("[data-long-illness]", &long_illness::html(&self.city));
         page::write("[data-medicines-status]", &medicines::status(&self.city));
+        page::write(
+            "[data-opening-hours-status]",
+            &nightlife::status(&self.city),
+        );
         page::write(
             "[data-checkups-status]",
             &long_illness::checkups(&self.city),
