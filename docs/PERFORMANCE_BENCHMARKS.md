@@ -29,5 +29,14 @@ Before the work of that day, the same cities took 3.33, 29.83 and 89.32 ms, and 
 up to a minute in the larger one. The largest tick there is now one in which some of the drivers look
 for a better way.
 
+On 2026-12-28, on another machine of the same kind, before and after the first part of PRF-07. Milliseconds as above, and the median of the usual tick, which is neither a round nor a month:
+
+| 81 × 81 cells, 10,000 people | Tick | Round | Month | 500 ticks |
+| --- | --- | --- | --- | --- |
+| Before | 6.08 / 238.40 | 56.50 / 65.47 | 658.51 / 746.62 | 14.85 s |
+| After | 4.82 / 220.69 | 55.92 / 63.49 | 619.03 / 740.84 | 14.16 s |
+
+Each tick had looked up where every parked car stands, only to let a few leave. `pace` now also lists how long each system takes. Of those 500 ticks, drivers who look for a better way take 30%, needs for services 13% and journeys 11%. Most of the first and the last is the search for ways. Leaving out streets that are too far from the end on empty roads was tried and did not help, because in full streets the limit of a search is far above that.
+
 The metropolis has no row: with 40,000 people it takes too long to measure in passing. Older results
 were for cities without people, so they cannot be compared.
