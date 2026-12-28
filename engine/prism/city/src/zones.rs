@@ -7,7 +7,7 @@ use prism_world::world::World;
 use crate::roads::Roads;
 
 /// Codes are shared with `scripts/prism/`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 #[repr(u8)]
 pub enum ZoneKind {

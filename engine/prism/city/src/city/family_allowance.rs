@@ -11,7 +11,7 @@ impl City {
     }
 
     /// Changes what families get from the next month on.
-    pub fn support_families(&mut self, allowance: Allowance) {
+    pub(super) fn do_support_families(&mut self, allowance: Allowance) {
         self.family_allowance.choose(allowance);
     }
 

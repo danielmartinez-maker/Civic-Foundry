@@ -26,7 +26,8 @@ const MOST_WANTED: f64 = 1e9;
 pub const HOURS: [Hours; 3] = [Hours::Short, Hours::Usual, Hours::Long];
 
 /// How long a library is open.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Hours {
     Short,
     Usual,

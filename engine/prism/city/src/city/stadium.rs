@@ -17,7 +17,7 @@ impl City {
     }
 
     /// Builds it at these coordinates and pays for it.
-    pub fn place_stadium(&mut self, x: f64, y: f64) -> Result<(), PlaceRefusal> {
+    pub(super) fn do_place_stadium(&mut self, x: f64, y: f64) -> Result<(), PlaceRefusal> {
         if self.stadium.is_some() {
             return Err(PlaceRefusal::OnlyOne);
         }
@@ -35,7 +35,7 @@ impl City {
     }
 
     /// Changes what a ticket costs.
-    pub fn set_match_price(&mut self, price: u32) -> Result<(), NoSuchPrice> {
+    pub(super) fn do_set_match_price(&mut self, price: u32) -> Result<(), NoSuchPrice> {
         self.stadium.as_mut().ok_or(NoSuchPrice)?.set_price(price)
     }
 

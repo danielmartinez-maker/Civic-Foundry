@@ -20,7 +20,8 @@ pub const PARKS: [ParkKind; 3] = [
     ParkKind::SportsCourt,
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum ParkKind {
     PocketPark,
     Playground,

@@ -9,7 +9,7 @@ use prism_world::drainage::Grid;
 use crate::records::given_number;
 
 /// The number in a name like `firm:12`. As texts, 12 comes before 2.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Deserialize, serde::Serialize)]
 pub struct Number(pub u64);
 
 impl Number {

@@ -12,6 +12,8 @@ cargo run --locked -p prism-game --example replay_audit -- --ticks 100 --every 1
 cargo run --locked -p prism-game --example replay_audit -- --save /path/to/copy.json --ticks 51 --every 20
 ```
 
+It also plays [recordings](KRN06_RECORDINGS.md) again, with `--recording`.
+
 Keep an original save. The audit reads only the selected regular file (at most
 64 MiB) and alters in-memory copies only. Without a file it builds the current
 living city fixture. It accepts 1 to 2,000 ticks, intervals of 1 to 2,000 ticks,

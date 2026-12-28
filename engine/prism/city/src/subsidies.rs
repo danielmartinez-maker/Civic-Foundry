@@ -18,7 +18,8 @@ pub struct InvalidSupport;
 pub struct InvalidSubsidies;
 
 /// Who gets money, and how much.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Support {
     share: f64,
     trade: Trade,

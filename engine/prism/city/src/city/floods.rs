@@ -52,7 +52,7 @@ impl City {
     }
 
     /// Has crews put up barriers in this and all later floods.
-    pub fn put_up_flood_barriers(&mut self, on_call: bool) {
+    pub(super) fn do_put_up_flood_barriers(&mut self, on_call: bool) {
         self.flood_barriers.set_on_call(on_call);
     }
 

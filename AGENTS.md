@@ -63,7 +63,7 @@ Before changing any roadmap implementation item, follow the five-digit claim pro
 
 Load the `civic-foundry-slice` skill for the full checklist. In short:
 
-1. The rule in the module of `engine/prism/city` that owns the state, called from `city/src/city/tick.rs` if it happens over time.
+1. The rule in the module of `engine/prism/city` that owns the state, with a line in `City::SYSTEMS` (`city/src/city/tick.rs`) if it happens over time, and one in `edits!` (`city/src/city/edits.rs`) if a player does it.
 2. A test of the rule, and of whatever must add up or match.
 3. An edit that can fail checks everything first, or works on a copy, so that a refusal changes nothing.
 4. Persistence, if the slice saves anything: an optional field by default, or a new save format only when [the rules](docs/SAVE_FORMAT.md#when-the-save-format-may-go-up) require it. A new format also needs a migration and a city in that format in `game/tests/saves/`.

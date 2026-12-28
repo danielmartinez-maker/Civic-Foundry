@@ -216,6 +216,7 @@ fn click(app: &Shared, event: &MouseEvent) {
         "save" => return storage::save(app),
         "load" => return storage::load(app),
         "download-city" => return save_files::download(app),
+        "download-recording" => return save_files::download_recording(app),
         "choose-city-file" => return save_files::choose(),
         "download-terrain-example" => {
             if let Err(error) = menu::download_example() {

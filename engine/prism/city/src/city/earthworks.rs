@@ -72,7 +72,7 @@ impl City {
     }
 
     /// Reshapes the ground and pays for it. Changes nothing if refused.
-    pub fn sculpt(&mut self, work: Earthworks) -> Result<Quote, EarthworksRefusal> {
+    pub(super) fn do_sculpt(&mut self, work: Earthworks) -> Result<Quote, EarthworksRefusal> {
         let quote = self.quote_earthworks(work)?;
         if !self.can_pay(quote.cost) {
             return Err(EarthworksRefusal::InsufficientFunds);

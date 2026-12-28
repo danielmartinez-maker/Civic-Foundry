@@ -889,7 +889,11 @@ Nothing stores earthquakes. `Earthquake` in `engine/prism/city/src/earthquakes.r
 
 ## Undo and redo
 
-`Undo` in `engine/prism/game/src/undo.rs` keeps the save of the city from before each edit with a tool and each choice in the panels or in the Inspector, for a year of the game. Taking an edit back loads that save, and the page replaces its city with the result, as it does for a save that a player opens. It never changes part of a city, so no system has to know how to reverse an edit. Before that it keeps the city of now in the same way, which redo loads. The steps are not saved. See [Undo](UX02_UNDO.md).
+`Undo` in `engine/prism/game/src/undo.rs` keeps the save of the city from before each edit with a tool and each choice in the panels or in the Inspector, for a year of the game. Taking an edit back loads that save, and the page replaces its city with the result, as it does for a save that a player opens. It never changes part of a city, so no system has to know how to reverse an edit. Before that it keeps the city of now in the same way, which redo loads. The steps are not saved. Each step also has the [journal](#journal-of-edits) from then. See [Undo](UX02_UNDO.md).
+
+## Journal of edits
+
+`City` owns the `Journal` of what players did. All that they can change is in the list `edits!` in `engine/prism/city/src/city/edits.rs`, which makes the public methods, notes each edit that was not refused, and can make it again. The systems of a tick never note anything. The journal is not a part of saves, and nothing in the simulation reads it. `Recording` turns it into a file that plays the same session again. See [Recordings](KRN06_RECORDINGS.md) and [ADR 0009](adr/0009-journal-and-systems.md).
 
 ## City sounds
 

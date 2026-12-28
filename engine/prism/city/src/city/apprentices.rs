@@ -19,7 +19,7 @@ impl City {
     }
 
     /// Pays firms that take apprentices from now on, or no longer.
-    pub fn pay_for_apprentices(&mut self, are_paid: bool) {
+    pub(super) fn do_pay_for_apprentices(&mut self, are_paid: bool) {
         self.training.pay_for_apprentices(are_paid);
     }
 

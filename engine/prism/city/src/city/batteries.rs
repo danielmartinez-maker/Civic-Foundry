@@ -25,7 +25,7 @@ impl City {
     }
 
     /// Adds an empty battery to a wind park or solar park.
-    pub fn add_battery(&mut self, cell: usize) -> Result<(), BatteryRefusal> {
+    pub(super) fn do_add_battery(&mut self, cell: usize) -> Result<(), BatteryRefusal> {
         let stations = self.utilities.of_kind_mut(UtilityKind::Power);
         let mut parks = stations.into_iter().filter(|it| it.source.is_clean());
         let park = parks.find(|it| it.cell == cell);

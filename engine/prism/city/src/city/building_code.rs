@@ -6,7 +6,7 @@ use crate::reconstruction::STRICT_COST;
 
 impl City {
     /// Requires stronger new buildings from now on, or no longer.
-    pub fn require_strong_buildings(&mut self, is_strict: bool) {
+    pub(super) fn do_require_strong_buildings(&mut self, is_strict: bool) {
         let since = is_strict.then_some(self.tick);
         self.reconstruction.require(since);
     }

@@ -13,7 +13,7 @@ impl City {
     }
 
     /// Sets what factories pay from their next cycle of work on.
-    pub fn tax_emissions(&mut self, rate: EmissionRate) {
+    pub(super) fn do_tax_emissions(&mut self, rate: EmissionRate) {
         self.emission_tax.set_rate(rate);
     }
 

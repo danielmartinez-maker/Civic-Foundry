@@ -32,7 +32,12 @@ impl City {
     }
 
     /// Builds a hotel at these coordinates and pays for it.
-    pub fn place_hotel(&mut self, kind: HotelKind, x: f64, y: f64) -> Result<(), PlaceRefusal> {
+    pub(super) fn do_place_hotel(
+        &mut self,
+        kind: HotelKind,
+        x: f64,
+        y: f64,
+    ) -> Result<(), PlaceRefusal> {
         let cell = self.free_cell(x, y)?;
         let definition = kind.definition();
         self.treasury
@@ -46,7 +51,7 @@ impl City {
     }
 
     /// Sets what each guest of a hotel pays each round, in dollars.
-    pub fn set_room_tax(&mut self, dollars: u32) -> Result<(), NoSuchTax> {
+    pub(super) fn do_set_room_tax(&mut self, dollars: u32) -> Result<(), NoSuchTax> {
         self.hotels.set_room_tax(dollars)
     }
 

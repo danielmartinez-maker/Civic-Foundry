@@ -30,7 +30,7 @@ impl City {
     }
 
     /// Pays the fee and lowers the rate of a bond, or changes nothing.
-    pub fn refinance(&mut self, number: u32) -> Result<Refinancing, RefinancingRefusal> {
+    pub(super) fn do_refinance(&mut self, number: u32) -> Result<Refinancing, RefinancingRefusal> {
         let offer = self.refinancing(number)?;
         let paid = self.treasury.try_debit(offer.fee, REFINANCING.into());
         paid.map_err(|_| RefinancingRefusal::InsufficientFunds)?;

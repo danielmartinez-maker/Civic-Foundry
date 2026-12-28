@@ -1,6 +1,7 @@
 //! Where players change lines of public transport.
 
 use prism_city::city::City;
+pub use prism_city::city::transit::LineService as Settings;
 use prism_city::economy::names::Number;
 use prism_city::transit::{Line, Stop, StopsRefusal, modes};
 use prism_domain::transit::StopKind;
@@ -221,19 +222,9 @@ pub fn status(city: &City, number: Option<Number>) -> String {
 }
 
 /// What players can set for a line.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Settings {
-    pub headway: f64,
-    pub fare: f64,
-    pub fleet: f64,
-    pub is_enabled: bool,
-}
-
 /// Changes all settings of a line, or says why none.
 pub fn apply(city: &mut City, number: Number, settings: Settings) -> Result<(), String> {
-    let tick = city.tick;
-    let transit = city.transit_mut();
-    let line = transit.lines().get(&number).ok_or("unknown line")?;
+    let line = city.transit().lines().get(&number).ok_or("unknown line")?;
     let Settings {
         headway,
         fare,
@@ -263,10 +254,7 @@ pub fn apply(city: &mut City, number: Number, settings: Settings) -> Result<(), 
     if is_enabled && line.stops.len() < 2 {
         return Err("line requires at least two compatible stops".to_owned());
     }
-    transit.set_headway(number, headway);
-    transit.set_fare(number, fare);
-    transit.set_fleet_limit(number, fleet);
-    transit.set_enabled(number, is_enabled, tick);
+    city.set_line_service(number, settings);
     Ok(())
 }
 

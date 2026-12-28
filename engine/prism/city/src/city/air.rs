@@ -103,7 +103,7 @@ impl City {
     }
 
     /// Makes factories filter what they emit, or no longer.
-    pub fn require_factory_filters(&mut self, required: bool) {
+    pub(super) fn do_require_factory_filters(&mut self, required: bool) {
         self.has_factory_filters = required;
     }
 }

@@ -35,7 +35,7 @@ impl City {
     }
 
     /// Changes the help between two ticks. That changes what homes cost people.
-    pub fn assist_renters(&mut self, help: Help) {
+    pub(super) fn do_assist_renters(&mut self, help: Help) {
         self.rent_assistance.choose(help);
         self.reprice_homes();
     }

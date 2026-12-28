@@ -10,7 +10,7 @@ impl City {
         self.opening_hours
     }
 
-    pub fn set_opening_hours(&mut self, hours: OpeningHours) {
+    pub(super) fn do_set_opening_hours(&mut self, hours: OpeningHours) {
         self.opening_hours = hours;
     }
 

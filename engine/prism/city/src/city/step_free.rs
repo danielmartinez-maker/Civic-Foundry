@@ -9,7 +9,7 @@ impl City {
     }
 
     /// Builds and maintains ramps and lifts from now on, or no longer.
-    pub fn build_step_free(&mut self, is_built: bool) {
+    pub(super) fn do_build_step_free(&mut self, is_built: bool) {
         self.step_free.build(is_built);
     }
 

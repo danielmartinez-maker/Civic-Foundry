@@ -21,17 +21,17 @@ impl City {
     }
 
     /// Has clinics and hospitals vaccinate people each autumn and winter from now on.
-    pub fn offer_vaccinations(&mut self, offered: bool) {
+    pub(super) fn do_offer_vaccinations(&mut self, offered: bool) {
         self.flu.set_vaccinating(offered);
     }
 
     /// Pays a laboratory that looks for the flu in sewage and clinics, or stops that.
-    pub fn run_laboratory(&mut self, runs: bool) {
+    pub(super) fn do_run_laboratory(&mut self, runs: bool) {
         self.flu.run_laboratory(runs);
     }
 
     /// Closes schools, or also a part of the workplaces, whenever many are ill.
-    pub fn keep_distance(&mut self, distance: Distance) {
+    pub(super) fn do_keep_distance(&mut self, distance: Distance) {
         self.flu.keep_distance(distance);
     }
 

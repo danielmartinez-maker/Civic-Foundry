@@ -158,7 +158,7 @@ impl App {
             page::value("[data-transit-mode]"),
             page::value("[data-transit-name]"),
         );
-        let line = self.city.transit_mut().create_line(mode(&kind), &name);
+        let line = self.city.create_line(mode(&kind), &name);
         self.edited();
         self.show_lines(line);
         self.say(&format!("Created {kind} line."), Mood::Good);

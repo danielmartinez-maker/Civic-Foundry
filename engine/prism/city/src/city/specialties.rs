@@ -13,7 +13,7 @@ impl City {
     }
 
     /// Pays each month for fairs, courses and advice for a trade, or for none.
-    pub fn promote_trade(&mut self, sector: Option<Sector>) {
+    pub(super) fn do_promote_trade(&mut self, sector: Option<Sector>) {
         self.specialties.promote(sector);
     }
 

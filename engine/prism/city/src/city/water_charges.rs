@@ -12,7 +12,7 @@ impl City {
     }
 
     /// Sets what each unit of water costs, from the next reading on.
-    pub fn set_water_price(&mut self, price: f64) -> Result<(), PriceRefusal> {
+    pub(super) fn do_set_water_price(&mut self, price: f64) -> Result<(), PriceRefusal> {
         if self.utility_board.is_there() {
             return Err(PriceRefusal::Board);
         }

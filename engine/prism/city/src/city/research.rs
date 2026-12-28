@@ -9,7 +9,7 @@ impl City {
     }
 
     /// Pays for so much research each month from now on.
-    pub fn fund_research(&mut self, effort: Effort) -> Result<(), NoCollege> {
+    pub(super) fn do_fund_research(&mut self, effort: Effort) -> Result<(), NoCollege> {
         self.training.college().ok_or(NoCollege)?;
         self.research.fund(effort);
         Ok(())

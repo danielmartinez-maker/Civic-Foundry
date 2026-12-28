@@ -1,6 +1,6 @@
 //! What players choose in the panels and in the Inspector, as steps that they can undo.
 
-use prism_game::undo::Choice;
+use prism_game::undo::{Before, Choice};
 use web_sys::Element;
 
 use crate::app::App;
@@ -191,7 +191,7 @@ impl App {
     pub fn choose(&mut self, control: &Element, act: impl FnOnce(&mut Self)) {
         // What is drawn again takes the control with it.
         let choice = choice(control);
-        let before = self.city.save_file();
+        let before = Before::of(&self.city);
         let (edits, imports) = (self.edits, self.imports);
         act(self);
         // Another city starts without steps.
