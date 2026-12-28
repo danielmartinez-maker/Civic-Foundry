@@ -202,6 +202,7 @@ edits! {
     AddBattery add_battery do_add_battery(cell: usize) -> Result<(), BatteryRefusal>;
     AdmitFraud admit_fraud do_admit_fraud() -> Result<f64, NothingToSay>;
     Advertise advertise do_advertise(reach: Reach) -> ();
+    AgreeOnFireAid agree_on_fire_aid do_agree_on_fire_aid(is_agreed: bool) -> ();
     AssistRenters assist_renters do_assist_renters(help: Help) -> ();
     Bargain bargain do_bargain(ask: Ask) -> Result<Grant, BargainRefusal>;
     Begin begin do_begin(difficulty: Difficulty) -> ();

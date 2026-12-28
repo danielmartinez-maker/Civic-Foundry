@@ -10,7 +10,7 @@ impl City {
     }
 
     /// Lets other towns send crews to new fires from now on, or no longer.
-    pub fn agree_on_fire_aid(&mut self, is_agreed: bool) {
+    pub(super) fn do_agree_on_fire_aid(&mut self, is_agreed: bool) {
         self.fire_aid.agree(is_agreed);
     }
 
@@ -46,6 +46,7 @@ mod tests {
     use crate::city::CityError;
     use crate::emergencies::EmergencyKind;
     use crate::fire_aid::{FEE, PRICE};
+    use crate::services::Department;
 
     fn save(city: &City) -> Vec<u8> {
         serde_json::to_vec(&city.saved()).unwrap()
@@ -57,11 +58,10 @@ mod tests {
         for _ in 0..100 {
             city.step().unwrap();
         }
-        let stations = city.services.of(crate::services::Department::Fire);
-        let stations = stations.into_iter().rev();
-        let cells: Vec<_> = stations.map(|at| city.services.list()[at].cell).collect();
-        for cell in cells {
-            city.tear_down(cell).unwrap();
+        // Last ones first, as the others move up.
+        for at in city.services.of(Department::Fire).into_iter().rev() {
+            city.field_services.forget_facility(at);
+            city.services.remove(at);
         }
         let site = city.sites().into_iter().map(|site| site.cell);
         let home = site

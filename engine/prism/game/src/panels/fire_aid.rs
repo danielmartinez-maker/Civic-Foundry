@@ -44,6 +44,9 @@ pub fn chosen(is_agreed: bool) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use prism_world::terrain_generator::Preset;
+    use prism_world::world::World;
+
     use super::*;
 
     #[test]
@@ -58,7 +61,8 @@ mod tests {
         let text = status(&city);
         assert!(text.contains("They came to 0 fires this month"), "{text}");
         assert!(text.contains("pays $40."), "{text}");
-        let mut empty = City::starter().ok().unwrap();
+        let world = World::generate(5, 48, 36, 30.0, Preset::RiverValley);
+        let mut empty = City::found(&world.ok().unwrap(), 1e6).ok().unwrap();
         empty.agree_on_fire_aid(true);
         assert!(status(&empty).contains("no street leaves the city"));
         assert_ne!(chosen(true), chosen(false));
