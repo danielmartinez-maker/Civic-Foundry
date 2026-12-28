@@ -286,6 +286,8 @@
 
 **Warming** — how much warmer the region is than in the first year of the city.
 
+**Neighbors** — towns nearby whose taxes people and firms compare with those of the city.
+
 **Tuition fee** — what a student at the college pays each month.
 
 **Family allowance** — money that families get each month for each child.

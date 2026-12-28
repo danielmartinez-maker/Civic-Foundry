@@ -20,9 +20,9 @@ use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
     advertising, apprentices, bonds, budget, community, counselors, credit_history, crowds,
     culture, deadlines, elections, emission_tax, family_allowance, family_doctors, flu,
-    groundwater, hearings, inspections, justice, medicines, minimum_wage, nightlife, park_lights,
-    pensions, profit_tax, recruiting, rescue, reserve_fund, room_tax, seasons, sewage, specialties,
-    step_free, street_trees, subsidies, tariffs, water,
+    groundwater, hearings, inspections, justice, medicines, minimum_wage, neighbors, nightlife,
+    park_lights, pensions, profit_tax, recruiting, rescue, reserve_fund, room_tax, seasons, sewage,
+    specialties, step_free, street_trees, subsidies, tariffs, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -351,6 +351,7 @@ impl App {
         page::write("[data-subsidy-status]", &subsidies::status(city));
         page::write("[data-profit-status]", &profit_tax::status(city));
         page::write("[data-reserve-fund-status]", &reserve_fund::status(city));
+        page::write("[data-neighbors]", &neighbors::status(city));
         page::write("[data-bond-status]", &bonds::status(city));
         page::write("[data-credit-history]", &credit_history::status(city));
         let (amount, months) = bond_wish();
@@ -631,7 +632,10 @@ impl App {
         }
         let mut text = percent(*rate);
         match self.city.set_taxes(rates) {
-            Ok(()) => self.edited(),
+            Ok(()) => {
+                self.edited();
+                self.show_bonds();
+            }
             Err(why) => {
                 self.say(&elections::why_not_taxed(&self.city, why), Mood::Bad);
                 let rates = rates_by_name(self.city.taxes().rates());

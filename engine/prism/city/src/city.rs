@@ -203,6 +203,7 @@ mod libraries;
 mod long_illness;
 pub mod minimum_wage;
 mod mobility;
+mod neighbors;
 mod nightlife;
 pub mod on_street;
 mod opinion;
@@ -2298,6 +2299,7 @@ impl City {
                 * (1.0 + self.nights().sales),
             sales: self.sales(),
             surcharges: self.surcharges(),
+            neighbors: self.neighbors(),
             pools: &|| pools(&self.residents, &self.buildings, width),
             civic_staff: self.services.resident_staff()
                 + self.libraries.staff()
@@ -2581,7 +2583,7 @@ impl City {
             power: self.supply.power.service_ratio,
             water: self.supply.water.service_ratio,
             waste: self.conditions.waste.service_ratio,
-            tax_rates: self.taxes.rates(),
+            tax_rates: &self.neighbors().felt(self.taxes.rates()),
             person_accessibility: input.person_accessibility,
             homes_quality: self.service_quality(ZoneKind::Residential),
             shops_quality: self.service_quality(ZoneKind::Commercial),

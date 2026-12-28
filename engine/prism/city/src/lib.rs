@@ -68,6 +68,7 @@ pub mod maps;
 pub mod massing;
 pub mod mobility;
 pub mod neighborhoods;
+pub mod neighbors;
 pub mod network;
 pub mod nightlife;
 pub mod obstructions;
