@@ -100,6 +100,7 @@ pub mod rent_limit;
 pub mod reputation;
 pub mod rescue;
 pub mod research;
+pub mod reserve_fund;
 pub mod residents;
 pub mod responders;
 pub mod reversals;

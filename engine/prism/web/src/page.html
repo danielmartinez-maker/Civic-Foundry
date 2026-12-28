@@ -1109,6 +1109,19 @@
         </label>
         <p data-sewage-tariffs data-testid="sewage-tariffs" role="status"></p>
         <p data-sewage-status data-testid="sewage-status" role="status"></p>
+      </section> <section class="panel-section" aria-labelledby="reserve-fund-heading">
+        <h3 id="reserve-fund-heading">Reserve fund</h3>
+        <p class="legend">Half of what is left over each month goes into it until it is full. It pays bills that the city could not pay.</p>
+        <label class="field-row">
+          <span>Holds</span>
+          <select data-reserve-fund data-testid="reserve-fund">
+            <option value="0" selected>No fund</option>
+            <option value="1">Costs of 1 month</option>
+            <option value="3">Costs of 3 months</option>
+            <option value="6">Costs of 6 months</option>
+          </select>
+        </label>
+        <p data-reserve-fund-status data-testid="reserve-fund-status" role="status"></p>
       </section> <section class="panel-section" aria-labelledby="bonds-heading">
         <h3 id="bonds-heading">Bonds</h3>
         <p class="legend">Borrow money now and pay it back each month, with interest. Lenders look at income and debt.</p>

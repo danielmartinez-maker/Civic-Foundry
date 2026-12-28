@@ -111,6 +111,7 @@ use crate::rent_limit::{InvalidRentLimit, RentLimit};
 use crate::reputation::{InvalidReputations, Reputations};
 use crate::rescue::{InvalidRescue, Rescue};
 use crate::research::{Effort, InvalidResearch, Research, boost};
+use crate::reserve_fund::{InvalidReserveFund, ReserveFund};
 use crate::residents::{InvalidResidents, Moves, Residents};
 use crate::reversals::{InvalidReversals, Reversals};
 use crate::road_groups::RoadGroups;
@@ -227,6 +228,7 @@ pub mod rent_limit;
 mod reputation;
 mod rescue;
 mod research;
+mod reserve_fund;
 mod reversals;
 mod saving;
 mod seasons;
@@ -435,6 +437,8 @@ pub enum CityError {
     Promise = 83,
     /// More trees along streets than there can be, or a field that says nothing.
     StreetTrees = 84,
+    /// A reserve fund of a size that none has, or with an amount that cannot be.
+    ReserveFund = 85,
 }
 
 impl From<P2AError> for CityError {
@@ -881,6 +885,12 @@ impl From<InvalidStreetTrees> for CityError {
     }
 }
 
+impl From<InvalidReserveFund> for CityError {
+    fn from(_: InvalidReserveFund) -> Self {
+        Self::ReserveFund
+    }
+}
+
 impl From<InvalidReversals> for CityError {
     fn from(_: InvalidReversals) -> Self {
         Self::Reversals
@@ -1188,6 +1198,7 @@ pub struct City {
     culture: Culture,
     credit_history: CreditHistory,
     advertising: Advertising,
+    reserve_fund: ReserveFund,
     street_trees: StreetTrees,
     promise: Option<Promise>,
     family_doctors: FamilyDoctors,
@@ -1594,6 +1605,7 @@ impl City {
             culture,
             credit_history: CreditHistory::load(saved.credit_history)?,
             advertising: Advertising::load(saved.advertising)?,
+            reserve_fund: ReserveFund::load(saved.reserve_fund)?,
             street_trees: StreetTrees::load(saved.street_trees)?,
             promise: crate::promises::load(saved.promise, tick)?,
             family_doctors: FamilyDoctors::load(saved.family_doctors)?,
@@ -2623,11 +2635,13 @@ impl City {
             unexplained: self.unexplained_cost(),
         };
         self.repay_region();
+        self.use_reserve_fund(&bill);
         let settlement = settle(&mut self.treasury, &bill, &mut self.bonds);
         self.rescue.note(&settlement);
         self.credit_history.note(&settlement);
         self.conditions.settlement = settlement;
         self.papers.last_settlement = settlement;
+        self.fill_reserve_fund();
         self.check_flood_insurance(&settlement);
         let paid_share = paid_share(&settlement);
         self.set_payment_ratio(paid_share);
@@ -3007,8 +3021,8 @@ impl City {
         if let Some(refusal) = self.no_lenders() {
             return Err(refusal);
         }
-        let history = &self.credit_history;
-        self.bonds.offer(amount, months, settlement, history)
+        self.bonds
+            .offer(amount, months, settlement, self.lending_terms())
     }
 
     /// Borrows money, or changes nothing.

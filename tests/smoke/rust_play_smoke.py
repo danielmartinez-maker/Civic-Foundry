@@ -2787,6 +2787,32 @@ def check_street_trees() -> None:
         assert "streetTrees" not in game.save()
 
 
+def check_reserve_fund() -> None:
+    """The city sets money aside, gets it back, and the save keeps the fund."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-budget").click()
+        fund = page.get_by_test_id("reserve-fund")
+        status = page.get_by_test_id("reserve-fund-status")
+        expect(status).to_contain_text("No reserve fund.")
+        assert "reserveFund" not in game.save()
+        fund.select_option("3")
+        expect(page.locator("#notification")).to_contain_text("grows until it holds 3 months of costs")
+        save = game.save()
+        assert save["reserveFund"] == {"months": 3, "balance": 0}, save["reserveFund"]
+        save["reserveFund"]["balance"] = 1200
+        cash = save["treasury"]["balance"]
+        game.load(save)
+        expect(fund).to_have_value("3")
+        expect(status).to_contain_text("The fund holds $1,200")
+        fund.select_option("0")
+        expect(page.locator("#notification")).to_contain_text("$1,200")
+        save = game.save()
+        assert "reserveFund" not in save
+        assert save["treasury"]["balance"] == cash + 1200
+
+
 def check_counselors() -> None:
     """Counselors lower stress, and the choice is saved."""
     with open_game(start="play-living") as game:
@@ -3162,6 +3188,7 @@ def main() -> None:
     check_appeals()
     check_leaving()
     check_counselors()
+    check_reserve_fund()
     check_street_trees()
     check_family_doctors()
     check_community()

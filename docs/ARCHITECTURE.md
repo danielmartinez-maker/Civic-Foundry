@@ -613,6 +613,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 The college in `Training` has a fee. `City` works out who still wants to come, and the settlement gets the upkeep less the fees. See [Tuition fees](EDU02_TUITION.md).
 
+## Reserve fund (FIN-02)
+
+`ReserveFund` in `engine/prism/city/src/reserve_fund.rs` owns its size and balance. The city round takes from it before `settle` and pays into it afterwards, always with a posting of the treasury. See [Reserve fund](FIN02_RESERVE_FUND.md).
+
 ## Bad times in the region (REG-05)
 
 `Slump` in `engine/prism/city/src/slumps.rs` follows from the fate of the city and the year, and nothing about it is saved. `City::sales` gives firms, exports and visitors how much people buy of the usual. See [Bad times in the region](REG05_SLUMPS.md).

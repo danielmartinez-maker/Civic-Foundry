@@ -276,6 +276,8 @@
 
 **Slump** — some months in which people in the region buy less from the city.
 
+**Reserve fund** — money that the city sets aside, which pays bills that it could not pay otherwise.
+
 **Tuition fee** — what a student at the college pays each month.
 
 **Family allowance** — money that families get each month for each child.

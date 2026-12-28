@@ -21,8 +21,8 @@ use prism_game::panels::{
     advertising, apprentices, bonds, budget, community, counselors, credit_history, crowds,
     culture, deadlines, elections, emission_tax, family_allowance, family_doctors, flu,
     groundwater, hearings, inspections, justice, minimum_wage, park_lights, pensions, profit_tax,
-    recruiting, rescue, room_tax, seasons, sewage, specialties, step_free, street_trees, subsidies,
-    tariffs, water,
+    recruiting, rescue, reserve_fund, room_tax, seasons, sewage, specialties, step_free,
+    street_trees, subsidies, tariffs, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -249,6 +249,7 @@ impl App {
             "[data-street-trees]",
             if are_planted { "planted" } else { "none" },
         );
+        page::set_value("[data-reserve-fund]", &reserve_fund::choice(&self.city));
         let are_held = self.city.hearings().are_held();
         page::set_value("[data-hearings]", if are_held { "held" } else { "none" });
         let reach = self.city.advertising().reach();
@@ -345,6 +346,7 @@ impl App {
         page::write("[data-pension-status]", &pensions::status(city));
         page::write("[data-subsidy-status]", &subsidies::status(city));
         page::write("[data-profit-status]", &profit_tax::status(city));
+        page::write("[data-reserve-fund-status]", &reserve_fund::status(city));
         page::write("[data-bond-status]", &bonds::status(city));
         page::write("[data-credit-history]", &credit_history::status(city));
         let (amount, months) = bond_wish();
@@ -580,6 +582,8 @@ impl App {
             self.build_step_free(field);
         } else if field.has_attribute("data-street-trees") {
             self.plant_street_trees(field);
+        } else if field.has_attribute("data-reserve-fund") {
+            self.set_reserve_fund(field);
         } else if field.has_attribute("data-hearings") {
             self.hold_hearings(field);
         } else if field.has_attribute("data-winter-market") {
@@ -854,6 +858,20 @@ impl App {
         self.edited();
         self.show_mood();
         self.say(street_trees::chosen(are_planted), Mood::Good);
+    }
+
+    fn set_reserve_fund(&mut self, field: &Element) {
+        let Ok(months) = page::value_of(field).parse() else {
+            return;
+        };
+        let Ok(freed) = self.city.set_reserve_fund(months) else {
+            return;
+        };
+        self.edited();
+        self.show_bonds();
+        self.show_books();
+        let text = reserve_fund::chosen(&self.city, freed);
+        self.say(&text, Mood::Good);
     }
 
     fn hold_hearings(&mut self, field: &Element) {
