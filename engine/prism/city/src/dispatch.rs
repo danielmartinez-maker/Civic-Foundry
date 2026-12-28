@@ -84,9 +84,14 @@ pub(crate) fn send_waiting(
     districts: &[Option<usize>],
     tick: u64,
 ) {
-    let mut waiting = calls.waiting();
-    waiting.sort_unstable_by(|a, b| a.order(b, tick));
-    let waiting: Vec<_> = waiting.into_iter().cloned().collect();
+    let waiting = calls.waiting().into_iter();
+    let mut waiting: Vec<_> = waiting.map(|call| (call.urgency(tick), call)).collect();
+    // As `Call::order`, but they are in the order of their names already.
+    waiting.sort_by(|(urgency, call), (other_urgency, other)| {
+        let most_urgent = other_urgency.total_cmp(urgency);
+        most_urgent.then_with(|| call.created.cmp(&other.created))
+    });
+    let waiting: Vec<_> = waiting.into_iter().map(|(_, call)| call.clone()).collect();
     let mut facilities: HashMap<Department, Vec<usize>> = HashMap::new();
     for call in waiting {
         if !is_used(call.building) {

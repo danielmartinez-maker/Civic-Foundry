@@ -109,8 +109,9 @@ impl City {
     /// How many residents clinics have to be ready for. Those under stress and the ill count
     /// more, and those whom a family doctor treats do not count.
     pub(super) fn future_patients(&self) -> u64 {
-        let stressed = self.stress().0.stressed_people;
-        let all = self.population + stressed * MORE_PATIENTS + self.extra_patients();
+        let (stress, by_building) = self.stress();
+        let more = stress.stressed_people * MORE_PATIENTS;
+        let all = self.population + more + self.extra_patients(&by_building);
         (all * self.family_doctors().left()) as u64
     }
 }
@@ -175,7 +176,8 @@ mod tests {
     fn people_under_stress_need_doctors_more_often() {
         let city = town(600);
         let stressed = city.stress().0.stressed_people;
-        let expected = city.population() + stressed * MORE_PATIENTS + city.extra_patients();
+        let expected =
+            city.population() + stressed * MORE_PATIENTS + city.extra_patients(&city.stress().1);
         assert!(stressed > 2.0);
         assert_eq!(city.future_patients(), expected as u64);
     }

@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use super::City;
 use crate::households::members;
 use crate::long_illness::{Home, LongIllness, MORE_VISITS, Patients};
+use crate::stress::Stress;
 
 impl City {
     pub fn long_illness(&self) -> &LongIllness {
@@ -42,12 +43,17 @@ impl City {
     }
 
     /// How many patients the ill are on top of what others need.
-    pub(super) fn extra_patients(&self) -> f64 {
-        self.patients().ill * MORE_VISITS
+    pub(super) fn extra_patients(&self, stress: &BTreeMap<usize, Stress>) -> f64 {
+        self.long_illness.report(&self.homes_with(stress)).ill * MORE_VISITS
     }
 
     /// In the order of their cells.
     fn homes_of_patients(&self) -> Vec<Home> {
+        self.homes_with(&self.stress().1)
+    }
+
+    /// The same if people in each building are under that much stress.
+    fn homes_with(&self, stress: &BTreeMap<usize, Stress>) -> Vec<Home> {
         let mut homes: BTreeMap<usize, Home> = BTreeMap::new();
         for (home, kind, households) in self.households.groups() {
             let (cell, who) = (home.address.cell, members(kind));
@@ -57,7 +63,7 @@ impl City {
             home.workers += households * (who.youths + who.adults);
             home.seniors += households * who.seniors;
         }
-        let (air, parks, stress) = (self.air(), self.park_access(), self.stress().1);
+        let (air, parks) = (self.air(), self.park_access());
         let homes = homes.into_values().filter(|it| it.people > 0.0);
         let homes = homes.map(|home| Home {
             bad_air: air.harm(home.cell),
