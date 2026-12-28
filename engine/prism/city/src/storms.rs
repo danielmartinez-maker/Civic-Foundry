@@ -49,7 +49,7 @@ impl Storm {
     fn of_season(fate: impl Into<Fate>, year: u64) -> Option<Self> {
         let fate = fate.into();
         let roll = |what| hash_unit(fate.seed, year, what);
-        if year == 0 || !fate.brings("storm", year, FREQUENCY) {
+        if year == 0 || !fate.brings_weather("storm", year, FREQUENCY) {
             return None;
         }
         let pick = |what, range: u64| (roll(what) * (range + 1) as f64) as u64;

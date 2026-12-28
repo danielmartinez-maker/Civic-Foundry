@@ -284,6 +284,8 @@
 
 **Shortage** — some months in which one kind of goods from the region costs more.
 
+**Warming** — how much warmer the region is than in the first year of the city.
+
 **Tuition fee** — what a student at the college pays each month.
 
 **Family allowance** — money that families get each month for each child.

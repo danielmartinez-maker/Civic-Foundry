@@ -613,6 +613,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 The college in `Training` has a fee. `City` works out who still wants to come, and the settlement gets the upkeep less the fees. See [Tuition fees](EDU02_TUITION.md).
 
+## A warmer climate (ENV-07)
+
+`Fate` in `engine/prism/city/src/weather.rs` decides what comes in which year. It also has how much warmer each year is, which brings more heat waves, droughts, storms and floods. Nothing is saved. See [A warmer climate](ENV07_WARMING.md).
+
 ## Scarce goods in the region (ECO-07)
 
 `Shortage` in `engine/prism/city/src/shortages.rs` follows from the fate of the city and the year, and nothing about it is saved. The economy adds its surcharge to what gateways ask for and to the loads that arrive from there. See [Scarce goods](ECO07_SHORTAGES.md).

@@ -157,6 +157,7 @@ mod tests {
         let none = Fate {
             seed: 1,
             trouble: 0.0,
+            warming: 0.0,
         };
         assert!((0..500).all(|it| Earthquake::of_year(none, it).is_none()));
     }

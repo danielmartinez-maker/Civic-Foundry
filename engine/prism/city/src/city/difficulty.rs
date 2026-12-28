@@ -3,8 +3,9 @@
 use super::City;
 use crate::breakdowns::Health;
 use crate::difficulty::{Difficulty, SANDBOX_FUNDS, SANDBOX_REFILL, funds_share, trouble};
-use crate::weather::Fate;
+use crate::weather::{Fate, WARMING};
 
+const TICKS_PER_YEAR: u64 = 600;
 const START: &str = "Difficulty of the city";
 
 impl City {
@@ -47,11 +48,22 @@ impl City {
         }
     }
 
+    /// How much warmer the region is now than in the first year, in degrees Celsius, and how
+    /// often extreme weather comes compared with then.
+    pub fn climate_change(&self) -> (f64, f64) {
+        let year = self.tick / TICKS_PER_YEAR;
+        (self.fate().warmer(year), self.fate().extremes(year))
+    }
+
     /// What decides which troubles come to this city.
     pub(crate) fn fate(&self) -> Fate {
         Fate {
             seed: self.world.climate().seed,
             trouble: trouble(self.difficulty),
+            warming: match self.difficulty {
+                Difficulty::Sandbox => 0.0,
+                _ => WARMING,
+            },
         }
     }
 }

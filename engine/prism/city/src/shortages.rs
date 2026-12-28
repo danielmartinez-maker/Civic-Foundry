@@ -108,10 +108,7 @@ mod tests {
 
     #[test]
     fn some_years_have_one_and_each_kind_of_goods_can_run_short() {
-        let fate = Fate {
-            seed: 7,
-            trouble: 1.0,
-        };
+        let fate = Fate::from(7);
         let all = all(fate);
         assert!((500..700).contains(&all.len()), "{}", all.len());
         for commodity in COMMODITIES {
