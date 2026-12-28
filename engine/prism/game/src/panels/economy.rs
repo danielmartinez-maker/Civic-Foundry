@@ -9,6 +9,7 @@ use prism_domain::economy::{SavedUnemployment, Sector};
 use prism_world::js_math::clamp01;
 
 use super::escape;
+use super::shortages;
 use super::slumps;
 use crate::numbers::{fixed, whole};
 
@@ -546,8 +547,9 @@ pub fn html(city: &City) -> String {
         })
         .collect();
     format!(
-        r#"<p data-testid="region-trade">{}</p>{}<h3 class="dashboard-heading">Economic indicators</h3><div class="economy-grid">{rows}</div>"#,
+        r#"<p data-testid="region-trade">{}</p><p data-testid="region-prices">{}</p>{}<h3 class="dashboard-heading">Economic indicators</h3><div class="economy-grid">{rows}</div>"#,
         slumps::status(city),
+        shortages::status(city),
         advice_html(&report, labor)
     )
 }

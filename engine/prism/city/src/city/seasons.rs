@@ -20,7 +20,7 @@ impl City {
     /// season, with or without the market.
     pub fn visitors_in(&self, season: Season, has_market: bool) -> u32 {
         let interest = Interest {
-            season: appeal(season, has_market) * self.sales(),
+            season: appeal(season, has_market) * self.sales() * (1.0 + self.nights().visitors),
             ..self.interest()
         };
         interest.visitors()

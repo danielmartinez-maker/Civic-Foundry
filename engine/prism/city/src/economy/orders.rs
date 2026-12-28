@@ -280,11 +280,12 @@ impl Offer {
         }
     }
 
-    pub fn by_gateway(gateway: Place, available: f64) -> Self {
+    /// `surcharge` is how much more the goods cost now, as a share.
+    pub fn by_gateway(gateway: Place, available: f64, surcharge: f64) -> Self {
         Self {
             from: Partner::Gateway(gateway),
             available,
-            price_multiplier: IMPORT_MULTIPLIER,
+            price_multiplier: IMPORT_MULTIPLIER + surcharge,
         }
     }
 
@@ -389,8 +390,11 @@ mod tests {
         assert_eq!(offer(30.0).delivered_cost(&order, 0.0), 240.0);
         assert_eq!(offer(10.0).delivered_cost(&order, 0.0), 255.0);
         assert_eq!(offer(30.0).delivered_cost(&order, 50.0), 250.0);
-        let import = Offer::by_gateway(Place::of(0, 4), f64::INFINITY);
+        let import = Offer::by_gateway(Place::of(0, 4), f64::INFINITY, 0.0);
         assert_eq!(import.quote(&order, 0.0).stock_risk_per_unit, 0.0);
+        let scarce = Offer::by_gateway(Place::of(0, 4), f64::INFINITY, 0.25);
+        let more = scarce.delivered_cost(&order, 0.0) - import.delivered_cost(&order, 0.0);
+        assert!((more - 60.0).abs() < 1e-9);
 
         // 10 comes before 9.
         let numbers: Vec<_> = orders.active().map(|order| order.number.0).collect();

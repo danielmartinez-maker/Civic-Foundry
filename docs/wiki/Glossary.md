@@ -276,6 +276,16 @@
 
 **Slump** — some months in which people in the region buy less from the city.
 
+**Reserve fund** — money that the city sets aside, which pays bills that it could not pay otherwise.
+
+**Medicines** — what people with a long-term illness need for years, and what the city can pay for.
+
+**Opening hours** — until when shops and bars may be open, which brings visitors, noise and crime.
+
+**Shortage** — some months in which one kind of goods from the region costs more.
+
+**Warming** — how much warmer the region is than in the first year of the city.
+
 **Tuition fee** — what a student at the college pays each month.
 
 **Family allowance** — money that families get each month for each child.

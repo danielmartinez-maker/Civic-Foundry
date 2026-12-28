@@ -10,6 +10,9 @@ pub struct SavedLongIllness {
     /// Whether the city pays for check-ups.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub checkups: bool,
+    /// Whether it pays for medicines.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub medicines: bool,
     /// What they cost since the treasury last paid.
     pub owed: f64,
     /// The share of all work that is not done because of it.

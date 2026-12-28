@@ -18,6 +18,7 @@ use prism_city::parks::PARKS;
 use prism_city::public_homes;
 use prism_city::referendums::REFERENDUM;
 use prism_city::rescue::{HELP, REPAYMENT};
+use prism_city::reserve_fund::{FROM_FUND, INTO_FUND};
 use prism_city::roads::RoadKind;
 use prism_city::services::ServiceKind;
 use prism_city::shelters;
@@ -154,16 +155,18 @@ enum Category {
     CapitalWorks,
     Renewals,
     Borrowing,
+    Reserve,
     Unclassified,
 }
 
 /// In the order of `Category`.
-const CATEGORIES: [&str; 6] = [
+const CATEGORIES: [&str; 7] = [
     "Recurring operations",
     "Capital-purpose receipts",
     "Capital construction",
     "Maintenance and renewals",
     "Bonds and debt service",
+    "Reserve fund",
     "Unclassified postings",
 ];
 
@@ -191,6 +194,8 @@ impl Category {
                 Self::Operations
             }
             "Operating costs" | CAMPAIGN | REFERENDUM | FESTIVAL if is_debit => Self::Operations,
+            FROM_FUND if is_credit => Self::Reserve,
+            INTO_FUND if is_debit => Self::Reserve,
             BOND_ISSUE | HELP if is_credit => Self::Borrowing,
             DEBT_SERVICE | EARLY_REPAYMENT | REFINANCING | REPAYMENT if is_debit => Self::Borrowing,
             "Regional starter roads grant" | FIRST_PART | SECOND_PART if is_credit => {
@@ -240,7 +245,7 @@ fn is_renewal(reason: &str) -> bool {
 /// What the city's money was for lately, and how well it pays its bills.
 pub fn cash_statement(city: &City) -> String {
     let audit = city.treasury.audit();
-    let mut rows = [(0.0, 0.0, 0.0, 0); 6];
+    let mut rows = [(0.0, 0.0, 0.0, 0); 7];
     for it in &audit.postings {
         let amount = it.posting.amount;
         let (credits, debits, net, count) = &mut rows[Category::of(it.posting) as usize];

@@ -91,6 +91,19 @@ pub fn center(city: &City, cell: usize) -> Option<String> {
     ))
 }
 
+/// How much the climate has changed.
+fn climate(city: &City) -> String {
+    let (warmer, extremes) = city.climate_change();
+    if warmer < 0.05 {
+        return "As in the first year".to_owned();
+    }
+    format!(
+        "{} °C warmer than in the first year. Heat waves, droughts, storms and floods come {} more often",
+        fixed(warmer, 1),
+        percent(extremes - 1.0)
+    )
+}
+
 pub fn html(city: &City) -> String {
     let (weather, wetness) = city.weather();
     let risks = city.heat_risks();
@@ -107,6 +120,7 @@ pub fn html(city: &City) -> String {
             format!("Regional air in {}", season_name(weather.season)),
             fixed(weather.reference_temperature, 1) + " °C",
         ),
+        Row::new("Climate", climate(city)),
         Row::new("Surface wetness", percent(wetness)),
         Row::new(
             format!("Average heat risk at home {when}"),
@@ -129,6 +143,16 @@ pub fn html(city: &City) -> String {
 mod tests {
     use super::*;
     use crate::alerts::alerts;
+
+    #[test]
+    fn players_see_how_the_climate_changes() {
+        let mut city = City::living().ok().unwrap();
+        assert!(html(&city).contains("As in the first year"));
+        city.tick = 600 * 10;
+        assert!(html(&city).contains("0.5 °C warmer") && html(&city).contains("10% more often"));
+        city.begin(prism_city::difficulty::Difficulty::Sandbox);
+        assert!(html(&city).contains("As in the first year"));
+    }
 
     #[test]
     fn players_see_what_cooling_centers_do_and_cost() {
