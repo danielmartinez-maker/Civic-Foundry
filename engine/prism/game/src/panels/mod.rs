@@ -81,6 +81,7 @@ pub mod stress;
 pub mod subsidies;
 pub mod tariffs;
 pub mod transit;
+pub mod utility_board;
 pub mod water;
 pub mod wealth;
 pub mod weather;

@@ -373,6 +373,10 @@ pub struct SavedCity {
     /// Until when shops and bars may be open. Absent if it is as usual.
     #[serde(default, skip_serializing_if = "OpeningHours::is_usual")]
     pub opening_hours: OpeningHours,
+    /// The tick in which the mayor let a board set the prices of water and sewage. Absent
+    /// if the mayor sets them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub utility_board: Option<u64>,
     /// Absent as long as all rules are as in a new city.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversals: Option<SavedReversals>,
@@ -1720,6 +1724,7 @@ pub struct ImportedCity {
     pub street_trees: Option<SavedStreetTrees>,
     pub reserve_fund: Option<SavedReserveFund>,
     pub opening_hours: OpeningHours,
+    pub utility_board: Option<u64>,
     pub reversals: Option<SavedReversals>,
     pub emission_tax: Option<SavedEmissionTax>,
     pub subsidies: Option<SavedSubsidies>,
@@ -2083,6 +2088,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         street_trees: save.street_trees,
         reserve_fund: save.reserve_fund,
         opening_hours: save.opening_hours,
+        utility_board: save.utility_board,
         reversals: save.reversals,
         emission_tax: save.emission_tax,
         subsidies: save.subsidies,

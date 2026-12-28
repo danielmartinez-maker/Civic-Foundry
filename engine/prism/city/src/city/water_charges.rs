@@ -3,9 +3,8 @@
 use std::collections::BTreeMap;
 
 use super::City;
-use crate::water_charges::{
-    InvalidWaterPrice, READINGS_PER_MONTH, WaterBill, WaterCharges, units_each,
-};
+use crate::utility_board::PriceRefusal;
+use crate::water_charges::{READINGS_PER_MONTH, WaterBill, WaterCharges, units_each};
 
 impl City {
     pub fn water_charges(&self) -> &WaterCharges {
@@ -13,8 +12,12 @@ impl City {
     }
 
     /// Sets what each unit of water costs, from the next reading on.
-    pub fn set_water_price(&mut self, price: f64) -> Result<(), InvalidWaterPrice> {
-        self.water_charges.set_price(price)
+    pub fn set_water_price(&mut self, price: f64) -> Result<(), PriceRefusal> {
+        if self.utility_board.is_there() {
+            return Err(PriceRefusal::Board);
+        }
+        let result = self.water_charges.set_price(price);
+        result.map_err(|_| PriceRefusal::Price)
     }
 
     /// What the building in a cell pays. `None` if its meter was not read, or if roads or

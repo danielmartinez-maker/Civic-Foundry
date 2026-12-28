@@ -138,6 +138,7 @@ pub mod treasury;
 pub mod upkeep;
 pub mod uses;
 pub mod utilities;
+pub mod utility_board;
 pub mod waste_sites;
 pub mod water;
 pub mod water_charges;

@@ -288,6 +288,8 @@
 
 **Neighbors** — towns nearby whose taxes people and firms compare with those of the city.
 
+**Utility board** — experts who set the prices of water and sewage instead of the mayor.
+
 **Tuition fee** — what a student at the college pays each month.
 
 **Family allowance** — money that families get each month for each child.
