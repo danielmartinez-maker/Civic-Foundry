@@ -20,9 +20,9 @@ use prism_game::numbers::{grouped, plain};
 use prism_game::panels::{
     advertising, apprentices, bonds, budget, community, counselors, credit_history, crowds,
     culture, deadlines, elections, emission_tax, family_allowance, family_doctors, flu,
-    groundwater, hearings, inspections, justice, medicines, minimum_wage, nightlife, park_lights,
-    pensions, profit_tax, recruiting, rescue, reserve_fund, room_tax, seasons, sewage, specialties,
-    step_free, street_trees, subsidies, tariffs, water,
+    groundwater, hearings, inspections, justice, medicines, minimum_wage, neighbors, nightlife,
+    park_lights, pensions, profit_tax, recruiting, rescue, reserve_fund, room_tax, seasons, sewage,
+    specialties, step_free, street_trees, subsidies, tariffs, utility_board, water,
 };
 use web_sys::{Element, HtmlDetailsElement, HtmlInputElement};
 
@@ -57,6 +57,7 @@ const SPARED: &str = "spared";
 const ZONES: [&str; 3] = ["residential", "commercial", "industrial"];
 const COMPARISON: &str = "[data-tax-scenario]";
 const STATUS: &str = "[data-tax-scenario-status]";
+const BOARD: &str = "board";
 const SUMMARY: &str = "[data-tax-scenario-summary]";
 const ISSUE: &str = r#"[data-action="issue-bond"]"#;
 const APPLY: &str = r#"[data-action="apply-tax-scenario"]"#;
@@ -351,6 +352,9 @@ impl App {
         page::write("[data-subsidy-status]", &subsidies::status(city));
         page::write("[data-profit-status]", &profit_tax::status(city));
         page::write("[data-reserve-fund-status]", &reserve_fund::status(city));
+        page::write("[data-utility-board-status]", &utility_board::status(city));
+        self.show_board();
+        page::write("[data-neighbors]", &neighbors::status(city));
         page::write("[data-bond-status]", &bonds::status(city));
         page::write("[data-credit-history]", &credit_history::status(city));
         let (amount, months) = bond_wish();
@@ -501,6 +505,8 @@ impl App {
             self.set_toll(field);
         } else if field.has_attribute("data-room-tax") {
             self.set_room_tax(field);
+        } else if field.has_attribute("data-utility-board") {
+            self.use_utility_board(field);
         } else if field.has_attribute("data-water-price") {
             self.set_water_price(field);
         } else if field.has_attribute("data-water-share") {
@@ -631,7 +637,10 @@ impl App {
         }
         let mut text = percent(*rate);
         match self.city.set_taxes(rates) {
-            Ok(()) => self.edited(),
+            Ok(()) => {
+                self.edited();
+                self.show_bonds();
+            }
             Err(why) => {
                 self.say(&elections::why_not_taxed(&self.city, why), Mood::Bad);
                 let rates = rates_by_name(self.city.taxes().rates());
@@ -1167,6 +1176,32 @@ impl App {
         self.edited();
         self.show_bonds();
         self.tell(result);
+    }
+
+    /// The board changes prices while players look at them.
+    fn show_board(&self) {
+        let has_board = self.city.utility_board().is_there();
+        page::set_value(
+            "[data-utility-board]",
+            if has_board { BOARD } else { "mayor" },
+        );
+        page::set_disabled("[data-water-price]", has_board);
+        page::set_disabled("[data-sewage-price]", has_board);
+        if has_board {
+            let price = self.city.water_charges().price();
+            page::set_value("[data-water-price]", &plain(price));
+            let price = self.city.sewage_charges().price();
+            page::set_value("[data-sewage-price]", &plain(price));
+        }
+    }
+
+    fn use_utility_board(&mut self, field: &Element) {
+        let is_wanted = page::value_of(field) == BOARD;
+        let result = self.city.use_utility_board(is_wanted);
+        self.edited();
+        self.show_bonds();
+        let result = result.map(|()| utility_board::chosen(is_wanted).to_owned());
+        self.tell(result.map_err(utility_board::why_not));
     }
 
     fn set_water_price(&mut self, field: &Element) {
