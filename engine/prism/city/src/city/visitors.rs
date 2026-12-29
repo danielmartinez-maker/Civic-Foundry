@@ -27,6 +27,12 @@ struct Drive {
 }
 
 impl City {
+    #[cfg(test)]
+    pub(crate) fn without_hotels(mut self) -> Self {
+        self.hotels = crate::hotels::Hotels::default();
+        self
+    }
+
     pub fn hotels(&self) -> &Hotels {
         &self.hotels
     }

@@ -506,15 +506,20 @@ mod tests {
     #[test]
     fn visitors_fill_hotels_spend_money_and_are_no_residents() {
         let mut with = living();
-        let mut without = living();
         let cash = with.treasury.balance();
         let at = hotel(&mut with, HotelKind::Hotel);
         assert_eq!(with.treasury.balance(), cash - 45_000.0);
         let residents = with.population();
-        // It takes a while until shops have something to sell.
+        // It takes a while until shops have something to sell. From then on, the same city
+        // goes on with its hotel and without it.
+        while with.economy().report(with.tick).retail_sales == 0.0 {
+            run(&mut with, 10);
+            assert!(with.tick < 2_000, "shops never sell");
+        }
+        let mut without = with.clone().without_hotels();
         let sold = [&mut with, &mut without].map(|city| {
             let mut sold = 0.0;
-            for _ in 0..12 {
+            for _ in 0..3 {
                 run(city, 50);
                 sold += city.economy().report(city.tick).retail_sales;
             }
