@@ -1446,8 +1446,7 @@ fn locality_of(cell: usize, input: &EconomyInput, around: &Surroundings) -> Loca
 }
 
 fn workers_of(input: &EconomyInput, around: &Surroundings) -> Workers {
-    let availability =
-        input.person_accessibility.clamp(0.0, 1.0) * input.utility_ratio.clamp(0.0, 1.0);
+    let availability = input.person_accessibility.clamp(0.0, 1.0);
     Workers::new((around.workers)(), availability, around.graduates)
 }
 

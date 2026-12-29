@@ -176,7 +176,7 @@ What was measured is in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
 
 This phase began before Phase 4 was finished. It needs buildings and streets, but nothing of households. It comes in slices:
 
-- **First slice:** power flows in lines along the streets, with capacities, losses and an order of who comes first. Services use power, come before homes, and do less without it. See [Power lines](../../UTL11_POWER_LINES.md).
+- **First slice:** power flows in lines along the streets, with capacities, losses and an order of who comes first. Services use power, come before homes, and do less without it. Long blackouts empty buildings until owners give them up, and nothing is decided by one utility ratio of the city any more. See [Power lines](../../UTL11_POWER_LINES.md).
 
 **Acceptance:** Utility failure is local and legible (inspector shows why this building is dark); no citywide utility ratio remains as a decision input.
 

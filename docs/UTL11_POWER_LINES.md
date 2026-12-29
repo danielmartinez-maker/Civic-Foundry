@@ -8,6 +8,7 @@ Power used to reach every building of a connected street alike: all got the same
 - **Some come first.** When power is short, factories do without it first, then shops, then homes, and hospitals and the other services last.
 - **Services need power.** Fire and police stations, clinics, hospitals, schools and waste depots use some. In the dark they do two fifths of their work, by hand and with their own generators.
 - **Some gets lost on the way.** Fuller and longer lines lose more, and stations have to make that as well.
+- **Long blackouts empty a place.** Fewer people want homes without power or water, buildings there wear faster, and nobody takes over an empty one. After some years owners give up buildings there. Places that have power notice nothing of it.
 - **The game says why.** The inspector of a building says if a full line is the reason, the one of a street shows how full its line is, and the map has a view of power lines under services.
 
 ## Rules
@@ -31,6 +32,9 @@ Power used to reach every building of a connected street alike: all got the same
 - Who comes first gets as much as the lines can bring, and who comes later gets what fits beside it. Those who come first lose nothing to them.
 - A full line loses 0.2% of its power in each cell, one that is half full half of that share.
 - Losses come out of what stations have to spare. If there is nothing to spare, those who come last get less.
+- A home without any power or water is worth three tenths of what it would be to those who look for one.
+- A building that gets less than half of its power or water counts as dark, and nobody wants to take it over.
+- What homes, shops and factories get on average decides how many people and firms come to the city, each for its own kind. Whether visitors like it depends on shops, and whether firms complain on what firms get. Schools cool people in heat waves with the power that arrives there.
 - Stations that send power to another street group put it into the lines there.
 
 In the test cities of 2,000, 10,000 and 40,000 people, whose stations are spread out, no line is full, and less than half a percent gets lost.
@@ -41,8 +45,8 @@ Nothing new is saved. What each building gets already was, and now services are 
 
 ## Not yet
 
-Parks, libraries, colleges, hotels and the stadium use no power. Pipes, sewage, heating and what long blackouts do follow after that.
+Parks, libraries, colleges, hotels and the stadium use no power. Pipes, sewage and heating follow in later slices.
 
 ## Where it is
 
-`engine/prism/city/src/lines.rs` works out what lines carry, with the network flow in `flow.rs` that also shares out water. `power.rs` says who needs how much and who comes first.
+`engine/prism/city/src/lines.rs` works out what lines carry, with the network flow in `flow.rs` that also shares out water. `power.rs` says who needs how much and who comes first. `city/local.rs` says what a place gets.

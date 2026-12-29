@@ -152,13 +152,17 @@ impl LivingQuality {
             && self.utility_ratio.is_finite()
     }
 
+    /// Without power or water, little else counts.
     fn score(&self) -> f64 {
-        clamp01(
+        const IN_THE_DARK: f64 = 0.3;
+        let supplies = clamp01(self.utility_ratio);
+        let all = clamp01(
             0.3 * clamp01(self.neighborhood_quality)
                 + 0.25 * clamp01(self.service_quality)
                 + 0.25 * clamp01(self.person_accessibility)
-                + 0.2 * clamp01(self.utility_ratio),
-        )
+                + 0.2 * supplies,
+        );
+        all * (IN_THE_DARK + (1.0 - IN_THE_DARK) * supplies)
     }
 }
 

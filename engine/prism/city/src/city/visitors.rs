@@ -80,7 +80,10 @@ impl City {
             matches: self.stadium.as_ref().map_or(0.0, |it| it.sights(self.tick)),
             heritage: self.heritage.sights(),
             culture: self.culture_sights(),
-            comfort: clamp01(self.supply.ratio()) * clamp01(self.person_accessibility()),
+            comfort: clamp01(
+                self.supplied_to(|zone| zone == ZoneKind::Commercial)
+                    .least(),
+            ) * clamp01(self.person_accessibility()),
             room_tax: self.hotels.room_tax(),
             advertised: self.advertised(self.advertising.heard()),
             season: appeal(season_at(self.tick), self.winter_market)

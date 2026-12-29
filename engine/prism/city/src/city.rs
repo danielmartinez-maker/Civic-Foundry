@@ -1121,13 +1121,6 @@ pub struct Supply {
     buildings: HashMap<usize, Supplied>,
 }
 
-impl Supply {
-    /// The share of what buildings need that they get, of what they lack more.
-    fn ratio(&self) -> f64 {
-        f64::min(self.power.service_ratio, self.water.service_ratio)
-    }
-}
-
 /// How services do. The lists belong to the cells.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ServiceReview {
@@ -2482,7 +2475,7 @@ impl City {
             person_accessibility,
             freight_accessibility: self.conditions.freight_accessibility,
             service_quality: self.service_quality(ZoneKind::Residential),
-            utility_ratio: self.supply.ratio(),
+            utility_ratio: self.supplied_to(|_| true).least(),
         })
     }
 
@@ -2642,9 +2635,7 @@ impl City {
             population: self.population(),
             affordable_room: affordability.effective_affordable_capacity,
             employment: &employment,
-            power: self.supply.power.service_ratio,
-            water: self.supply.water.service_ratio,
-            waste: self.conditions.waste.service_ratio,
+            supplies: self.supplies_by_zone(),
             tax_rates: &self.neighbors().felt(self.taxes.rates()),
             person_accessibility: input.person_accessibility,
             homes_quality: self.service_quality(ZoneKind::Residential),
@@ -2725,9 +2716,10 @@ impl City {
         self.set_payment_ratio(paid_share);
         self.pensions.pass(&pensions, paid_share);
 
+        let at_home = self.supplied_to(|zone| zone == ZoneKind::Residential);
         let appeal = Appeal {
-            power: self.supply.power.service_ratio,
-            water: self.supply.water.service_ratio * comfort(self.is_saving_water),
+            power: at_home.power,
+            water: at_home.water * comfort(self.is_saving_water),
             employment: if employment.workforce == 0 {
                 1.0
             } else {

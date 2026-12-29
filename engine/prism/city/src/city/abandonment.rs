@@ -11,6 +11,8 @@ use crate::projects::TICKS_PER_YEAR;
 const PATIENCE: f64 = 2.0 * TICKS_PER_YEAR;
 /// Owners keep buildings that are in less trouble, from 0 to 100.
 const HOPELESS: f64 = 40.0;
+/// Buildings that get less of their power or water are in the dark.
+pub(super) const DARK: f64 = 0.5;
 /// What is left of the price after each year in which nobody wants the building.
 const PRICE_LEFT: f64 = 0.8;
 /// The price stops falling after so many years.
@@ -63,6 +65,7 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utilities::UtilityKind;
     use crate::zones::ZoneKind;
 
     /// A town with a shop where no firm is, that the owner waited for so long.
@@ -168,5 +171,32 @@ mod tests {
         }
         let texts = [&city, &loaded].map(|it| serde_json::to_string(&it.saved()).unwrap());
         assert!(texts[0] == texts[1]);
+    }
+
+    #[test]
+    fn long_blackouts_empty_buildings_until_owners_give_them_up() {
+        let mut lit = City::living().ok().unwrap();
+        for _ in 0..50 {
+            lit.step().unwrap();
+        }
+        // The same city, but no crew ever repairs its power stations.
+        let mut dark = lit.clone();
+        for station in dark.utilities.of_kind_mut(UtilityKind::Power) {
+            station.health.repaired_tick = Some(1_000_000);
+        }
+        let years = |city: &mut City, years: u64| {
+            for _ in 0..250 * years {
+                city.step().unwrap();
+            }
+        };
+        years(&mut dark, 8);
+        years(&mut lit, 8);
+        assert!(dark.population() < lit.population() / 2.0);
+        let worn = |city: &City| {
+            let all = city.buildings().standing().iter();
+            all.map(|it| it.lifecycle.systems_condition).sum::<f64>()
+        };
+        assert!(worn(&dark) < worn(&lit));
+        assert!(dark.abandoned().len() > lit.abandoned().len() + 5);
     }
 }
