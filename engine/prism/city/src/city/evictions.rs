@@ -223,8 +223,9 @@ mod tests {
                 let is_affordable = it.affordability(Band::Lower) > 0.0;
                 it.tenure == Tenure::Renter && is_affordable == affordable
             });
-            offers
-                .any(|it| it.capacity - city.households().residents_of(it.address, it.tenure) >= least)
+            offers.any(|it| {
+                it.capacity - city.households().residents_of(it.address, it.tenure) >= least
+            })
         };
         assert!(is_free(false) && !is_free(true));
         // With help they can pay other homes.
@@ -248,13 +249,20 @@ mod tests {
             .find(|&(x, y)| housed.place_shelter(x, y).is_ok());
         assert!(site.is_some());
         let evicted = city.households().evicted(Band::Lower);
-        assert!(evicted > 2.0 && housed.open_beds() > evicted, "{evicted} {}", housed.open_beds());
+        assert!(
+            evicted > 2.0 && housed.open_beds() > evicted,
+            "{evicted} {}",
+            housed.open_beds()
+        );
         let before = city.population();
         city.hold_court();
         housed.hold_court();
         // Households leave as a whole.
         let gone = before - city.population();
-        assert!((leaving(evicted)..leaving(evicted) + 6.0).contains(&gone), "{gone}");
+        assert!(
+            (leaving(evicted)..leaving(evicted) + 6.0).contains(&gone),
+            "{gone}"
+        );
         assert_eq!(housed.population(), before);
         let left = city.households().evicted(Band::Lower);
         assert_eq!(evicted - left, gone);

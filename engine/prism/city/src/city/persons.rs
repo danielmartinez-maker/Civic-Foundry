@@ -76,7 +76,11 @@ mod tests {
         let housed = city.population() - city.households().homeless();
         assert_eq!(named.len() as f64, housed);
         let (home, _) = named[0];
-        let here: Vec<_> = named.iter().filter(|it| it.0 == home).map(|it| it.1).collect();
+        let here: Vec<_> = named
+            .iter()
+            .filter(|it| it.0 == home)
+            .map(|it| it.1)
+            .collect();
         assert_eq!(city.people_in(home), here);
         assert_eq!(here.len() as f64, city.households().people_at(home));
         let at_work = |it: &&(usize, Person)| matches!(it.1.occupation, Occupation::Employed(_));

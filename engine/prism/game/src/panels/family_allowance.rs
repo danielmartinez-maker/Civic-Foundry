@@ -3,7 +3,7 @@
 use prism_city::city::City;
 use prism_city::family_allowance::{ALLOWANCES, Allowance, CITY_SHARE, each};
 
-use super::rows::{Row, money, number, percent, rows_html};
+use super::rows::{Row, integer, money, percent, rows_html};
 use crate::numbers::fixed;
 
 /// The choices on the page.
@@ -24,7 +24,7 @@ pub fn choice(city: &City) -> &'static str {
 }
 
 pub fn status(city: &City) -> String {
-    let children = number(city.children());
+    let children = integer(city.children());
     let chosen = city.family_allowance().allowance();
     if chosen == Allowance::None {
         return format!("Families get nothing for their children. {children} children live here.");

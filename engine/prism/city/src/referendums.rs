@@ -338,9 +338,15 @@ mod tests {
         let vote = city.elections().referendums().list()[0].result.unwrap();
         let opinion = city.opinion_on(MORE).city.unwrap();
         // Someone may be born, die or move after the vote in the same tick.
-        let counts = [(vote.eligible, opinion.adults), (vote.yes, opinion.votes_for)];
+        let counts = [
+            (vote.eligible, opinion.adults),
+            (vote.yes, opinion.votes_for),
+        ];
         for (count, expected) in counts.into_iter().chain([(vote.no, opinion.votes_against)]) {
-            assert!((count as f64 - expected).abs() <= 5.0, "{vote:?} {expected}");
+            assert!(
+                (count as f64 - expected).abs() <= 5.0,
+                "{vote:?} {expected}"
+            );
         }
     }
 

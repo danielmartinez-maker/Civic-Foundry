@@ -22,8 +22,8 @@ use crate::homes::{Address, BANDS, Band, BandProfile, Home, Incomes, Room, TENUR
 use crate::life::OLDEST;
 use crate::mobility::{Chances, above, below};
 use crate::people::{
-    Age, Ages, CAR, Education, Event, Household, Job, MOST_MEMBERS, Members, Person, Place, REACH, draw,
-    happens,
+    Age, Ages, CAR, Education, Event, Household, Job, MOST_MEMBERS, Members, Person, Place, REACH,
+    draw, happens,
 };
 
 /// In the order in which they move to the city.
@@ -293,9 +293,10 @@ impl Households {
             && saved.formed_households <= u64::from(saved.next_household)
             && can_have_happened(&saved.events, saved.last_month_tick)
             && saved.households.is_sorted_by(|a, b| a.number < b.number)
-            && saved.households.iter().all(|it| {
-                (1..saved.next_household).contains(&it.number)
-            });
+            && saved
+                .households
+                .iter()
+                .all(|it| (1..saved.next_household).contains(&it.number));
         if !is_valid {
             return Err(InvalidHouseholds);
         }
@@ -601,7 +602,9 @@ impl Households {
         }
         let number = self.next_household;
         self.next_household += 1;
-        let place = home.map_or(Place::Searching { lost: None }, |it| Place::Home(it.address));
+        let place = home.map_or(Place::Searching { lost: None }, |it| {
+            Place::Home(it.address)
+        });
         let who = home.map_or((Band::Lower, Tenure::Renter), |it| (it.band, it.tenure));
         let household = Household::new(number, who, place, members, today);
         self.change().push(household);
@@ -624,10 +627,7 @@ impl Households {
 
     /// Everyone who works or looks for work, in the order of the households. `hire` tells
     /// them what they found. `place` gives the column and row of a building.
-    pub(crate) fn workers(
-        &self,
-        place: impl Fn(usize) -> (usize, usize),
-    ) -> Vec<Worker> {
+    pub(crate) fn workers(&self, place: impl Fn(usize) -> (usize, usize)) -> Vec<Worker> {
         let today = self.today();
         let mut workers = Vec::with_capacity(self.index().workers as usize);
         for household in self.all.iter() {
@@ -705,7 +705,8 @@ impl Households {
             Means {
                 home,
                 household,
-                income: usual * income_share((workers, employed), household, incomes.factor(home.band))
+                income: usual
+                    * income_share((workers, employed), household, incomes.factor(home.band))
                     + incomes.for_children(household.ages.children),
                 savings: household.savings as f64 / 100.0,
                 debt: household.debt as f64 / 100.0,
@@ -727,7 +728,11 @@ impl Households {
             let Some(home) = household.home() else {
                 continue;
             };
-            let share = income_share(household.workers(today), household, incomes.factor(home.band));
+            let share = income_share(
+                household.workers(today),
+                household,
+                incomes.factor(home.band),
+            );
             let income = BandProfile::of(home.band).monthly_income * share
                 + incomes.for_children(household.ages.children);
             let spare = income * (1.0 - habits(home.band).living_costs);
@@ -950,9 +955,16 @@ pub(crate) fn can_have_happened(events: &LifeEvents, last_month_tick: i64) -> bo
         retirements,
         left_home,
     } = *events;
-    [births, deaths, graduations, came_of_age, retirements, left_home]
-        .iter()
-        .all(|count| (0.0..=most).contains(count))
+    [
+        births,
+        deaths,
+        graduations,
+        came_of_age,
+        retirements,
+        left_home,
+    ]
+    .iter()
+    .all(|count| (0.0..=most).contains(count))
 }
 
 /// Months that ended up to a tick, of which the first is at tick 0. -1 stands for never.
@@ -1110,9 +1122,8 @@ mod tests {
             let mut people = Ages::default();
             let mut count = 0.0;
             for group in households.groups() {
-                let theirs = at_home().filter(|it| {
-                    it.home() == Some(group.home) && it.kind == group.kind
-                });
+                let theirs =
+                    at_home().filter(|it| it.home() == Some(group.home) && it.kind == group.kind);
                 let mut ages = Ages::default();
                 theirs.clone().for_each(|it| ages.add(it.ages()));
                 assert_eq!(group.households, theirs.count() as f64);
@@ -1148,7 +1159,10 @@ mod tests {
         assert_eq!(households.pupils(), BTreeMap::from([(3, 3.0)]));
         let (address, people) = households.displace(3).unwrap();
         assert_eq!((address.cell, people), (3, 8.0));
-        assert_eq!((households.people_at(3), households.homeless()), (0.0, 10.0));
+        assert_eq!(
+            (households.people_at(3), households.homeless()),
+            (0.0, 10.0)
+        );
         assert_eq!(households.displace(3), None);
         assert_eq!(households.send_away(3.0, [3, 1, 4].into_iter()), 6.0);
         assert_eq!(households.people(), 5.0);
@@ -1192,7 +1206,11 @@ mod tests {
         households.hire(&jobs, 100);
         households.hire(&jobs, 150);
         assert_eq!(households.unemployment(200), [(200, 5)]);
-        let since: Vec<_> = households.workers(|_| (0, 0)).iter().map(|it| it.since).collect();
+        let since: Vec<_> = households
+            .workers(|_| (0, 0))
+            .iter()
+            .map(|it| it.since)
+            .collect();
         assert_eq!(since[..2], [0, 100]);
         households.hire(&[None; 6], 170);
         assert_eq!(households.unemployment(200), [(200, 5), (30, 1)]);
@@ -1233,7 +1251,10 @@ mod tests {
         assert_eq!(after.all(), before.all());
         assert_eq!(after.saved(Relocations::default()), saved);
         let text = serde_json::to_string(&saved).unwrap();
-        assert_eq!(serde_json::from_str::<SavedResidents>(&text).unwrap(), saved);
+        assert_eq!(
+            serde_json::from_str::<SavedResidents>(&text).unwrap(),
+            saved
+        );
 
         let breaks: [fn(&mut SavedResidents); 17] = [
             |it| it.next_household = 5,

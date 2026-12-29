@@ -129,7 +129,7 @@ mod tests {
         let mut without = with.clone();
         with.run_laboratory(true);
         let mut known = [None; 2];
-        let mut most: [f64; 2] = [0.0; 2];
+        let mut ill: [f64; 2] = [0.0; 2];
         while with.tick < 2_500 {
             for (at, city) in [&mut with, &mut without].into_iter().enumerate() {
                 city.step().unwrap();
@@ -137,11 +137,11 @@ mod tests {
                     known[at].get_or_insert(city.tick);
                 }
                 let report = city.flu_report();
-                most[at] = most[at].max(report.sick / report.people);
+                ill[at] += report.sick / report.people;
             }
         }
         assert_eq!(known[0].unwrap() + 60, known[1].unwrap());
-        assert!(most[0] > 0.0 && most[0] < most[1], "{most:?}");
+        assert!(ill[0] > 0.0 && ill[0] < ill[1], "{ill:?}");
     }
 
     #[test]

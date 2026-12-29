@@ -155,7 +155,9 @@ impl Residents {
             rehoused,
             failed,
         } = totals;
-        let is_valid = [moved, displaced, rehoused, failed].into_iter().all(is_amount);
+        let is_valid = [moved, displaced, rehoused, failed]
+            .into_iter()
+            .all(is_amount);
         is_valid.then(|| Self {
             totals,
             ..Self::default()
@@ -530,7 +532,10 @@ fn leaving(households: &Households, market: &Market) -> Vec<u32> {
         .iter()
         .map(|it| {
             let (has_home, score) = match it.home() {
-                None => (matches!(it.place, Place::Searching { lost: Some(_) }) as u8, 0.0),
+                None => (
+                    matches!(it.place, Place::Searching { lost: Some(_) }) as u8,
+                    0.0,
+                ),
                 Some(home) => (2, score_of(&home, market)),
             };
             (has_home, score, Reverse(it.number))
@@ -784,7 +789,6 @@ pub struct BuildingAffordability {
     pub cost_burdened_residents: f64,
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -835,7 +839,10 @@ mod tests {
     #[test]
     fn everyone_who_comes_finds_a_home_or_does_not_come() {
         let market = market(&[(1, 700.0), (2, 900.0), (3, 1_500.0)]);
-        let room = market.offers().iter().fold(0.0, |sum, it| sum + it.capacity);
+        let room = market
+            .offers()
+            .iter()
+            .fold(0.0, |sum, it| sum + it.capacity);
         let mut households = Households::new(9);
         let mut residents = Residents::default();
         let mut people = 0.0;
@@ -889,7 +896,10 @@ mod tests {
         assert!(households.find(old).unwrap().home().is_some());
         assert_eq!(residents.totals().rehoused, 2.0);
         assert_eq!(residents.report().displaced_residents_this_cycle, 2.0);
-        assert_eq!(residents.report().failed_search_residents_this_cycle, households.homeless());
+        assert_eq!(
+            residents.report().failed_search_residents_this_cycle,
+            households.homeless()
+        );
         // The first who came have the homes.
         let housed: Vec<_> = newcomers
             .iter()
@@ -908,7 +918,16 @@ mod tests {
         residents.settle(&mut households, &market, Moves::IfNeeded, 50);
         assert_eq!(households.find(number).unwrap().home(), Some(dear));
         residents.settle(&mut households, &market, Moves::Forced, 50);
-        assert_eq!(households.find(number).unwrap().home().unwrap().address.cell, 2);
+        assert_eq!(
+            households
+                .find(number)
+                .unwrap()
+                .home()
+                .unwrap()
+                .address
+                .cell,
+            2
+        );
         assert_eq!(residents.totals().moved, 1.0);
     }
 
@@ -919,7 +938,16 @@ mod tests {
         let gone = home(3, Band::Middle, Tenure::Owner);
         let number = households.add_household(Some(gone), &[40]);
         Residents::default().settle(&mut households, &market, Moves::Forced, 50);
-        assert_eq!(households.find(number).unwrap().home().unwrap().address.cell, 1);
+        assert_eq!(
+            households
+                .find(number)
+                .unwrap()
+                .home()
+                .unwrap()
+                .address
+                .cell,
+            1
+        );
     }
 
     #[test]
@@ -940,11 +968,20 @@ mod tests {
         residents.recount(&households, &market);
         let report = residents.report();
         assert_eq!((report.population, report.unplaced_residents), (12.0, 2.0));
-        assert_eq!((report.renter_residents, report.owner_residents), (8.0, 2.0));
-        let by_band: Vec<_> = report.by_band.iter().map(|it| it.housed_residents).collect();
+        assert_eq!(
+            (report.renter_residents, report.owner_residents),
+            (8.0, 2.0)
+        );
+        let by_band: Vec<_> = report
+            .by_band
+            .iter()
+            .map(|it| it.housed_residents)
+            .collect();
         assert_eq!(by_band, [9.0, 0.0, 1.0]);
         let buildings = report.by_building.iter();
-        let buildings: Vec<_> = buildings.map(|it| (it.cell, it.assigned_residents)).collect();
+        let buildings: Vec<_> = buildings
+            .map(|it| (it.cell, it.assigned_residents))
+            .collect();
         assert_eq!(buildings, [(1, 6.0), (2, 0.0)]);
         let affordability = residents.affordability(&households, &market);
         assert_eq!(affordability.by_band[0].assigned_residents, 9.0);

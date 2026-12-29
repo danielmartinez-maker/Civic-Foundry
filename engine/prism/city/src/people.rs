@@ -162,7 +162,8 @@ impl Members {
     /// Does nothing if there are too many already.
     pub(crate) fn add(&mut self, person: Person) {
         if self.has_room(1) {
-            let at = self.partition_point(|it| (it.birth, it.number) < (person.birth, person.number));
+            let at =
+                self.partition_point(|it| (it.birth, it.number) < (person.birth, person.number));
             let count = self.len();
             self.people.copy_within(at..count, at + 1);
             self.people[at] = person;
@@ -302,7 +303,12 @@ impl Household {
 
     /// Whether they lost their home because of the rent and have none yet.
     pub(crate) fn is_evicted(&self) -> bool {
-        matches!(self.place, Place::Searching { lost: Some((_, true)) })
+        matches!(
+            self.place,
+            Place::Searching {
+                lost: Some((_, true))
+            }
+        )
     }
 
     pub fn ages(&self) -> &Ages {
@@ -433,7 +439,10 @@ mod tests {
     #[test]
     fn the_oldest_come_first_and_nobody_is_added_to_a_full_household() {
         let mut home = members(&[4, 40, 38]);
-        assert_eq!(home.iter().map(|it| it.number).collect::<Vec<_>>(), [2, 3, 1]);
+        assert_eq!(
+            home.iter().map(|it| it.number).collect::<Vec<_>>(),
+            [2, 3, 1]
+        );
         home.retain(|it| it.number != 3);
         assert_eq!(home.len(), 2);
         let mut full = members(&[1, 2, 3, 4, 5, 6]);

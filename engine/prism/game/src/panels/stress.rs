@@ -9,7 +9,7 @@ use prism_city::stress::{FEWER_BIRTHS, LIBRARY_HELPS, MORE_PATIENTS, PARKS_HELP,
 use std::collections::BTreeMap;
 
 use super::elections::months;
-use super::rows::{Row, capitalized, integer, number, percent, rows_html};
+use super::rows::{Row, capitalized, integer, percent, rows_html};
 
 /// The worst causes that are shown.
 const SHOWN_CAUSES: usize = 4;
@@ -30,8 +30,8 @@ fn name(strain: Strain) -> &'static str {
 fn count(stress: &Stress) -> String {
     format!(
         "{} of {} households ({})",
-        number(stress.stressed_households),
-        number(stress.households),
+        integer(stress.stressed_households),
+        integer(stress.households),
         percent(stress.share())
     )
 }

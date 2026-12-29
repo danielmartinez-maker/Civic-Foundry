@@ -14,8 +14,9 @@ use prism_domain::js_math::{is_safe_integer, round};
 use prism_world::drainage::Grid;
 
 use crate::homes::{Address, BANDS, Band, Home, Room, Tenure};
-use crate::households::{can_have_happened, months_until, 
-    HouseholdKind, Households, KINDS, arriving_shares, first_savings, usual_members,
+use crate::households::{
+    HouseholdKind, Households, KINDS, arriving_shares, can_have_happened, first_savings,
+    months_until, usual_members,
 };
 use crate::people::{Age, Household, MOST_MEMBERS, Place};
 
@@ -103,12 +104,17 @@ pub(crate) fn settle(
             if !is_valid {
                 return Err(InvalidPeople);
             }
-            evicted[band as usize] = Some((who.savings, who.debt));
+            // For each resident who was evicted.
+            let share = if there > 0.0 { who.people / there } else { 0.0 };
+            evicted[band as usize] = Some([who.savings * share, who.debt * share]);
         }
     }
 
     // Shares that add up to the whole city, so that no rounding is lost.
-    let mut groups: Vec<_> = housed.iter().map(|(home, it)| (order(home), it.0)).collect();
+    let mut groups: Vec<_> = housed
+        .iter()
+        .map(|(home, it)| (order(home), it.0))
+        .collect();
     groups.sort_by_key(|&(order, _)| order);
     let mut shares: Vec<_> = groups.iter().map(|&(_, residents)| residents).collect();
     shares.extend(homeless.iter().map(|it| it.residents));
@@ -126,8 +132,7 @@ pub(crate) fn settle(
         people,
         tick,
         // Money of groups that are too small for anybody goes to the next.
-        savings: 0,
-        debt: 0,
+        purse: [0.0; 2],
     };
     let mut left: BTreeMap<(Address, Tenure), f64> = BTreeMap::new();
     for (home, count) in counts {
@@ -215,7 +220,9 @@ fn read_homeless(saved: &SavedHousing, grid: &Grid) -> Result<Vec<Homeless>, Inv
             (from, displaced) => Ok(Homeless {
                 band: it.band,
                 wanted: it.tenure_preference,
-                lost: from.filter(|_| displaced).map(|it_was| (it_was, it.evicted)),
+                lost: from
+                    .filter(|_| displaced)
+                    .map(|it_was| (it_was, it.evicted)),
                 residents: it.residents,
             }),
         }
@@ -232,7 +239,10 @@ fn read_cohorts(
     let settled = months_until(saved.last_settled_tick).ok_or(InvalidPeople)?;
     // Those with low incomes may have had high ones and still have the savings.
     let most_savings = BANDS.iter().fold(0.0, |most, &band| {
-        f64::max(most, first_savings(band) as f64 + (settled + 1.0) * MOST_SAVED)
+        f64::max(
+            most,
+            first_savings(band) as f64 + (settled + 1.0) * MOST_SAVED,
+        )
     });
     let mut cohorts: BTreeMap<Home, Vec<Cohort>> = BTreeMap::new();
     for it in &saved.cohorts {
@@ -349,17 +359,26 @@ fn whole_shares(shares: &[f64], total: u64) -> Vec<u64> {
 struct Settlers {
     people: Households,
     tick: u64,
-    /// In cents, still without an owner.
-    savings: i64,
-    debt: i64,
+    /// Savings and debts in cents that are still without an owner, with parts of cents, so
+    /// that rounding loses nothing.
+    purse: [f64; 2],
 }
 
 impl Settlers {
+    /// Takes the share of the next of so many households out of the purse.
+    fn pay_out(&mut self, households: usize) -> [i64; 2] {
+        self.purse.each_mut().map(|purse| {
+            let share = (*purse / households as f64).floor();
+            *purse -= share;
+            share as i64
+        })
+    }
+
     fn move_in(&mut self, home: Home, count: u64, cohorts: &[Cohort], left: &mut f64) {
         let shares: Vec<_> = cohorts.iter().map(Cohort::people).collect();
         for (cohort, people) in cohorts.iter().zip(whole_shares(&shares, count)) {
-            self.savings += round(cohort.savings * cohort.households) as i64;
-            self.debt += round(cohort.debt * cohort.households) as i64;
+            self.purse[0] += cohort.savings * cohort.households;
+            self.purse[1] += cohort.debt * cohort.households;
             let homes = split(cohort.kind, people);
             for (at, &(grown_ups, children)) in homes.iter().enumerate() {
                 let size = (grown_ups + children) as f64;
@@ -370,27 +389,37 @@ impl Settlers {
                 } else {
                     Place::Searching { lost: None }
                 };
-                let rest = (homes.len() - at) as i64;
-                let (savings, debt) = (self.savings / rest, self.debt / rest);
-                self.savings -= savings;
-                self.debt -= debt;
+                let money = self.pay_out(homes.len() - at);
                 let who = (home.band, home.tenure);
-                self.add(who, place, cohort.kind, (grown_ups, children), (savings, debt));
+                self.add(who, place, cohort.kind, (grown_ups, children), money);
             }
         }
     }
 
     /// `known` is what each of them has saved and owes, if they were evicted.
-    fn lose_home(&mut self, who: &Homeless, count: u64, known: Option<(f64, f64)>) {
+    fn lose_home(&mut self, who: &Homeless, count: u64, known: Option<[f64; 2]>) {
+        let mut left = count as f64;
+        let mut money = known.unwrap_or_default().map(|it| it * who.residents);
+        if count == 0 {
+            for (purse, money) in self.purse.iter_mut().zip(money) {
+                *purse += money;
+            }
+        }
         let shares = arriving_shares(who.band).map(|share| share * count as f64);
         for (kind, people) in KINDS.into_iter().zip(whole_shares(&shares, count)) {
             for (grown_ups, children) in split(kind, people) {
                 let size = (grown_ups + children) as f64;
                 let money = match known {
-                    Some((savings, debt)) => {
-                        (round(savings * size) as i64, round(debt * size) as i64)
+                    Some(_) => {
+                        for (purse, money) in self.purse.iter_mut().zip(&mut money) {
+                            let share = *money * size / left;
+                            *money -= share;
+                            *purse += share;
+                        }
+                        left -= size;
+                        self.pay_out(1)
                     }
-                    None => (first_savings(who.band), 0),
+                    None => [first_savings(who.band), 0],
                 };
                 let place = Place::Searching { lost: who.lost };
                 let band = (who.band, who.wanted);
@@ -405,7 +434,7 @@ impl Settlers {
         place: Place,
         kind: HouseholdKind,
         (grown_ups, children): (usize, usize),
-        (savings, debt): (i64, i64),
+        [savings, debt]: [i64; 2],
     ) {
         let age = match kind {
             HouseholdKind::YoungSingle => Age::Youth,
@@ -429,9 +458,10 @@ impl Settlers {
     fn done(mut self) -> Households {
         let formed = self.people.next_household.into();
         self.people.formed = self.people.formed.min(formed);
+        let [savings, debt] = self.purse.map(|it| round(it) as i64);
         if let Some(last) = self.people.change().last_mut() {
-            last.savings += self.savings;
-            last.debt += self.debt;
+            last.savings += savings;
+            last.debt += debt;
         }
         self.people
     }
@@ -487,7 +517,10 @@ pub(crate) fn remember_unemployment(
         .flat_map(|it| it.members.iter_mut())
         .filter(|it| it.is_worker(today) && it.job.is_none());
     for &(age, count) in &saved.cohorts {
-        for person in idle.by_ref().take(usize::try_from(count).unwrap_or(usize::MAX)) {
+        for person in idle
+            .by_ref()
+            .take(usize::try_from(count).unwrap_or(usize::MAX))
+        {
             person.since = last.unwrap_or(now) - age;
         }
     }
@@ -517,7 +550,11 @@ mod tests {
                 let homes = split(kind, people);
                 let count: usize = homes.iter().map(|it| it.0 + it.1).sum();
                 assert_eq!(count as u64, people, "{kind:?}");
-                assert!(homes.iter().all(|it| it.0 > 0 && it.0 + it.1 <= MOST_MEMBERS));
+                assert!(
+                    homes
+                        .iter()
+                        .all(|it| it.0 > 0 && it.0 + it.1 <= MOST_MEMBERS)
+                );
             }
         }
     }

@@ -389,7 +389,10 @@ mod tests {
         let result = city.elections().results()[0];
         let is_near = |votes: u64, expected: f64| (votes as f64 - expected).abs() <= 5.0;
         assert!(is_near(result.votes_for, opinion.votes_for), "{result:?}");
-        assert!(is_near(result.votes_against, opinion.votes_against), "{result:?}");
+        assert!(
+            is_near(result.votes_against, opinion.votes_against),
+            "{result:?}"
+        );
         assert!(result.votes_for + result.votes_against < result.eligible);
         run(&mut city, 2 * TICKS_PER_TERM);
         assert_eq!(city.elections().results().len(), 2);

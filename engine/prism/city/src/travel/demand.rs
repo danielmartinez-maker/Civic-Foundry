@@ -8,8 +8,8 @@ use prism_domain::js_math::round;
 use prism_world::js_math::clamp01;
 
 use crate::homes::{BANDS, Band, Tenure};
-use crate::people::Ages;
 use crate::households::{HouseholdKind, Households, KINDS, arriving_shares, usual_members};
+use crate::people::Ages;
 
 /// Shares and multipliers are rounded to this part.
 const PARTS: f64 = 10_000.0;

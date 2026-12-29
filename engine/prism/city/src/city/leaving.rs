@@ -42,21 +42,29 @@ impl City {
         let mut order: Vec<_> = (self.households.at_home())
             .filter_map(|(home, it)| {
                 let share = going.get(&home).filter(|&&share| share > 0.0)?;
-                Some((luck(seed, it.number, tick, Event::Stress) / share, it.number))
+                Some((
+                    luck(seed, it.number, tick, Event::Stress) / share,
+                    it.number,
+                ))
             })
             .collect();
         order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         // A household that has more people than should leave often stays, so that not more
         // leave over time.
         let mut left = f64::from(people);
-        let going = order.into_iter().map(|(_, number)| number).take_while(|&number| {
-            let size = self.households.find(number).map_or(0.0, |it| it.size());
-            let chance = left / size;
-            left -= size;
-            chance >= 1.0 || luck(seed, number, tick, Event::Arrival) < chance
-        });
+        let going = order
+            .into_iter()
+            .map(|(_, number)| number)
+            .take_while(|&number| {
+                let size = self.households.find(number).map_or(0.0, |it| it.size());
+                let chance = left / size;
+                left -= size;
+                chance >= 1.0 || luck(seed, number, tick, Event::Arrival) < chance
+            });
         let going: Vec<_> = going.collect();
-        let people = self.households.send_away(f64::from(people), going.into_iter()) as u32;
+        let people = self
+            .households
+            .send_away(f64::from(people), going.into_iter()) as u32;
         if people == 0 {
             return;
         }

@@ -5,7 +5,7 @@ use prism_city::city::wealth::{Poverty, Wealth};
 use prism_city::rent_assistance::Help;
 use prism_city::wealth::{needs, year_number};
 
-use super::rows::{Row, household_name, index, money, number, percent, rows_html};
+use super::rows::{Row, household_name, index, integer, money, percent, rows_html};
 
 /// Years before this one that are shown.
 const SHOWN_YEARS: usize = 3;
@@ -15,7 +15,7 @@ const SHOWN_KINDS: usize = 2;
 fn count(poverty: &Poverty) -> String {
     format!(
         "{} households ({})",
-        number(poverty.poor),
+        integer(poverty.poor),
         percent(poverty.share())
     )
 }
@@ -103,8 +103,8 @@ fn remedies(city: &City, now: &Wealth) -> Option<Row> {
             "Fewer would be poor",
             format!(
                 "{} with work for everyone · {} with full rent assistance",
-                number(work),
-                number(help)
+                integer(work),
+                integer(help)
             ),
         )
     })
@@ -116,8 +116,8 @@ pub(crate) fn at(city: &City, cell: usize) -> Option<String> {
     (here.poor > 0.0).then(|| {
         format!(
             "Poor households: {} of {}",
-            number(here.poor),
-            number(here.households)
+            integer(here.poor),
+            integer(here.households)
         )
     })
 }

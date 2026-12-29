@@ -76,7 +76,7 @@ deficit is a valid negative balance.
 
 Rules have tests next to them. `engine/prism/game/tests/played` looks at whole cities:
 
-- `saves.rs`: the same city in all 27 save formats, from V9 to format 1, opens as the same city.
+- `saves.rs`: the same city in all 28 save formats, from V9 to format 2, opens as the same city, with all its people and money.
   Hundreds of saves with one thing broken are refused.
 - `futures.rs`: a random player builds, zones, clears, taxes and digs in new, saved and generated
   cities. Every 60 ticks, fingerprints of the save, the panels, the Inspector, the data views and

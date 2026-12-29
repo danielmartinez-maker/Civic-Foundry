@@ -7,10 +7,10 @@ use prism_domain::buildings::LotBuildingStatus;
 use prism_domain::cadastre::generation::generate_parcels;
 use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::cadastre::resurvey::{SurveyRefusal, resurvey};
-use prism_domain::compat::city_save::{SavedPeople, 
-    ByZone, Quality, SavedDuty, SavedEarthworks, SavedFieldServices, SavedParcelRules, SavedPolicy,
-    SavedRevenue, SavedServiceQuality, Schooling, Settlement, Supplied, SupplyTotals, WasteBalance,
-    import_city_save_json,
+use prism_domain::compat::city_save::{
+    ByZone, Quality, SavedDuty, SavedEarthworks, SavedFieldServices, SavedParcelRules, SavedPeople,
+    SavedPolicy, SavedRevenue, SavedServiceQuality, Schooling, Settlement, Supplied, SupplyTotals,
+    WasteBalance, import_city_save_json,
 };
 use prism_domain::error::P2AError;
 use prism_domain::js_math::{round, total};
@@ -73,9 +73,6 @@ use crate::heritage::{Heritage, HeritageAccess, InvalidHeritage};
 use crate::homes::{Address, Band, LivingQuality, Market, MinimumWage, Quote, Room};
 use crate::hotels::{HotelKind, Hotels, InvalidHotels, spending};
 use crate::households::{Households, InvalidHouseholds};
-use crate::life;
-use crate::old_people;
-use crate::people::{Event, MOST_MEMBERS, luck};
 use crate::inspections::{Inspections, InvalidInspections};
 use crate::journal::Journal;
 use crate::junctions::{
@@ -85,6 +82,7 @@ use crate::justice::{InvalidJustice, Justice};
 use crate::land_prices::{LandPrices, LotConditions, MarketInput};
 use crate::leaving::{InvalidLeaving, Leaving};
 use crate::libraries::{InvalidLibraries, Libraries, LibraryAccess};
+use crate::life;
 use crate::long_illness::{InvalidLongIllness, LongIllness};
 use crate::lots::{Lot, Plots, lot_cell};
 use crate::massing::Drafts;
@@ -93,12 +91,14 @@ use crate::neighborhoods::{CallOutcomes, Neighborhoods, neighborhoods};
 use crate::network::{InvalidTurnBan, Network};
 use crate::nightlife::OpeningHours;
 use crate::obstructions::{InvalidObstructions, Obstructions};
+use crate::old_people;
 use crate::old_waste::{self, InvalidWaste, OldWaste};
 use crate::oversight::{InvalidOversight, Oversight};
 use crate::parking::{InvalidParking, Parking};
 use crate::parks::{MisplacedPark, ParkAccess, ParkKind, Parks};
 use crate::pavement::{InvalidPavement, Pavement};
 use crate::pensions::{InvalidPensions, Pensions};
+use crate::people::{Event, MOST_MEMBERS, luck};
 use crate::petitions::{InvalidPetitions, Petitions};
 use crate::policy::{InvalidPolicy, Policy};
 use crate::power::{BuildingRating, rate};
@@ -1058,8 +1058,6 @@ pub struct RoundInput {
 
 /// People leave a city that is less attractive than this.
 const UNATTRACTIVE: f64 = 0.3;
-/// Share of the free homes and open jobs that draw somebody in a month to a perfect city.
-const NEWCOMER_SHARE: f64 = 0.02;
 /// Share of the people who leave the worst city in a month.
 const FLEEING_SHARE: f64 = 0.01;
 /// Waste piles up this often.
@@ -1511,8 +1509,7 @@ impl City {
             SavedPeople::Persons(people) => {
                 let is_firm = |number| economy.knows_firm(number);
                 let residents = Residents::load(people.relocations).ok_or(CityError::People)?;
-                let households =
-                    Households::load(&people, seed, grid, last_tick, room, is_firm)?;
+                let households = Households::load(&people, seed, grid, last_tick, room, is_firm)?;
                 (residents, households)
             }
             SavedPeople::Counts(counts) => {
@@ -2404,11 +2401,8 @@ impl City {
     fn coming_people(&self, attractiveness: f64, free: f64) -> i64 {
         let jobs = self.economy.employment();
         let open_jobs = jobs.total_jobs.saturating_sub(jobs.employed) as f64;
-        let drawn = attractiveness.min(1.0) * NEWCOMER_SHARE * (free + open_jobs);
-        // The part of a person comes in some months and not in others.
-        let drawn = (drawn + luck(self.households.seed, 0, self.tick, Event::Arrival)).floor();
-        let least = f64::max(1.0, (2.0 * attractiveness).floor());
-        f64::max(least, drawn).min(free) as i64
+        let luck = luck(self.households.seed, 0, self.tick, Event::Arrival);
+        life::newcomers(attractiveness, free, open_jobs, luck)
     }
 
     pub fn schooling(&self) -> &Schooling {
@@ -2790,7 +2784,9 @@ impl City {
         let air = self.air();
         let around = |home: crate::homes::Home| life::Surroundings {
             births: stress.get(&home).map_or(1.0, Stress::births),
-            care: access.get(&home.address.cell).map_or(0.0, |it| it.healthcare),
+            care: access
+                .get(&home.address.cell)
+                .map_or(0.0, |it| it.healthcare),
             bad_air: air.harm(home.address.cell),
         };
         self.households.live_month(tick, room, schooling, around);

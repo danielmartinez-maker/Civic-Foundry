@@ -16,8 +16,7 @@ use prism_domain::compat::city_save::SavedBusinesses;
 use prism_domain::economy::{
     CargoStatus, Commodity, Employment, Financials, FirmStatus, FirmZone, OrderStatus,
     SavedAccounts, SavedCargo, SavedCargoToken, SavedEconomy, SavedFinancials, SavedFirm,
-    SavedFirms, SavedGateway, SavedInventories, SavedStock, SavedTrade, Stock,
-    Trouble,
+    SavedFirms, SavedGateway, SavedInventories, SavedStock, SavedTrade, Stock, Trouble,
 };
 use prism_domain::js_math::{MAX_SAFE_INTEGER, is_safe_integer};
 use prism_world::drainage::Grid;
@@ -31,9 +30,7 @@ use crate::economy::firms::{
     Climate, FIRM, FailureReason, Firm, OPENING_SCORE, Premises, is_manufacturer, kind_for,
     opening_score, opportunity, zone_of,
 };
-use crate::economy::labor::{
-    Clearing, Hiring, LaborReport, Worker, Workers, clear, fill, idle,
-};
+use crate::economy::labor::{Clearing, Hiring, LaborReport, Worker, Workers, clear, fill, idle};
 use crate::economy::names::{Number, Partner, Place};
 use crate::economy::orders::{Offer, Order, Orders, Supplier, save_partner};
 use crate::economy::sectors::Profile;
@@ -42,8 +39,8 @@ use crate::economy::trucks::{Bay, Ending, Shipment, Truck, Trucks, shipment_id, 
 use crate::emission_tax::EmissionRules;
 use crate::homes::{Address, Incomes};
 use crate::neighbors::Neighbors;
-use crate::people::Job;
 use crate::network::Network;
+use crate::people::Job;
 use crate::planner::Planner;
 use crate::profit_tax::{Forecast, ProfitRate};
 use crate::road_groups::RoadGroups;
@@ -932,7 +929,9 @@ impl Economy {
         place: impl Fn(usize) -> (usize, usize),
     ) -> Vec<Option<Job>> {
         let civic = self.civic_staff;
-        fill(self.firms.values(), workers, civic, |firm| Some(place(firm.cell)))
+        fill(self.firms.values(), workers, civic, |firm| {
+            Some(place(firm.cell))
+        })
     }
 
     fn fill_jobs(&mut self, tick: u64, input: &EconomyInput, around: &Surroundings) {

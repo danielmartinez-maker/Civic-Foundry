@@ -537,7 +537,10 @@ mod tests {
     ) -> Clearing {
         let mut workers = Workers::new(people.to_vec(), 1.0, [0.0; 2]);
         let clearing = clear(firms.iter(), &mut workers, civic, &place, 9);
-        assert_eq!(idle(firms.iter(), &mut workers, civic, &place), clearing.idle);
+        assert_eq!(
+            idle(firms.iter(), &mut workers, civic, &place),
+            clearing.idle
+        );
         // Nothing is left over from one time to the next.
         let again = clear(firms.iter(), &mut workers, civic, &place, 9);
         assert_eq!(again, clearing);

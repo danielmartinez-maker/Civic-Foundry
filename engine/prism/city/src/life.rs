@@ -46,6 +46,17 @@ const HEALTH_STEP: f64 = 2.0;
 /// So much worse health than usual at an age doubles the risk of death.
 const DOUBLES_RISK: f64 = 15.0;
 
+/// For each vacancy and open job, so many people come to an attractive city in a month.
+const NEWCOMER_SHARE: f64 = 0.02;
+
+/// How many people want to come to a city in a month that has homes for `free` more. `luck`
+/// is from 0 to 1. With it, the part of a person comes in some months and not in others.
+pub(crate) fn newcomers(attractiveness: f64, free: f64, open_jobs: f64, luck: f64) -> i64 {
+    let drawn = attractiveness.min(1.0) * NEWCOMER_SHARE * (free + open_jobs);
+    let least = f64::max(1.0, (2.0 * attractiveness).floor());
+    f64::max(least, (drawn + luck).floor()).min(free) as i64
+}
+
 /// The chance to die in a year, in usual health.
 fn mortality(years: i64) -> f64 {
     match years {
@@ -112,7 +123,12 @@ impl Households {
             let (_, grown_ups, children) = people(kind);
             grown_ups + children <= room
         };
-        let kinds = || KINDS.into_iter().zip(habits(band).mix).filter(|it| fits(it.0));
+        let kinds = || {
+            KINDS
+                .into_iter()
+                .zip(habits(band).mix)
+                .filter(|it| fits(it.0))
+        };
         let all = kinds().fold(0.0, |sum, (_, share)| sum + share);
         let mut left = draw(seed, number, NEW_KIND) * all;
         let mut kind = HouseholdKind::YoungSingle;
@@ -264,7 +280,9 @@ impl Households {
                 && died > 0.0
             {
                 let place = (address.cell, household.tenure);
-                *left.entry(place).or_insert_with(|| room(address, household.tenure)) += died;
+                *left
+                    .entry(place)
+                    .or_insert_with(|| room(address, household.tenure)) += died;
             }
             household.count_ages(today);
             let ages = household.ages;
@@ -284,7 +302,11 @@ impl Households {
             let chance = birth_chance(household, today) * MONTH * births;
             if chance > 0.0 {
                 let order = luck(seed, household.number, tick, Event::Birth) / chance;
-                let group = if order < 1.0 { &mut parents } else { &mut others };
+                let group = if order < 1.0 {
+                    &mut parents
+                } else {
+                    &mut others
+                };
                 group.push((order, at));
             }
         }
@@ -363,7 +385,13 @@ impl Households {
             let grown_ups = household.members.iter();
             let grown_ups = grown_ups.filter(|it| it.age(today) != Age::Child && !is_child(it));
             let separates = grown_ups.count() == 2
-                && happens(seed, household.number, tick, Event::Separate, SEPARATES * MONTH);
+                && happens(
+                    seed,
+                    household.number,
+                    tick,
+                    Event::Separate,
+                    SEPARATES * MONTH,
+                );
             // The one who goes, and what they take along.
             let (person, savings, debt) = match leaving.copied() {
                 Some(person) => {
@@ -446,7 +474,9 @@ impl Households {
                     return false;
                 };
                 let place = (address.cell, stays.tenure);
-                let left = left.entry(place).or_insert_with(|| room(address, stays.tenure));
+                let left = left
+                    .entry(place)
+                    .or_insert_with(|| room(address, stays.tenure));
                 let is_there = (stays.place, stays.tenure) == (comes.place, comes.tenure);
                 if !is_there && *left < comes.size() {
                     return false;
@@ -519,8 +549,8 @@ fn grow_older(
         }
         person.since = tick;
     }
-    let is_done = person.studies
-        && (years >= 25 || years >= 18 + STUDY_YEARS && is_birthday(person, now));
+    let is_done =
+        person.studies && (years >= 25 || years >= 18 + STUDY_YEARS && is_birthday(person, now));
     if is_done {
         person.studies = false;
         person.education = Education::Tertiary;
@@ -595,6 +625,28 @@ mod tests {
         bad_air: 0.0,
     };
 
+    #[test]
+    fn newcomers_arrive_in_proportion_to_vacancies_and_jobs() {
+        let usual = |attractiveness, free, jobs| {
+            let months = (0..1_000).map(|it| f64::from(it) / 1_000.0);
+            let came = months.map(|luck| newcomers(attractiveness, free, jobs, luck));
+            came.sum::<i64>() as f64 / 1_000.0
+        };
+        let close = |a: f64, b: f64| assert!((a - b).abs() < 0.01, "{a} {b}");
+        let few = usual(1.0, 200.0, 100.0);
+        close(few, 300.0 * NEWCOMER_SHARE);
+        close(usual(1.0, 400.0, 200.0), 2.0 * few);
+        close(
+            usual(1.0, 300.0, 100.0) - few,
+            usual(1.0, 200.0, 200.0) - few,
+        );
+        close(usual(0.5, 200.0, 100.0), few / 2.0);
+        // A quiet town still grows, but nobody comes without a home.
+        assert_eq!(newcomers(0.6, 3.0, 0.0, 0.0), 1);
+        assert_eq!(newcomers(1.0, 0.0, 5_000.0, 0.9), 0);
+        assert_eq!(newcomers(1.0, 4.0, 5_000.0, 0.9), 4);
+    }
+
     /// So many people who all have a home.
     fn town(people: u32) -> Households {
         let mut households = Households::new(11);
@@ -641,14 +693,23 @@ mod tests {
         check(&households);
         assert_eq!(households.people(), 10_000.0);
         let summary = households.summary();
-        assert!((1.9..2.5).contains(&summary.average_household_size), "{summary:?}");
+        assert!(
+            (1.9..2.5).contains(&summary.average_household_size),
+            "{summary:?}"
+        );
         let children = summary.by_age.child / summary.people;
         assert!((0.15..0.35).contains(&children), "{children}");
         assert!(summary.by_education.tertiary > 0.15 * summary.people);
         for household in households.all() {
             let parent = household.members[0].years(0);
-            let mut children = household.members.iter().filter(|it| it.age(0) == Age::Child);
-            assert!(children.all(|it| parent - it.years(0) >= 19), "{household:?}");
+            let mut children = household
+                .members
+                .iter()
+                .filter(|it| it.age(0) == Age::Child);
+            assert!(
+                children.all(|it| parent - it.years(0) >= 19),
+                "{household:?}"
+            );
         }
         // The same seed brings the same people.
         assert_eq!(town(10_000).all(), households.all());
@@ -679,8 +740,15 @@ mod tests {
         live(&mut households, 60, 1.0, GOOD);
         let all = households.all().iter().flat_map(|it| it.members.iter());
         let young: Vec<_> = all.filter(|it| it.years(3_600) == 23).collect();
-        assert!(young.len() > 380 && young.iter().all(|it| it.is_worker(3_600) != it.is_at_home(3_600)));
-        let degrees = young.iter().filter(|it| it.education == Education::Tertiary);
+        assert!(
+            young.len() > 380
+                && young
+                    .iter()
+                    .all(|it| it.is_worker(3_600) != it.is_at_home(3_600))
+        );
+        let degrees = young
+            .iter()
+            .filter(|it| it.education == Education::Tertiary);
         let share = degrees.count() as f64 / young.len() as f64;
         assert!((0.2..0.45).contains(&share), "{share}");
         assert!(households.events.left_home > 200.0);
@@ -720,7 +788,10 @@ mod tests {
             ..GOOD
         };
         let (good, bad) = (after(GOOD), after(bad));
-        assert!(bad.0 > 1.3 * good.0 && bad.1 < good.1 - 15.0, "{good:?} {bad:?}");
+        assert!(
+            bad.0 > 1.3 * good.0 && bad.1 < good.1 - 15.0,
+            "{good:?} {bad:?}"
+        );
     }
 
     #[test]
@@ -733,7 +804,10 @@ mod tests {
             let next = households.next_household;
             live(&mut households, 1, 1.0, GOOD);
             check(&households);
-            met += before.iter().filter(|&&it| households.find(it).is_none()).count();
+            met += before
+                .iter()
+                .filter(|&&it| households.find(it).is_none())
+                .count();
             parted += households.next_household - next;
             // They share what they have. Only what the dead leave behind is gone.
             assert!(households.wealth() <= savings);
@@ -777,7 +851,9 @@ mod tests {
             live(&mut households, 120, schooling, GOOD);
             let today = households.today();
             let all = households.all().iter().flat_map(|it| it.members.iter());
-            let young: Vec<_> = all.filter(|it| (18..28).contains(&it.years(today))).collect();
+            let young: Vec<_> = all
+                .filter(|it| (18..28).contains(&it.years(today)))
+                .collect();
             let who = young.iter().filter(|it| it.education != Education::Basic);
             who.count() as f64 / young.len() as f64
         };
@@ -826,7 +902,9 @@ mod tests {
                 households.change();
                 assert!(households.people() > 0.0);
             });
-            time("summary", 20, &mut || assert!(households.summary().people > 0.0));
+            time("summary", 20, &mut || {
+                assert!(households.summary().people > 0.0)
+            });
             time("workers", 20, &mut || {
                 assert!(!households.workers(|cell| (cell, 0)).is_empty());
             });
@@ -835,7 +913,10 @@ mod tests {
                 let saved = households.saved(Default::default());
                 size = serde_json::to_string(&saved).expect("JSON").len();
             });
-            eprintln!("{count:>7} people  {size} bytes, {} left", households.people());
+            eprintln!(
+                "{count:>7} people  {size} bytes, {} left",
+                households.people()
+            );
         }
     }
 }

@@ -147,7 +147,10 @@ mod tests {
         city.settle_households(tick);
         without.settle_households(tick);
         let gain = wealth(&city) - wealth(&without) - before;
-        assert!((gain - due.amount).abs() < 0.01 * due.households, "{gain} {due:?}");
+        assert!(
+            (gain - due.amount).abs() < 0.01 * due.households,
+            "{gain} {due:?}"
+        );
         let owed = city.rent_assistance.saved().unwrap().owed;
         assert_eq!(owed, due.amount * 0.1);
         assert!(without.rent_assistance.saved().is_none());

@@ -1139,7 +1139,7 @@ mod tests {
                 .any(|it| it.kind == "Street" && it.target == place)
         );
 
-        let (home, person) = city.named_people().into_iter().next().expect("a resident");
+        let (home, person) = city.named_people().next().expect("a resident");
         let query = format!("{} {}", person.first_name, person.last_name);
         let found = search(&city, &news, &query).shown;
         let place = Target::Go(Remedy::Place(home));

@@ -229,7 +229,10 @@ mod tests {
         let mut clean = City::living().ok().unwrap();
         clean.set_clean_power(0.5).unwrap();
         clean.join_climate_agreement().unwrap();
-        for _ in 0..100 {
+        let mut residents = 0.0;
+        while clean.tick < 200 {
+            // Others move in after a month was settled.
+            residents = clean.population();
             dirty.step().unwrap();
             clean.step().unwrap();
         }
@@ -241,11 +244,12 @@ mod tests {
         let extra = with.utility_operating_cost - without.utility_operating_cost;
         let cost = clean_power_cost(clean.supply().power.served, 0.5);
         assert!((extra - cost).abs() < 1e-6, "{extra} {cost}");
-        let payment = of(&clean).payment(clean.population());
+        let payment = of(&clean).payment(residents);
         assert!(payment > 0.0);
-        assert!((with.climate_revenue - payment).abs() < 10.0);
-        let paid = clean.treasury.postings().iter();
-        assert!(paid.clone().any(|it| it.reason == "Climate agreement"));
+        let paid = with.climate_revenue;
+        assert!((paid - payment).abs() < 1e-6, "{paid} {payment}");
+        let postings = clean.treasury.postings().iter();
+        assert!(postings.clone().any(|it| it.reason == "Climate agreement"));
         // Without policies nothing is paid.
         assert_eq!(
             (without.climate_revenue, without.climate_charge),

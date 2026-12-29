@@ -7,7 +7,7 @@ use prism_domain::households::HouseholdKind;
 
 use crate::inspect::{public_homes, shelter};
 
-use super::rows::{Row, capitalized, household_name, index, integer, money, number, percent};
+use super::rows::{Row, capitalized, household_name, index, integer, money, percent};
 use super::rows::{joined, rows_html};
 
 fn share(value: f64, total: f64) -> f64 {
@@ -23,12 +23,12 @@ pub fn html(city: &City) -> String {
             "Population",
             format!(
                 "{} people · {} households · {} people each",
-                number(people.people),
-                number(people.households),
+                integer(people.people),
+                integer(people.households),
                 index(people.average_household_size)
             ),
         ),
-        Row::new("Unplaced residents", number(homeless)),
+        Row::new("Unplaced residents", integer(homeless)),
     ];
     rows.extend(shelter::nights(city).map(|it| Row::new("In shelters", it)));
     rows.extend(public_homes::tenants(city).map(|it| Row::new("City homes", it)));
@@ -42,22 +42,22 @@ pub fn html(city: &City) -> String {
                 "{} saved in total · {} average · {} households in debt ({}) owing {}",
                 money(saved / 100.0),
                 money(people.average_savings),
-                number(people.households_in_debt),
+                integer(people.households_in_debt),
                 percent(share(people.households_in_debt, people.households)),
                 money(people.total_debt)
             ),
         ),
-        Row::new("Cars", number(people.vehicles)),
+        Row::new("Cars", integer(people.vehicles)),
         Row::new(
             "Life events since founding",
             format!(
                 "{} born · {} died · {} came of age · {} graduated · {} retired · {} left home",
                 integer(events.births),
                 integer(events.deaths),
-                number(events.came_of_age),
-                number(events.graduations),
-                number(events.retirements),
-                number(events.left_home)
+                integer(events.came_of_age),
+                integer(events.graduations),
+                integer(events.retirements),
+                integer(events.left_home)
             ),
         ),
     ]);
@@ -101,7 +101,7 @@ fn kind_rows(people: &PeopleSummary, kinds: &[Kind; 7]) -> [Row; 7] {
             title(kind),
             format!(
                 "{} households ({}) · {} people each · lower-income {} · middle-income {} · upper-income {}",
-                number(count),
+                integer(count),
                 percent(share(count, people.households)),
                 index(share(it.people, count)),
                 of(Band::Lower),
@@ -121,7 +121,7 @@ fn breakdown_rows(people: &PeopleSummary) -> [Row; 3] {
     let row = |label: &str, total: f64, parts: &[(&str, f64)]| {
         let parts = parts.iter().map(|&(name, count)| {
             let share = percent(share(count, total));
-            format!("{} {name} ({share})", number(count))
+            format!("{} {name} ({share})", integer(count))
         });
         Row::new(label, joined(parts, ""))
     };
