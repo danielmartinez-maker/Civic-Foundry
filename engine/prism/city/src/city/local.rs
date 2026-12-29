@@ -214,6 +214,19 @@ mod tests {
     }
 
     #[test]
+    fn a_blackout_lowers_prices_only_where_it_is() {
+        let mut city = living();
+        let [_, dark] = homes(&city);
+        let before = city.land_prices(0.5);
+        let none = Supplied {
+            power: 0.0,
+            water: 0.0,
+        };
+        city.supply.buildings.insert(dark, none);
+        assert_eq!(city.land_prices(0.5), before);
+    }
+
+    #[test]
     fn empty_places_are_like_their_block_and_others_like_the_city() {
         let city = living();
         let around = city.around();
