@@ -80,7 +80,7 @@ impl City {
                     schools: missing(quality.map(|it| it.education_access)),
                     noise: noise.get(&cell).map_or(0.0, |it| it / 100.0)
                         + nights.get(&cell).copied().unwrap_or(0.0),
-                    air: air.harm(cell),
+                    air: self.harm_at(cell, &air),
                     relief: relief(
                         parks.worth_at(self.streets(), cell),
                         libraries.worth_at(self.streets(), cell),

@@ -30,7 +30,7 @@ impl City {
 
     /// Where plants get water if it is as dry as that.
     pub(super) fn sources(&self, dryness: f64) -> Sources<'_> {
-        let sources = Sources::of(&self.world, dryness);
+        let sources = Sources::of(&self.world, dryness).with_soil(&self.soil);
         if self.groundwater().has_wells() {
             sources.with_wells(self.groundwater().units())
         } else {
@@ -52,7 +52,12 @@ impl City {
         let dryness = dryness.unwrap_or_else(|| self.dryness());
         let consumers = self.consumers();
         let sources = self.sources(dryness);
-        let pass = water::plan(&self.utilities, &self.road_groups, &sources, &consumers);
+        let pass = water::plan(
+            &self.utilities,
+            (&self.roads, &self.road_groups),
+            &sources,
+            &consumers,
+        );
         WaterOutlook {
             makes: pass.production_units,
             needs: consumers.iter().map(|it| it.water_demand).sum(),

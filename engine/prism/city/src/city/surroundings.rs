@@ -87,6 +87,7 @@ mod tests {
     use prism_domain::buildings::BuildingStatus;
 
     use super::*;
+    use crate::utilities::UtilityKind;
     use crate::zones::ZoneKind;
 
     fn around(noise: &[(usize, f64)], abandoned: &[usize], sales: &[(usize, f64)]) -> Surroundings {
@@ -156,5 +157,32 @@ mod tests {
         let is_near = city.surroundings().blight(home) > 0.0;
         assert_eq!(worth(&city, &|_| {}).0 < quiet.0, is_near);
         assert!(is_near, "they are neighbors");
+    }
+
+    #[test]
+    fn sewage_that_overflows_makes_the_ground_dirty_and_people_ill() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..20 {
+            city.step().unwrap();
+        }
+        assert_eq!(city.saved().city.soil, None);
+        // The plants never get done with what waits.
+        for _ in 0..100 {
+            for plant in city.utilities.of_kind_mut(UtilityKind::Water) {
+                plant.queued_sewage = 2 * crate::utilities::SEWAGE_QUEUE;
+            }
+            city.step().unwrap();
+        }
+        let (home, dirt) = city
+            .soil()
+            .list()
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap();
+        assert!(dirt > 0.0);
+        let air = city.air();
+        assert!(city.harm_at(home, &air) > air.harm(home));
+        let save = serde_json::to_vec(&city.saved()).unwrap();
+        let again = City::load(&save).ok().unwrap();
+        assert_eq!(again.soil(), city.soil());
     }
 }

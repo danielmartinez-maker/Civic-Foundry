@@ -242,6 +242,7 @@ impl City {
             utility_board: self.utility_board.saved(),
             opening_hours: self.opening_hours,
             reserve_fund: self.reserve_fund.saved(),
+            soil: self.soil.saved(self.world.terrain().grid),
             street_trees: self.street_trees.saved(),
             promise: self.promise,
             family_doctors: self.family_doctors.saved(),

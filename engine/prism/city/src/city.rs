@@ -27,6 +27,7 @@ use prism_world::world::{GroundHistory, Origin, World, WorldError};
 use serde::{Deserialize, Serialize};
 
 use crate::advertising::{Advertising, InvalidAdvertising};
+use crate::air::Air;
 use crate::appeals::{Appeals, InvalidAppeals};
 use crate::attendance::{Attendance, InvalidAttendance};
 use crate::bonds::{
@@ -132,6 +133,7 @@ use crate::sewage::{self, SewagePass};
 use crate::sewage_charges::{InvalidSewageCharges, SewageCharges};
 use crate::shelters::{InvalidShelters, Shelters};
 use crate::signals::{Control, SignalTiming};
+use crate::soil::{InvalidSoil, Soil};
 use crate::specialties::{InvalidSpecialties, Specialties};
 use crate::stadium::{InvalidStadium, Stadium};
 use crate::step_free::{InvalidStepFree, StepFree};
@@ -459,6 +461,8 @@ pub enum CityError {
     UtilityBoard = 86,
     /// Shares of jobs or people near a place that cannot be, or for another map.
     Nearness = 87,
+    /// Dirty ground off the map, or that cannot be.
+    Soil = 88,
 }
 
 impl From<P2AError> for CityError {
@@ -905,6 +909,12 @@ impl From<InvalidPromise> for CityError {
     }
 }
 
+impl From<InvalidSoil> for CityError {
+    fn from(_: InvalidSoil) -> Self {
+        Self::Soil
+    }
+}
+
 impl From<InvalidStreetTrees> for CityError {
     fn from(_: InvalidStreetTrees) -> Self {
         Self::StreetTrees
@@ -1231,6 +1241,7 @@ pub struct City {
     utility_board: UtilityBoard,
     opening_hours: OpeningHours,
     reserve_fund: ReserveFund,
+    soil: Soil,
     street_trees: StreetTrees,
     promise: Option<Promise>,
     family_doctors: FamilyDoctors,
@@ -1662,6 +1673,7 @@ impl City {
             utility_board: UtilityBoard::load(saved.utility_board, tick)?,
             opening_hours: saved.opening_hours,
             reserve_fund: ReserveFund::load(saved.reserve_fund)?,
+            soil: Soil::load(saved.soil, *grid)?,
             street_trees: StreetTrees::load(saved.street_trees)?,
             promise: crate::promises::load(saved.promise, tick)?,
             family_doctors: FamilyDoctors::load(saved.family_doctors)?,
@@ -1895,7 +1907,12 @@ impl City {
     /// How much water plants would send to the buildings in use.
     fn plan_water(&self, consumers: &[Consumer]) -> WaterPass {
         let sources = self.sources(self.dryness());
-        water::plan(&self.utilities, &self.road_groups, &sources, consumers)
+        water::plan(
+            &self.utilities,
+            (&self.roads, &self.road_groups),
+            &sources,
+            consumers,
+        )
     }
 
     /// Lets water flow, and what comes back.
@@ -1903,7 +1920,7 @@ impl City {
         let water = self.plan_water(consumers);
         let sewage = sewage::plan(
             &self.utilities,
-            &self.road_groups,
+            (&self.roads, &self.road_groups),
             consumers,
             &water,
             self.world.terrain().grid.width,
@@ -1916,6 +1933,17 @@ impl City {
         {
             plant.stored_water = water.storage_units;
             plant.queued_sewage = sewage.pending_units;
+        }
+        let flooded = self.flooded();
+        for building in &sewage.buildings {
+            let spilled = building.inflow_units - building.collected_units;
+            // Floods push up what is in the sewers.
+            let pushed = if floods::is_deep(&flooded, building.cell) {
+                building.collected_units * FLOODED_SEWERS
+            } else {
+                0
+            };
+            self.soil.soak(building.cell, spilled + pushed);
         }
         (water, sewage)
     }
@@ -1972,6 +2000,29 @@ impl City {
         let water = self.plan_water(consumers);
         self.apply_water_rating(&water);
         water
+    }
+
+    /// How dirty cells are where sewage soaked into the ground.
+    pub fn soil(&self) -> &Soil {
+        &self.soil
+    }
+
+    /// How much bad air and dirty ground harm those who live in a cell, from 0 to 1.
+    pub(super) fn harm_at(&self, cell: usize, air: &Air) -> f64 {
+        harm(&self.soil, air, cell)
+    }
+
+    /// The end of a month for dirty ground.
+    fn wash_soil(&mut self) {
+        if self.soil == Soil::default() {
+            return;
+        }
+        let water = &self.world.terrain().surface_water;
+        let receiver = &self.world.hydrology().receiver;
+        self.soil.pass_month(
+            |cell| water[cell] != 0,
+            |cell| usize::try_from(receiver[cell]).ok(),
+        );
     }
 
     fn tell_services_their_power(&mut self) {
@@ -2199,7 +2250,7 @@ impl City {
             unresolved: unresolved(cell),
             heat: heat.get(&cell).map_or(0.0, |it| it.score),
             sick: self.flu.at(cell).sick,
-            bad_air: air.harm(cell),
+            bad_air: self.harm_at(cell, &air),
         });
         if tick.is_multiple_of(TICKS_PER_EMERGENCIES) {
             let residents = input.people.residents;
@@ -2550,7 +2601,7 @@ impl City {
         .with_parks(self.park_worth(lot, &leisure.parks))
         .with_library(self.library_worth(lot, &leisure.libraries))
         .with_heritage(self.heritage_worth(lot, &leisure.heritage))
-        .with_air(leisure.air.harm(lot.cell))
+        .with_air(self.harm_at(lot.cell, &leisure.air))
         .with_name(self.reputation_at(lot.cell))
         .with_noise(noise)
         .with_blight(around.blight(lot.cell))
@@ -2781,12 +2832,13 @@ impl City {
         let room = |address: Address, tenure| free.get(&(address, tenure)).copied().unwrap_or(0.0);
         let access = &self.access;
         let air = self.air();
+        let soil = &self.soil;
         let around = |home: crate::homes::Home| life::Surroundings {
             births: stress.get(&home).map_or(1.0, Stress::births),
             care: access
                 .get(&home.address.cell)
                 .map_or(0.0, |it| it.healthcare),
-            bad_air: air.harm(home.address.cell),
+            bad_air: harm(soil, &air, home.address.cell),
         };
         self.households.live_month(tick, room, schooling, around);
     }
@@ -3355,6 +3407,14 @@ fn load_hydrology(saved: &HydrologySnapshot) -> Result<Hydrology, CityError> {
 }
 
 /// Reads what is saved for each building. Nothing depends on buildings that are gone.
+/// How many times what a building sends in one pass comes up from the sewers in each pass of
+/// a flood.
+const FLOODED_SEWERS: u64 = 3;
+
+fn harm(soil: &Soil, air: &Air, cell: usize) -> f64 {
+    f64::min(1.0, air.harm(cell) + soil.harm(cell))
+}
+
 fn by_cell<S, T: From<S>>(saved: BTreeMap<String, S>, grid: &Grid) -> HashMap<usize, T> {
     let known = saved.into_iter().filter_map(|(building, value)| {
         let lot = building.strip_prefix("building:")?;

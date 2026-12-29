@@ -122,6 +122,10 @@ fn water_meter(city: &City, cell: usize) -> Vec<String> {
         ),
     ]
     .into_iter()
+    .chain(water.is_cut.then(|| {
+        "A water pipe on the way here is full. Widen the streets, connect them another way or build a water plant nearby.".to_owned()
+    }))
+    .chain(ground::dirt(city, cell))
     .chain(water_bill(city, cell))
     .chain(sewage_bill(city, cell))
     .collect()

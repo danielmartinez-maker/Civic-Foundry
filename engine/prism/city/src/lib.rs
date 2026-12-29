@@ -129,6 +129,7 @@ pub mod shelters;
 pub mod shortages;
 pub mod signals;
 pub mod slumps;
+pub mod soil;
 pub mod specialties;
 pub mod stadium;
 pub mod step_free;

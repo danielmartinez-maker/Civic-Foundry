@@ -72,6 +72,7 @@ pub mod reserve_fund;
 pub mod reversals;
 pub mod sewage_charges;
 pub mod shelters;
+pub mod soil;
 mod spatial;
 pub mod specialties;
 pub mod stadium;

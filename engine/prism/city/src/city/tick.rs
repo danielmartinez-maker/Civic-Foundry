@@ -153,6 +153,7 @@ impl City {
         Month "opponents" => |city, tick| city.review_opponents(tick);
         Month "city hall" => |city, tick| city.review_city_hall(tick);
         Round "water supply" => |city, _| city.supply_water();
+        Month "dirty ground" => |city, _| city.wash_soil();
         Round "water charges" => |city, _| city.charge_for_water();
         Round "sewage charges" => |city, _| city.charge_for_sewage();
         Round "batteries" => |city, _| city.use_batteries();
