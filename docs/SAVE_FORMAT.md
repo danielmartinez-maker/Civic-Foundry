@@ -192,6 +192,10 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 
 **Advertising.** `advertising` has where the city advertises, `reach` (`region` or `country`; absent for nowhere), and the share of people outside who have `heard` of it, 0 or from 0.001 to 1. Other numbers, or a field that says nothing, make a save invalid. See [Advertising](IDN03_ADVERTISING.md).
 
+<a id="parking-spaces"></a>
+
+**Cars of a trip.** `spaces` in `parking.reservations` says how many places a trip takes. It is absent if it is one, as in saves from before. Zero, or more than are taken there, makes a save invalid. See [Journeys to real places](TRN08_JOURNEYS.md).
+
 <a id="soil"></a>
 
 **Dirty ground.** `soil` has the `cells` that sewage made dirty, row by row, each with `x`, `y` and `dirt`, which is above 0 and at most 1. It is absent if all ground is clean, as in saves from before. An empty list, cells off the map, out of order or named twice, or other numbers make a save invalid. See [Pipes, sewers and dirty ground](UTL11_PIPES.md).

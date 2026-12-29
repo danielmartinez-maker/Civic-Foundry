@@ -741,6 +741,10 @@ The college in `Training` has a fee. `City` works out who still wants to come, a
 
 `Heating` in `engine/prism/city/src/heating.rs` owns the heating plants and how cold buildings are. `City::rate_utilities` has plants send heat, adds what is missing to the demand for power, and keeps who is cold once power is shared out. Health, stress and land prices read the cold through `City::harm_at`. See [Heating](UTL11_HEATING.md).
 
+## Journeys to real places
+
+`Households` own who works where, and `coverage::schooling` which school has a seat for whom. `City::leaving_homes` in `engine/prism/city/src/city/travel.rs` only reads them, and leaves out those whom `Traffic` still has on the road. `Travel` puts people into trips and splits them between ways, and `Parking` owns the places that their cars take. See [Journeys to real places](TRN08_JOURNEYS.md).
+
 ## Early warning of the flu (HLT-06)
 
 `Flu` in `engine/prism/city/src/flu.rs` also owns whether a laboratory looks for the flu. See [Early warning](HLT06_EARLY_WARNING.md).

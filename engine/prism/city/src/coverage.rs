@@ -203,6 +203,9 @@ struct Facility {
 /// Pupils by the cell of their school. Those without any may be missing.
 pub(crate) type Classes = HashMap<usize, f64>;
 
+/// How many pupils of a home go to a school. The cells of both come first.
+pub(crate) type SchoolRun = (usize, usize, f64);
+
 /// Sends pupils to the nearest schools with seats. `needs` belong to the sites, and
 /// `to_school` is how long pupils travel, of the usual.
 pub fn schooling(
@@ -211,7 +214,7 @@ pub fn schooling(
     sites: &[Site],
     needs: &[Needs],
     to_school: f64,
-) -> (Schooling, Classes) {
+) -> (Schooling, Classes, Vec<SchoolRun>) {
     // Only homes have pupils.
     let pupils = needs.iter().fold(0.0, |sum, needs| sum + needs.pupils);
     let mut result = Schooling {
@@ -224,8 +227,9 @@ pub fn schooling(
         quality: 1.0,
     };
     let mut classes = Classes::new();
+    let mut runs = Vec::new();
     if pupils == 0.0 {
-        return (result, classes);
+        return (result, classes, runs);
     }
     debug_assert!(homes(sites).next().is_some());
 
@@ -279,6 +283,9 @@ pub fn schooling(
             free[at] -= taken;
             result.enrolled += taken;
             left -= taken;
+            if taken > 0.0 {
+                runs.push((site.cell, schools[at].0.cell, taken));
+            }
         }
     }
 
@@ -305,5 +312,5 @@ pub fn schooling(
     let effectiveness = services.effectiveness(Department::Education);
     result.quality =
         clamp01(clamp01(result.enrolled / pupils) * nearness * effectiveness * teaching);
-    (result, classes)
+    (result, classes, runs)
 }

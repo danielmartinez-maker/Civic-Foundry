@@ -30,11 +30,11 @@ pub enum Purpose {
 }
 
 impl Purpose {
-    /// How long a car stays parked.
+    /// How long a car stays parked. Commuters are gone when they come the next time.
     pub(crate) fn parking_ticks(self) -> u64 {
         match self {
-            Self::Commute => 480,
-            Self::Shopping => 120,
+            Self::Commute => 60,
+            Self::Shopping => 25,
         }
     }
 

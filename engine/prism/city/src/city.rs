@@ -2218,7 +2218,7 @@ impl City {
             open_calls,
             to_school,
         );
-        let (schooling, classes) = schooling(streets, &self.services, sites, &needs, to_school);
+        let (schooling, classes, _) = schooling(streets, &self.services, sites, &needs, to_school);
         self.schooling = schooling;
         self.classes = Some(classes);
         let neighborhoods = neighborhoods(sites, &access, outcomes, waste);
