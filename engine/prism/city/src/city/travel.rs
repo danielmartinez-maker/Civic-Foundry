@@ -1,11 +1,13 @@
 //! How people get around in the city.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use prism_domain::travel::SavedTravel;
+use prism_world::js_math::clamp01;
 
 use super::{City, Streets, sites};
 use crate::coverage::schooling;
+use crate::homes::Address;
 use crate::people::Job;
 use crate::planner::Planner;
 use crate::service_demand::{Needs, Site};
@@ -173,13 +175,37 @@ impl City {
                 }
             }
         }
+        // Nobody is in two places: those who are still in a car from last time stay out.
+        let width = self.world.terrain().grid.width;
+        let mut on_road: HashMap<&str, f64> = HashMap::new();
+        for trip in self.traffic.trips() {
+            *on_road.entry(&trip.origin).or_default() += trip.weight;
+        }
+        let mut there = BTreeMap::new();
+        for home in homes.values_mut() {
+            let name = Address::new(home.cell, width).building_id();
+            let away = on_road.get(name.as_str()).copied().unwrap_or(0.0);
+            let share = if home.people > 0.0 {
+                clamp01(1.0 - away / home.people)
+            } else {
+                0.0
+            };
+            home.people *= share;
+            there.insert(home.cell, share);
+        }
         for ((cell, at), people) in work {
-            if let Some(home) = homes.get_mut(&cell) {
+            let people = people * there[&cell];
+            if let Some(home) = homes.get_mut(&cell)
+                && people > 0.0
+            {
                 home.work.push((at, people));
             }
         }
         for (cell, school, pupils) in self.school_runs(sites) {
-            if let Some(home) = homes.get_mut(&cell) {
+            let pupils = pupils * there.get(&cell).copied().unwrap_or(0.0);
+            if let Some(home) = homes.get_mut(&cell)
+                && pupils > 0.0
+            {
                 home.schools.push((school, pupils));
             }
         }
@@ -250,9 +276,14 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
-    use crate::traffic::Purpose;
+    use crate::traffic::{Purpose, Traffic};
 
+    /// All homes, if nobody is on the road yet.
     fn homes(city: &City) -> Vec<Home> {
+        let mut city = city.clone();
+        let mut no_traffic = city.traffic.saved(&city.network);
+        no_traffic.vehicles.clear();
+        city.traffic = Traffic::load(no_traffic, &city.network).unwrap();
         let sites = sites(&city.buildings, city.world.terrain().grid.width);
         let groups = 0..10;
         let groups = groups.flat_map(|group| city.leaving_homes(Leaving::Homes(group), &sites));
@@ -297,6 +328,17 @@ mod tests {
         for it in commutes {
             assert!(allowed.contains(&(it.origin, it.destination)), "{it:?}");
         }
+    }
+
+    #[test]
+    fn nobody_leaves_home_who_is_still_on_the_road() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..3_000 {
+            city.step().unwrap();
+        }
+        let on_road: f64 = city.traffic().trips().map(|it| it.weight).sum();
+        assert!(on_road > 0.0);
+        assert!(on_road <= city.population(), "{on_road} are on the road");
     }
 
     #[test]

@@ -102,6 +102,18 @@ mod tests {
         }
     }
 
+    /// Takes the zones away where nothing stands, so that nobody builds new homes.
+    fn stop_building(city: &mut City) {
+        let zones = city.zones().cells().iter().enumerate();
+        let zoned = zones.filter(|(_, zone)| zone.is_some());
+        let zoned = zoned.map(|(cell, _)| cell);
+        let standing = city.buildings().on_lots();
+        let empty = zoned.filter(|cell| !standing.contains_key(cell));
+        for cell in empty.collect::<Vec<_>>() {
+            city.tear_down(cell).unwrap();
+        }
+    }
+
     /// Goes to just after the end of the month.
     fn end_month(city: &mut City) {
         let month = city.tick - city.tick % 50 + 50;
@@ -157,6 +169,7 @@ mod tests {
         let (mut city, cell) = full_town();
         city.set_shelter_beds(cell, 80).unwrap();
         lose_homes(&mut city, 20.0);
+        stop_building(&mut city);
         // Some find the last free homes.
         end_month(&mut city);
         let homeless = city.households().homeless();
