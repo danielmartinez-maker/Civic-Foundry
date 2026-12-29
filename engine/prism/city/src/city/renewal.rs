@@ -11,8 +11,9 @@ use prism_world::js_math::{clamp, max, min};
 use serde::Serialize;
 
 use super::City;
-use super::abandonment::{is_abandoned, is_hopeless, price_left};
+use super::abandonment::{DARK, is_abandoned, is_hopeless, price_left};
 use super::libraries::Leisure;
+use super::local::Around;
 use super::surroundings::Surroundings;
 use crate::best_use::{
     Assembler, Assembly, BestUse, Place, Prospect, Strategy, rent_per_m2, share, usual_rent, value,
@@ -119,7 +120,7 @@ impl City {
         self.tick = tick;
         self.settle_buildings();
         let tenancies = self.tenancies()?;
-        let service_stress = self.service_stress();
+        let around = self.around();
         let surroundings = self.surroundings();
         let has_money = self.can_rebuild();
         let mut aged = 0;
@@ -152,7 +153,7 @@ impl City {
                 maintenance: cost * paid + help,
                 occupancy: tenancy.occupancy,
                 environmental_stress: self.environmental_stress(building, &surroundings),
-                service_stress,
+                service_stress: self.service_stress(building, &around),
             };
             let lifecycle = wear::age(building, typology, &care);
             self.buildings.standing_mut()[position].lifecycle = lifecycle;
@@ -210,7 +211,10 @@ impl City {
             } else {
                 worth
             };
-            let is_wanted = self.are_wanted(typology);
+            // Nobody wants a building in the dark, however many look for one.
+            let is_supplied = |cell| self.supplies_at(cell, &land_use.leisure.around) >= DARK;
+            let is_wanted =
+                self.are_wanted(typology) && self.cell_of(building).is_none_or(is_supplied);
             let is_public = tenancy
                 .lot
                 .is_some_and(|it| self.public_homes.is_at(it.cell));
@@ -594,14 +598,13 @@ impl City {
         Ok(found)
     }
 
-    /// How much buildings suffer from missing utilities and services, from 0 to 1.
-    fn service_stress(&self) -> f64 {
-        let utilities = if self.utilities.list().is_empty() {
-            0.0
-        } else {
-            self.supply.ratio()
+    /// How much a building suffers from missing utilities and services, from 0 to 1.
+    fn service_stress(&self, building: &Building, around: &Around) -> f64 {
+        let Some(cell) = self.cell_of(building) else {
+            return 0.0;
         };
-        let services = self.service_quality(ZoneKind::Residential);
+        let utilities = self.supplies_at(cell, around);
+        let services = self.services_at(cell, ZoneKind::Residential, around);
         share(1.0 - (0.6 * share(utilities) + 0.4 * share(services)))
     }
 

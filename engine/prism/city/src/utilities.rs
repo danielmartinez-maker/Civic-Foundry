@@ -12,6 +12,8 @@ use crate::breakdowns::Health;
 use crate::building_types::Definition;
 use crate::economy::names::Place;
 use crate::renewables::Source;
+use crate::services::ServiceType;
+use crate::zones::ZoneKind;
 
 /// Of one power station, in units of `Definition::power_demand`.
 pub const POWER_CAPACITY: f64 = 180.0;
@@ -384,11 +386,35 @@ fn number_in(id: &str) -> Option<u64> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Consumer {
     pub cell: usize,
-    pub definition: &'static Definition,
+    pub user: User,
     /// With cooling.
     pub power_demand: f64,
     /// Less if everyone has to save water.
     pub water_demand: u64,
+}
+
+/// What uses power and water.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum User {
+    Building(&'static Definition),
+    Service(&'static ServiceType),
+}
+
+impl User {
+    /// How many kinds of users there are, by how long they keep power when it is short.
+    pub const RANKS: usize = 4;
+
+    /// Services come before homes, homes before shops, and shops before factories.
+    pub fn rank(self) -> usize {
+        match self {
+            Self::Service(_) => 0,
+            Self::Building(definition) => match definition.zone {
+                ZoneKind::Residential => 1,
+                ZoneKind::Commercial => 2,
+                ZoneKind::Industrial => 3,
+            },
+        }
+    }
 }
 
 /// Puts row-by-row consumers in the order of the buildings' names.

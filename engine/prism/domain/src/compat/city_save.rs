@@ -976,6 +976,13 @@ pub struct Supplied {
     pub water: f64,
 }
 
+impl Supplied {
+    /// The share of what it lacks more.
+    pub fn least(&self) -> f64 {
+        f64::min(self.power, self.water)
+    }
+}
+
 /// One value for the buildings of each zone.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct ByZone {

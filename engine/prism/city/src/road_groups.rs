@@ -42,6 +42,10 @@ impl RoadGroups {
         }
     }
 
+    pub fn grid(&self) -> Grid {
+        self.grid
+    }
+
     pub fn count(&self) -> usize {
         self.count
     }

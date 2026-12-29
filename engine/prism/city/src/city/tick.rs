@@ -251,7 +251,9 @@ impl City {
     pub(super) fn economy_input(&self) -> EconomyInput {
         let rates = self.taxes.rates();
         EconomyInput {
-            utility_ratio: self.supply.ratio(),
+            utility_ratio: self
+                .supplied_to(|zone| zone != ZoneKind::Residential)
+                .least(),
             service_ratio: self.service_quality(ZoneKind::Residential),
             attendance: self.attendance(),
             person_accessibility: self.way_to_work(),

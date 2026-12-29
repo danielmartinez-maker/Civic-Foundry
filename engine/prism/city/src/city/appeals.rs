@@ -6,6 +6,7 @@ use super::City;
 use crate::appeals::{Appeal, Appeals, Burdens, Wish};
 use crate::opinion::Concern;
 use crate::petitions::NothingToAnswer;
+use crate::zones::ZoneKind;
 
 /// What residents want before firms get lower taxes.
 const NEEDS: [Concern; 5] = [
@@ -36,7 +37,10 @@ impl City {
         [
             self.profit_tax.rate().share(),
             f64::max(rates.commercial, rates.industrial),
-            1.0 - clamp01(self.supply.ratio()),
+            1.0 - clamp01(
+                self.supplied_to(|zone| zone != ZoneKind::Residential)
+                    .least(),
+            ),
         ]
     }
 

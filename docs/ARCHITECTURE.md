@@ -729,6 +729,10 @@ The college in `Training` has a fee. `City` works out who still wants to come, a
 
 `City::surroundings` reads street noise, abandoned buildings and the sales of `HomeMarket`, and says what they do to a place. It owns nothing. See [Noise, neighbors and sales nearby](URB06_SURROUNDINGS.md).
 
+## Power lines
+
+`lines::carry` works out what the lines along streets carry, from the roads, the stations and what buildings need. It has no state. `power::rate` calls it in each power pass and turns the result into what each building gets, which `City::supply` owns. `City::power_lines` keeps what lines carried in the last pass for the map and the inspectors; nothing that happens in the city depends on it, and saves leave it out. See [Power lines](UTL11_POWER_LINES.md).
+
 ## Early warning of the flu (HLT-06)
 
 `Flu` in `engine/prism/city/src/flu.rs` also owns whether a laboratory looks for the flu. See [Early warning](HLT06_EARLY_WARNING.md).

@@ -64,6 +64,7 @@ pub fn facility(city: &City, at: usize) -> Inspection {
             operation.vehicles_in_service,
             more(recovering.count(), "restocking at base")
         ),
+        format!("Power service: {}%", whole(service.power * 100.0)),
         format!(
             "Building condition: {}%{}",
             whole(upkeep.condition),
@@ -79,6 +80,7 @@ pub fn facility(city: &City, at: usize) -> Inspection {
                 Limit::None => "none, running at full strength",
                 Limit::Staff => "short of staff, hiring each shift",
                 Limit::Condition => "building wear, raise department funding",
+                Limit::Power => "too little power, see the view of power lines",
                 Limit::Fleet => "vehicles off the road, raise funding or hire crews",
             }
         ),

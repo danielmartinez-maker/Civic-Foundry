@@ -182,13 +182,13 @@ mod tests {
         let mut city = City::living().ok().unwrap();
         after_a_month(&mut city);
         let text = footprint(&city);
-        assert!(text.contains("240 t from power stations"), "{text}");
+        assert!(text.contains("269 t from power stations"), "{text}");
         assert!(text.ends_with("t for each resident."), "{text}");
-        assert!(clean_power(&city).contains("$150 more each month, and all of it $2,400"));
+        assert!(clean_power(&city).contains("$168 more each month, and all of it $2,688"));
         city.set_clean_power(0.5).unwrap();
-        assert!(clean_power(&city).starts_with("50% of the power is clean, for about $600 more"));
+        assert!(clean_power(&city).starts_with("50% of the power is clean, for about $672 more"));
         after_a_month(&mut city);
-        assert!(footprint(&city).contains("120 t from power stations"));
+        assert!(footprint(&city).contains("134 t from power stations"));
     }
 
     #[test]

@@ -102,6 +102,8 @@ pub struct ServiceType {
     /// Never zero.
     pub required_staff: u32,
     pub processing_efficiency: f64,
+    /// Units in each power pass.
+    pub power_demand: f64,
 }
 
 /// Codes are shared with `scripts/prism/`.
@@ -139,6 +141,7 @@ static SERVICE_TYPES: [ServiceType; 7] = [
         operating_cost: 300.0,
         required_staff: 12,
         processing_efficiency: 1.0,
+        power_demand: 15.0,
     },
     ServiceType {
         kind: ServiceKind::PoliceStation,
@@ -151,6 +154,7 @@ static SERVICE_TYPES: [ServiceType; 7] = [
         operating_cost: 260.0,
         required_staff: 10,
         processing_efficiency: 1.0,
+        power_demand: 15.0,
     },
     ServiceType {
         kind: ServiceKind::Clinic,
@@ -163,6 +167,7 @@ static SERVICE_TYPES: [ServiceType; 7] = [
         operating_cost: 320.0,
         required_staff: 14,
         processing_efficiency: 1.0,
+        power_demand: 20.0,
     },
     ServiceType {
         kind: ServiceKind::Hospital,
@@ -175,6 +180,7 @@ static SERVICE_TYPES: [ServiceType; 7] = [
         operating_cost: 900.0,
         required_staff: 40,
         processing_efficiency: 1.0,
+        power_demand: 60.0,
     },
     ServiceType {
         kind: ServiceKind::ElementarySchool,
@@ -187,6 +193,7 @@ static SERVICE_TYPES: [ServiceType; 7] = [
         operating_cost: 240.0,
         required_staff: 12,
         processing_efficiency: 1.0,
+        power_demand: 25.0,
     },
     ServiceType {
         kind: ServiceKind::Landfill,
@@ -199,6 +206,7 @@ static SERVICE_TYPES: [ServiceType; 7] = [
         operating_cost: 140.0,
         required_staff: 8,
         processing_efficiency: 1.0,
+        power_demand: 5.0,
     },
     ServiceType {
         kind: ServiceKind::RecyclingCenter,
@@ -211,6 +219,7 @@ static SERVICE_TYPES: [ServiceType; 7] = [
         operating_cost: 190.0,
         required_staff: 10,
         processing_efficiency: 1.15,
+        power_demand: 40.0,
     },
 ];
 
@@ -277,6 +286,8 @@ pub struct Service {
     pub definition: &'static ServiceType,
     pub cell: usize,
     pub upkeep: Upkeep,
+    /// The share of its power that it got last, from 0 to 1. All until it is known.
+    pub power: f64,
 }
 
 /// Saved services off the map, or whose names, staff, patients or waste do not
@@ -327,6 +338,7 @@ impl Services {
                 definition,
                 cell,
                 upkeep: Upkeep::when_opened(definition),
+                power: 1.0,
             });
         }
 
@@ -522,6 +534,7 @@ impl Services {
             definition,
             cell,
             upkeep: Upkeep::when_opened(definition),
+            power: 1.0,
         });
         self.next_number += 1;
     }

@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use prism_domain::compat::city_save::{Quality, Supplied};
+use prism_domain::compat::city_save::{ByZone, Quality, Supplied};
 
 use super::City;
 use crate::economy::Locality;
@@ -36,11 +36,6 @@ fn quality_for(zone: ZoneKind, quality: &Quality) -> f64 {
     }
 }
 
-/// The share of what a building needs that it gets, of what it lacks more.
-fn share(supplied: &Supplied) -> f64 {
-    f64::min(supplied.power, supplied.water)
-}
-
 impl City {
     fn block_of(&self, cell: usize) -> [usize; 2] {
         let width = self.world.terrain().grid.width;
@@ -59,7 +54,7 @@ impl City {
                 block.measured += 1.0;
             }
             if let Some(supplied) = self.supply.buildings.get(&cell) {
-                block.supplies += share(supplied);
+                block.supplies += supplied.least();
                 block.supplied += 1.0;
             }
         }
@@ -93,12 +88,50 @@ impl City {
         }
         let is_built = self.buildings.on_lots().contains_key(&cell);
         if let Some(supplied) = self.supply.buildings.get(&cell).filter(|_| is_built) {
-            return share(supplied);
+            return supplied.least();
         }
         let block = around.blocks.get(&self.block_of(cell));
         match block.filter(|it| it.supplied > 0.0) {
             Some(block) => block.supplies / block.supplied,
-            None => self.supply.ratio(),
+            None => self.supplied_to(|_| true).least(),
+        }
+    }
+
+    /// The shares of power and water that buildings of some kinds get on average. As
+    /// everywhere if there are none.
+    pub(super) fn supplied_to(&self, counts: impl Fn(ZoneKind) -> bool) -> Supplied {
+        let on_lots = self.buildings.on_lots().iter();
+        let counted = on_lots.filter(|it| counts(it.1.definition.zone));
+        let known = counted.filter_map(|(cell, _)| self.supply.buildings.get(cell));
+        let (mut power, mut water, mut count) = (0.0, 0.0, 0.0);
+        for supplied in known {
+            power += supplied.power;
+            water += supplied.water;
+            count += 1.0;
+        }
+        if count == 0.0 {
+            return Supplied {
+                power: self.supply.power.service_ratio,
+                water: self.supply.water.service_ratio,
+            };
+        }
+        Supplied {
+            power: power / count,
+            water: water / count,
+        }
+    }
+
+    /// The same with the collection of waste, for the buildings of each zone.
+    pub(super) fn supplies_by_zone(&self) -> ByZone {
+        let waste = self.conditions.waste.service_ratio;
+        let supplies = |zone| {
+            let it = self.supplied_to(|other| other == zone);
+            (it.power + it.water + waste) / 3.0
+        };
+        ByZone {
+            residential: supplies(ZoneKind::Residential),
+            commercial: supplies(ZoneKind::Commercial),
+            industrial: supplies(ZoneKind::Industrial),
         }
     }
 
@@ -207,7 +240,10 @@ mod tests {
             city.services_at(far, zone, &around),
             city.service_quality(zone)
         );
-        assert_eq!(city.supplies_at(far, &around), city.supply.ratio());
+        assert_eq!(
+            city.supplies_at(far, &around),
+            city.supplied_to(|_| true).least()
+        );
     }
 
     #[test]

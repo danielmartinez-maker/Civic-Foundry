@@ -42,9 +42,8 @@ impl City {
             })
             .collect();
         let services = self.services.list().iter();
-        let services = services.map(|it| (it.cell, it.definition.kind));
-        let power = self.supply.power.service_ratio;
-        Refuge::find(services, &homes, self.streets(), power)
+        let services = services.map(|it| (it.cell, it.definition.kind, it.power));
+        Refuge::find(services, &homes, self.streets())
     }
 
     /// How much those in each home suffer in the heat wave of now, or would in one at the
@@ -134,13 +133,8 @@ mod utility_audit_tests {
             .services
             .list()
             .iter()
-            .map(|it| (it.cell, it.definition.kind));
-        let old = Refuge::find(
-            services,
-            &homes,
-            city.streets(),
-            city.supply.power.service_ratio,
-        );
+            .map(|it| (it.cell, it.definition.kind, it.power));
+        let old = Refuge::find(services, &homes, city.streets());
         assert_eq!(city.refuge(), old);
     }
 }

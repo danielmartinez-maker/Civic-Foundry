@@ -1,0 +1,238 @@
+//! Power lines along the streets. A line has room for so much, and loses some on the way.
+
+use crate::flow::Flow;
+use crate::road_groups::RoadGroups;
+use crate::roads::{RoadKind, Roads};
+
+/// Amounts are counted in hundredths, so that none appear or get lost.
+const PARTS: f64 = 100.0;
+/// The share that a full line loses in each cell. One that carries less loses a smaller share.
+const LOSS: f64 = 0.002;
+
+/// What a line along a street carries at most.
+pub const fn line_capacity(kind: RoadKind) -> f64 {
+    match kind {
+        RoadKind::Local => 360.0,
+        RoadKind::Collector => 900.0,
+        RoadKind::Arterial => 2_400.0,
+    }
+}
+
+/// Where a station puts power into the lines.
+pub struct Feed {
+    pub cell: usize,
+    /// The group of streets.
+    pub group: usize,
+    pub units: f64,
+}
+
+/// What a building takes from the lines.
+#[derive(Clone, Copy)]
+pub struct Load {
+    pub cell: usize,
+    /// The group of streets. `None` if it is beside none.
+    pub group: Option<usize>,
+    pub units: f64,
+    /// Those with a lower rank go first where a line is full.
+    pub rank: usize,
+}
+
+pub struct Carried {
+    /// The share that arrives at each load, from 0 to 1.
+    pub shares: Vec<f64>,
+    /// How full the fullest line at each street cell is, from 0 to 1, by cell. Only where
+    /// something flows.
+    pub used: Vec<(usize, f64)>,
+    /// What lines lose in each group of streets.
+    pub lost: Vec<f64>,
+}
+
+fn parts(units: f64) -> u64 {
+    (units * PARTS).round() as u64
+}
+
+/// Lets power flow from stations to buildings, by the ways that serve the most of them.
+pub fn carry(roads: &Roads, groups: &RoadGroups, feeds: &[Feed], loads: &[Load]) -> Carried {
+    let grid = groups.grid();
+    let mut flow = Flow::default();
+    let (source, sink) = (flow.add_node(), flow.add_node());
+    let kind = |cell: usize| roads.cells()[cell];
+    // Streets away from any station carry nothing.
+    let mut is_fed = vec![false; groups.count()];
+    for feed in feeds.iter().filter(|it| it.units > 0.0) {
+        is_fed[feed.group] = true;
+    }
+    let nodes: Vec<_> = (0..grid.len())
+        .map(|cell| {
+            let group = groups.at(cell)?;
+            is_fed[group].then(|| flow.add_node())
+        })
+        .collect();
+    let mut lines = Vec::new();
+    for (cell, node) in nodes.iter().enumerate() {
+        let (Some(node), Some(here)) = (*node, kind(cell)) else {
+            continue;
+        };
+        for next in grid.sides(cell).filter(|&next| next > cell) {
+            let (Some(other), Some(there)) = (nodes[next], kind(next)) else {
+                continue;
+            };
+            let capacity = f64::min(line_capacity(here), line_capacity(there));
+            let line = flow.connect_both_ways(node, other, parts(capacity));
+            lines.push((line, [cell, next], capacity));
+        }
+    }
+    let beside = |cell: usize, group: usize| {
+        let sides = grid.sides(cell);
+        let sides = sides.filter(move |&side| groups.at(side) == Some(group));
+        sides.filter_map(|side| nodes[side]).collect::<Vec<_>>()
+    };
+    // Loads are rounded, so stations may give a little more than they have.
+    let slack = loads.len() as u64;
+    for feed in feeds.iter().filter(|it| it.units > 0.0) {
+        let station = flow.add_node();
+        let units = parts(feed.units) + slack;
+        flow.connect(source, station, units);
+        for street in beside(feed.cell, feed.group) {
+            flow.connect(station, street, units);
+        }
+    }
+    let taken: Vec<_> = loads
+        .iter()
+        .map(|load| {
+            let group = load.group.filter(|&group| is_fed[group])?;
+            let units = parts(load.units);
+            if units == 0 {
+                return None;
+            }
+            let building = flow.add_node();
+            for street in beside(load.cell, group) {
+                flow.connect(street, building, units);
+            }
+            Some((flow.connect(building, sink, 0), units))
+        })
+        .collect();
+    // Who was served stays served, whoever comes later.
+    let last = loads.iter().map(|load| load.rank).max().unwrap_or(0);
+    for rank in 0..=last {
+        for (load, taken) in loads.iter().zip(&taken) {
+            if let Some((pipe, units)) = *taken
+                && load.rank == rank
+            {
+                flow.widen(pipe, units);
+            }
+        }
+        flow.fill(source, sink);
+    }
+
+    let mut lost = vec![0.0; groups.count()];
+    let mut used = vec![0.0; grid.len()];
+    for (line, ends, capacity) in lines {
+        let carried = flow.carried(line) as f64 / PARTS;
+        let share = f64::min(1.0, carried / capacity);
+        for cell in ends {
+            used[cell] = f64::max(used[cell], share);
+        }
+        if let Some(group) = groups.at(ends[0]) {
+            lost[group] += carried * share * LOSS;
+        }
+    }
+    let shares = loads.iter().zip(taken).map(|(load, taken)| match taken {
+        Some((pipe, units)) => flow.used(pipe) as f64 / units as f64,
+        None if load.units <= 0.0 || load.group.is_some_and(|group| is_fed[group]) => 1.0,
+        None => 0.0,
+    });
+    Carried {
+        shares: shares.collect(),
+        used: used
+            .into_iter()
+            .enumerate()
+            .filter(|it| it.1 > 0.0)
+            .collect(),
+        lost,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use prism_world::drainage::Grid;
+
+    use super::*;
+
+    /// One street from west to east in the middle of three rows.
+    fn street(width: usize, kind: RoadKind) -> (Roads, RoadGroups) {
+        let grid = Grid { width, height: 3 };
+        let cells = (0..grid.len()).map(|cell| (cell / width == 1).then_some(kind));
+        let roads = Roads::from_cells(cells.collect());
+        let groups = RoadGroups::build(&roads, grid);
+        (roads, groups)
+    }
+
+    fn load(cell: usize, units: f64, rank: usize) -> Load {
+        Load {
+            cell,
+            group: Some(0),
+            units,
+            rank,
+        }
+    }
+
+    fn feed(units: f64) -> Feed {
+        Feed {
+            cell: 0,
+            group: 0,
+            units,
+        }
+    }
+
+    #[test]
+    fn a_building_beyond_the_capacity_of_a_line_loses_supply() {
+        let (roads, groups) = street(12, RoadKind::Local);
+        let loads: Vec<_> = (2..12).map(|cell| load(cell, 45.0, 0)).collect();
+        let carried = carry(&roads, &groups, &[feed(1_000.0)], &loads);
+        let arrived: f64 = carried.shares.iter().sum::<f64>() * 45.0;
+        assert!((arrived - line_capacity(RoadKind::Local)).abs() < 0.2);
+        assert!(carried.used.iter().any(|it| it.1 >= 1.0));
+        // A wider street carries it all.
+        let (roads, groups) = street(12, RoadKind::Collector);
+        let carried = carry(&roads, &groups, &[feed(1_000.0)], &loads);
+        assert!(carried.shares.iter().all(|&it| it == 1.0));
+        assert!(carried.lost[0] > 0.0);
+    }
+
+    #[test]
+    fn those_who_matter_most_keep_power_when_a_line_is_full() {
+        let (roads, groups) = street(12, RoadKind::Local);
+        // The one at the end is the most important.
+        let mut loads: Vec<_> = (2..12).map(|cell| load(cell, 60.0, 1)).collect();
+        loads.push(load(35, 60.0, 0));
+        let carried = carry(&roads, &groups, &[feed(1_000.0)], &loads);
+        assert_eq!(carried.shares[10], 1.0);
+        assert!(carried.shares[..10].iter().any(|&it| it < 1.0));
+    }
+
+    #[test]
+    fn a_second_way_or_a_nearer_station_helps() {
+        let (roads, groups) = street(12, RoadKind::Local);
+        let loads: Vec<_> = (2..12).map(|cell| load(cell, 45.0, 0)).collect();
+        let far = Feed {
+            cell: 35,
+            group: 0,
+            units: 500.0,
+        };
+        let carried = carry(&roads, &groups, &[feed(500.0), far], &loads);
+        assert!(carried.shares.iter().all(|&it| it == 1.0));
+    }
+
+    #[test]
+    fn nothing_flows_without_a_station() {
+        let (roads, groups) = street(6, RoadKind::Local);
+        let away = Load {
+            group: None,
+            ..load(17, 5.0, 0)
+        };
+        let carried = carry(&roads, &groups, &[], &[load(2, 5.0, 0), away]);
+        assert_eq!(carried.shares, [0.0, 0.0]);
+        assert!(carried.used.is_empty());
+    }
+}

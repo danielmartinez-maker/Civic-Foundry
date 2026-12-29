@@ -45,6 +45,9 @@ pub fn building(city: &City, cell: usize) -> Inspection {
         format!("Jobs capacity: {}", definition.job_capacity),
         format!("Power service: {}", percent(power)),
     ]);
+    if city.power_lines().cut.binary_search(&cell).is_ok() {
+        lines.push("A power line on the way here is full. Widen the streets, connect them another way or build a power station nearby.".to_owned());
+    }
     lines.extend(ground::heat(&city.heat(cell)));
     if is_used {
         let risk = city.heat_risk_at(cell);

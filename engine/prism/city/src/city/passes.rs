@@ -2,7 +2,7 @@
 //! have it.
 
 use super::City;
-use crate::power::Station;
+use crate::power::{PowerLines, Station};
 use crate::sewage::{PlantSewage, SewagePass};
 use crate::utilities::{UtilityKind, WATER_CAPACITY};
 use crate::water::{BuildingWater, PlantWater, SourceKind, WaterPass};
@@ -27,6 +27,7 @@ struct Past<T> {
 pub(super) struct Passes {
     /// In order of their names.
     stations: Option<Past<Vec<Station>>>,
+    lines: PowerLines,
     water: Option<Past<WaterPass>>,
     sewage: Option<SewagePass>,
 }
@@ -93,8 +94,14 @@ impl City {
         }
     }
 
-    pub(super) fn remember_stations(&mut self, stations: Vec<Station>) {
+    pub(super) fn remember_stations(&mut self, stations: Vec<Station>, lines: PowerLines) {
+        self.passes.lines = lines;
         self.passes.stations = Some(self.past(stations));
+    }
+
+    /// What power lines carried in the last pass. Nothing after a load.
+    pub fn power_lines(&self) -> &PowerLines {
+        &self.passes.lines
     }
 
     /// In order of their names, whatever changed since.
@@ -111,6 +118,7 @@ impl City {
     /// Until power is shared out again, nobody knows how stations do.
     pub(super) fn forget_stations(&mut self) {
         self.passes.stations = None;
+        self.passes.lines = PowerLines::default();
     }
 
     pub(super) fn remember_water(&mut self, water: WaterPass, sewage: SewagePass) {

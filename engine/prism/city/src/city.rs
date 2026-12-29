@@ -147,7 +147,7 @@ use crate::transit::{InvalidTransit, Transit};
 use crate::travel::{InvalidTravel, Travel, TravelReport};
 use crate::treasury::Treasury;
 use crate::upkeep::{Asset, RenewalQuote};
-use crate::utilities::{Consumer, InvalidUtilities, Utilities, UtilityKind};
+use crate::utilities::{Consumer, InvalidUtilities, User, Utilities, UtilityKind};
 use crate::utility_board::{InvalidUtilityBoard, UtilityBoard};
 use crate::water::{self, WaterPass};
 use crate::water_charges::{InvalidWaterCharges, WaterCharges};
@@ -1121,13 +1121,6 @@ pub struct Supply {
     buildings: HashMap<usize, Supplied>,
 }
 
-impl Supply {
-    /// The share of what buildings need that they get, of what they lack more.
-    fn ratio(&self) -> f64 {
-        f64::min(self.power.service_ratio, self.water.service_ratio)
-    }
-}
-
 /// How services do. The lists belong to the cells.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ServiceReview {
@@ -1714,6 +1707,7 @@ impl City {
             drafts: Drafts::default(),
             treasury: saved.treasury.into(),
         };
+        city.tell_services_their_power();
         city.reversals = Reversals::load(saved.reversals, tick, &city.rules_of_now())?;
         city.measure_streets(&city.obstructions.effects(&city.network, tick));
         if !city.has_known_owners() {
@@ -1959,7 +1953,7 @@ impl City {
     fn rate_utilities(&mut self, consumers: &[Consumer]) -> WaterPass {
         let rating = rate(
             &self.utilities,
-            &self.road_groups,
+            (&self.roads, &self.road_groups),
             consumers,
             self.tick,
             self.skies(),
@@ -1973,10 +1967,17 @@ impl City {
             water: rating.water,
             buildings: buildings.collect(),
         };
-        self.remember_stations(rating.stations);
+        self.tell_services_their_power();
+        self.remember_stations(rating.stations, rating.lines);
         let water = self.plan_water(consumers);
         self.apply_water_rating(&water);
         water
+    }
+
+    fn tell_services_their_power(&mut self) {
+        let supplied = &self.supply.buildings;
+        let share = |cell| supplied.get(&cell).map(|it: &Supplied| it.power);
+        self.services.power(share);
     }
 
     /// The cell at these coordinates, if it is empty and beside a road.
@@ -2474,7 +2475,7 @@ impl City {
             person_accessibility,
             freight_accessibility: self.conditions.freight_accessibility,
             service_quality: self.service_quality(ZoneKind::Residential),
-            utility_ratio: self.supply.ratio(),
+            utility_ratio: self.supplied_to(|_| true).least(),
         })
     }
 
@@ -2619,7 +2620,10 @@ impl City {
         // The city does not tax itself.
         let taxed = consumers.iter();
         let taxed = taxed.filter(|consumer| !self.public_homes.is_at(consumer.cell));
-        let buildings = taxed.map(|consumer| consumer.definition);
+        let buildings = taxed.filter_map(|consumer| match consumer.user {
+            User::Building(definition) => Some(definition),
+            User::Service(_) => None,
+        });
         self.conditions.revenue = self.taxes.revenue(buildings);
 
         self.hear_of_districts();
@@ -2631,9 +2635,7 @@ impl City {
             population: self.population(),
             affordable_room: affordability.effective_affordable_capacity,
             employment: &employment,
-            power: self.supply.power.service_ratio,
-            water: self.supply.water.service_ratio,
-            waste: self.conditions.waste.service_ratio,
+            supplies: self.supplies_by_zone(),
             tax_rates: &self.neighbors().felt(self.taxes.rates()),
             person_accessibility: input.person_accessibility,
             homes_quality: self.service_quality(ZoneKind::Residential),
@@ -2714,9 +2716,10 @@ impl City {
         self.set_payment_ratio(paid_share);
         self.pensions.pass(&pensions, paid_share);
 
+        let at_home = self.supplied_to(|zone| zone == ZoneKind::Residential);
         let appeal = Appeal {
-            power: self.supply.power.service_ratio,
-            water: self.supply.water.service_ratio * comfort(self.is_saving_water),
+            power: at_home.power,
+            water: at_home.water * comfort(self.is_saving_water),
             employment: if employment.workforce == 0 {
                 1.0
             } else {
@@ -2793,7 +2796,8 @@ impl City {
         sites(&self.buildings, self.world.terrain().grid.width)
     }
 
-    /// The buildings in use, row by row. Hot weather adds to the power they need.
+    /// The buildings in use, row by row, and then the services in the order in which they
+    /// were built. Hot weather adds to the power that buildings need.
     fn consumers(&self) -> Vec<Consumer> {
         let on_lots = self.buildings.on_lots();
         let is_used = |cell| self.buildings.in_use(cell);
@@ -2811,7 +2815,7 @@ impl City {
                 let definition = building.definition;
                 Consumer {
                     cell,
-                    definition,
+                    user: User::Building(definition),
                     power_demand: definition.power_demand + cooling_demand(definition, celsius),
                     water_demand: if self.is_saving_water {
                         thrifty(definition.water_demand as u64)
@@ -2820,6 +2824,12 @@ impl City {
                     },
                 }
             })
+            .chain(self.services.list().iter().map(|service| Consumer {
+                cell: service.cell,
+                user: User::Service(service.definition),
+                power_demand: service.definition.power_demand,
+                water_demand: 0,
+            }))
             .collect()
     }
 

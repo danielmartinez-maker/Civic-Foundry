@@ -2,6 +2,7 @@
 
 use prism_city::city::sights::Heat;
 use prism_city::city::{City, watershed_name};
+use prism_city::lines::line_capacity;
 use prism_city::obstructions::Severity;
 use prism_city::roads::RoadKind;
 use prism_city::signals::Control;
@@ -15,7 +16,7 @@ use prism_world::survey::{DigLimit, OutletKind};
 
 use super::Inspection;
 use crate::numbers::{fixed, plain, whole};
-use crate::panels::rows::{capitalized, money};
+use crate::panels::rows::{capitalized, money, percent};
 
 /// Links between green patches that show by name.
 const MOST_LINKS: usize = 3;
@@ -23,6 +24,18 @@ const MOST_LINKS: usize = 3;
 pub fn position(city: &City, cell: usize) -> String {
     let width = city.world.terrain().grid.width;
     format!("({}, {})", cell % width, cell / width)
+}
+
+/// What the power line along a street carries.
+fn power_line(city: &City, cell: usize, road: RoadKind) -> String {
+    let used = &city.power_lines().used;
+    let used = used.binary_search_by_key(&cell, |it| it.0);
+    let used = used.map_or(0.0, |at| city.power_lines().used[at].1);
+    format!(
+        "Power line: {} full, room for {} power units",
+        percent(used),
+        plain(line_capacity(road))
+    )
 }
 
 pub fn road(city: &City, cell: usize, road: RoadKind) -> Inspection {
@@ -47,6 +60,7 @@ pub fn road(city: &City, cell: usize, road: RoadKind) -> Inspection {
         format!("Congestion: {}%", whole(flow.congestion * 100.0)),
         format!("Average speed: {} cells/s", fixed(flow.cells_per_second, 2)),
     ]);
+    lines.push(power_line(city, cell, road));
     match city.resurfacing(cell) {
         Some(pavement) => lines.extend([
             format!(
