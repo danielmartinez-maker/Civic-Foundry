@@ -342,6 +342,23 @@ mod tests {
     }
 
     #[test]
+    fn fewer_drive_where_parking_is_dear() {
+        let share = |rate: f64| {
+            let mut city = City::living().ok().unwrap();
+            city.set_meter_rate(rate).unwrap();
+            let mut drivers = 0.0;
+            for _ in 0..600 {
+                city.step().unwrap();
+                drivers += city.travel_report().car_mode_share;
+            }
+            drivers / 600.0
+        };
+        let [free, usual, dear] = [0.0, 1.0, 4.0].map(share);
+        assert!(free > usual && usual > dear, "{free} {usual} {dear}");
+        assert!(dear > 0.0, "some need their cars");
+    }
+
+    #[test]
     fn school_trips_go_to_assigned_schools() {
         let city = City::living().ok().unwrap();
         let schools: Vec<_> = city

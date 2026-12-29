@@ -457,7 +457,8 @@ impl Parking {
     fn held(&self) -> BTreeMap<Spot, u64> {
         let mut held = BTreeMap::new();
         for reservation in self.reservations.values() {
-            *held.entry(reservation.spot).or_default() += reservation.spaces;
+            let count: &mut u64 = held.entry(reservation.spot).or_default();
+            *count = count.saturating_add(reservation.spaces);
         }
         held
     }
