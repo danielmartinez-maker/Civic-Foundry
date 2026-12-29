@@ -93,8 +93,16 @@ mod tests {
             assert_eq!(raised.of(band), incomes.of(band));
         }
         let after = city.wealth();
-        assert!(after.all.share() < before.all.share());
+        assert!(after.all.poor <= before.all.poor);
         assert!(after.income_gap < before.income_gap);
+        // With whole households, not each month has one that the wage lifts out of poverty.
+        let lifted = (0..12).map(|_| {
+            pass(&mut city, 50);
+            let poor = |incomes| city.wealth_if(false, city.rent_help(), incomes).all.poor;
+            poor(incomes) - poor(raised)
+        });
+        let lifted: Vec<_> = lifted.collect();
+        assert!(lifted.iter().all(|&it| it >= 0.0) && lifted.iter().any(|&it| it > 0.0));
     }
 
     #[test]

@@ -13,7 +13,7 @@ impl City {
     pub fn goal_measures(&self) -> Measures {
         let opinion = self.public_opinion().city;
         Measures {
-            residents: self.population,
+            residents: self.population(),
             balance: self.conditions.settlement.net_recurring_balance,
             employment: self.employment_rate(),
             services: self.service_quality(ZoneKind::Residential),
@@ -26,7 +26,7 @@ impl City {
     /// How well healthcare reaches residents on average.
     pub(super) fn healthcare_reach(&self) -> f64 {
         let (mut reached, mut residents) = (0.0, 0.0);
-        for (home, count) in self.residents.housed() {
+        for (home, count) in self.households.housed() {
             let access = self.access.get(&home.address.cell);
             reached += count * access.map_or(0.0, |it| it.healthcare);
             residents += count;
@@ -40,9 +40,9 @@ impl City {
 
     pub(super) fn review_goals(&mut self, tick: u64) {
         // Nothing else counts in small places, and asking everyone takes time.
-        let measures = if self.population < LEAST_RESIDENTS {
+        let measures = if self.population() < LEAST_RESIDENTS {
             Measures {
-                residents: self.population,
+                residents: self.population(),
                 ..Measures::default()
             }
         } else {

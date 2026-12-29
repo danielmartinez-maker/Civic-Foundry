@@ -21,7 +21,7 @@ The share of the workforce with work multiplies all of it: where half have no wo
 
 **What players see.** The Housing panel has a part called Social Mobility. It says how many households rose and fell this year and last year, what people find in the city, and the two things that would help the most. For these, nothing else changes in the calculation.
 
-**Who owns it.** The rules are in `engine/prism/city/src/mobility.rs`. `Households` picks who moves, `Residents` counts them in their new group, and `Mobility` keeps the numbers of two years. No random numbers are needed, as groups have fractions of households. See [the save format](SAVE_FORMAT.md#mobility).
+**Who owns it.** The rules are in `engine/prism/city/src/mobility.rs`. `Households` picks who rises or falls, by chances that follow from the seed of the city, and `Mobility` keeps the numbers of two years. See [the save format](SAVE_FORMAT.md#mobility).
 
 **Existing cities.** The rule is for all cities, so older ones develop a little differently from now on.
 

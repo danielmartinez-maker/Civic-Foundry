@@ -134,7 +134,10 @@ mod tests {
         city.set_taxes(rates).unwrap();
         run(&mut city, 1_200);
         assert!(city.is_watched());
-        city
+        // Nobody leads the council who could be content before the next election.
+        let mut save = serde_json::to_value(city.saved()).unwrap();
+        save.as_object_mut().unwrap().remove("councilLeader");
+        City::load(save.to_string().as_bytes()).ok().unwrap()
     }
 
     fn run(city: &mut City, tick: u64) {

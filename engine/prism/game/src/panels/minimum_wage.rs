@@ -64,8 +64,7 @@ fn for_firms(payers: Payers) -> String {
 pub fn html(city: &City) -> String {
     let poor = |wage| {
         let incomes = city.incomes_with(wage, city.paid_allowance());
-        city.wealth_if(city.employment_rate(), city.rent_help(), incomes)
-            .all
+        city.wealth_if(false, city.rent_help(), incomes).all
     };
     let now = poor(city.minimum_wage());
     if now.households <= 0.0 {

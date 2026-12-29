@@ -507,23 +507,33 @@ mod tests {
     #[test]
     fn visitors_fill_hotels_spend_money_and_are_no_residents() {
         let mut with = living();
-        let mut without = living();
         let cash = with.treasury.balance();
         let at = hotel(&mut with, HotelKind::Hotel);
         assert_eq!(with.treasury.balance(), cash - 45_000.0);
         let residents = with.population();
-        // It takes a while until shops have something to sell.
-        for city in [&mut with, &mut without] {
-            run(city, 600);
+        // It takes a while until shops have something to sell. From then on, the same city
+        // goes on with its hotel and without it.
+        while with.economy().report(with.tick).retail_sales == 0.0 {
+            run(&mut with, 10);
+            assert!(with.tick < 2_000, "shops never sell");
         }
-        let sold = [&with, &without].map(|it| it.economy().report(it.tick).retail_sales);
+        let mut without = with.clone().without_hotels();
+        let sold = [&mut with, &mut without].map(|city| {
+            let mut sold = 0.0;
+            for _ in 0..3 {
+                run(city, 50);
+                sold += city.economy().report(city.tick).retail_sales;
+            }
+            sold
+        });
         let tax = [&with, &without].map(|it| it.last_settlement().room_tax_revenue);
         let guests = with.hotels().at(at).unwrap().guests();
         assert!(guests > 0 && guests <= 40, "{guests}");
         assert!(tax[0] > 0.0 && tax[1] == 0.0, "{tax:?}");
         assert!(sold[0] > sold[1], "{sold:?}");
-        // The city grows by two residents each month at most, with or without a hotel.
-        assert!(with.population() <= residents + 12.0 * 2.0);
+        // Visitors need no homes and are not counted as residents.
+        let room = with.outlook().affordability.physical_capacity;
+        assert!(with.population() >= residents && with.population() <= room);
         assert_eq!(without.hotels().guests(), 0);
     }
 

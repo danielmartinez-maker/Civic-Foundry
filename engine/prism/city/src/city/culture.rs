@@ -17,7 +17,7 @@ impl City {
 
     /// What it would cost in a month with the people of now.
     pub fn culture_cost(&self, funding: Funding) -> f64 {
-        self.population * price(funding)
+        self.population() * price(funding)
     }
 
     /// The share of what weighs on people in a building that traditions take away.
@@ -106,7 +106,7 @@ mod tests {
         pass(&mut city, 40);
         pass(&mut other, 40);
         let less = other.treasury.balance() - city.treasury.balance();
-        let population = other.population;
+        let population = other.population();
         assert!(
             (less - 0.5 * population).abs() < 0.05 * population,
             "{less}"

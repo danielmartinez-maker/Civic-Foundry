@@ -63,9 +63,9 @@ Developer finance may include acquisition, demolition, hard/soft cost, fees, fin
 
 ## Households and demographics
 
-**Status: in progress (8).** Residents live in weighted households with ages, education, activity, cars, savings and debt. Births, deaths, graduation, retirement and leaving home are live. Persistent individual people are not. The text below is the original target.
+**Status: in progress (8).** Everyone is a person in a household, with an age, education, health, a job at one firm, savings and debts. Births, deaths, school, study, work, retirement, moving together and apart, and coming to and leaving the city are live. See [People and households](../PER05_PEOPLE.md).
 
-Long-term state should move beyond one aggregate population count toward weighted people/cohorts and households with age, education, occupation, employment, income, health, tenure, vehicles, savings/debt, dependents, preferences, and relocation constraints.
+Still to come are occupations, inheritance, childcare, trips to the place where someone really works, and a history of each person.
 
 Lifecycle processes can include schooling, graduation, household formation, employment changes, migration, retirement, birth, and death.
 

@@ -355,14 +355,13 @@ mod tests {
     use super::*;
 
     /// What changes a city, but only as a part of a tick, or on its own page.
-    const NO_EDITS: [&str; 35] = [
+    const NO_EDITS: [&str; 34] = [
         "advance_parking",
         "advance_projects",
         "advance_renovations",
         "age_buildings",
         "build",
         "clear",
-        "follow_residents",
         "go_on_with",
         "grow",
         "prepare_streets",

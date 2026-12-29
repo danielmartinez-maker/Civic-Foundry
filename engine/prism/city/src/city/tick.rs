@@ -99,7 +99,7 @@ impl City {
         Tick "streets" => |city, tick| city.prepare_streets(tick);
         Tick "services" => |city, tick| {
             let unemployed = city.economy.employment().unemployed;
-            city.run_services(tick, unemployed, city.population as u64);
+            city.run_services(tick, unemployed, city.population() as u64);
         };
         Tick "calls and crews" => |city, tick| city.step_field_services(tick);
         Tick "economy" => |city, tick| city.run_economy(tick, &city.economy_input());
@@ -122,13 +122,12 @@ impl City {
             };
             city.run_city_round(tick, &input);
         };
-        Tick "households follow" => |city, _| city.follow_residents();
         Round "renovations" => |city, tick| city.advance_renovations(tick);
         Month "wear of buildings" => |city, tick| city.age_buildings(tick);
         Month "inspections" => |city, tick| city.inspect_buildings(tick);
         LandMarket "land market" => |city, tick| city.run_land_market(tick, city.person_accessibility());
         Month "property" => |city, tick| city.run_property_month(tick);
-        Month "money of households" => |city, tick| city.settle_households(tick, city.employment_rate());
+        Month "money of households" => |city, tick| city.settle_households(tick);
         MidMonth "births and deaths" => |city, tick| city.run_life_cycle(tick, city.graduates());
         Month "leaving because of stress" => |city, tick| city.leave_because_of_stress(tick);
         Month "incomes" => |city, tick| city.change_incomes(tick, TICKS_PER_MONTH);
@@ -170,7 +169,7 @@ impl City {
         // Births, deaths, evictions and income mobility can change residents after the market
         // round. This publishes the final count, without moving anyone again.
         Month "count of residents" => |city, _| {
-            city.residents.recount(city.population, &city.market);
+            city.residents.recount(&city.households, &city.market);
             city.units = None;
         };
         Tick "treasury" => |city, _| city.refill_treasury();
@@ -205,7 +204,6 @@ impl City {
         if cleared == Cleared::Building(ZoneKind::Residential) {
             self.rehome(self.person_accessibility());
             self.review_homes(self.person_accessibility());
-            self.follow_residents();
         }
         self.settle_buildings();
         Ok(cleared)
@@ -223,7 +221,6 @@ impl City {
         self.appraise_homes(self.person_accessibility());
         self.settle_residents(Moves::IfNeeded);
         self.review_homes(self.person_accessibility());
-        self.follow_residents();
     }
 
     /// How well people get around, from 0 to 1.
@@ -271,7 +268,7 @@ impl City {
         let jobs = self.economy.employment();
         RoundInput {
             people: People {
-                residents: self.population,
+                residents: self.population(),
                 workforce: jobs.workforce as f64,
                 unemployed: jobs.workforce.saturating_sub(jobs.employed) as f64,
             },
@@ -405,8 +402,8 @@ mod tests {
         for _ in 0..100 {
             city.step().unwrap();
             if city.tick.is_multiple_of(TICKS_PER_MONTH) {
-                let residents = city.residents();
-                let report = residents.report();
+                let residents = city.households();
+                let report = city.residents().report();
                 for band in &report.by_band {
                     let actual = residents
                         .housed()

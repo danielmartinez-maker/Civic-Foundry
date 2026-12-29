@@ -15,7 +15,7 @@ impl City {
 
     /// What it costs in a month to help them in this way.
     pub fn groups_cost(&self, support: Support) -> f64 {
-        self.population * price(support)
+        self.population() * price(support)
     }
 
     /// The share of residents who would be in a group after a long time as things are now.
@@ -58,7 +58,7 @@ mod tests {
         assert_eq!(city.settle_groups(), 0.0);
         city.support_groups(Support::Staff);
         assert_eq!(city.stress().0, before);
-        assert_eq!(city.settle_groups(), city.population * 0.9);
+        assert_eq!(city.settle_groups(), city.population() * 0.9);
         for _ in 0..60 {
             city.settle_groups();
         }

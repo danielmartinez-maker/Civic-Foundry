@@ -81,9 +81,12 @@ mod tests {
     #[test]
     fn the_forecast_is_what_firms_get_if_nothing_changes() {
         let [with, without] = both(Trade::All);
-        let got = with.economy().ledger().flows.subsidy as f64 / 100.0;
         let support = with.subsidies().support();
         for city in [&with, &without] {
+            // Firms that closed get nothing more.
+            let still_open = city.economy().firms().filter(|it| it.account.is_some());
+            let got = still_open.filter_map(|it| with.economy().firm_at(it.cell)?.account);
+            let got = got.map(|it| it.last.subsidy).sum::<i64>() as f64 / 100.0;
             let outlook = city.forecast_subsidies(support);
             assert!((outlook.amount - got).abs() < 0.05, "{outlook:?} {got}");
             assert!(outlook.firms > 0 && outlook.rescued <= outlook.firms);

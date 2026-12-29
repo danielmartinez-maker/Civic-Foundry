@@ -21,7 +21,7 @@ impl City {
 
     /// Finds out who can afford their home, and which homes could make way for others.
     pub(super) fn review_homes(&mut self, person_accessibility: f64) {
-        let affordability = self.residents.affordability(self.population, &self.market);
+        let affordability = self.residents.affordability(&self.households, &self.market);
         self.outlook.redevelopment =
             self.redevelopment_at(&self.outlook.prices, &affordability, person_accessibility);
         self.outlook.affordability = affordability;

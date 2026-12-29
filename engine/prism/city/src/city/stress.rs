@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use super::City;
 use crate::community::worries;
 use crate::homes::Home;
-use crate::households::{members, size};
 use crate::nightlife::OpeningHours;
 use crate::opinion::with_work;
 use crate::stress::{MORE_PATIENTS, Stress, debt, money, relief};
@@ -51,19 +50,19 @@ impl City {
         let (noise, nights) = (self.noise_everywhere(), self.noise_at_night(hours));
         let air = self.air();
         let mut places: BTreeMap<usize, Place> = BTreeMap::new();
-        let employment = self.employment_rate();
-        let (jobless, stuck) = (
-            1.0 - with_work(employment),
-            1.0 - self.person_accessibility(),
-        );
-        let debts = self.households.debts().map(|it| it.3 / 100.0);
+        let stuck = 1.0 - self.person_accessibility();
         let alone = worries(self.community().members());
-        let groups = self.households.wealth(employment, self.incomes());
         let (help, incomes) = (self.rent_help(), self.incomes());
-        // Kinds of households in the same homes come one after another.
         let mut last: Option<(Home, f64)> = None;
-        for ((home, kind, households, income, savings), owed) in groups.zip(debts) {
+        for means in self.households.means(incomes) {
+            let home = means.home;
             let cell = home.address.cell;
+            // Households in the same homes come one after another.
+            let cost = match last {
+                Some((before, cost)) if before == home => cost,
+                _ => self.cost_at_home(home, help, incomes),
+            };
+            last = Some((home, cost));
             let place = places.entry(cell).or_insert_with(|| {
                 let quality = self.quality.get(&cell);
                 let supplied = self.supply.buildings.get(&cell);
@@ -89,17 +88,12 @@ impl City {
                         + self.traditions_at(cell),
                 }
             });
-            let who = members(kind);
-            let cost = match last {
-                Some((same, cost)) if same == home => cost,
-                _ => self.cost_at_home(home, help, incomes),
-            };
-            last = Some((home, cost));
+            let (who, size) = (means.household.ages(), means.household.size());
             let works = who.youths + who.adults > 0.0;
             let strains = [
-                alone * money(income - cost, needs(size(kind)), savings, cost),
-                alone * debt(owed, cost),
-                if works { jobless } else { 0.0 },
+                alone * money(means.income - cost, needs(size), means.savings, cost),
+                alone * debt(means.debt, cost),
+                1.0 - with_work(1.0 - means.jobless),
                 // Pensioners do not have to go anywhere each day.
                 if works { stuck } else { stuck / 2.0 },
                 if who.children > 0.0 {
@@ -112,7 +106,7 @@ impl City {
                 place.air,
             ];
             let stress = homes.entry(home).or_default();
-            stress.add(households, size(kind), strains, place.relief);
+            stress.add(1.0, size, strains, place.relief);
         }
         homes
     }
@@ -122,7 +116,7 @@ impl City {
     pub(super) fn future_patients(&self) -> u64 {
         let (stress, by_building) = self.stress();
         let more = stress.stressed_people * MORE_PATIENTS;
-        let all = self.population + more + self.extra_patients(&by_building);
+        let all = self.population() + more + self.extra_patients(&by_building);
         (all * self.family_doctors().left()) as u64
     }
 }
@@ -130,6 +124,7 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::life::Surroundings;
     use crate::stress::Strain;
 
     fn town(ticks: u64) -> City {
@@ -144,7 +139,7 @@ mod tests {
     fn everyone_with_a_home_is_counted_once() {
         let city = town(600);
         let (all, homes) = city.stress();
-        let known = city.households().summary(1.0).households;
+        let known = city.households().summary().households;
         assert!(known > 10.0 && (all.households - known).abs() < 1e-6);
         let sum = |part: fn(&Stress) -> f64| homes.values().fold(0.0, |sum, it| sum + part(it));
         assert!((sum(|it| it.stressed_people) - all.stressed_people).abs() < 1e-6);
@@ -198,15 +193,17 @@ mod tests {
         let city = town(600);
         let children = |stress: f64| {
             let mut households = city.households().clone();
-            let mut born = 0.0;
+            let before = households.summary().life_cycle.births;
             for month in 1..=120 {
-                let changes =
-                    households.live_month(city.tick + 50 * month, |_, _| 1e3, 1.0, |_| stress);
-                born += changes
-                    .iter()
-                    .fold(0.0, |sum, it| sum + f64::max(0.0, it.1));
+                let tick = city.tick + 50 * month;
+                let around = |_| Surroundings {
+                    births: stress,
+                    care: 1.0,
+                    bad_air: 0.0,
+                };
+                households.live_month(tick, |_, _| 1e3, 1.0, around);
             }
-            born
+            households.summary().life_cycle.births - before
         };
         let (calm, stressed) = (children(1.0), children(0.5));
         assert!(calm > 10.0 && stressed > 0.0, "{calm} {stressed}");

@@ -459,7 +459,7 @@ impl City {
         let on_standing = self.lots_of_standing()?;
         let width = self.world.terrain().grid.width;
         let mut residents: HashMap<usize, f64> = HashMap::new();
-        for (home, amount) in self.residents.housed() {
+        for (home, amount) in self.households.housed() {
             *residents.entry(home.address.cell).or_default() += amount;
         }
         let firms = self.economy.firms().filter(|firm| !firm.is_closed());
@@ -483,7 +483,7 @@ impl City {
         let far_behind = self.far_behind();
         let held_upkeep = self.held_upkeep();
         let jobs = self.economy.employment();
-        let usual_residents = ratio(self.population, self.homes_room());
+        let usual_residents = ratio(self.population(), self.homes_room());
         let usual_workers = ratio(jobs.employed as f64, jobs.total_jobs as f64);
 
         let standing = self.buildings.standing().iter().enumerate();

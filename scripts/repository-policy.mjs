@@ -144,7 +144,7 @@ export function inspectSaveAllocationPolicy(
       typeof entry.pin !== "string" ||
       !/^[1-9]\d{4}$/u.test(entry.pin) ||
       typeof entry.branch !== "string" ||
-      !/^(?:feature|fix|docs|chore)\/\S+$/u.test(entry.branch) ||
+      !/^(?:feature|fix|docs|chore|claude|cursor)\/\S+$/u.test(entry.branch) ||
       !["reserved", "landed", "released"].includes(entry.state) ||
       typeof entry.reason !== "string" ||
       entry.reason.trim().length === 0

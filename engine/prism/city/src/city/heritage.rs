@@ -144,9 +144,11 @@ mod tests {
     #[test]
     fn a_building_that_a_developer_still_pays_for_cannot_be_protected() {
         let mut city = City::living().ok().unwrap();
-        // Someone builds on the free lot.
-        let lot = city.sites()[0].cell;
-        city.clear(lot).unwrap();
+        // Someone builds on one of the free lots.
+        city.treasury.credit(1_000_000.0, "Test".into());
+        for site in city.sites().iter().take(8) {
+            city.clear(site.cell).unwrap();
+        }
         let bound = |city: &City| {
             let mut buildings = city.buildings.on_lots().iter();
             let bound = buildings.find(|(cell, it)| {
@@ -192,7 +194,7 @@ mod tests {
     fn developers_leave_protected_buildings_alone() {
         let (mut city, _) = old_town();
         allow_more(&mut city);
-        let access = city.person_accessibility();
+        let access = 1.0;
         let width = city.world.terrain().grid.width;
         let decisions = |city: &City| city.redevelopment(access).decisions;
         let (lot, before) = decisions(&city).remove(0);

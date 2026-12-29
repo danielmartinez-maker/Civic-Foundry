@@ -110,7 +110,7 @@ mod utility_audit_demand {
 
         assert_eq!(rated.served, 0.0);
         assert!(city.conditions.demand.residential < control.conditions.demand.residential);
-        assert!(city.population <= control.population);
+        assert!(city.population() <= control.population());
         let planned_storage: Vec<_> = city
             .utilities
             .of_kind(UtilityKind::Water)

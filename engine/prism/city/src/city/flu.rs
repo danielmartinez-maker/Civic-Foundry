@@ -4,7 +4,6 @@ use prism_domain::flu::Distance;
 
 use super::City;
 use crate::flu::{self, Flu, FluReport, Household};
-use crate::households::members;
 
 impl City {
     pub fn flu(&self) -> &Flu {
@@ -73,12 +72,12 @@ impl City {
     /// In the order of their cells.
     fn flu_homes(&self) -> Vec<Household> {
         let mut homes = vec![Household::default(); self.world.terrain().elevation.len()];
-        for (home, kind, households) in self.households.groups() {
-            let who = members(kind);
-            let home = &mut homes[home.address.cell];
-            home.people += households * who.count();
-            home.workers += households * (who.youths + who.adults);
-            home.pupils += households * who.children;
+        for group in self.households.groups() {
+            let who = group.people;
+            let home = &mut homes[group.home.address.cell];
+            home.people += who.count();
+            home.workers += who.youths + who.adults;
+            home.pupils += who.children;
         }
         let homes = homes.into_iter().enumerate();
         let homes = homes.filter(|(_, home)| home.people > 0.0);
@@ -130,7 +129,7 @@ mod tests {
         let mut without = with.clone();
         with.run_laboratory(true);
         let mut known = [None; 2];
-        let mut most: [f64; 2] = [0.0; 2];
+        let mut ill: [f64; 2] = [0.0; 2];
         while with.tick < 2_500 {
             for (at, city) in [&mut with, &mut without].into_iter().enumerate() {
                 city.step().unwrap();
@@ -138,11 +137,11 @@ mod tests {
                     known[at].get_or_insert(city.tick);
                 }
                 let report = city.flu_report();
-                most[at] = most[at].max(report.sick / report.people);
+                ill[at] += report.sick / report.people;
             }
         }
         assert_eq!(known[0].unwrap() + 60, known[1].unwrap());
-        assert!(most[0] > 0.0 && most[0] < most[1], "{most:?}");
+        assert!(ill[0] > 0.0 && ill[0] < ill[1], "{ill:?}");
     }
 
     #[test]

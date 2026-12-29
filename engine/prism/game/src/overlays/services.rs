@@ -148,7 +148,7 @@ fn heat(city: &City) -> Overlay {
 
 /// Homes by how many are ill. The color tells how healthy they are, as in the other views.
 fn flu(city: &City) -> Overlay {
-    let homes = city.residents().housed().keys().map(|it| it.address.cell);
+    let homes = city.households().housed().keys().map(|it| it.address.cell);
     let homes: BTreeSet<_> = homes.collect();
     let marks = homes.into_iter().map(|cell| {
         let sick = city.flu().at(cell).sick;
