@@ -133,6 +133,10 @@ What was measured is in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
 
 **Acceptance:** Review Focus 4; global scalars (`person_accessibility` et al.) deleted as decision inputs (grep-proven), retained only as panel summaries if at all.
 
+**Changed while it is built (from 2026-12-29; the owner allowed changes to phases):** the phase is built in slices, and the first does not wait for Phase 4.
+
+- **First slice:** the share of all jobs and residents near each block of 8 × 8 cells changes prices, density and what families like, in place of one number for all lots. It is added to that number and does not replace it, as only journeys know about transit and walking. See [Nearness](../../URB06_NEARNESS.md).
+
 ### Phase 7 — CIV-06: Capacity-conserving services, deathcare, secondary education
 
 **Goal:** Coverage is assignment with decremented capacity; deathcare and high schools exist; fleet size is a player lever.

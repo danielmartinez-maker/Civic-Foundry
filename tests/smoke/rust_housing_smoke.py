@@ -65,6 +65,8 @@ def check_layers(page) -> None:
         ("land-housing-overlay", "approval", "Approval of the city"),
         ("land-housing-overlay", "poverty", "Poor households"),
         ("land-housing-overlay", "stress", "Households under stress"),
+        ("land-housing-overlay", "jobs-nearby", "Jobs nearby"),
+        ("economy-overlay", "people-nearby", "People nearby"),
         ("land-housing-overlay", "relocation-pressure", "Relocation pressure"),
     ]:
         choose(page, layer, view)

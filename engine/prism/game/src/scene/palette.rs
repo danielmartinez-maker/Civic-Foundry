@@ -88,12 +88,14 @@ impl Colors {
                 | EconomyView::Production
                 | EconomyView::Shortages
                 | EconomyView::Clusters
+                | EconomyView::PeopleNearby
                 | EconomyView::LogisticsDelay,
             )
             | View::Housing(
                 HousingView::Affordability
                 | HousingView::Approval
                 | HousingView::Names
+                | HousingView::JobsNearby
                 | HousingView::Relocation
                 | HousingView::Redevelopment
                 | HousingView::Poverty

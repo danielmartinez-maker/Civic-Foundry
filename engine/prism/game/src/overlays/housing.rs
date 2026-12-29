@@ -6,7 +6,7 @@ use prism_city::city::City;
 use prism_city::zones::ZoneKind;
 use prism_world::js_math::max;
 
-use super::{Mark, Overlay, Place, known_share};
+use super::{Mark, Overlay, Place, known_share, nearby};
 use crate::numbers::fixed;
 use crate::panels::opinion::verdict;
 
@@ -25,6 +25,8 @@ pub enum HousingView {
     Stress,
     /// What people say about the districts.
     Names,
+    /// How many of all jobs are near a lot.
+    JobsNearby,
 }
 
 /// The most pressure there can be on a building to make way.
@@ -48,6 +50,12 @@ pub fn overlay(city: &City, view: HousingView) -> Overlay {
         HousingView::Poverty => return poverty(city),
         HousingView::Stress => return stress(city),
         HousingView::Names => return names(city),
+        HousingView::JobsNearby => {
+            return Overlay {
+                legend: "Jobs nearby: 0% no job is quick to get to → 100% all of the city's. Homes are worth more where many are.".to_owned(),
+                marks: nearby(city, |it, cell| it.jobs(cell)),
+            };
+        }
         HousingView::Redevelopment => {
             "Redevelopment pressure: 0.00 none → 1.25 maximum modeled pressure; labels show raw pressure."
         }
@@ -84,7 +92,8 @@ fn homes(city: &City, view: HousingView) -> Vec<Mark> {
             | HousingView::Approval
             | HousingView::Poverty
             | HousingView::Stress
-            | HousingView::Names => {
+            | HousingView::Names
+            | HousingView::JobsNearby => {
                 let left = people.moved_out_residents_this_cycle;
                 let troubled =
                     left + people.displaced_residents_this_cycle + people.cost_burdened_residents;

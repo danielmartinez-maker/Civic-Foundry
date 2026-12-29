@@ -701,6 +701,10 @@ The college in `Training` has a fee. `City` works out who still wants to come, a
 
 `Advertising` in `engine/prism/city/src/advertising.rs` owns where the city advertises and how many have heard of it. `City::interest` reads it together with what `Specialties` knows. See [Advertising](IDN03_ADVERTISING.md).
 
+## Nearness of jobs and people (URB-06)
+
+`Nearness` in `engine/prism/city/src/nearness.rs` owns what share of all jobs and residents is near each block of the map. `City::lot_conditions` is the only one that turns it into prices, through `City::way_there`. See [Nearness](URB06_NEARNESS.md).
+
 ## Early warning of the flu (HLT-06)
 
 `Flu` in `engine/prism/city/src/flu.rs` also owns whether a laboratory looks for the flu. See [Early warning](HLT06_EARLY_WARNING.md).
