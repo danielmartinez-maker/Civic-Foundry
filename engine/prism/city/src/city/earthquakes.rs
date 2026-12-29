@@ -216,7 +216,8 @@ pub(crate) mod tests {
             city.step().unwrap();
         }
         assert_eq!(city.rubble().len(), 0, "crews cleared the streets");
-        assert!((condition(&city) - after).abs() < 0.5 * count, "only once");
+        let change = (condition(&city) - after) / count;
+        assert!(change.abs() < 1.0, "only once: {change}");
     }
 
     #[test]

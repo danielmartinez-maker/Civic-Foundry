@@ -37,7 +37,7 @@ impl City {
             let opinion = self.public_opinion().city;
             self.chronicle.end_year(Year {
                 tick,
-                people: self.population as u32,
+                people: self.population() as u32,
                 jobs: self.economy.employment().employed as u32,
                 cash: self.treasury.balance(),
                 approval: opinion.map(|it| it.approval),
@@ -46,7 +46,7 @@ impl City {
     }
 
     fn end_chronicle_month(&mut self, tick: u64) {
-        self.chronicle.measure(tick, self.population);
+        self.chronicle.measure(tick, self.population());
         for election in self.elections.results() {
             let what = if is_won(election) {
                 Happening::ElectionWon

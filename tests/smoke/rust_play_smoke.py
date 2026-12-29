@@ -83,6 +83,10 @@ def businesses(save: dict) -> tuple[list[dict], list[dict]]:
     return firms, economy["freightVehicles"]["vehicles"]
 
 
+def population(save: dict) -> int:
+    return sum(len(it["people"]) for it in save["residents"]["households"])
+
+
 def grow_town(game) -> dict:
     game.open_plain(40, 24, seed=6060, funds=2_000_000)
     game.use("road-collector", (0, 12), (39, 12))
@@ -907,12 +911,12 @@ def check_hotels() -> None:
             {"x": 50, "y": 40, "kind": "hotel", "guests": [0, 0]}
         ]
         assert save["treasury"]["balance"] == cash - 45_000
-        residents = game.save()["population"]
+        residents = population(game.save())
         game.step(100)
         save = game.save()
         guests = sum(save["hotels"]["buildings"][0]["guests"])
         assert 0 < guests <= 40, guests
-        assert save["population"] - residents <= 4, "visitors count as residents"
+        assert population(save) - residents <= 4, "visitors count as residents"
         game.call("inspect", 50, 40)
         expect(inspector).to_contain_text(f"Guests: {guests} of 40")
         page.get_by_test_id("tab-budget").click()
@@ -1422,7 +1426,8 @@ def check_heat_wave() -> None:
         page.get_by_test_id("service-overlay").select_option("heat", force=True)
         legend = page.locator("#overlay-legend")
         expect(legend).to_contain_text("in the heat wave of now")
-        home = game.save()["housingState"]["allocations"][0]["buildingId"]
+        households = game.save()["residents"]["households"]
+        home = next(it["buildingId"] for it in households if "buildingId" in it)
         building = next(it for it in game.save()["buildings"]["items"] if it["id"] == home)
         game.call("inspect", building["x"], building["y"])
         expect(page.locator("#inspector-content")).to_contain_text("Heat risk now")
@@ -3190,7 +3195,7 @@ def check_saves(game) -> None:
     expect(notice).to_contain_text("City saved at tick")
     raw = page.evaluate("key => localStorage.getItem(key)", SAVE_KEY)
     save = json.loads(raw)
-    assert save["saveFormat"] == 1
+    assert save["saveFormat"] == 2
     assert save["savedWith"] == json.loads((ROOT / "package.json").read_text())["version"]
 
     game.use("bulldoze", (0, 12))
@@ -3204,7 +3209,7 @@ def check_saves(game) -> None:
     assert game.call("save") == raw, "a loaded city must be the same as the saved one"
 
     unreadable = [
-        (json.dumps({**save, "saveFormat": 2}), "saved by a newer version of Civic Foundry"),
+        (json.dumps({**save, "saveFormat": 3}), "saved by a newer version of Civic Foundry"),
         (raw[:5000], "This save cannot be opened"),
     ]
     for text, reason in unreadable:

@@ -4,7 +4,7 @@ use prism_city::city::City;
 use prism_city::mobility::Chances;
 use prism_domain::mobility::SavedMoves;
 
-use super::rows::{Row, number, percent, rows_html};
+use super::rows::{Row, integer, number, percent, rows_html};
 
 /// The best ways to let more rise that are shown.
 const SHOWN_WAYS: usize = 2;
@@ -14,8 +14,8 @@ const WORTH_SAYING: f64 = 0.05;
 fn count(moves: &SavedMoves) -> String {
     format!(
         "{} households rose · {} fell",
-        number(moves.risen),
-        number(moves.fallen)
+        integer(moves.risen),
+        integer(moves.fallen)
     )
 }
 

@@ -15,7 +15,7 @@ impl City {
 
     /// What it costs in a month if so many of the residents have a family doctor.
     pub fn family_doctors_cost(&self, share: f64) -> f64 {
-        self.population * share * PRICE
+        self.population() * share * PRICE
     }
 
     /// The end of a month. Returns what it cost.

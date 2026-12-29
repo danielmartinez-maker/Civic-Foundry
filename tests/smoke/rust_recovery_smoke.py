@@ -74,7 +74,7 @@ def check(game) -> None:
     # A future-version save must not silently load an older version.
     game.step(3)
     live = game.call("save")
-    future = json.dumps({**json.loads(previous), "saveFormat": 2})
+    future = json.dumps({**json.loads(previous), "saveFormat": 3})
     packed_future = "civic-gzip:" + base64.b64encode(
         gzip.compress(future.encode())
     ).decode()

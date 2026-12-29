@@ -37,6 +37,10 @@ says how to record them and how to see what differs.
 A fingerprint does not say which rule changed, and it cannot notice a rule that no played city
 reaches. It does not replace a test of the rule.
 
+## People and households
+
+`cargo test -p prism-city --lib -- life:: households:: residents:: old_people::` checks a life from school to pension, births, deaths, moving together and apart, that money and people add up, that all counts equal the people behind them, and saves that are refused. `cargo test -p prism-game --test played saves` opens older cities and compares their residents and money before and after. The time that many people take is measured with `cargo test --release -p prism-city --lib people_benchmark -- --ignored --nocapture`.
+
 ## Sewage charges
 
 `cargo test -p prism-city --lib sewage_charges` checks the price limits, who pays for collected sewage, monthly settlement, firm costs, save round trips and refused saves. `cargo test -p prism-game --lib sewage` checks the Budget text and the Inspector bill. The play smoke sets a sewage price, steps the city and reloads it.

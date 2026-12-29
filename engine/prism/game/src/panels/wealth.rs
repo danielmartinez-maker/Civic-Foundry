@@ -5,7 +5,7 @@ use prism_city::city::wealth::{Poverty, Wealth};
 use prism_city::rent_assistance::Help;
 use prism_city::wealth::{needs, year_number};
 
-use super::rows::{Row, household_name, index, money, number, percent, rows_html};
+use super::rows::{Row, household_name, index, integer, money, percent, rows_html};
 
 /// Years before this one that are shown.
 const SHOWN_YEARS: usize = 3;
@@ -15,7 +15,7 @@ const SHOWN_KINDS: usize = 2;
 fn count(poverty: &Poverty) -> String {
     format!(
         "{} households ({})",
-        number(poverty.poor),
+        integer(poverty.poor),
         percent(poverty.share())
     )
 }
@@ -96,15 +96,15 @@ fn most_poor(wealth: &Wealth) -> Option<Row> {
 /// How many fewer would be poor with work for everyone, or with all help with the rent.
 fn remedies(city: &City, now: &Wealth) -> Option<Row> {
     let fewer = |then: Wealth| f64::max(0.0, now.all.poor - then.all.poor);
-    let work = fewer(city.wealth_if(1.0, city.rent_help(), city.incomes()));
-    let help = fewer(city.wealth_if(city.employment_rate(), Help::Full, city.incomes()));
+    let work = fewer(city.wealth_if(true, city.rent_help(), city.incomes()));
+    let help = fewer(city.wealth_if(false, Help::Full, city.incomes()));
     (now.all.poor > 0.0).then(|| {
         Row::new(
             "Fewer would be poor",
             format!(
                 "{} with work for everyone · {} with full rent assistance",
-                number(work),
-                number(help)
+                integer(work),
+                integer(help)
             ),
         )
     })
@@ -116,8 +116,8 @@ pub(crate) fn at(city: &City, cell: usize) -> Option<String> {
     (here.poor > 0.0).then(|| {
         format!(
             "Poor households: {} of {}",
-            number(here.poor),
-            number(here.households)
+            integer(here.poor),
+            integer(here.households)
         )
     })
 }

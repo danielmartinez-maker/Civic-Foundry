@@ -16,8 +16,7 @@ use prism_domain::compat::city_save::SavedBusinesses;
 use prism_domain::economy::{
     CargoStatus, Commodity, Employment, Financials, FirmStatus, FirmZone, OrderStatus,
     SavedAccounts, SavedCargo, SavedCargoToken, SavedEconomy, SavedFinancials, SavedFirm,
-    SavedFirms, SavedGateway, SavedInventories, SavedStock, SavedTrade, SavedUnemployment, Stock,
-    Trouble,
+    SavedFirms, SavedGateway, SavedInventories, SavedStock, SavedTrade, Stock, Trouble,
 };
 use prism_domain::js_math::{MAX_SAFE_INTEGER, is_safe_integer};
 use prism_world::drainage::Grid;
@@ -32,7 +31,7 @@ use crate::economy::firms::{
     opening_score, opportunity, zone_of,
 };
 use crate::economy::labor::{
-    Clearing, Hiring, LaborReport, Pool, Unemployment, Workers, Workforce, clear, idle,
+    Clearing, Hiring, LaborReport, Openings, Worker, Workers, clear, fill,
 };
 use crate::economy::names::{Number, Partner, Place};
 use crate::economy::orders::{Offer, Order, Orders, Supplier, save_partner};
@@ -43,6 +42,7 @@ use crate::emission_tax::EmissionRules;
 use crate::homes::{Address, Incomes};
 use crate::neighbors::Neighbors;
 use crate::network::Network;
+use crate::people::Job;
 use crate::planner::Planner;
 use crate::profit_tax::{Forecast, ProfitRate};
 use crate::road_groups::RoadGroups;
@@ -114,7 +114,9 @@ pub struct Surroundings<'a> {
     /// Other towns where firms could open.
     pub neighbors: Neighbors,
     /// Everyone who has a home, by building in the order of names.
-    pub pools: &'a dyn Fn() -> Vec<Pool>,
+    pub workers: &'a dyn Fn() -> Vec<Worker>,
+    /// How many of the residents work or look for work.
+    pub workforce: u64,
     /// Residents who work for the city.
     pub civic_staff: u64,
     /// Workers who learned a trade at a college, and those who have a degree.
@@ -174,13 +176,14 @@ pub struct Economy {
     totals: Totals,
     employment: Employment,
     ledger: Ledger,
-    unemployment: Unemployment,
     /// Buildings in use when firms were last settled.
     premises: HashMap<usize, Premises>,
     /// The city's staff when jobs were last filled.
     civic_staff: u64,
     /// `None` until jobs are filled after loading.
     clearing: Option<Clearing>,
+    /// Jobs that the people do not know of yet.
+    hired: Option<Vec<Option<Job>>>,
 }
 
 impl Economy {
@@ -192,7 +195,6 @@ impl Economy {
         buildings: &Buildings,
         sites: &[Site],
         civic_staff: u64,
-        tick: u64,
     ) -> Result<Self, InvalidEconomy> {
         let has_accounts = saved.accounts.is_some();
         let economy = saved.economy;
@@ -236,7 +238,6 @@ impl Economy {
             logistics_cost: economy.logistics_cost_total,
             shipments: economy.logistics_shipments,
         };
-        let unemployment = saved.unemployment.unwrap_or_default();
         let loaded = Self {
             grid,
             seed,
@@ -250,10 +251,10 @@ impl Economy {
             totals,
             employment: economy.employment,
             ledger,
-            unemployment: Unemployment::load(unemployment, tick).map_err(|_| InvalidEconomy)?,
             premises: premises(sites),
             civic_staff,
             clearing: None,
+            hired: None,
         };
         loaded
             .are_shipments_consistent(&economy.inventories.cargo)
@@ -370,10 +371,6 @@ impl Economy {
 
     pub fn saved_accounts(&self) -> SavedAccounts {
         self.ledger.saved(self.firms.values())
-    }
-
-    pub fn saved_unemployment(&self) -> SavedUnemployment {
-        self.unemployment.saved()
     }
 
     fn save_firm(&self, firm: &Firm) -> SavedFirm {
@@ -560,9 +557,8 @@ impl Economy {
         }
         if is_shift {
             self.fill_jobs(tick, input, around);
-            self.unemployment.observe(tick, self.employment.unemployed);
             self.work(input, around);
-        } else if self.civic_staff != civic(around).civic {
+        } else if self.civic_staff != around.civic_staff {
             self.fill_jobs(tick, input, around);
         }
         if tick % TICKS_PER_ORDERS == ORDERS_AT {
@@ -796,7 +792,8 @@ impl Economy {
         let founders: Vec<_> = founders.map(|firm| firm.number).collect();
         // Who is without work, until another firm opens.
         let mut without_work = None;
-        let mut workers = None;
+        let mut openings = None;
+        let mut places = self.places();
         for number in founders {
             let firm = &self.firms[&number];
             let groups = around.groups.beside(firm.cell);
@@ -804,13 +801,14 @@ impl Economy {
                 continue;
             }
             let idle_now = without_work.get_or_insert_with(|| {
-                let workers = workers.get_or_insert_with(|| workers_of(input, around));
-                idle(self.firms.values(), workers, |firm| {
-                    self.place_of(firm, around)
-                })
+                let openings = openings.get_or_insert_with(|| {
+                    let workers = workers_of(input, around);
+                    let place = |firm: &Firm| self.place_of(firm, around);
+                    Openings::new(self.firms.values(), workers, civic(around), place)
+                });
+                openings.idle()
             });
             let firms = self.firms.values();
-            let places = self.places();
             let cluster = |sector| {
                 let us = clusters::Place {
                     sector,
@@ -830,6 +828,9 @@ impl Economy {
                 continue;
             }
             without_work = None;
+            if let Some(openings) = &mut openings {
+                openings.add(firm, self.place_of(firm, around));
+            }
             let Some(firm) = self.firms.get_mut(&number) else {
                 continue;
             };
@@ -839,6 +840,11 @@ impl Economy {
             firm.financials = Some(Financials::default());
             firm.account = Some(Account::open(sector));
             self.totals.formations += 1;
+            let place = self.place(&self.firms[&number]);
+            if clusters::can_cluster(place.sector) {
+                let at = places.partition_point(|it| it.number < number);
+                places.insert(at, place);
+            }
         }
     }
 
@@ -918,12 +924,34 @@ impl Economy {
         is_there.then_some((firm.cell % width, firm.cell / width))
     }
 
+    /// Whether a firm with this number is or was there.
+    pub(crate) fn knows_firm(&self, number: u64) -> bool {
+        number < self.next_firm
+    }
+
+    /// What everyone does since jobs were last filled, in the order of the workers. Only once.
+    pub(crate) fn take_hired(&mut self) -> Option<Vec<Option<Job>>> {
+        self.hired.take()
+    }
+
+    /// Finds people for the jobs that are filled, in a save that does not know who has them.
+    pub(crate) fn staff(
+        &self,
+        workers: Vec<Worker>,
+        place: impl Fn(usize) -> (usize, usize),
+    ) -> Vec<Option<Job>> {
+        let civic = self.civic_staff;
+        fill(self.firms.values(), workers, civic, |firm| {
+            Some(place(firm.cell))
+        })
+    }
+
     fn fill_jobs(&mut self, tick: u64, input: &EconomyInput, around: &Surroundings) {
-        let clearing = clear(
+        let mut clearing = clear(
             self.firms.values(),
             &mut workers_of(input, around),
+            civic(around),
             |firm| self.place_of(firm, around),
-            workforce_of(input, around),
             tick,
         );
         for (number, hiring) in &clearing.firms {
@@ -933,8 +961,9 @@ impl Economy {
                 firm.vacancies = firm.job_capacity - firm.filled_jobs;
             }
         }
-        self.civic_staff = civic(around).civic;
+        self.civic_staff = around.civic_staff;
         self.employment = clearing.employment;
+        self.hired = Some(std::mem::take(&mut clearing.jobs));
         self.clearing = Some(clearing);
     }
 
@@ -1378,29 +1407,15 @@ impl Drives {
     }
 }
 
-/// The workforce that can get to work today.
-fn workforce_of(input: &EconomyInput, around: &Surroundings) -> Workforce {
+fn workers_of(input: &EconomyInput, around: &Surroundings) -> Workers {
     let availability =
         input.person_accessibility.clamp(0.0, 1.0) * input.utility_ratio.clamp(0.0, 1.0);
-    Workforce {
-        availability,
-        ..civic(around)
-    }
+    Workers::new((around.workers)(), availability, around.graduates)
 }
 
-fn workers_of(input: &EconomyInput, around: &Surroundings) -> Workers {
-    let pools = (around.pools)();
-    Workers::new(&pools, workforce_of(input, around), around.graduates)
-}
-
-/// The workforce and those of it who work for the city.
-fn civic(around: &Surroundings) -> Workforce {
-    let all = labor::workforce(around.population);
-    Workforce {
-        all,
-        civic: around.civic_staff.min(all),
-        availability: 1.0,
-    }
+/// How many work for the city.
+fn civic(around: &Surroundings) -> u64 {
+    around.civic_staff.min(around.workforce)
 }
 
 /// How much shops can sell, compared to a small town.
@@ -1927,7 +1942,8 @@ mod supplier_index_tests {
             sales: 1.0,
             surcharges: [0.0; 3],
             neighbors: Neighbors::at(0, 0),
-            pools: &Vec::new,
+            workers: &Vec::new,
+            workforce: 0,
             graduates: [0.0; 2],
             civic_staff: 0,
             import_limits: &|_, _| None,
@@ -1986,7 +2002,6 @@ mod supplier_index_tests {
             totals: Totals::default(),
             employment: Employment::default(),
             ledger: Ledger::default(),
-            unemployment: Unemployment::default(),
             premises: [14, 20, 38]
                 .into_iter()
                 .map(|cell| {
@@ -2001,6 +2016,7 @@ mod supplier_index_tests {
                 .collect(),
             civic_staff: 0,
             clearing: None,
+            hired: None,
         };
         let mut original = indexed.clone();
         let waiting: Vec<_> = original.orders.waiting().copied().collect();

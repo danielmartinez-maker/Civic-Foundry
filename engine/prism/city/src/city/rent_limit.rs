@@ -4,12 +4,13 @@ use std::collections::BTreeMap;
 
 use super::City;
 use crate::homes::Tenure;
+use crate::households::Group;
 use crate::rent_limit::{RentLimit, Rise};
 
 /// What renters pay less than the market asks for, in a month.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct HeldRents {
-    /// Those who pay less. It can be a fraction, as households are counted in groups.
+    /// Those who pay less.
     pub households: f64,
     pub amount: f64,
 }
@@ -39,7 +40,10 @@ impl City {
     /// What the limit saves for renters in the whole city, or in the building in a cell.
     pub fn held_rents(&self, cell: Option<usize>) -> HeldRents {
         let mut held = HeldRents::default();
-        for (home, _, households) in self.households.groups() {
+        for Group {
+            home, households, ..
+        } in self.households.groups()
+        {
             if home.tenure != Tenure::Renter || cell.is_some_and(|it| it != home.address.cell) {
                 continue;
             }
@@ -57,7 +61,7 @@ impl City {
     /// pay for it.
     pub(super) fn held_upkeep(&self) -> BTreeMap<usize, f64> {
         let mut people = BTreeMap::new();
-        for (home, amount) in self.residents.housed() {
+        for (home, amount) in self.households.housed() {
             if home.tenure != Tenure::Renter {
                 continue;
             }

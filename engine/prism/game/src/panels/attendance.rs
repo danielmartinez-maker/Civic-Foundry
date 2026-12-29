@@ -6,7 +6,7 @@ use prism_domain::flu::Distance;
 
 use crate::numbers::fixed;
 
-use super::rows::{Row, capitalized, money, number, percent, rows_html};
+use super::rows::{Row, capitalized, integer, money, number, percent, rows_html};
 
 fn name(reason: Reason) -> &'static str {
     match reason {
@@ -37,8 +37,8 @@ pub fn html(city: &City) -> String {
             "Pupils",
             format!(
                 "{} · {} with a seat at a school",
-                number(all.pupils),
-                number(schools.enrolled)
+                integer(all.pupils),
+                integer(schools.enrolled)
             ),
         ),
         Row::new(
@@ -96,7 +96,7 @@ pub(crate) fn at(city: &City, cell: usize) -> Option<String> {
     Some(format!(
         "Pupils who stay at home on a usual day: {} of {}. {}",
         number(here.away()),
-        number(here.pupils),
+        integer(here.pupils),
         reasons(here)
     ))
 }

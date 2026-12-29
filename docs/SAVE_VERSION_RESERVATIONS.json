@@ -1,7 +1,17 @@
 {
   "schemaVersion": 2,
   "baselineFormat": 1,
-  "allocations": [],
+  "allocations": [
+    {
+      "format": 2,
+      "taskId": "PER-05",
+      "pin": "29869",
+      "branch": "claude/serene-bohr-8vfwka",
+      "state": "landed",
+      "rule": 2,
+      "reason": "Persist persons in households (ages, schooling, health, jobs, money in cents) in place of fractional cohorts, which have no truthful default for them; replaces population, housingState, households, householdLifeCycle and unemploymentDuration"
+    }
+  ],
   "legacyAllocations": [
     {
       "version": 31,

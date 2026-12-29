@@ -194,7 +194,7 @@ mod tests {
             assert!(city.tick < 10_000, "no flu");
         }
         assert!(has(&city, "flu") && !has(&city, "flu-forecast"));
-        let homes = city.residents().housed().keys();
+        let homes = city.households().housed().keys();
         let mut lines = homes.filter_map(|it| at_home(city.flu().at(it.address.cell)));
         assert!(lines.any(|line| line.starts_with("Flu: ")));
         assert_eq!(at_home(Outbreak::default()), None);

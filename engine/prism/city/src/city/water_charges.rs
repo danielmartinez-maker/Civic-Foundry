@@ -70,7 +70,7 @@ impl City {
             })
             .collect();
         let price_at = |cell| prices.get(&cell).copied().unwrap_or(0.0);
-        let homes = self.households.pay_for_water(price_at);
+        let homes = self.households.pay_for_each(price_at);
         let share = self.water_charges.firm_share().value();
         let firms = self.economy.pay_for_water(|cell| price_at(cell) * share) as f64 / 100.0;
         self.water_charges.collect(homes + firms);

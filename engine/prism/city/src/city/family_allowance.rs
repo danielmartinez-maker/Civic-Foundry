@@ -3,7 +3,6 @@
 use super::City;
 use crate::family_allowance::{Allowance, CITY_SHARE, FamilyAllowance, each};
 use crate::homes::{Incomes, MinimumWage};
-use crate::households::children_of;
 
 impl City {
     pub fn family_allowance(&self) -> &FamilyAllowance {
@@ -24,13 +23,10 @@ impl City {
         self.family_allowance.allowance()
     }
 
-    /// Children who live with their parents. It can be a fraction, as households are counted
-    /// in groups.
+    /// Children who live with their parents.
     pub fn children(&self) -> f64 {
         let groups = self.households.groups();
-        groups.fold(0.0, |sum, (_, kind, households)| {
-            sum + households * children_of(kind)
-        })
+        groups.fold(0.0, |sum, it| sum + it.people.children)
     }
 
     /// What this allowance would cost the city in a month, with the children of now.
@@ -61,10 +57,7 @@ mod tests {
 
     /// What all households have, less what they owe, in dollars.
     fn wealth(city: &City) -> f64 {
-        let cohorts = city.households.saved().cohorts.into_iter();
-        cohorts.fold(0.0, |sum, it| {
-            sum + it.households * (it.savings - it.debt) / 100.0
-        })
+        city.households.wealth() as f64 / 100.0
     }
 
     #[test]

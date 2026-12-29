@@ -12,7 +12,7 @@ impl City {
 
     /// Guests for each resident.
     pub fn crowding(&self) -> f64 {
-        crowding(self.hotels.guests(), self.population)
+        crowding(self.hotels.guests(), self.population())
     }
 
     /// The share of residents near hotels who no longer vote for the mayor because of all
