@@ -2,11 +2,13 @@
 
 mod building;
 mod business;
+pub mod cemetery;
 pub mod college;
 pub mod controls;
 pub mod district;
 pub mod editors;
 pub mod festival;
+pub mod fleet;
 pub(crate) mod ground;
 pub mod heating;
 pub mod heritage;
@@ -92,6 +94,9 @@ fn describe(city: &City, cell: usize) -> Inspection {
     }
     if city.heating().is_at(cell) {
         return heating::plant(city, cell);
+    }
+    if let Some(it) = city.funerals().at(cell) {
+        return cemetery::cemetery(city, cell, it);
     }
     if let Some(beds) = city.shelters().at(cell) {
         return shelter::shelter(city, cell, beds);

@@ -103,6 +103,7 @@ impl CoolingCenters {
 pub fn places(kind: ServiceKind) -> f64 {
     match kind {
         ServiceKind::ElementarySchool => 60.0,
+        ServiceKind::HighSchool => 90.0,
         ServiceKind::FireStation | ServiceKind::PoliceStation => 20.0,
         ServiceKind::Clinic
         | ServiceKind::Hospital

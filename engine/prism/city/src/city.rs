@@ -44,7 +44,7 @@ use crate::community::{Community, InvalidCommunity};
 use crate::congestion::TrafficReport;
 use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
 use crate::counselors::{Counselors, InvalidCounselors};
-use crate::coverage::{Access, Classes, Streets, access, schooling};
+use crate::coverage::{Access, Classes, Enrollment, Streets, Work, access, schooling};
 use crate::credit_history::{CreditHistory, InvalidCreditHistory};
 use crate::culture::{Culture, InvalidCulture};
 use crate::deadlines::{Deadlines, InvalidDeadlines};
@@ -66,6 +66,7 @@ use crate::field_services::{FieldServices, InvalidFieldServices, Places};
 use crate::flood_insurance::{FloodInsurance, InvalidFloodInsurance};
 use crate::floods::{FloodBarriers, InvalidFloodBarriers};
 use crate::flu::{Flu, InvalidFlu};
+use crate::funerals::{Funerals, InvalidFunerals};
 use crate::goals::{Goals, InvalidGoals};
 use crate::grants::{Grants, InvalidGrants};
 use crate::groundwater::{Groundwater, InvalidGroundwater};
@@ -130,7 +131,7 @@ use crate::service_reports::{
     ClosingRefusal, DistrictReport, Measured, Renewals, closable_landfill, district_reports,
     renewals,
 };
-use crate::services::{Department, InvalidServices, Service, ServiceKind, Services};
+use crate::services::{Department, FleetRefusal, InvalidServices, Service, ServiceKind, Services};
 use crate::sewage::{self, SewagePass};
 use crate::sewage_charges::{InvalidSewageCharges, SewageCharges};
 use crate::shelters::{InvalidShelters, Shelters};
@@ -181,6 +182,8 @@ mod college;
 mod community;
 mod compensation;
 mod counselors;
+#[cfg(test)]
+mod coverage;
 mod credit_history;
 mod crowds;
 mod culture;
@@ -200,6 +203,7 @@ mod flood_insurance;
 mod floods;
 mod flu;
 pub mod founding;
+mod funerals;
 mod goals;
 mod grants;
 mod groundwater;
@@ -470,6 +474,8 @@ pub enum CityError {
     Heating = 89,
     /// Journeys from or to a place that cannot be, or for another map.
     Reached = 90,
+    /// A cemetery where none can be, or funerals that cannot have been.
+    Funerals = 91,
 }
 
 impl From<P2AError> for CityError {
@@ -745,6 +751,12 @@ impl From<InvalidCarbon> for CityError {
 impl From<InvalidHeating> for CityError {
     fn from(_: InvalidHeating) -> Self {
         Self::Heating
+    }
+}
+
+impl From<InvalidFunerals> for CityError {
+    fn from(_: InvalidFunerals) -> Self {
+        Self::Funerals
     }
 }
 
@@ -1105,6 +1117,9 @@ const UNATTRACTIVE: f64 = 0.3;
 const FLEEING_SHARE: f64 = 0.01;
 /// Waste piles up this often.
 const TICKS_PER_WASTE: u64 = 50;
+/// How much older children learn without a seat at a high school of the city, of what they
+/// would with one next door.
+const ELSEWHERE: f64 = 0.7;
 const TICKS_PER_EMERGENCIES: u64 = 100;
 
 /// What `City::run_city_round` cannot know.
@@ -1170,6 +1185,8 @@ pub enum Cleared {
     College,
     Library,
     Shelter,
+    Cemetery,
+    Crematorium,
     HeatPlant,
     Stop,
 }
@@ -1291,6 +1308,7 @@ pub struct City {
     pub(crate) training: Training,
     libraries: Libraries,
     shelters: Shelters,
+    funerals: Funerals,
     heating: Heating,
     heat_pass: HeatPass,
     /// Zoning rules that parcels have of their own, by parcel.
@@ -1322,6 +1340,10 @@ pub struct City {
     schooling: Schooling,
     /// `None` until services are measured for the first time after a load.
     classes: Option<Classes>,
+    /// The same for older children. Unknown until it is measured.
+    high_schooling: Option<Schooling>,
+    /// What facilities do for how much need, by cell. Unknown until it is measured.
+    work: HashMap<usize, Work>,
     /// How much waste there was in the last service round.
     generated_waste: f64,
     supply: Supply,
@@ -1452,6 +1474,8 @@ impl City {
         let is_taken = |cell| is_taken(cell) || libraries.at(cell).is_some();
         let shelters = Shelters::load(&saved.shelters, &world, &roads, &zones, is_taken)?;
         let is_taken = |cell| is_taken(cell) || shelters.at(cell).is_some();
+        let funerals = Funerals::load(saved.funerals, &world, &roads, &zones, is_taken, tick)?;
+        let is_taken = |cell| is_taken(cell) || funerals.at(cell).is_some();
         let heating = Heating::load(saved.heating, &world, &roads, &zones, is_taken)?;
         let reached = Reached::load(*grid, saved.reached)?;
         let travel = Travel::load(saved.travel, reached, &network, saved.land.tick)?;
@@ -1530,7 +1554,7 @@ impl City {
             &network,
             &buildings,
             &sites(&buildings, grid.width),
-            services.resident_staff() + libraries.staff() + shelters.staff(),
+            services.resident_staff() + libraries.staff() + shelters.staff() + funerals.staff(),
         )?;
         let mut traffic = traffic;
         let mut loads = field_services.responders().loads(&network);
@@ -1624,6 +1648,8 @@ impl City {
             quality: by_cell(quality.collect(), grid),
             schooling: saved.schooling,
             classes: None,
+            high_schooling: None,
+            work: HashMap::new(),
             generated_waste: saved.generated_waste,
             passes: Passes::default(),
             supply: Supply {
@@ -1725,6 +1751,7 @@ impl City {
             training,
             libraries,
             shelters,
+            funerals,
             heating,
             heat_pass: HeatPass::default(),
             parcel_rules,
@@ -1829,6 +1856,12 @@ impl City {
         if self.shelters.close(cell).is_some() {
             return Ok(Cleared::Shelter);
         }
+        if let Some(kind) = self.funerals.close(cell) {
+            return Ok(match kind {
+                crate::funerals::Kind::Cemetery => Cleared::Cemetery,
+                crate::funerals::Kind::Crematorium => Cleared::Crematorium,
+            });
+        }
         if self.heating.remove(cell) {
             return Ok(Cleared::HeatPlant);
         }
@@ -1895,6 +1928,7 @@ impl City {
                 || self.has_college_at(cell)
                 || self.libraries.at(cell).is_some()
                 || self.shelters.at(cell).is_some()
+                || self.funerals.at(cell).is_some()
                 || self.heating.is_at(cell)
                 || self.buildings.on_lots().contains_key(&cell)
         }) {
@@ -2225,18 +2259,27 @@ impl City {
     ) -> ServiceReview {
         let streets = self.streets();
         let to_school = self.school_attendance.way_to_school();
-        let access = access(
+        let pupils: Vec<_> = needs.iter().map(|it| it.pupils).collect();
+        let kind = ServiceKind::ElementarySchool;
+        let enrollment = schooling(streets, &self.services, kind, sites, &pupils, to_school);
+        let high_schools = self.high_schools(sites);
+        let schooling = enrollment.report;
+        let (access, mut work) = access(
             streets,
             &self.services,
             sites,
             &needs,
-            &waste,
             open_calls,
-            to_school,
+            &enrollment.access,
         );
-        let (schooling, classes, _) = schooling(streets, &self.services, sites, &needs, to_school);
         self.schooling = schooling;
+        let mut classes = enrollment.classes;
+        classes.extend(high_schools.classes);
         self.classes = Some(classes);
+        work.extend(enrollment.work);
+        work.extend(high_schools.work);
+        self.work = work;
+        self.high_schooling = Some(high_schools.report);
         let neighborhoods = neighborhoods(sites, &access, outcomes, waste);
         self.conditions.service_quality = SavedServiceQuality {
             homes: neighborhoods.homes,
@@ -2282,7 +2325,10 @@ impl City {
         let heat = self.heat_wave().map(|_| self.heat_risks());
         let heat = heat.unwrap_or_default();
         let air = self.air();
+        let residents = self.households.needy();
+        let living = |cell: usize| residents.get(&cell).copied().unwrap_or_default();
         let needs = self.find_needs(&sites, &input.people, |cell| Situation {
+            residents: living(cell),
             elementary_pupils: share(&input.elementary_pupils, cell),
             water: share(&input.water, cell),
             waste: collection.at(cell),
@@ -2292,11 +2338,10 @@ impl City {
             bad_air: self.harm_at(cell, &air),
         });
         if tick.is_multiple_of(TICKS_PER_EMERGENCIES) {
-            let residents = input.people.residents;
             let access = |cell| self.access.get(&cell);
             let risks = fire_risks(
                 &sites,
-                residents,
+                |cell| living(cell).count,
                 tick,
                 |cell| unresolved(cell).fire,
                 access,
@@ -2366,12 +2411,13 @@ impl City {
     /// `unresolved` has the severity of open fires.
     pub fn fire_risks(
         &self,
-        residents: f64,
         tick: u64,
         unresolved: impl Fn(usize) -> f64,
     ) -> Vec<(usize, FireRisk)> {
         let sites = self.sites();
         let access = |cell| self.access.get(&cell);
+        let people = self.households.people_by_cell();
+        let residents = |cell: usize| people.get(&cell).copied().unwrap_or(0.0);
         let risks = fire_risks(&sites, residents, tick, unresolved, access);
         sites.iter().map(|site| site.cell).zip(risks).collect()
     }
@@ -2424,7 +2470,8 @@ impl City {
             workforce: households.workforce(),
             civic_staff: self.services.resident_staff()
                 + self.libraries.staff()
-                + self.shelters.staff(),
+                + self.shelters.staff()
+                + self.funerals.staff(),
             graduates: self.training.graduates(),
             profit_rate: self.profit_tax.rate(),
             support: self.subsidies.support(),
@@ -2780,6 +2827,7 @@ impl City {
                 + self.college_upkeep()
                 + self.libraries.operating_cost()
                 + self.shelters.operating_cost()
+                + self.funerals.operating_cost()
                 + self.heating_cost()
                 + self.public_homes_upkeep()
                 + self.heritage.settle()
@@ -2856,8 +2904,26 @@ impl City {
         }
     }
 
-    /// A month of births, deaths and other events. `schooling` is as in
-    /// `Households::live_month`.
+    /// Which older children go to which high school.
+    fn high_schools(&self, sites: &[Site]) -> Enrollment {
+        let teenagers = self.households.teenagers();
+        let at = |site: &Site| teenagers.get(&site.cell).copied().unwrap_or(0.0);
+        let wants: Vec<_> = sites.iter().map(at).collect();
+        let (kind, to_school) = (
+            ServiceKind::HighSchool,
+            self.school_attendance.way_to_school(),
+        );
+        let streets = self.streets();
+        schooling(streets, &self.services, kind, sites, &wants, to_school)
+    }
+
+    /// What high schools did when that was last measured.
+    pub fn high_schooling(&self) -> Option<&Schooling> {
+        self.high_schooling.as_ref()
+    }
+
+    /// A month of births, deaths and other events. `schooling` is how much pupils learn at
+    /// elementary schools and from teachers at home, from 0 to 1.
     pub fn run_life_cycle(&mut self, tick: u64, schooling: f64) {
         self.tick = tick;
         let stress = self.stress_at_home();
@@ -2873,14 +2939,27 @@ impl City {
         let access = &self.access;
         let air = self.air();
         let (soil, heating) = (&self.soil, &self.heating);
+        let waiting = self.funerals.waiting_by_cell();
         let around = |home: crate::homes::Home| life::Surroundings {
             births: stress.get(&home).map_or(1.0, Stress::births),
             care: access
                 .get(&home.address.cell)
                 .map_or(0.0, |it| it.healthcare),
             bad_air: harm(soil, heating, &air, home.address.cell),
+            unburied: crate::funerals::harm(waiting.get(&home.address.cell).copied().unwrap_or(0)),
         };
-        self.households.live_month(tick, room, schooling, around);
+        let sites = self.sites();
+        let seats = self.high_schools(&sites).access;
+        let cells = sites.iter().map(|site| site.cell);
+        let seats: HashMap<_, _> = cells.zip(seats).collect();
+        // Nobody is taught much without a seat, but there are schools in other towns.
+        let learned = |home: Option<crate::homes::Home>| {
+            let seat = home.and_then(|home| seats.get(&home.address.cell));
+            let seat = seat.copied().unwrap_or(0.0);
+            schooling * (ELSEWHERE + (1.0 - ELSEWHERE) * seat)
+        };
+        let died = self.households.live_month(tick, room, learned, around);
+        self.hold_funerals(&died);
     }
 
     /// The buildings in use, in the order of their names.
@@ -2950,6 +3029,7 @@ impl City {
             || self.has_college_at(cell)
             || self.libraries.at(cell).is_some()
             || self.shelters.at(cell).is_some()
+            || self.funerals.at(cell).is_some()
             || self.heating.is_at(cell)
     }
 
@@ -3031,6 +3111,37 @@ impl City {
             grid: self.world.terrain().grid,
             costs: &self.street_costs,
         }
+    }
+
+    /// Buys vehicles for the facility at a cell, or gives some away.
+    fn do_set_fleet(&mut self, cell: usize, vehicles: u32) -> Result<(), FleetRefusal> {
+        let at = self.services.at(cell).ok_or(FleetRefusal::NoFacility)?;
+        let service = &self.services.list()[at];
+        let fleet = service.definition.fleet.ok_or(FleetRefusal::NoVehicles)?;
+        if !service.fleet_sizes().contains(&vehicles) {
+            return Err(FleetRefusal::NoSuchSize);
+        }
+        let responders = &mut self.field_services.responders;
+        if !responders.are_home_after(at, vehicles) {
+            return Err(FleetRefusal::OnTheRoad);
+        }
+        let bought = vehicles.saturating_sub(service.vehicles);
+        if bought > 0 {
+            let price = f64::from(bought) * fleet.cost_per_vehicle;
+            let reason = format!("More vehicles for {}", service.definition.label);
+            self.treasury
+                .try_debit(price, reason)
+                .map_err(|_| FleetRefusal::InsufficientFunds)?;
+        }
+        self.services.list[at].vehicles = vehicles;
+        responders.sync_facility(&self.services, at);
+        Ok(())
+    }
+
+    /// How much need the facility at a cell takes care of, and how much it could, as last
+    /// measured.
+    pub fn work_at(&self, cell: usize) -> Option<Work> {
+        self.work.get(&cell).copied()
     }
 
     fn do_set_funding(&mut self, department: Department, percent: f64) -> f64 {

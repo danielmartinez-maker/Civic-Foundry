@@ -2,6 +2,7 @@
 //! `waste_sites` hold what goes on inside them.
 
 use std::collections::BTreeSet;
+use std::ops::RangeInclusive;
 
 use prism_domain::cadastre::id_order::id_key;
 use prism_domain::compat::city_save::{
@@ -16,6 +17,8 @@ use crate::waste_sites::WasteSites;
 
 const LEAST_FUNDING: f64 = 50.0;
 const MOST_FUNDING: f64 = 150.0;
+/// A facility has room for this many times the usual vehicles.
+const MOST_FLEET: u32 = 3;
 
 /// Codes are shared with `scripts/prism/`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Deserialize, serde::Serialize)]
@@ -118,6 +121,7 @@ pub enum ServiceKind {
     ElementarySchool = 5,
     Landfill = 6,
     RecyclingCenter = 7,
+    HighSchool = 8,
 }
 
 const fn fleet(size: u32, cost_per_vehicle: f64, turnaround_ticks: f64) -> Option<Fleet> {
@@ -129,7 +133,7 @@ const fn fleet(size: u32, cost_per_vehicle: f64, turnaround_ticks: f64) -> Optio
 }
 
 /// In the order of their codes.
-static SERVICE_TYPES: [ServiceType; 7] = [
+static SERVICE_TYPES: [ServiceType; 8] = [
     ServiceType {
         kind: ServiceKind::FireStation,
         label: "Fire Station",
@@ -221,6 +225,19 @@ static SERVICE_TYPES: [ServiceType; 7] = [
         processing_efficiency: 1.15,
         power_demand: 40.0,
     },
+    ServiceType {
+        kind: ServiceKind::HighSchool,
+        label: "High School",
+        department: Department::Education,
+        fleet: None,
+        capacity: 192.0,
+        is_school: true,
+        construction_cost: 32_000.0,
+        operating_cost: 420.0,
+        required_staff: 20,
+        processing_efficiency: 1.0,
+        power_demand: 40.0,
+    },
 ];
 
 impl ServiceKind {
@@ -248,6 +265,7 @@ impl From<SavedServiceKind> for ServiceKind {
             SavedServiceKind::Clinic => Self::Clinic,
             SavedServiceKind::Hospital => Self::Hospital,
             SavedServiceKind::ElementarySchool => Self::ElementarySchool,
+            SavedServiceKind::HighSchool => Self::HighSchool,
             SavedServiceKind::Landfill => Self::Landfill,
             SavedServiceKind::RecyclingCenter => Self::RecyclingCenter,
         }
@@ -262,6 +280,7 @@ impl From<ServiceKind> for SavedServiceKind {
             ServiceKind::Clinic => Self::Clinic,
             ServiceKind::Hospital => Self::Hospital,
             ServiceKind::ElementarySchool => Self::ElementarySchool,
+            ServiceKind::HighSchool => Self::HighSchool,
             ServiceKind::Landfill => Self::Landfill,
             ServiceKind::RecyclingCenter => Self::RecyclingCenter,
         }
@@ -288,6 +307,65 @@ pub struct Service {
     pub upkeep: Upkeep,
     /// The share of its power that it got last, from 0 to 1. All until it is known.
     pub power: f64,
+    /// How many vehicles it has. None for schools.
+    pub(crate) vehicles: u32,
+}
+
+/// Why a facility does not get this many vehicles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FleetRefusal {
+    NoFacility,
+    /// Schools have none.
+    NoVehicles,
+    NoSuchSize,
+    /// Those that would go are still away.
+    OnTheRoad,
+    InsufficientFunds,
+}
+
+impl Service {
+    fn new(id: String, definition: &'static ServiceType, cell: usize) -> Self {
+        Self {
+            id,
+            definition,
+            cell,
+            upkeep: Upkeep::when_opened(definition),
+            power: 1.0,
+            vehicles: usual_vehicles(definition),
+        }
+    }
+
+    /// What it is like with as many vehicles as it has. Each needs a crew, which costs as much
+    /// as others there do. Engines and patrols are what a station can do, but more ambulances
+    /// do not make more beds, nor more trucks a larger landfill.
+    pub fn plan(&self) -> ServiceType {
+        self.plan_with(self.vehicles)
+    }
+
+    pub fn plan_with(&self, vehicles: u32) -> ServiceType {
+        let mut plan = *self.definition;
+        let Some(fleet) = plan.fleet.as_mut().filter(|it| it.size != vehicles) else {
+            return plan;
+        };
+        let crew = (plan.required_staff / (fleet.size + 1)).max(1);
+        let others = plan.required_staff.saturating_sub(crew * fleet.size);
+        let staff = (others + crew * vehicles).max(1);
+        plan.operating_cost *= f64::from(staff) / f64::from(plan.required_staff);
+        plan.required_staff = staff;
+        if matches!(plan.department, Department::Fire | Department::Police) {
+            plan.capacity *= f64::from(vehicles) / f64::from(fleet.size);
+        }
+        fleet.size = vehicles;
+        plan
+    }
+
+    /// How many vehicles players can choose. None for schools.
+    pub fn fleet_sizes(&self) -> RangeInclusive<u32> {
+        1..=self
+            .definition
+            .fleet
+            .map_or(0, |fleet| fleet.size * MOST_FLEET)
+    }
 }
 
 /// Saved services off the map, or whose names, staff, patients or waste do not
@@ -333,13 +411,14 @@ impl Services {
             if definition.department != facility.department.into() {
                 return Err(InvalidServices);
             }
-            list.push(Service {
-                id: facility.id,
-                definition,
-                cell,
-                upkeep: Upkeep::when_opened(definition),
-                power: 1.0,
-            });
+            let mut service = Service::new(facility.id, definition, cell);
+            if let Some(vehicles) = facility.vehicles {
+                if vehicles == service.vehicles || !service.fleet_sizes().contains(&vehicles) {
+                    return Err(InvalidServices);
+                }
+                service.vehicles = vehicles;
+            }
+            list.push(service);
         }
 
         let ByDepartment {
@@ -363,7 +442,7 @@ impl Services {
             services.load_upkeep(upkeep)?;
         } else {
             for service in &mut services.list {
-                service.upkeep.staff = u64::from(service.definition.required_staff);
+                service.upkeep.staff = u64::from(service.plan().required_staff);
             }
         }
         if let Some(residents) = saved.resident_staff {
@@ -452,6 +531,8 @@ impl Services {
                         department: service.definition.department.into(),
                         x: (service.cell % grid.width) as f64,
                         y: (service.cell / grid.width) as f64,
+                        vehicles: Some(service.vehicles)
+                            .filter(|&it| it != usual_vehicles(service.definition)),
                     }
                 })
                 .collect(),
@@ -497,6 +578,13 @@ impl Services {
         &self.list
     }
 
+    /// The facilities of a kind, in the order of their names.
+    pub(crate) fn of_kind(&self, kind: ServiceKind) -> Vec<&Service> {
+        let all = self.of(kind.definition().department).into_iter();
+        let all = all.map(|at| &self.list[at]);
+        all.filter(|it| it.definition.kind == kind).collect()
+    }
+
     /// Positions in the list, in the order of the game's names.
     pub(crate) fn by_name(&self) -> Vec<usize> {
         let mut order: Vec<_> = (0..self.list.len()).collect();
@@ -529,13 +617,8 @@ impl Services {
 
     /// The caller has checked that it can stand there and has paid for it.
     pub fn add(&mut self, definition: &'static ServiceType, cell: usize) {
-        self.list.push(Service {
-            id: format!("service:{}", self.next_number),
-            definition,
-            cell,
-            upkeep: Upkeep::when_opened(definition),
-            power: 1.0,
-        });
+        let id = format!("service:{}", self.next_number);
+        self.list.push(Service::new(id, definition, cell));
         self.next_number += 1;
     }
 
@@ -581,9 +664,13 @@ impl Services {
         self.list
             .iter()
             .filter(|service| service.definition.department == department)
-            .map(|service| service.definition.operating_cost * (self.funding(department) / 100.0))
+            .map(|service| service.plan().operating_cost * (self.funding(department) / 100.0))
             .fold(0.0, |sum, cost| sum + cost)
     }
+}
+
+fn usual_vehicles(definition: &ServiceType) -> u32 {
+    definition.fleet.map_or(0, |fleet| fleet.size)
 }
 
 /// Anything that is not a number counts as the normal budget.
@@ -625,7 +712,7 @@ mod tests {
             assert_eq!(definition.kind.definition(), definition);
         }
         assert_eq!(ServiceKind::from_code(0), None);
-        assert_eq!(ServiceKind::from_code(8), None);
+        assert_eq!(ServiceKind::from_code(9), None);
     }
 
     #[test]

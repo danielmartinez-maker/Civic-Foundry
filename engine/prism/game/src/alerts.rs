@@ -211,6 +211,26 @@ pub fn alerts(city: &City) -> Vec<Alert> {
         Remedy::Layer(Layer::Service, "education"),
         format!("{} students lack effective school seats.", plain(pupils)),
     );
+    let funerals = city.funerals();
+    let dead = funerals.waiting();
+    let (people, wait) = if dead == 1 {
+        ("person", "waits")
+    } else {
+        ("people", "wait")
+    };
+    let advice = if funerals.list().any(|it| !it.1.is_full()) {
+        "Build another cemetery or crematorium, or shorten the ways there."
+    } else {
+        "Build a cemetery or a crematorium."
+    };
+    tell(
+        dead > 0,
+        "funerals",
+        Remedy::Panel("housing", None),
+        format!(
+            "{dead} {people} who died {wait} for a funeral, and their neighbors fall ill. {advice}"
+        ),
+    );
     let quality = conditions.service_quality.homes;
     tell(
         quality < 0.55,

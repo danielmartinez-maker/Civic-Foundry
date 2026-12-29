@@ -42,7 +42,7 @@ pub struct Results {
 }
 
 /// Other words for tools, by the name of the tool in the page.
-const TOOL_WORDS: [(&str, &str); 36] = [
+const TOOL_WORDS: [(&str, &str); 39] = [
     ("inspect", "look select click"),
     ("road-local", "street"),
     ("road-collector", "street"),
@@ -66,6 +66,10 @@ const TOOL_WORDS: [(&str, &str); 36] = [
     ("service-clinic", "health healthcare doctor"),
     ("service-hospital", "health healthcare doctor"),
     ("service-school", "education pupils"),
+    (
+        "service-high-school",
+        "education teenagers students secondary",
+    ),
     ("service-landfill", "garbage trash landfill"),
     ("service-recycling", "garbage waste trash"),
     (
@@ -77,6 +81,8 @@ const TOOL_WORDS: [(&str, &str); 36] = [
         "shelter",
         "homeless homelessness beds people without a home",
     ),
+    ("cemetery", "funerals graves deaths dead hearses burial"),
+    ("crematorium", "funerals deaths dead hearses"),
     ("park-pocket", "green trees festival"),
     ("park-playground", "park children festival"),
     ("park-court", "park festival"),
@@ -866,6 +872,9 @@ fn places(city: &City) -> BTreeMap<&'static str, BTreeSet<usize>> {
     }
     for cell in city.heating().plants() {
         add(label(Tool::HeatPlant), cell);
+    }
+    for (cell, it) in city.funerals().list() {
+        add(label(Tool::Cemetery(it.kind)), cell);
     }
     for (cell, _) in city.shelters().list() {
         add(label(Tool::Shelter), cell);

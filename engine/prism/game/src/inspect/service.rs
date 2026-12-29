@@ -15,7 +15,7 @@ use crate::panels::weather;
 pub fn facility(city: &City, at: usize) -> Inspection {
     let services = city.services();
     let service = &services.list()[at];
-    let definition = service.definition;
+    let definition = &service.plan();
     let department = definition.department;
     let funding = services.funding(department);
     let operation = service.operation();
@@ -59,6 +59,7 @@ pub fn facility(city: &City, at: usize) -> Inspection {
             fixed(operation.effective_capacity, 1),
             plain(definition.capacity)
         ),
+        format!("Takes care of: {}", work(city, service)),
         format!(
             "Active vehicles: {} of {fleet} in service{}",
             operation.vehicles_in_service,
@@ -104,6 +105,23 @@ pub fn facility(city: &City, at: usize) -> Inspection {
         title: definition.label.to_owned(),
         lines,
     }
+}
+
+/// How much of the need around it the facility meets, of what it could.
+fn work(city: &City, service: &Service) -> String {
+    let Some(work) = city.work_at(service.cell) else {
+        return "not measured yet".to_owned();
+    };
+    if work.possible <= 0.0 {
+        return "nobody, as it cannot work".to_owned();
+    }
+    let share = whole(work.done / work.possible * 100.0);
+    let full = if work.done >= work.possible * 0.999 {
+        ", and others nearby are left out or go farther"
+    } else {
+        ""
+    };
+    format!("as much need as {share}% of what it can{full}")
 }
 
 fn patients(city: &City, at: usize) -> Vec<String> {
@@ -158,9 +176,17 @@ fn school(city: &City, school: &Service, operation: &Operation) -> Vec<String> {
         classrooms,
         ..
     } = operation;
-    let all = city.schooling();
+    let is_high_school = school.definition.kind == ServiceKind::HighSchool;
+    let (all, whose) = if is_high_school {
+        (city.high_schooling(), "children of 14 to 17 years")
+    } else {
+        (Some(city.schooling()), "children of 6 to 13 years")
+    };
+    let Some(all) = all else {
+        return vec!["School enrollment: pending next education pass".to_owned()];
+    };
     let breakdown = format!(
-        "{} enrolled of {} housed children · {} can reach a school",
+        "{} enrolled of {} {whose} · {} can reach a school",
         count(all.enrolled),
         count(all.pupils),
         count(all.reachable)
@@ -179,7 +205,7 @@ fn school(city: &City, school: &Service, operation: &Operation) -> Vec<String> {
             "Pupils: {} · average class {class} (24 is ideal)",
             count(pupils)
         ));
-        lines.push(format!("City elementary cohorts: {breakdown}"));
+        lines.push(format!("In the whole city: {breakdown}"));
     } else {
         lines.push("School enrollment: pending next education pass".to_owned());
         if all.pupils > 0.0 {

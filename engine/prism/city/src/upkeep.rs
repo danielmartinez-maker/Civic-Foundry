@@ -194,11 +194,11 @@ impl Service {
 
     /// How long vehicles need after each call.
     pub(crate) fn recovery_ticks(&self) -> f64 {
-        self.upkeep.recovery_ticks(self.definition)
+        self.upkeep.recovery_ticks(&self.plan())
     }
 
     pub fn operation(&self) -> Operation {
-        let mut operation = self.upkeep.operation(self.definition);
+        let mut operation = self.upkeep.operation(&self.plan());
         if self.power >= 1.0 {
             return operation;
         }
@@ -219,7 +219,7 @@ impl Service {
         /// Of the construction cost, to repair a building that is falling apart.
         const DEAREST_REPAIR: f64 = 0.5;
 
-        let definition = self.definition;
+        let definition = &self.plan();
         let mut renewed = self.upkeep;
         let (condition, threshold, price) = match asset {
             Asset::Building => {
@@ -287,7 +287,7 @@ impl Services {
         self.last_shift = Some(tick);
         let mut pool = unemployed.min(workforce.saturating_sub(self.resident_staff()));
         for at in self.by_name() {
-            let definition = self.list[at].definition;
+            let definition = &self.list[at].plan();
             let funding = self.funding(definition.department) / 100.0;
             let paying = self.payment_ratio();
             let required = f64::from(definition.required_staff);

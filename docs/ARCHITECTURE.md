@@ -589,6 +589,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `ProfitTax` in `engine/prism/city/src/profit_tax.rs` owns the rate, whether new firms are spared, and the money that the treasury has not got yet. `Ledger` takes the tax when it settles the books of a firm, and returns the sum to the city, which hands it to the treasury at the end of the month. The panel reads `City::forecast_profit_tax` and changes nothing. See [Profit tax](ECO04_PROFIT_TAX.md).
 
+## Cemeteries and high schools (CIV-06)
+
+`Funerals` in `engine/prism/city/src/funerals.rs` is the only authority on cemeteries, crematoriums, their graves and who waits for a funeral. `Households` stays the authority on who died, and tells it once a month. High schools are ordinary facilities of `Services`; which children have a seat there is worked out by `City::high_schools` and never saved. See [Cemeteries and hearses](CIV06_FUNERALS.md) and [High schools](CIV06_HIGH_SCHOOLS.md).
+
 ## Shelters (SOC-02)
 
 `Shelters` in `engine/prism/city/src/shelters.rs` is the only authority on where shelters are and how many beds each has. `Residents` stays the authority on who has no home. How many of them have a bed is worked out from both and from the share of its bills that the city pays, and never saved. When a month ends, a city can keep as many people as its homes have room for, and those without a home for whom there is a bed. Newcomers still come for homes only. See [Shelters](SOC02_SHELTERS.md).
@@ -748,6 +752,8 @@ The college in `Training` has a fee. `City` works out who still wants to come, a
 `Junctions` own who may enter a street and who waits for it, also trucks, whose way `Trucks` own. `Transit` owns lines, stops and the tunnels between metro stations, and gives passengers of a deleted line their money back; `City` pays for tunnels and settles what the line cost. See [Full streets, tunnels and lines that end](TRN08_STREETS.md).
 
 `Travel` owns how well journeys from and to each block went (`Reached`), and `Nearness` how far the ways out of the city are. `City::way_there` puts them together for a lot, and prices, developers, firms and stress ask only that. See [How good journeys are, place by place](TRN08_ACCESS.md).
+
+`Services` own how many vehicles each facility has. `coverage::schooling` and `coverage::access` share out what facilities can do among buildings, once for each department, and nothing else works out how well a service reaches a place. See [Services that run out](CIV06_SHARED_CAPACITY.md).
 
 ## Early warning of the flu (HLT-06)
 

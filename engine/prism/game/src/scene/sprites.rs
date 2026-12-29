@@ -529,6 +529,16 @@ impl Stand<'_> {
             let place = self.place(cell);
             add("shelter", &place, kind, cell, Block::Civic, 24.0);
         }
+        for (cell, _) in self.city.funerals().list() {
+            // They have no pictures of their own yet.
+            let kind = if self.art.is_rich() {
+                Kind::Library
+            } else {
+                Kind::Civic(Civic::Service(ServiceKind::ElementarySchool))
+            };
+            let place = self.place(cell);
+            add("cemetery", &place, kind, cell, Block::Civic, 24.0);
+        }
         for cell in self.city.heating().plants() {
             // It has no picture of its own yet.
             let kind = Kind::Utility(prism_city::utilities::UtilityKind::Power);
@@ -536,7 +546,14 @@ impl Stand<'_> {
             add("heating", &place, kind, cell, Block::Utility, 25.0);
         }
         for service in self.city.services().list() {
-            let kind = Kind::Civic(Civic::Service(service.definition.kind));
+            let kind = match service.definition.kind {
+                // It has no picture of its own yet.
+                ServiceKind::HighSchool if self.art.is_rich() => Kind::College,
+                ServiceKind::HighSchool => {
+                    Kind::Civic(Civic::Service(ServiceKind::ElementarySchool))
+                }
+                kind => Kind::Civic(Civic::Service(kind)),
+            };
             add("civic", &service.id, kind, service.cell, Block::Civic, 30.0);
         }
         for plant in self.city.utilities().list() {
@@ -624,6 +641,7 @@ impl Stand<'_> {
         taken.extend(city.training().college().map(|it| it.cell));
         taken.extend(city.libraries().list().map(|it| it.0));
         taken.extend(city.shelters().list().map(|it| it.0));
+        taken.extend(city.funerals().list().map(|it| it.0));
         taken.extend(city.heating().plants());
         let forest = self.art.of(Kind::Plant(Plant::Large));
         let mut all = Vec::new();

@@ -1298,6 +1298,8 @@ impl Basis {
         let libraries = libraries.map(|(cell, _)| ("library".to_owned(), cell));
         let shelters = city.shelters().list();
         let shelters = shelters.map(|(cell, _)| ("shelter".to_owned(), cell));
+        let funerals = city.funerals().list();
+        let funerals = funerals.map(|(cell, it)| (format!("{:?}", it.kind), cell));
         let heating = city.heating().plants();
         let heating = heating.map(|cell| ("heating".to_owned(), cell));
         Self {
@@ -1316,6 +1318,7 @@ impl Basis {
                 .chain(college)
                 .chain(libraries)
                 .chain(shelters)
+                .chain(funerals)
                 .chain(heating)
                 .collect(),
             crashes: city.crash_markers(),

@@ -172,6 +172,13 @@ The phase comes in slices:
 - [ ] **Step 4:** Gate; futures re-recorded deliberately. Coordinate with CIV-04 (80938) file overlap in waste.
 - [ ] **Step 5:** Docs. Commit.
 
+The phase comes in slices:
+
+- **First slice:** all departments share out what they can do, the nearest first, and players choose the size of fleets. Schools and access to education are worked out once. See [Services that run out](../../CIV06_SHARED_CAPACITY.md).
+- **Second slice:** children go to elementary school from 6 and to a high school from 14 years, and finish school more often with a seat nearby. See [High schools](../../CIV06_HIGH_SCHOOLS.md).
+- **Third slice:** cemeteries and crematoriums with hearses, and people fall ill where the dead wait. Hearses do not drive on the map; the length of their ways counts. See [Cemeteries and hearses](../../CIV06_FUNERALS.md).
+- **Fourth slice:** how often buildings call for help follows the people who live there: their health, whether they have work and how full the building is. Before, each home counted as average.
+
 **Acceptance:** Review Focus 5.
 
 ### Phase 8 — UTL-11: Utility networks and heating

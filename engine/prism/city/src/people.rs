@@ -3,7 +3,7 @@
 //! `Households` owns them. Numbers are never used again, so what is said about a number is
 //! always about the same person.
 
-use std::ops::Deref;
+use std::ops::{Deref, Range};
 
 use prism_domain::households::HouseholdKind;
 pub use prism_domain::people::Education;
@@ -15,6 +15,9 @@ pub(crate) const TICKS_PER_YEAR: i64 = 600;
 pub const MOST_MEMBERS: usize = 6;
 
 const GROWN_UP: i64 = 18;
+/// How old children are, in years, who go to each kind of school.
+pub(crate) const ELEMENTARY_SCHOOL: Range<i64> = 6..14;
+pub(crate) const HIGH_SCHOOL: Range<i64> = 14..GROWN_UP;
 const ADULT: i64 = 25;
 const SENIOR: i64 = 65;
 /// Nobody who moves to the city is older.

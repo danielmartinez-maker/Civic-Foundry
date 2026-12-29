@@ -10,7 +10,8 @@ use crate::coverage::schooling;
 use crate::homes::Address;
 use crate::people::Job;
 use crate::planner::Planner;
-use crate::service_demand::{Needs, Site};
+use crate::service_demand::Site;
+use crate::services::ServiceKind;
 use crate::travel::{
     Demand, Gathering, Home, Leaving, Places, Scene, StreetJourney, Travel, TravelReport,
 };
@@ -222,7 +223,9 @@ impl City {
         let libraries = libraries.map(|(cell, it)| (cell, it.hours.opening().staff));
         let shelters = self.shelters.list();
         let shelters = shelters.map(|(cell, beds)| (cell, crate::shelters::staff(beds)));
-        let all = services.chain(libraries).chain(shelters);
+        let funerals = self.funerals.list();
+        let funerals = funerals.map(|(cell, it)| (cell, it.kind.definition().staff));
+        let all = services.chain(libraries).chain(shelters).chain(funerals);
         all.flat_map(|(cell, staff)| std::iter::repeat_n(cell, staff as usize))
             .collect()
     }
@@ -230,17 +233,21 @@ impl City {
     /// Which pupils go to which school now.
     fn school_runs(&self, sites: &[Site]) -> Vec<(usize, usize, f64)> {
         let pupils = self.households.pupils();
-        let needs = sites.iter().map(|site| Needs {
-            fire: 0.0,
-            police: 0.0,
-            healthcare: 0.0,
-            pupils: pupils.get(&site.cell).copied().unwrap_or(0.0),
-            garbage: 0.0,
-        });
-        let needs: Vec<_> = needs.collect();
+        let at = |site: &Site| pupils.get(&site.cell).copied().unwrap_or(0.0);
+        let wants: Vec<_> = sites.iter().map(at).collect();
         let to_school = self.school_attendance.way_to_school();
-        let (streets, services) = (self.streets(), &self.services);
-        schooling(streets, services, sites, &needs, to_school).2
+        let kind = ServiceKind::ElementarySchool;
+        let schools = schooling(
+            self.streets(),
+            &self.services,
+            kind,
+            sites,
+            &wants,
+            to_school,
+        );
+        let mut runs = schools.runs;
+        runs.extend(self.high_schools(sites).runs);
+        runs
     }
 
     /// What transit cost and earned since this was last asked.

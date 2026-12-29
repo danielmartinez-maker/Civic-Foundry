@@ -123,6 +123,10 @@ fn what(before: &City, after: &City, spec: &ToolSpec, cells: [usize; 2]) -> Stri
             let beds = after.shelters().at(at).unwrap_or(0);
             format!("{label}, {beds} beds")
         }
+        Tool::Cemetery(kind) => match kind.definition().graves {
+            Some(graves) => format!("{label}, {graves} graves"),
+            None => label.to_owned(),
+        },
         Tool::HeatPlant => {
             let heat = whole(prism_city::heating::CAPACITY);
             format!("{label}, up to {heat} units of heat")
@@ -184,6 +188,9 @@ fn removed(before: &City, after: &City, cell: usize) -> String {
     }
     if after.shelters().at(cell).is_none() && before.shelters().at(cell).is_some() {
         return "shelter".to_owned();
+    }
+    if let (Some(it), None) = (before.funerals().at(cell), after.funerals().at(cell)) {
+        return it.kind.definition().label.to_lowercase();
     }
     if before.heating().is_at(cell) && !after.heating().is_at(cell) {
         return "heating plant".to_owned();

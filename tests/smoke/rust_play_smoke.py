@@ -682,7 +682,7 @@ def check_keys() -> None:
                 assert not low_contrast(page, *limits)
                 listed = page.get_by_test_id("key-list")
                 assert listed.evaluate("it => it.scrollWidth <= it.clientWidth"), percent
-                expect(listed.locator("dt")).to_have_count(61)
+                expect(listed.locator("dt")).to_have_count(64)
                 expect(page.get_by_test_id("close-keys")).to_be_in_viewport()
                 page.keyboard.press("r")
                 assert game.state()["tool"] == "inspect", "keys for the map work in the list"
@@ -1427,6 +1427,58 @@ def check_libraries() -> None:
         game.call("inspect", 50, 40)
         expect(inspector).to_contain_text("who wanted to come")
         expect(page.get_by_test_id("library-hours")).to_have_value("Long")
+
+
+def check_fleets_and_high_schools() -> None:
+    """A player buys an engine for a station, and older children get a school."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        inspector = page.locator("#inspector-content")
+        message = page.locator("#notification")
+        game.call("setSpeed", 0)
+        facilities = game.save()["services"]["facilities"]
+        station = next(it for it in facilities if it["type"] == "fire_station")
+        game.call("inspect", station["x"], station["y"])
+        expect(inspector).to_contain_text("Takes care of: ")
+        expect(page.get_by_test_id("fleet-size")).to_have_value("2")
+        page.get_by_test_id("fleet-size").select_option("3")
+        page.get_by_test_id("fleet-set-size").click()
+        expect(message).to_contain_text("The fire station has 3 engines now")
+        facilities = game.save()["services"]["facilities"]
+        assert [it.get("vehicles") for it in facilities if it["type"] == "fire_station"] == [3]
+        is_inside = inspector.evaluate("it => it.scrollWidth <= it.clientWidth")
+        assert is_inside, "the form is wider than the Inspector"
+
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("[")
+        game.call("lookAt", 50, 40)
+        game.click_cell(50, 40)
+        expect(message).to_contain_text("High school placed.")
+        game.step(20)
+        game.call("inspect", 50, 40)
+        expect(inspector).to_contain_text("children of 14 to 17 years")
+        page.get_by_test_id("tab-city").click()
+        expect(page.locator("#dock-city")).to_contain_text("with a seat at a high school")
+
+
+def check_cemetery() -> None:
+    """A player builds a cemetery and reads what it does."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.keyboard.press("]")
+        game.call("lookAt", 50, 40)
+        game.click_cell(50, 40)
+        expect(page.locator("#notification")).to_contain_text("Cemetery placed.")
+        places = game.save()["funerals"]["places"]
+        assert [(it["x"], it["y"], it["kind"]) for it in places] == [(50, 40, "cemetery")]
+        game.call("inspect", 50, 40)
+        inspector = page.locator("#inspector-content")
+        expect(inspector).to_contain_text("Graves: 600 of 600 are free")
+        expect(inspector).to_contain_text("2 hearses and 3 staff")
+        page.get_by_test_id("tab-housing").click()
+        people = page.get_by_test_id("households-people-panel")
+        expect(people).to_contain_text("Funerals last month")
 
 
 def check_heat_wave() -> None:
@@ -3364,6 +3416,8 @@ def main() -> None:
     check_stadium()
     check_college()
     check_libraries()
+    check_fleets_and_high_schools()
+    check_cemetery()
     check_shelters()
     check_city_homes()
     check_scandal()

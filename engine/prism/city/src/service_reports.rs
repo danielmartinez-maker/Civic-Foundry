@@ -346,6 +346,7 @@ mod renewal_ranking_tests {
                 cell: at,
                 upkeep,
                 power: 1.0,
+                vehicles: 2,
             };
             for asset in [Asset::Building, Asset::Fleet] {
                 items.push(Renewal {

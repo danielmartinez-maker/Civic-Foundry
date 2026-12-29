@@ -200,6 +200,12 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 
 **Journeys by place.** `reached` has two lists, `from` and `to`, with a pair for each block of 8 × 8 cells: people, and those who made it. `nearness.gateways` has a share or `null` for each block. Both are absent until they are measured. Lists of another length, shares outside 0 to 1, and more arrivals than people make a save invalid. See [How good journeys are, place by place](TRN08_ACCESS.md).
 
+**Fleets.** A facility in `services.facilities` has `vehicles` if it does not have the usual number for its type. The usual number, zero, more than three times the usual, and any number for a school make a save invalid. See [Services that run out](CIV06_SHARED_CAPACITY.md).
+
+**High schools.** `services.facilities` can have the type `high_school`, of the department `education`. See [High schools](CIV06_HIGH_SCHOOLS.md).
+
+**Funerals.** The optional `funerals` has cemeteries and crematoriums, and those who wait for a funeral. See [Cemeteries and hearses](CIV06_FUNERALS.md).
+
 <a id="soil"></a>
 
 **Dirty ground.** `soil` has the `cells` that sewage made dirty, row by row, each with `x`, `y` and `dirt`, which is above 0 and at most 1. It is absent if all ground is clean, as in saves from before. An empty list, cells off the map, out of order or named twice, or other numbers make a save invalid. See [Pipes, sewers and dirty ground](UTL11_PIPES.md).
