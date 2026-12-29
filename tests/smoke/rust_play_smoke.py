@@ -1458,7 +1458,7 @@ def check_fleets_and_high_schools() -> None:
         game.call("inspect", 50, 40)
         expect(inspector).to_contain_text("children of 14 to 17 years")
         page.get_by_test_id("tab-city").click()
-        expect(page.locator("#dashboard")).to_contain_text("with a seat at a high school")
+        expect(page.locator("#dock-city")).to_contain_text("with a seat at a high school")
 
 
 def check_heat_wave() -> None:
