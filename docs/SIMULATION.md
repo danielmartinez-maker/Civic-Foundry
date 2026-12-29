@@ -6,10 +6,11 @@
 
 - every tick: streets, services, calls and crews, the economy, journeys, traffic and building sites;
 - every round (10 ticks): needs for services, developers, visitors, renovations, water and sewage, breakdowns, floods and earthquakes;
-- every month (50 ticks): the budget and moves, wear of buildings, property, money of households, births and deaths, courts, elections and all that people ask of the city;
+- every month (50 ticks): the budget and moves, wear of buildings, property, money of households, courts, elections and all that people ask of the city;
+- also every month, but 20 ticks before its end, so that no tick takes too long: births and deaths, long illness and attendance at schools;
 - every 250 ticks: the land market.
 
-Most systems read what others wrote in the same tick, so another order is another game. `engine/prism/game/tests/futures.txt` fails if it changes. `cargo run --release -p prism-game --example pace` shows how long each system takes.
+Most systems read what others wrote in the same tick, so another order is another game. `engine/prism/game/tests/futures.txt` fails if it changes. `cargo run --release -p prism-game --example pace` shows how long each system takes, and `game/tests/pace.rs` fails if ticks [take much longer](PERFORMANCE_BUDGETS.md).
 
 Between two ticks, players change the city only through the edits in `city/src/city/edits.rs`, which are noted in a journal. The same city with the same edits at the same ticks always has the same future, also on another machine. See [Recordings](KRN06_RECORDINGS.md) and [ADR 0009](adr/0009-journal-and-systems.md).
 

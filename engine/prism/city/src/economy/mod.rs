@@ -55,6 +55,8 @@ use crate::zones::ZoneKind;
 
 const TICKS_PER_SHIFT: u64 = 50;
 const TICKS_PER_ORDERS: u64 = 100;
+/// Not when a shift ends, as to find ways for all orders takes long.
+const ORDERS_AT: u64 = 17;
 const TICKS_PER_SETTLEMENT: u64 = 250;
 
 const UTILITIES_PER_JOB: f64 = 0.08;
@@ -563,7 +565,7 @@ impl Economy {
         } else if self.civic_staff != civic(around).civic {
             self.fill_jobs(tick, input, around);
         }
-        if tick.is_multiple_of(TICKS_PER_ORDERS) {
+        if tick % TICKS_PER_ORDERS == ORDERS_AT {
             self.order_supplies(tick);
             self.offer_exports(tick, around);
             self.send_trucks(tick, around);

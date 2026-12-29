@@ -6,6 +6,7 @@ use prism_domain::flu::Distance;
 
 use super::City;
 use crate::attendance::{Absence, Attendance, BUSES_COST, Home, MEALS_COST};
+use crate::stress::Stress;
 
 impl City {
     pub fn school_attendance(&self) -> &Attendance {
@@ -14,12 +15,13 @@ impl City {
 
     /// How many pupils of the whole city stay at home on a usual day of now.
     pub fn absence(&self) -> Absence {
-        self.school_attendance.report(&self.homes_of_pupils())
+        self.school_attendance
+            .report(&self.homes_of_pupils(&self.stress().1))
     }
 
     /// The same for each building with pupils.
     pub fn absence_at_home(&self) -> BTreeMap<usize, Absence> {
-        let homes = self.homes_of_pupils().into_iter();
+        let homes = self.homes_of_pupils(&self.stress().1).into_iter();
         homes
             .map(|home| (home.cell, self.school_attendance.report([&home])))
             .collect()
@@ -47,20 +49,20 @@ impl City {
     }
 
     /// The end of a month.
-    pub(super) fn follow_attendance(&mut self) {
-        let homes = self.homes_of_pupils();
+    pub(super) fn follow_attendance(&mut self, stress: &BTreeMap<usize, Stress>) {
+        let homes = self.homes_of_pupils(stress);
         let is_closed = self.closed_by_flu() != Distance::None;
         self.school_attendance
             .advance(&homes, self.schooling.enrolled, is_closed);
     }
 
     /// In the order of their cells.
-    fn homes_of_pupils(&self) -> Vec<Home> {
+    fn homes_of_pupils(&self, stress: &BTreeMap<usize, Stress>) -> Vec<Home> {
         let pupils = self.households.pupils();
         if pupils.is_empty() {
             return Vec::new();
         }
-        let (poverty, stress) = (self.wealth().by_building, self.stress().1);
+        let poverty = self.wealth().by_building;
         let homes = pupils.into_iter().map(|(cell, pupils)| Home {
             cell,
             pupils,
@@ -119,7 +121,7 @@ mod tests {
         let with = city.absence();
         assert!(with.present() > without.present());
         assert!(city.meals_cost() > 0.0);
-        city.follow_attendance();
+        city.follow_attendance(&city.stress().1);
         assert_eq!(city.school_attendance().owed(), city.meals_cost());
         assert_eq!(city.school_attendance().present(), with.present());
     }
@@ -141,7 +143,7 @@ mod tests {
         };
         assert!(schools(&city) > schools(&other));
         let owed = city.school_attendance().owed();
-        city.follow_attendance();
+        city.follow_attendance(&city.stress().1);
         let more = city.school_attendance().owed() - owed;
         assert!((more - city.school_buses_cost()).abs() < 1e-9 && more > 0.0);
     }
