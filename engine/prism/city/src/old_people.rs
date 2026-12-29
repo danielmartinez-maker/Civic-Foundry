@@ -15,8 +15,8 @@ use prism_world::drainage::Grid;
 
 use crate::homes::{Address, BANDS, Band, Home, Room, Tenure};
 use crate::households::{
-    HouseholdKind, Households, KINDS, arriving_shares, can_have_happened, first_savings,
-    months_until, usual_members,
+    HouseholdKind, Households, KINDS, MOST_MONEY, arriving_shares, can_have_happened,
+    first_savings, months_until, usual_members,
 };
 use crate::people::{Age, Household, MOST_MEMBERS, Place};
 
@@ -25,6 +25,8 @@ const NOBODY: f64 = 1e-9;
 const TOTAL_TOLERANCE: f64 = 1e-6;
 /// How far households could be off the residents in their homes, as a share of these.
 const TOLERANCE: f64 = 1e-6;
+/// Without homes to limit them, a small file could ask for more people than memory holds.
+const MOST_WITHOUT_HOME: f64 = 1e6;
 /// Nobody could save more in a month, in cents.
 const MOST_SAVED: f64 = 1e6;
 /// Longer unemployment counted as this long, in ticks.
@@ -74,12 +76,22 @@ pub(crate) fn settle(
     if let Some(saved) = &saved.life_cycle {
         read_life_cycle(&mut people, saved, tick)?;
     }
+    if people.last_month_tick < 0 {
+        // Everyone is as old now as those who come.
+        people.last_month_tick = tick as i64;
+    }
     let Some(housing) = &saved.housing else {
+        if population > MOST_WITHOUT_HOME {
+            return Err(InvalidPeople);
+        }
         people.arrive(population as u32, tick);
         return Ok(people);
     };
     let housed = read_housed(housing, grid, room_at)?;
     let homeless = read_homeless(housing, grid)?;
+    if homeless.iter().fold(0.0, |sum, it| sum + it.residents) > MOST_WITHOUT_HOME {
+        return Err(InvalidPeople);
+    }
     let all = housed.iter().map(|(_, (residents, _))| residents);
     let all = all.chain(homeless.iter().map(|it| &it.residents));
     if (all.fold(0.0, |sum, it| sum + it) - population).abs() > TOTAL_TOLERANCE {
@@ -446,8 +458,8 @@ impl Settlers {
         let members = people.family(who.0, first, (age, grown_ups, children), false, self.tick);
         let number = people.next_household;
         let household = Household {
-            savings,
-            debt,
+            savings: savings.min(MOST_MONEY),
+            debt: debt.min(MOST_MONEY),
             ..Household::new(number, who, place, members, people.today())
         };
         people.next_household += 1;
@@ -537,6 +549,38 @@ mod tests {
         assert_eq!(whole_shares(&[0.2, 0.3], 0), [0, 0]);
         assert_eq!(whole_shares(&[2.1, 3.9], 4), [1, 3]);
         assert_eq!(whole_shares(&[0.0, 0.0], 3), [2, 1]);
+    }
+
+    fn city_of(population: f64, tick: u64) -> Result<Households, InvalidPeople> {
+        let saved = SavedCounts {
+            population,
+            housing: None,
+            households: None,
+            life_cycle: None,
+            unemployment: None,
+        };
+        let grid = Grid {
+            width: 10,
+            height: 10,
+        };
+        settle(&saved, 3, &grid, tick, |_| None)
+    }
+
+    #[test]
+    fn people_from_the_oldest_saves_are_as_old_as_others_when_they_come() {
+        let cities = [0, 12_000].map(|tick| city_of(1_000.0, tick).unwrap());
+        assert_eq!([0, 1].map(|it| cities[it].today()), [0, 12_000]);
+        let ages = cities.map(|it| {
+            let all = it.all().iter().flat_map(|it| it.members.iter());
+            all.map(|person| person.years(it.today()))
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(ages[0], ages[1]);
+    }
+
+    #[test]
+    fn a_small_file_cannot_hold_more_people_than_fit_in_memory() {
+        assert!(city_of(1e7, 0).is_err());
     }
 
     #[test]

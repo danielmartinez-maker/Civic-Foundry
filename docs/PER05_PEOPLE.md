@@ -24,7 +24,7 @@ Each month, chances decide what happens to each person and household. They follo
 - **Health** moves toward what is usual for the age, by two points a month at most. People without a clinic, with bad air or without a home become less healthy.
 - **Work.** One in ten of those who could work stays at home. Everyone else has one job at most, and keeps it until the firm needs fewer people, the person retires, or it can no longer be reached.
 - **Births need room.** If a home is full, a couple elsewhere in the city gets the child.
-- **Children who lose their parents** go to another household in the same building, or to relatives outside the city.
+- **Children who lose their parents** go to another household in the same building that also rents or also owns, or to relatives outside the city.
 
 ## Coming and going
 
@@ -55,6 +55,8 @@ After that, the city develops differently than it would have before, as whole ho
 
 ## Not there yet
 
+- A household does not say who is whose partner. Two grown-ups less than 18 years apart count as a couple, also if they are brothers or sisters who lost their parents.
+- Savings of a household end at 10 billion dollars.
 - Trips to work do not go to the firm where a person works (TRN-08).
 - The college trains numbers of workers, and does not note who learned what (EDU-02).
 - Nobody inherits, so savings of the last person in a household leave the city (HOU-05).

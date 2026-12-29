@@ -85,4 +85,30 @@ The metropolis, once, on 2026-12-29, with two other programs running:
 
 That is far too slow to play. Of all the time, 73% goes to journeys and drivers who look for a better way, and one tick in which firms sent trucks took 7 s. Both grow much faster than the city.
 
+On 2026-12-29, before and after [residents became persons](PER05_PEOPLE.md). Two runs each, in turns. More people came to the larger city, so its ticks have more to do:
+
+| 81 × 81 cells | Residents | Tick | Round | Month | 500 ticks | Saving | Loading |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Groups | 9,597 | 3.81 / 165.36 | 48.90 / 111.72 | 167.01 / 188.16 | 13.76 s | 202.29, 41.9 MB | 291.98 |
+| Groups, again | 9,597 | 3.91 / 165.29 | 49.84 / 112.68 | 167.79 / 187.32 | 13.91 s | 211.81, 41.9 MB | 301.25 |
+| Persons | 11,497 | 3.87 / 157.69 | 48.16 / 75.88 | 112.75 / 146.47 | 12.74 s | 185.80, 36.0 MB | 275.71 |
+| Persons, again | 11,497 | 3.53 / 156.05 | 47.28 / 78.23 | 107.80 / 138.78 | 12.19 s | 181.00, 36.0 MB | 263.94 |
+
+In the town of 33 × 33 cells, 500 ticks fell from 0.89 to 0.69 s, and a month from 18.9 to 10.7 ms. What helped:
+
+- Households stand in one list in the order of their numbers. Who lives where is counted once after a change, and everything that asks reads that. Copies of a city share the list until one of them changes it.
+- Money can change without a new count.
+- What happens by chance is worked out from a few numbers, without texts or a stream of random numbers.
+- People who live alone find a partner by looking up an age in a sorted list, and not by comparing everyone.
+
+The people alone, without a city, in milliseconds:
+
+| People | A month of life | A month of money | Counting who lives where | Finding who works | Saving |
+| --- | --- | --- | --- | --- | --- |
+| 10,000 | 1.1 | 0.1 | 1.5 | 0.1 | 3.0, 0.9 MB |
+| 100,000 | 11.7 | 1.3 | 11.6 | 1.1 | 19.2, 8.8 MB |
+| 250,000 | 33.5 | 3.3 | 45.0 | 3.2 | 61.3, 22.3 MB |
+
+So 100,000 people fit in a tick. A whole city of that size does not yet, because of its traffic, as the metropolis above shows. The metropolis was not measured again.
+
 Older results were for cities without people, so they cannot be compared.

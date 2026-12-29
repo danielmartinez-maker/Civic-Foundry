@@ -23,7 +23,7 @@ use crate::life::OLDEST;
 use crate::mobility::{Chances, above, below};
 use crate::people::{
     Age, Ages, CAR, Education, Event, Household, Job, MOST_MEMBERS, Members, Person, Place, REACH,
-    draw, happens,
+    TICKS_PER_YEAR, draw, happens,
 };
 
 /// In the order in which they move to the city.
@@ -112,7 +112,9 @@ const PENSION: f64 = 0.6;
 
 pub(crate) const MONTH: f64 = 1.0 / 12.0;
 /// Nobody owns or owes more, in cents.
-const MOST_MONEY: i64 = 1 << 53;
+pub(crate) const MOST_MONEY: i64 = 1_000_000_000_000;
+/// Numbers in saves are not higher, so that they never run out.
+const MOST_NUMBERS: u32 = 1 << 31;
 
 /// What a household that moves to the city has saved, in cents.
 pub(crate) fn first_savings(band: Band) -> i64 {
@@ -248,6 +250,9 @@ pub struct Households {
     pub(crate) last_month_tick: i64,
     pub(crate) last_settled_tick: i64,
     pub(crate) seed: u32,
+    /// Whether all just came and still look for their first home. That is over before the
+    /// city is saved.
+    pub(crate) are_new: bool,
     index: OnceLock<Arc<Index>>,
 }
 
@@ -263,6 +268,7 @@ impl Households {
             last_month_tick: -1,
             last_settled_tick: -1,
             seed,
+            are_new: false,
             index: OnceLock::new(),
         }
     }
@@ -291,6 +297,8 @@ impl Households {
             && is_past(saved.last_settled_tick)
             && saved.flow.unsigned_abs() <= u64::from(u32::MAX)
             && saved.formed_households <= u64::from(saved.next_household)
+            && saved.next_household <= MOST_NUMBERS
+            && saved.next_person <= MOST_NUMBERS
             && can_have_happened(&saved.events, saved.last_month_tick)
             && saved.households.is_sorted_by(|a, b| a.number < b.number)
             && saved
@@ -300,6 +308,7 @@ impl Households {
         if !is_valid {
             return Err(InvalidHouseholds);
         }
+        let oldest_birth = today - (OLDEST + 1) * TICKS_PER_YEAR;
         let person = |it: &SavedPerson| {
             let &SavedPerson(number, birth, education, health, occupation, since) = it;
             let person = Person {
@@ -320,7 +329,7 @@ impl Households {
                 _ => true,
             };
             let is_valid = (1..saved.next_person).contains(&number)
-                && birth <= tick as i64
+                && (oldest_birth..=tick as i64).contains(&birth)
                 && person.years(today) <= OLDEST
                 && health <= 100
                 && since <= tick
@@ -588,7 +597,6 @@ impl Households {
     /// to rent.
     #[cfg(test)]
     pub(crate) fn add_household(&mut self, home: Option<Home>, years: &[i64]) -> u32 {
-        use crate::people::TICKS_PER_YEAR;
         let today = self.today();
         let mut members = Members::default();
         for years in years {
@@ -1256,7 +1264,7 @@ mod tests {
             saved
         );
 
-        let breaks: [fn(&mut SavedResidents); 17] = [
+        let breaks: [fn(&mut SavedResidents); 21] = [
             |it| it.next_household = 5,
             |it| it.next_person = 5,
             |it| it.households.swap(0, 1),
@@ -1274,6 +1282,10 @@ mod tests {
             |it| it.last_month_tick = 51,
             |it| it.flow = i64::MIN,
             |it| it.events.births = f64::NAN,
+            |it| it.households[0].people[0].1 = i64::MIN,
+            |it| it.next_household = u32::MAX,
+            |it| it.next_person = u32::MAX,
+            |it| it.households[0].savings = 1 << 53,
         ];
         for (at, break_it) in breaks.into_iter().enumerate() {
             let mut bad = saved.clone();

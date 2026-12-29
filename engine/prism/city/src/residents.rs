@@ -127,7 +127,7 @@ struct Round {
 /// How residents are brought in line with the homes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Moves {
-    /// Nobody moves if somebody has a home already.
+    /// Nobody moves, unless all just came to the city.
     IfNeeded,
     /// Only those who have to, or whose home costs far too much.
     Forced,
@@ -186,8 +186,8 @@ impl Residents {
         moves: Moves,
         tick: u64,
     ) {
-        let is_settled = !households.housed().is_empty() || households.homeless() == 0.0;
-        if moves != Moves::IfNeeded || !is_settled {
+        let are_new = std::mem::take(&mut households.are_new);
+        if moves != Moves::IfNeeded || are_new {
             self.run_round(households, market, moves == Moves::Free, tick);
         }
         self.recount(households, market);
@@ -906,6 +906,24 @@ mod tests {
             .map(|&it| households.find(it).unwrap().home().is_some())
             .collect();
         assert!(housed.is_sorted_by(|a, b| a >= b), "{housed:?}");
+    }
+
+    /// Loading a city must not let people move.
+    #[test]
+    fn those_who_all_lost_their_home_wait_for_the_next_month() {
+        let market = market(&[(2, 600.0)]);
+        let mut households = Households::new(9);
+        let mut residents = Residents::default();
+        households.add_household(None, &[40]);
+        residents.settle(&mut households, &market, Moves::IfNeeded, 50);
+        assert_eq!(households.homeless(), 1.0);
+        residents.settle(&mut households, &market, Moves::Forced, 50);
+        assert_eq!(households.homeless(), 0.0);
+        // Those who just came to a new city look for a home at once.
+        let mut households = Households::new(9);
+        households.arrive(3, 0);
+        residents.settle(&mut households, &market, Moves::IfNeeded, 50);
+        assert_eq!(households.homeless(), 0.0);
     }
 
     #[test]

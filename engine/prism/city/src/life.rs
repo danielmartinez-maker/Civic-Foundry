@@ -10,7 +10,9 @@ use prism_domain::households::HouseholdKind;
 use prism_domain::math::pow;
 
 use crate::homes::{Address, BANDS, Band, BandProfile, Home, Tenure};
-use crate::households::{Households, KINDS, MONTH, STUDYING_SHARE, first_savings, habits};
+use crate::households::{
+    Households, KINDS, MONTH, MOST_MONEY, STUDYING_SHARE, first_savings, habits,
+};
 use crate::people::{
     Age, BIRTH, EDUCATION, Education, Event, HEALTH, Household, Members, Person, Place, STUDIES,
     TICKS_PER_YEAR, draw, happens, luck,
@@ -237,6 +239,7 @@ impl Households {
 
     /// Lets so many people come who then look for a home.
     pub(crate) fn arrive(&mut self, people: u32, tick: u64) {
+        self.are_new = true;
         self.flow = people.into();
         // The last ones are few enough.
         while self.flow > 0 {
@@ -256,7 +259,8 @@ impl Households {
         schooling: f64,
         around: impl Fn(Home) -> Surroundings,
     ) {
-        let today = tick as i64;
+        // Months of cities from older saves can be longer or shorter.
+        let (before, today) = (self.today(), tick as i64);
         self.last_month_tick = today;
         let seed = self.seed;
         let mut events = self.events;
@@ -269,7 +273,7 @@ impl Households {
         for household in &mut *all {
             let surroundings = household.home().map(&around);
             for person in household.members.iter_mut() {
-                grow_older(person, seed, tick, schooling, &mut events);
+                grow_older(person, seed, before, tick, schooling, &mut events);
                 follow_health(person, seed, tick, surroundings);
             }
             let before = household.members.len();
@@ -499,8 +503,8 @@ impl Households {
             for person in comes.members.iter() {
                 stays.members.add(*person);
             }
-            stays.savings += comes.savings;
-            stays.debt += comes.debt;
+            stays.savings = MOST_MONEY.min(stays.savings + comes.savings);
+            stays.debt = MOST_MONEY.min(stays.debt + comes.debt);
             stays.count_ages(today);
             gone.push(comes.number);
         }
@@ -529,12 +533,13 @@ const NEW_CHILDREN: u32 = 0x6b43_a9b5;
 fn grow_older(
     person: &mut Person,
     seed: u32,
+    last: i64,
     tick: u64,
     schooling: f64,
     events: &mut prism_domain::households::LifeEvents,
 ) {
     let now = tick as i64;
-    let (years, before) = (person.years(now), person.years(now - 50));
+    let (years, before) = (person.years(now), person.years(last));
     if years == before && !person.studies {
         return;
     }
@@ -549,8 +554,7 @@ fn grow_older(
         }
         person.since = tick;
     }
-    let is_done =
-        person.studies && (years >= 25 || years >= 18 + STUDY_YEARS && is_birthday(person, now));
+    let is_done = person.studies && (years >= 25 || years >= 18 + STUDY_YEARS && years != before);
     if is_done {
         person.studies = false;
         person.education = Education::Tertiary;
@@ -559,15 +563,12 @@ fn grow_older(
     }
     events.came_of_age += f64::from(is_now(25));
     if is_now(65) {
-        person.job = None;
         person.since = tick;
         events.retirements += 1.0;
     }
-}
-
-/// Whether somebody got a year older in the month up to a tick.
-fn is_birthday(person: &Person, now: i64) -> bool {
-    person.years(now) != person.years(now - 50)
+    if !person.is_worker(now) {
+        person.job = None;
+    }
 }
 
 fn follow_health(person: &mut Person, seed: u32, tick: u64, around: Option<Surroundings>) {
@@ -753,6 +754,53 @@ mod tests {
         assert!((0.2..0.45).contains(&share), "{share}");
         assert!(households.events.left_home > 200.0);
         check(&households);
+    }
+
+    /// Cities from older saves had their last month at another tick.
+    #[test]
+    fn everyone_ages_since_the_last_month_however_long_it_was() {
+        let mut households = Households::new(4);
+        households.last_month_tick = 500;
+        for _ in 0..50 {
+            households.add_household(None, &[64, 17]);
+        }
+        // They have their birthday soon after the last month.
+        for household in households.change() {
+            for person in household.members.iter_mut() {
+                person.birth -= TICKS_PER_YEAR - 10;
+                if person.years(500) == 64 {
+                    person.job = Some(crate::people::Job::City);
+                }
+            }
+        }
+        live_until(&mut households, 580);
+        let all = |households: &Households| -> Vec<Person> {
+            let all = households.all().iter();
+            all.flat_map(|it| it.members.iter().copied()).collect()
+        };
+        let retired = households.events.retirements;
+        assert!(retired > 40.0);
+        assert!(all(&households).iter().all(|it| it.job.is_none()));
+        // The next month is short, and nobody grows up twice.
+        let graduated = households.events.graduations;
+        live_until(&mut households, 590);
+        assert_eq!(households.events.graduations, graduated);
+        assert_eq!(households.events.retirements, retired);
+        // Those who grow old in a very long month stop working too.
+        for household in households.change() {
+            for person in household.members.iter_mut() {
+                person.studies = false;
+                person.job = person.is_worker(590).then_some(crate::people::Job::City);
+            }
+        }
+        live_until(&mut households, 590 + 50 * TICKS_PER_YEAR as u64);
+        let now = households.today();
+        let mut workers = all(&households).into_iter().filter(|it| it.job.is_some());
+        assert!(workers.all(|it| it.is_worker(now)));
+    }
+
+    fn live_until(households: &mut Households, tick: u64) {
+        households.live_month(tick, |_, _| 100.0, 1.0, |_| GOOD);
     }
 
     #[test]

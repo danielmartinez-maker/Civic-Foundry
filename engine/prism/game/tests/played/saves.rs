@@ -238,3 +238,23 @@ fn household_agents_conserve_population_and_money_on_migration_from_cohorts() {
     }
     assert!(seen > 10, "{seen}");
 }
+
+/// People from older saves had their last month at another tick than the game has now.
+#[test]
+fn cities_from_older_saves_go_on_and_open_again() {
+    std::thread::scope(|scope| {
+        for (name, save) in [read("formats.jsonl"), read("towns.jsonl")].concat() {
+            scope.spawn(move || {
+                let mut city = City::load(save.as_bytes()).expect(&name);
+                for _ in 0..24 {
+                    (0..25).for_each(|_| city.step().expect(&name));
+                    let saved = readings::save(&city);
+                    let opened = City::load(saved.as_bytes());
+                    let opened = opened.unwrap_or_else(|_| panic!("{name} at {}", city.tick));
+                    assert!(readings::save(&opened) == saved, "{name} at {}", city.tick);
+                    city = opened;
+                }
+            });
+        }
+    });
+}
