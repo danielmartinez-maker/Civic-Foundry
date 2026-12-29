@@ -47,7 +47,7 @@ pub fn html(city: &City) -> String {
     }
     let poor = |allowance| {
         let incomes = city.incomes_with(city.minimum_wage(), allowance);
-        let wealth = city.wealth_if(city.employment_rate(), city.rent_help(), incomes);
+        let wealth = city.wealth_if(false, city.rent_help(), incomes);
         wealth.all.poor
     };
     let chosen = city.family_allowance().allowance();

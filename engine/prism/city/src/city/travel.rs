@@ -77,7 +77,7 @@ impl City {
             },
         };
         let people = People {
-            population: self.population,
+            population: self.population(),
             employed: self.economy.employment().employed as f64,
         };
         let terrain = self.world.terrain();
@@ -117,7 +117,7 @@ impl City {
             parking: &mut self.parking,
             tolls: &tolls,
         };
-        let demand = Demand::of(&self.residents, &self.households);
+        let demand = Demand::of(&self.households);
         let arrived = self
             .travel
             .run((self.tick, leaving), &places, &demand, people, scene);

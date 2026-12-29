@@ -1,17 +1,18 @@
-# Save format 1
+# Save format 2
 
 New saves carry two markers:
 
-- `saveFormat: 1` tells the game how to read the file.
+- `saveFormat: 2` tells the game how to read the file.
 - `savedWith` records the game version, for example `"0.35.0"`. It is for support only; loading ignores it.
 
-The rest is exactly the city data that Save V34 held. Players never see the format number.
+The rest is the city data that Save V34 held, with new optional fields, and with `residents` instead of five older fields. Players never see the format number.
 
 | File | Result |
 | --- | --- |
-| `saveFormat: 1` | Loads. |
-| No `saveFormat` | Loads through the V9 to V34 readers. V1 to V8 are refused. The readers are in `engine/prism/domain/src/compat/`. The next save writes format 1. |
-| A `saveFormat` above 1 | Refused: "This city was saved by a newer version of Civic Foundry." |
+| `saveFormat: 2` | Loads. |
+| `saveFormat: 1` | Loads. Its groups of residents become [people](#people). The next save writes format 2. |
+| No `saveFormat` | Loads through the V9 to V34 readers. V1 to V8 are refused. The readers are in `engine/prism/domain/src/compat/`. The next save writes format 2. |
+| A `saveFormat` above 2 | Refused: "This city was saved by a newer version of Civic Foundry." |
 | `saveFormat` that is not a positive integer | Refused. |
 | `saveFormat` together with `saveVersion` or `gameVersion` | Refused. |
 
@@ -42,6 +43,26 @@ The save format tells the game how to read a file. It is not a feature counter o
 - Never skip, reuse or redefine a number. Every older format and V-numbered save must still load.
 
 Against these rules, V32, V33 and V34 would not have needed a new number, because a missing field simply means no bans, no history and no isolated feeders. V31 would have, because older cities need their building permissions worked out. That growth is why the [count restarted at format 1](superpowers/specs/2026-12-22-save-version-reset-design.md).
+
+**Format 2** (PER-05) falls under both rules. `housingState`, `households`, `householdLifeCycle`, `unemploymentDuration` and `population` counted fractions of people and are gone. The people who replace them have ages, schooling and jobs that no default can stand for.
+
+<a id="people"></a>
+
+**People.** `residents` has everyone in the city:
+
+| Field | Meaning |
+| --- | --- |
+| `households` | By `id`, which rises. See below. |
+| `nextHousehold`, `nextPerson` | The numbers that the next ones get. No number is used twice. |
+| `flow` | People who are still to come, or to leave if it is below 0. Absent if it is 0. |
+| `formedHouseholds` | Households that ever moved to the city. |
+| `relocations` | How many people ever moved, lost their home and found another. |
+| `events` | `births`, `deaths`, `graduations`, `cameOfAge`, `retirements` and `leftHome` since the city began. |
+| `lastMonthTick`, `lastSettledTick` | When people last lived a month, and when money was last settled. -1 before the first time. |
+
+A household has a `band` (`lower`, `middle` or `upper`), a `tenure` (`renter` or `owner`), a `buildingId` if it has a home, `savings` and `debt` in whole cents if they are not 0, and one to six `people`. Without a home, `lost` can have the `buildingId` of the one it lost, and `evicted` if it owed too much rent. A person is a list, because there are many: number, tick of birth, `basic`, `secondary` or `tertiary` education, health from 0 to 100, what they do, and the tick since when. What they do is `none`, `studies`, `city`, or the number of a firm.
+
+A save is invalid if numbers are used twice, do not rise or are not below the next one, if a household has nobody or more than six people, if someone lives where no home is or a building holds more than it has room for, if someone was born in the future or is too old, if a child or pensioner works, if a firm never was, if money is negative or not whole, or if it has any of the five older fields. Format 1 with `residents` is invalid too. See [People and households](PER05_PEOPLE.md).
 
 <a id="parks"></a>
 

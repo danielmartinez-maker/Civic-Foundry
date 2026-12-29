@@ -15,7 +15,7 @@ impl City {
 
     /// What ramps and lifts cost this month, if the city cares for them.
     pub fn step_free_cost(&self) -> f64 {
-        self.step_free.cost(self.population)
+        self.step_free.cost(self.population())
     }
 
     /// The share of the workers who get to work, from 0 to 1.
@@ -31,7 +31,7 @@ impl City {
 
     /// The end of a month. Returns what it cost.
     pub(super) fn settle_step_free(&mut self) -> f64 {
-        self.step_free.pass_month(self.population)
+        self.step_free.pass_month(self.population())
     }
 }
 

@@ -36,7 +36,7 @@ pub fn form(city: &City, cell: usize) -> String {
         r#"<section class="facility-renewal-editor festival-editor" data-testid="public-homes" aria-labelledby="public-homes-heading"><h4 id="public-homes-heading" tabindex="-1">City homes</h4><p id="public-homes-detail">The city can build homes here for people with low incomes. A household pays {} a month at most, and each home costs the city {} a month. Those without a home come first: {} people now.</p><label class="field-row"><span>Building</span><select data-testid="public-homes-kind">{}</select></label><button type="button" class="plate-btn" data-testid="public-homes-build" aria-describedby="public-homes-detail">Build homes</button></section>"#,
         short_dollars(RENT),
         short_dollars(upkeep(plans[0].definition) / homes_in(plans[0].definition) as f64),
-        whole(city.residents().homeless()),
+        whole(city.households().homeless()),
         choices.collect::<String>()
     )
 }

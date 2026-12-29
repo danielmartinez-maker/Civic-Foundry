@@ -35,7 +35,7 @@ impl City {
 
     /// What it costs each month to publish the books.
     pub fn books_price(&self) -> f64 {
-        price(self.population)
+        price(self.population())
     }
 
     /// The same, if the city does that.
@@ -55,7 +55,7 @@ impl City {
     /// Trouble that there is now, the most important first.
     pub fn troubles(&self) -> Vec<Trouble> {
         let plants = self.utilities.list().iter();
-        let on_the_street = self.residents.homeless() - self.sheltered();
+        let on_the_street = self.households.homeless() - self.sheltered();
         let all = [
             (Trouble::Bills, self.rescue.short_months() > 0),
             (Trouble::Homeless, on_the_street >= MANY),
@@ -86,7 +86,7 @@ impl City {
         let was = |is_so: &dyn Fn(u64) -> bool| {
             (tick.saturating_sub(TICKS_PER_MONTH - 1)..=tick).any(is_so)
         };
-        let is_sick = self.flu_report().sick > SICK * self.population;
+        let is_sick = self.flu_report().sick > SICK * self.population();
         let others = [
             (Event::Fraud, self.has_new_scandal(tick)),
             (Event::Hurt, self.has_many_hurt(tick)),
@@ -117,7 +117,7 @@ impl City {
             return;
         };
         let facts = Facts {
-            residents: self.population,
+            residents: self.population(),
             events: self.events(tick),
             troubles: self.troubles(),
             is_lucky: hash_unit(self.fate().seed, tick, "reporter") < LUCK,
@@ -164,7 +164,7 @@ mod tests {
         let issue = city.press.issues().last().unwrap();
         assert_eq!(
             (issue.tick / 50, issue.residents),
-            (city.tick / 50, city.population)
+            (city.tick / 50, city.population())
         );
         assert_eq!(city.press.issues().len(), before.issues().len() + 1);
         let leads: Vec<_> = PAPERS.iter().filter_map(|it| it.lead(issue)).collect();

@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 
 use super::City;
-use crate::households::members;
 use crate::long_illness::{Home, LongIllness, MEDICINES_PRICE, Patients};
 use crate::stress::Stress;
 
@@ -75,13 +74,13 @@ impl City {
     /// The same if people in each building are under that much stress.
     fn homes_with(&self, stress: &BTreeMap<usize, Stress>) -> Vec<Home> {
         let mut homes: BTreeMap<usize, Home> = BTreeMap::new();
-        for (home, kind, households) in self.households.groups() {
-            let (cell, who) = (home.address.cell, members(kind));
+        for group in self.households.groups() {
+            let (cell, who) = (group.home.address.cell, group.people);
             let home = homes.entry(cell).or_default();
             home.cell = cell;
-            home.people += households * who.count();
-            home.workers += households * (who.youths + who.adults);
-            home.seniors += households * who.seniors;
+            home.people += who.count();
+            home.workers += who.youths + who.adults;
+            home.seniors += who.seniors;
         }
         let (air, parks) = (self.air(), self.park_access());
         let homes = homes.into_values().filter(|it| it.people > 0.0);

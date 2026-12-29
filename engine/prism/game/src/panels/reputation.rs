@@ -66,7 +66,7 @@ mod tests {
             text.contains("District ") && text.contains("Ordinary"),
             "{text}"
         );
-        let (home, _) = city.residents().housed().iter().next().unwrap();
+        let (home, _) = city.households().housed().iter().next().unwrap();
         assert!(at(&city, home.address.cell).starts_with("Name of the district: "));
         for (value, expected) in [
             (0.7, "Excellent"),

@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use super::City;
 use crate::homes::Home;
 use crate::leaving::{LEAVE, Leaving, Left, MANY};
+use crate::people::{Event, luck};
 use crate::stress::Stress;
 
 impl City {
@@ -24,11 +25,11 @@ impl City {
         let strained = buildings.iter().filter(|(_, it)| it.share() > MANY);
         self.leaving.follow(strained.map(|(&cell, _)| cell));
         let mut all = Stress::default();
-        let mut going: Vec<(Home, f64)> = Vec::new();
+        let mut going: BTreeMap<Home, f64> = BTreeMap::new();
         for (home, stress) in &homes {
             if self.leaving.is_leaving(home.address.cell) {
                 all.include(stress);
-                going.push((*home, stress.stressed_people));
+                going.insert(*home, stress.share());
             }
         }
         let people = self.leaving.take(all.stressed_people * LEAVE);
@@ -36,18 +37,34 @@ impl City {
         let Some(cause) = cause.filter(|_| people > 0) else {
             return;
         };
-        let share = f64::from(people) / all.stressed_people;
-        for (_, stressed) in &mut going {
-            *stressed *= -share;
+        // Households leave as a whole, those first who have it hardest, or bad luck.
+        let seed = self.households.seed;
+        let mut order: Vec<_> = (self.households.at_home())
+            .filter_map(|(home, it)| {
+                let share = going.get(&home).filter(|&&share| share > 0.0)?;
+                Some((luck(seed, it.number, tick, Event::Stress) / share, it.number))
+            })
+            .collect();
+        order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        // A household that has more people than should leave often stays, so that not more
+        // leave over time.
+        let mut left = f64::from(people);
+        let going = order.into_iter().map(|(_, number)| number).take_while(|&number| {
+            let size = self.households.find(number).map_or(0.0, |it| it.size());
+            let chance = left / size;
+            left -= size;
+            chance >= 1.0 || luck(seed, number, tick, Event::Arrival) < chance
+        });
+        let going: Vec<_> = going.collect();
+        let people = self.households.send_away(f64::from(people), going.into_iter()) as u32;
+        if people == 0 {
+            return;
         }
-        self.residents.adjust(&going);
-        self.population = f64::max(0.0, self.population - f64::from(people));
         self.leaving.note(Left {
             tick,
             people,
             cause,
         });
-        self.follow_residents();
     }
 }
 
@@ -95,7 +112,8 @@ mod tests {
             assert!(city.tick < start + 60 * MONTH, "nobody is under stress");
             pass(&mut city, 1);
         }
-        assert!(city.tick >= start + u64::from(LONG - 1) * MONTH);
+        // Some were under stress before.
+        assert!(city.tick >= u64::from(LONG) * MONTH);
         while left(&city) == 0 {
             assert!(city.tick < start + 100 * MONTH, "nobody leaves");
             pass(&mut city, 1);
@@ -110,15 +128,18 @@ mod tests {
             pass(&mut city, 1);
         }
         let before = (city.population(), left(&city));
+        let mut month = city.tick / MONTH * MONTH;
         while left(&city) == before.1 {
             let population = city.population();
-            city.leave_because_of_stress(city.tick / MONTH * MONTH + MONTH);
-            let gone = city.leaving.last_year(city.tick).map(|it| it.people);
+            // Luck is the same for the same month.
+            month += MONTH;
+            city.leave_because_of_stress(month);
+            let gone = city.leaving.last_year(month).map(|it| it.people);
             let gone = f64::from(gone.sum::<u32>() - before.1);
             assert_eq!(city.population(), population - gone);
         }
-        let housed: f64 = city.residents().housed().values().sum();
-        let all = housed + city.residents().homeless();
+        let housed: f64 = city.households().housed().values().sum();
+        let all = housed + city.households().homeless();
         assert!((all - city.population()).abs() < 1e-6);
     }
 

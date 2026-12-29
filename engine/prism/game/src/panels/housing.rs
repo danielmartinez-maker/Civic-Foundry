@@ -33,7 +33,7 @@ pub fn html(city: &City) -> String {
 }
 
 fn people_rows(city: &City) -> Vec<Row> {
-    let people = city.households().summary(city.employment_rate());
+    let people = city.households().summary();
     let share = |value: f64, total: f64| {
         let share = if total > 0.0 { value / total } else { 0.0 };
         whole(share * 100.0) + "%"
@@ -75,10 +75,11 @@ fn people_rows(city: &City) -> Vec<Row> {
         Row::new(
             "What people do",
             format!(
-                "{} working · {} looking for work · {} in school · {} retired",
+                "{} working · {} looking for work · {} in school · {} at home · {} retired",
                 doing(status.employed),
                 doing(status.unemployed),
                 doing(status.student),
+                doing(status.at_home),
                 doing(status.retired)
             ),
         ),

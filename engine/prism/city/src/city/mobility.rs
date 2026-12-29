@@ -38,9 +38,7 @@ impl City {
         let chances = self.chances();
         let homes = &self.public_homes;
         let owned = |home: Home| homes.is_at(home.address.cell);
-        let (moves, changes) = self.households.change_incomes(&chances, owned);
-        self.residents.change_bands(&changes);
-        self.households.follow(&self.residents);
+        let moves = self.households.change_incomes(tick, &chances, owned);
         self.mobility.note(tick, month, moves);
     }
 }
@@ -64,7 +62,7 @@ mod tests {
 
     fn people(city: &City) -> [f64; 3] {
         BANDS.map(|band| {
-            let housed = city.residents.housed().iter();
+            let housed = city.households.housed().iter();
             let theirs = housed.filter(|(home, _)| home.band == band);
             theirs.fold(0.0, |sum, (_, count)| sum + count)
         })
@@ -80,50 +78,54 @@ mod tests {
             after.last_year.map(|it| it.risen >= before.risen),
             Some(true)
         );
-        assert!(after.this_year.risen > 0.0 && after.this_year.fallen > 0.0);
+        // Only a few of a hundred households rise or fall in a year.
+        let mut sum = after.this_year;
+        for _ in 0..8 {
+            pass(&mut city, 600);
+            let year = city.mobility().last_year.unwrap();
+            sum.risen += year.risen;
+            sum.fallen += year.fallen;
+        }
+        assert!(sum.risen > 0.0 && sum.fallen > 0.0, "{sum:?}");
     }
 
     #[test]
     fn nobody_gets_lost_and_everyone_keeps_the_home_and_the_money() {
         let mut city = town();
         let wealth = |city: &City| {
-            let groups = city.households().savings();
-            groups.fold([0.0, 0.0], |[count, cents], (_, _, households, each)| {
-                [count + households, cents + households * each]
-            })
+            (city.households().all().len(), city.households().wealth())
         };
         let places = |city: &City| city.households().people_by_cell();
+        let bands = |city: &City| {
+            let all = city.households().all().iter();
+            all.map(|it| it.band).collect::<Vec<_>>()
+        };
+        let bands_before = bands(&city);
         let (people_before, money, cells) = (people(&city), wealth(&city), places(&city));
-        for month in 0..12 {
+        for month in 0..60 {
             city.change_incomes(city.tick + 50 * month, 50);
         }
         let people_after = people(&city);
         let sum = |it: [f64; 3]| it.iter().fold(0.0, |sum, it| sum + it);
         assert!((sum(people_before) - sum(people_after)).abs() < 1e-6);
-        assert!((people_before[0] - people_after[0]).abs() > 1e-3);
+        assert_ne!(bands(&city), bands_before);
         for (cell, count) in places(&city) {
             assert!((cells[&cell] - count).abs() < 1e-6);
         }
         let now = wealth(&city);
-        assert!((money[0] - now[0]).abs() < 1e-6);
-        // Groups share their money in whole cents.
-        assert!(
-            (money[1] - now[1]).abs() < 50.0 * money[0],
-            "{money:?} {now:?}"
-        );
+        assert_eq!(money, now);
     }
 
     #[test]
     fn households_that_fall_can_be_saved_with_what_they_kept() {
         let mut city = town();
         let rich = |city: &City| {
-            let groups = city.households().savings();
-            groups
-                .filter(|(home, ..)| home.band == Band::Lower)
-                .fold(0.0, |most: f64, it| most.max(it.3))
+            let homes = city.households().at_home();
+            let poor = homes.filter(|(home, _)| home.band == Band::Lower);
+            poor.fold(0, |sum, (_, it)| sum + it.savings)
         };
         let before = rich(&city);
-        for month in 0..24 {
+        for month in 0..60 {
             city.change_incomes(city.tick + 50 * month, 50);
         }
         assert!(rich(&city) > before);

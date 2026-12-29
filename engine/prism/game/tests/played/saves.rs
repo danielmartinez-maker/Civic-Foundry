@@ -103,9 +103,11 @@ fn damaged_saves_are_refused() {
     for (name, save) in whole {
         City::load(save.as_bytes()).unwrap_or_else(|error| panic!("{name}: {error:?}"));
     }
-    for (name, save) in damaged {
-        assert!(City::load(save.as_bytes()).is_err(), "{name} was opened");
-    }
+    let opened = damaged
+        .iter()
+        .filter(|(_, save)| City::load(save.as_bytes()).is_ok());
+    let opened: Vec<_> = opened.map(|(name, _)| name).collect();
+    assert!(opened.is_empty(), "opened {opened:?}");
 }
 
 #[test]

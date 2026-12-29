@@ -108,7 +108,7 @@ impl City {
     pub fn fire_risk_at(&self, cell: usize) -> Option<FireRisk> {
         let unresolved = self.field_services.emergencies.unresolved();
         let fire = |cell: usize| unresolved.get(&cell).map_or(0.0, |it| it.fire);
-        let risks = self.fire_risks(self.population, self.tick, fire);
+        let risks = self.fire_risks(self.population(), self.tick, fire);
         let risk = risks.into_iter().find(|(at, _)| *at == cell);
         risk.map(|(_, risk)| risk)
     }

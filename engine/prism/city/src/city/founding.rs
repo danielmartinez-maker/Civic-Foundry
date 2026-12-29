@@ -209,9 +209,8 @@ impl City {
     /// there. For cities to begin or to measure with.
     pub fn settle(&mut self, population: f64) -> Result<(), BrokenScenario> {
         self.build_all_lots()?;
-        self.population = population;
+        self.households.arrive(population as u32, self.tick);
         self.look_around();
-        self.follow_residents();
         Ok(())
     }
 

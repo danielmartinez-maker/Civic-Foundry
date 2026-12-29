@@ -43,7 +43,7 @@ impl City {
         } else {
             Standing::default()
         };
-        let residents = self.population;
+        let residents = self.population();
         self.grants
             .review(tick, residents, standing, &mut self.treasury);
     }

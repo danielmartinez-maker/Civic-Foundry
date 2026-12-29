@@ -220,6 +220,18 @@ Each version is the complete previous envelope plus one field. `docs/SAVE_FORMAT
 
 Save V22 is the complete Save V21 envelope with each `developmentFinance` project persisting `postedDrawCents` and `postedInterestCents` and each `realEstate` owner persisting `constructionDebtCents`: the integer cents actually posted to the property ledger, and the construction loan sub-account they accrued to. The `DevelopmentFinanceBook.advance` pass posts, for each live project in award order, the draw and interest targets at the current tick less the posted balances, so a repeated or misaligned pass is idempotent and a project cancelled between passes stops posting. Cash draws fund the pro forma loan net of its interest carry — the carry is already inside the loan through total cost, so funding it in cash as well would double-count it — and the carry capitalizes into the developer's construction debt with no cash movement, reaching the carry at completion. Construction draws and interest post only to that sub-account, never to general ledger debt, so sale and rent auto-repayment — which repay general debt only — can never consume construction debt mid-build. The targets are snapped to integer cents (draws are the rounded loan net of the rounded carry) so completion construction debt equals `round(loan × 100)` exactly for every loan/carry pair, and each target curve stays non-negative and non-decreasing. Construction debt is not a ledger cash balance, so the cash ledger still sums to zero while interest accrues; the interest settles in cash at closing, when the project repays exactly its posted balances out of its construction debt, which is how the developer bears the carry. Repaying more than the recorded construction debt throws rather than clamping. A project settles when its commitment leaves the developer market: the market notifies the live core synchronously on every release or cancellation, and the core repays and removes the project in sorted award-id order in that same tick — inside the `legacy-v7-city` tick that released it, before `evaluateDevelopmentMarket` and always before the next `real-estate.registry` posting pass, or inside the bulldoze/cancel call that removed it — so no save can carry a project without a live commitment and the registry pass's own reconcile sweep is only a safety net. The `real-estate-units-and-ledger` invariant checks exactly, with no tolerance, that every owner's `constructionDebtCents` equals the sum of its live projects' posted draw and interest balances. The transaction checkpoint already captures the finance and ledger snapshots, posted balances and construction debt included. Loading V21 or older restores posted balances and construction debt at zero and then, during hydration, posts the catch-up for the most recent registry pass exactly as that pass would have, so a migrated save is indistinguishable from a native V22 save at the same tick and no later pass posts it twice. V22 hydration also requires every project to hold a live developer-market commitment, naming the award when it does not — however its balances are forged — and cross-checks every project against that commitment (start tick, developer, completion tick plus boom delay, and schedule span), requiring posted balances to equal the most recent registry pass's targets exactly with no bound-only tier, and a developer with posted balances to exist as a ledger owner, before any candidate state is built. See [SAVE_FORMAT.md](SAVE_FORMAT.md).
 
+## People and households (PER-05)
+
+`Households` in `engine/prism/city/src/households.rs` is the only authority on who lives in the city, where, with whom, what they own and what they do. Its rules of a life are in `city/src/life.rs`, and what a person is in `city/src/people.rs`. Everything that counts people reads it, and the population is the number of its people. The parts that used to own a share of this now only decide:
+
+- `Residents` (`city/src/residents.rs`) picks homes for households in each round, and owns nothing but the totals of moves.
+- The labor market (`city/src/economy/labor.rs`) matches workers and firms. `City` gives what it found to `Households::hire`, which keeps the job of each person. A firm only has how many places it filled.
+- `City::grow` sets how many people want to come or go. Whole households do so when homes are next chosen.
+
+All that happens by chance asks `people::happens` with the seed, a number, the tick and what it is about. So nothing depends on the order in which people are visited, and no random stream is saved. `Households` counts who lives where at most once after a change. Saves in format 2 hold the people themselves; `city/src/old_people.rs` makes them from the groups of older saves. See [People and households](PER05_PEOPLE.md).
+
+The sections Save V21, Save V20, Phase 8 travel demand and Personhood P1 below describe the old game, with groups of residents. They explain older saves and hold for nothing else.
+
 ## Save V21
 
 Save V21 is the complete Save V20 envelope plus `householdLifeCycle`. The kernel system `households.life-cycle` runs every 50 ticks after `households.finance` and calls `advanceLifeCycle()`. That method:
@@ -735,7 +747,7 @@ The college in `Training` has a fee. `City` works out who still wants to come, a
 
 ## People who leave because of stress (SOC-04)
 
-`Leaving` in `engine/prism/city/src/leaving.rs` owns for how many months most households in a building are under stress, and who left in the last year. Each month, `leave_because_of_stress` reads the stress, which nobody owns, and asks `Residents` to count fewer people; households follow them. See [Household stress](SOC04_STRESS.md).
+`Leaving` in `engine/prism/city/src/leaving.rs` owns for how many months most households in a building are under stress, and who left in the last year. Each month, `leave_because_of_stress` reads the stress, which nobody owns, and `Households::send_away` lets whole households leave. See [Household stress](SOC04_STRESS.md).
 
 ## Petitions of firms (POL-04)
 
@@ -799,15 +811,15 @@ Nobody owns stress, and nothing of it is saved. `City::stress` in `engine/prism/
 
 ## Evictions (REA-02)
 
-`Evictions` in `engine/prism/city/src/evictions.rs` owns the rule that players chose, when it begins, and how many people lost their home in the last month. What renters owe is the debt of `Households`. `City::hold_court` runs once a month after households settled: `Households::evict` takes a share of the cases out and keeps their money, `Residents::evict` lets them look for a home, and `Households::follow` gives the money back to those who find one. `City::age_buildings` counts who does not pay when it works out the upkeep. See [Rent arrears and evictions](REA02_EVICTIONS.md).
+`Evictions` in `engine/prism/city/src/evictions.rs` owns the rule that players chose, when it begins, and how many people lost their home in the last month. What renters owe is the debt of `Households`. `City::hold_court` runs once a month after households settled: `Households::evict` takes a tenth of the cases out of their homes by chance, and `Residents` lets them look for another. They keep their savings and debts. `City::age_buildings` counts who does not pay when it works out the upkeep. See [Rent arrears and evictions](REA02_EVICTIONS.md).
 
 ## Incomes, savings and poverty (SOC-01)
 
-`City::wealth` in `engine/prism/city/src/city/wealth.rs` works out who is poor and how incomes and savings are spread, from `Households`, `Market` and the share of people with work. It changes nothing. `WealthYears` in `engine/prism/city/src/wealth.rs` owns the numbers of the last ten years, which `City::settle_households` adds at the end of each year. See [Incomes, savings and poverty](SOC01_POVERTY.md).
+`City::wealth` in `engine/prism/city/src/city/wealth.rs` works out who is poor and how incomes and savings are spread, from `Households`, `Market` and who in each household has work. It changes nothing. `WealthYears` in `engine/prism/city/src/wealth.rs` owns the numbers of the last ten years, which `City::settle_households` adds at the end of each year. See [Incomes, savings and poverty](SOC01_POVERTY.md).
 
 ## Social mobility (SOC-04)
 
-`Mobility` in `engine/prism/city/src/mobility.rs` owns how many households rose and fell this year and last year. Once a month after births and deaths, `City::change_incomes` asks `Households::change_incomes` to move a share of each group to another band, with their savings and debts, and `Residents::change_bands` to count the same people there. Homes and the population stay as they are. `City::chances` only reads work, schools, the college and travel. See [Social mobility](SOC04_MOBILITY.md).
+`Mobility` in `engine/prism/city/src/mobility.rs` owns how many households rose and fell this year and last year. Once a month after births and deaths, `City::change_incomes` asks `Households::change_incomes` to let some households rise or fall by chance, with their savings and debts. Homes and the population stay as they are. `City::chances` only reads work, schools, the college and travel. See [Social mobility](SOC04_MOBILITY.md).
 
 ## Water charges
 

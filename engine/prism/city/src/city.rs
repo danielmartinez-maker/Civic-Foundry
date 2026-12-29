@@ -7,13 +7,13 @@ use prism_domain::buildings::LotBuildingStatus;
 use prism_domain::cadastre::generation::generate_parcels;
 use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::cadastre::resurvey::{SurveyRefusal, resurvey};
-use prism_domain::compat::city_save::{
+use prism_domain::compat::city_save::{SavedPeople, 
     ByZone, Quality, SavedDuty, SavedEarthworks, SavedFieldServices, SavedParcelRules, SavedPolicy,
     SavedRevenue, SavedServiceQuality, Schooling, Settlement, Supplied, SupplyTotals, WasteBalance,
     import_city_save_json,
 };
 use prism_domain::error::P2AError;
-use prism_domain::js_math::{is_safe_integer, round, total};
+use prism_domain::js_math::{round, total};
 use prism_domain::world::types::{
     HydrologySnapshot, TerrainFieldSnapshot, WorldFormPreset, WorldFoundationMode,
     WorldFoundationSnapshot,
@@ -52,7 +52,6 @@ use crate::developers::{Developers, InvalidDevelopers};
 use crate::difficulty::Difficulty;
 use crate::dispatch::send_waiting;
 use crate::droughts::{comfort, thrifty};
-use crate::economy::labor::Pool;
 use crate::economy::names::Place;
 use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
 use crate::elections::{Elections, InvalidElections, is_within};
@@ -74,6 +73,9 @@ use crate::heritage::{Heritage, HeritageAccess, InvalidHeritage};
 use crate::homes::{Address, Band, LivingQuality, Market, MinimumWage, Quote, Room};
 use crate::hotels::{HotelKind, Hotels, InvalidHotels, spending};
 use crate::households::{Households, InvalidHouseholds};
+use crate::life;
+use crate::old_people;
+use crate::people::{Event, MOST_MEMBERS, luck};
 use crate::inspections::{Inspections, InvalidInspections};
 use crate::journal::Journal;
 use crate::junctions::{
@@ -114,7 +116,7 @@ use crate::reputation::{InvalidReputations, Reputations};
 use crate::rescue::{InvalidRescue, Rescue};
 use crate::research::{Effort, InvalidResearch, Research, boost};
 use crate::reserve_fund::{InvalidReserveFund, ReserveFund};
-use crate::residents::{InvalidResidents, Moves, Residents};
+use crate::residents::{Moves, Residents};
 use crate::reversals::{InvalidReversals, Reversals};
 use crate::road_groups::RoadGroups;
 use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
@@ -547,8 +549,8 @@ impl From<InvalidFieldServices> for CityError {
     }
 }
 
-impl From<InvalidResidents> for CityError {
-    fn from(_: InvalidResidents) -> Self {
+impl From<old_people::InvalidPeople> for CityError {
+    fn from(_: old_people::InvalidPeople) -> Self {
         Self::People
     }
 }
@@ -1056,6 +1058,10 @@ pub struct RoundInput {
 
 /// People leave a city that is less attractive than this.
 const UNATTRACTIVE: f64 = 0.3;
+/// Share of the free homes and open jobs that draw somebody in a month to a perfect city.
+const NEWCOMER_SHARE: f64 = 0.02;
+/// Share of the people who leave the worst city in a month.
+const FLEEING_SHARE: f64 = 0.01;
 /// Waste piles up this often.
 const TICKS_PER_WASTE: u64 = 50;
 const TICKS_PER_EMERGENCIES: u64 = 100;
@@ -1281,8 +1287,6 @@ pub struct City {
     supply: Supply,
     /// Not saved.
     passes: Passes,
-    /// A whole number.
-    population: f64,
     residents: Residents,
     households: Households,
     economy: Economy,
@@ -1483,7 +1487,6 @@ impl City {
             &buildings,
             &sites(&buildings, grid.width),
             services.resident_staff() + libraries.staff() + shelters.staff(),
-            saved.land.tick,
         )?;
         let mut traffic = traffic;
         let mut loads = field_services.responders().loads(&network);
@@ -1492,10 +1495,6 @@ impl City {
         traffic.refresh(&network, &loads);
         let access = by_cell(saved.access, grid);
         let needs = by_cell(saved.needs, grid);
-        let population = saved.people.population.floor();
-        if !is_safe_integer(population) || population < 0.0 {
-            return Err(CityError::People);
-        }
         let public_homes = PublicHomes::load(saved.public_homes, &world, |cell| {
             let building = buildings.on_lots().get(&cell);
             building.is_some_and(|it| it.definition.zone == ZoneKind::Residential)
@@ -1505,15 +1504,37 @@ impl City {
             building.is_some_and(|it| it.status == LotBuildingStatus::Occupied)
         })?;
         let room = |cell| room_at(&buildings, &public_homes, cell);
-        let residents = match saved.people.housing.clone() {
-            Some(housing) => Residents::load(housing, population, grid, room)?,
-            None => Residents::default(),
+        let last_tick = saved.land.tick;
+        // Names and faces follow from the seed.
+        let seed = saved.seed as u32;
+        let (residents, households) = match saved.people {
+            SavedPeople::Persons(people) => {
+                let is_firm = |number| economy.knows_firm(number);
+                let residents = Residents::load(people.relocations).ok_or(CityError::People)?;
+                let households =
+                    Households::load(&people, seed, grid, last_tick, room, is_firm)?;
+                (residents, households)
+            }
+            SavedPeople::Counts(counts) => {
+                let totals = counts.housing.as_ref().map(|it| it.totals);
+                let residents = Residents::load(totals.unwrap_or_default());
+                let residents = residents.ok_or(CityError::People)?;
+                let mut households = old_people::settle(&counts, seed, grid, last_tick, room)?;
+                let jobs = {
+                    let workers = households.workers(place_in(grid.width));
+                    economy.staff(workers, place_in(grid.width))
+                };
+                households.hire(&jobs, last_tick);
+                if let Some(saved) = &counts.unemployment {
+                    old_people::remember_unemployment(&mut households, saved, last_tick)?;
+                }
+                (residents, households)
+            }
         };
-        let mut housed = residents.housed().keys();
+        let mut housed = households.housed().keys();
         if housed.any(|it| it.band != Band::Lower && public_homes.is_at(it.address.cell)) {
             return Err(CityError::PublicHomes);
         }
-        let households = Households::load(&saved.people, &residents, grid, saved.land.tick)?;
         let finances = saved.finances;
         let policy = finances.policy.map_or(Ok(Policy::default()), Policy::new);
         let developers = match saved.developers {
@@ -1568,7 +1589,6 @@ impl City {
                 water: saved.supply.water,
                 buildings: by_cell(saved.supply.per_building, grid),
             },
-            population,
             residents,
             households,
             economy,
@@ -1816,7 +1836,7 @@ impl City {
         self.release_land();
         self.field_services
             .forget_building(cell, &mut self.junctions);
-        self.residents.displace(cell);
+        self.residents.displace(&mut self.households, cell);
         self.economy.forget_building(cell, self.tick);
         let ended = self.developers.abandon(cell);
         let was_unfinished = removed.status == LotBuildingStatus::Construction;
@@ -2282,7 +2302,7 @@ impl City {
     }
 
     pub fn population(&self) -> f64 {
-        self.population
+        self.households.people()
     }
 
     pub fn residents(&self) -> &Residents {
@@ -2304,6 +2324,8 @@ impl City {
         let width = grid.width;
         let obstructions = &self.obstructions;
         let network = &self.network;
+        let population = self.population();
+        let households = &self.households;
         let around = economy::Surroundings {
             network: &self.network,
             groups: &self.road_groups,
@@ -2311,13 +2333,14 @@ impl City {
             costs: &self.street_costs,
             sites: &|| sites(&self.buildings, width),
             buildings: &self.buildings,
-            population: self.population,
-            visitor_spending: spending(f64::from(self.hotels.guests()), self.population)
+            population,
+            visitor_spending: spending(f64::from(self.hotels.guests()), population)
                 * (1.0 + self.nights().sales),
             sales: self.sales(),
             surcharges: self.surcharges(),
             neighbors: self.neighbors(),
-            pools: &|| pools(&self.residents, &self.buildings, width),
+            workers: &|| households.workers(place_in(width)),
+            workforce: households.workforce(),
             civic_staff: self.services.resident_staff()
                 + self.libraries.staff()
                 + self.shelters.staff(),
@@ -2335,6 +2358,9 @@ impl City {
         let paid = self.economy.run(tick, input, &around, |firm, truck| {
             self.parking.unload(firm, width, truck, tick)
         });
+        if let Some(jobs) = self.economy.take_hired() {
+            self.households.hire(&jobs, tick);
+        }
         self.profit_tax.collect(paid as f64 / 100.0);
         let after = self.economy.ledger().flows;
         let given = after.subsidy - before.subsidy;
@@ -2347,20 +2373,42 @@ impl City {
         &self.market
     }
 
-    /// Lets people come to the city or leave it, by how attractive it is, from 0 to 1.
-    /// `settle_residents` then finds them homes.
+    /// Decides how many people come to the city or leave it, by how attractive it is, from 0
+    /// to 1, how many homes are free and how many jobs are open. `settle_residents` then lets
+    /// them.
     pub fn grow(&mut self, attractiveness: f64) {
         // Nobody comes to the city for a home that it only gives to those who need one.
-        let capacity = self.homes_room() - self.empty_public_room();
+        let room = self.homes_room() - self.empty_public_room();
         // Nobody comes to live in a shelter, but those who lost their home can stay.
-        let population = f64::min(self.population, capacity + self.open_beds());
-        let attractiveness = attractiveness.clamp(0.0, 1.0);
-        self.population = if attractiveness < UNATTRACTIVE {
-            f64::max(0.0, population - 2.0)
+        let too_many = self.population() - (room + self.open_beds());
+        let flow = self.households.flow;
+        self.households.flow = if too_many > 0.0 {
+            flow.min(0).min(-too_many.ceil() as i64)
+        } else if attractiveness < UNATTRACTIVE {
+            -self.leaving_people(attractiveness)
         } else {
-            let coming = f64::max(1.0, (2.0 * attractiveness).floor());
-            f64::max(population, f64::min(capacity, population + coming))
+            let coming = self.coming_people(attractiveness, -too_many);
+            // Large households wait until there are enough of them, but not more and more.
+            let most = coming + MOST_MEMBERS as i64 - 1;
+            (flow.max(0) + coming).min(most)
         };
+    }
+
+    /// How many people want to leave in a month.
+    fn leaving_people(&self, attractiveness: f64) -> i64 {
+        let how_bad = 1.0 - attractiveness.max(0.0) / UNATTRACTIVE;
+        f64::max(2.0, self.population() * FLEEING_SHARE * how_bad).round() as i64
+    }
+
+    /// How many people want to come in a month, if there are homes for `free` more.
+    fn coming_people(&self, attractiveness: f64, free: f64) -> i64 {
+        let jobs = self.economy.employment();
+        let open_jobs = jobs.total_jobs.saturating_sub(jobs.employed) as f64;
+        let drawn = attractiveness.min(1.0) * NEWCOMER_SHARE * (free + open_jobs);
+        // The part of a person comes in some months and not in others.
+        let drawn = (drawn + luck(self.households.seed, 0, self.tick, Event::Arrival)).floor();
+        let least = f64::max(1.0, (2.0 * attractiveness).floor());
+        f64::max(least, drawn).min(free) as i64
     }
 
     pub fn schooling(&self) -> &Schooling {
@@ -2429,7 +2477,7 @@ impl City {
         let jobs = self.economy.employment();
         LandPrices::of(&MarketInput {
             demand: self.conditions.demand,
-            population: self.population,
+            population: self.population(),
             room: self.homes_room(),
             filled_jobs: if jobs.total_jobs == 0 {
                 0.0
@@ -2460,11 +2508,7 @@ impl City {
 
     /// How many live in each cell, in the order of the cells.
     fn residents_by_cell(&self) -> Vec<(usize, f64)> {
-        let mut residents: BTreeMap<usize, f64> = BTreeMap::new();
-        for (home, count) in self.residents.housed() {
-            *residents.entry(home.address.cell).or_default() += count;
-        }
-        residents.into_iter().collect()
+        self.households.people_by_cell().into_iter().collect()
     }
 
     /// What parks nearby are worth to people who live in a cell, from 0 to 1.
@@ -2591,10 +2635,10 @@ impl City {
         self.hear_of_districts();
         self.price_homes(input.person_accessibility);
         self.settle_residents(Moves::IfNeeded);
-        let affordability = self.residents.affordability(self.population, &self.market);
+        let affordability = self.residents.affordability(&self.households, &self.market);
         let employment = *self.economy.employment();
         self.conditions.demand = demand(&DemandInput {
-            population: self.population,
+            population: self.population(),
             affordable_room: affordability.effective_affordable_capacity,
             employment: &employment,
             power: self.supply.power.service_ratio,
@@ -2700,21 +2744,15 @@ impl City {
         self.review_homes(input.person_accessibility);
     }
 
-    /// Finds homes for the population. `follow_residents` has to come after it before
-    /// the tick ends.
+    /// Lets people come, go and move, as many as `grow` and `moves` say.
     pub fn settle_residents(&mut self, moves: Moves) {
-        self.residents.settle(self.population, &self.market, moves);
-    }
-
-    /// Makes households move with the residents.
-    pub fn follow_residents(&mut self) {
-        self.households.follow(&self.residents);
+        self.residents
+            .settle(&mut self.households, &self.market, moves, self.tick);
     }
 
     /// Income, the costs of living and those of homes, for the month up to a tick.
-    /// `employment` is the share of the workforce with work. A home without a price
-    /// costs nothing.
-    pub fn settle_households(&mut self, tick: u64, employment: f64) {
+    /// A home without a price costs nothing.
+    pub fn settle_households(&mut self, tick: u64) {
         self.tick = tick;
         let market = &self.market;
         let cost = |home: crate::homes::Home| {
@@ -2727,8 +2765,7 @@ impl City {
         let families = self.allowance_cost(self.paid_allowance());
         self.family_allowance.owe(families);
         let incomes = self.incomes();
-        self.households
-            .settle_month(tick, employment, incomes, cost);
+        self.households.settle_month(tick, incomes, cost);
         self.hold_court();
         if WealthYears::ends_at(tick) {
             self.note_wealth();
@@ -2740,21 +2777,23 @@ impl City {
     pub fn run_life_cycle(&mut self, tick: u64, schooling: f64) {
         self.tick = tick;
         let stress = self.stress_at_home();
-        let births = |home| stress.get(&home).map_or(1.0, Stress::births);
-        let residents = &self.residents;
-        let market = &self.market;
-        let room = |address: Address, tenure| {
-            let offer = market.offer(address, tenure);
-            offer.map_or(0.0, |offer| offer.capacity) - residents.residents_of(address, tenure)
-        };
-        let changes = self.households.live_month(tick, room, schooling, births);
-        if changes.is_empty() {
-            return;
+        let mut free: BTreeMap<_, _> = (self.market.offers().iter())
+            .map(|offer| ((offer.address, offer.tenure), offer.capacity))
+            .collect();
+        for (home, residents) in self.households.housed() {
+            if let Some(free) = free.get_mut(&(home.address, home.tenure)) {
+                *free -= residents;
+            }
         }
-        let change = changes.iter().fold(0.0, |sum, (_, change)| sum + change);
-        self.residents.adjust(&changes);
-        self.population = f64::max(0.0, self.population + round(change));
-        self.households.follow(&self.residents);
+        let room = |address: Address, tenure| free.get(&(address, tenure)).copied().unwrap_or(0.0);
+        let access = &self.access;
+        let air = self.air();
+        let around = |home: crate::homes::Home| life::Surroundings {
+            births: stress.get(&home).map_or(1.0, Stress::births),
+            care: access.get(&home.address.cell).map_or(0.0, |it| it.healthcare),
+            bad_air: air.harm(home.address.cell),
+        };
+        self.households.live_month(tick, room, schooling, around);
     }
 
     /// The buildings in use, in the order of their names.
@@ -3163,24 +3202,9 @@ fn sites(buildings: &Buildings, width: usize) -> Vec<Site> {
     sites
 }
 
-/// Who lives in each building, in the order of their names.
-fn pools(residents: &Residents, buildings: &Buildings, width: usize) -> Vec<Pool> {
-    let mut pools: Vec<(usize, Pool)> = Vec::new();
-    for (home, &count) in residents.housed() {
-        let cell = home.address.cell;
-        if count <= 0.0 || !buildings.on_lots().contains_key(&cell) {
-            continue;
-        }
-        if pools.last().is_none_or(|(last, _)| *last != cell) {
-            let at = Some((cell % width, cell / width));
-            let residents = [0.0; 3];
-            pools.push((cell, Pool { at, residents }));
-        }
-        if let Some((_, pool)) = pools.last_mut() {
-            pool.residents[home.band as usize] += count;
-        }
-    }
-    pools.into_iter().map(|(_, pool)| pool).collect()
+/// The column and row of a cell.
+fn place_in(width: usize) -> impl Fn(usize) -> (usize, usize) {
+    move |cell| (cell % width, cell / width)
 }
 
 fn add_loads(loads: &mut [f64], others: &[f64]) {

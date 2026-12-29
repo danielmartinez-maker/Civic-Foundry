@@ -8,8 +8,8 @@ use prism_domain::js_math::round;
 use prism_world::js_math::clamp01;
 
 use crate::homes::{BANDS, Band, Tenure};
-use crate::households::{HouseholdKind, Households, KINDS, Members, arriving_shares, members};
-use crate::residents::Residents;
+use crate::people::Ages;
+use crate::households::{HouseholdKind, Households, KINDS, arriving_shares, usual_members};
 
 /// Shares and multipliers are rounded to this part.
 const PARTS: f64 = 10_000.0;
@@ -120,8 +120,8 @@ impl BandHabits {
 /// Share of the people in a household who cannot walk far, before it is brought in
 /// line with `REDUCED_MOBILITY`.
 fn reduced_share(kind: HouseholdKind) -> f64 {
-    let people = members(kind);
-    let Members {
+    let people = usual_members(kind);
+    let Ages {
         children,
         youths,
         adults,
@@ -175,9 +175,9 @@ pub(crate) struct Demand {
 }
 
 impl Demand {
-    pub fn of(residents: &Residents, households: &Households) -> Self {
+    pub fn of(households: &Households) -> Self {
         let bands = BANDS.map(BandHabits::of);
-        let (mixes, city_mix) = mixes(residents);
+        let (mixes, city_mix) = mixes(households);
         Self {
             buildings: buildings(households, &bands),
             bands,
@@ -297,17 +297,19 @@ fn buildings(households: &Households, bands: &[BandHabits; 3]) -> BTreeMap<usize
     }
     let mut groups: Vec<_> = households.groups().collect();
     // Only the order within a building matters.
-    groups.sort_by_key(|(home, kind, _)| {
+    groups.sort_by_key(|it| {
+        let home = it.home;
         (
             home.address.cell,
             home.band,
-            *kind,
+            it.kind,
             owner_first(home.tenure),
         )
     });
     let mut all: BTreeMap<usize, Trips> = BTreeMap::new();
-    for (home, kind, count) in groups {
-        let people = count * members(kind).count();
+    for group in groups {
+        let (home, kind) = (group.home, group.kind);
+        let people = group.people.count();
         if people.is_nan() || people <= 0.0 {
             continue;
         }
@@ -339,8 +341,8 @@ fn buildings(households: &Households, bands: &[BandHabits; 3]) -> BTreeMap<usize
         .collect()
 }
 
-fn mixes(residents: &Residents) -> (BTreeMap<usize, [f64; 3]>, [f64; 3]) {
-    let mut homes: Vec<_> = residents.housed().iter().collect();
+fn mixes(households: &Households) -> (BTreeMap<usize, [f64; 3]>, [f64; 3]) {
+    let mut homes: Vec<_> = households.housed().iter().collect();
     homes.sort_by_key(|(home, _)| (home.address, home.band, owner_first(home.tenure)));
     let mut by_building: BTreeMap<usize, [f64; 3]> = BTreeMap::new();
     let mut city = [0.0; 3];

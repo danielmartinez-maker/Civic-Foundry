@@ -4,7 +4,6 @@ use prism_domain::flu::Distance;
 
 use super::City;
 use crate::flu::{self, Flu, FluReport, Household};
-use crate::households::members;
 
 impl City {
     pub fn flu(&self) -> &Flu {
@@ -73,12 +72,12 @@ impl City {
     /// In the order of their cells.
     fn flu_homes(&self) -> Vec<Household> {
         let mut homes = vec![Household::default(); self.world.terrain().elevation.len()];
-        for (home, kind, households) in self.households.groups() {
-            let who = members(kind);
-            let home = &mut homes[home.address.cell];
-            home.people += households * who.count();
-            home.workers += households * (who.youths + who.adults);
-            home.pupils += households * who.children;
+        for group in self.households.groups() {
+            let who = group.people;
+            let home = &mut homes[group.home.address.cell];
+            home.people += who.count();
+            home.workers += who.youths + who.adults;
+            home.pupils += who.children;
         }
         let homes = homes.into_iter().enumerate();
         let homes = homes.filter(|(_, home)| home.people > 0.0);
