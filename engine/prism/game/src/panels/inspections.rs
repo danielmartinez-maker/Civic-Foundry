@@ -50,6 +50,11 @@ pub fn status(city: &City) -> String {
     let least = whole(least_condition(plan.strictness()));
     let verb = if bad == 1 { "is" } else { "are" };
     let mut text = format!("{bad} of {all} buildings {verb} in a condition below {least}%.");
+    let abandoned = city.abandoned().len();
+    if abandoned > 0 {
+        let buildings = plural(abandoned, "building is", "buildings are");
+        text += &format!(" {buildings} abandoned.");
+    }
     if plan.visits() == Visits::None {
         text += &format!(
             " Inspectors could make owners repair them. They cost from {} each month.",

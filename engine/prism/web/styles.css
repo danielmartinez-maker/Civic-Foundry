@@ -1311,6 +1311,10 @@ kbd {
   --tile: var(--zone-r);
 }
 
+.tool-tile[data-tool="zone-apartments"] {
+  --tile: #7fe0b0;
+}
+
 .tool-tile[data-tool="zone-commercial"] {
   --tile: var(--zone-c);
 }

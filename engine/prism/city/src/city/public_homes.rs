@@ -4,7 +4,7 @@ use super::City;
 use crate::building_types::{DEFINITIONS, Definition};
 use crate::buildings::LotBuilding;
 use crate::public_homes::{CONSTRUCTION, HomesRefusal, Plan, PublicHomes, upkeep};
-use crate::zones::ZoneKind;
+use crate::zones::{ZoneKind, Zoning};
 use prism_domain::buildings::{LotBuildingStatus, ProjectTerms};
 
 impl City {
@@ -17,7 +17,7 @@ impl City {
         let mut parcels = self.plots.at(cell).iter();
         let lots = parcels.find_map(|&position| {
             let parcel = &self.parcels.list_parcels()[position];
-            let zone = ZoneKind::from_name(&parcel.zoning_district_id);
+            let zone = Zoning::of_parcels(&parcel.zoning_district_id).map(Zoning::kind);
             let lots = self.plots.lots_of(position);
             let first = lots.first()?;
             let is_for_homes = zone == Some(ZoneKind::Residential) && zone == Some(first.zone);
@@ -241,15 +241,19 @@ mod tests {
         let before = city.population();
         let plan = city.public_home_plans(lot).unwrap()[0];
         city.build_public_homes(lot, plan.definition.id).unwrap();
-        for _ in 0..8 {
+        for month in 0.. {
             let waiting = city.households().homeless();
+            if waiting < homeless / 2.0 {
+                break;
+            }
+            assert!(month < 8, "{waiting} of {homeless} still wait");
             months(&mut city, 1);
             // Others can get homes that are too small for those who wait.
             let still_wait = city.households().homeless() >= f64::max(1.0, waiting);
             let came_first = still_wait && city.population() > before + 1.0;
             assert!(!came_first, "others came first");
         }
-        assert!(city.households().homeless() < homeless / 2.0);
+        // They got homes, and did not just leave.
         assert!(city.population() >= before - 1.0);
     }
 

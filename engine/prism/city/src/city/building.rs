@@ -24,7 +24,7 @@ use crate::property::displacement::{Block, Eviction};
 use crate::property::permits::{Procedure, Stage};
 use crate::redevelopment::{self, Home, HousingStock, Redevelopment};
 use crate::residents::{Affordability, Moves};
-use crate::zones::ZoneKind;
+use crate::zones::{ZoneKind, Zoning};
 
 /// Nobody builds in a zone that is less wanted than this.
 const LEAST_DEMAND: f64 = 0.05;
@@ -137,6 +137,7 @@ impl City {
         let procedure = Procedure {
             has_hearing: self.hearings.are_held(),
             has_deadline: self.deadlines.are_set(),
+            is_dense: self.plots.lot_at(award.cell).is_some_and(|it| it.is_dense),
         };
         let known = property.permits.filed();
         let permits = &mut property.permits;
@@ -257,9 +258,10 @@ impl City {
         let mut places = Vec::new();
         for &position in self.plots.in_order() {
             let parcel = &self.parcels.list_parcels()[position];
-            let Some(zone) = ZoneKind::from_name(&parcel.zoning_district_id) else {
+            let Some(zoning) = Zoning::of_parcels(&parcel.zoning_district_id) else {
                 continue;
             };
+            let zone = zoning.kind();
             let lots = self.plots.lots_of(position);
             let Some(lot) = lots.first().filter(|lot| lot.zone == zone) else {
                 continue;
@@ -276,7 +278,7 @@ impl City {
                 .iter()
                 .map(|project| Typology::of(project.definition))
                 .collect();
-            for candidate in drafts.of(position, &self.parcels, zone, &typologies)? {
+            for candidate in drafts.of(position, &self.parcels, zoning, &typologies)? {
                 let like = typologies
                     .iter()
                     .position(|typology| typology.id == candidate.typology_id)

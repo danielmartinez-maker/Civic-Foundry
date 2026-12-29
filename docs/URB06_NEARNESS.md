@@ -15,6 +15,7 @@ Homes are worth more near jobs, and shops and factories near people. Until now, 
 - The sum is divided by all jobs of the city, so 40% means that the jobs nearby are worth 40% of all. The same goes for residents. Between the middles of blocks, the share changes evenly.
 - A fifth of the blocks is measured in each round, all of them in a month. The first time, all are measured at once.
 - A lot is as easy to get to as the whole city, plus the share here, minus the share where most people live (for jobs) or work (for people). So the average stays as it was, and small towns, where everything is near, change little.
+- Where many jobs are near, a home is easy to get to however slow journeys elsewhere are: 500 of them make it 50%, and 2,000 make it 80%. For shops and factories, it takes twice as many people. So jams in one part of a large city no longer keep another from growing.
 - That number is one part of the land value, the rent, how dense the city lets people build, and how much families like a home.
 
 ## What stays as it was

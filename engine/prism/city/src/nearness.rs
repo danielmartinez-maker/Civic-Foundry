@@ -12,7 +12,7 @@ use prism_world::js_math::clamp01;
 use crate::coverage::Streets;
 
 /// How many cells wide a block is.
-const BLOCK: usize = 8;
+pub(crate) const BLOCK: usize = 8;
 /// In how many rounds all blocks are measured.
 const TURNS: usize = 5;
 /// What takes this long to get to, in ticks, is not near at all.

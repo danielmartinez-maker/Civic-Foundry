@@ -139,6 +139,19 @@ What was measured is in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
 
 - **First slice:** the share of all jobs and residents near each block of 8 × 8 cells changes prices, density and what families like, in place of one number for all lots. It is added to that number and does not replace it, as only journeys know about transit and walking. See [Nearness](../../URB06_NEARNESS.md).
 
+- **Second slice:** a zone for apartments (`R5`), also over houses. Many jobs or people nearby now count by themselves, so the average quality of all journeys no longer keeps large cities low. `MU4` and `MU8` wait until households and firms can share a building, which touches what Phase 4 changes. See [Apartments](../../URB06_APARTMENTS.md).
+
+- **Third slice:** prices, projects and firms use the services, power and water measured at a place, and firms open where people can get to. Averages of the city are left for demand, for how many can go to work (Phase 4 changes that part) and for opinion. See [Services and supplies by place](../../URB06_LOCAL_CONDITIONS.md).
+
+- **Fourth slice:** owners give up empty buildings that nobody wants, and others take them over when they are cheap and in demand. There is no separate level of a building: renovation, replacement and rents by condition already do that, and now depend on the place. See [Abandoned buildings](../../URB06_ABANDONED.md).
+
+- **Fifth slice:** street noise, abandoned neighbors and the prices of homes sold nearby change what land is worth. Dirt in the ground and in water moves to Phase 8, where pipes and sewage become networks. See [Noise, neighbors and sales nearby](../../URB06_SURROUNDINGS.md).
+
+- **Moved to other phases:**
+  - Demand as measured need, and `MU4` and `MU8`, go to Phase 9. Shops and factories get real customers and orders there, and households and firms can share a building once Phase 4 is done. Until then demand stays the score that it was, and decides how much is built in the whole city but not where.
+  - `person_accessibility` and `freight_accessibility` still say how good journeys are in the whole city, and are the base that nearness changes. Phase 5 measures journeys by place and replaces them.
+  - Dirt in the ground and in water goes to Phase 8.
+
 ### Phase 7 — CIV-06: Capacity-conserving services, deathcare, secondary education
 
 **Goal:** Coverage is assignment with decremented capacity; deathcare and high schools exist; fleet size is a player lever.

@@ -717,6 +717,18 @@ The college in `Training` has a fee. `City` works out who still wants to come, a
 
 `Nearness` in `engine/prism/city/src/nearness.rs` owns what share of all jobs and residents is near each block of the map. `City::lot_conditions` is the only one that turns it into prices, through `City::way_there`. See [Nearness](URB06_NEARNESS.md).
 
+## Services and supplies by place (URB-06)
+
+`City::services_at` and `City::supplies_at` in `engine/prism/city/src/city/local.rs` are how prices, projects and firms ask what a place gets. They own nothing: they read what services and utilities measured. See [Services and supplies by place](URB06_LOCAL_CONDITIONS.md).
+
+## Abandoned buildings (URB-06)
+
+`City::run_land_market` sets and clears the status `Abandoned` of a building, and `City::abandoned` lists those buildings. Homes and firms only read it. See [Abandoned buildings](URB06_ABANDONED.md).
+
+## Noise, neighbors and sales nearby (URB-06)
+
+`City::surroundings` reads street noise, abandoned buildings and the sales of `HomeMarket`, and says what they do to a place. It owns nothing. See [Noise, neighbors and sales nearby](URB06_SURROUNDINGS.md).
+
 ## Early warning of the flu (HLT-06)
 
 `Flu` in `engine/prism/city/src/flu.rs` also owns whether a laboratory looks for the flu. See [Early warning](HLT06_EARLY_WARNING.md).

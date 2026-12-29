@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
+use super::local::Around;
 use super::nearness::Usual;
+use super::surroundings::Surroundings;
 use super::{City, PlaceRefusal};
 use crate::air::Air;
 use crate::festivals::{Draw, audience};
@@ -21,6 +23,8 @@ pub struct Leisure {
     pub heritage: HeritageAccess,
     pub air: Air,
     pub nearness: Usual,
+    pub around: Around,
+    pub surroundings: Surroundings,
 }
 
 impl City {
@@ -42,6 +46,8 @@ impl City {
             heritage: self.heritage_access(),
             air: self.air(),
             nearness: self.usual_nearness(),
+            around: self.around(),
+            surroundings: self.surroundings(),
         }
     }
 

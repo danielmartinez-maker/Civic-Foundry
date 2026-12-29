@@ -15,7 +15,7 @@ use prism_domain::math::hypot;
 use serde::Serialize;
 
 use crate::uses::ByUse;
-use crate::zones::ZoneKind;
+use crate::zones::Zoning;
 
 const EPSILON: f64 = 1e-9;
 const STORY_METERS: f64 = 3.2;
@@ -157,11 +157,12 @@ impl District {
         DISTRICTS.iter().find(|district| district.id == id)
     }
 
-    pub fn of(zone: ZoneKind) -> &'static Self {
-        let id = match zone {
-            ZoneKind::Residential => "R2",
-            ZoneKind::Commercial => "C6",
-            ZoneKind::Industrial => "IND",
+    pub fn of(zoning: Zoning) -> &'static Self {
+        let id = match zoning {
+            Zoning::Residential => "R2",
+            Zoning::Apartments => "R5",
+            Zoning::Commercial => "C6",
+            Zoning::Industrial => "IND",
         };
         Self::by_id(id).expect("the district exists")
     }

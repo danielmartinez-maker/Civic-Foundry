@@ -175,7 +175,7 @@ impl City {
                     (_, ..=35) => ZoneKind::Commercial,
                     _ => ZoneKind::Industrial,
                 };
-                if city.do_paint_zone(&[(x.into(), y.into())], zone)? == 0 {
+                if city.do_paint_zone(&[(x.into(), y.into())], zone.into())? == 0 {
                     return Err(("no zone at", x, y).into());
                 }
             }

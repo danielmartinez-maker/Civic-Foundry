@@ -69,7 +69,7 @@ pub fn build(blocks: usize) -> City {
             3 => ZoneKind::Industrial,
             _ => ZoneKind::Residential,
         };
-        let _ = tools::paint_area(&mut city, zone, [at(x, y), at(x + 2, y + 2)]);
+        let _ = tools::paint_area(&mut city, zone.into(), [at(x, y), at(x + 2, y + 2)]);
     }
     let stops: Vec<_> = city.transit().stops().keys().copied().collect();
     for stops in stops.chunks(8) {

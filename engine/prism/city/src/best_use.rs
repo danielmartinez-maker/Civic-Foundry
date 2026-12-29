@@ -16,7 +16,7 @@ use crate::building_types::{TYPOLOGIES, Typology};
 use crate::property::land::LandMarket;
 use crate::renovation::LEAST_RETURN;
 use crate::wear::rent_factor;
-use crate::zones::ZoneKind;
+use crate::zones::Zoning;
 use crate::zoning_rules::{District, Envelope};
 
 /// Fees for permits and plans, as a share of what construction costs.
@@ -274,13 +274,13 @@ impl<'a> Assembler<'a> {
         let (Some(parcel), Some(owner)) = (parcels.get_parcel(seed), land.owner_of(seed)) else {
             return Ok(None);
         };
-        let Some(zone) = ZoneKind::from_name(&parcel.zoning_district_id) else {
+        let Some(zoning) = Zoning::of_parcels(&parcel.zoning_district_id) else {
             return Ok(None);
         };
         if expected_return < LEAST_RETURN {
             return Ok(None);
         }
-        let district = District::of(zone);
+        let district = District::of(zoning);
 
         if !self.blocks.contains_key(&parcel.block_id) {
             let block = parcels.block(&parcel.block_id)?;
@@ -446,6 +446,7 @@ mod tests {
     use super::*;
     use crate::city::City;
     use crate::roads::RoadKind;
+    use crate::zones::{ZoneKind, Zoning};
 
     /// Trying to join parcels in their block alone must say the same as in the whole city.
     #[test]
@@ -469,7 +470,10 @@ mod tests {
         for (x, kind) in [(2, ZoneKind::Residential), (6, ZoneKind::Commercial)] {
             let cells = (x..x + 3).flat_map(|x| (1..9).map(move |y| (f64::from(x), f64::from(y))));
             let cells: Vec<_> = cells.collect();
-            assert!(city.paint_zone(&cells, kind).is_ok_and(|count| count > 0));
+            assert!(
+                city.paint_zone(&cells, kind.into())
+                    .is_ok_and(|count| count > 0)
+            );
         }
 
         // Only land with an owner can be joined, and it gets one with its first building.
@@ -482,8 +486,8 @@ mod tests {
         let mut assembler = Assembler::new(whole, &city.property().land, &[]);
         let (mut joined, mut refused) = (0, 0);
         for parcel in whole.list_parcels() {
-            let zone = ZoneKind::from_name(&parcel.zoning_district_id).unwrap();
-            let district = District::of(zone);
+            let zoning = Zoning::of_parcels(&parcel.zoning_district_id).unwrap();
+            let district = District::of(zoning);
             let block = whole.block(&parcel.block_id).ok().unwrap();
             assert_eq!(
                 block.adjacent_parcel_ids(&parcel.id),

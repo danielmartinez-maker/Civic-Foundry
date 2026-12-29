@@ -45,7 +45,7 @@ mod tests {
     use crate::city::Cleared;
     use crate::parks::ParkKind;
     use crate::shelters::{monthly_cost, staff};
-    use crate::zones::ZoneKind;
+    use crate::zones::{ZoneKind, Zoning};
 
     const AT: (f64, f64) = (51.0, 38.0);
 
@@ -161,10 +161,11 @@ mod tests {
         end_month(&mut city);
         let homeless = city.households().homeless();
         for _ in 0..4 {
-            let before = city.population();
+            let born = |city: &City| city.households().summary().life_cycle.births;
+            let before = city.population() - born(&city);
             end_month(&mut city);
             assert!(
-                city.population() <= before + 0.5,
+                city.population() - born(&city) <= before + 0.5,
                 "newcomers without a home"
             );
         }
@@ -248,12 +249,12 @@ mod tests {
         assert_eq!(city.place_shelter(x, y), Err(PlaceRefusal::Occupied));
         assert_eq!(city.place_shelter(-1.0, y), Err(PlaceRefusal::Unbuildable));
         assert!(before == save(&city));
-        assert!(!city.can_be_zoned(cell));
+        assert!(!city.can_be_zoned(cell, Zoning::Residential));
         assert!(city.place_park(ParkKind::PocketPark, x, y).is_err());
         assert!(city.place_library(x, y).is_err());
 
         assert_eq!(city.tear_down(cell), Ok(Cleared::Shelter));
-        assert!(city.can_be_zoned(cell));
+        assert!(city.can_be_zoned(cell, Zoning::Residential));
         assert!(city.saved().city.shelters.is_none());
         let cash = city.treasury.balance();
         city.treasury.try_debit(cash - 10.0, "Test".into()).unwrap();

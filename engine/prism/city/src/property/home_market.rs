@@ -186,6 +186,13 @@ impl HomeMarket {
         listing.map_or(1.0, |listing| listing.rent_premium as f64 / WHOLE)
     }
 
+    /// The cells where homes were sold lately, and for how much of what they should cost. The
+    /// oldest first.
+    pub fn paid(&self) -> impl Iterator<Item = (usize, f64)> {
+        let sales = self.comparables.iter();
+        sales.map(|sale| (sale.address.cell, sale.price as f64 / sale.appraisal as f64))
+    }
+
     /// See `asking_price`. `None` before the first month of a building.
     pub fn asking(&self, address: Address, worth: f64) -> Option<Asking> {
         let listing = self.listings.get(&address)?;

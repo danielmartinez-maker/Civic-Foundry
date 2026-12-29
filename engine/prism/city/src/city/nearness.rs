@@ -3,11 +3,15 @@
 use prism_world::js_math::clamp01;
 
 use super::City;
-use super::libraries::Leisure;
 use super::tick::TICKS_PER_ROUND;
 use crate::lots::Lot;
 use crate::nearness::{Crowd, Nearness};
 use crate::zones::ZoneKind;
+
+/// With this many jobs nearby, homes are halfway to being in a center.
+const MANY_JOBS: f64 = 500.0;
+/// The same with people for shops and factories.
+const MANY_PEOPLE: f64 = 1_000.0;
 
 /// How near jobs are to most homes, and people to most workplaces. Shares are as in
 /// [`Nearness`], and none if there are no homes or workplaces.
@@ -15,6 +19,9 @@ use crate::zones::ZoneKind;
 pub struct Usual {
     pub jobs: Option<f64>,
     pub people: Option<f64>,
+    /// How many there are in the whole city.
+    pub all_jobs: f64,
+    pub all_people: f64,
 }
 
 impl City {
@@ -48,23 +55,41 @@ impl City {
             });
             (count > 0.0).then(|| sum / count)
         };
+        let all = |crowd: &Crowd| crowd.iter().fold(0.0, |sum, it| sum + it.1);
+        let (jobs, people) = (self.jobs_by_cell(), self.residents_by_cell());
+        let (all_jobs, all_people) = (all(&jobs), all(&people));
         Usual {
-            jobs: average(self.residents_by_cell(), &|cell| self.nearness.jobs(cell)),
-            people: average(self.jobs_by_cell(), &|cell| self.nearness.people(cell)),
+            jobs: average(people, &|cell| self.nearness.jobs(cell)),
+            people: average(jobs, &|cell| self.nearness.people(cell)),
+            all_jobs,
+            all_people,
         }
     }
 
     /// How well people get to a lot, from 0 to 1. `everywhere` is how well they get around in
-    /// the whole city. Homes are better off near jobs, and firms near people.
-    pub fn way_there(&self, lot: &Lot, everywhere: f64, leisure: &Leisure) -> f64 {
-        let (here, usual) = match lot.zone {
-            ZoneKind::Residential => (self.nearness.jobs(lot.cell), leisure.nearness.jobs),
-            ZoneKind::Commercial | ZoneKind::Industrial => {
-                (self.nearness.people(lot.cell), leisure.nearness.people)
-            }
+    /// the whole city. Homes are better off near jobs, and firms near people. Where there are
+    /// many of them, it does not matter that journeys elsewhere are slow.
+    pub fn way_there(&self, lot: &Lot, everywhere: f64, usual: &Usual) -> f64 {
+        let (here, usual, all, many) = match lot.zone {
+            ZoneKind::Residential => (
+                self.nearness.jobs(lot.cell),
+                usual.jobs,
+                usual.all_jobs,
+                MANY_JOBS,
+            ),
+            ZoneKind::Commercial | ZoneKind::Industrial => (
+                self.nearness.people(lot.cell),
+                usual.people,
+                usual.all_people,
+                MANY_PEOPLE,
+            ),
         };
-        let better = here.zip(usual).map_or(0.0, |(here, usual)| here - usual);
-        clamp01(everywhere + better)
+        let Some((here, usual)) = here.zip(usual) else {
+            return clamp01(everywhere);
+        };
+        let nearby = here * all;
+        let center = nearby / (nearby + many);
+        clamp01(f64::max(everywhere + here - usual, center))
     }
 }
 
@@ -85,7 +110,8 @@ mod tests {
     fn the_next_round_measures_everything_and_saves_keep_it() {
         let mut city = City::living().ok().unwrap();
         city.nearness = Nearness::new(city.world.terrain().grid);
-        assert_eq!(city.usual_nearness(), Usual::default());
+        let usual = city.usual_nearness();
+        assert_eq!((usual.jobs, usual.people), (None, None));
         while city.nearness().saved().is_none() {
             city.step().unwrap();
         }
@@ -106,7 +132,7 @@ mod tests {
             let lots = city.plots.lots().iter().copied();
             let lots = lots.map(|lot| Lot { zone, ..lot });
             let mut lots: Vec<_> = lots
-                .map(|lot| (city.way_there(&lot, 0.5, &leisure), lot))
+                .map(|lot| (city.way_there(&lot, 0.5, &usual), lot))
                 .collect();
             lots.sort_by(|a, b| a.0.total_cmp(&b.0));
             let [(far, there), (near, here)] = [lots[0], lots[lots.len() - 1]];
@@ -122,6 +148,18 @@ mod tests {
             assert!(near.land_value_multiplier > far.land_value_multiplier);
             assert!(near.market_rent_multiplier > far.market_rent_multiplier);
         }
+    }
+
+    #[test]
+    fn centers_are_easy_to_get_to_even_if_journeys_are_slow() {
+        let city = played(400);
+        let mut leisure = city.leisure();
+        let mut lots = city.plots.lots().iter();
+        let home = lots.find(|it| it.zone == ZoneKind::Residential).unwrap();
+        let small = city.way_there(home, 0.01, &leisure.nearness);
+        leisure.nearness.all_jobs = 10_000.0;
+        let large = city.way_there(home, 0.01, &leisure.nearness);
+        assert!(small < 0.4 && large > 0.8, "{small} {large}");
     }
 
     #[test]

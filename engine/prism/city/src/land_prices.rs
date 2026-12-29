@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use crate::air::LOSS;
 use crate::building_types::Intensity;
+use crate::lots::Lot;
 use crate::policy::Policy;
 use crate::roads::RoadKind;
 use crate::zones::ZoneKind;
@@ -50,6 +51,10 @@ const LIBRARY_GAIN: f64 = 0.12;
 const HERITAGE_GAIN: f64 = 0.1;
 /// What the best name of a district is worth. The worst takes as much away.
 const NAME_GAIN: f64 = 0.3;
+/// What the loudest streets take from the quality of a neighborhood with homes.
+const NOISE_LOSS: f64 = 0.2;
+/// What abandoned buildings all around take from it.
+const BLIGHT_LOSS: f64 = 0.4;
 
 /// What a lot is like. Accessibilities, qualities and the ratio go from 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -65,13 +70,15 @@ pub struct LotConditions {
     pub construction_cost_index: f64,
     #[serde(rename = "zoningMaxIntensity")]
     pub max_intensity: Intensity,
+    /// How many times as much as usual people paid for homes nearby.
+    pub paid_nearby: f64,
 }
 
 impl LotConditions {
     /// `road` is what the lot faces. `utility_ratio` is zero without a power station
     /// or a water plant.
     pub fn of(
-        zone: ZoneKind,
+        lot: &Lot,
         road: Option<RoadKind>,
         person_accessibility: f64,
         freight_accessibility: f64,
@@ -92,6 +99,12 @@ impl LotConditions {
         } else {
             Intensity::Low
         };
+        // Only zones and policies let homes be larger than a row of houses.
+        let base = match (lot.zone, lot.is_dense) {
+            (_, true) => Intensity::High,
+            (ZoneKind::Residential, false) => base.min(Intensity::Medium),
+            _ => base,
+        };
         let cost_index = 1.0 + (1.0 - utility_ratio) * 0.2 + (1.0 - service_quality) * 0.1;
         Self {
             road_bonus,
@@ -101,7 +114,8 @@ impl LotConditions {
             neighborhood_quality: clamp01(service_quality * 0.7 + person_accessibility * 0.3),
             utility_ratio,
             construction_cost_index: clamp(cost_index, 0.85, 1.5),
-            max_intensity: policy.max_intensity(zone, base),
+            max_intensity: policy.max_intensity(lot.zone, base),
+            paid_nearby: 1.0,
         }
     }
 
@@ -120,6 +134,24 @@ impl LotConditions {
     /// The same lot in a district that people say this about, from -1 to 1.
     pub fn with_name(mut self, reputation: f64) -> Self {
         self.neighborhood_quality = clamp01(self.neighborhood_quality + reputation * NAME_GAIN);
+        self
+    }
+
+    /// The same lot beside streets that are so loud, from 0 to 1.
+    pub fn with_noise(mut self, noise: f64) -> Self {
+        self.neighborhood_quality = clamp01(self.neighborhood_quality - noise * NOISE_LOSS);
+        self
+    }
+
+    /// The same lot among abandoned buildings. `blight` is from 0 to 1.
+    pub fn with_blight(mut self, blight: f64) -> Self {
+        self.neighborhood_quality = clamp01(self.neighborhood_quality - blight * BLIGHT_LOSS);
+        self
+    }
+
+    /// The same lot where people paid so many times as much as usual for homes.
+    pub fn with_sales(mut self, paid: f64) -> Self {
+        self.paid_nearby = paid;
         self
     }
 
@@ -252,7 +284,7 @@ impl LandPrices {
             market_rent_multiplier: clamp(market.rent_index * clamp(rent, 0.65, 1.35), 0.5, 2.0),
             market_vacancy_rate: clamp(market.vacancy_rate + drawbacks - strengths, 0.03, 0.35),
             land_value_multiplier: clamp(
-                market.land_value_index * clamp(land, 0.6, 1.45),
+                market.land_value_index * clamp(land, 0.6, 1.45) * lot.paid_nearby,
                 0.4,
                 2.0,
             ),

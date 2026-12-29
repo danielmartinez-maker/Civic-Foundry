@@ -11,7 +11,9 @@ use prism_world::js_math::{clamp, max, min};
 use serde::Serialize;
 
 use super::City;
+use super::abandonment::{is_abandoned, is_hopeless, price_left};
 use super::libraries::Leisure;
+use super::surroundings::Surroundings;
 use crate::best_use::{
     Assembler, Assembly, BestUse, Place, Prospect, Strategy, rent_per_m2, share, usual_rent, value,
 };
@@ -25,7 +27,7 @@ use crate::lots::{CELL_METERS, Lot, lot_id};
 use crate::projects::{Project, usual_land_value};
 use crate::renovation::{self, GUT, LIGHT, MAJOR, Quote};
 use crate::wear::{self, Care};
-use crate::zones::ZoneKind;
+use crate::zones::{ZoneKind, Zoning};
 use crate::zoning_rules::{District, Envelope, provided_parking, required_parking};
 
 /// Added to the risk of a renovation if the building is for something else after it.
@@ -43,6 +45,9 @@ pub struct RenewalReport {
     pub holdings_revalued: usize,
     pub assembly_candidates: usize,
     pub renovations_started: usize,
+    /// How often owners gave up a building, and how often somebody took one over.
+    pub given_up: usize,
+    pub taken_over: usize,
     pub conversions_started: usize,
     pub renovations_completed: usize,
     pub holdings_registered: usize,
@@ -60,6 +65,8 @@ struct Tenancy {
     /// takes off the rents.
     unpaid: f64,
     is_empty: bool,
+    /// Whether nobody lives there or no firm is open. One may still want to open there.
+    is_unused: bool,
     is_protected: bool,
     /// The lot of the building in the market. None if it is not there.
     lot: Option<Lot>,
@@ -113,6 +120,7 @@ impl City {
         self.settle_buildings();
         let tenancies = self.tenancies()?;
         let service_stress = self.service_stress();
+        let surroundings = self.surroundings();
         let has_money = self.can_rebuild();
         let mut aged = 0;
         for (position, tenancy) in tenancies.into_iter().enumerate() {
@@ -128,7 +136,11 @@ impl City {
                 continue;
             }
             let paying = tenancy.occupancy - tenancy.unpaid;
-            let paid = clamp(0.4 + 0.6 * paying, 0.0, 1.0);
+            let paid = if is_abandoned(building) {
+                0.0
+            } else {
+                clamp(0.4 + 0.6 * paying, 0.0, 1.0)
+            };
             let cost = wear::maintenance_cost(building, typology);
             let help = if tenancy.is_protected && has_money {
                 cost * CITY_PART
@@ -139,7 +151,7 @@ impl City {
             let care = Care {
                 maintenance: cost * paid + help,
                 occupancy: tenancy.occupancy,
-                environmental_stress: self.environmental_stress(building),
+                environmental_stress: self.environmental_stress(building, &surroundings),
                 service_stress,
             };
             let lifecycle = wear::age(building, typology, &care);
@@ -171,6 +183,7 @@ impl City {
         }
         let mut reports = Vec::new();
         let mut changes = Vec::new();
+        let mut given_up = Vec::new();
         let mut assemblies = 0;
         let standing = self.buildings.standing();
         let mut assembler = Assembler::new(&self.parcels, &self.property.land, standing);
@@ -179,7 +192,8 @@ impl City {
                 .project
                 .as_ref()
                 .is_none_or(|project| project.phase == ProjectPhase::None);
-            if building.status != BuildingStatus::Occupied || !is_idle {
+            let is_given_up = is_abandoned(building);
+            if building.status != BuildingStatus::Occupied && !is_given_up || !is_idle {
                 continue;
             }
             let Some(typology) = Typology::by_id(&building.typology_id) else {
@@ -191,10 +205,21 @@ impl City {
             let state = &building.lifecycle;
             let (condition, backlog) = (state.condition, state.maintenance_backlog);
             let worth = value(building, typology, &place, condition, backlog);
-            let renovation = best_renovation(building, typology, &place, worth, tenancy.is_empty);
+            let price = if is_given_up {
+                worth * price_left(building)
+            } else {
+                worth
+            };
+            let is_wanted = self.are_wanted(typology);
             let is_public = tenancy
                 .lot
                 .is_some_and(|it| self.public_homes.is_at(it.cell));
+            let is_kept = !tenancy.is_unused || is_public || tenancy.is_protected;
+            // The owner does not pay for work any more if nobody came for years.
+            let is_lost = !is_wanted && (is_given_up || !is_kept && is_hopeless(building));
+            let is_empty = tenancy.is_empty || is_given_up;
+            let renovation =
+                best_renovation(building, typology, &place, price, is_empty).filter(|_| !is_lost);
             let conversion = if tenancy.is_empty && !is_public && !tenancy.is_protected {
                 self.best_conversion(building, typology, &place, worth)?
             } else {
@@ -216,19 +241,27 @@ impl City {
                 let prospect = joining(assembly, worth, typology);
                 prospects.push((Strategy::Assemble, prospect));
             }
-            let report = BestUse::of(building, worth, &prospects);
+            let report = BestUse::of(building, price, &prospects);
             let change = match report.best_strategy {
                 Some(Strategy::Renovate) => renovation,
                 Some(Strategy::Convert) => conversion,
                 // Developers replace buildings, and nobody joins parcels yet.
                 _ => None,
             };
+            if is_lost && !is_given_up && change.is_none() {
+                given_up.push(position);
+            }
             changes.extend(change.map(|change| (position, change)));
             reports.push(report);
         }
 
+        self.renewal.given_up += given_up.len();
+        for position in given_up {
+            self.buildings.standing_mut()[position].status = BuildingStatus::Abandoned;
+        }
         for (position, change) in changes {
             let building = &mut self.buildings.standing_mut()[position];
+            self.renewal.taken_over += usize::from(is_abandoned(building));
             change
                 .quote
                 .start(building, tick as f64, change.destination);
@@ -314,7 +347,8 @@ impl City {
     /// What a parcel would be worth without buildings.
     fn land_value(&self, parcel: &str, land_use: &LandUse) -> f64 {
         let parcel = self.parcels.get_parcel(parcel);
-        let zoned = parcel.and_then(|it| Some((it, ZoneKind::from_name(&it.zoning_district_id)?)));
+        let zoned =
+            parcel.and_then(|it| Some((it, Zoning::of_parcels(&it.zoning_district_id)?.kind())));
         let lot = parcel.and_then(|it| land_use.lots.get(&it.id));
         let (Some((parcel, zone)), Some(lot)) = (zoned, lot) else {
             return 0.0;
@@ -376,7 +410,7 @@ impl City {
         let Some(parcel) = id.and_then(|id| self.parcels.get_parcel(id)) else {
             return Ok(None);
         };
-        let Some(zone) = ZoneKind::from_name(&parcel.zoning_district_id) else {
+        let Some(zoning) = Zoning::of_parcels(&parcel.zoning_district_id) else {
             return Ok(None);
         };
         let rent = rent_per_m2(typology);
@@ -384,7 +418,7 @@ impl City {
         if rent <= 0.0 || suitability <= 0.0 {
             return Ok(None);
         }
-        let envelope = Envelope::of(parcel, &self.parcels, District::of(zone))?;
+        let envelope = Envelope::of(parcel, &self.parcels, District::of(zoning))?;
         let footprint = polygon_area(&building.footprint)?;
         let parking =
             provided_parking(envelope.parcel_area_m2, footprint, envelope.frontage_meters);
@@ -433,6 +467,12 @@ impl City {
         for firm in firms {
             workers.entry(firm.cell).or_insert(firm.filled_jobs);
         }
+        let open: HashSet<_> = self
+            .economy
+            .firms()
+            .filter(|firm| firm.is_open())
+            .map(|firm| firm.cell)
+            .collect();
         let ratio = |part: f64, whole: f64| {
             if whole > 0.0 {
                 share(part / whole)
@@ -459,6 +499,7 @@ impl City {
                     },
                     unpaid: 0.0,
                     is_empty: false,
+                    is_unused: false,
                     is_protected: false,
                     lot: None,
                 };
@@ -486,6 +527,12 @@ impl City {
                 }
             }
             Tenancy {
+                is_unused: room > 0.0
+                    && if is_home {
+                        is_empty
+                    } else {
+                        !cells.iter().any(|it| open.contains(it))
+                    },
                 occupancy: ratio(taken, room),
                 unpaid: ratio(unpaid, room),
                 is_empty,
@@ -570,7 +617,7 @@ impl City {
     }
 
     /// How much a building suffers from its surroundings, from 0 to 1.
-    fn environmental_stress(&self, building: &Building) -> f64 {
+    fn environmental_stress(&self, building: &Building, around: &Surroundings) -> f64 {
         let Some(cell) = self.cell_of(building) else {
             return 0.05;
         };
@@ -578,7 +625,7 @@ impl City {
         let flood = self.papers.map.last_flood.as_ref();
         let depth = flood.and_then(|flood| flood.depth_meters.get(cell));
         let depth = depth.copied().unwrap_or(0.0);
-        share(0.05 + 0.5 * risk + 0.25 * min(1.0, depth))
+        share(0.05 + 0.5 * risk + 0.25 * min(1.0, depth) + 0.2 * around.blight(cell))
     }
 }
 

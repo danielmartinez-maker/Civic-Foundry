@@ -26,6 +26,7 @@ use prism_city::services::DEPARTMENTS;
 use prism_city::shelters::BEDS;
 use prism_city::stadium;
 use prism_city::utilities::UtilityKind;
+use prism_city::zones::Zoning;
 use prism_domain::compat::city_save::{ByZone, SavedPolicy};
 use prism_domain::parking::CurbRule;
 use prism_domain::transit::TransitMode;
@@ -215,7 +216,9 @@ fn site(city: &City, random: &mut SeededRandom, cell: usize) -> Result<(f64, f64
     let is_free = |it: usize| {
         let mut sides = city.world.terrain().grid.sides(it);
         let is_road = |it: usize| city.roads().cells()[it].is_some();
-        city.can_be_zoned(it) && city.zones().cells()[it].is_none() && sides.any(is_road)
+        city.can_be_zoned(it, Zoning::Residential)
+            && city.zones().cells()[it].is_none()
+            && sides.any(is_road)
     };
     let at = if random.next_below(4) == 0 {
         cell

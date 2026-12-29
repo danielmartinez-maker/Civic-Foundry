@@ -25,7 +25,7 @@ use crate::kernel::{BuildingId, Store};
 use crate::lots::{CELL_METERS, Plots, lot_id};
 use crate::massing::{gross_area_by_use, legal_use_mix, shrink, split_by_use};
 use crate::uses::ByUse;
-use crate::zones::ZoneKind;
+use crate::zones::Zoning;
 use crate::zoning_rules::{District, Envelope, Plan, provided_parking};
 
 /// Buildings that share less are only neighbors, in square meters.
@@ -298,7 +298,7 @@ impl Buildings {
                 continue;
             };
             let parcel = &parcels.list_parcels()[position];
-            let Some(zone) = ZoneKind::from_name(&parcel.zoning_district_id) else {
+            let Some(zoning) = Zoning::of_parcels(&parcel.zoning_district_id) else {
                 continue;
             };
             let main = main_lots.entry(position).or_insert_with(|| {
@@ -324,7 +324,7 @@ impl Buildings {
             standing.push(match known.and_then(|position| before[position].take()) {
                 Some(known) => still_standing(known, building.status),
                 None => {
-                    let district = District::of(zone);
+                    let district = District::of(zoning);
                     let envelope = Envelope::of(parcel, parcels, district)?;
                     newly_standing(id, building, (cell, map_width), parcel, &envelope)?
                 }

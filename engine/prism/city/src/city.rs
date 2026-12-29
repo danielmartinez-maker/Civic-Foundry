@@ -160,6 +160,7 @@ pub use passes::{PlantView, SourceShare, Waterworks};
 pub use saving::watershed_name;
 use saving::{MapOrigin, Papers};
 
+pub mod abandonment;
 mod advertising;
 pub mod air;
 mod appeals;
@@ -206,6 +207,7 @@ mod inspections;
 mod justice;
 mod leaving;
 mod libraries;
+mod local;
 mod long_illness;
 pub mod minimum_wage;
 mod mobility;
@@ -255,6 +257,7 @@ mod street_trees;
 pub mod streets;
 mod stress;
 mod subsidies;
+mod surroundings;
 mod tariffs;
 mod tick;
 pub mod transit;
@@ -263,6 +266,7 @@ mod utility_board;
 mod visitors;
 mod water_charges;
 pub mod wealth;
+mod zoning;
 
 pub use renewal::RenewalReport;
 pub use transit::PlaceDepotRefusal;
@@ -1755,36 +1759,6 @@ impl City {
         self.roads.cells()[cell].is_some() && self.world.is_water(cell)
     }
 
-    /// Zones the cells where that is possible, and returns how many, counting
-    /// ones that already had this zone and cells listed twice.
-    fn do_paint_zone(
-        &mut self,
-        cells: &[(f64, f64)],
-        kind: ZoneKind,
-    ) -> Result<usize, SurveyRefusal> {
-        let cells: Vec<_> = cells
-            .iter()
-            .filter_map(|&(x, y)| self.world.buildable_cell(x, y))
-            .filter(|&cell| self.roads.cells()[cell].is_none() && !self.is_occupied(cell))
-            .collect();
-        if cells.is_empty() {
-            return Ok(0);
-        }
-        self.edit_land(|city| {
-            for &cell in &cells {
-                city.zones.paint(cell, kind);
-            }
-            Ok(cells.len())
-        })
-    }
-
-    /// Whether a zone can go on a cell, as far as parcels allow it.
-    pub fn can_be_zoned(&self, cell: usize) -> bool {
-        self.world.terrain().buildable[cell] != 0
-            && self.roads.cells()[cell].is_none()
-            && !self.is_occupied(cell)
-    }
-
     /// Bulldozes the road, building, park, hotel, stadium, college, library, shelter or zone at a cell of
     /// the map, whichever it has first.
     pub fn clear(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
@@ -1820,7 +1794,7 @@ impl City {
             if let Some(kind) = city.roads.remove(cell) {
                 Ok(Cleared::Road(kind))
             } else if let Some(kind) = city.zones.clear(cell) {
-                Ok(Cleared::Zone(kind))
+                Ok(Cleared::Zone(kind.kind()))
             } else {
                 Err(ClearRefusal::Nothing)
             }
@@ -2334,9 +2308,15 @@ impl City {
         let width = grid.width;
         let obstructions = &self.obstructions;
         let network = &self.network;
+        let localities = if Economy::asks_about_places(tick) {
+            self.localities(input.person_accessibility)
+        } else {
+            HashMap::new()
+        };
         let population = self.population();
         let households = &self.households;
         let around = economy::Surroundings {
+            localities: &localities,
             network: &self.network,
             groups: &self.road_groups,
             road_revision: self.roads.revision(),
@@ -2551,19 +2531,19 @@ impl City {
         person_accessibility: f64,
         leisure: &Leisure,
     ) -> LotConditions {
-        let has = |kind| self.utilities.list().iter().any(|it| it.kind == kind);
-        let has_utilities = has(UtilityKind::Power) && has(UtilityKind::Water);
+        let around = &leisure.surroundings;
+        // Noise disturbs people at home, and homes are all that was sold.
+        let (noise, paid) = match lot.zone {
+            ZoneKind::Residential => (around.noise(lot.cell), around.sales(lot.cell)),
+            ZoneKind::Commercial | ZoneKind::Industrial => (0.0, 1.0),
+        };
         LotConditions::of(
-            lot.zone,
+            lot,
             self.roads.cells()[lot.road],
-            self.way_there(lot, person_accessibility, leisure),
+            self.way_there(lot, person_accessibility, &leisure.nearness),
             self.conditions.freight_accessibility,
-            self.service_quality(lot.zone),
-            if has_utilities {
-                self.supply.ratio()
-            } else {
-                0.0
-            },
+            self.services_at(lot.cell, lot.zone, &leisure.around),
+            self.supplies_at(lot.cell, &leisure.around),
             &self.policy,
         )
         .with_parks(self.park_worth(lot, &leisure.parks))
@@ -2571,6 +2551,9 @@ impl City {
         .with_heritage(self.heritage_worth(lot, &leisure.heritage))
         .with_air(leisure.air.harm(lot.cell))
         .with_name(self.reputation_at(lot.cell))
+        .with_noise(noise)
+        .with_blight(around.blight(lot.cell))
+        .with_sales(paid)
         .with_code(self.code_cost())
     }
 

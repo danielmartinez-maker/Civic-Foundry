@@ -380,6 +380,7 @@ mod tests {
     use crate::city::{City, Cleared, PlaceRefusal};
     use crate::parks::ParkKind;
     use crate::utilities::UtilityKind;
+    use crate::zones::Zoning;
 
     fn living() -> City {
         City::living().map_err(|it| it.0).unwrap()
@@ -623,7 +624,7 @@ mod tests {
             (y - 2..=y + 2).all(|y| {
                 (x - 2..=x + 5).all(|x| {
                     let cell = y * grid.width + x;
-                    city.can_be_zoned(cell)
+                    city.can_be_zoned(cell, Zoning::Residential)
                 })
             })
         };
@@ -650,7 +651,7 @@ mod tests {
         let before = save(&city);
         let again = city.place_hotel(HotelKind::GrandHotel, x, y);
         assert_eq!(again, Err(PlaceRefusal::Occupied));
-        assert!(!city.can_be_zoned(at));
+        assert!(!city.can_be_zoned(at, Zoning::Residential));
         assert!(city.place_utility(UtilityKind::Power, x, y).is_err());
         assert!(before == save(&city));
         assert!(city.hotels().guests() > 0);

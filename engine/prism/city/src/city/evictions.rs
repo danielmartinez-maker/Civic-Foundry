@@ -208,16 +208,11 @@ mod tests {
 
     #[test]
     fn those_who_lost_their_home_find_none_that_they_cannot_pay() {
-        let mut city = town();
-        evict(&mut city, 4.0);
-        city.rehome(city.person_accessibility());
-        let evicted = city.households().evicted(Band::Lower);
-        assert!(evicted > 1.0, "{evicted}");
-        // The smallest household that looks for a home.
-        let all = city.households.all().iter().filter(|it| it.is_evicted());
-        let least = all.map(|it| it.size()).fold(f64::INFINITY, f64::min);
-        // There is room, but only where they cannot pay the rent.
-        let is_free = |affordable: bool| {
+        /// Whether a rental home that they can or cannot pay has room for the smallest
+        /// household that looks for one.
+        fn is_free(city: &City, affordable: bool) -> bool {
+            let all = city.households.all().iter().filter(|it| it.is_evicted());
+            let least = all.map(|it| it.size()).fold(f64::INFINITY, f64::min);
             let offers = city.market().offers().iter();
             let mut offers = offers.filter(|it| {
                 let is_affordable = it.affordability(Band::Lower) > 0.0;
@@ -226,8 +221,22 @@ mod tests {
             offers.any(|it| {
                 it.capacity - city.households().residents_of(it.address, it.tenure) >= least
             })
-        };
-        assert!(is_free(false) && !is_free(true));
+        }
+        let mut city = town();
+        // Until there is room for some of them, but only where they cannot pay the rent.
+        let end = city.tick + 3_000;
+        loop {
+            evict(&mut city, 4.0);
+            city.rehome(city.person_accessibility());
+            assert!(!is_free(&city, true), "one that they can pay is left");
+            if is_free(&city, false) {
+                break;
+            }
+            pass(&mut city, 1);
+            assert!(city.tick < end, "all homes are full");
+        }
+        let evicted = city.households().evicted(Band::Lower);
+        assert!(evicted > 1.0, "{evicted}");
         // With help they can pay other homes.
         let mut aided = again(&city);
         aided.assist_renters(Help::Full);

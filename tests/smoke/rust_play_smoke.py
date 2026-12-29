@@ -535,6 +535,12 @@ def check_protests() -> None:
         expect(talk).to_be_hidden()
         game.step(200 - game.save()["clock"]["tick"])
         page.locator('[data-action="promise-petition"]').click()
+        # People who are content would forgive the mayor.
+        page.get_by_test_id("tab-budget").click()
+        tax = page.locator('[data-tax="residential"]')
+        tax.fill("20")
+        tax.press("Enter")
+        page.get_by_test_id("tab-city").click()
         game.step(400)
         expect(status).to_contain_text("of district 1 march for")
         expect(page.get_by_test_id("protest-votes")).to_contain_text("If you wait")
@@ -665,7 +671,7 @@ def check_keys() -> None:
                 assert not low_contrast(page, *limits)
                 listed = page.get_by_test_id("key-list")
                 assert listed.evaluate("it => it.scrollWidth <= it.clientWidth"), percent
-                expect(listed.locator("dt")).to_have_count(59)
+                expect(listed.locator("dt")).to_have_count(60)
                 expect(page.get_by_test_id("close-keys")).to_be_in_viewport()
                 page.keyboard.press("r")
                 assert game.state()["tool"] == "inspect", "keys for the map work in the list"

@@ -13,7 +13,7 @@ use prism_city::services::ServiceKind;
 use prism_city::signals::Control;
 use prism_city::tolls::TollRefusal;
 use prism_city::utilities::UtilityKind;
-use prism_city::zones::ZoneKind;
+use prism_city::zones::Zoning;
 use prism_domain::cadastre::resurvey::SurveyRefusal;
 use prism_domain::transit::{DepotKind, StopKind};
 
@@ -31,7 +31,7 @@ pub enum Tool {
     Signal,
     Roundabout,
     Toll,
-    Zone(ZoneKind),
+    Zone(Zoning),
     Utility(UtilityKind),
     Service(ServiceKind),
     Park(ParkKind),
@@ -64,7 +64,7 @@ const fn spec(tool: Tool, id: &'static str, label: &'static str, key: char) -> T
 }
 
 /// In the order of the toolbar.
-pub const TOOLS: [ToolSpec; 34] = [
+pub const TOOLS: [ToolSpec; 35] = [
     spec(Tool::Inspect, "inspect", "Inspect", 'I'),
     spec(Tool::Road(RoadKind::Local), "road-local", "Local road", 'R'),
     spec(
@@ -83,19 +83,25 @@ pub const TOOLS: [ToolSpec; 34] = [
     spec(Tool::Roundabout, "roundabout", "Roundabout", 'U'),
     spec(Tool::Toll, "toll-point", "Toll point", 'L'),
     spec(
-        Tool::Zone(ZoneKind::Residential),
+        Tool::Zone(Zoning::Residential),
         "zone-residential",
         "Residential zone",
         '1',
     ),
     spec(
-        Tool::Zone(ZoneKind::Commercial),
+        Tool::Zone(Zoning::Apartments),
+        "zone-apartments",
+        "Apartment zone",
+        ';',
+    ),
+    spec(
+        Tool::Zone(Zoning::Commercial),
         "zone-commercial",
         "Commercial zone",
         '2',
     ),
     spec(
-        Tool::Zone(ZoneKind::Industrial),
+        Tool::Zone(Zoning::Industrial),
         "zone-industrial",
         "Industrial zone",
         '3',
@@ -346,14 +352,14 @@ pub fn build_road(city: &mut City, kind: RoadKind, cells: &[usize]) -> Result<()
 }
 
 /// The cells between two corners that a zone would go on, and how many others there are.
-pub fn zone_area(city: &City, kind: ZoneKind, corners: [usize; 2]) -> (Vec<usize>, usize) {
+pub fn zone_area(city: &City, kind: Zoning, corners: [usize; 2]) -> (Vec<usize>, usize) {
     let width = city.world.terrain().grid.width;
     let [a, b] = corners.map(|cell| (cell % width, cell / width));
     let between = |a: usize, b: usize| -> RangeInclusive<usize> { a.min(b)..=a.max(b) };
     let rows = between(a.1, b.1);
     let cells = rows.flat_map(|y| between(a.0, b.0).map(move |x| y * width + x));
     let is_new =
-        |cell: &usize| city.zones().cells()[*cell] != Some(kind) && city.can_be_zoned(*cell);
+        |cell: &usize| city.zones().cells()[*cell] != Some(kind) && city.can_be_zoned(*cell, kind);
     let (cells, others): (Vec<_>, Vec<_>) = cells.partition(is_new);
     (cells, others.len())
 }
@@ -361,7 +367,7 @@ pub fn zone_area(city: &City, kind: ZoneKind, corners: [usize; 2]) -> (Vec<usize
 /// Zones what it can between two corners. Returns how many cells it did, and how many not.
 pub fn paint_area(
     city: &mut City,
-    kind: ZoneKind,
+    kind: Zoning,
     corners: [usize; 2],
 ) -> Result<[usize; 2], &'static str> {
     let width = city.world.terrain().grid.width;

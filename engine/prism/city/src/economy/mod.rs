@@ -94,8 +94,22 @@ pub struct EconomyInput {
     pub incomes: Incomes,
 }
 
+/// What a firm finds where it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Locality {
+    /// Shares of what is needed.
+    pub utility_ratio: f64,
+    pub service_ratio: f64,
+    /// How well people get there, from 0 to 1.
+    pub accessibility: f64,
+    /// Whether a firm can open there. Nobody opens one in an abandoned building.
+    pub is_usable: bool,
+}
+
 /// The city around the firms.
 pub struct Surroundings<'a> {
+    /// By cell, when `Economy::asks_about_places`. Other places are like the whole city.
+    pub localities: &'a HashMap<usize, Locality>,
     pub network: &'a Network,
     pub groups: &'a RoadGroups,
     pub road_revision: u64,
@@ -527,6 +541,11 @@ impl Economy {
         self.trucks.divert(planner, network);
     }
 
+    /// Whether it matters in this tick what single firms find where they are.
+    pub fn asks_about_places(tick: u64) -> bool {
+        tick.is_multiple_of(TICKS_PER_SHIFT)
+    }
+
     /// Everything that happens in a tick.
     /// `unload` is given the cell of a firm and the name of a truck that wants a bay.
     /// Returns the cents that firms paid as tax on their profits.
@@ -800,6 +819,10 @@ impl Economy {
             if !groups.iter().any(|group| connected.contains(group)) {
                 continue;
             }
+            let locality = locality_of(firm.cell, input, around);
+            if !locality.is_usable {
+                continue;
+            }
             let idle_now = without_work.get_or_insert_with(|| {
                 let openings = openings.get_or_insert_with(|| {
                     let workers = workers_of(input, around);
@@ -820,6 +843,8 @@ impl Economy {
             };
             let (sector, chance) = opportunity(firm, firms, idle_now, around.population, cluster);
             let climate = Climate {
+                utility_ratio: locality.utility_ratio,
+                accessibility: locality.accessibility,
                 cluster: cluster(sector),
                 subsidy: around.support.attraction(firm.kind),
                 ..climate
@@ -985,7 +1010,10 @@ impl Economy {
                 FirmZone::Commercial => 1.0,
             };
             let cluster = clusters::boost(strength) * around.specialties.boost(firm.sector());
+            let locality = locality_of(firm.cell, input, around);
             let output = firm.work(&Conditions {
+                utility_ratio: locality.utility_ratio,
+                service_ratio: locality.service_ratio,
                 cluster: cluster * research,
                 ..conditions
             });
@@ -1011,7 +1039,7 @@ impl Economy {
             let book = firm.book();
             book.wage_cost += jobs * WAGE_PER_JOB * wages;
             book.utility_cost +=
-                jobs * UTILITIES_PER_JOB * (2.0 - input.utility_ratio.clamp(0.0, 1.0));
+                jobs * UTILITIES_PER_JOB * (2.0 - locality.utility_ratio.clamp(0.0, 1.0));
             book.utility_cost += jobs * filters;
             book.emission_cost += jobs * emission_tax;
             book.shortage_penalty += output.missed * PENALTY_PER_MISSED_UNIT;
@@ -1405,6 +1433,16 @@ impl Drives {
         let times = around.network.exact_costs(&reach, cost);
         Self { reach, times }
     }
+}
+
+fn locality_of(cell: usize, input: &EconomyInput, around: &Surroundings) -> Locality {
+    let known = around.localities.get(&cell);
+    known.copied().unwrap_or(Locality {
+        utility_ratio: input.utility_ratio,
+        service_ratio: input.service_ratio,
+        accessibility: input.person_accessibility,
+        is_usable: true,
+    })
 }
 
 fn workers_of(input: &EconomyInput, around: &Surroundings) -> Workers {
@@ -1926,6 +1964,7 @@ mod supplier_index_tests {
         let buildings = Buildings::default();
         let costs = vec![1.0; network.carriageways().len()];
         let around = Surroundings {
+            localities: &HashMap::new(),
             specialties: &Specialties::default(),
             research: 1.0,
             trust: 0.0,
