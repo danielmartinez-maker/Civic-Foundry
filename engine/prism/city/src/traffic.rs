@@ -494,16 +494,19 @@ impl Traffic {
     }
 
     /// Tells a planner about all cars on their way. Returns where they are and their plans,
-    /// in the order of their names.
+    /// in the order of their names, as far as others have to know them.
     pub(crate) fn forecast(&self, planner: &mut Planner, network: &Network) -> Vec<(Start, Plan)> {
-        self.forecast_without(planner, network, &[])
+        self.forecast_without(planner, network, &[], |_| false)
     }
 
+    /// The plans of cars that are `left_out` are empty, and those for which `is_whole` is true
+    /// go on to their end.
     fn forecast_without(
         &self,
         planner: &mut Planner,
         network: &Network,
         left_out: &[usize],
+        is_whole: impl Fn(&Vehicle) -> bool,
     ) -> Vec<(Start, Plan)> {
         let mut weights = vec![0.0; network.carriageways().len()];
         for vehicle in &self.vehicles {
@@ -527,7 +530,12 @@ impl Traffic {
                 return (start, Plan::default());
             }
             let weight = vehicle.trip.weight;
-            let plan = planner.follow(start, &vehicle.ahead(network), Mover::car(weight));
+            let (ahead, mover) = (vehicle.ahead(network), Mover::car(weight));
+            let plan = if is_whole(vehicle) {
+                planner.follow(start, &ahead, mover)
+            } else {
+                planner.foresee(start, &ahead, mover)
+            };
             planner.add(&plan, weight);
             (start, plan)
         });
@@ -541,10 +549,12 @@ impl Traffic {
     /// tick, and all would choose the same streets. `look` counts the times that some did.
     /// Afterwards the planner knows where all cars go.
     pub(crate) fn divert(&mut self, planner: &mut Planner, network: &Network, look: u64) {
-        let plans = self.forecast(planner, network);
+        let looks = |vehicle: &Vehicle| {
+            !vehicle.is_queued && (vehicle.number() + look).is_multiple_of(LOOKS_PER_TURN)
+        };
+        let plans = self.forecast_without(planner, network, &[], looks);
         for (vehicle, (start, plan)) in self.vehicles.iter_mut().zip(plans) {
-            let looks = (vehicle.number() + look).is_multiple_of(LOOKS_PER_TURN);
-            if !looks || vehicle.is_queued || !planner.is_held_up(&plan) {
+            if !looks(vehicle) || !planner.is_held_up(&plan) {
                 continue;
             }
             let weight = vehicle.trip.weight;
@@ -587,7 +597,7 @@ impl Traffic {
             return;
         }
         let mut planner = Planner::new(network, junctions, effects, others, tick).with_tolls(tolls);
-        let plans = self.forecast_without(&mut planner, network, &stranded);
+        let plans = self.forecast_without(&mut planner, network, &stranded, |_| false);
         let mut lost = Vec::new();
         for index in stranded {
             let vehicle = &mut self.vehicles[index];
