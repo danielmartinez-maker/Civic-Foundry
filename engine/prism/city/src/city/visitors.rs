@@ -27,6 +27,12 @@ struct Drive {
 }
 
 impl City {
+    #[cfg(test)]
+    pub(crate) fn without_hotels(mut self) -> Self {
+        self.hotels = crate::hotels::Hotels::default();
+        self
+    }
+
     pub fn hotels(&self) -> &Hotels {
         &self.hotels
     }
@@ -69,7 +75,7 @@ impl City {
         Interest {
             shops: self.open_shops().count(),
             parks: self.parks.list().count(),
-            residents: self.population,
+            residents: self.population(),
             festival: self.festivals.sights(&self.parks, self.tick),
             matches: self.stadium.as_ref().map_or(0.0, |it| it.sights(self.tick)),
             heritage: self.heritage.sights(),

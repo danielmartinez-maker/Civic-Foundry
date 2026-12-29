@@ -5,7 +5,7 @@ use prism_city::economy::accounts::{Ledger, profit};
 use prism_city::economy::firms::{FailureReason, Firm};
 use prism_city::economy::labor::LaborReport;
 use prism_city::economy::{Economy, EconomyReport};
-use prism_domain::economy::{SavedUnemployment, Sector};
+use prism_domain::economy::Sector;
 use prism_world::js_math::clamp01;
 
 use super::escape;
@@ -434,13 +434,10 @@ fn account_rows(economy: &Economy) -> Vec<Row> {
     rows
 }
 
-fn unemployment_row(unemployment: &SavedUnemployment) -> Row {
-    let Some(tick) = unemployment.last_tick else {
-        let text = "Awaiting first labor settlement".to_owned();
-        return ("Estimated unemployment duration", text);
-    };
+/// `waiting` has for how many ticks people have been without work, and how many people.
+fn unemployment_row(waiting: &[(u64, u64)]) -> Row {
     let mut bands = [0; 4];
-    for &(ticks, people) in &unemployment.cohorts {
+    for &(ticks, people) in waiting {
         let band = match ticks {
             0..200 => 0,
             200..600 => 1,
@@ -451,9 +448,9 @@ fn unemployment_row(unemployment: &SavedUnemployment) -> Row {
     }
     let [new, recent, long, longest] = bands;
     (
-        "Estimated unemployment duration",
+        "Time without work",
         format!(
-            "{new} under 200 ticks · {recent} at 200–599 · {long} at 600–1,199 · {longest} at 1,200+ (settlement tick {tick}; aggregate counts, not individual spells)"
+            "{new} under 200 ticks · {recent} at 200–599 · {long} at 600–1,199 · {longest} at 1,200+"
         ),
     )
 }
@@ -535,7 +532,7 @@ pub fn html(city: &City) -> String {
     let labor = economy.labor_report();
     let mut rows = activity_rows(&report);
     rows.extend(account_rows(economy));
-    rows.push(unemployment_row(&economy.saved_unemployment()));
+    rows.push(unemployment_row(&city.households().unemployment(city.tick)));
     rows.extend(labor.map(labor_rows).unwrap_or_default());
     rows.push(capacity_row(economy));
     let rows: String = rows

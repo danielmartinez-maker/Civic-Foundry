@@ -145,9 +145,7 @@ mod tests {
 
     /// Cents that households have, less what they owe.
     fn wealth(city: &City) -> f64 {
-        let saved = city.households().saved();
-        let cohorts = saved.cohorts.iter();
-        cohorts.fold(0.0, |sum, it| sum + it.households * (it.savings - it.debt))
+        city.households().wealth() as f64
     }
 
     #[test]

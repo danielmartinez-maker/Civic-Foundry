@@ -101,13 +101,15 @@ What was measured is in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
 
 **Goal:** Population is households and persons with identity, age, education, job, school, health, and money; cohorts become derived; migration is a flow.
 
-- [ ] **Step 1: Failing tests** — `household_agents_conserve_population_and_money_on_migration_from_cohorts`, `newcomers_arrive_in_proportion_to_vacancies_and_jobs`, `children_age_into_school_then_work_then_retirement`, `mortality_applies_at_all_ages_by_health`, `households_form_and_dissolve`, `derived_cohorts_equal_agent_counts`, `education_distribution_responds_to_schooling_quality`.
-- [ ] **Step 2:** Run; expect failures.
-- [ ] **Step 3: Implement** `Household`/`Person` stores; deterministic cohort→agent expansion migration (seeded, conservation-tested); lifecycle (birth, aging, education progression, employment states, retirement, death, household formation/dissolution, homelessness as a state with services interaction); housing search by household preferences over local fields (fields arrive Phase 6; until then, existing home scoring per household); labor matching persistent (hire/fire, unemployment duration per person); save bump under named rule (agent state has no truthful cohort default) with format-1 migration.
-- [ ] **Step 4:** Gate; futures re-recorded deliberately (cities develop differently now) with diff summary.
-- [ ] **Step 5:** Docs; PER-01…04 superseded; HOU rows reconciled. Commit.
+- [x] **Step 1: Failing tests** — `household_agents_conserve_population_and_money_on_migration_from_cohorts`, `newcomers_arrive_in_proportion_to_vacancies_and_jobs`, `children_age_into_school_then_work_then_retirement`, `mortality_applies_at_all_ages_by_health`, `households_form_and_dissolve`, `derived_cohorts_equal_agent_counts`, `education_distribution_responds_to_schooling_quality`.
+- [x] **Step 2:** Run; expect failures.
+- [x] **Step 3: Implement** `Household`/`Person` stores; deterministic cohort→agent expansion migration (seeded, conservation-tested); lifecycle (birth, aging, education progression, employment states, retirement, death, household formation/dissolution, homelessness as a state with services interaction); housing search by household preferences over local fields (fields arrive Phase 6; until then, existing home scoring per household); labor matching persistent (hire/fire, unemployment duration per person); save bump under named rule (agent state has no truthful cohort default) with format-1 migration.
+- [x] **Step 4:** Gate; futures re-recorded deliberately (cities develop differently now) with diff summary.
+- [x] **Step 5:** Docs; PER-01…04 superseded; HOU rows reconciled. Commit.
 
 **Acceptance:** Review Focus 7; 100k-resident fixture within tick budget; no fractional people remain (grep-proven: no `f64` population/cohort counts).
+
+**Done (2026-12-29):** as planned, with these differences. "No `f64` counts" holds for what is stored: persons, households, jobs of people and cents are whole. Reports that are counted from them, and events in saves, still have the type `f64`, with whole values. What the city trained at the college (EDU-02) and trips to work (TRN-08) do not know single persons yet. A month of 100,000 people takes about 13 ms, but traffic keeps a whole city of that size from being playable. See [People and households](../../PER05_PEOPLE.md) and [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
 
 ### Phase 5 — TRN-08: Activity trips, mode choice, traffic flow, transit infrastructure
 

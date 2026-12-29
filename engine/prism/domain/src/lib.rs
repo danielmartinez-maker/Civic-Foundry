@@ -53,6 +53,7 @@ pub mod oversight;
 pub mod parity;
 pub mod parking;
 pub mod pensions;
+pub mod people;
 pub mod petitions;
 pub mod press;
 pub mod profit_tax;

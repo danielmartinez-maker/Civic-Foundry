@@ -2,6 +2,7 @@
 
 use std::cmp::Ordering;
 
+use prism_domain::js_math::round;
 use prism_domain::math::pow;
 use prism_world::drainage::Grid;
 use prism_world::js_math::clamp01;
@@ -190,7 +191,8 @@ impl Room {
             Intensity::High => 0.25,
         };
         let capacity = f64::from(definition.resident_capacity);
-        let owner = capacity * owner_share;
+        // Households are whole, so homes have room for whole people.
+        let owner = round(capacity * owner_share);
         Self {
             renter: capacity - owner,
             owner,
@@ -407,7 +409,11 @@ pub struct Market {
     /// Offers by position and their scores, for each band and then each tenure that
     /// people want. The best is first, then the cheapest.
     ranked: [[Vec<(f64, usize)>; 2]; 3],
+    /// Where each offer is in those lists. `CLOSED` if it is not.
+    positions: [[Vec<u32>; 2]; 3],
 }
+
+const CLOSED: u32 = u32::MAX;
 
 impl Market {
     pub fn new(
@@ -477,9 +483,20 @@ impl Market {
             })
         });
         let offers: Vec<_> = offers.collect();
+        let ranked = BANDS.map(|band| TENURES.map(|wanted| rank(&offers, band, wanted)));
+        let positions = ranked.each_ref().map(|by_tenure| {
+            by_tenure.each_ref().map(|ranked| {
+                let mut positions = vec![CLOSED; offers.len()];
+                for (position, &(_, at)) in (0..).zip(ranked) {
+                    positions[at] = position;
+                }
+                positions
+            })
+        });
         Ok(Self {
             interest_rate,
-            ranked: BANDS.map(|band| TENURES.map(|wanted| rank(&offers, band, wanted))),
+            ranked,
+            positions,
             offers,
             purchases,
         })
@@ -503,17 +520,34 @@ impl Market {
         Some((pairs[at][0].monthly_cost, self.purchases[at].price))
     }
 
-    pub fn offer(&self, address: Address, tenure: Tenure) -> Option<&Offer> {
-        let wanted = (address, tenure);
-        let find = |offer: &Offer| (offer.address, offer.tenure).cmp(&wanted);
-        let at = self.offers.binary_search_by(find).ok()?;
-        Some(&self.offers[at])
+    /// The same homes and rents if the city helped nobody.
+    #[cfg(test)]
+    pub(crate) fn without_aid(mut self) -> Self {
+        self.offers.iter_mut().for_each(|it| it.aid = 0.0);
+        self
     }
 
-    /// The offers and how much people like them. The best comes first.
-    pub(crate) fn ranked(&self, band: Band, wanted: Tenure) -> impl Iterator<Item = (f64, &Offer)> {
-        let ranked = self.ranked[band as usize][wanted as usize].iter();
-        ranked.map(|&(score, at)| (score, &self.offers[at]))
+    pub fn offer(&self, address: Address, tenure: Tenure) -> Option<&Offer> {
+        Some(&self.offers[self.place_of(address, tenure)?])
+    }
+
+    /// Where an offer is in the list of them.
+    pub(crate) fn place_of(&self, address: Address, tenure: Tenure) -> Option<usize> {
+        let wanted = (address, tenure);
+        let find = |offer: &Offer| (offer.address, offer.tenure).cmp(&wanted);
+        self.offers.binary_search_by(find).ok()
+    }
+
+    /// How much people like each offer, and where that is in the list of them. The best
+    /// comes first.
+    pub(crate) fn ranked(&self, band: Band, wanted: Tenure) -> &[(f64, usize)] {
+        &self.ranked[band as usize][wanted as usize]
+    }
+
+    /// Where an offer is in what `ranked` returns, if people of that band can live there.
+    pub(crate) fn rank_of(&self, at: usize, band: Band, wanted: Tenure) -> Option<usize> {
+        let position = self.positions[band as usize][wanted as usize][at];
+        (position != CLOSED).then_some(position as usize)
     }
 }
 

@@ -110,7 +110,7 @@ impl City {
         }
         if !admitted.is_empty() {
             self.price_homes(person_accessibility);
-            self.residents.recount(self.population, &self.market);
+            self.residents.recount(&self.households, &self.market);
             self.review_homes(person_accessibility);
         }
         self.auction = Auction {
@@ -201,7 +201,7 @@ impl City {
             self.developers
                 .delay(cell, end + terms.lease_up_ticks as u64);
         }
-        self.residents.displace(cell);
+        self.residents.displace(&mut self.households, cell);
         let before = self.buildings.put(
             cell,
             LotBuilding {
@@ -331,7 +331,7 @@ impl City {
 
     /// Which homes could make way for larger ones, at the prices of `price_homes`.
     pub fn redevelopment(&self, person_accessibility: f64) -> Redevelopment {
-        let affordability = self.residents.affordability(self.population, &self.market);
+        let affordability = self.residents.affordability(&self.households, &self.market);
         let prices = self.land_prices(person_accessibility);
         self.redevelopment_at(&prices, &affordability, person_accessibility)
     }
@@ -364,7 +364,7 @@ impl City {
                 definition: now,
                 residents: state.assigned_residents,
                 lower_income_residents: self
-                    .residents
+                    .households
                     .in_band(Address::new(state.cell, width), Band::Lower),
                 affordability: state.affordability_score,
                 has_stake: self.developers.has_stake(state.cell)
@@ -381,14 +381,14 @@ impl City {
         let spare: Vec<_> = offers
             .filter(|offer| offer.affordability(Band::Lower) > 0.0)
             .map(|offer| {
-                let taken = self.residents.residents_of(offer.address, offer.tenure);
+                let taken = self.households.residents_of(offer.address, offer.tenure);
                 (offer.address.cell, f64::max(0.0, offer.capacity - taken))
             })
             .collect();
         redevelopment::plan(
             &homes,
             &HousingStock {
-                population: self.population,
+                population: self.population(),
                 capacity: affordability.physical_capacity,
                 affordable_capacity: affordability.effective_affordable_capacity,
                 homeless: affordability.unplaced_residents,

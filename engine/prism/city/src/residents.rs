@@ -1,54 +1,115 @@
-//! Who lives where: people move in, move to better homes, lose them and look for new ones.
+//! How households find homes: they move in, move to better homes, and lose them. `Households`
+//! knows who lives where; this only decides who moves.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use prism_domain::households::{Relocations, SavedHousing, SavedPlacement, SavedUnplaced};
-use prism_world::drainage::Grid;
+use prism_domain::households::Relocations;
 use prism_world::js_math::clamp01;
 use serde::Serialize;
 
-use crate::homes::{Address, BANDS, Band, BandProfile, Home, Market, Offer, Room, TENURES, Tenure};
+use crate::homes::{Address, BANDS, Band, BandProfile, Home, Market, Offer, Tenure};
+use crate::households::Households;
+use crate::people::{Household, MOST_MEMBERS, Place};
 
-/// Fewer residents than this are nobody.
-pub(crate) const NOBODY: f64 = 1e-9;
 /// Share of the housed residents who may move by choice in one round.
 const CHOOSY_SHARE: f64 = 0.02;
 /// How much better a home has to score for people to move by choice.
 const WORTH_MOVING: f64 = 0.1;
-const TOTAL_TOLERANCE: f64 = 1e-6;
+/// Scores that differ less than this are the same.
+const ALIKE: f64 = 1e-9;
 
-/// People without a home. Those who lost theirs come first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Searching {
-    /// Where they lost their home. They have lost one if `Reverse(true)`.
-    displaced: Reverse<bool>,
-    band: Band,
-    wanted: Tenure,
-    from: Option<Address>,
-    /// Whether they did not pay their rent there.
-    evicted: bool,
-}
-
-impl Searching {
-    /// Owners ask who did not pay before. They only let them rent what takes less than
-    /// twice a fair share of their income, and the owner who evicted them does not take
-    /// them back.
-    fn can_get(&self, offer: &Offer) -> bool {
-        let is_fair = offer.tenure == Tenure::Renter && offer.affordability(self.band) > 0.0;
-        !self.evicted || is_fair && self.from != Some(offer.address)
+/// Owners ask who did not pay before. They only let them rent what takes less than twice a
+/// fair share of their income, and the owner who evicted them does not take them back.
+fn can_get(household: &Household, offer: &Offer) -> bool {
+    match household.place {
+        Place::Searching {
+            lost: Some((from, true)),
+        } => {
+            let is_fair =
+                offer.tenure == Tenure::Renter && offer.affordability(household.band) > 0.0;
+            is_fair && from != offer.address
+        }
+        _ => true,
     }
 }
 
-/// People without a home who have lost and want the same.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Search {
-    pub band: Band,
-    pub wanted: Tenure,
-    pub is_displaced: bool,
-    /// Where they lost their home.
-    pub from: Option<Address>,
-    pub residents: f64,
+/// The homes that are free during a round.
+struct Vacancies<'a> {
+    market: &'a Market,
+    /// In the order of the offers.
+    free: Vec<f64>,
+    /// By band, wanted tenure and size of a household: no offer that comes before this one
+    /// in the ranking has room for it. Rounds would have to look at each full home for each
+    /// household without this.
+    first: [[[usize; MOST_MEMBERS + 1]; 2]; 3],
+}
+
+impl<'a> Vacancies<'a> {
+    fn of(households: &Households, market: &'a Market) -> Self {
+        let mut free: Vec<_> = market.offers().iter().map(|it| it.capacity).collect();
+        for (home, residents) in households.housed() {
+            if let Some(at) = market.place_of(home.address, home.tenure) {
+                free[at] -= residents;
+            }
+        }
+        Self {
+            market,
+            free,
+            first: [[[0; MOST_MEMBERS + 1]; 2]; 3],
+        }
+    }
+
+    /// The best home with room for so many people that `is_worth` its score and that they
+    /// can get.
+    fn best(
+        &mut self,
+        (band, wanted, size): (Band, Tenure, usize),
+        is_worth: impl Fn(f64) -> bool,
+        can_get: impl Fn(&Offer) -> bool,
+    ) -> Option<usize> {
+        let ranked = self.market.ranked(band, wanted);
+        let first = &mut self.first[band as usize][wanted as usize][size];
+        let has_room = |at: usize| self.free[at] >= size as f64;
+        while ranked.get(*first).is_some_and(|&(_, at)| !has_room(at)) {
+            *first += 1;
+        }
+        ranked[*first..]
+            .iter()
+            .take_while(|&&(score, _)| is_worth(score))
+            .map(|&(_, at)| at)
+            .find(|&at| has_room(at) && can_get(&self.market.offers()[at]))
+    }
+
+    fn take(&mut self, at: usize, people: f64) {
+        self.free[at] -= people;
+    }
+
+    fn leave(&mut self, at: usize, people: f64) {
+        self.free[at] += people;
+        for (band, by_tenure) in BANDS.into_iter().zip(&mut self.first) {
+            for (wanted, by_size) in [Tenure::Renter, Tenure::Owner].into_iter().zip(by_tenure) {
+                let Some(rank) = self.market.rank_of(at, band, wanted) else {
+                    continue;
+                };
+                for (size, first) in by_size.iter_mut().enumerate() {
+                    if self.free[at] >= size as f64 {
+                        *first = rank.min(*first);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The largest household of a band that some home has room for.
+    fn largest(&mut self, band: Band) -> usize {
+        let sizes = (1..=MOST_MEMBERS).rev();
+        let mut sizes = sizes.skip_while(|&size| {
+            let who = (band, Tenure::Renter, size);
+            self.best(who, |_| true, |_| true).is_none()
+        });
+        sizes.next().unwrap_or(0)
+    }
 }
 
 /// What happened in one round, in residents.
@@ -63,15 +124,10 @@ struct Round {
     displaced_from: BTreeMap<Address, f64>,
 }
 
-/// Saved residents who live where nobody can, or do not fit there, or who are not
-/// as many as the city has.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidResidents;
-
-/// How residents are brought in line with the homes and the population.
+/// How residents are brought in line with the homes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Moves {
-    /// Nobody moves if everyone is counted.
+    /// Nobody moves, unless all just came to the city.
     IfNeeded,
     /// Only those who have to, or whose home costs far too much.
     Forced,
@@ -79,130 +135,37 @@ pub enum Moves {
     Free,
 }
 
+/// Who moved, and how that went.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Residents {
-    housed: BTreeMap<Home, f64>,
-    searching: BTreeMap<Searching, f64>,
     totals: Relocations,
-    has_started: bool,
     /// What happens before the next round, such as a building that is torn down.
     pending: Round,
     latest: Round,
     report: HousingReport,
-    /// Goes up whenever anyone's home changes.
-    revision: u64,
-    /// How many live in the homes of one tenure in a building, by cell. Only for a round.
-    taken: Vec<[Option<f64>; 2]>,
 }
 
 impl Residents {
-    /// `room_at` tells how many residents a building in use has room for, if it is
-    /// residential.
-    pub fn load(
-        saved: SavedHousing,
-        population: f64,
-        grid: &Grid,
-        room_at: impl Fn(usize) -> Option<Room>,
-    ) -> Result<Self, InvalidResidents> {
+    /// None if something happened less than never.
+    pub fn load(totals: Relocations) -> Option<Self> {
         let is_amount = |value: f64| value.is_finite() && value >= 0.0;
-        let mut loaded = Self {
-            totals: saved.totals,
-            has_started: true,
+        let Relocations {
+            moved,
+            displaced,
+            rehoused,
+            failed,
+        } = totals;
+        let is_valid = [moved, displaced, rehoused, failed]
+            .into_iter()
+            .all(is_amount);
+        is_valid.then(|| Self {
+            totals,
             ..Self::default()
-        };
-        for placement in saved.allocations {
-            let address = Address::parse(&placement.building_id, grid).ok_or(InvalidResidents)?;
-            let home = Home {
-                address,
-                band: placement.band,
-                tenure: placement.tenure,
-            };
-            let is_new = loaded.housed.insert(home, placement.residents).is_none();
-            if !is_new || !is_amount(placement.residents) {
-                return Err(InvalidResidents);
-            }
-        }
-        for home in loaded.housed.keys() {
-            let room = room_at(home.address.cell).ok_or(InvalidResidents)?;
-            let residents = loaded.residents_of(home.address, home.tenure);
-            if residents > room.of_tenure(home.tenure) + NOBODY {
-                return Err(InvalidResidents);
-            }
-        }
-        for group in saved.unplaced {
-            let from = group.displaced_from_building_id;
-            let from = from
-                .map(|name| Address::parse(&name, grid).ok_or(InvalidResidents))
-                .transpose()?;
-            let is_lost = group.displaced && from.is_none() || group.evicted && !group.displaced;
-            if is_lost || !is_amount(group.residents) {
-                return Err(InvalidResidents);
-            }
-            let who = Searching {
-                displaced: Reverse(group.displaced),
-                band: group.band,
-                wanted: group.tenure_preference,
-                from,
-                evicted: group.evicted,
-            };
-            loaded.search(who, group.residents);
-        }
-        let totals = &loaded.totals;
-        let is_valid = is_amount(totals.moved)
-            && is_amount(totals.displaced)
-            && is_amount(totals.rehoused)
-            && is_amount(totals.failed)
-            && (loaded.count() - population).abs() <= TOTAL_TOLERANCE;
-        is_valid.then_some(loaded).ok_or(InvalidResidents)
-    }
-
-    pub fn saved(&self) -> SavedHousing {
-        let housed = self.housed.iter();
-        let searching = self.searching.iter();
-        SavedHousing {
-            allocations: housed
-                .map(|(home, &residents)| SavedPlacement {
-                    building_id: home.address.building_id(),
-                    band: home.band,
-                    tenure: home.tenure,
-                    residents,
-                })
-                .collect(),
-            unplaced: searching
-                .map(|(who, &residents)| SavedUnplaced {
-                    band: who.band,
-                    tenure_preference: who.wanted,
-                    residents,
-                    displaced: who.displaced.0,
-                    displaced_from_building_id: who.from.map(|from| from.building_id()),
-                    evicted: who.evicted,
-                })
-                .collect(),
-            totals: self.totals,
-        }
-    }
-
-    /// Everyone with a home, in the order of the homes.
-    pub fn housed(&self) -> &BTreeMap<Home, f64> {
-        &self.housed
-    }
-
-    pub(crate) fn searching(&self) -> impl Iterator<Item = Search> {
-        self.searching.iter().map(|(who, &residents)| Search {
-            band: who.band,
-            wanted: who.wanted,
-            is_displaced: who.displaced.0,
-            from: who.from,
-            residents,
         })
     }
 
-    pub fn homeless(&self) -> f64 {
-        sum(self.searching.values())
-    }
-
-    pub(crate) fn revision(&self) -> u64 {
-        self.revision
+    pub fn totals(&self) -> Relocations {
+        self.totals
     }
 
     /// How things were after the last round.
@@ -211,417 +174,81 @@ impl Residents {
     }
 
     /// Counts everyone again, where they are.
-    pub fn recount(&mut self, population: f64, market: &Market) {
-        self.report = self.new_report(population, market);
+    pub fn recount(&mut self, households: &Households, market: &Market) {
+        self.report = self.new_report(households, market);
     }
 
-    /// Brings residents in line with the population and the homes there are. The
-    /// population is a whole number, so that the sums always come close enough.
-    pub fn settle(&mut self, population: f64, market: &Market, moves: Moves) {
-        if !self.has_started {
-            self.start(population, market);
-        } else if moves == Moves::IfNeeded && (self.count() - population).abs() <= TOTAL_TOLERANCE {
-            self.recount(population, market);
-        } else {
-            self.run_round(population, market, moves == Moves::Free);
+    /// Lets people come, go and move, as many as the city expects and as `moves` allows.
+    pub fn settle(
+        &mut self,
+        households: &mut Households,
+        market: &Market,
+        moves: Moves,
+        tick: u64,
+    ) {
+        let are_new = std::mem::take(&mut households.are_new);
+        if moves != Moves::IfNeeded || are_new {
+            self.run_round(households, market, moves == Moves::Free, tick);
         }
+        self.recount(households, market);
     }
 
-    /// Finds homes for everyone in a city that has no homes yet.
-    fn start(&mut self, population: f64, market: &Market) {
-        *self = Self {
-            has_started: true,
-            revision: self.revision + 1,
-            ..Self::default()
-        };
-        let mut round = Round::default();
-        self.place(newcomers(population), market, &mut round);
-        self.taken = Vec::new();
-        self.latest = round;
-        self.report = self.new_report(population, market);
-        // The game forgets this first round once it has reported it.
-        self.latest = Round::default();
-    }
-
-    fn run_round(&mut self, population: f64, market: &Market, is_free: bool) {
+    fn run_round(
+        &mut self,
+        households: &mut Households,
+        market: &Market,
+        is_free: bool,
+        tick: u64,
+    ) {
         let mut round = std::mem::take(&mut self.pending);
-        self.revision += 1;
-        let before: Vec<_> = self.housed.keys().copied().collect();
-        let housed_before = sum(self.housed.values());
-
-        self.vacate(market);
-        self.taken.clear();
-        let count = self.count();
-        let mut arriving = Vec::new();
-        if population > count + NOBODY {
-            arriving = newcomers(population - count);
-        } else if population + NOBODY < count {
-            self.leave(count - population, market);
+        let housed_before = households.people() - households.homeless();
+        vacate(households, market);
+        if households.flow < 0 {
+            let people = households.flow.unsigned_abs() as f64;
+            let gone = households.send_away(people, leaving(households, market).into_iter());
+            // Households leave as a whole.
+            households.flow = (households.flow + gone as i64).min(0);
         }
-        let mut queue: Vec<_> = std::mem::take(&mut self.searching).into_iter().collect();
-        queue.extend(arriving);
-        // Those who searched before are first among equals.
-        queue.sort_by_key(|&(who, _)| who);
-        round.failed += self.place(queue, market, &mut round);
 
-        let moved = self.flee_costs(&before, market, &mut round);
+        let mut vacancies = Vacancies::of(households, market);
+        place(households, &mut vacancies, &mut round);
+        let settled = households.all().len();
+        welcome(households, &mut vacancies, tick);
+        let moved = flee_costs(households, settled, &mut vacancies, &mut round);
         if is_free {
-            let budget = f64::max(0.0, housed_before * CHOOSY_SHARE);
-            self.move_by_choice(&before, &moved, budget, market, &mut round);
+            let budget = housed_before * CHOOSY_SHARE;
+            move_by_choice(households, &moved, budget, &mut vacancies, &mut round);
         }
 
-        self.taken = Vec::new();
-        debug_assert!((self.count() - population).abs() <= TOTAL_TOLERANCE);
         self.totals.moved += round.moved;
         self.totals.rehoused += round.rehoused;
         self.totals.failed += round.failed;
         self.latest = round;
-        self.report = self.new_report(population, market);
     }
 
     /// Takes everyone out of a building that goes away.
-    pub fn displace(&mut self, cell: usize) {
-        let lost: Vec<_> = self
-            .housed
-            .iter()
-            .filter(|(home, _)| home.address.cell == cell)
-            .map(|(&home, &residents)| (home, residents))
-            .collect();
-        let Some(&(Home { address, .. }, _)) = lost.first() else {
-            return;
-        };
-        let mut residents = 0.0;
-        for (home, amount) in lost {
-            self.housed.remove(&home);
-            residents += amount;
-            let who = Searching {
-                displaced: Reverse(true),
-                band: home.band,
-                wanted: home.tenure,
-                from: Some(address),
-                evicted: false,
-            };
-            self.search(who, amount);
-        }
-        self.revision += 1;
-        self.totals.displaced += residents;
-        self.pending.displaced += residents;
-        note(&mut self.pending.displaced_from, address, residents);
-        note(&mut self.pending.moved_out, address, residents);
-    }
-
-    /// How many people of a band lost their home because of their rent and have none yet.
-    pub fn evicted(&self, band: Band) -> f64 {
-        let theirs = self.searching.iter();
-        let theirs = theirs.filter(|(who, _)| who.evicted && who.band == band);
-        theirs.fold(0.0, |sum, (_, residents)| sum + residents)
-    }
-
-    /// Makes people leave the city who lost their home because of their rent. Returns how
-    /// many did.
-    pub(crate) fn send_away(&mut self, people: f64) -> f64 {
-        let mut remaining = people;
-        for (who, residents) in &mut self.searching {
-            if who.evicted {
-                let leaving = f64::min(*residents, remaining);
-                *residents -= leaving;
-                remaining -= leaving;
-            }
-        }
-        self.searching.retain(|_, residents| *residents > NOBODY);
-        self.revision += 1;
-        people - remaining
-    }
-
-    /// Takes people out of their homes because of their rent.
-    pub(crate) fn evict(&mut self, lost: &BTreeMap<Home, f64>) {
-        for (home, &residents) in lost {
-            let residents = f64::min(residents, self.living_in(home));
-            self.move_out(home, residents);
-            let who = Searching {
-                displaced: Reverse(true),
-                band: home.band,
-                wanted: home.tenure,
-                from: Some(home.address),
-                evicted: true,
-            };
-            self.search(who, residents);
-            self.totals.displaced += residents;
-            self.pending.displaced += residents;
-            note(&mut self.pending.displaced_from, home.address, residents);
-            note(&mut self.pending.moved_out, home.address, residents);
-        }
-        self.revision += 1;
-    }
-
-    /// Counts people who were born or died in their homes.
-    pub(crate) fn adjust(&mut self, changes: &[(Home, f64)]) {
-        for (home, change) in changes {
-            if let Some(residents) = self.housed.get_mut(home) {
-                *residents = f64::max(0.0, *residents + change);
-            }
-        }
-        self.housed.retain(|_, residents| *residents > NOBODY);
-        self.revision += 1;
-    }
-
-    /// Counts people in another band, in the same homes. `changes` has how many in which
-    /// homes, and their new band.
-    pub(crate) fn change_bands(&mut self, changes: &[(Home, Band, f64)]) {
-        for &(home, band, residents) in changes {
-            self.move_out(&home, residents);
-            self.move_in(Home { band, ..home }, residents);
-        }
-        self.revision += 1;
-    }
-
-    fn count(&self) -> f64 {
-        sum(self.housed.values()) + self.homeless()
-    }
-
-    /// Residents in a building's homes of one tenure.
-    pub(crate) fn residents_of(&self, address: Address, tenure: Tenure) -> f64 {
-        BANDS.iter().fold(0.0, |sum, &band| {
-            sum + self.living_in(&Home {
-                address,
-                band,
-                tenure,
-            })
-        })
-    }
-
-    pub fn in_band(&self, address: Address, band: Band) -> f64 {
-        TENURES.iter().fold(0.0, |sum, &tenure| {
-            sum + self.living_in(&Home {
-                address,
-                band,
-                tenure,
-            })
-        })
-    }
-
-    fn living_in(&self, home: &Home) -> f64 {
-        self.housed.get(home).copied().unwrap_or(0.0)
-    }
-
-    fn vacancy(&mut self, offer: &Offer) -> f64 {
-        let (cell, tenure) = (offer.address.cell, offer.tenure as usize);
-        if self.taken.len() <= cell {
-            self.taken.resize(cell + 1, [None; 2]);
-        }
-        let taken = self.taken[cell][tenure]
-            .unwrap_or_else(|| self.residents_of(offer.address, offer.tenure));
-        debug_assert_eq!(taken, self.residents_of(offer.address, offer.tenure));
-        self.taken[cell][tenure] = Some(taken);
-        f64::max(0.0, offer.capacity - taken)
-    }
-
-    fn search(&mut self, who: Searching, residents: f64) {
-        if residents > NOBODY {
-            *self.searching.entry(who).or_insert(0.0) += residents;
+    pub fn displace(&mut self, households: &mut Households, cell: usize) {
+        if let Some((address, people)) = households.displace(cell) {
+            self.note_loss(address, people);
         }
     }
 
-    fn move_in(&mut self, home: Home, residents: f64) {
-        if residents > NOBODY {
-            self.forget(&home);
-            *self.housed.entry(home).or_insert(0.0) += residents;
+    /// Notes that people lost these homes.
+    pub(crate) fn note_evicted(&mut self, lost: &BTreeMap<Home, f64>) {
+        for (home, &people) in lost {
+            self.note_loss(home.address, people);
         }
     }
 
-    /// Has `vacancy` count a building's homes again.
-    fn forget(&mut self, home: &Home) {
-        if let Some(taken) = self.taken.get_mut(home.address.cell) {
-            taken[home.tenure as usize] = None;
-        }
-    }
-
-    fn move_out(&mut self, home: &Home, residents: f64) {
-        self.forget(home);
-        if let Some(living) = self.housed.get_mut(home).filter(|_| residents > NOBODY) {
-            *living -= f64::min(*living, residents);
-            if *living <= NOBODY {
-                self.housed.remove(home);
-            }
-        }
-    }
-
-    /// Takes people out of homes that are gone. The others are never too full.
-    fn vacate(&mut self, market: &Market) {
-        self.housed.retain(|_, residents| *residents > NOBODY);
-        let is_gone = |home: &Home| market.offer(home.address, home.tenure).is_none();
-        let gone: Vec<_> = self
-            .housed
-            .extract_if(.., |home, _| is_gone(home))
-            .collect();
-        for (home, residents) in gone {
-            self.search(homeless_from(&home), residents);
-        }
-    }
-
-    /// Makes people leave the city: first those without a home, then those who like
-    /// theirs the least.
-    fn leave(&mut self, amount: f64, market: &Market) {
-        let mut remaining = amount;
-        let mut searching: Vec<_> = std::mem::take(&mut self.searching).into_iter().collect();
-        // Those who lost a home stay longest.
-        searching.sort_by_key(|(who, _)| Reverse(who.displaced));
-        for (who, residents) in searching {
-            let leaving = f64::min(remaining, residents);
-            remaining -= leaving;
-            self.search(who, residents - leaving);
-        }
-        if remaining <= NOBODY {
-            return;
-        }
-        for home in self.least_liked(self.housed.keys(), market) {
-            if remaining <= NOBODY {
-                break;
-            }
-            let leaving = f64::min(remaining, self.living_in(&home));
-            self.move_out(&home, leaving);
-            remaining -= leaving;
-        }
-    }
-
-    /// Homes by how well those who live there like them. Ones that are gone are left
-    /// out.
-    fn least_liked<'a>(&self, homes: impl Iterator<Item = &'a Home>, market: &Market) -> Vec<Home> {
-        let score = |home: &Home| {
-            let offer = market.offer(home.address, home.tenure)?;
-            Some((offer.score(home.band, home.tenure), *home))
-        };
-        let mut scored: Vec<_> = homes.filter_map(score).collect();
-        scored.sort_by_key(|(_, home)| by_name(home));
-        scored.sort_by(|(a, _), (b, _)| a.total_cmp(b));
-        scored.into_iter().map(|(_, home)| home).collect()
-    }
-
-    /// Gives people the best homes that are free. Returns how many found none.
-    fn place(&mut self, queue: Vec<(Searching, f64)>, market: &Market, round: &mut Round) -> f64 {
-        let mut failed = 0.0;
-        for (who, residents) in queue {
-            let mut remaining = residents;
-            for (_, offer) in market.ranked(who.band, who.wanted) {
-                if remaining <= NOBODY {
-                    break;
-                }
-                let vacancy = self.vacancy(offer);
-                if vacancy <= NOBODY || !who.can_get(offer) {
-                    continue;
-                }
-                let assigned = f64::min(remaining, vacancy);
-                self.move_in(home_in(offer, who.band), assigned);
-                remaining -= assigned;
-                if who.displaced.0 {
-                    round.rehoused += assigned;
-                    round.moved += assigned;
-                    note(&mut round.moved_in, offer.address, assigned);
-                }
-            }
-            if remaining > NOBODY {
-                self.search(who, remaining);
-                failed += remaining;
-            }
-        }
-        failed
-    }
-
-    /// Moves people out of homes that cost more than twice the fair price. Returns
-    /// the homes that someone left.
-    fn flee_costs(
-        &mut self,
-        before: &[Home],
-        market: &Market,
-        round: &mut Round,
-    ) -> BTreeSet<Home> {
-        let mut homes = before.to_vec();
-        homes.sort_by_key(by_name);
-        let mut left = BTreeSet::new();
-        for home in homes {
-            let Some(offer) = market.offer(home.address, home.tenure) else {
-                continue;
-            };
-            let fair = BandProfile::of(home.band).fair_burden;
-            if offer.burden(home.band) <= 2.0 * fair {
-                continue;
-            }
-            let score = offer.score(home.band, home.tenure);
-            let is_better = |other: f64| other + NOBODY >= score && other > score + NOBODY;
-            let living = self.living_in(&home);
-            if self.move_to_better(&home, living, is_better, market, round) > NOBODY {
-                left.insert(home);
-            }
-        }
-        left
-    }
-
-    fn move_by_choice(
-        &mut self,
-        before: &[Home],
-        moved: &BTreeSet<Home>,
-        budget: f64,
-        market: &Market,
-        round: &mut Round,
-    ) {
-        let mut budget = budget;
-        for home in self.least_liked(before.iter(), market) {
-            if budget <= NOBODY {
-                break;
-            }
-            let living = self.living_in(&home);
-            let offer = market.offer(home.address, home.tenure);
-            let Some(offer) = offer.filter(|_| !moved.contains(&home)) else {
-                continue;
-            };
-            let score = offer.score(home.band, home.tenure);
-            let is_better = |other: f64| other + NOBODY >= score + WORTH_MOVING;
-            let movable = f64::min(living, budget);
-            budget -= self.move_to_better(&home, movable, is_better, market, round);
-        }
-    }
-
-    /// Moves up to that many people to better homes. Returns how many moved.
-    fn move_to_better(
-        &mut self,
-        home: &Home,
-        residents: f64,
-        is_better: impl Fn(f64) -> bool,
-        market: &Market,
-        round: &mut Round,
-    ) -> f64 {
-        let mut remaining = residents;
-        let mut moved = 0.0;
-        if remaining <= NOBODY {
-            return moved;
-        }
-        // The home itself is not better, so nobody moves to where they are.
-        let ranked = market.ranked(home.band, home.tenure);
-        for (_, offer) in ranked.take_while(|&(score, _)| is_better(score)) {
-            if remaining <= NOBODY {
-                break;
-            }
-            let vacancy = self.vacancy(offer);
-            if vacancy <= NOBODY {
-                continue;
-            }
-            let amount = f64::min(f64::min(remaining, vacancy), self.living_in(home));
-            if amount <= NOBODY {
-                continue;
-            }
-            self.move_out(home, amount);
-            self.move_in(home_in(offer, home.band), amount);
-            remaining -= amount;
-            moved += amount;
-            round.moved += amount;
-            note(&mut round.moved_out, home.address, amount);
-            note(&mut round.moved_in, offer.address, amount);
-        }
-        moved
+    fn note_loss(&mut self, address: Address, people: f64) {
+        self.totals.displaced += people;
+        self.pending.displaced += people;
+        note(&mut self.pending.displaced_from, address, people);
+        note(&mut self.pending.moved_out, address, people);
     }
 
     /// A building's cohorts in the same band/tenure order used for reports.
-    fn homes_at(&self, address: Address) -> impl Iterator<Item = (&Home, &f64)> {
+    fn homes_at(households: &Households, address: Address) -> impl Iterator<Item = (&Home, &f64)> {
         let first = Home {
             address,
             band: Band::Lower,
@@ -632,17 +259,17 @@ impl Residents {
             band: Band::Upper,
             tenure: Tenure::Owner,
         };
-        self.housed.range(first..=last)
+        households.housed().range(first..=last)
     }
 
     /// All homes with their offers, including homes whose offer no longer exists.
     /// Both stores are sorted by address: the market advances at most once per building.
     fn homes_and_offers<'a>(
-        &'a self,
+        households: &'a Households,
         market: &'a Market,
     ) -> impl Iterator<Item = (&'a Home, &'a f64, Option<&'a Offer>)> {
         let mut buildings = market.buildings().peekable();
-        self.housed.iter().map(move |(home, amount)| {
+        households.housed().iter().map(move |(home, amount)| {
             while buildings
                 .peek()
                 .is_some_and(|(rent, ..)| rent.address < home.address)
@@ -656,14 +283,14 @@ impl Residents {
         })
     }
 
-    fn new_report(&self, population: f64, market: &Market) -> HousingReport {
+    fn new_report(&self, households: &Households, market: &Market) -> HousingReport {
         let round = &self.latest;
         // Each sum observes the same subsequence of the original ordered cohorts;
         // do not reconstruct the city totals from band sums (floating-point order).
         let mut by_tenure = [0.0; 2];
         let mut housed = [[0.0; 2]; 3];
         let mut burdened = [0.0; 3];
-        for (home, amount, offer) in self.homes_and_offers(market) {
+        for (home, amount, offer) in Self::homes_and_offers(households, market) {
             let (band, tenure) = (home.band as usize, home.tenure as usize);
             housed[band][tenure] += amount;
             by_tenure[tenure] += amount;
@@ -671,10 +298,7 @@ impl Residents {
                 burdened[band] += amount;
             }
         }
-        let mut unplaced = [0.0; 3];
-        for (who, amount) in &self.searching {
-            unplaced[who.band as usize] += amount;
-        }
+        let unplaced = households.homeless_by_band();
         let by_band = BANDS.map(|band| {
             let at = band as usize;
             let [renter_residents, owner_residents] = housed[at];
@@ -691,7 +315,7 @@ impl Residents {
             let address = rental.address;
             let mut living = [0.0; 2];
             let mut cost_burdened_residents = 0.0;
-            for (home, amount) in self.homes_at(address) {
+            for (home, amount) in Self::homes_at(households, address) {
                 let tenure = home.tenure as usize;
                 living[tenure] += amount;
                 let offer = [rental, owned][tenure];
@@ -734,9 +358,9 @@ impl Residents {
             }
         };
         HousingReport {
-            population,
+            population: households.people(),
             housed_residents,
-            unplaced_residents: self.homeless(),
+            unplaced_residents: households.homeless(),
             renter_residents,
             owner_residents,
             renter_share: share(renter_residents),
@@ -757,7 +381,8 @@ impl Residents {
     }
 
     /// How affordable the homes are, with the residents as they are now.
-    pub fn affordability(&self, population: f64, market: &Market) -> Affordability {
+    pub fn affordability(&self, households: &Households, market: &Market) -> Affordability {
+        let population = households.people();
         let affordable = |offer: &Offer| offer.capacity * offer.fairness();
         // Homes for sale come first here.
         let pairs = || market.buildings().map(|(rental, owned, _)| [owned, rental]);
@@ -772,13 +397,10 @@ impl Residents {
         let targets = shares_of(population);
         // The city-wide band totals still include residents of homes without offers.
         let mut spending = [Spending::default(); 3];
-        for (home, amount, offer) in self.homes_and_offers(market) {
+        for (home, amount, offer) in Self::homes_and_offers(households, market) {
             spending[home.band as usize].note(home, *amount, offer);
         }
-        let mut unplaced = [0.0; 3];
-        for (who, amount) in &self.searching {
-            unplaced[who.band as usize] += amount;
-        }
+        let unplaced = households.homeless_by_band();
         let by_band = BANDS.map(|band| {
             let at = band as usize;
             let (assigned_residents, average_rent_burden, cost_burdened_residents) =
@@ -795,7 +417,7 @@ impl Residents {
         let by_building = pairs().map(|offers| {
             let address = offers[0].address;
             let mut spending = Spending::default();
-            for (home, amount) in self.homes_at(address) {
+            for (home, amount) in Self::homes_at(households, address) {
                 // In pairs(), owners precede renters. Cohorts remain in their original order.
                 let offer = offers[1 - home.tenure as usize];
                 spending.note(home, *amount, Some(offer));
@@ -873,10 +495,6 @@ impl Spending {
     }
 }
 
-fn sum<'a>(amounts: impl Iterator<Item = &'a f64>) -> f64 {
-    amounts.fold(0.0, |sum, amount| sum + amount)
-}
-
 fn occupancy(residents: f64, capacity: f64) -> f64 {
     if capacity > 0.0 {
         f64::min(1.0, residents / capacity)
@@ -891,28 +509,189 @@ fn note(amounts: &mut BTreeMap<Address, f64>, address: Address, residents: f64) 
     }
 }
 
-fn home_in(offer: &Offer, band: Band) -> Home {
-    Home {
-        address: offer.address,
-        band,
-        tenure: offer.tenure,
+/// Takes people out of homes that are gone, while their building stays.
+fn vacate(households: &mut Households, market: &Market) {
+    let mut homes = households.housed().keys();
+    if homes.all(|it| market.place_of(it.address, it.tenure).is_some()) {
+        return;
+    }
+    for household in households.change() {
+        if let Place::Home(address) = household.place
+            && market.place_of(address, household.tenure).is_none()
+        {
+            household.place = Place::Searching { lost: None };
+        }
     }
 }
 
-/// People who have to leave a home, while its building stays.
-fn homeless_from(home: &Home) -> Searching {
-    Searching {
-        displaced: Reverse(false),
-        band: home.band,
-        wanted: home.tenure,
-        from: None,
-        evicted: false,
+/// Who leaves the city first: those without a home, but of these last those who lost one,
+/// and then those who like their home the least. The newest are first among equals.
+fn leaving(households: &Households, market: &Market) -> Vec<u32> {
+    let mut leaving: Vec<_> = households
+        .all()
+        .iter()
+        .map(|it| {
+            let (has_home, score) = match it.home() {
+                None => (
+                    matches!(it.place, Place::Searching { lost: Some(_) }) as u8,
+                    0.0,
+                ),
+                Some(home) => (2, score_of(&home, market)),
+            };
+            (has_home, score, Reverse(it.number))
+        })
+        .collect();
+    leaving.sort_by(|a, b| {
+        let order = a.0.cmp(&b.0).then(a.1.total_cmp(&b.1));
+        order.then(a.2.cmp(&b.2))
+    });
+    leaving.into_iter().map(|(.., number)| number.0).collect()
+}
+
+/// How well people like their home.
+fn score_of(home: &Home, market: &Market) -> f64 {
+    let offer = market.offer(home.address, home.tenure);
+    offer.map_or(0.0, |it| it.score(home.band, home.tenure))
+}
+
+/// Gives households without a home the best that is free. Those who lost theirs choose
+/// first, and then those who came first.
+fn place(households: &mut Households, vacancies: &mut Vacancies, round: &mut Round) {
+    if households.homeless() == 0.0 {
+        return;
+    }
+    let all = households.change();
+    let mut queue: Vec<_> = (0..)
+        .zip(&*all)
+        .filter_map(|(at, it): (usize, _)| match it.place {
+            Place::Home(_) => None,
+            Place::Searching { lost } => Some((lost.is_none(), at)),
+        })
+        .collect();
+    queue.sort_unstable();
+    for (is_new, at) in queue {
+        let household = &mut all[at];
+        let who = (household.band, household.tenure, household.members.len());
+        let found = vacancies.best(who, |_| true, |offer| can_get(household, offer));
+        let Some(found) = found else {
+            round.failed += household.size();
+            continue;
+        };
+        let offer = vacancies.market.offers()[found];
+        household.place = Place::Home(offer.address);
+        household.tenure = offer.tenure;
+        vacancies.take(found, household.size());
+        if !is_new {
+            round.rehoused += household.size();
+            round.moved += household.size();
+            note(&mut round.moved_in, offer.address, household.size());
+        }
     }
 }
 
-/// Sorts homes by the text `building|band|tenure`, where `owner` is before `renter`.
-fn by_name(home: &Home) -> (Address, Band, Reverse<Tenure>) {
-    (home.address, home.band, Reverse(home.tenure))
+/// Lets those come to the city who find a home, as long as more are expected.
+fn welcome(households: &mut Households, vacancies: &mut Vacancies, tick: u64) {
+    while households.flow > 0 {
+        let room = vacancies.largest(households.next_band());
+        let Some(mut household) = households.next_newcomer(room, tick) else {
+            return;
+        };
+        let who = (household.band, household.tenure, household.members.len());
+        let Some(found) = vacancies.best(who, |_| true, |_| true) else {
+            return;
+        };
+        let offer = vacancies.market.offers()[found];
+        household.place = Place::Home(offer.address);
+        household.tenure = offer.tenure;
+        vacancies.take(found, household.size());
+        households.welcome(household);
+    }
+}
+
+/// Moves people out of homes that cost more than twice the fair price. Only the first
+/// `settled` households lived there before. Returns where in the list those are who moved.
+fn flee_costs(
+    households: &mut Households,
+    settled: usize,
+    vacancies: &mut Vacancies,
+    round: &mut Round,
+) -> Vec<bool> {
+    let market = vacancies.market;
+    let all = households.change();
+    let mut moved = vec![false; all.len()];
+    for (household, moved) in all.iter_mut().zip(&mut moved).take(settled) {
+        let Some(home) = household.home() else {
+            continue;
+        };
+        let Some(offer) = market.offer(home.address, home.tenure) else {
+            continue;
+        };
+        if offer.burden(home.band) > 2.0 * BandProfile::of(home.band).fair_burden {
+            let score = offer.score(home.band, home.tenure);
+            *moved = move_to_better(household, |other| other > score + ALIKE, vacancies, round);
+        }
+    }
+    // Those who just came like where they are.
+    moved[settled..].fill(true);
+    moved
+}
+
+/// Lets those who like their homes the least look for better ones, until so many moved.
+fn move_by_choice(
+    households: &mut Households,
+    moved: &[bool],
+    budget: f64,
+    vacancies: &mut Vacancies,
+    round: &mut Round,
+) {
+    let market = vacancies.market;
+    let all = households.change();
+    let mut unhappy: Vec<_> = (0..)
+        .zip(&*all)
+        .zip(moved)
+        .filter(|&(_, &moved)| !moved)
+        .filter_map(|((at, it), _): ((usize, _), _)| Some((score_of(&it.home()?, market), at)))
+        .collect();
+    unhappy.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let mut budget = budget;
+    for (score, at) in unhappy {
+        if budget <= 0.0 {
+            break;
+        }
+        let is_better = |other: f64| other + ALIKE >= score + WORTH_MOVING;
+        if move_to_better(&mut all[at], is_better, vacancies, round) {
+            budget -= all[at].size();
+        }
+    }
+}
+
+/// Moves a household to the best home that is better. Returns whether there was one.
+fn move_to_better(
+    household: &mut Household,
+    is_better: impl Fn(f64) -> bool,
+    vacancies: &mut Vacancies,
+    round: &mut Round,
+) -> bool {
+    let who = (household.band, household.tenure, household.members.len());
+    let Place::Home(from) = household.place else {
+        return false;
+    };
+    // The home itself is not better, so nobody moves to where they are.
+    let Some(found) = vacancies.best(who, is_better, |_| true) else {
+        return false;
+    };
+    let size = household.size();
+    if let Some(left) = vacancies.market.place_of(from, household.tenure) {
+        vacancies.leave(left, size);
+    }
+    let offer = vacancies.market.offers()[found];
+    vacancies.take(found, size);
+    household.place = Place::Home(offer.address);
+    household.tenure = offer.tenure;
+    round.moved += size;
+    note(&mut round.moved_out, from, size);
+    note(&mut round.moved_in, offer.address, size);
+    true
 }
 
 /// How many of these people are in each band.
@@ -920,30 +699,6 @@ fn shares_of(population: f64) -> [f64; 3] {
     let upper = population * BandProfile::of(Band::Upper).share;
     let middle = population * BandProfile::of(Band::Middle).share;
     [f64::max(0.0, population - upper - middle), middle, upper]
-}
-
-fn newcomers(population: f64) -> Vec<(Searching, f64)> {
-    if population <= NOBODY {
-        return Vec::new();
-    }
-    let mut groups = Vec::new();
-    for (band, residents) in BANDS.into_iter().zip(shares_of(population)) {
-        let owners = residents * BandProfile::of(band).wants_to_own;
-        let renters = f64::max(0.0, residents - owners);
-        for (wanted, amount) in [(Tenure::Renter, renters), (Tenure::Owner, owners)] {
-            let who = Searching {
-                displaced: Reverse(false),
-                band,
-                wanted,
-                from: None,
-                evicted: false,
-            };
-            if amount > NOBODY {
-                groups.push((who, amount));
-            }
-        }
-    }
-    groups
 }
 
 /// Where residents are, in numbers. A cycle is a round.
@@ -1035,206 +790,224 @@ pub struct BuildingAffordability {
 }
 
 #[cfg(test)]
-mod report_tests {
+mod tests {
     use super::*;
     use crate::building_types::Definition;
-    use crate::homes::Incomes;
     use crate::homes::{LivingQuality, Quote};
 
-    #[test]
-    fn housing_reports_keep_missing_offers_and_empty_buildings_distinct() {
-        let mut residents = Residents::default();
-        let known = Address::new(1, 10);
-        let empty = Address::new(2, 10);
-        let missing = Address::new(3, 10);
-        let definition = Definition::by_id("residential_apartment").expect("fixture definition");
+    /// Homes in these cells for this rent. All have the same size.
+    fn market(homes: &[(usize, f64)]) -> Market {
+        let definition = Definition::by_id("residential_apartment").expect("a kind");
         let quality = LivingQuality {
-            person_accessibility: 0.0,
-            service_quality: 0.0,
-            neighborhood_quality: 0.0,
-            utility_ratio: 0.0,
+            person_accessibility: 0.9,
+            service_quality: 0.8,
+            neighborhood_quality: 0.7,
+            utility_ratio: 1.0,
         };
-        let quote = |address: Address| {
-            (
-                address,
-                definition,
-                Quote {
-                    cell: address.cell,
-                    asking_rent: 800.0,
-                    most_rent: None,
-                    quality,
-                },
-            )
-        };
-        let market = Market::new(0.05, vec![quote(empty), quote(known)]).expect("fixture market");
-        residents.move_in(
-            Home {
-                address: known,
-                band: Band::Lower,
-                tenure: Tenure::Renter,
-            },
-            3.0,
-        );
-        residents.move_in(
-            Home {
-                address: known,
-                band: Band::Lower,
-                tenure: Tenure::Owner,
-            },
-            2.0,
-        );
-        residents.move_in(
-            Home {
-                address: missing,
-                band: Band::Lower,
-                tenure: Tenure::Renter,
-            },
-            4.0,
-        );
-        residents.move_in(
-            Home {
-                address: known,
-                band: Band::Upper,
-                tenure: Tenure::Renter,
-            },
-            1.0,
-        );
-        residents.report = residents.new_report(10.0, &market);
-        let report = &residents.report;
-        assert_eq!(
-            (
-                report.housed_residents,
-                report.renter_residents,
-                report.owner_residents
-            ),
-            (10.0, 8.0, 2.0)
-        );
-        assert_eq!(report.by_band[0].housed_residents, 9.0);
-        assert_eq!(report.by_band[2].housed_residents, 1.0);
-        assert_eq!(report.by_building.len(), 2);
-        assert_eq!(
-            (
-                report.by_building[0].cell,
-                report.by_building[0].assigned_residents
-            ),
-            (known.cell, 6.0)
-        );
-        assert_eq!(
-            (
-                report.by_building[1].cell,
-                report.by_building[1].assigned_residents
-            ),
-            (empty.cell, 0.0)
-        );
-        let incomes = Incomes::default();
-        let rent = market
-            .offer(known, Tenure::Renter)
-            .expect("rent")
-            .monthly_cost;
-        let owner = market
-            .offer(known, Tenure::Owner)
-            .expect("owner")
-            .monthly_cost;
-        let lower_burdened = if incomes.is_burdened(Band::Lower, owner) {
-            5.0
-        } else {
-            3.0
-        };
-        assert!(incomes.is_burdened(Band::Lower, rent));
-        assert_eq!(report.by_band[0].cost_burdened_residents, lower_burdened);
-        let affordability = residents.affordability(10.0, &market);
-        let band = &affordability.by_band[0];
-        assert_eq!(band.assigned_residents, 9.0);
-        assert_eq!(
-            band.average_rent_burden,
-            (incomes.burden(Band::Lower, rent) * 3.0 + incomes.burden(Band::Lower, owner) * 2.0)
-                / 9.0
-        );
-        assert_eq!(band.cost_burdened_residents, lower_burdened);
-        assert_eq!(affordability.by_building[1].assigned_residents, 0.0);
-        let no_offers = Market::new(0.05, Vec::new()).expect("empty market");
-        let empty_report = residents.new_report(10.0, &no_offers);
-        assert_eq!(empty_report.housed_residents, 10.0);
-        assert_eq!(empty_report.cost_burdened_residents, 0.0);
-        assert!(empty_report.by_building.is_empty());
-        let empty_affordability = residents.affordability(10.0, &no_offers);
-        assert_eq!(empty_affordability.physical_capacity, 0.0);
-        assert_eq!(empty_affordability.by_band[0].average_rent_burden, 0.0);
+        let quotes = homes.iter().map(|&(cell, asking_rent)| {
+            let quote = Quote {
+                cell,
+                asking_rent,
+                most_rent: None,
+                quality,
+            };
+            (Address::new(cell, 100), definition, quote)
+        });
+        Market::new(0.05, quotes.collect()).expect("a market")
+    }
+
+    fn home(cell: usize, band: Band, tenure: Tenure) -> Home {
+        Home {
+            address: Address::new(cell, 100),
+            band,
+            tenure,
+        }
+    }
+
+    /// Nobody lives where there is no room or no home.
+    fn check(households: &Households, market: &Market) {
+        let mut taken = BTreeMap::new();
+        for (home, people) in households.housed() {
+            *taken.entry((home.address, home.tenure)).or_insert(0.0) += people;
+        }
+        for ((address, tenure), people) in taken {
+            let offer = market.offer(address, tenure).expect("a home");
+            assert!(people <= offer.capacity, "{people} of {}", offer.capacity);
+        }
     }
 
     #[test]
-    fn housing_report_reference() {
+    fn everyone_who_comes_finds_a_home_or_does_not_come() {
+        let market = market(&[(1, 700.0), (2, 900.0), (3, 1_500.0)]);
+        let room = market
+            .offers()
+            .iter()
+            .fold(0.0, |sum, it| sum + it.capacity);
+        let mut households = Households::new(9);
         let mut residents = Residents::default();
-        let definition = Definition::by_id("residential_apartment").expect("fixture definition");
-        let mut quotes = Vec::new();
-        for cell in 0..4096 {
-            let address = Address::new(cell, 128);
-            if cell % 7 != 0 {
-                let quality = LivingQuality {
-                    person_accessibility: 0.9,
-                    service_quality: 0.8,
-                    neighborhood_quality: 0.7,
-                    utility_ratio: 1.0,
-                };
-                quotes.push((
-                    address,
-                    definition,
-                    Quote {
-                        cell,
-                        asking_rent: ((cell % 37) * 79) as f64,
-                        most_rent: None,
-                        quality,
-                    },
-                ));
-            }
-            if cell % 4 != 0 {
-                for band in BANDS {
-                    for tenure in TENURES {
-                        let home = Home {
-                            address,
-                            band,
-                            tenure,
-                        };
-                        let amount =
-                            ((cell % 13) + band as usize + tenure as usize + 1) as f64 / 7.0;
-                        residents.move_in(home, amount);
-                    }
-                }
-            }
-            if cell % 5 == 0 {
-                for band in BANDS {
-                    residents.search(
-                        Searching {
-                            displaced: Reverse(true),
-                            band,
-                            wanted: Tenure::Owner,
-                            from: Some(address),
-                            evicted: false,
-                        },
-                        (cell % 11) as f64 / 3.0,
-                    );
-                }
-            }
+        let mut people = 0.0;
+        for round in 1..200 {
+            households.flow = 5;
+            residents.settle(&mut households, &market, Moves::Free, round * 50);
+            check(&households, &market);
+            assert!(households.people() >= people, "nobody leaves");
+            assert!(households.people() <= people + 5.0);
+            assert_eq!(households.homeless(), 0.0);
+            people = households.people();
         }
-        let market = Market::new(0.05, quotes).expect("fixture market");
-        let population = residents.count();
-        residents.report = residents.new_report(population, &market);
-        let before = residents.saved();
-        let affordability = residents.affordability(population, &market);
-        let bytes = serde_json::to_vec(&(&residents.report, &affordability)).expect("reports");
-        let fingerprint = bytes
-            .into_iter()
-            .fold(14695981039346656037_u64, |hash, byte| {
-                (hash ^ u64::from(byte)).wrapping_mul(1099511628211)
-            });
-        assert_eq!(residents.saved(), before);
-        eprintln!("housing report fingerprint {fingerprint:016x}");
-        let start = std::time::Instant::now();
-        for _ in 0..30 {
-            std::hint::black_box(residents.new_report(population, &market));
-            std::hint::black_box(residents.affordability(population, &market));
+        assert!(people > room - 3.0 && people <= room, "{people} of {room}");
+        assert_eq!(residents.report().housed_residents, people);
+    }
+
+    #[test]
+    fn whole_households_leave_and_those_without_a_home_go_first() {
+        let market = market(&[(1, 700.0)]);
+        let mut households = Households::new(9);
+        let mut residents = Residents::default();
+        let here = home(1, Band::Lower, Tenure::Renter);
+        let stays = households.add_household(Some(here), &[40, 39, 5]);
+        // There is no room for all of them.
+        let large = market.offer(here.address, Tenure::Renter).unwrap().capacity as usize;
+        for _ in 0..large {
+            households.add_household(None, &[30, 30]);
         }
-        eprintln!("housing report 30 pairs: {:?}", start.elapsed());
-        assert_eq!(fingerprint, 0x23aa6e9d0d99678c);
+        households.flow = -3;
+        residents.settle(&mut households, &market, Moves::Forced, 50);
+        check(&households, &market);
+        assert_eq!(households.people() as usize, 3 + 2 * large - 4);
+        assert!(households.find(stays).is_some());
+        assert_eq!(households.flow, 0);
+    }
+
+    #[test]
+    fn those_who_lost_their_home_choose_first() {
+        let market = market(&[(1, 700.0)]);
+        let mut households = Households::new(9);
+        let mut residents = Residents::default();
+        let gone = home(2, Band::Lower, Tenure::Renter);
+        let mut newcomers = Vec::new();
+        for _ in 0..40 {
+            newcomers.push(households.add_household(None, &[30]));
+        }
+        let old = households.add_household(Some(gone), &[60, 61]);
+        residents.displace(&mut households, 2);
+        assert_eq!(residents.totals().displaced, 2.0);
+        residents.settle(&mut households, &market, Moves::Forced, 50);
+        assert!(households.find(old).unwrap().home().is_some());
+        assert_eq!(residents.totals().rehoused, 2.0);
+        assert_eq!(residents.report().displaced_residents_this_cycle, 2.0);
+        assert_eq!(
+            residents.report().failed_search_residents_this_cycle,
+            households.homeless()
+        );
+        // The first who came have the homes.
+        let housed: Vec<_> = newcomers
+            .iter()
+            .map(|&it| households.find(it).unwrap().home().is_some())
+            .collect();
+        assert!(housed.is_sorted_by(|a, b| a >= b), "{housed:?}");
+    }
+
+    /// Loading a city must not let people move.
+    #[test]
+    fn those_who_all_lost_their_home_wait_for_the_next_month() {
+        let market = market(&[(2, 600.0)]);
+        let mut households = Households::new(9);
+        let mut residents = Residents::default();
+        households.add_household(None, &[40]);
+        residents.settle(&mut households, &market, Moves::IfNeeded, 50);
+        assert_eq!(households.homeless(), 1.0);
+        residents.settle(&mut households, &market, Moves::Forced, 50);
+        assert_eq!(households.homeless(), 0.0);
+        // Those who just came to a new city look for a home at once.
+        let mut households = Households::new(9);
+        households.arrive(3, 0);
+        residents.settle(&mut households, &market, Moves::IfNeeded, 50);
+        assert_eq!(households.homeless(), 0.0);
+    }
+
+    #[test]
+    fn people_flee_from_homes_that_cost_far_too_much() {
+        let market = market(&[(1, 5_000.0), (2, 600.0)]);
+        let mut households = Households::new(9);
+        let mut residents = Residents::default();
+        let dear = home(1, Band::Lower, Tenure::Renter);
+        let number = households.add_household(Some(dear), &[40]);
+        residents.settle(&mut households, &market, Moves::IfNeeded, 50);
+        assert_eq!(households.find(number).unwrap().home(), Some(dear));
+        residents.settle(&mut households, &market, Moves::Forced, 50);
+        assert_eq!(
+            households
+                .find(number)
+                .unwrap()
+                .home()
+                .unwrap()
+                .address
+                .cell,
+            2
+        );
+        assert_eq!(residents.totals().moved, 1.0);
+    }
+
+    #[test]
+    fn homes_that_are_gone_are_empty() {
+        let market = market(&[(1, 700.0)]);
+        let mut households = Households::new(9);
+        let gone = home(3, Band::Middle, Tenure::Owner);
+        let number = households.add_household(Some(gone), &[40]);
+        Residents::default().settle(&mut households, &market, Moves::Forced, 50);
+        assert_eq!(
+            households
+                .find(number)
+                .unwrap()
+                .home()
+                .unwrap()
+                .address
+                .cell,
+            1
+        );
+    }
+
+    #[test]
+    fn housing_reports_keep_missing_offers_and_empty_buildings_distinct() {
+        let mut households = Households::new(1);
+        let lives = |households: &mut Households, cell, band, tenure, count| {
+            for _ in 0..count {
+                households.add_household(Some(home(cell, band, tenure)), &[30]);
+            }
+        };
+        lives(&mut households, 1, Band::Lower, Tenure::Renter, 3);
+        lives(&mut households, 1, Band::Lower, Tenure::Owner, 2);
+        lives(&mut households, 3, Band::Lower, Tenure::Renter, 4);
+        lives(&mut households, 1, Band::Upper, Tenure::Renter, 1);
+        households.add_household(None, &[30, 1]);
+        let market = market(&[(1, 800.0), (2, 800.0)]);
+        let mut residents = Residents::default();
+        residents.recount(&households, &market);
+        let report = residents.report();
+        assert_eq!((report.population, report.unplaced_residents), (12.0, 2.0));
+        assert_eq!(
+            (report.renter_residents, report.owner_residents),
+            (8.0, 2.0)
+        );
+        let by_band: Vec<_> = report
+            .by_band
+            .iter()
+            .map(|it| it.housed_residents)
+            .collect();
+        assert_eq!(by_band, [9.0, 0.0, 1.0]);
+        let buildings = report.by_building.iter();
+        let buildings: Vec<_> = buildings
+            .map(|it| (it.cell, it.assigned_residents))
+            .collect();
+        assert_eq!(buildings, [(1, 6.0), (2, 0.0)]);
+        let affordability = residents.affordability(&households, &market);
+        assert_eq!(affordability.by_band[0].assigned_residents, 9.0);
+        assert_eq!(affordability.by_building[1].assigned_residents, 0.0);
+        let nothing = Market::new(0.05, Vec::new()).expect("a market");
+        residents.recount(&households, &nothing);
+        assert_eq!(residents.report().housed_residents, 10.0);
+        assert_eq!(residents.report().cost_burdened_residents, 0.0);
+        assert!(residents.report().by_building.is_empty());
     }
 }

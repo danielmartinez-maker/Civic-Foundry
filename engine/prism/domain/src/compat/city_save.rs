@@ -54,6 +54,7 @@ use crate::obstructions::{SavedObstructions, SavedWear};
 use crate::oversight::SavedOversight;
 use crate::parking::SavedParking;
 use crate::pensions::SavedPensions;
+use crate::people::SavedResidents;
 use crate::petitions::SavedPetitions;
 use crate::press::SavedPress;
 use crate::profit_tax::SavedProfitTax;
@@ -125,7 +126,9 @@ const OLDEST_NUMBERED_VERSION: usize = 9;
 /// The game that writes `SAVE_FORMAT`.
 pub const GAME_VERSION: &str = "0.35.0";
 /// The format of saves. `docs/SAVE_FORMAT.md` says when it may go up.
-pub const SAVE_FORMAT: u32 = 1;
+pub const SAVE_FORMAT: u32 = 2;
+/// The first format that saves `residents` as persons, and not how many there are.
+const FIRST_WITH_PERSONS: u32 = 2;
 /// First numbered version that saves `transportation3R`.
 const FIRST_WITH_JUNCTIONS: u32 = 10;
 /// First numbered version that saves `curbRegulationOverrides`.
@@ -186,6 +189,11 @@ impl SaveMarker {
     fn is_before(self, version: u32) -> bool {
         matches!(self, Self::SaveVersion(own) if own < version)
     }
+
+    /// Whether everyone has a name. Before, saves only counted people.
+    fn has_persons(self) -> bool {
+        matches!(self, Self::SaveFormat(own) if own >= FIRST_WITH_PERSONS)
+    }
 }
 
 /// Keeps "absent" apart from `null`, which is an invalid marker.
@@ -232,12 +240,17 @@ pub struct SavedCity {
     pub development_policy: Option<SavedPolicy>,
     #[serde(default)]
     pub development_market: Option<SavedDevelopmentMarket>,
-    pub population: f64,
-    #[serde(default)]
+    /// Everyone who lives in the city, since format 2. Before, there were only the four
+    /// fields that follow, and `unemployment_duration`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub residents: Option<SavedResidents>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub population: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub housing_state: Option<SavedHousing>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub households: Option<SavedHouseholds>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub household_life_cycle: Option<SavedLifeCycle>,
     pub world: WorldFoundationSnapshot,
     pub urban_fabric: CadastralSnapshot,
@@ -514,7 +527,7 @@ pub struct SavedCity {
     pub economy_domain: SavedEconomy,
     #[serde(default)]
     pub firm_accounts: Option<SavedAccounts>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unemployment_duration: Option<SavedUnemployment>,
     pub trip_generation: SavedTripGeneration,
     #[serde(default)]
@@ -1812,16 +1825,24 @@ pub struct ImportedCity {
 pub struct SavedBusinesses {
     pub economy: SavedEconomy,
     pub accounts: Option<SavedAccounts>,
-    pub unemployment: Option<SavedUnemployment>,
 }
 
-/// Residents, and where and how they live. Older saves lack some of it.
+/// Residents, and where and how they live.
 #[derive(Clone, Debug, PartialEq)]
-pub struct SavedPeople {
+pub enum SavedPeople {
+    Persons(SavedResidents),
+    /// Saves from before format 2 only know how many there are.
+    Counts(SavedCounts),
+}
+
+/// How many residents there are, and where and how they live. Older saves lack some of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SavedCounts {
     pub population: f64,
     pub housing: Option<SavedHousing>,
     pub households: Option<SavedHouseholds>,
     pub life_cycle: Option<SavedLifeCycle>,
+    pub unemployment: Option<SavedUnemployment>,
 }
 
 /// The ground and who owns it.
@@ -1984,17 +2005,14 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         )?,
         has_construction_debts: !marker.is_before(FIRST_WITH_CONSTRUCTION_DEBTS),
     };
-    let people = SavedPeople {
+    let counts = OldCounts {
         population: save.population,
         housing: save.housing_state,
-        households: since(marker, FIRST_WITH_HOUSEHOLDS, "households", save.households)?,
-        life_cycle: since(
-            marker,
-            FIRST_WITH_LIFE_CYCLE,
-            "householdLifeCycle",
-            save.household_life_cycle,
-        )?,
+        households: save.households,
+        life_cycle: save.household_life_cycle,
+        unemployment: save.unemployment_duration,
     };
+    let people = read_people(marker, save.residents, counts)?;
     let businesses = SavedBusinesses {
         economy: save.economy_domain,
         accounts: since(
@@ -2002,12 +2020,6 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
             FIRST_WITH_ACCOUNTS,
             "firmAccounts",
             save.firm_accounts,
-        )?,
-        unemployment: since(
-            marker,
-            FIRST_WITH_UNEMPLOYMENT,
-            "unemploymentDuration",
-            save.unemployment_duration,
         )?,
     };
     let finances = SavedFinances {
@@ -2164,6 +2176,68 @@ fn since<T>(
     })
 }
 
+/// The fields that count people, which saves have until format 1.
+struct OldCounts {
+    population: Option<f64>,
+    housing: Option<SavedHousing>,
+    households: Option<SavedHouseholds>,
+    life_cycle: Option<SavedLifeCycle>,
+    unemployment: Option<SavedUnemployment>,
+}
+
+/// No save says twice who lives in the city.
+fn read_people(
+    marker: SaveMarker,
+    residents: Option<SavedResidents>,
+    counts: OldCounts,
+) -> Result<SavedPeople, P2AError> {
+    let error = |message: &str| {
+        Err(P2AError::Decode {
+            message: message.into(),
+        })
+    };
+    if marker.has_persons() {
+        let has_counts = counts.population.is_some()
+            || counts.housing.is_some()
+            || counts.households.is_some()
+            || counts.life_cycle.is_some()
+            || counts.unemployment.is_some();
+        return match residents {
+            _ if has_counts => error("both residents and how many there are"),
+            Some(residents) => Ok(SavedPeople::Persons(residents)),
+            None => error("missing residents"),
+        };
+    }
+    if residents.is_some() {
+        return error("residents in a save from before format 2");
+    }
+    let Some(population) = counts.population else {
+        return error("missing population");
+    };
+    Ok(SavedPeople::Counts(SavedCounts {
+        population,
+        housing: counts.housing,
+        households: since(
+            marker,
+            FIRST_WITH_HOUSEHOLDS,
+            "households",
+            counts.households,
+        )?,
+        life_cycle: since(
+            marker,
+            FIRST_WITH_LIFE_CYCLE,
+            "householdLifeCycle",
+            counts.life_cycle,
+        )?,
+        unemployment: since(
+            marker,
+            FIRST_WITH_UNEMPLOYMENT,
+            "unemploymentDuration",
+            counts.unemployment,
+        )?,
+    }))
+}
+
 fn read_transportation(
     marker: SaveMarker,
     saved: Option<Transportation>,
@@ -2207,7 +2281,7 @@ fn read_earthworks(
     })
 }
 
-/// Accepts the current format, and the versions that came before formats.
+/// Accepts the current format and the one before, and the versions that came before formats.
 fn read_marker(header: SaveHeader) -> Result<SaveMarker, P2AError> {
     let Some(format) = header.save_format else {
         return read_numbered_marker(header.save_version, header.game_version);
@@ -2218,6 +2292,7 @@ fn read_marker(header: SaveHeader) -> Result<SaveMarker, P2AError> {
         });
     }
     match format.as_u64() {
+        Some(1) => Ok(SaveMarker::SaveFormat(1)),
         Some(found) if found == u64::from(SAVE_FORMAT) => Ok(SaveMarker::SaveFormat(SAVE_FORMAT)),
         Some(found @ 1..=JS_MAX_SAFE_INTEGER_U64) => Err(P2AError::UnsupportedSaveFormat { found }),
         _ => Err(P2AError::InvalidSaveMarkers {

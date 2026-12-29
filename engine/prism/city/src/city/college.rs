@@ -1,11 +1,11 @@
 //! The college of a city, and the workers who learn there.
 
-use super::{City, PlaceRefusal, pools};
+use super::{City, PlaceRefusal};
 use crate::college::{
     CONSTRUCTION_COST, COURSES, Course, LABEL, NoSuchFee, NoSuchPlaces, Training, paid,
 };
-use crate::economy::labor::WORKING;
 use crate::festivals::{Draw, audience};
+use crate::people::Education;
 
 /// What a fee would do today.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -84,13 +84,8 @@ impl City {
 
     /// Workers with the skill that a course needs, by where they live.
     pub(super) fn workers_for(&self, course: Course) -> Vec<(usize, f64)> {
-        let width = self.world.terrain().grid.width;
-        let pools = pools(&self.residents, &self.buildings, width).into_iter();
-        let workers = pools.filter_map(|pool| {
-            let (x, y) = pool.at?;
-            Some((y * width + x, pool.residents[course as usize] * WORKING))
-        });
-        workers.collect()
+        let skill = [Education::Basic, Education::Secondary][course as usize];
+        self.households.workers_with(skill).into_iter().collect()
     }
 
     /// Who would come to a course, by where they set off, as far as streets lead there.

@@ -12,7 +12,7 @@ use prism_domain::js_math::round;
 use prism_domain::property::SavedProperty;
 
 use super::rows::{
-    Row, capitalized, count_kinds, fine_percent, household_name, index, joined, money, number,
+    Row, capitalized, count_kinds, fine_percent, household_name, index, integer, joined, money,
     owner_name, percent, planning_stages, rows_html,
 };
 use super::rows::{band_name, blocked};
@@ -33,7 +33,7 @@ pub fn html(city: &City) -> String {
 }
 
 fn people_rows(city: &City) -> Vec<Row> {
-    let people = city.households().summary(city.employment_rate());
+    let people = city.households().summary();
     let share = |value: f64, total: f64| {
         let share = if total > 0.0 { value / total } else { 0.0 };
         whole(share * 100.0) + "%"
@@ -75,10 +75,11 @@ fn people_rows(city: &City) -> Vec<Row> {
         Row::new(
             "What people do",
             format!(
-                "{} working · {} looking for work · {} in school · {} retired",
+                "{} working · {} looking for work · {} in school · {} at home · {} retired",
                 doing(status.employed),
                 doing(status.unemployed),
                 doing(status.student),
+                doing(status.at_home),
                 doing(status.retired)
             ),
         ),
@@ -135,27 +136,27 @@ fn market_rows(city: &City) -> Vec<Row> {
         zone("Residential", &prices.residential),
         zone("Commercial", &prices.commercial),
         zone("Industrial", &prices.industrial),
-        Row::new("Physical capacity", number(housing.physical_capacity)),
+        Row::new("Physical capacity", integer(housing.physical_capacity)),
         Row::new(
             "Effective affordable capacity",
-            number(housing.effective_affordable_capacity),
+            integer(housing.effective_affordable_capacity),
         ),
         Row::new(
             "Housed / population",
             format!(
                 "{} / {}",
-                number(housing.housed_residents),
-                number(housing.population)
+                integer(housing.housed_residents),
+                integer(housing.population)
             ),
         ),
-        Row::new("Unplaced residents", number(housing.unplaced_residents)),
+        Row::new("Unplaced residents", integer(housing.unplaced_residents)),
         Row::new("Affordability", percent(housing.affordability_index)),
         Row::new(
             "Cost burden",
             format!(
                 "{} · {} residents",
                 percent(housing.cost_burden_share),
-                number(housing.cost_burdened_residents)
+                integer(housing.cost_burdened_residents)
             ),
         ),
     ];
@@ -165,12 +166,12 @@ fn market_rows(city: &City) -> Vec<Row> {
             format!("{} income", capitalized(band_name(band.band))),
             format!(
                 "{}/{} housed · {} unplaced · {} average rent burden · {} renter / {} owner",
-                number(band.assigned_residents),
-                number(band.target_residents),
-                number(band.unplaced_residents),
+                integer(band.assigned_residents),
+                integer(band.target_residents),
+                integer(band.unplaced_residents),
                 percent(band.average_rent_burden),
-                number(tenures.renter_residents),
-                number(tenures.owner_residents)
+                integer(tenures.renter_residents),
+                integer(tenures.owner_residents)
             ),
         )
     }));
@@ -203,7 +204,7 @@ fn tenure_rows(city: &City) -> Vec<Row> {
         sum + f64::max(0.0, offer.capacity - taken)
     });
     let share = |share: f64, residents: f64| {
-        format!("{} · {} residents", percent(share), number(residents))
+        format!("{} · {} residents", percent(share), integer(residents))
     };
     vec![
         Row::new(
@@ -221,21 +222,21 @@ fn tenure_rows(city: &City) -> Vec<Row> {
         Row::new("Financing rate", percent(market.interest_rate)),
         Row::new(
             "Moved this cycle",
-            number(report.moved_residents_this_cycle),
+            integer(report.moved_residents_this_cycle),
         ),
         Row::new(
             "Displaced this cycle",
-            number(report.displaced_residents_this_cycle),
+            integer(report.displaced_residents_this_cycle),
         ),
         Row::new(
             "Rehoused displaced",
-            number(report.rehoused_displaced_residents_this_cycle),
+            integer(report.rehoused_displaced_residents_this_cycle),
         ),
         Row::new(
             "Failed searches",
-            number(report.failed_search_residents_this_cycle),
+            integer(report.failed_search_residents_this_cycle),
         ),
-        Row::new("Lower-income affordable slack", number(slack)),
+        Row::new("Lower-income affordable slack", integer(slack)),
     ]
 }
 

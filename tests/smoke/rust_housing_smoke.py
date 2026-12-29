@@ -37,6 +37,15 @@ def choose(page, layer: str, view: str) -> None:
         expect(page.get_by_test_id(other)).to_have_value(view if other == layer else "none")
 
 
+def housed(save: dict) -> list[dict]:
+    """The households with a home."""
+    return [it for it in save["residents"]["households"] if "buildingId" in it]
+
+
+def population(save: dict) -> int:
+    return sum(len(it["people"]) for it in save["residents"]["households"])
+
+
 def grow_homes(game) -> dict:
     game.open_plain(40, 24, seed=7070, funds=1_000_000)
     game.use("road-local", (2, 12), (21, 12))
@@ -46,7 +55,7 @@ def grow_homes(game) -> dict:
     for _ in range(80):
         game.step(25)
         save = game.save()
-        if save["housingState"]["allocations"]:
+        if housed(save):
             return save
     raise AssertionError("nobody moved in")
 
@@ -93,7 +102,7 @@ def check_figures(game, save: dict) -> None:
                 .map(row => row.textContent)"""
         )
         assert not squeezed, squeezed
-    home = save["housingState"]["allocations"][0]["buildingId"]
+    home = housed(save)[0]["buildingId"]
     building = next(it for it in save["buildings"]["items"] if it["id"] == home)
     game.call("inspect", building["x"], building["y"])
     inspector = page.locator("#inspector-content")
@@ -183,12 +192,12 @@ def check_baseline(game) -> None:
 
 def check_eviction(game) -> None:
     save = game.save()
-    home = save["housingState"]["allocations"][0]["buildingId"]
+    home = housed(save)[0]["buildingId"]
     building = next(it for it in save["buildings"]["items"] if it["id"] == home)
     game.use("bulldoze", (building["x"], building["y"]))
     after = game.save()
-    assert after["population"] == save["population"], "people stay in the city"
-    left = {it["buildingId"] for it in after["housingState"]["allocations"]}
+    assert population(after) == population(save), "people stay in the city"
+    left = {it["buildingId"] for it in housed(after)}
     assert home not in left, left
 
 

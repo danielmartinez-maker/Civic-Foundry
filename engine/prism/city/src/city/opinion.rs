@@ -7,7 +7,6 @@ use super::air::in_air;
 use crate::air::Air;
 use crate::droughts::comfort;
 use crate::homes::Home;
-use crate::households::members;
 use crate::opinion::{Ballot, Concern, PublicOpinion, Satisfaction, Tally, with_taxes, with_work};
 use crate::opponents::Topics;
 use crate::parks::ParkAccess;
@@ -93,10 +92,10 @@ impl City {
         let mut homes: BTreeMap<usize, Tally> = BTreeMap::new();
         let mut people = 0.0;
         let mut last: Option<(Home, Satisfaction)> = None;
-        for (home, kind, households) in self.households.groups() {
-            let who = members(kind);
-            let adults = households * (who.count() - who.children);
-            people += households * who.count();
+        for group in self.households.groups() {
+            let (home, who) = (group.home, group.people);
+            let adults = who.count() - who.children;
+            people += who.count();
             // Groups in the same homes come one after another.
             let satisfaction = match last {
                 Some((before, it)) if before == home => it,
@@ -108,7 +107,7 @@ impl City {
                 let swing = places.by_cell[cell].map_or(0.0, |it| swings[it] - annoyed[it]);
                 Tally::during(ballot, swing + trust, salience)
             });
-            tally.add(adults, (home.band, kind), &satisfaction);
+            tally.add(adults, (home.band, group.kind), &satisfaction);
         }
 
         let mut all = Tally::default();
@@ -125,7 +124,7 @@ impl City {
         } else {
             1.0
         };
-        let homeless_adults = self.residents.homeless() * adult_share;
+        let homeless_adults = self.households.homeless() * adult_share;
         if homeless_adults > 0.0 {
             let sheltered_adults = self.sheltered() * adult_share;
             all.add_homeless(homeless_adults, sheltered_adults);

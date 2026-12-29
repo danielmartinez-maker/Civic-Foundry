@@ -35,7 +35,7 @@ impl City {
 
     /// How many people without a home have a bed.
     pub fn sheltered(&self) -> f64 {
-        f64::min(self.residents.homeless(), self.open_beds())
+        f64::min(self.households.homeless(), self.open_beds())
     }
 }
 
@@ -73,10 +73,10 @@ mod tests {
             .unwrap_or(AT)
     }
 
-    /// A town with hardly a free home and a shelter, and the cell of the shelter.
+    /// A town with few free homes and a shelter, and the cell of the shelter.
     fn full_town() -> (City, usize) {
         let mut city = City::living().ok().unwrap();
-        while city.population() < 0.97 * city.outlook().affordability.physical_capacity
+        while city.population() < 0.94 * city.outlook().affordability.physical_capacity
             || !(city.tick + 10).is_multiple_of(50)
         {
             city.step().unwrap();
@@ -92,7 +92,7 @@ mod tests {
     /// what it owes their owners.
     fn lose_homes(city: &mut City, people: f64) {
         city.treasury.credit(1_000_000.0, "Test".into());
-        while city.residents().homeless() < people {
+        while city.households().homeless() < people {
             let buildings = city.buildings().on_lots();
             let homes = buildings
                 .iter()
@@ -117,7 +117,7 @@ mod tests {
         for city in [&mut with, &mut without] {
             lose_homes(city, 5.0);
         }
-        let homeless = with.residents().homeless();
+        let homeless = with.households().homeless();
         assert!(homeless < 80.0);
         assert_eq!(with.sheltered(), homeless);
         assert_eq!(without.sheltered(), 0.0);
@@ -127,7 +127,7 @@ mod tests {
         }
         assert!(with.population() >= before - 1.0, "{before}");
         assert!(without.population() <= before - homeless + 1.0);
-        assert!(without.residents().homeless() < 1.0);
+        assert!(without.households().homeless() < 1.0);
     }
 
     #[test]
@@ -137,18 +137,18 @@ mod tests {
         assert_eq!(city.shelters().at(cell), Some(20));
         assert_eq!(city.sheltered(), 20.0);
         end_month(&mut city);
-        let homeless = city.residents().homeless();
+        let homeless = city.households().homeless();
         assert!((homeless - 20.0).abs() < 1.5, "{homeless}");
         // They leave when the shelter goes away.
         city.tear_down(cell).unwrap();
         end_month(&mut city);
-        assert!(city.residents().homeless() < 1.0);
+        assert!(city.households().homeless() < 1.0);
     }
 
     /// How many more people the homes have room for. Someone who leaves at the end of a
     /// month leaves a place until the next.
     fn free_homes(city: &City) -> f64 {
-        let housed = city.population() - city.residents().homeless();
+        let housed = city.population() - city.households().homeless();
         city.outlook().affordability.physical_capacity - housed
     }
 
@@ -159,9 +159,9 @@ mod tests {
         lose_homes(&mut city, 20.0);
         // Some find the last free homes.
         end_month(&mut city);
-        let homeless = city.residents().homeless();
+        let homeless = city.households().homeless();
         for _ in 0..4 {
-            let born = |city: &City| city.households.saved_life_cycle().totals.births;
+            let born = |city: &City| city.households().summary().life_cycle.births;
             let before = city.population() - born(&city);
             end_month(&mut city);
             assert!(
@@ -171,22 +171,22 @@ mod tests {
         }
         // People die or leave because of stress, and those in the shelter get their homes.
         assert!(free_homes(&city) < 1.5, "{}", free_homes(&city));
-        assert!(city.residents().homeless() <= homeless);
+        assert!(city.households().homeless() <= homeless);
 
         // Someone leaves a home that is full.
-        let homeless = city.residents().homeless();
+        let homeless = city.households().homeless();
         let everyone = city.population();
-        let mut full: Vec<_> = city.residents().housed().iter().collect();
+        let mut full: Vec<_> = city.households().housed().iter().collect();
         full.sort_by(|a, b| b.1.total_cmp(a.1));
         let (home, _) = full[0];
-        let changes = [(*home, -4.0)];
-        city.residents.adjust(&changes);
-        city.population -= 4.0;
+        let here = city.households().at_home().filter(|(it, _)| it == home);
+        let here: Vec<_> = here.map(|(_, it)| it.number).collect();
+        let gone = city.households.send_away(4.0, here.into_iter());
         end_month(&mut city);
-        let left = city.residents().homeless();
+        let left = city.households().homeless();
         assert!(left <= homeless - 3.0, "{homeless} {left}");
         assert!(free_homes(&city) < 1.5, "{}", free_homes(&city));
-        assert!(city.population() <= everyone - 3.0);
+        assert!(city.population() <= everyone - gone + 1.0);
     }
 
     #[test]

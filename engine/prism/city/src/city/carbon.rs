@@ -16,7 +16,7 @@ impl City {
     }
 
     pub(super) fn do_join_climate_agreement(&mut self) -> Result<(), AgreementRefusal> {
-        self.carbon.join(self.tick, self.population)
+        self.carbon.join(self.tick, self.population())
     }
 
     pub(super) fn do_leave_climate_agreement(&mut self) -> Result<(), AgreementRefusal> {
@@ -34,6 +34,6 @@ impl City {
     pub(super) fn settle_carbon(&mut self) -> Month {
         let own = self.own_clean_power();
         self.carbon
-            .settle(self.supply.power.served, own, self.population)
+            .settle(self.supply.power.served, own, self.population())
     }
 }

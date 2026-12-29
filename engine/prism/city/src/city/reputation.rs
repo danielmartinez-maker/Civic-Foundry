@@ -73,7 +73,7 @@ mod tests {
     fn homes_in_a_district_with_a_good_name_cost_more() {
         let mut city = City::living().ok().unwrap();
         pass(&mut city, 20);
-        let (&home, _) = city.residents().housed().iter().next().unwrap();
+        let (&home, _) = city.households().housed().iter().next().unwrap();
         let rent = |value: f64| {
             let mut city = city.clone();
             city.name_district(home.address.cell, value);

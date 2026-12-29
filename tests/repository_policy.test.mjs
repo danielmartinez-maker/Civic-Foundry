@@ -231,6 +231,24 @@ test("save allocation rejects malformed allocation fields and unsupported lifecy
   }
 });
 
+test("save allocation accepts the branches of cloud agents, but only with their own claim", () => {
+  const reserved = allocationRegistry([
+    { ...allocation, branch: "claude/quiet-harbor" },
+  ]);
+  const check = (claim) =>
+    inspectSaveAllocationPolicy(
+      reserved,
+      allocationEnvelope,
+      allocationEnvelope.savedWith,
+      claim,
+    );
+  assert.deepEqual(
+    check(allocationClaim.replace(allocation.branch, "claude/quiet-harbor")),
+    [],
+  );
+  assert.ok(check(allocationClaim).length > 0);
+});
+
 test("save allocation accepts sequential landed versions regardless of record order", () => {
   const later = { saveFormat: 3, savedWith: "0.37.0" };
   const records = [

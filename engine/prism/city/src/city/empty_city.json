@@ -13,7 +13,28 @@
   "buildings": {
     "items": []
   },
-  "population": 0,
+  "residents": {
+    "households": [],
+    "nextHousehold": 1,
+    "nextPerson": 1,
+    "formedHouseholds": 0,
+    "relocations": {
+      "movedResidents": 0,
+      "displacedResidents": 0,
+      "rehousedDisplacedResidents": 0,
+      "failedSearchResidents": 0
+    },
+    "events": {
+      "births": 0,
+      "deaths": 0,
+      "graduations": 0,
+      "cameOfAge": 0,
+      "retirements": 0,
+      "leftHome": 0
+    },
+    "lastMonthTick": -1,
+    "lastSettledTick": -1
+  },
   "taxes": {
     "rates": {
       "residential": 0.1,
@@ -306,16 +327,6 @@
     "redevelopmentAffordableFloor": 0.85,
     "lowerIncomeRelocationProtection": 0.9
   },
-  "housingState": {
-    "allocations": [],
-    "unplaced": [],
-    "totals": {
-      "movedResidents": 0,
-      "displacedResidents": 0,
-      "rehousedDisplacedResidents": 0,
-      "failedSearchResidents": 0
-    }
-  },
   "urbanFabric": {
     "nodes": [],
     "edges": [],
@@ -478,24 +489,6 @@
     "assistancePaid": 0,
     "buyoutsPaid": 0
   },
-  "households": {
-    "cohorts": [],
-    "formedHouseholds": 0,
-    "lastSettledTick": -1
-  },
-  "householdLifeCycle": {
-    "carriedBirths": 0,
-    "carriedDeaths": 0,
-    "totals": {
-      "births": 0,
-      "deaths": 0,
-      "graduations": 0,
-      "cameOfAge": 0,
-      "retirements": 0,
-      "leftHome": 0
-    },
-    "lastMonthTick": -1
-  },
   "waterSupply": {
     "facilities": []
   },
@@ -506,9 +499,5 @@
   "civicResidentStaff": [],
   "crossings": [],
   "privateCarLeftTurnBans": [],
-  "unemploymentDuration": {
-    "lastTick": null,
-    "cohorts": []
-  },
   "isolatedAlternatePowerPlantIds": []
 }

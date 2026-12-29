@@ -535,13 +535,13 @@ mod tests {
         );
         let others = 1.0 - city.long_illness().lost_work();
         assert!((city.attendance() - (1.0 - report.sick_workers) * others).abs() < 1e-9);
-        let homes = city.residents().housed().keys();
+        let homes = city.households().housed().keys();
         let worst = homes
             .map(|it| it.address.cell)
             .max_by(|&a, &b| city.flu().at(a).sick.total_cmp(&city.flu().at(b).sick))
             .unwrap();
         // A resident usually needs a hundredth of the care that a patient does.
-        let people = city.residents().housed().iter();
+        let people = city.households().housed().iter();
         let people = people.filter(|(home, _)| home.address.cell == worst);
         let people: f64 = people.map(|(_, count)| count).sum();
         let needs = city.needs_at(worst).unwrap().healthcare;

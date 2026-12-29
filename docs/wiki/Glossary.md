@@ -54,7 +54,7 @@
 
 **Passenger weight** — weighted representation of multiple travelers while conserving total passenger demand.
 
-**Cohort** — weighted group representing multiple similar agents.
+**Cohort** — weighted group representing multiple similar agents. Residents are no longer counted like this; see Person.
 
 **Explicit agent** — individually simulated entity used when identity, routing, sequence, or capacity materially changes outcomes.
 
@@ -88,7 +88,9 @@
 
 **Save V27** — persistence envelope (`saveVersion: 27`, `gameVersion: 0.27.0-wastewater`): Save V26 plus the top-level `wastewater` field with each placed water facility's pending-queue level (always emitted, empty when none is placed); older saves migrate with every queue empty and continue unchanged on a surplus city.
 
-**Save format 1** — the current persistence envelope (`saveFormat: 1`): the V34 city data without a V number, plus `savedWith`, the game version that wrote it.
+**Save format 2** — the current persistence envelope (`saveFormat: 2`): format 1 with `residents`, the persons and households, instead of five fields that counted groups.
+
+**Save format 1** — the V34 city data without a V number, plus `savedWith`, the game version that wrote it.
 
 **Save V28 to V34** — each adds one field to the version before it: V28 pavement wear, V29 resident civic staff, V30 crossing reservations, V31 terrain sculpting, V32 private-car left-turn bans, V33 unemployment duration, V34 isolated alternate power feeders.
 
@@ -102,11 +104,13 @@
 
 **Save V20** — Save V19 plus `households`, the Phase 8 weighted household cohorts with their savings and debt.
 
-**Household cohort** — a weight of identical households sharing a home building, income band, tenure and household type. Its people are derived from the type's membership by age group.
+**Household cohort** — in saves up to format 1, a weight of identical households sharing a home building, income band, tenure and household type. Opening such a save makes persons of them.
 
-**Personhood** — the programme making every detailed-city resident one persistent person (`person:N`, dense sequence, never reused) with exact age derived from `birthTick`, one household membership, a residence or unplaced status, and eventually employment assignment and a daily activity plan. It lands in slices P1–P5: P1 is a derived integer read model over today's fractional cohorts (largest-remainder per building/band/tenure, no save change); P2 makes persons the authority for household membership and life-cycle events (save version V28 or later — V27 is reserved by Phase 9.2 wastewater); P3 owns employment/commute assignment; P4 drives trips from activity plans; P5 adds needs, health and education. Design: `2026-12-15-personhood-design.md`.
+**Household** — one to six people who live together, with one home or none, their own savings and debts, and an income group. They come, move and leave as a whole.
 
-**Person (read model)** — P1's derived view of one resident: integer person apportioned from cohort weights by largest remainder (citywide to the population exactly, then per building/band/tenure bucket, unplaced residents included with no home building), grouped into a derived household whose reported type is its actual composition, with exact age derived from `birthTick` and sex, education, status and display name drawn by stateless hash of `(seed, sequence)` so any building materialises identically on demand. Derived, never persisted; cohort households (±1-per-cohort rounding, including the 1.5-child `single_parent` template) retire when P2 makes persons authoritative.
+**Personhood** — that every resident is one persistent person with a number that is never used again. See [People and households](../PER05_PEOPLE.md).
+
+**Person** — one resident: tick of birth, education, health, and what they do, in one household. `Households` owns them; names follow from the number.
 
 **Save V19** — Save V18 plus `redevelopmentSafeguards`, the 7R displacement checks, relocation aid and buyouts.
 

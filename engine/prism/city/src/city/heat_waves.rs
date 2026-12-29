@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use super::City;
 use crate::cooling_centers::{CoolingCenters, Home, Refuge};
 use crate::heat_waves::{HeatRisk, HeatWave, MIDSUMMER, USUAL};
-use crate::households::members;
 
 impl City {
     /// The heat wave that lasts now.
@@ -65,11 +64,10 @@ impl City {
     /// The same if nobody could go anywhere.
     fn risks_at_home(&self) -> BTreeMap<usize, HeatRisk> {
         let mut people: BTreeMap<usize, (f64, f64)> = BTreeMap::new();
-        for (home, kind, households) in self.households.groups() {
-            let who = members(kind);
-            let (all, seniors) = people.entry(home.address.cell).or_default();
-            *all += households * who.count();
-            *seniors += households * who.seniors;
+        for group in self.households.groups() {
+            let (all, seniors) = people.entry(group.home.address.cell).or_default();
+            *all += group.people.count();
+            *seniors += group.people.seniors;
         }
         let lived_in = people.into_iter().filter(|(_, (all, _))| *all > 0.0);
         let risks = lived_in.map(|(cell, (all, seniors))| {

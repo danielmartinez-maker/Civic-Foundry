@@ -6,11 +6,11 @@ use prism_domain::wealth::SavedWealthYear;
 
 use super::City;
 use crate::homes::{Band, Home, Incomes, Tenure};
-use crate::households::{HouseholdKind, size};
+use crate::households::HouseholdKind;
 use crate::rent_assistance::{Help, aid};
 use crate::wealth::{WealthYears, gap, median, needs};
 
-/// How many households there are, and how many of them are poor. Both can be fractions.
+/// How many households there are, and how many of them are poor.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Poverty {
     pub households: f64,
@@ -27,10 +27,10 @@ impl Poverty {
         }
     }
 
-    fn add(&mut self, households: f64, is_poor: bool) {
-        self.households += households;
+    fn add(&mut self, is_poor: bool) {
+        self.households += 1.0;
         if is_poor {
-            self.poor += households;
+            self.poor += 1.0;
         }
     }
 }
@@ -51,23 +51,31 @@ pub struct Wealth {
 
 impl City {
     pub fn wealth(&self) -> Wealth {
-        self.wealth_if(self.employment_rate(), self.rent_help(), self.incomes())
+        self.wealth_if(false, self.rent_help(), self.incomes())
     }
 
-    /// What it would be if this share of the workforce had work, and renters with low
+    /// What it would be if everyone who wants to `has_work`, and renters with low
     /// incomes got this help and had these wages.
-    pub fn wealth_if(&self, employment: f64, help: Help, incomes: Incomes) -> Wealth {
+    pub fn wealth_if(&self, has_work: bool, help: Help, incomes: Incomes) -> Wealth {
         let mut wealth = Wealth::default();
         let (mut earned, mut savings) = (Vec::new(), Vec::new());
-        for (home, kind, households, income, saved) in self.households.wealth(employment, incomes) {
-            let is_poor = income - self.cost_at_home(home, help, incomes) < needs(size(kind));
-            wealth.all.add(households, is_poor);
-            let of_kind = wealth.by_kind.entry(kind).or_default();
-            of_kind.add(households, is_poor);
+        let mut last: Option<(Home, f64)> = None;
+        for means in self.households.means_if(has_work, incomes) {
+            let home = means.home;
+            // Households in the same homes come one after another.
+            let cost = match last {
+                Some((before, cost)) if before == home => cost,
+                _ => self.cost_at_home(home, help, incomes),
+            };
+            last = Some((home, cost));
+            let is_poor = means.income - cost < needs(means.household.size());
+            wealth.all.add(is_poor);
+            let of_kind = wealth.by_kind.entry(means.household.kind).or_default();
+            of_kind.add(is_poor);
             let here = wealth.by_building.entry(home.address.cell).or_default();
-            here.add(households, is_poor);
-            earned.push((households, income));
-            savings.push((households, saved));
+            here.add(is_poor);
+            earned.push((1.0, means.income));
+            savings.push((1.0, means.savings));
         }
         wealth.median_income = median(&earned);
         wealth.median_savings = median(&savings);
@@ -125,7 +133,7 @@ mod tests {
         let mut city = town();
         pass(&mut city, 600);
         let wealth = city.wealth();
-        let count = city.households().summary(1.0).households;
+        let count = city.households().summary().households;
         assert!(count > 10.0);
         let is_all = |it: &Poverty| {
             (it.households - count).abs() < 1e-6 && (it.poor - wealth.all.poor).abs() < 1e-6
@@ -149,22 +157,22 @@ mod tests {
     fn work_and_help_with_the_rent_lift_people_out_of_poverty() {
         let mut city = town();
         pass(&mut city, 1_200);
-        let poor = |employment, help| city.wealth_if(employment, help, city.incomes()).all.poor;
-        let jobless = poor(0.0, Help::None);
-        let working = poor(1.0, Help::None);
-        let helped = poor(1.0, Help::Full);
+        let poor = |has_work, help| city.wealth_if(has_work, help, city.incomes()).all.poor;
+        let jobless = poor(false, Help::None);
+        let working = poor(true, Help::None);
+        let helped = poor(true, Help::Full);
         assert!(
             jobless > working && working > helped,
             "{jobless} {working} {helped}"
         );
-        assert!(poor(1.0, Help::Half) >= helped);
+        assert!(poor(true, Help::Half) >= helped);
     }
 
     #[test]
     fn help_counts_as_it_does_for_what_homes_cost() {
         let mut city = town();
         pass(&mut city, 1_200);
-        let expected = city.wealth_if(city.employment_rate(), Help::Full, city.incomes());
+        let expected = city.wealth_if(false, Help::Full, city.incomes());
         assert_ne!(expected, city.wealth());
         city.assist_renters(Help::Full);
         assert_eq!(city.wealth(), expected);
