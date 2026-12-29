@@ -2559,7 +2559,6 @@ impl City {
             person_accessibility,
             freight_accessibility: self.conditions.freight_accessibility,
             service_quality: self.service_quality(ZoneKind::Residential),
-            utility_ratio: self.supplied_to(|_| true).least(),
         })
     }
 

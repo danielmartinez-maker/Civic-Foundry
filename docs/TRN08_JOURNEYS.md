@@ -27,7 +27,9 @@ People used to set off for any workplace and any shop, picked by turns. Now they
 
 ## What is not there yet
 
-Cars wait at junctions, but full streets do not hold back those behind them. Reports still have one number for how good journeys are in the whole city.
+Reports still have one number for how good journeys are in the whole city.
+
+See also [Full streets, tunnels and lines that end](TRN08_STREETS.md).
 
 ## Where it is
 

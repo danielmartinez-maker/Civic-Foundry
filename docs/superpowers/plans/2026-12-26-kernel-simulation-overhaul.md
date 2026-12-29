@@ -124,6 +124,7 @@ What was measured is in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
 The phase comes in slices:
 
 - **First slice:** commutes to real employers, pupils to their schools, shops by size and nearness, a split between ways that are about as good, and a parking place for each car. People who are still on the road do not leave again, which had made queues endless. One trip stands for about ten people, at most four for each building and purpose, so that a city of 40,000 is not slower. See [Journeys to real places](../../TRN08_JOURNEYS.md).
+- **Second slice:** full streets hold others back, trucks queue at junctions, trams and BRT have lanes of their own on wide streets, metro lines need tunnels, and lines and stops can be deleted. Tunnels are dug by a button between the stations of a line instead of being drawn cell by cell. See [Full streets, tunnels and lines that end](../../TRN08_STREETS.md).
 
 **Acceptance:** Congestion emerges from assignment (closing a bridge measurably reroutes and delays named commutes); transit ridership responds to fare/headway/land-use changes in tests.
 
@@ -185,6 +186,7 @@ This phase began before Phase 4 was finished. It needs buildings and streets, bu
 - **First slice:** power flows in lines along the streets, with capacities, losses and an order of who comes first. Services use power, come before homes, and do less without it. Long blackouts empty buildings until owners give them up, and nothing is decided by one utility ratio of the city any more. See [Power lines](../../UTL11_POWER_LINES.md).
 - **Second slice:** pipes and sewers with capacities, and dirty ground where sewage overflows. See [Pipes, sewers and dirty ground](../../UTL11_PIPES.md).
 - **Third slice:** heating by season and by the age of walls, heating plants, and cold homes in blackouts. See [Heating](../../UTL11_HEATING.md).
+- **Fourth slice:** the prices of the whole city no longer follow one ratio of power and water. Each lot has its own.
 
 **Acceptance:** Utility failure is local and legible (inspector shows why this building is dark); no citywide utility ratio remains as a decision input.
 

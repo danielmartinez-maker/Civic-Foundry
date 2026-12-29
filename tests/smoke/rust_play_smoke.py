@@ -826,6 +826,8 @@ def check_referendum() -> None:
         save = game.save()
         rates = {"residential": 0.1, "commercial": 0.1, "industrial": 0.1}
         save["elections"][0] |= {"votesFor": 0, "taxLimit": rates}
+        # Without a leader, the council does not stop to watch the money when the city gets better.
+        save.pop("councilLeader", None)
         game.load(save)
         question = page.get_by_test_id("referendum-question")
         for name in question.locator("option").evaluate_all("all => all.map(it => it.value)"):

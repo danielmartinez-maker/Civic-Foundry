@@ -11,7 +11,7 @@ use crate::policy::Policy;
 use crate::roads::RoadKind;
 use crate::zones::ZoneKind;
 
-/// What the whole city is like.
+/// What the whole city is like. Power and water count where each lot is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MarketInput {
     pub demand: ByZone,
@@ -23,7 +23,6 @@ pub struct MarketInput {
     pub person_accessibility: f64,
     pub freight_accessibility: f64,
     pub service_quality: f64,
-    pub utility_ratio: f64,
 }
 
 /// Averages for the buildings of a zone.
@@ -185,10 +184,10 @@ pub struct LotPrices {
 }
 
 impl ZonePrices {
-    fn new(usual_vacancy: f64, pressure: f64, access: f64, quality: f64) -> Self {
+    fn new(usual_vacancy: f64, pressure: f64, access: f64, services: f64) -> Self {
         let pressure = clamp(pressure, 0.0, 1.25);
         let rent = 0.72 + pressure * 0.55 + (access - 0.5) * 0.12;
-        let land = 0.65 + pressure * 0.7 + (access - 0.5) * 0.18 + (quality - 0.5) * 0.1;
+        let land = 0.65 + pressure * 0.7 + (access - 0.5) * 0.18 + (services - 0.5) * 0.1;
         Self {
             market_pressure: pressure,
             rent_index: clamp(rent, 0.65, 1.6),
@@ -203,9 +202,7 @@ impl LandPrices {
         let person_access = clamp01(input.person_accessibility);
         let freight_access = clamp01(input.freight_accessibility);
         let services = clamp01(input.service_quality);
-        let utilities = clamp01(input.utility_ratio);
         let filled_jobs = clamp01(input.filled_jobs);
-        let quality = (services + utilities) / 2.0;
         let wanted = |demand: f64| clamp01((clamp(demand, -1.0, 1.0) + 1.0) / 2.0);
         let filled_homes = if input.room > 0.0 {
             clamp(input.population / input.room, 0.0, 1.25)
@@ -218,19 +215,17 @@ impl LandPrices {
         let homes = 0.55 * filled_homes
             + 0.3 * wanted(input.demand.residential)
             + 0.1 * person_access
-            + 0.05 * quality;
+            + 0.05 * services;
         let shops = 0.55 * wanted(input.demand.commercial)
             + 0.2 * person_access
             + 0.15 * filled_jobs
             + 0.1 * services;
-        let industry = 0.55 * wanted(input.demand.industrial)
-            + 0.25 * freight_access
-            + 0.1 * filled_jobs
-            + 0.1 * utilities;
+        let industry =
+            0.55 * wanted(input.demand.industrial) + 0.3 * freight_access + 0.15 * filled_jobs;
         Self {
-            residential: ZonePrices::new(0.12, homes, person_access, quality),
-            commercial: ZonePrices::new(0.14, shops, person_access, quality),
-            industrial: ZonePrices::new(0.13, industry, freight_access, quality),
+            residential: ZonePrices::new(0.12, homes, person_access, services),
+            commercial: ZonePrices::new(0.14, shops, person_access, services),
+            industrial: ZonePrices::new(0.13, industry, freight_access, services),
         }
     }
 

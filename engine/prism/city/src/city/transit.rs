@@ -418,4 +418,35 @@ mod tests {
         ));
         assert!(!city.transit().has_tunnels(metro));
     }
+
+    #[test]
+    fn tunnels_in_saves_lead_between_stations() {
+        let (mut city, stops) = town(StopKind::MetroStation, 2);
+        let metro = line(&mut city, TransitMode::Metro, &stops);
+        let save: serde_json::Value = serde_json::from_slice(&city.save_file().unwrap()).unwrap();
+        let load = |tunnels: Option<serde_json::Value>| {
+            let mut save = save.clone();
+            let network = save["transit"]["network"].as_object_mut().unwrap();
+            assert_eq!(network.remove("tunnels"), Some(serde_json::json!([])));
+            if let Some(tunnels) = tunnels {
+                network.insert("tunnels".into(), tunnels);
+            }
+            City::load(&serde_json::to_vec(&save).unwrap()).ok()
+        };
+        let name = |stop: Number| format!("transit-stop:{}", stop.0);
+        let [a, b, bus] = [name(stops[0]), name(stops[1]), "transit-stop:1".to_owned()];
+        // Nobody had to dig when older saves were made.
+        assert!(load(None).unwrap().transit().has_tunnels(metro));
+        let dug = load(Some(serde_json::json!([[a, b]]))).unwrap();
+        assert!(dug.transit().has_tunnels(metro));
+        for bad in [
+            serde_json::json!([[b, a]]),
+            serde_json::json!([[a, a]]),
+            serde_json::json!([[a, b], [a, b]]),
+            serde_json::json!([[bus, b]]),
+            serde_json::json!([[a, "transit-stop:99"]]),
+        ] {
+            assert!(load(Some(bad.clone())).is_none(), "{bad}");
+        }
+    }
 }

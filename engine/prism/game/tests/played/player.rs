@@ -41,7 +41,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 91] = [
+const EDITS: [(&str, Edit); 92] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -104,6 +104,8 @@ const EDITS: [(&str, Edit); 91] = [
     ("promote", promote_trade),
     ("room-tax", set_room_tax),
     ("step free", build_step_free),
+    // Firms seldom ask for something, and do not wait long.
+    ("appeal", answer_firms),
     ("appeal", answer_firms),
     ("evictions", rule_evictions),
     ("rent limit", limit_rents),
