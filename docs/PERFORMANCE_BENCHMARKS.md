@@ -77,5 +77,12 @@ Two more systems were tried in the middle of a month and put back. Saves in whic
 
 `game/tests/pace.rs` [now fails](PERFORMANCE_BUDGETS.md) when ticks become much slower.
 
-The metropolis has no row: with 40,000 people it takes too long to measure in passing. Older results
-were for cities without people, so they cannot be compared.
+The metropolis, once, on 2026-12-29, with two other programs running:
+
+| 161 × 161 cells, 38,871 people | Tick | Round | Month | 500 ticks |
+| --- | --- | --- | --- | --- |
+| Months spread | 27.61 / 5,426.14 | 743.57 / 1,131.26 | 1,497.13 / 8,520.45 | 259.36 s |
+
+That is far too slow to play. Of all the time, 73% goes to journeys and drivers who look for a better way, and one tick in which firms sent trucks took 7 s. Both grow much faster than the city.
+
+Older results were for cities without people, so they cannot be compared.
