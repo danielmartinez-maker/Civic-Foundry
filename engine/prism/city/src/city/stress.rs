@@ -59,6 +59,9 @@ impl City {
         let debts = self.households.debts().map(|it| it.3 / 100.0);
         let alone = worries(self.community().members());
         let groups = self.households.wealth(employment, self.incomes());
+        let (help, incomes) = (self.rent_help(), self.incomes());
+        // Kinds of households in the same homes come one after another.
+        let mut last: Option<(Home, f64)> = None;
         for ((home, kind, households, income, savings), owed) in groups.zip(debts) {
             let cell = home.address.cell;
             let place = places.entry(cell).or_insert_with(|| {
@@ -86,10 +89,12 @@ impl City {
                         + self.traditions_at(cell),
                 }
             });
-            let (who, cost) = (
-                members(kind),
-                self.cost_at_home(home, self.rent_help(), self.incomes()),
-            );
+            let who = members(kind);
+            let cost = match last {
+                Some((same, cost)) if same == home => cost,
+                _ => self.cost_at_home(home, help, incomes),
+            };
+            last = Some((home, cost));
             let works = who.youths + who.adults > 0.0;
             let strains = [
                 alone * money(income - cost, needs(size(kind)), savings, cost),

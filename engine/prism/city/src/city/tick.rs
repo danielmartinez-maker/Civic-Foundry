@@ -13,6 +13,9 @@ use crate::zones::ZoneKind;
 
 /// Services are measured, land is auctioned, renovations go on and water flows.
 const TICKS_PER_ROUND: u64 = 10;
+/// The tick of a month in which people live their lives. It must be that of a round: only then
+/// is it known how well homes are served, and a city that was just loaded measures that anew.
+const MID_MONTH: u64 = 30;
 /// Taxes, bills, moves, sales and what else happens in a month.
 const TICKS_PER_MONTH: u64 = 50;
 const TICKS_PER_LAND_MARKET: u64 = 250;
@@ -23,17 +26,21 @@ pub enum When {
     Tick,
     Round,
     Month,
+    /// Also once a month, but not in the tick of `Month`, so that no tick takes too long.
+    MidMonth,
     LandMarket,
 }
 
 impl When {
     fn is_at(self, tick: u64) -> bool {
-        tick.is_multiple_of(match self {
-            Self::Tick => 1,
-            Self::Round => TICKS_PER_ROUND,
-            Self::Month => TICKS_PER_MONTH,
-            Self::LandMarket => TICKS_PER_LAND_MARKET,
-        })
+        let (every, at) = match self {
+            Self::Tick => (1, 0),
+            Self::Round => (TICKS_PER_ROUND, 0),
+            Self::Month => (TICKS_PER_MONTH, 0),
+            Self::MidMonth => (TICKS_PER_MONTH, MID_MONTH),
+            Self::LandMarket => (TICKS_PER_LAND_MARKET, 0),
+        };
+        tick % every == at
     }
 }
 
@@ -121,13 +128,17 @@ impl City {
         LandMarket "land market" => |city, tick| city.run_land_market(tick, city.person_accessibility());
         Month "property" => |city, tick| city.run_property_month(tick);
         Month "money of households" => |city, tick| city.settle_households(tick, city.employment_rate());
-        Month "births and deaths" => |city, tick| city.run_life_cycle(tick, city.graduates());
+        MidMonth "births and deaths" => |city, tick| city.run_life_cycle(tick, city.graduates());
         Month "leaving because of stress" => |city, tick| city.leave_because_of_stress(tick);
         Month "incomes" => |city, tick| city.change_incomes(tick, TICKS_PER_MONTH);
-        Month "long illness" => |city, _| city.follow_illness();
+        MidMonth "illness and attendance" => |city, _| {
+            // It takes long to find, and both ask for it.
+            let stress = city.stress().1;
+            city.follow_illness(&stress);
+            city.follow_attendance(&stress);
+        };
         Month "counselors" => |city, _| city.charge_for_counselors();
         Month "courts" => |city, _| city.follow_justice();
-        Month "attendance" => |city, _| city.follow_attendance();
         Month "review of rules" => |city, tick| city.review_rules(tick);
         // People read the papers before they vote.
         Month "newspapers" => |city, tick| city.print_newspapers(tick);
@@ -295,6 +306,43 @@ mod tests {
         })
         .unwrap();
         assert!(seen.contains("water supply"));
+    }
+
+    #[test]
+    fn long_work_of_a_month_is_not_all_in_one_tick() {
+        let of = |name| City::SYSTEMS.iter().find(|it| it.name == name).unwrap();
+        for name in ["births and deaths", "illness and attendance"] {
+            let when = of(name).when;
+            let ticks: Vec<_> = (1..=TICKS_PER_MONTH).filter(|&it| when.is_at(it)).collect();
+            assert_eq!(ticks.len(), 1, "{name} is once a month");
+            assert!(!When::Month.is_at(ticks[0]) && When::Round.is_at(ticks[0]));
+        }
+    }
+
+    /// Much is only measured in rounds, and when a city is loaded.
+    #[test]
+    fn a_city_loaded_between_two_rounds_goes_on_in_the_same_way() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..500 {
+            city.step().unwrap();
+        }
+        for ticks in [1, 13, 11, 14, 17] {
+            for _ in 0..ticks {
+                city.step().unwrap();
+            }
+            let save = city.save_file().unwrap();
+            let mut loaded = City::load(&save).ok().unwrap();
+            let mut played = city.clone();
+            for _ in 0..60 {
+                loaded.step().unwrap();
+                played.step().unwrap();
+            }
+            assert!(
+                loaded.save_file() == played.save_file(),
+                "from {}",
+                city.tick
+            );
+        }
     }
 
     /// The page plays ticks on a thread, on a copy of the city that it shows.

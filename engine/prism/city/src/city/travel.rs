@@ -87,10 +87,10 @@ impl City {
         let tolls = self.tolls.prices(&self.network);
         let planner = Planner::new(&self.network, junctions, &effects, others, self.tick);
         let mut planner = planner.with_tolls(&tolls);
-        if is_for_guests {
-            self.traffic.forecast(&mut planner, &self.network);
-        } else {
-            // To foresee where all cars go takes long, so that is done once for both.
+        // To foresee where all cars go takes long, so that is done once for those who leave and
+        // those who look for a better way. Guests take the streets as they are now, and look
+        // again soon.
+        if !is_for_guests {
             let look = self.tick / TICKS_PER_LOOK;
             self.traffic.divert(&mut planner, &self.network, look);
             if self.tick % TICKS_PER_FLEET_LOOK == FLEET_LOOKS_AT {

@@ -55,5 +55,34 @@ Later that day, homes stopped sending out all travelers in the same tick. A tent
 
 The long ticks are shorter, but all together take 13% longer, as where cars go is foreseen 11 times in 100 ticks and not 6 times. What is left of a month is mostly the economy, with about 105 ms every other month, and a dozen systems with 15 to 30 ms each.
 
-The metropolis has no row: with 40,000 people it takes too long to measure in passing. Older results
-were for cities without people, so they cannot be compared.
+Then the work of a month was spread over several ticks, and less of it done twice:
+
+- Births and deaths, long illness and attendance at schools come 20 ticks before the end of a month. That is the tick of a round, as only rounds measure what they read.
+- Firms order supplies and send trucks 17 ticks after a shift ends, and not in the same tick.
+- Guests of hotels, and people who go to events, set off without a forecast of all traffic. Their cars look for a better way soon afterwards.
+- How stressed people are is found once for illness and attendance, and what a home costs once for all who live there.
+
+Two runs each, in turns, on a slower machine than above:
+
+| 81 × 81 cells, 10,000 people | Tick | Month | 500 ticks |
+| --- | --- | --- | --- |
+| Before PRF-07 | 6.29 / 241.66 | 639.00 / 740.94 | 15.09 s |
+| Before PRF-07, again | 6.46 / 238.87 | 656.16 / 749.93 | 15.17 s |
+| Homes in groups | 4.31 / 177.06 | 413.80 / 446.49 | 15.37 s |
+| Homes in groups, again | 4.12 / 173.29 | 406.58 / 444.00 | 15.02 s |
+| Months spread | 4.47 / 176.27 | 176.95 / 204.69 | 14.84 s |
+| Months spread, again | 4.07 / 168.59 | 169.35 / 192.26 | 14.20 s |
+
+Two more systems were tried in the middle of a month and put back. Saves in which people left because of stress in another tick than the last of a month are refused, and incomes read what is only settled then, so a loaded city went on differently.
+
+`game/tests/pace.rs` [now fails](PERFORMANCE_BUDGETS.md) when ticks become much slower.
+
+The metropolis, once, on 2026-12-29, with two other programs running:
+
+| 161 × 161 cells, 38,871 people | Tick | Round | Month | 500 ticks |
+| --- | --- | --- | --- | --- |
+| Months spread | 27.61 / 5,426.14 | 743.57 / 1,131.26 | 1,497.13 / 8,520.45 | 259.36 s |
+
+That is far too slow to play. Of all the time, 73% goes to journeys and drivers who look for a better way, and one tick in which firms sent trucks took 7 s. Both grow much faster than the city.
+
+Older results were for cities without people, so they cannot be compared.
