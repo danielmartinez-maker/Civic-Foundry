@@ -8,7 +8,6 @@ use prism_world::js_math::clamp01;
 use serde::Serialize;
 
 use crate::network::Network;
-use crate::routes::{Ends, Reach};
 use crate::service_demand::{Needs, Site, homes};
 use crate::services::{DEPARTMENTS, Department, Services};
 
@@ -94,27 +93,11 @@ impl Streets<'_> {
         doors.sort_unstable();
         doors
     }
-
-    /// The cost of the cheapest route between two groups of junctions, of which the second
-    /// are among the targets. Kept, so that asking again costs nothing.
-    fn routes_to(self, targets: Ends) -> impl FnMut(&[usize], &[usize]) -> Option<f64> {
-        let mut from: HashMap<usize, Reach> = HashMap::new();
-        move |starts, ends| {
-            for &start in starts {
-                from.entry(start).or_insert_with(|| {
-                    let cost = |way: usize| self.costs[way];
-                    self.network.reach(start, &targets, cost)
-                });
-            }
-            least(starts.iter().map(|start| &from[start]), ends)
-        }
-    }
 }
 
-/// The least that it costs to get to any of these ends.
-fn least<'a>(ways: impl IntoIterator<Item = &'a Reach>, ends: &[usize]) -> Option<f64> {
-    let ways = ways.into_iter();
-    let costs = ways.flat_map(|reach| ends.iter().filter_map(|&end| reach.cost_to(end)));
+/// The least that it costs to any of these junctions.
+fn least(costs: &[Option<f64>], junctions: &[usize]) -> Option<f64> {
+    let costs = junctions.iter().filter_map(|&junction| costs[junction]);
     costs.min_by(f64::total_cmp)
 }
 
@@ -142,9 +125,13 @@ pub fn access(
     to_school: f64,
 ) -> Vec<Access> {
     let doors: Vec<_> = sites.iter().map(|site| streets.doors(site.cell)).collect();
-    let mut routes = streets.routes_to(streets.network.ends(doors.iter().flatten().copied()));
+    let ends = streets.network.ends(doors.iter().flatten().copied());
     let departments = DEPARTMENTS.map(|department| {
         let effectiveness = services.effectiveness(department);
+        let slowness = match department {
+            Department::Education => to_school,
+            _ => 1.0,
+        };
         let facilities: Vec<_> = services
             .of(department)
             .into_iter()
@@ -155,20 +142,23 @@ pub fn access(
                     .fleet
                     .map_or(0.0, |fleet| fleet.turnaround_ticks);
                 let capacity = service.operation().effective_capacity;
+                let cost = |way: usize| streets.costs[way];
+                let limit = department.longest_ticks() / slowness;
+                let starts = streets.doors(service.cell);
                 Facility {
-                    doors: streets.doors(service.cell),
+                    costs: streets.network.costs_from(&starts, &ends, limit, cost),
                     preparation: turnaround / effectiveness,
                     free: f64::max(0.0, capacity - f64::max(0.0, busy[at])),
                 }
             })
             .collect();
-        (department, facilities)
+        (department, slowness, facilities)
     });
 
     let mut all = Vec::with_capacity(sites.len());
     for ((site, needs), doors) in sites.iter().zip(needs).zip(&doors) {
         let mut access = Access::default();
-        for (department, facilities) in &departments {
+        for (department, slowness, facilities) in &departments {
             let need = match department {
                 Department::Fire => needs.fire,
                 Department::Police => needs.police,
@@ -178,14 +168,10 @@ pub fn access(
             };
             let mut best = None;
             for facility in facilities {
-                let Some(travel) = routes(&facility.doors, doors) else {
+                let Some(travel) = least(&facility.costs, doors) else {
                     continue;
                 };
-                let travel = if *department == Department::Education {
-                    travel * to_school
-                } else {
-                    travel
-                };
+                let travel = travel * slowness;
                 let cost = travel + facility.preparation;
                 // The first of equal ones is kept. They come in the order of their names.
                 if best.is_none_or(|(best, _)| cost < best - TOLERANCE) {
@@ -206,7 +192,8 @@ pub fn access(
 }
 
 struct Facility {
-    doors: Vec<usize>,
+    /// How long it takes from there to each junction. Those that are too far have none.
+    costs: Vec<Option<f64>>,
     /// Ticks until a crew is on its way.
     preparation: f64,
     /// Capacity that no call takes up.
@@ -259,16 +246,11 @@ pub fn schooling(
     let starts = pupils_at.flat_map(|(site, _)| streets.doors(site.cell));
     let starts = streets.network.ends(starts);
     // There are fewer schools than homes, so ways are looked for from the schools.
-    let ways: Vec<Vec<_>> = schools
-        .iter()
-        .map(|(_, doors)| {
-            let back = |&door| {
-                let cost = |way: usize| streets.costs[way];
-                streets.network.reach_back(door, &starts, cost)
-            };
-            doors.iter().map(back).collect()
-        })
-        .collect();
+    let costs = |(_, doors): &(_, Vec<usize>)| {
+        let cost = |way: usize| streets.costs[way];
+        streets.network.costs_to(doors, &starts, cost)
+    };
+    let ways: Vec<_> = schools.iter().map(costs).collect();
     let mut travel = 0.0;
     for (site, needs) in sites.iter().zip(needs) {
         if needs.pupils <= 0.0 {

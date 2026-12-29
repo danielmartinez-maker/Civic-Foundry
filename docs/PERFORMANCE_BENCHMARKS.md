@@ -77,12 +77,31 @@ Two more systems were tried in the middle of a month and put back. Saves in whic
 
 `game/tests/pace.rs` [now fails](PERFORMANCE_BUDGETS.md) when ticks become much slower.
 
-The metropolis, once, on 2026-12-29, with two other programs running:
+Then large cities got their turn. Four things took most of the time there:
 
-| 161 × 161 cells, 38,871 people | Tick | Round | Month | 500 ticks |
+- **Ways across the city.** Whoever plans a way no longer weighs every street in between: the longer they look, the more they prefer streets that lead on to the end. Compared with the best way, that made ways 1.5% longer with 10,000 people and 6% with 40,000.
+- **Better ways.** Drivers who are held up look for a way around the next 40 streets and then go on as before, unless a street further on is closed.
+- **Where cars go.** The planner knew how full streets will be for the next 400 ticks, but followed every car to its end and put it in the queue of each junction. Now it stops there too.
+- **How well services reach homes.** There was a search through the whole city from each door of each service. Now there is one for each service, and it ends where that is of no use.
+
+Two runs each, in turns:
+
+| 81 × 81 cells, 10,000 people | Tick | Round | Month | 500 ticks |
+| --- | --- | --- | --- | --- |
+| Months spread | 4.90 / 186.90 | 54.84 / 133.14 | 183.69 / 204.42 | 15.49 s |
+| Months spread, again | 4.99 / 194.30 | 56.87 / 146.54 | 198.46 / 214.57 | 15.99 s |
+| Large cities | 5.25 / 128.94 | 40.31 / 118.58 | 170.91 / 201.00 | 11.84 s |
+| Large cities, again | 6.73 / 136.05 | 45.84 / 127.07 | 200.21 / 224.81 | 14.43 s |
+
+The metropolis was played once each. Two other programs ran during the first, so the difference is a bit smaller than it looks:
+
+| 161 × 161 cells, 39,000 people | Tick | Round | Month | 500 ticks |
 | --- | --- | --- | --- | --- |
 | Months spread | 27.61 / 5,426.14 | 743.57 / 1,131.26 | 1,497.13 / 8,520.45 | 259.36 s |
+| Large cities | 28.10 / 956.01 | 280.55 / 637.43 | 1,042.99 / 7,905.43 | 87.34 s |
 
-That is far too slow to play. Of all the time, 73% goes to journeys and drivers who look for a better way, and one tick in which firms sent trucks took 7 s. Both grow much faster than the city.
+The city of 10,000 has 8,368 instead of 8,370 people after 2,000 ticks, and people take about as long to work.
+
+A metropolis is still slow, with 5.7 ticks a second. The month of 7.9 s happens once: 4,428 firms open in the same tick, as the city was built all at once, and after each of them the labor market is worked out again. Of the rest, 44% is journeys.
 
 Older results were for cities without people, so they cannot be compared.

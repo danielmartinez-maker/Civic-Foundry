@@ -4,7 +4,7 @@
 //! queues at junctions will still be, and which lights will be green. Everything here follows
 //! from what is on the streets, so nothing of it is saved.
 
-use std::cell::{RefCell, RefMut};
+use std::cell::{Cell, RefCell, RefMut};
 use std::collections::BinaryHeap;
 
 use crate::congestion::Congestion;
@@ -23,11 +23,19 @@ const TOLERANCE: f64 = 1e-9;
 const SLOT_TICKS: f64 = 10.0;
 /// It looks this many slots ahead. After that, streets only have what is not a car.
 const SLOTS: usize = 40;
+/// Cars that get to a junction later than this are not foreseen there either.
+const FORESIGHT: f64 = SLOTS as f64 * SLOT_TICKS;
 /// The time on the fastest road, for a guess that is never too high.
 const FASTEST_CELL: f64 = 2.5;
+/// People who plan a long way do not weigh every street. After this many looks at a junction,
+/// those that lead on to the end count twice as much as at first, and so on. Of 1,670 ways in
+/// a city of 40,000, that made one in five more than a tenth worse, and none by half.
+const PATIENCE: f64 = 500.0;
 /// Another way must save this much of the time that is left, and this many ticks.
 const WORTHWHILE_SHARE: f64 = 0.8;
 const WORTHWHILE_TICKS: f64 = 10.0;
+/// After how many streets another way leads back to the one that someone was on.
+const HORIZON: usize = 40;
 
 /// Who looks for a way.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -404,6 +412,16 @@ impl<'a> Planner<'a> {
 
     /// When the carriageways of a way are passed. They must follow each other.
     pub(crate) fn follow(&self, start: Start, ways: &[usize], mover: Mover) -> Plan {
+        self.follow_until(f64::INFINITY, start, ways, mover)
+    }
+
+    /// The same, but only as far as others have to know.
+    pub(crate) fn foresee(&self, start: Start, ways: &[usize], mover: Mover) -> Plan {
+        self.follow_until(FORESIGHT, start, ways, mover)
+    }
+
+    /// The part of a way that begins before some time.
+    fn follow_until(&self, end: f64, start: Start, ways: &[usize], mover: Mover) -> Plan {
         let mut plan = Plan {
             stays: Vec::with_capacity(ways.len() + 1),
             arrivals: Vec::with_capacity(ways.len()),
@@ -417,6 +435,9 @@ impl<'a> Planner<'a> {
         }
         let mut dislike = 0.0;
         for &way in ways {
+            if plan.ticks >= end {
+                break;
+            }
             let mut enter = plan.ticks;
             if let Some(before) = before {
                 let turn = self.network.turn_between(before, way);
@@ -425,7 +446,8 @@ impl<'a> Planner<'a> {
                     break;
                 };
                 let (through, arrival) = self.pass(turn, enter, mover);
-                plan.arrivals.extend(arrival);
+                plan.arrivals
+                    .extend(arrival.filter(|(_, it)| it.at < FORESIGHT));
                 enter = through;
                 dislike += self.network.turns()[turn].kind.penalty_ticks();
             }
@@ -459,9 +481,8 @@ impl<'a> Planner<'a> {
 
     /// Adds a weight to the slots of a plan, by how much of each it takes.
     fn count(&mut self, plan: &Plan, weight: f64) {
-        let end = SLOTS as f64 * SLOT_TICKS;
         for &(way, enter, leave) in &plan.stays {
-            let leave = f64::min(leave, end);
+            let leave = f64::min(leave, FORESIGHT);
             let mut from = enter;
             while from < leave {
                 let slot = (from / SLOT_TICKS).floor();
@@ -474,12 +495,24 @@ impl<'a> Planner<'a> {
 
     /// The best way to a junction, without the carriageway that it starts on.
     pub(crate) fn best_way(&self, start: Start, end: usize, mover: Mover) -> Option<Vec<usize>> {
-        self.way_within(f64::INFINITY, start, end, mover)
+        self.way_with(PATIENCE, f64::INFINITY, start, end, mover)
     }
 
     /// The best way, if it costs no more than a limit. Knowing that there is none is much
     /// less work than finding it.
     fn way_within(&self, limit: f64, start: Start, end: usize, mover: Mover) -> Option<Vec<usize>> {
+        self.way_with(f64::INFINITY, limit, start, end, mover)
+    }
+
+    /// See `search`.
+    fn way_with(
+        &self,
+        patience: f64,
+        limit: f64,
+        start: Start,
+        end: usize,
+        mover: Mover,
+    ) -> Option<Vec<usize>> {
         let step = |turn: Option<usize>, way: usize, at: f64| {
             let (enter, dislike) = match turn {
                 Some(turn) => {
@@ -502,7 +535,7 @@ impl<'a> Planner<'a> {
             self.network,
             way,
             (FASTEST_CELL, least),
-            limit,
+            (limit, patience),
             step,
             &mut notes,
         );
@@ -519,21 +552,40 @@ impl<'a> Planner<'a> {
         plan.ticks >= free + WORTHWHILE_TICKS
     }
 
-    /// Another way for someone who follows `ahead`, if it is clearly better.
+    /// Another way for someone who follows `ahead`, if it is clearly better. It leads back to
+    /// their own way after `HORIZON` streets at most, unless that is closed: people drive around
+    /// a jam and do not plan everything anew, and in a large city that would take too long.
     pub(crate) fn diversion(
         &self,
         start: Start,
         ahead: &[usize],
         mover: Mover,
     ) -> Option<Vec<usize>> {
-        let network = self.network;
-        let end = network.carriageways()[*ahead.last()?].to;
         let now = self.follow(start, ahead, mover);
         if !self.is_held_up(&now) {
             return None;
         }
         let limit = f64::min(now.cost * WORTHWHILE_SHARE, now.cost - WORTHWHILE_TICKS);
-        let ways = self.way_within(limit + TOLERANCE, start, end, mover)?;
+        let horizon = if now.cost.is_finite() {
+            HORIZON
+        } else {
+            usize::MAX
+        };
+        let (near, far) = ahead.split_at(ahead.len().min(horizon));
+        let end = self.network.carriageways()[*near.last()?].to;
+        let nearby = if far.is_empty() {
+            limit
+        } else {
+            self.follow(start, near, mover).cost - (now.cost - limit)
+        };
+        let mut ways = self.way_within(nearby + TOLERANCE, start, end, mover)?;
+        if let (Some(&last), Some(&next)) = (ways.last(), far.first()) {
+            let turn = self.network.turn_between(last, next)?;
+            if !mover.can_turn(&self.network.turns()[turn]) {
+                return None;
+            }
+        }
+        ways.extend_from_slice(far);
         let is_better = self.follow(start, &ways, mover).cost < limit;
         (is_better && ways != ahead).then_some(ways)
     }
@@ -542,21 +594,24 @@ impl<'a> Planner<'a> {
 /// Finds the way with the least cost, and returns it with that cost. `step` is given a turn,
 /// the carriageway after it and when someone gets to the turn. At the start there is no turn.
 /// `cell_ticks` is the least that any carriageway can cost, and `least` that of one. Ways that cost more than `limit`
-/// are not looked for.
+/// are not looked for. With `patience`, one that is found soon is good enough. See `PATIENCE`.
 ///
 /// Among equal ways, a carriageway is reached from the lowest numbered one.
 pub(crate) fn search(
     network: &Network,
     (start, end): (Start, usize),
     (cell_ticks, least): (f64, impl Fn(usize) -> f64),
-    limit: f64,
+    (limit, patience): (f64, f64),
     step: impl Fn(Option<usize>, usize, f64) -> Step,
     notes: &mut Notes,
 ) -> Option<(Vec<usize>, f64)> {
     let target = network.position(end);
+    let looked = Cell::new(0.0);
     let estimate = |way: usize| {
         let (x, y) = network.position(network.carriageways()[way].to);
-        (x.abs_diff(target.0) + y.abs_diff(target.1)) as f64 * cell_ticks
+        (x.abs_diff(target.0) + y.abs_diff(target.1)) as f64
+            * cell_ticks
+            * (1.0 + looked.get() / patience)
     };
     notes.begin(network.carriageways().len());
     let first = match start {
@@ -609,6 +664,7 @@ pub(crate) fn search(
             }
             return Some((ways, cost));
         }
+        looked.set(looked.get() + 1.0);
         let turns = network.turn_numbers_after(place);
         let forced = turns.len() == 1;
         for turn in turns {
@@ -800,6 +856,90 @@ mod tests {
         assert_ne!(diversion.as_deref(), Some(ahead));
     }
 
+    /// A long avenue with a street beside it, and streets between them every ten cells.
+    fn avenue(length: usize) -> Network {
+        let local = Some(RoadKind::Local);
+        let mut cells = vec![Some(RoadKind::Arterial); length];
+        cells.extend((0..length).map(|x| local.filter(|_| x.is_multiple_of(10))));
+        cells.extend(vec![local; length]);
+        Network::build(&Roads::from_cells(cells), length)
+    }
+
+    #[test]
+    fn cars_drive_around_a_jam_and_back_to_their_way() {
+        let network = avenue(101);
+        let junctions = Junctions::default();
+        let mut effects = open(&network);
+        let [start, end] = [0, 100].map(|cell| network.junction_at(cell).unwrap());
+        let car = Mover::car(1.0);
+        let start = Start::Junction(start);
+        let usual = planner(&network, &junctions, &effects).best_way(start, end, car);
+        let usual = usual.unwrap();
+        assert!(usual.len() > 2 * HORIZON);
+        assert!(passes(&network, &usual, 15) && passes(&network, &usual, 85));
+        let along = Start::Along(usual[0], 1.0);
+        let to = |cell| {
+            let mut ways = usual.iter();
+            *ways.find(|&&way| network.ends_of(way)[1] == cell).unwrap()
+        };
+        effects[to(15)].delay = 500.0;
+        let near = planner(&network, &junctions, &effects).diversion(along, &usual[1..], car);
+        let near = near.unwrap();
+        assert!(!passes(&network, &near, 15) && passes(&network, &near, 85));
+        assert!(near.ends_with(&usual[usual.len() - 40..]));
+        // Nobody drives into a closed street, however far away it is.
+        let mut effects = open(&network);
+        effects[to(85)].open_share = 0.0;
+        let far = planner(&network, &junctions, &effects).diversion(along, &usual[1..], car);
+        assert!(!passes(&network, &far.unwrap(), 85));
+    }
+
+    #[test]
+    fn others_notice_no_difference_if_only_the_next_ticks_are_foreseen() {
+        let network = avenue(201);
+        let (junctions, effects) = (Junctions::default(), open(&network));
+        let mut planner = planner(&network, &junctions, &effects);
+        let [start, end] = [0, 200].map(|cell| network.junction_at(cell).unwrap());
+        let (start, car) = (Start::Junction(start), Mover::car(3.0));
+        let ways = planner.best_way(start, end, car).unwrap();
+        let whole = planner.follow(start, &ways, car);
+        let part = planner.foresee(start, &ways, car);
+        assert!(part.stays.len() < whole.stays.len());
+        assert!(!part.arrivals.is_empty());
+        assert_eq!(part.arrivals, whole.arrivals);
+        planner.add(&part, 3.0);
+        let known = planner.cars.clone();
+        planner.remove(&part, 3.0);
+        planner.add(&whole, 3.0);
+        assert_eq!(planner.cars, known);
+    }
+
+    #[test]
+    fn a_long_way_is_nearly_the_best() {
+        let width = 80;
+        let kind = |cell: usize| match (cell % width, cell / width) {
+            (x, y) if x % 20 == 4 || y % 20 == 4 => Some(RoadKind::Collector),
+            (x, y) if x % 4 == 0 || y % 4 == 0 => Some(RoadKind::Local),
+            _ => None,
+        };
+        let cells = (0..width * width).map(kind).collect();
+        let network = Network::build(&Roads::from_cells(cells), width);
+        let (junctions, effects) = (Junctions::default(), open(&network));
+        let planner = planner(&network, &junctions, &effects);
+        let car = Mover::car(1.0);
+        for [from, to] in [[0, 6156], [76, 6080], [3240, 3316], [40, 6120]] {
+            let [start, end] = [from, to].map(|cell| network.junction_at(cell).unwrap());
+            let start = Start::Junction(start);
+            let cost = |ways: Option<Vec<usize>>| planner.follow(start, &ways.unwrap(), car).cost;
+            let best = cost(planner.way_within(f64::INFINITY, start, end, car));
+            let found = cost(planner.best_way(start, end, car));
+            assert!(
+                found < best * 1.25,
+                "{from} to {to}: {found} instead of {best}"
+            );
+        }
+    }
+
     #[test]
     fn cars_go_around_a_toll_if_it_is_worth_it() {
         let network = ring(RoadKind::Arterial);
@@ -836,7 +976,14 @@ mod tests {
         };
         let route = |limit| {
             let notes = &mut Notes::default();
-            search(&network, (start, end), (1.0, |_| 1.0), limit, step, notes)
+            search(
+                &network,
+                (start, end),
+                (1.0, |_| 1.0),
+                (limit, f64::INFINITY),
+                step,
+                notes,
+            )
         };
         assert!(route(7.9).is_none());
         let (ways, cost) = route(8.0).unwrap();

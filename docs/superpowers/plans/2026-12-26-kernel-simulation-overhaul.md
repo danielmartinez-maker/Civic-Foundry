@@ -93,6 +93,7 @@ Dependency order is strict for Phases 1–4 (identity → journal/scheduler → 
 - There is no cache of paths. Costs of streets change with traffic every tick, so a cache would seldom be right. That was not measured; what was, tables of distances, did not make searches faster.
 - A tick still runs on one thread, and PRF-04 stays with its claim. Several threads were not tried.
 - `benchmark_fixture_within_budget` is `game/tests/pace.rs`, which compares times of one run with each other and so works on any machine. It runs in CI with 2,000 people; larger cities are timed by hand. Of the other planned tests, only `a_city_loaded_between_two_rounds_goes_on_in_the_same_way` is close to one, `amortized_and_atomic_months_produce_identical_saves`.
+- The goals for speed are met in part. With 10,000 people a month takes about 150 to 200 ms, depending on the machine, instead of under 150. With 40,000 the longest usual ticks take about a second, not 150 ms, and 5.7 ticks are played in a second. Journeys are most of what is left, and Phase 5 replaces how traffic flows, so the rest of that goal moves there. No city of 100,000 was tried.
 
 What was measured is in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
 
