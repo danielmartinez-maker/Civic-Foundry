@@ -7,6 +7,7 @@ pub mod controls;
 pub mod district;
 pub mod editors;
 pub mod festival;
+pub mod fleet;
 pub(crate) mod ground;
 pub mod heating;
 pub mod heritage;

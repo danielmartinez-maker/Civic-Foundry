@@ -9,8 +9,8 @@ use prism_domain::parking::CurbRule;
 use prism_domain::transit::StopKind;
 use prism_game::inspect::editors::{self, EarthworksDraft, SIGNAL_FIELDS};
 use prism_game::inspect::{
-    self, Inspection, college, controls, festival, heritage, journey, library, parcel, property,
-    public_homes, shelter, source, stadium,
+    self, Inspection, college, controls, festival, fleet, heritage, journey, library, parcel,
+    property, public_homes, shelter, source, stadium,
 };
 use prism_game::panels::escape;
 use prism_game::panels::transit::transfers;
@@ -35,6 +35,7 @@ const LOANS: &str = r#"[data-testid="mortgage-refinance"]"#;
 const AUCTION: &str = r#"[data-testid="development-auction"]"#;
 const CARE: &str = "#utility-care-heading";
 const FESTIVAL: &str = "#festival-heading";
+const FLEET: &str = "#fleet-heading";
 const TICKETS: &str = "#stadium-heading";
 const COURSES: &str = "#college-heading";
 const TUITION: &str = "#tuition-heading";
@@ -187,6 +188,7 @@ impl App {
         }
         html += &controls::stop_journey(&self.city, at);
         html += &controls::renewals(&self.city, at);
+        html += &fleet::size(&self.city, at);
         html += &festival::festival(&self.city, at);
         html += &stadium::tickets(&self.city, at);
         html += &college::courses(&self.city, at);
@@ -399,6 +401,11 @@ impl App {
             let Some(hours) = hours else { return };
             let result = self.city.set_library_hours(at, hours);
             self.after_edit(library::opened(hours, result), &[OPENING]);
+        } else if name == "fleet-set-size" {
+            let vehicles = page::value(r#"[data-testid="fleet-size"]"#).parse();
+            let Ok(vehicles) = vehicles else { return };
+            let result = self.city.set_fleet(at, vehicles);
+            self.after_edit(fleet::changed(&self.city, at, result), &[FLEET]);
         } else if name == "shelter-set-beds" {
             let beds = page::value(r#"[data-testid="shelter-beds"]"#).parse();
             let Ok(beds) = beds else { return };

@@ -802,6 +802,9 @@ pub struct SavedService {
     pub department: SavedDepartment,
     pub x: f64,
     pub y: f64,
+    /// How many vehicles it has, if that is not the usual number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vehicles: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

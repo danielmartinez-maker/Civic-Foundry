@@ -44,7 +44,7 @@ use crate::community::{Community, InvalidCommunity};
 use crate::congestion::TrafficReport;
 use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
 use crate::counselors::{Counselors, InvalidCounselors};
-use crate::coverage::{Access, Classes, Streets, access, schooling};
+use crate::coverage::{Access, Classes, Streets, Work, access, schooling};
 use crate::credit_history::{CreditHistory, InvalidCreditHistory};
 use crate::culture::{Culture, InvalidCulture};
 use crate::deadlines::{Deadlines, InvalidDeadlines};
@@ -130,7 +130,7 @@ use crate::service_reports::{
     ClosingRefusal, DistrictReport, Measured, Renewals, closable_landfill, district_reports,
     renewals,
 };
-use crate::services::{Department, InvalidServices, Service, ServiceKind, Services};
+use crate::services::{Department, FleetRefusal, InvalidServices, Service, ServiceKind, Services};
 use crate::sewage::{self, SewagePass};
 use crate::sewage_charges::{InvalidSewageCharges, SewageCharges};
 use crate::shelters::{InvalidShelters, Shelters};
@@ -181,6 +181,8 @@ mod college;
 mod community;
 mod compensation;
 mod counselors;
+#[cfg(test)]
+mod coverage;
 mod credit_history;
 mod crowds;
 mod culture;
@@ -1322,6 +1324,8 @@ pub struct City {
     schooling: Schooling,
     /// `None` until services are measured for the first time after a load.
     classes: Option<Classes>,
+    /// What facilities do for how much need, by cell. Unknown until it is measured.
+    work: HashMap<usize, Work>,
     /// How much waste there was in the last service round.
     generated_waste: f64,
     supply: Supply,
@@ -1624,6 +1628,7 @@ impl City {
             quality: by_cell(quality.collect(), grid),
             schooling: saved.schooling,
             classes: None,
+            work: HashMap::new(),
             generated_waste: saved.generated_waste,
             passes: Passes::default(),
             supply: Supply {
@@ -2225,18 +2230,20 @@ impl City {
     ) -> ServiceReview {
         let streets = self.streets();
         let to_school = self.school_attendance.way_to_school();
-        let access = access(
+        let enrollment = schooling(streets, &self.services, sites, &needs, to_school);
+        let schooling = enrollment.report;
+        let (access, mut work) = access(
             streets,
             &self.services,
             sites,
             &needs,
-            &waste,
             open_calls,
-            to_school,
+            &enrollment.access,
         );
-        let (schooling, classes, _) = schooling(streets, &self.services, sites, &needs, to_school);
         self.schooling = schooling;
-        self.classes = Some(classes);
+        self.classes = Some(enrollment.classes);
+        work.extend(enrollment.work);
+        self.work = work;
         let neighborhoods = neighborhoods(sites, &access, outcomes, waste);
         self.conditions.service_quality = SavedServiceQuality {
             homes: neighborhoods.homes,
@@ -3031,6 +3038,37 @@ impl City {
             grid: self.world.terrain().grid,
             costs: &self.street_costs,
         }
+    }
+
+    /// Buys vehicles for the facility at a cell, or gives some away.
+    fn do_set_fleet(&mut self, cell: usize, vehicles: u32) -> Result<(), FleetRefusal> {
+        let at = self.services.at(cell).ok_or(FleetRefusal::NoFacility)?;
+        let service = &self.services.list()[at];
+        let fleet = service.definition.fleet.ok_or(FleetRefusal::NoVehicles)?;
+        if !service.fleet_sizes().contains(&vehicles) {
+            return Err(FleetRefusal::NoSuchSize);
+        }
+        let responders = &mut self.field_services.responders;
+        if !responders.are_home_after(at, vehicles) {
+            return Err(FleetRefusal::OnTheRoad);
+        }
+        let bought = vehicles.saturating_sub(service.vehicles);
+        if bought > 0 {
+            let price = f64::from(bought) * fleet.cost_per_vehicle;
+            let reason = format!("More vehicles for {}", service.definition.label);
+            self.treasury
+                .try_debit(price, reason)
+                .map_err(|_| FleetRefusal::InsufficientFunds)?;
+        }
+        self.services.list[at].vehicles = vehicles;
+        responders.sync_facility(&self.services, at);
+        Ok(())
+    }
+
+    /// How much need the facility at a cell takes care of, and how much it could, as last
+    /// measured.
+    pub fn work_at(&self, cell: usize) -> Option<Work> {
+        self.work.get(&cell).copied()
     }
 
     fn do_set_funding(&mut self, department: Department, percent: f64) -> f64 {

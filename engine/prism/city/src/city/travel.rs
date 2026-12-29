@@ -240,7 +240,7 @@ impl City {
         let needs: Vec<_> = needs.collect();
         let to_school = self.school_attendance.way_to_school();
         let (streets, services) = (self.streets(), &self.services);
-        schooling(streets, services, sites, &needs, to_school).2
+        schooling(streets, services, sites, &needs, to_school).runs
     }
 
     /// What transit cost and earned since this was last asked.

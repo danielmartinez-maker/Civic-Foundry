@@ -15,7 +15,7 @@ use crate::panels::weather;
 pub fn facility(city: &City, at: usize) -> Inspection {
     let services = city.services();
     let service = &services.list()[at];
-    let definition = service.definition;
+    let definition = &service.plan();
     let department = definition.department;
     let funding = services.funding(department);
     let operation = service.operation();
@@ -59,6 +59,7 @@ pub fn facility(city: &City, at: usize) -> Inspection {
             fixed(operation.effective_capacity, 1),
             plain(definition.capacity)
         ),
+        format!("Takes care of: {}", work(city, service)),
         format!(
             "Active vehicles: {} of {fleet} in service{}",
             operation.vehicles_in_service,
@@ -104,6 +105,23 @@ pub fn facility(city: &City, at: usize) -> Inspection {
         title: definition.label.to_owned(),
         lines,
     }
+}
+
+/// How much of the need around it the facility meets, of what it could.
+fn work(city: &City, service: &Service) -> String {
+    let Some(work) = city.work_at(service.cell) else {
+        return "not measured yet".to_owned();
+    };
+    if work.possible <= 0.0 {
+        return "nobody, as it cannot work".to_owned();
+    }
+    let share = whole(work.done / work.possible * 100.0);
+    let full = if work.done >= work.possible * 0.999 {
+        ", and others nearby are left out or go farther"
+    } else {
+        ""
+    };
+    format!("as much need as {share}% of what it can{full}")
 }
 
 fn patients(city: &City, at: usize) -> Vec<String> {

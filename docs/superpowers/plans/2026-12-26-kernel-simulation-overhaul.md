@@ -170,6 +170,10 @@ The phase comes in slices:
 - [ ] **Step 4:** Gate; futures re-recorded deliberately. Coordinate with CIV-04 (80938) file overlap in waste.
 - [ ] **Step 5:** Docs. Commit.
 
+The phase comes in slices:
+
+- **First slice:** all departments share out what they can do, the nearest first, and players choose the size of fleets. Schools and access to education are worked out once. See [Services that run out](../../CIV06_SHARED_CAPACITY.md).
+
 **Acceptance:** Review Focus 5.
 
 ### Phase 8 — UTL-11: Utility networks and heating

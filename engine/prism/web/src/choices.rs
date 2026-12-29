@@ -78,7 +78,7 @@ const FIELDS: [(&str, &str); 68] = [
 ];
 
 /// What adds something, or is about one place. Doing it twice is two steps.
-const DEEDS: [(&str, &str); 52] = [
+const DEEDS: [(&str, &str); 53] = [
     (r#"[data-action="issue-bond"]"#, "New bond"),
     (r#"[data-action="repay-bond"]"#, "Bond payment"),
     (r#"[data-action="refinance-bond"]"#, "Bond rate"),
@@ -147,6 +147,7 @@ const DEEDS: [(&str, &str); 52] = [
     (r#"[data-testid="tuition-set"]"#, "Tuition fee"),
     (r#"[data-testid="research-fund"]"#, "Research"),
     (r#"[data-testid="library-set-hours"]"#, "Library hours"),
+    (r#"[data-testid="fleet-set-size"]"#, "Vehicles"),
     (r#"[data-testid="shelter-set-beds"]"#, "Shelter beds"),
     (r#"[data-testid="power-source-build"]"#, "Power source"),
     (r#"[data-testid="battery-build"]"#, "Battery"),

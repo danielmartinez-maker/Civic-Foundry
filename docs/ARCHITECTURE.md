@@ -749,6 +749,8 @@ The college in `Training` has a fee. `City` works out who still wants to come, a
 
 `Travel` owns how well journeys from and to each block went (`Reached`), and `Nearness` how far the ways out of the city are. `City::way_there` puts them together for a lot, and prices, developers, firms and stress ask only that. See [How good journeys are, place by place](TRN08_ACCESS.md).
 
+`Services` own how many vehicles each facility has. `coverage::schooling` and `coverage::access` share out what facilities can do among buildings, once for each department, and nothing else works out how well a service reaches a place. See [Services that run out](CIV06_SHARED_CAPACITY.md).
+
 ## Early warning of the flu (HLT-06)
 
 `Flu` in `engine/prism/city/src/flu.rs` also owns whether a laboratory looks for the flu. See [Early warning](HLT06_EARLY_WARNING.md).

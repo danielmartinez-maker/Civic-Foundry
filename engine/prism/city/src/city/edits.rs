@@ -76,7 +76,7 @@ use crate::research::NoCollege;
 use crate::reserve_fund::InvalidReserveFund;
 use crate::roads::RoadKind;
 use crate::service_reports::ClosingRefusal;
-use crate::services::{Department, ServiceKind};
+use crate::services::{Department, FleetRefusal, ServiceKind};
 use crate::shelters::BedsRefusal;
 use crate::signals::{Control, SignalTiming};
 use crate::stadium::NoSuchPrice;
@@ -291,6 +291,7 @@ edits! {
     SetCleanPower set_clean_power do_set_clean_power(share: f64) -> Result<(), InvalidShare>;
     SetCurbRule set_curb_rule do_set_curb_rule(cell: usize, rule: Option<CurbRule>) -> Result<(), CurbRefusal>;
     SetDeadlines set_deadlines do_set_deadlines(are_set: bool) -> ();
+    SetFleet set_fleet do_set_fleet(cell: usize, vehicles: u32) -> Result<(), FleetRefusal>;
     SetFunding set_funding do_set_funding(department: Department, percent: f64) -> f64;
     SetJunctionControl set_junction_control do_set_junction_control(cell: usize, control: Control) -> Result<(), ControlRefusal>;
     SetLibraryHours set_library_hours do_set_library_hours(cell: usize, hours: Hours) -> Result<(), NoLibrary>;
