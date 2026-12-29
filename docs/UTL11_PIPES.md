@@ -26,7 +26,7 @@ Water pipes and sewers lie along the streets, as [power lines](UTL11_POWER_LINES
 
 ## Saves
 
-`soil` is new and optional: the dirty cells, row by row. It is absent if all ground is clean, and old saves have clean ground. The format stays 1. Cells off the map, twice, out of order or with dirt that cannot be are refused.
+`soil` is new and optional: the dirty cells, row by row. It is absent if all ground is clean, and old saves have clean ground. The format stays 2. Cells off the map, twice, out of order or with dirt that cannot be are refused.
 
 ## Where it is
 

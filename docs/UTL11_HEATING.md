@@ -27,7 +27,7 @@ Buildings need heat when it is cold outside. Heating plants send it through pipe
 
 ## Saves
 
-`heating` is new and optional. It has the `plants`, and the buildings that were `cold` when power was last shared out, each row by row. It is absent if there are neither. `carbon.lastMonth.heating` has the tonnes of heating plants and is absent at 0. The format stays 1. Plants where none can be, two in one place, cells off the map or cold that cannot be make a save invalid.
+`heating` is new and optional. It has the `plants`, and the buildings that were `cold` when power was last shared out, each row by row. It is absent if there are neither. `carbon.lastMonth.heating` has the tonnes of heating plants and is absent at 0. The format stays 2. Plants where none can be, two in one place, cells off the map or cold that cannot be make a save invalid.
 
 ## Where it is
 
