@@ -52,6 +52,7 @@ pub mod grants;
 pub mod groundwater;
 pub mod hearings;
 pub mod heat_waves;
+pub mod heating;
 pub mod heritage;
 pub mod homes;
 pub mod hotels;

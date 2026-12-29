@@ -387,8 +387,10 @@ fn number_in(id: &str) -> Option<u64> {
 pub struct Consumer {
     pub cell: usize,
     pub user: User,
-    /// With cooling.
+    /// With cooling, and without heating.
     pub power_demand: f64,
+    /// In units of power that heaters need for it.
+    pub heat_demand: f64,
     /// Less if everyone has to save water.
     pub water_demand: u64,
 }
@@ -403,6 +405,14 @@ pub enum User {
 impl User {
     /// How many kinds of users there are, by how long they keep power when it is short.
     pub const RANKS: usize = 4;
+
+    /// What it needs whatever the weather.
+    pub fn power_demand(self) -> f64 {
+        match self {
+            Self::Service(service) => service.power_demand,
+            Self::Building(definition) => definition.power_demand,
+        }
+    }
 
     /// Services come before homes, homes before shops, and shops before factories.
     pub fn rank(self) -> usize {

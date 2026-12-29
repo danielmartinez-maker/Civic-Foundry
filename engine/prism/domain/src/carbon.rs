@@ -25,6 +25,9 @@ pub struct SavedCarbon {
 pub struct SavedFootprint {
     pub power: f64,
     pub driving: f64,
+    /// Of heating plants. Absent if there is nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub heating: f64,
 }
 
 fn is_nothing(value: &f64) -> bool {

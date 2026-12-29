@@ -70,6 +70,7 @@ use crate::goals::{Goals, InvalidGoals};
 use crate::grants::{Grants, InvalidGrants};
 use crate::groundwater::{Groundwater, InvalidGroundwater};
 use crate::hearings::{Hearings, InvalidHearings};
+use crate::heating::{HeatPass, Heating, InvalidHeating};
 use crate::heritage::{Heritage, HeritageAccess, InvalidHeritage};
 use crate::homes::{Address, Band, LivingQuality, Market, MinimumWage, Quote, Room};
 use crate::hotels::{HotelKind, Hotels, InvalidHotels, spending};
@@ -203,6 +204,7 @@ mod grants;
 mod groundwater;
 pub mod hearings;
 mod heat_waves;
+mod heating;
 mod heritage;
 pub mod insight;
 mod inspections;
@@ -463,6 +465,8 @@ pub enum CityError {
     Nearness = 87,
     /// Dirty ground off the map, or that cannot be.
     Soil = 88,
+    /// A heating plant where none can be, or a building that cannot be so cold.
+    Heating = 89,
 }
 
 impl From<P2AError> for CityError {
@@ -732,6 +736,12 @@ impl From<InvalidStadium> for CityError {
 impl From<InvalidCarbon> for CityError {
     fn from(_: InvalidCarbon) -> Self {
         Self::Carbon
+    }
+}
+
+impl From<InvalidHeating> for CityError {
+    fn from(_: InvalidHeating) -> Self {
+        Self::Heating
     }
 }
 
@@ -1153,6 +1163,7 @@ pub enum Cleared {
     College,
     Library,
     Shelter,
+    HeatPlant,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1270,6 +1281,8 @@ pub struct City {
     pub(crate) training: Training,
     libraries: Libraries,
     shelters: Shelters,
+    heating: Heating,
+    heat_pass: HeatPass,
     /// Zoning rules that parcels have of their own, by parcel.
     parcel_rules: BTreeMap<String, SavedParcelRules>,
     /// Always built from `roads`, as are the groups.
@@ -1428,6 +1441,8 @@ impl City {
         let research = Research::load(saved.research, training.college().is_some())?;
         let is_taken = |cell| is_taken(cell) || libraries.at(cell).is_some();
         let shelters = Shelters::load(&saved.shelters, &world, &roads, &zones, is_taken)?;
+        let is_taken = |cell| is_taken(cell) || shelters.at(cell).is_some();
+        let heating = Heating::load(saved.heating, &world, &roads, &zones, is_taken)?;
         let travel = Travel::load(saved.travel, &network, saved.land.tick)?;
         let travel_report = travel.report(&transit, |line| with_ledgers.contains(&line));
         let parking = Parking::load(saved.parking, grid, roads.cells())?;
@@ -1700,6 +1715,8 @@ impl City {
             training,
             libraries,
             shelters,
+            heating,
+            heat_pass: HeatPass::default(),
             parcel_rules,
             junctions,
             traffic,
@@ -1765,7 +1782,7 @@ impl City {
         self.roads.cells()[cell].is_some() && self.world.is_water(cell)
     }
 
-    /// Bulldozes the road, building, park, hotel, stadium, college, library, shelter or zone at a cell of
+    /// Bulldozes the road, building, park, hotel, stadium, college, library, shelter, heating plant or zone at a cell of
     /// the map, whichever it has first.
     pub fn clear(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
         if self.roads.cells()[cell].is_some() && self.is_required_frontage(cell) {
@@ -1795,6 +1812,9 @@ impl City {
         }
         if self.shelters.close(cell).is_some() {
             return Ok(Cleared::Shelter);
+        }
+        if self.heating.remove(cell) {
+            return Ok(Cleared::HeatPlant);
         }
         self.edit_land(|city| {
             if let Some(kind) = city.roads.remove(cell) {
@@ -1859,6 +1879,7 @@ impl City {
                 || self.has_college_at(cell)
                 || self.libraries.at(cell).is_some()
                 || self.shelters.at(cell).is_some()
+                || self.heating.is_at(cell)
                 || self.buildings.on_lots().contains_key(&cell)
         }) {
             return Err(PlaceUtilityRefusal::Occupied);
@@ -1979,10 +2000,11 @@ impl City {
     /// Rates power and previews the same water allocator used by the next pumping pass.
     /// Planning changes no tanks, wastewater queues or bills.
     fn rate_utilities(&mut self, consumers: &[Consumer]) -> WaterPass {
+        let heated = self.send_heat(consumers);
         let rating = rate(
             &self.utilities,
             (&self.roads, &self.road_groups),
-            consumers,
+            &heated,
             self.tick,
             self.skies(),
         );
@@ -1995,6 +2017,7 @@ impl City {
             water: rating.water,
             buildings: buildings.collect(),
         };
+        self.feel_cold(consumers);
         self.tell_services_their_power();
         self.remember_stations(rating.stations, rating.lines);
         let water = self.plan_water(consumers);
@@ -2007,9 +2030,9 @@ impl City {
         &self.soil
     }
 
-    /// How much bad air and dirty ground harm those who live in a cell, from 0 to 1.
+    /// How much bad air, dirty ground and cold harm those who live in a cell, from 0 to 1.
     pub(super) fn harm_at(&self, cell: usize, air: &Air) -> f64 {
-        harm(&self.soil, air, cell)
+        harm(&self.soil, &self.heating, air, cell)
     }
 
     /// The end of a month for dirty ground.
@@ -2741,6 +2764,7 @@ impl City {
                 + self.college_upkeep()
                 + self.libraries.operating_cost()
                 + self.shelters.operating_cost()
+                + self.heating_cost()
                 + self.public_homes_upkeep()
                 + self.heritage.settle()
                 + self.inspections.settle()
@@ -2832,13 +2856,13 @@ impl City {
         let room = |address: Address, tenure| free.get(&(address, tenure)).copied().unwrap_or(0.0);
         let access = &self.access;
         let air = self.air();
-        let soil = &self.soil;
+        let (soil, heating) = (&self.soil, &self.heating);
         let around = |home: crate::homes::Home| life::Surroundings {
             births: stress.get(&home).map_or(1.0, Stress::births),
             care: access
                 .get(&home.address.cell)
                 .map_or(0.0, |it| it.healthcare),
-            bad_air: harm(soil, &air, home.address.cell),
+            bad_air: harm(soil, heating, &air, home.address.cell),
         };
         self.households.live_month(tick, room, schooling, around);
     }
@@ -2854,6 +2878,14 @@ impl City {
         let on_lots = self.buildings.on_lots();
         let is_used = |cell| self.buildings.in_use(cell);
         let (weather, _) = self.weather();
+        // Those that are new have no age yet.
+        let standing = self.buildings.by_cell(self.world.terrain().grid.width);
+        let age = |cell| {
+            let position = standing.get(&cell).copied();
+            position.map_or(0.0, |at| {
+                self.buildings.standing()[at].lifecycle.effective_age
+            })
+        };
         on_lots
             .iter()
             .filter(|&(&cell, _)| is_used(cell))
@@ -2869,6 +2901,7 @@ impl City {
                     cell,
                     user: User::Building(definition),
                     power_demand: definition.power_demand + cooling_demand(definition, celsius),
+                    heat_demand: heat_demand(definition, celsius, age(cell)),
                     water_demand: if self.is_saving_water {
                         thrifty(definition.water_demand as u64)
                     } else {
@@ -2880,6 +2913,11 @@ impl City {
                 cell: service.cell,
                 user: User::Service(service.definition),
                 power_demand: service.definition.power_demand,
+                heat_demand: crate::heating::demand(
+                    service.definition.power_demand,
+                    weather.reference_temperature,
+                    0.0,
+                ),
                 water_demand: 0,
             }))
             .collect()
@@ -2896,6 +2934,7 @@ impl City {
             || self.has_college_at(cell)
             || self.libraries.at(cell).is_some()
             || self.shelters.at(cell).is_some()
+            || self.heating.is_at(cell)
     }
 
     /// Whether something next to a road has no other road beside it.
@@ -3283,6 +3322,15 @@ fn cooling_demand(definition: &Definition, celsius: f64) -> f64 {
     round(definition.power_demand * share.min(LARGEST_SHARE) * 100.0) / 100.0
 }
 
+/// Heat that a building needs, by the temperature outside and how old its walls are.
+/// Machines keep factories warm.
+fn heat_demand(definition: &Definition, celsius: f64, age: f64) -> f64 {
+    if definition.zone == ZoneKind::Industrial {
+        return 0.0;
+    }
+    crate::heating::demand(definition.power_demand, celsius, age)
+}
+
 fn load_world(
     saved: &WorldFoundationSnapshot,
     earthworks: Option<SavedEarthworks>,
@@ -3411,8 +3459,8 @@ fn load_hydrology(saved: &HydrologySnapshot) -> Result<Hydrology, CityError> {
 /// a flood.
 const FLOODED_SEWERS: u64 = 3;
 
-fn harm(soil: &Soil, air: &Air, cell: usize) -> f64 {
-    f64::min(1.0, air.harm(cell) + soil.harm(cell))
+fn harm(soil: &Soil, heating: &Heating, air: &Air, cell: usize) -> f64 {
+    f64::min(1.0, air.harm(cell) + soil.harm(cell) + heating.harm(cell))
 }
 
 fn by_cell<S, T: From<S>>(saved: BTreeMap<String, S>, grid: &Grid) -> HashMap<usize, T> {

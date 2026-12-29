@@ -10,6 +10,7 @@ use prism_city::elections::CAMPAIGN;
 use prism_city::emission_tax::EMISSION_TAX;
 use prism_city::festivals::{FESTIVAL, TICKETS};
 use prism_city::grants::{FIRST_PART, PAID_BACK, SECOND_PART};
+use prism_city::heating;
 use prism_city::hotels::HOTELS;
 use prism_city::inspections::FINES;
 use prism_city::libraries;
@@ -223,6 +224,7 @@ fn is_construction(reason: &str) -> bool {
         || built == college::LABEL
         || built == libraries::LABEL
         || built == shelters::LABEL
+        || built == heating::LABEL
         || UTILITIES.iter().any(|it| built == it.name())
         || ServiceKind::all().any(|it| built == it.label)
         || DEPOTS.iter().any(|&it| built == modes::depot(it).label)

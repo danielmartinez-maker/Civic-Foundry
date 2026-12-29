@@ -252,6 +252,7 @@ edits! {
     PlaceLibrary place_library do_place_library(x: f64, y: f64) -> Result<(), PlaceRefusal>;
     PlacePark place_park do_place_park(kind: ParkKind, x: f64, y: f64) -> Result<(), PlaceRefusal>;
     PlaceService place_service do_place_service(kind: ServiceKind, x: f64, y: f64) -> Result<(), PlaceRefusal>;
+    PlaceHeatPlant place_heat_plant do_place_heat_plant(x: f64, y: f64) -> Result<(), PlaceRefusal>;
     PlaceShelter place_shelter do_place_shelter(x: f64, y: f64) -> Result<(), PlaceRefusal>;
     PlaceStadium place_stadium do_place_stadium(x: f64, y: f64) -> Result<(), PlaceRefusal>;
     PlaceStop place_stop do_place_stop(kind: StopKind, x: f64, y: f64) -> Result<(), PlaceRefusal>;

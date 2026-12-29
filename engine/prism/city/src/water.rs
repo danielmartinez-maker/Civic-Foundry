@@ -541,6 +541,7 @@ mod tests {
                 cell: (row - 1) * width + 6 + at,
                 user: User::Building(&DEFINITIONS[0]),
                 power_demand: 0.0,
+                heat_demand: 0.0,
                 water_demand: 50,
             })
             .collect();

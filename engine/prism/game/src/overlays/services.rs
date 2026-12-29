@@ -40,6 +40,8 @@ pub enum ServiceView {
     PowerLines,
     /// The same for water pipes.
     WaterPipes,
+    /// The same for heat, and who is cold.
+    Heating,
     /// Where sewage soaked into the ground.
     DirtyGround,
 }
@@ -72,6 +74,7 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
         ServiceView::Air => return air(city),
         ServiceView::PowerLines => return power_lines(city),
         ServiceView::WaterPipes => return water_pipes(city),
+        ServiceView::Heating => return heating(city),
         ServiceView::DirtyGround => return dirty_ground(city),
     };
     let sites = city.sites();
@@ -95,6 +98,7 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
             | ServiceView::Air
             | ServiceView::PowerLines
             | ServiceView::WaterPipes
+            | ServiceView::Heating
             | ServiceView::DirtyGround => it.combined,
         });
         Mark::share(site.cell, quality)
@@ -307,6 +311,22 @@ fn water_pipes(city: &City) -> Overlay {
             cut.len()
         ),
         marks: along_streets(&water.pipes).chain(buildings).collect(),
+    }
+}
+
+/// Buildings by the heat that they get from plants, and the pipes to them.
+fn heating(city: &City) -> Overlay {
+    let pass = city.heat_pass();
+    let buildings = pass.shares.iter();
+    let buildings = buildings.map(|(&cell, &share)| Mark::share(cell, share));
+    let cold = pass.shares.keys();
+    let cold = cold.filter(|&&cell| city.heating().cold(cell) > 0.0);
+    Overlay {
+        legend: format!(
+            "Heating: the share of its heat that each building gets from plants, 0% → 100%, and how full the pipes are. The others use power for heaters. {} buildings are cold. Nobody heats in warm months.",
+            cold.count()
+        ),
+        marks: along_streets(&pass.pipes).chain(buildings).collect(),
     }
 }
 

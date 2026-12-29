@@ -206,15 +206,15 @@ Right-of-way dedication in 2R changes legal land topology only. It does not crea
 
 Each version is the complete previous envelope plus one field. `docs/SAVE_FORMAT.md` has the validation and migration rules.
 
-| Version | Field                            | Owner                                          |
-| ------- | -------------------------------- | ---------------------------------------------- |
-| V28     | `pavementWear`                   | `Transportation3RRuntime`                      |
-| V29     | `civicResidentStaff`             | `CivicInstitutionSystem`                       |
-| V30     | `crossings`                      | `MobilityScheduler`                            |
-| V31     | `terrainSculpting`               | `WorldFoundation`                              |
-| V32     | `privateCarLeftTurnBans`         | `Transportation3RRuntime`                      |
-| V33     | `unemploymentDuration`           | unemployment duration history on the live core |
-| V34     | `isolatedAlternatePowerPlantIds` | `UtilitySystem`                                |
+| Version | Field | Owner |
+| --- | --- | --- |
+| V28 | `pavementWear` | `Transportation3RRuntime` |
+| V29 | `civicResidentStaff` | `CivicInstitutionSystem` |
+| V30 | `crossings` | `MobilityScheduler` |
+| V31 | `terrainSculpting` | `WorldFoundation` |
+| V32 | `privateCarLeftTurnBans` | `Transportation3RRuntime` |
+| V33 | `unemploymentDuration` | unemployment duration history on the live core |
+| V34 | `isolatedAlternatePowerPlantIds` | `UtilitySystem` |
 
 ## Save V22
 
@@ -308,7 +308,6 @@ The pass runs as kernel system `wastewater` every 10 ticks, after `water-supply`
 Save V26 is the complete Save V25 envelope plus the top-level `waterSupply` field: per-facility storage levels for every placed water facility, sorted by facility id and always emitted (`facilities: []` when none is placed). `WaterSupplySystem` (in `src/simulation/utilities/UtilitySystem.ts`) is installed in the live `SimulationCore` only, beside the household registry; `UtilitySystem` remains the owner of facility existence and placement, and the frozen V7 oracle is unchanged byte-for-byte. The system owns only storage levels keyed by facility id; newly placed and migrated facilities start full (150 units, `WATER_SUPPLY_RULES.storageCapacityPerFacility` in `src/data/utilities.ts`).
 
 The pass runs as kernel system `water-supply` every 10 ticks, after `legacy-v7-city` in the same tick, so end-of-tick readers (HUD, Inspector, saves) see pass values, while consumers inside the legacy tick (the 50-tick demand and attractiveness evaluation) see the previous pass — a documented one-pass lag, deterministic like every other after-legacy system. Per pass, each connected water facility produces up to its catalogue capacity of 150, subject to mapped intake limits below (an orphaned facility produces 0 and its storage freezes) into `available = storageBefore + production`. Distribution zones are today's road components, cached by `(roads.geometryRevision, utilities.facilityRevision)` — both monotonic across restores — and buildings join the adjacent component with the most effective production (tie: lowest component id). Each zone delivers `min(zoneDemand, Σ available)`, apportioned to buildings by largest remainder in integers (ties by building id), drawn from facilities in id order; `storageAfter = min(150, available − drawn)` and the excess spills. Conservation is exact per facility and in total: `storageBefore + production = drawn + storageAfter + spilled`. The pass writes the water half of `utilitySnapshot` (production, demand, served, unserved, service ratio and per-building water ratios, keeping the legacy tick's power ratios), so every existing consumer works unchanged; demand remains the legacy per-building `waterDemand` in this slice. The live core registers the `water-supply-consistent` kernel invariant at the same 10-tick cadence; its pure check `validateWaterSupply` (in `UtilitySystem.ts`) throws on unknown, duplicate or missing storage records, out-of-bounds storage, non-conserving pass totals, delivered above demand, or delivery to a building with no supplying zone. Storage rides the authoritative transaction checkpoint beside `utilities` and `utilitySnapshot`, so a failed tick rolls storage and ratios back together. Pre-V26 saves migrate with full storage (a surplus city continues tick-identically; a deficit city gains one documented buffer discharge) and any forged `waterSupply` field on a pre-V26 envelope is stripped. The Inspector's utility facility card shows storage, production, delivered, spilled and zone demand read-only through `waterSupplyFacilityAt`. Power and landfill keep the legacy lumped evaluation in this slice. See [SAVE_FORMAT.md](SAVE_FORMAT.md).
-
 ### UTL-03 mapped water intakes and lift
 
 The existing `WaterSupplySystem` derives intakes from the immutable physical
@@ -332,6 +331,7 @@ legacy-rated and offline works. The save envelope is unchanged: only storage
 and pre-existing geography are persisted, so the same intake is rederived
 after load. This bounded model does not simulate weather/drought, catchment-
 wide extraction, drinking-water quality, or pipe pressure.
+
 
 ## Save V13
 
@@ -736,6 +736,10 @@ The college in `Training` has a fee. `City` works out who still wants to come, a
 ## Pipes, sewers and dirty ground
 
 `Soil` in `engine/prism/city/src/soil.rs` owns how dirty the ground is. `City::pump` adds what `sewage::plan` could not collect, and a monthly system lets it fade and run downhill. Water plants, health, stress and land prices read it, through `Sources::with_soil` and `City::harm_at`. Pipes and sewers have no state: `water::plan` and `sewage::plan` ask `lines::carry` what gets through. See [Pipes, sewers and dirty ground](UTL11_PIPES.md).
+
+## Heating
+
+`Heating` in `engine/prism/city/src/heating.rs` owns the heating plants and how cold buildings are. `City::rate_utilities` has plants send heat, adds what is missing to the demand for power, and keeps who is cold once power is shared out. Health, stress and land prices read the cold through `City::harm_at`. See [Heating](UTL11_HEATING.md).
 
 ## Early warning of the flu (HLT-06)
 

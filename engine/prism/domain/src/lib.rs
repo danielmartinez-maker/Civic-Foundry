@@ -34,6 +34,7 @@ pub mod goals;
 pub mod grants;
 pub mod groundwater;
 pub mod hearings;
+pub mod heating;
 pub mod heritage;
 pub mod hotels;
 pub mod households;

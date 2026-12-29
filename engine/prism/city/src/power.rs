@@ -581,6 +581,7 @@ mod dec26_audit_power {
                 cell,
                 user: User::Building(&DEFINITIONS[0]),
                 power_demand: cap / 30.0,
+                heat_demand: 0.0,
                 water_demand: 1,
             };
             let consumers: Vec<_> = (1..51)
@@ -649,6 +650,7 @@ mod dec26_audit_power {
                 cell: width + 5 + at,
                 user,
                 power_demand,
+                heat_demand: 0.0,
                 water_demand: 1,
             })
             .collect();
