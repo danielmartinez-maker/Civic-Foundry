@@ -44,8 +44,17 @@ const LOUDEST_VEHICLES: f64 = 10_000.0;
 const FULL_SPEED: f64 = 4.0;
 /// So many vehicles nearby are half as loud as can be.
 const HALF_LOUD: f64 = 8.0;
+/// Loudness is added up in parts as small as this of one vehicle.
+const LOUDNESS_STEPS: f64 = 1e9;
 
-fn noise_index(loudness: f64) -> f64 {
+/// Whole numbers, as the order of streets can differ in a loaded city, and it would matter for
+/// sums of others.
+fn in_steps(loudness: f64) -> i64 {
+    (loudness * LOUDNESS_STEPS).round() as i64
+}
+
+fn noise_index(steps: i64) -> f64 {
+    let loudness = steps as f64 / LOUDNESS_STEPS;
     100.0 * loudness / (loudness + HALF_LOUD)
 }
 
@@ -142,13 +151,13 @@ impl City {
         if near.is_empty() {
             return None;
         }
-        // The order matters for the sum, and for which of equally loud ones counts.
+        // The order matters for which of equally loud ones counts.
         near.sort_by_cached_key(|&(ends, _)| id_key(&self.network.edge_name(ends)));
-        let mut total = 0.0;
+        let mut total = 0;
         let mut highest = 0.0;
         let mut loudest = None;
         for ([from, to], loudness) in near {
-            total += loudness;
+            total += in_steps(loudness);
             if loudness > highest {
                 highest = loudness;
                 loudest = Some([from.min(to), from.max(to)]);
@@ -182,7 +191,7 @@ impl City {
     /// The index of `noise_at` for each cell where a vehicle can be heard.
     pub(super) fn noise_everywhere(&self) -> BTreeMap<usize, f64> {
         let grid = &self.world.terrain().grid;
-        let mut heard: BTreeMap<usize, Vec<f64>> = BTreeMap::new();
+        let mut heard = vec![0_i64; grid.len()];
         for (way, traffic) in self.traffic.streets().iter().enumerate() {
             if traffic.weighted_vehicles <= 0.0 {
                 continue;
@@ -196,20 +205,13 @@ impl City {
                 for column in around(x, grid.width) {
                     if let Some(loudness) = self.loudness(way, (column, row)) {
                         let cell = row * grid.width + column;
-                        heard.entry(cell).or_default().push(loudness);
+                        heard[cell] += in_steps(loudness);
                     }
                 }
             }
         }
-        // The order of streets can differ in a loaded city, and it would matter for sums.
-        let index = |mut heard: Vec<f64>| {
-            heard.sort_by(f64::total_cmp);
-            noise_index(heard.iter().fold(0.0, |sum, it| sum + it))
-        };
-        heard
-            .into_iter()
-            .map(|(cell, it)| (cell, index(it)))
-            .collect()
+        let heard = heard.into_iter().enumerate().filter(|it| it.1 > 0);
+        heard.map(|(cell, it)| (cell, noise_index(it))).collect()
     }
 
     pub fn works_at(&self, cell: usize) -> Works<'_> {

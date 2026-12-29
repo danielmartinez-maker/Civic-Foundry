@@ -713,6 +713,10 @@ The college in `Training` has a fee. `City` works out who still wants to come, a
 
 `City::run_land_market` sets and clears the status `Abandoned` of a building, and `City::abandoned` lists those buildings. Homes and firms only read it. See [Abandoned buildings](URB06_ABANDONED.md).
 
+## Noise, neighbors and sales nearby (URB-06)
+
+`City::surroundings` reads street noise, abandoned buildings and the sales of `HomeMarket`, and says what they do to a place. It owns nothing. See [Noise, neighbors and sales nearby](URB06_SURROUNDINGS.md).
+
 ## Early warning of the flu (HLT-06)
 
 `Flu` in `engine/prism/city/src/flu.rs` also owns whether a laboratory looks for the flu. See [Early warning](HLT06_EARLY_WARNING.md).

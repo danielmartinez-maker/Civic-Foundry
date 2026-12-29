@@ -255,6 +255,7 @@ mod street_trees;
 pub mod streets;
 mod stress;
 mod subsidies;
+mod surroundings;
 mod tariffs;
 mod tick;
 pub mod transit;
@@ -2492,6 +2493,12 @@ impl City {
         person_accessibility: f64,
         leisure: &Leisure,
     ) -> LotConditions {
+        let around = &leisure.surroundings;
+        // Noise disturbs people at home, and homes are all that was sold.
+        let (noise, paid) = match lot.zone {
+            ZoneKind::Residential => (around.noise(lot.cell), around.sales(lot.cell)),
+            ZoneKind::Commercial | ZoneKind::Industrial => (0.0, 1.0),
+        };
         LotConditions::of(
             lot,
             self.roads.cells()[lot.road],
@@ -2506,6 +2513,9 @@ impl City {
         .with_heritage(self.heritage_worth(lot, &leisure.heritage))
         .with_air(leisure.air.harm(lot.cell))
         .with_name(self.reputation_at(lot.cell))
+        .with_noise(noise)
+        .with_blight(around.blight(lot.cell))
+        .with_sales(paid)
         .with_code(self.code_cost())
     }
 

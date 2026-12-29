@@ -143,6 +143,8 @@ What was measured is in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
 
 - **Fourth slice:** owners give up empty buildings that nobody wants, and others take them over when they are cheap and in demand. There is no separate level of a building: renovation, replacement and rents by condition already do that, and now depend on the place. See [Abandoned buildings](../../URB06_ABANDONED.md).
 
+- **Fifth slice:** street noise, abandoned neighbors and the prices of homes sold nearby change what land is worth. Dirt in the ground and in water moves to Phase 8, where pipes and sewage become networks. See [Noise, neighbors and sales nearby](../../URB06_SURROUNDINGS.md).
+
 ### Phase 7 — CIV-06: Capacity-conserving services, deathcare, secondary education
 
 **Goal:** Coverage is assignment with decremented capacity; deathcare and high schools exist; fleet size is a player lever.

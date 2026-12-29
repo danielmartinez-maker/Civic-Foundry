@@ -13,6 +13,7 @@ use serde::Serialize;
 use super::City;
 use super::abandonment::{is_abandoned, is_hopeless, price_left};
 use super::libraries::Leisure;
+use super::surroundings::Surroundings;
 use crate::best_use::{
     Assembler, Assembly, BestUse, Place, Prospect, Strategy, rent_per_m2, share, usual_rent, value,
 };
@@ -119,6 +120,7 @@ impl City {
         self.settle_buildings();
         let tenancies = self.tenancies()?;
         let service_stress = self.service_stress();
+        let surroundings = self.surroundings();
         let has_money = self.can_rebuild();
         let mut aged = 0;
         for (position, tenancy) in tenancies.into_iter().enumerate() {
@@ -149,7 +151,7 @@ impl City {
             let care = Care {
                 maintenance: cost * paid + help,
                 occupancy: tenancy.occupancy,
-                environmental_stress: self.environmental_stress(building),
+                environmental_stress: self.environmental_stress(building, &surroundings),
                 service_stress,
             };
             let lifecycle = wear::age(building, typology, &care);
@@ -615,7 +617,7 @@ impl City {
     }
 
     /// How much a building suffers from its surroundings, from 0 to 1.
-    fn environmental_stress(&self, building: &Building) -> f64 {
+    fn environmental_stress(&self, building: &Building, around: &Surroundings) -> f64 {
         let Some(cell) = self.cell_of(building) else {
             return 0.05;
         };
@@ -623,7 +625,7 @@ impl City {
         let flood = self.papers.map.last_flood.as_ref();
         let depth = flood.and_then(|flood| flood.depth_meters.get(cell));
         let depth = depth.copied().unwrap_or(0.0);
-        share(0.05 + 0.5 * risk + 0.25 * min(1.0, depth))
+        share(0.05 + 0.5 * risk + 0.25 * min(1.0, depth) + 0.2 * around.blight(cell))
     }
 }
 

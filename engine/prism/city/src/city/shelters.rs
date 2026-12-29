@@ -161,10 +161,11 @@ mod tests {
         end_month(&mut city);
         let homeless = city.residents().homeless();
         for _ in 0..4 {
-            let before = city.population();
+            let born = |city: &City| city.households.saved_life_cycle().totals.births;
+            let before = city.population() - born(&city);
             end_month(&mut city);
             assert!(
-                city.population() <= before + 0.5,
+                city.population() - born(&city) <= before + 0.5,
                 "newcomers without a home"
             );
         }

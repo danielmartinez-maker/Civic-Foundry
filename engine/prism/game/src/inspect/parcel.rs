@@ -106,6 +106,16 @@ pub fn html(city: &City, cell: usize) -> Option<String> {
     };
     rows.push(row("Jobs nearby", share(near.jobs(cell))));
     rows.push(row("People nearby", share(near.people(cell))));
+    let around = city.surroundings();
+    let paid = format!(
+        "{}% of the usual price",
+        fixed(around.sales(cell) * 100.0, 0)
+    );
+    rows.push(row("Homes sold nearby", paid));
+    if around.blight(cell) > 0.0 {
+        let blight = format!("{}% of the worst", fixed(around.blight(cell) * 100.0, 0));
+        rows.push(row("Abandoned neighbors", blight));
+    }
     let drivers = drivers(&buildings, envelope);
     let rules = envelope.map_or(&[][..], |it| &it.limiting_rules);
     let rules: Vec<_> = rules.iter().map(|&rule| rule_name(rule)).collect();
