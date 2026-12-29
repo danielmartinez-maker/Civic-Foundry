@@ -338,6 +338,14 @@ impl Services {
         }
     }
 
+    /// Residents who work in healthcare and at schools.
+    pub fn care_staff(&self) -> u64 {
+        let care = [Department::Healthcare, Department::Education];
+        let staff = self.list.iter();
+        let staff = staff.filter(|it| care.contains(&it.definition.department));
+        staff.map(|it| it.upkeep.resident_staff).sum()
+    }
+
     /// Residents who work at any of the facilities.
     pub fn resident_staff(&self) -> u64 {
         let staff = self

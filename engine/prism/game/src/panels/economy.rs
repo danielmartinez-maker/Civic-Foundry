@@ -19,7 +19,7 @@ const START: &str = "Start here";
 const ATTENTION: &str = "Needs attention";
 const WATCH: &str = "Keep watching";
 
-const SECTORS: [(Sector, &str); 9] = [
+const SECTORS: [(Sector, &str); 10] = [
     (Sector::FoodProcessing, "Food processing"),
     (Sector::ConstructionMaterials, "Construction materials"),
     (Sector::SteelMetals, "Steel & metals"),
@@ -29,6 +29,7 @@ const SECTORS: [(Sector, &str); 9] = [
     (Sector::Wholesale, "Wholesale"),
     (Sector::Retail, "Retail"),
     (Sector::Hospitality, "Hospitality"),
+    (Sector::ProfessionalServices, "Professional services"),
 ];
 
 pub fn sector_name(sector: Sector) -> &'static str {

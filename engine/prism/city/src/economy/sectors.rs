@@ -12,9 +12,10 @@ pub enum Occupation {
     Sales,
     Production,
     Logistics,
+    Professional,
 }
 
-/// How many work in each occupation. The game knows two that no firm has.
+/// How many work in each occupation. Only the city has jobs in care and education.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Occupations {
     pub sales_service: u64,
@@ -30,6 +31,7 @@ impl Occupations {
             Occupation::Sales => &mut self.sales_service,
             Occupation::Production => &mut self.production,
             Occupation::Logistics => &mut self.logistics,
+            Occupation::Professional => &mut self.professional,
         } += workers;
     }
 }
@@ -68,7 +70,7 @@ const fn profile(sector: Sector, kind: FirmKind, skills: [f64; 3], costs: [f64; 
 }
 
 /// In the order in which a firm looks at them.
-const PROFILES: [Profile; 9] = [
+const PROFILES: [Profile; 10] = [
     profile(
         Sector::FoodProcessing,
         FirmKind::LightManufacturing,
@@ -123,6 +125,12 @@ const PROFILES: [Profile; 9] = [
         [0.7, 0.25, 0.05],
         [1.15, 0.85, 0.15, 0.04, 1.0],
     ),
+    profile(
+        Sector::ProfessionalServices,
+        FirmKind::Office,
+        [0.1, 0.35, 0.55],
+        [1.0, 1.5, 0.16, 0.04, 0.8],
+    ),
 ];
 
 impl Profile {
@@ -140,6 +148,7 @@ impl Profile {
         match self.kind {
             FirmKind::RetailLocal => Occupation::Sales,
             FirmKind::WholesaleLogistics => Occupation::Logistics,
+            FirmKind::Office => Occupation::Professional,
             FirmKind::LightManufacturing | FirmKind::AssemblyManufacturing => {
                 Occupation::Production
             }

@@ -105,6 +105,8 @@ pub struct Output {
     pub units: f64,
     /// Units that could have been, with enough goods.
     pub missed: f64,
+    /// What customers pay for work, not for goods.
+    pub fees: f64,
 }
 
 /// What a cycle of work depends on, besides the firm.
@@ -180,6 +182,7 @@ impl Firm {
             return Output {
                 units: sold,
                 missed: f64::max(0.0, wanted - sold),
+                fees: trade.fees * f64::from(self.job_capacity) * viability * conditions.cluster,
             };
         };
         if viability <= 0.0 {
@@ -205,6 +208,7 @@ impl Firm {
         Output {
             units: made,
             missed: f64::max(0.0, wanted - supplied) * output.units,
+            fees: 0.0,
         }
     }
 }
@@ -249,6 +253,17 @@ mod tests {
     }
 
     #[test]
+    fn offices_live_from_work_and_not_from_goods() {
+        let mut office = firm(FirmKind::Office);
+        let full = office.work(&GOOD);
+        assert_eq!((full.units, full.missed), (0.0, 0.0));
+        assert!(full.fees > 0.0);
+        office.filled_jobs /= 2;
+        assert_eq!(office.work(&GOOD).fees, full.fees / 2.0);
+        assert_eq!(firm(FirmKind::RetailLocal).work(&GOOD).fees, 0.0);
+    }
+
+    #[test]
     fn a_firm_in_a_cluster_makes_more_of_more_goods() {
         let worked = |cluster| {
             let mut factory = firm(FirmKind::LightManufacturing);
@@ -270,7 +285,8 @@ mod tests {
             firm.work(&GOOD),
             Output {
                 units: 0.0,
-                missed: 2.0
+                missed: 2.0,
+                fees: 0.0,
             }
         );
         firm.stocks.put(Commodity::ManufacturedGoods, 1.5);
@@ -278,7 +294,8 @@ mod tests {
             firm.work(&GOOD),
             Output {
                 units: 1.5,
-                missed: 0.5
+                missed: 0.5,
+                fees: 0.0,
             }
         );
         assert_eq!(firm.stocks.get(Commodity::ManufacturedGoods).on_hand, 0.0);

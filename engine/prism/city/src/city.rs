@@ -2474,6 +2474,7 @@ impl City {
                 + self.libraries.staff()
                 + self.shelters.staff()
                 + self.funerals.staff(),
+            care_staff: self.services.care_staff(),
             graduates: self.training.graduates(),
             profit_rate: self.profit_tax.rate(),
             support: self.subsidies.support(),
@@ -2774,6 +2775,7 @@ impl City {
             population: self.population(),
             affordable_room: affordability.effective_affordable_capacity,
             employment: &employment,
+            gaps: self.economy.job_gaps(self.population()),
             supplies: self.supplies_by_zone(),
             tax_rates: &self.neighbors().felt(self.taxes.rates()),
             person_accessibility: input.person_accessibility,

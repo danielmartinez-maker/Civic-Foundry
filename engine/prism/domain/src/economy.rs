@@ -21,6 +21,8 @@ pub enum FirmKind {
     WholesaleLogistics,
     LightManufacturing,
     AssemblyManufacturing,
+    /// Works for firms and people everywhere, and sells no goods.
+    Office,
 }
 
 /// The lines of business that firms can be in. The game knows more, but no firm can
@@ -37,6 +39,7 @@ pub enum Sector {
     Wholesale,
     Retail,
     Hospitality,
+    ProfessionalServices,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
