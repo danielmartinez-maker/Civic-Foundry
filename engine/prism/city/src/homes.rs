@@ -556,6 +556,18 @@ impl Market {
         Some(&self.offers[self.place_of(address, tenure)?])
     }
 
+    /// What a home costs those who live there in a month. One without a price costs nothing.
+    pub(crate) fn cost_of(&self, home: Home) -> f64 {
+        let offer = self.offer(home.address, home.tenure);
+        offer.map_or(0.0, |offer| offer.cost_for(home.band))
+    }
+
+    /// What the city pays of that to their landlord.
+    pub(crate) fn aid_of(&self, home: Home) -> f64 {
+        let offer = self.offer(home.address, home.tenure);
+        offer.map_or(0.0, |offer| offer.monthly_cost - offer.cost_for(home.band))
+    }
+
     /// Where an offer is in the list of them.
     pub(crate) fn place_of(&self, address: Address, tenure: Tenure) -> Option<usize> {
         let wanted = (address, tenure);

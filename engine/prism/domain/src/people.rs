@@ -25,6 +25,43 @@ pub struct SavedResidents {
     pub last_month_tick: i64,
     /// The tick when households last got and spent money. -1 before the first time.
     pub last_settled_tick: i64,
+    /// Absent if it says no more than what everyone has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub books: Option<SavedBooks>,
+}
+
+/// What households got and paid in a month, in cents.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Month {
+    pub wages: i64,
+    /// Pensions, grants and help for people without work.
+    pub support: i64,
+    /// What families got for their children.
+    pub allowance: i64,
+    pub living: i64,
+    /// To landlords.
+    pub rent: i64,
+    /// To the city, for its own homes.
+    pub public_rent: i64,
+    /// What owners paid for their homes.
+    pub homes: i64,
+    /// Debts that nobody will pay back.
+    pub written_off: i64,
+    /// What landlords got from the city and the country for people with low incomes.
+    pub rent_aid: i64,
+    pub bankruptcies: u32,
+}
+
+/// Where the money of households comes from and goes to, in cents. It is checked where it is
+/// loaded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedBooks {
+    /// Households, employers, funds, the city, landlords, banks, shops and other towns.
+    /// They add up to zero.
+    pub balances: [i64; 8],
+    /// The last month.
+    pub month: Month,
 }
 
 /// People who live together. Money is in cents.

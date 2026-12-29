@@ -14,6 +14,28 @@ fn share(value: f64, total: f64) -> f64 {
     if total > 0.0 { value / total } else { 0.0 }
 }
 
+/// What all households got and paid in the last month.
+fn month(city: &City) -> String {
+    let month = city.households().books().month;
+    let dollars = |cents: i64| money(cents as f64 / 100.0);
+    let mut text = format!(
+        "{} from work · {} from pensions and aid · {} for living · {} for rent · {} for own homes",
+        dollars(month.wages),
+        dollars(month.support + month.allowance),
+        dollars(month.living),
+        dollars(month.rent + month.public_rent),
+        dollars(month.homes),
+    );
+    if month.bankruptcies > 0 {
+        text += &format!(
+            " · {} owners went bankrupt, and banks lost {}",
+            month.bankruptcies,
+            dollars(month.written_off)
+        );
+    }
+    text
+}
+
 pub fn html(city: &City) -> String {
     let people = city.households().summary();
     let (bands, saved) = count_households(city);
@@ -48,6 +70,7 @@ pub fn html(city: &City) -> String {
                 money(people.total_debt)
             ),
         ),
+        Row::new("Money last month", month(city)),
         Row::new("Cars", integer(people.vehicles)),
         Row::new(
             "Life events since founding",

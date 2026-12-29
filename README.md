@@ -180,6 +180,7 @@ Current milestone status:
 - Services: **capacity that runs out** — a clinic, station or school helps only as many as it can, and players choose how many vehicles it has. See [Services that run out](docs/CIV06_SHARED_CAPACITY.md).
 - Education: **high schools** — children from 14 to 17 need a seat of their own, and finish school more often with one nearby. See [High schools](docs/CIV06_HIGH_SCHOOLS.md).
 - Services: **cemeteries and crematoriums** — hearses fetch those who died. Who waits too long makes the people of that building ill. See [Cemeteries and hearses](docs/CIV06_FUNERALS.md).
+- Economy: **prices and wages that move** — what is scarce gets dearer, wages rise where workers lack, and every cent that households pay is a cent that someone gets. See [Prices, wages and the money of households](docs/ECO08_PRICES.md).
 - Water: **pipes, sewers and dirty ground** — pipes carry only so much, and sewage that overflows makes the ground dirty and runs into rivers. See [Pipes, sewers and dirty ground](docs/UTL11_PIPES.md).
 - Land: **noise, neighbors and sales nearby** — loud streets and abandoned buildings make land cheaper, and it follows what people paid for homes. See [Noise, neighbors and sales nearby](docs/URB06_SURROUNDINGS.md).
 - Visitors: **advertising for the city** — people outside hear what the city is known for, and more of them come. See [Advertising](docs/IDN03_ADVERTISING.md).

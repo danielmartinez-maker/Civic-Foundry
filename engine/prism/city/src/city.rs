@@ -211,6 +211,8 @@ pub mod hearings;
 mod heat_waves;
 mod heating;
 mod heritage;
+#[cfg(test)]
+mod household_money;
 pub mod insight;
 mod inspections;
 mod justice;
@@ -2886,18 +2888,27 @@ impl City {
     /// A home without a price costs nothing.
     pub fn settle_households(&mut self, tick: u64) {
         self.tick = tick;
-        let market = &self.market;
-        let cost = |home: crate::homes::Home| {
-            let offer = market.offer(home.address, home.tenure);
-            offer.map_or(0.0, |offer| offer.cost_for(home.band))
-        };
         let aided = self.rent_aid(self.rent_help());
         self.rent_assistance.owe(aided.cost());
         self.public_homes.collect(self.public_rents(None));
         let families = self.allowance_cost(self.paid_allowance());
         self.family_allowance.owe(families);
         let incomes = self.incomes();
-        self.households.settle_month(tick, incomes, cost);
+        let (market, public_homes) = (&self.market, &self.public_homes);
+        let cost = |home| market.cost_of(home);
+        let are_public = |home: crate::homes::Home| public_homes.is_at(home.address.cell);
+        self.households
+            .settle_month(tick, incomes, cost, are_public);
+        let aid = self.households.rents(|home| market.aid_of(home));
+        let private = aid.iter().filter(|it| !public_homes.is_at(it.0.cell));
+        let aid: i64 = private.map(|(_, cents)| cents).sum();
+        let by_city = round(aid as f64 * crate::rent_assistance::CITY_SHARE) as i64;
+        self.households.books.pay_aid(aid, by_city);
+        let bankrupt = self.households.fail_owners();
+        if !bankrupt.is_empty() {
+            self.residents.note_evicted(&bankrupt);
+            self.residents.recount(&self.households, &self.market);
+        }
         self.hold_court();
         if WealthYears::ends_at(tick) {
             self.note_wealth();

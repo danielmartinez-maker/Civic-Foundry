@@ -10,6 +10,7 @@ use prism_domain::households::HouseholdKind;
 use prism_domain::math::pow;
 
 use crate::homes::{Address, BANDS, Band, BandProfile, Home, Tenure};
+use crate::household_books::Party;
 use crate::households::{
     Households, KINDS, MONTH, MOST_MONEY, STUDYING_SHARE, first_savings, habits,
 };
@@ -237,6 +238,9 @@ impl Households {
         self.next_household += 1;
         self.next_person += people as u32;
         self.formed += 1;
+        let brought = household.savings - household.debt;
+        self.books
+            .post(Party::Elsewhere, Party::Households, brought);
         self.change().push(household);
     }
 
@@ -304,7 +308,14 @@ impl Households {
                 household.members = Members::default();
             }
         }
-        all.retain(|it| !it.members.is_empty());
+        // Relatives in other towns get what the last of a household had, and their debts.
+        let mut left_behind = 0;
+        all.retain(|it| {
+            if it.members.is_empty() {
+                left_behind += it.savings - it.debt;
+            }
+            !it.members.is_empty()
+        });
 
         // Those who get a child, and then those who could. A home without room for a child
         // leaves the birth to someone else in the city.
@@ -354,6 +365,8 @@ impl Households {
         }
         self.next_person = next_person;
         self.events = events;
+        self.books
+            .post(Party::Households, Party::Elsewhere, left_behind);
         self.adopt(orphans, today);
         self.part(tick);
         self.meet(tick, &room, &mut left);
@@ -513,9 +526,12 @@ impl Households {
             for person in comes.members.iter() {
                 stays.members.add(*person);
             }
+            let both = stays.savings - stays.debt + comes.savings - comes.debt;
             stays.savings = MOST_MONEY.min(stays.savings + comes.savings);
             stays.debt = MOST_MONEY.min(stays.debt + comes.debt);
+            let lost = both - (stays.savings - stays.debt);
             stays.count_ages(today);
+            self.books.post(Party::Households, Party::Elsewhere, lost);
             gone.push(comes.number);
         }
         if !gone.is_empty() {
@@ -983,7 +999,7 @@ mod tests {
             });
             let incomes = crate::homes::Incomes::default();
             time("a month of money", 20, &mut || {
-                households.settle_month(50 * month, incomes, |_| 700.0);
+                households.settle_month(50 * month, incomes, |_| 700.0, |_| false);
             });
             time("who lives where", 20, &mut || {
                 households.change();

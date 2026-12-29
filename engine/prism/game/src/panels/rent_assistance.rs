@@ -72,7 +72,11 @@ mod tests {
             city.step().unwrap();
         }
         let free = status(&city);
-        assert!(free.contains("pay more than $525 rent a month"), "{free}");
+        // It follows what work brings.
+        let fair = city.incomes().fair_cost(Band::Lower);
+        assert!((500.0..700.0).contains(&fair), "{fair}");
+        let limit = format!("pay more than {} rent a month", dollars(fair, 0));
+        assert!(free.contains(&limit), "{free}");
         assert!(free.contains("would be $"), "{free}");
 
         let rentals = city.market().buildings();
