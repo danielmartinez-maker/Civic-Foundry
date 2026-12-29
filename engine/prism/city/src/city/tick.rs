@@ -12,7 +12,7 @@ use crate::service_demand::People;
 use crate::zones::ZoneKind;
 
 /// Services are measured, land is auctioned, renovations go on and water flows.
-const TICKS_PER_ROUND: u64 = 10;
+pub(super) const TICKS_PER_ROUND: u64 = 10;
 /// The tick of a month in which people live their lives. It must be that of a round: only then
 /// is it known how well homes are served, and a city that was just loaded measures that anew.
 const MID_MONTH: u64 = 30;
@@ -110,6 +110,7 @@ impl City {
             let input = city.round_input();
             city.run_service_round(tick, &input);
         };
+        Round "nearness" => |city, tick| city.measure_nearness(tick);
         Round "developers" => |city, tick| city.build(tick, city.person_accessibility());
         Round "visitors" => |city, tick| city.host_visitors(tick);
         Month "budget and moves" => |city, tick| {

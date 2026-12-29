@@ -48,6 +48,7 @@ use crate::libraries::SavedLibrary;
 use crate::long_illness::SavedLongIllness;
 use crate::minimum_wage::MinimumWage;
 use crate::mobility::SavedMobility;
+use crate::nearness::SavedNearness;
 use crate::nightlife::OpeningHours;
 use crate::obstructions::{SavedObstructions, SavedWear};
 use crate::oversight::SavedOversight;
@@ -356,6 +357,9 @@ pub struct SavedCity {
     /// Absent if nobody has heard of the city through advertising, and there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub advertising: Option<SavedAdvertising>,
+    /// Absent if nobody measured yet how near everything is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nearness: Option<SavedNearness>,
     /// Absent if the city has no deadlines for permits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deadlines: Option<SavedDeadlines>,
@@ -1727,6 +1731,7 @@ pub struct ImportedCity {
     pub culture: Option<SavedCulture>,
     pub credit_history: Option<SavedCreditHistory>,
     pub advertising: Option<SavedAdvertising>,
+    pub nearness: Option<SavedNearness>,
     pub deadlines: Option<SavedDeadlines>,
     pub family_allowance: Option<SavedFamilyAllowance>,
     pub groundwater: Option<SavedGroundwater>,
@@ -2090,6 +2095,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         culture: save.culture,
         credit_history: save.credit_history,
         advertising: save.advertising,
+        nearness: save.nearness,
         deadlines: save.deadlines,
         family_allowance: save.family_allowance,
         groundwater: save.groundwater,

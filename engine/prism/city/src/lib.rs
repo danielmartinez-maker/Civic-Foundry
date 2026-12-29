@@ -69,6 +69,7 @@ pub mod lots;
 pub mod maps;
 pub mod massing;
 pub mod mobility;
+pub mod nearness;
 pub mod neighborhoods;
 pub mod neighbors;
 pub mod network;

@@ -9,7 +9,7 @@ use prism_city::zones::ZoneKind;
 use prism_domain::economy::Commodity;
 use prism_world::js_math::max;
 
-use super::{Mark, Overlay, Place, known_share, percent};
+use super::{Mark, Overlay, Place, known_share, nearby, percent};
 use crate::numbers::{fixed, plain};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +25,8 @@ pub enum EconomyView {
     TradeFlow,
     /// How much firms gain from others of their trade.
     Clusters,
+    /// How much of the city lives near a lot.
+    PeopleNearby,
 }
 
 pub fn overlay(city: &City, view: EconomyView) -> Overlay {
@@ -38,6 +40,7 @@ pub fn overlay(city: &City, view: EconomyView) -> Overlay {
         }
         EconomyView::Gateways | EconomyView::TradeFlow => gateways(city, view),
         EconomyView::Clusters => in_clusters(city),
+        EconomyView::PeopleNearby => nearby(city, |it, cell| it.people(cell)),
     };
     let legend = match view {
         EconomyView::Health => "Firm health: 0% distressed → 100% healthy.",
@@ -60,6 +63,9 @@ pub fn overlay(city: &City, view: EconomyView) -> Overlay {
         }
         EconomyView::TradeFlow => {
             "Trade flow: current import/export cargo moving through each gateway."
+        }
+        EconomyView::PeopleNearby => {
+            "People nearby: 0% nobody can come here quickly → 100% all of the city. Shops and factories are worth more where many can."
         }
         EconomyView::Clusters => "Clusters: 0% no firm of the same trade is near → 100% many are.",
     };
