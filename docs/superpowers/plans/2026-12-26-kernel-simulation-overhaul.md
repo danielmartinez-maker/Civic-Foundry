@@ -181,6 +181,7 @@ This phase began before Phase 4 was finished. It needs buildings and streets, bu
 - **First slice:** power flows in lines along the streets, with capacities, losses and an order of who comes first. Services use power, come before homes, and do less without it. Long blackouts empty buildings until owners give them up, and nothing is decided by one utility ratio of the city any more. See [Power lines](../../UTL11_POWER_LINES.md).
 - **Second slice:** pipes and sewers with capacities, and dirty ground where sewage overflows. See [Pipes, sewers and dirty ground](../../UTL11_PIPES.md).
 - **Third slice:** heating by season and by the age of walls, heating plants, and cold homes in blackouts. See [Heating](../../UTL11_HEATING.md).
+- **Fourth slice:** the prices of the whole city no longer follow one ratio of power and water. Each lot has its own.
 
 **Acceptance:** Utility failure is local and legible (inspector shows why this building is dark); no citywide utility ratio remains as a decision input.
 
