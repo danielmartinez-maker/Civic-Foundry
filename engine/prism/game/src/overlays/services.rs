@@ -38,6 +38,12 @@ pub enum ServiceView {
     Air,
     /// How full the power lines along the streets are, and who gets less because of it.
     PowerLines,
+    /// The same for water pipes.
+    WaterPipes,
+    /// The same for heat, and who is cold.
+    Heating,
+    /// Where sewage soaked into the ground.
+    DirtyGround,
 }
 
 /// How many waste depots the legend describes.
@@ -67,6 +73,9 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
         ServiceView::Condition => return condition(city),
         ServiceView::Air => return air(city),
         ServiceView::PowerLines => return power_lines(city),
+        ServiceView::WaterPipes => return water_pipes(city),
+        ServiceView::Heating => return heating(city),
+        ServiceView::DirtyGround => return dirty_ground(city),
     };
     let sites = city.sites();
     let marks = sites.iter().map(|site| {
@@ -87,7 +96,10 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
             | ServiceView::Earthquakes
             | ServiceView::Condition
             | ServiceView::Air
-            | ServiceView::PowerLines => it.combined,
+            | ServiceView::PowerLines
+            | ServiceView::WaterPipes
+            | ServiceView::Heating
+            | ServiceView::DirtyGround => it.combined,
         });
         Mark::share(site.cell, quality)
     });
@@ -275,14 +287,65 @@ fn air(city: &City) -> Overlay {
     }
 }
 
+/// Streets by the room that is left in what lies along them.
+fn along_streets(used: &[(usize, f64)]) -> impl Iterator<Item = Mark> {
+    used.iter().map(|&(cell, used)| Mark {
+        value: known_share(1.0 - used),
+        ..Mark::share(cell, used)
+    })
+}
+
+/// The same as `power_lines` for water.
+fn water_pipes(city: &City) -> Overlay {
+    let Some(water) = city.last_water() else {
+        return Overlay {
+            legend: "Water pipes: pending the next pass.".to_owned(),
+            marks: Vec::new(),
+        };
+    };
+    let cut: Vec<_> = water.buildings.iter().filter(|it| it.is_cut).collect();
+    let buildings = cut.iter().map(|it| Mark::share(it.cell, it.ratio));
+    Overlay {
+        legend: format!(
+            "Water pipes along streets: 0% empty → 100% full. {} buildings get less water because a pipe on the way is full. Wider streets have wider pipes and sewers.",
+            cut.len()
+        ),
+        marks: along_streets(&water.pipes).chain(buildings).collect(),
+    }
+}
+
+/// Buildings by the heat that they get from plants, and the pipes to them.
+fn heating(city: &City) -> Overlay {
+    let pass = city.heat_pass();
+    let buildings = pass.shares.iter();
+    let buildings = buildings.map(|(&cell, &share)| Mark::share(cell, share));
+    let cold = pass.shares.keys();
+    let cold = cold.filter(|&&cell| city.heating().cold(cell) > 0.0);
+    Overlay {
+        legend: format!(
+            "Heating: the share of its heat that each building gets from plants, 0% → 100%, and how full the pipes are. The others use power for heaters. {} buildings are cold. Nobody heats in warm months.",
+            cold.count()
+        ),
+        marks: along_streets(&pass.pipes).chain(buildings).collect(),
+    }
+}
+
+fn dirty_ground(city: &City) -> Overlay {
+    let marks = city.soil().list().map(|(cell, dirt)| Mark {
+        value: known_share(1.0 - dirt),
+        ..Mark::share(cell, dirt)
+    });
+    Overlay {
+        legend: "Dirty ground: 0% clean → 100% very bad. Sewage that no plant takes soaks into it, runs downhill, and fades over years.".to_owned(),
+        marks: marks.collect(),
+    }
+}
+
 /// Streets by the room that is left in their power lines, and buildings that get less
 /// because a line is full.
 fn power_lines(city: &City) -> Overlay {
     let lines = city.power_lines();
-    let streets = lines.used.iter().map(|&(cell, used)| Mark {
-        value: known_share(1.0 - used),
-        ..Mark::share(cell, used)
-    });
+    let streets = along_streets(&lines.used);
     let cut = lines.cut.iter();
     let cut = cut.map(|&cell| Mark::share(cell, city.supplied(cell).0));
     Overlay {

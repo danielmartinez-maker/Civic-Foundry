@@ -2,9 +2,12 @@
 
 use std::collections::HashMap;
 
+use prism_world::js_math::round;
 use serde::Serialize;
 
+use crate::lines::{Feed, Lines, Load, carry};
 use crate::road_groups::{RoadGroups, largest};
+use crate::roads::Roads;
 use crate::utilities::{
     Consumer, SEWAGE_QUEUE, Utilities, Utility, UtilityKind, WATER_CAPACITY, by_name,
 };
@@ -53,7 +56,7 @@ pub struct PlantSewage {
 /// when the caller commits them.
 pub fn plan(
     utilities: &Utilities,
-    groups: &RoadGroups,
+    (roads, groups): (&Roads, &RoadGroups),
     consumers: &[Consumer],
     water: &WaterPass,
     map_width: usize,
@@ -107,14 +110,40 @@ pub fn plan(
             ..PlantSewage::default()
         })
         .collect();
+    // Sewers carry it the other way, which is all the same to them.
+    let feeds: Vec<_> = plants
+        .iter()
+        .filter_map(|(plant, group)| {
+            let room = (treats(plant) + SEWAGE_QUEUE).saturating_sub(plant.queued_sewage);
+            Some(Feed {
+                cell: plant.cell,
+                group: (*group)?,
+                units: room as f64,
+            })
+        })
+        .collect();
+    let loads: Vec<_> = buildings
+        .iter()
+        .map(|(group, sewage)| Load {
+            cell: sewage.cell,
+            group: *group,
+            units: sewage.inflow_units as f64,
+            rank: 0,
+        })
+        .collect();
+    let arrives = carry(Lines::pipes((roads, groups)), &feeds, &loads).shares;
+    let arrives: HashMap<_, _> = (loads.iter().zip(arrives))
+        .map(|(load, share)| (load.cell, round(load.units * share) as u64))
+        .collect();
     for group in 0..groups.count() {
         let mut sewers: Vec<_> = buildings
             .iter_mut()
             .filter(|(own, _)| *own == Some(group))
             .map(|(_, sewage)| sewage)
             .collect();
-        let inflows: Vec<_> = sewers.iter().map(|sewage| sewage.inflow_units).collect();
-        let inflow: u64 = inflows.iter().sum();
+        let inflow: u64 = sewers.iter().map(|sewage| sewage.inflow_units).sum();
+        let arrives = sewers.iter().map(|sewage| arrives[&sewage.cell]);
+        let arrives: Vec<_> = arrives.collect();
         let mut own: Vec<_> = rows
             .iter_mut()
             .zip(&plants)
@@ -123,7 +152,7 @@ pub fn plan(
             .collect();
 
         // Plants first take what they can treat now, then what can wait.
-        let mut left = inflow;
+        let mut left = arrives.iter().sum::<u64>();
         for queue in [0, SEWAGE_QUEUE] {
             for (row, treats) in &mut own {
                 let most = *treats + queue;
@@ -148,8 +177,8 @@ pub fn plan(
             row.zone_collected_units = collected;
             row.zone_treated_units = treated;
         }
-        let collected = apportion(&inflows, collected);
-        let treated = apportion(&inflows, treated_now);
+        let collected = apportion(&arrives, collected);
+        let treated = apportion(&arrives, treated_now);
         for (sewage, (collected, treated)) in
             sewers.iter_mut().zip(collected.into_iter().zip(treated))
         {

@@ -26,6 +26,17 @@ pub fn position(city: &City, cell: usize) -> String {
     format!("({}, {})", cell % width, cell / width)
 }
 
+/// How dirty the ground is, if it is.
+pub fn dirt(city: &City, cell: usize) -> Option<String> {
+    let dirt = city.soil().at(cell);
+    (dirt > 0.0).then(|| {
+        format!(
+            "Dirty ground: {} of the worst. Sewage soaked into it. It harms health, and water from here is hard to clean.",
+            percent(dirt)
+        )
+    })
+}
+
 /// What the power line along a street carries.
 fn power_line(city: &City, cell: usize, road: RoadKind) -> String {
     let used = &city.power_lines().used;
@@ -170,6 +181,7 @@ pub fn land(city: &City, cell: usize) -> Inspection {
     lines.extend(watershed(city, cell));
     lines.extend(heat(&city.heat(cell)));
     lines.extend(green_cover(city, cell));
+    lines.extend(dirt(city, cell));
     let title = match city.biome(cell) {
         Biome::Grass => "Grass",
         Biome::Forest => "Forest",

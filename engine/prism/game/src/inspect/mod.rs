@@ -8,6 +8,7 @@ pub mod district;
 pub mod editors;
 pub mod festival;
 pub(crate) mod ground;
+pub mod heating;
 pub mod heritage;
 mod homes;
 mod hotel;
@@ -88,6 +89,9 @@ fn describe(city: &City, cell: usize) -> Inspection {
     }
     if let Some(it) = city.training().college().filter(|it| it.cell == cell) {
         return college::college(city, it);
+    }
+    if city.heating().is_at(cell) {
+        return heating::plant(city, cell);
     }
     if let Some(beds) = city.shelters().at(cell) {
         return shelter::shelter(city, cell, beds);

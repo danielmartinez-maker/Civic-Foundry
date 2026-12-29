@@ -123,6 +123,10 @@ fn what(before: &City, after: &City, spec: &ToolSpec, cells: [usize; 2]) -> Stri
             let beds = after.shelters().at(at).unwrap_or(0);
             format!("{label}, {beds} beds")
         }
+        Tool::HeatPlant => {
+            let heat = whole(prism_city::heating::CAPACITY);
+            format!("{label}, up to {heat} units of heat")
+        }
         Tool::Bulldoze => {
             let price = before.compensation(at).unwrap_or_default();
             let parts = [(price.worth, "the owner"), (price.moving, "moving")];
@@ -177,6 +181,9 @@ fn removed(before: &City, after: &City, cell: usize) -> String {
     }
     if after.shelters().at(cell).is_none() && before.shelters().at(cell).is_some() {
         return "shelter".to_owned();
+    }
+    if before.heating().is_at(cell) && !after.heating().is_at(cell) {
+        return "heating plant".to_owned();
     }
     match before.zones().cells()[cell] {
         Some(Zoning::Apartments) => "apartment zone".to_owned(),

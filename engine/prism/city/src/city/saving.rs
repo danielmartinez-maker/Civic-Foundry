@@ -242,6 +242,7 @@ impl City {
             utility_board: self.utility_board.saved(),
             opening_hours: self.opening_hours,
             reserve_fund: self.reserve_fund.saved(),
+            soil: self.soil.saved(self.world.terrain().grid),
             street_trees: self.street_trees.saved(),
             promise: self.promise,
             family_doctors: self.family_doctors.saved(),
@@ -277,6 +278,7 @@ impl City {
             },
             training: self.training.saved(self.world.terrain().grid.width),
             libraries: self.libraries.saved(self.world.terrain().grid.width),
+            heating: self.heating.saved(self.world.terrain().grid),
             shelters: self.shelters.saved(self.world.terrain().grid.width),
             utility_condition: Some(utilities.condition).filter(|it| !it.is_empty()),
             water_supply: utilities.stored_water.map(|levels| {

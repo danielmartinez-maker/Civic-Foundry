@@ -85,7 +85,7 @@ impl City {
         let (air, parks) = (self.air(), self.park_access());
         let homes = homes.into_values().filter(|it| it.people > 0.0);
         let homes = homes.map(|home| Home {
-            bad_air: air.harm(home.cell),
+            bad_air: self.harm_at(home.cell, &air),
             stress: stress.get(&home.cell).map_or(0.0, |it| {
                 if it.people > 0.0 {
                     it.stressed_people / it.people

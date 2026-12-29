@@ -7,7 +7,7 @@ use prism_domain::buildings::LotBuildingStatus;
 use prism_domain::compat::city_save::Issue;
 
 use super::ground::position;
-use super::{Inspection, business, ground, heritage, homes, project, public_homes};
+use super::{Inspection, business, ground, heating, heritage, homes, project, public_homes};
 use crate::numbers::{dollars, fixed, whole};
 use crate::panels::rows::{capitalized, money};
 use crate::panels::weather;
@@ -68,6 +68,9 @@ pub fn building(city: &City, cell: usize) -> Inspection {
             ));
         }
     }
+    if is_used {
+        lines.extend(heating::at(city, cell));
+    }
     lines.push(format!("Water service: {}", percent(water)));
     if is_used {
         lines.extend(water_meter(city, cell));
@@ -122,6 +125,10 @@ fn water_meter(city: &City, cell: usize) -> Vec<String> {
         ),
     ]
     .into_iter()
+    .chain(water.is_cut.then(|| {
+        "A water pipe on the way here is full. Widen the streets, connect them another way or build a water plant nearby.".to_owned()
+    }))
+    .chain(ground::dirt(city, cell))
     .chain(water_bill(city, cell))
     .chain(sewage_bill(city, cell))
     .collect()

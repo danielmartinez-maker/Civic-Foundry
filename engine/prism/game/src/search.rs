@@ -42,7 +42,7 @@ pub struct Results {
 }
 
 /// Other words for tools, by the name of the tool in the page.
-const TOOL_WORDS: [(&str, &str); 35] = [
+const TOOL_WORDS: [(&str, &str); 36] = [
     ("inspect", "look select click"),
     ("road-local", "street"),
     ("road-collector", "street"),
@@ -60,6 +60,7 @@ const TOOL_WORDS: [(&str, &str); 35] = [
     ("power", "electricity energy station"),
     ("water", "plant pump sewage"),
     ("landfill", "garbage waste trash"),
+    ("heat-plant", "heating cold winter warm gas"),
     ("service-fire", "department"),
     ("service-police", "crime safety department"),
     ("service-clinic", "health healthcare doctor"),
@@ -568,7 +569,7 @@ const PANELS: [(&str, &str, Option<&str>, &str); 89] = [
 ];
 
 /// The title as the page has it, the kind of layer, the name of the view and other words.
-const LAYERS: [(&str, Layer, &str, &str); 49] = [
+const LAYERS: [(&str, Layer, &str, &str); 52] = [
     (
         "Congestion",
         Layer::Traffic,
@@ -616,6 +617,24 @@ const LAYERS: [(&str, Layer, &str, &str); 49] = [
         Layer::Service,
         "power-lines",
         "electricity grid load blackout full",
+    ),
+    (
+        "Water pipes",
+        Layer::Service,
+        "water-pipes",
+        "sewers load full supply",
+    ),
+    (
+        "Heating",
+        Layer::Service,
+        "heating",
+        "heat cold pipes insulation winter",
+    ),
+    (
+        "Dirty ground",
+        Layer::Service,
+        "dirty-ground",
+        "sewage pollution soil contamination",
     ),
     (
         "Earthquake risk",
@@ -844,6 +863,9 @@ fn places(city: &City) -> BTreeMap<&'static str, BTreeSet<usize>> {
     }
     for (cell, _) in city.libraries().list() {
         add(label(Tool::Library), cell);
+    }
+    for cell in city.heating().plants() {
+        add(label(Tool::HeatPlant), cell);
     }
     for (cell, _) in city.shelters().list() {
         add(label(Tool::Shelter), cell);

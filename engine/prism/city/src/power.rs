@@ -7,7 +7,7 @@ use prism_domain::compat::city_save::SupplyTotals;
 use prism_domain::js_math::{round, total};
 
 use crate::batteries;
-use crate::lines::{Feed, Load, carry};
+use crate::lines::{Feed, Lines, Load, carry};
 use crate::renewables::Skies;
 use crate::road_groups::{RoadGroups, largest};
 use crate::roads::Roads;
@@ -158,7 +158,11 @@ pub fn rate(
             }
         })
         .collect();
-    let carried = carry(roads, groups, &feeds(&stations, groups), &loads);
+    let carried = carry(
+        Lines::power((roads, groups)),
+        &feeds(&stations, groups),
+        &loads,
+    );
     power.deliver(&loads, &carried.shares, &carried.lost);
 
     for (station, row) in &mut stations {
@@ -577,6 +581,7 @@ mod dec26_audit_power {
                 cell,
                 user: User::Building(&DEFINITIONS[0]),
                 power_demand: cap / 30.0,
+                heat_demand: 0.0,
                 water_demand: 1,
             };
             let consumers: Vec<_> = (1..51)
@@ -645,6 +650,7 @@ mod dec26_audit_power {
                 cell: width + 5 + at,
                 user,
                 power_demand,
+                heat_demand: 0.0,
                 water_demand: 1,
             })
             .collect();

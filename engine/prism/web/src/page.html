@@ -1307,6 +1307,9 @@
               <option value="condition">Condition of buildings</option>
               <option value="air">Dirty air</option>
               <option value="power-lines">Power lines</option>
+              <option value="water-pipes">Water pipes</option>
+              <option value="heating">Heating</option>
+              <option value="dirty-ground">Dirty ground</option>
             </select>
           </label>
           <label class="layer-row">
@@ -1437,6 +1440,8 @@
             <span id="tool-help-water" class="sr-only">Place on a road-connected cell to supply water.</span>
             <button class="tool-tile" data-tool="landfill" data-group="utilities" data-testid="tool-landfill" aria-label="Landfill (G)" aria-describedby="tool-help-landfill" data-tooltip="Landfill (G). Place a legacy landfill for waste capacity." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 20c2.5-6 5-9 8-9 2.2 0 3.3 2.2 5 2.2 2.4 0 3.6-3.2 5-3.2.9 0 1.5 1.1 2 2.2V20z"/><path d="M8 7l1.5-2M12 6V3.5M15.5 7.5l1.6-1.8"/></svg><kbd>G</kbd><span class="tool-label">Landfill</span></button>
             <span id="tool-help-landfill" class="sr-only">Place a legacy landfill for waste capacity.</span>
+            <button class="tool-tile" data-tool="heat-plant" data-group="utilities" data-testid="tool-heat-plant" aria-label="Heating plant (')" aria-describedby="tool-help-heat-plant" data-tooltip="Heating plant ('). $14,000. Sends heat through pipes along the streets in cold months, so that buildings need less power." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 20V11l5 3v-3l5 3V5h4v15z"/><path d="M19.5 9c-1.4-1.4 1.4-2.6 0-4M2 20h20"/></svg><kbd>'</kbd><span class="tool-label">Heating plant</span></button>
+            <span id="tool-help-heat-plant" class="sr-only">$14,000. Sends heat through pipes along the streets in cold months, so that buildings need less power.</span>
           </div>
           <span class="tool-group-label">Utilities</span>
         </div>
@@ -1502,8 +1507,8 @@
         </div>
         <div class="tool-group" data-group="demolish">
           <div class="tool-group-tiles">
-            <button class="tool-tile" data-tool="bulldoze" data-group="demolish" data-testid="tool-bulldoze" aria-label="Bulldoze (B)" aria-describedby="tool-help-bulldoze" data-tooltip="Bulldoze (B). Click to clear a road, zone, building, park, hotel, stadium, college, library or shelter. Owners of private buildings get money." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 15h9v-5H7l-2 3"/><path d="M12 12h3l5-5.5"/><path d="M17.5 4.5l4 3.5-2.5 2.6"/><rect x="2.5" y="15.5" width="11" height="4.5" rx="2.25"/></svg><kbd>B</kbd><span class="tool-label">Bulldoze</span></button>
-            <span id="tool-help-bulldoze" class="sr-only">Click to clear a road, zone, building, park, hotel, stadium, college, library or shelter. Owners of private buildings get money.</span>
+            <button class="tool-tile" data-tool="bulldoze" data-group="demolish" data-testid="tool-bulldoze" aria-label="Bulldoze (B)" aria-describedby="tool-help-bulldoze" data-tooltip="Bulldoze (B). Click to clear a road, zone, building, park, hotel, stadium, college, library, shelter or heating plant. Owners of private buildings get money." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 15h9v-5H7l-2 3"/><path d="M12 12h3l5-5.5"/><path d="M17.5 4.5l4 3.5-2.5 2.6"/><rect x="2.5" y="15.5" width="11" height="4.5" rx="2.25"/></svg><kbd>B</kbd><span class="tool-label">Bulldoze</span></button>
+            <span id="tool-help-bulldoze" class="sr-only">Click to clear a road, zone, building, park, hotel, stadium, college, library, shelter or heating plant. Owners of private buildings get money.</span>
           </div>
           <span class="tool-group-label">Clear</span>
         </div>

@@ -1365,6 +1365,10 @@ kbd {
   --tile: #2fd6c3;
 }
 
+.tool-tile[data-tool="heat-plant"] {
+  --tile: #ff9a5c;
+}
+
 .tool-tile[data-tool="library"] {
   --tile: #f2c58a;
 }

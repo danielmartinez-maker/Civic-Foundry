@@ -25,6 +25,11 @@ pub fn footprint(city: &City) -> String {
         tonnes(month.power),
         tonnes(month.driving)
     );
+    let sum = if month.heating > 0.0 {
+        format!("{sum} Heating plants add {}.", tonnes(month.heating))
+    } else {
+        sum
+    };
     let own = city.own_clean_power();
     let sum = if own > 0.0 {
         let share = percent(own / city.supply().power.served);

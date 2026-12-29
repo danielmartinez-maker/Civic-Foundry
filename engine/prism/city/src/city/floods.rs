@@ -6,6 +6,11 @@ use super::City;
 use crate::floods::{DEEP, Flood, FloodBarriers, WORST, banks, barrier_cost, depths, has_water};
 use crate::wear::soak;
 
+/// Whether the water in a cell is too deep to drive or work in.
+pub(super) fn is_deep(flooded: &BTreeMap<usize, f64>, cell: usize) -> bool {
+    flooded.get(&cell).is_some_and(|&it| it > DEEP)
+}
+
 impl City {
     /// Whether there is a river or lake that can rise.
     pub fn is_by_water(&self) -> bool {
@@ -44,7 +49,7 @@ impl City {
 
     /// Whether the water in a cell is too deep to drive or work in.
     pub fn is_flooded(&self, cell: usize) -> bool {
-        self.flooded().get(&cell).is_some_and(|&it| it > DEEP)
+        is_deep(&self.flooded(), cell)
     }
 
     pub fn flood_barriers(&self) -> &FloodBarriers {

@@ -156,7 +156,7 @@ impl City {
         set(Concern::Homes, offer.map(|it| it.affordability(home.band)));
         let safety = quality.map(|it| (it.fire_safety + it.police_safety) / 2.0);
         set(Concern::Safety, safety);
-        let harm = air.harm(cell);
+        let harm = self.harm_at(cell, air);
         let health = quality.map(|it| in_air(it.healthcare_access, harm));
         set(Concern::Health, health);
         set(Concern::Schools, quality.map(|it| it.education_access));

@@ -115,6 +115,11 @@ impl City {
         past.map_or(&[], |past| &past.pass.facilities)
     }
 
+    /// What water pipes did in the last pass. `None` until water flows after a load.
+    pub fn last_water(&self) -> Option<&WaterPass> {
+        self.passes.water.as_ref().map(|past| &past.pass)
+    }
+
     /// Until power is shared out again, nobody knows how stations do.
     pub(super) fn forget_stations(&mut self) {
         self.passes.stations = None;

@@ -45,7 +45,7 @@ Nothing new is saved. What each building gets already was, and now services are 
 
 ## Not yet
 
-Parks, libraries, colleges, hotels and the stadium use no power. Pipes, sewage and heating follow in later slices.
+Parks, libraries, colleges, hotels and the stadium use no power. [Pipes and sewers](UTL11_PIPES.md) work the same way. So does [heating](UTL11_HEATING.md).
 
 ## Where it is
 
