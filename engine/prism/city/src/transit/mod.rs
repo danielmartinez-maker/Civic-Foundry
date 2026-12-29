@@ -29,6 +29,8 @@ pub use vehicles::{Duty, Vehicle};
 
 const HEADWAYS: [f64; 2] = [20.0, 600.0];
 const FARES: [f64; 2] = [0.0, 20.0];
+/// People wait at least this long, and for two departures.
+const LEAST_PATIENCE: u64 = 100;
 /// For each cell between two metro stations.
 pub const TUNNEL_PRICE: f64 = 400.0;
 
@@ -63,6 +65,11 @@ pub struct Line {
 impl Line {
     pub(crate) fn is_running(&self) -> bool {
         self.is_enabled && self.stops.len() >= 2
+    }
+
+    /// How many ticks people wait before they give up.
+    fn patience(&self) -> u64 {
+        (2 * self.headway).max(LEAST_PATIENCE)
     }
 }
 
@@ -463,6 +470,8 @@ impl Transit {
         }
         self.charge_vehicles();
         self.drive(streets, tick);
+        let lines = &self.lines;
+        (self.queues).give_up(|line| tick.saturating_sub(lines[&line].patience()));
     }
 
     /// How many vehicles are on a line.

@@ -541,12 +541,29 @@ impl Vehicle {
 }
 
 impl Streets<'_> {
-    /// How long a ride from one stop to the next takes, if that is possible.
-    pub(crate) fn ride_ticks(&self, mode: TransitMode, from: usize, to: usize) -> Option<f64> {
+    /// How long rides from one stop to others take, if they are possible.
+    pub(crate) fn ride_ticks(
+        &self,
+        mode: TransitMode,
+        from: usize,
+        to: &[usize],
+    ) -> Vec<Option<f64>> {
         if mode == TransitMode::Metro {
-            return Some(metro_ticks(from, to, &self.grid) as f64);
+            let ticks = to
+                .iter()
+                .map(|&to| metro_ticks(from, to, &self.grid) as f64);
+            return ticks.map(Some).collect();
         }
-        self.quickest(mode, from, to).map(|route| route.cost)
+        let doors: Vec<_> = to.iter().map(|&to| self.doors(to)).collect();
+        let ends = self.network.ends(doors.iter().flatten().copied());
+        let cost = |way| travel_ticks(mode, self.network.road_kind(way), self.costs[way]);
+        let starts = self.doors(from);
+        let costs = self.network.costs_from(&starts, &ends, f64::INFINITY, cost);
+        let least = |doors: Vec<usize>| {
+            let costs = doors.into_iter().filter_map(|door| costs[door]);
+            costs.min_by(f64::total_cmp)
+        };
+        doors.into_iter().map(least).collect()
     }
 
     /// The quickest way for a transit vehicle from any road at one cell to any road

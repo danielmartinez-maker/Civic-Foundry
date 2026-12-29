@@ -1,7 +1,7 @@
 //! Who travels where and how. People from every home go to work and to shops. They walk,
 //! cycle, take transit or drive, whatever costs them the least time and money.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 use prism_domain::math;
@@ -130,6 +130,20 @@ pub struct TravelReport {
     pub transit_fare_revenue: f64,
 }
 
+#[cfg(test)]
+impl TravelReport {
+    /// What is only about residents on everyday trips. Guests of the city fill buses too.
+    pub fn of_residents(&self) -> [f64; 5] {
+        [
+            self.car_mode_share,
+            self.transit_mode_share,
+            self.active_mode_share,
+            self.unmet_share,
+            self.person_accessibility,
+        ]
+    }
+}
+
 /// Saved numbers that cannot be right, or crossings where there are none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidTravel;
@@ -171,6 +185,8 @@ pub(crate) struct Scene<'a, 'b> {
     pub traffic: &'a mut Traffic,
     pub transit: &'a mut Transit,
     pub parking: &'a mut Parking,
+    /// See `Transit::crowds`.
+    pub crowds: BTreeMap<Number, f64>,
     /// See `Tolls::prices`.
     pub tolls: &'a [f64],
 }
@@ -723,11 +739,15 @@ impl Travel {
                 this.next_trip += 1;
             }
         };
+        // By how many cells away they are.
+        let farthest = grid.width + grid.height;
+        let nearness = (0..farthest).map(|cells| math::pow(0.5, cells as f64 / FARTHER_SHOP));
+        let nearness: Vec<_> = nearness.collect();
         let shops = |from: usize, people: f64| {
-            let liking = places.shops.iter().map(|&(shop, size)| {
-                let cells = cells_between(grid, from, shop) as f64;
-                (shop, size * math::pow(0.5, cells / FARTHER_SHOP))
-            });
+            let liking = places
+                .shops
+                .iter()
+                .map(|&(shop, size)| (shop, size * nearness[cells_between(grid, from, shop)]));
             let mut liking: Vec<_> = liking.collect();
             let all = liking.iter().fold(0.0, |sum, it| sum + it.1);
             for it in &mut liking {
@@ -898,7 +918,6 @@ impl Travel {
         ways: &Ways,
         scene: &Scene,
     ) -> Vec<Vec<Choice>> {
-        let crowding = self.crowding + scene.transit.pressure();
         let width = scene.streets.grid.width;
         let supply = scene.parking.supply(trip.destination, width);
         let walk = |segment: &Segment| {
@@ -926,6 +945,11 @@ impl Travel {
                 + changes * (CHANGE_TICKS * mind(REDUCED_CHANGING))
                 + (1.0 - scene.reliability) * MOST_DELAY
                 + journey.fare * segment.money_weight;
+            let crowds = journey
+                .rides
+                .iter()
+                .filter_map(|it| scene.crowds.get(&it.line));
+            let crowding = crowds.fold(self.crowding, |sum, it| sum + it);
             let cost = cost + crowding * mind(REDUCED_CROWDING);
             Some((Way::Transit(at), cost, journey.waiting))
         };

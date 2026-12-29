@@ -152,19 +152,16 @@ impl TransitMap {
                 map.add(ends[0], ends[1], StepKind::Board, wait, line.fare, false);
                 map.add(ends[1], ends[0], StepKind::Alight, ALIGHT_TICKS, 0.0, false);
             }
-            for pair in line.stops.windows(2) {
-                for [from, to] in [[pair[0], pair[1]], [pair[1], pair[0]]] {
-                    let cells = [from, to].map(|stop| transit.stops()[&stop].cell);
-                    let ticks = streets.ride_ticks(line.mode, cells[0], cells[1]);
+            let cell = |stop: Number| transit.stops()[&stop].cell;
+            for (at, &from) in line.stops.iter().enumerate() {
+                let next = [at.checked_sub(1), Some(at + 1)].into_iter().flatten();
+                let next: Vec<_> = next.filter_map(|at| line.stops.get(at).copied()).collect();
+                let cells: Vec<_> = next.iter().copied().map(cell).collect();
+                let rides = streets.ride_ticks(line.mode, cell(from), &cells);
+                for (to, ticks) in next.into_iter().zip(rides) {
                     if let Some(ticks) = ticks.filter(|&ticks| ticks > 0.0) {
-                        map.add(
-                            platform(from),
-                            platform(to),
-                            StepKind::Ride,
-                            ticks,
-                            0.0,
-                            false,
-                        );
+                        let ends = [platform(from), platform(to)];
+                        map.add(ends[0], ends[1], StepKind::Ride, ticks, 0.0, false);
                     }
                 }
             }
@@ -261,8 +258,9 @@ impl TransitMap {
     ) -> Option<Journey> {
         // Most junctions are not by a stop. Reject impossible trips before
         // allocating seven search states for every node on the map.
-        let is_far = |node: usize| self.walks_at(node).is_empty();
-        let cannot_start = self.steps[start].is_empty() && is_far(start);
+        let can_walk = |step: &Step| !(avoids_slopes && step.is_steep);
+        let is_far = |node: usize| !self.walks_at(node).iter().any(can_walk);
+        let cannot_start = !self.steps[start].iter().any(can_walk) && is_far(start);
         let cannot_end = !self.has_incoming[end] && is_far(end);
         if start != end && (cannot_start || cannot_end) {
             return None;

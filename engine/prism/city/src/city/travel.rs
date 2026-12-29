@@ -113,6 +113,7 @@ impl City {
             congestion: self.traffic_report.congestion_index,
             reliability: self.travel_report.reliability,
             traffic: &mut self.traffic,
+            crowds: self.transit.crowds(),
             transit: &mut self.transit,
             parking: &mut self.parking,
             tolls: &tolls,

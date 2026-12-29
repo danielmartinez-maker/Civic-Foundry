@@ -100,9 +100,20 @@ impl City {
         f64::max(measured(everywhere + here - usual), center)
     }
 
+    /// How well people get to the lot at a cell, or from it if it is for homes, and what it is
+    /// for. `None` if there is no lot.
+    pub fn way_at(&self, cell: usize) -> Option<(ZoneKind, f64)> {
+        let lot = self.plots.lot_at(cell)?;
+        let everywhere = self.person_accessibility();
+        Some((
+            lot.zone,
+            self.way_there(lot, everywhere, &self.usual_nearness()),
+        ))
+    }
+
     /// How well goods get to a cell from outside and back, from 0 to 1. Before that is measured,
     /// it is as easy as for people who drive to work.
-    pub(super) fn way_for_goods(&self, cell: usize) -> f64 {
+    pub fn way_for_goods(&self, cell: usize) -> f64 {
         let known = self.nearness.gateways(cell);
         known.unwrap_or(self.traffic_report.job_accessibility)
     }

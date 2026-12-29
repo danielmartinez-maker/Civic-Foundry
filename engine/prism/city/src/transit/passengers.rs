@@ -143,6 +143,19 @@ impl Queues {
         boarded
     }
 
+    /// Lets those go who came before a tick. `latest` tells it for each line.
+    pub(super) fn give_up(&mut self, latest: impl Fn(Number) -> u64) {
+        for queue in &mut self.list {
+            let latest = latest(queue.platform.line);
+            // Those who came first are first.
+            let gone = queue
+                .cohorts
+                .partition_point(|it| it.waiting_since < latest);
+            queue.cohorts.drain(..gone);
+        }
+        self.list.retain(|queue| !queue.cohorts.is_empty());
+    }
+
     /// Who waits for a line at a stop, in both directions.
     pub fn waiting_for(&self, line: Number, stop: Number) -> f64 {
         let mut queues: Vec<_> = self.list.iter().collect();

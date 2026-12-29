@@ -406,6 +406,26 @@ mod tests {
     }
 
     #[test]
+    fn nobody_waits_forever() {
+        let (mut city, stops) = town(StopKind::SurfaceStop, 3);
+        let bus = line(&mut city, TransitMode::Bus, &stops);
+        // Many more than fit into all buses.
+        passengers(&mut city, bus, [stops[0], stops[2]], 5_000.0);
+        let since = city.tick;
+        let waiting = |city: &City| {
+            let queues = city.transit().queues().list().iter();
+            let cohorts = queues.flat_map(|it| &it.cohorts);
+            let first = cohorts.filter(|it| it.waiting_since == since && it.leg.line == bus);
+            first.map(|it| it.weight).sum::<f64>()
+        };
+        run(&mut city, 90);
+        assert!(waiting(&city) > 4_000.0);
+        assert!(city.transit().crowds()[&bus] > 60.0);
+        run(&mut city, 20);
+        assert_eq!(waiting(&city), 0.0);
+    }
+
+    #[test]
     fn a_poor_city_digs_nothing() {
         let (mut city, stops) = town(StopKind::MetroStation, 2);
         let metro = line(&mut city, TransitMode::Metro, &stops);
