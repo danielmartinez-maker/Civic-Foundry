@@ -26,6 +26,7 @@ use crate::people::{
     Age, Ages, CAR, ELEMENTARY_SCHOOL, Education, Event, HIGH_SCHOOL, Household, Job, MOST_MEMBERS,
     Members, Person, Place, REACH, TICKS_PER_YEAR, draw, happens,
 };
+use crate::service_demand::{Residents, frailty};
 
 /// In the order in which they move to the city.
 pub(crate) const KINDS: [HouseholdKind; 7] = [
@@ -581,6 +582,29 @@ impl Households {
             *people.entry(home.address.cell).or_default() += count;
         }
         people
+    }
+
+    /// What decides how much help residents need, by cell.
+    pub(crate) fn needy(&self) -> BTreeMap<usize, Residents> {
+        let today = self.today();
+        let mut cells: BTreeMap<usize, (Residents, [f64; 2])> = BTreeMap::new();
+        for (home, it) in self.at_home() {
+            let (residents, [workers, jobless]) = cells.entry(home.address.cell).or_default();
+            for person in it.members.iter() {
+                residents.count += 1.0;
+                residents.frailty += frailty(person.health);
+                if person.is_worker(today) {
+                    *workers += 1.0;
+                    *jobless += f64::from(u8::from(person.job.is_none()));
+                }
+            }
+        }
+        let cells = cells.into_iter();
+        let cells = cells.map(|(cell, (mut residents, [workers, jobless]))| {
+            residents.unemployment = jobless / f64::max(1.0, workers);
+            (cell, residents)
+        });
+        cells.collect()
     }
 
     /// Children who go to elementary school, by cell.

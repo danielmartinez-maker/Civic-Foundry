@@ -2325,7 +2325,10 @@ impl City {
         let heat = self.heat_wave().map(|_| self.heat_risks());
         let heat = heat.unwrap_or_default();
         let air = self.air();
+        let residents = self.households.needy();
+        let living = |cell: usize| residents.get(&cell).copied().unwrap_or_default();
         let needs = self.find_needs(&sites, &input.people, |cell| Situation {
+            residents: living(cell),
             elementary_pupils: share(&input.elementary_pupils, cell),
             water: share(&input.water, cell),
             waste: collection.at(cell),
@@ -2335,11 +2338,10 @@ impl City {
             bad_air: self.harm_at(cell, &air),
         });
         if tick.is_multiple_of(TICKS_PER_EMERGENCIES) {
-            let residents = input.people.residents;
             let access = |cell| self.access.get(&cell);
             let risks = fire_risks(
                 &sites,
-                residents,
+                |cell| living(cell).count,
                 tick,
                 |cell| unresolved(cell).fire,
                 access,
@@ -2409,12 +2411,13 @@ impl City {
     /// `unresolved` has the severity of open fires.
     pub fn fire_risks(
         &self,
-        residents: f64,
         tick: u64,
         unresolved: impl Fn(usize) -> f64,
     ) -> Vec<(usize, FireRisk)> {
         let sites = self.sites();
         let access = |cell| self.access.get(&cell);
+        let people = self.households.people_by_cell();
+        let residents = |cell: usize| people.get(&cell).copied().unwrap_or(0.0);
         let risks = fire_risks(&sites, residents, tick, unresolved, access);
         sites.iter().map(|site| site.cell).zip(risks).collect()
     }

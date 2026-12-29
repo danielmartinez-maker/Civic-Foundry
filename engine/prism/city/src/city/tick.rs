@@ -271,7 +271,6 @@ impl City {
         let jobs = self.economy.employment();
         RoundInput {
             people: People {
-                residents: self.population(),
                 workforce: jobs.workforce as f64,
                 unemployed: jobs.workforce.saturating_sub(jobs.employed) as f64,
             },

@@ -67,7 +67,6 @@ mod tests {
         assert!(city.crime() < 1.0);
         let police = |city: &City| {
             let people = People {
-                residents: city.population(),
                 workforce: 100.0,
                 unemployed: 5.0,
             };

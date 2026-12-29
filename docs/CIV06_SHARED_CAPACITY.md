@@ -38,3 +38,13 @@ A facility in `services.facilities` has `vehicles` if the number is not the usua
 ## Where it is
 
 `engine/prism/city/src/coverage.rs` shares out what facilities can do. `Service::plan` in `services.rs` says what a facility is like with its vehicles, and `City::set_fleet` changes them.
+
+## Who needs help
+
+How much a building needs follows from the people who really live there, not from an average of the city:
+
+- **Illness:** someone in good health needs little care, and someone at 55 of 100 points almost three times as much. Heat, flu and bad air add to that for everyone.
+- **Crime** at homes: the share of residents who could work and have no job. For shops and factories, that of the whole city.
+- **Fire:** how full the building is.
+
+Emergencies happen by the same numbers. `Households::needy` in `engine/prism/city/src/households.rs` counts, and `needs` in `service_demand.rs` decides.

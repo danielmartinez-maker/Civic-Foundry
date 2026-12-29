@@ -1477,7 +1477,8 @@ def check_cemetery() -> None:
         expect(inspector).to_contain_text("Graves: 600 of 600 are free")
         expect(inspector).to_contain_text("2 hearses and 3 staff")
         page.get_by_test_id("tab-housing").click()
-        expect(page.get_by_test_id("land-housing-panel")).to_contain_text("Funerals last month")
+        people = page.get_by_test_id("households-people-panel")
+        expect(people).to_contain_text("Funerals last month")
 
 
 def check_heat_wave() -> None:
