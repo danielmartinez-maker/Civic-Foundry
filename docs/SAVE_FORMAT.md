@@ -171,6 +171,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Advertising.** `advertising` has where the city advertises, `reach` (`region` or `country`; absent for nowhere), and the share of people outside who have `heard` of it, 0 or from 0.001 to 1. Other numbers, or a field that says nothing, make a save invalid. See [Advertising](IDN03_ADVERTISING.md).
 
+<a id="nearness"></a>
+
+**Nearness.** `nearness` has the shares of all `jobs` and of all `people` that are near each block of 8 × 8 cells, from 0 to 1, row by row, and `null` where there is none. It is absent if nothing was measured yet, as in saves from before; the next round measures everything then. Other numbers, or lists for a map of another size, make a save invalid. See [Nearness](URB06_NEARNESS.md).
+
 <a id="laboratory"></a>
 
 **Laboratory.** `laboratory` in `flu` is `true` if the city pays one that looks for the flu, and absent if not. See [Early warning](HLT06_EARLY_WARNING.md).

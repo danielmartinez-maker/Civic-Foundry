@@ -8,6 +8,7 @@ mod transit;
 
 use prism_city::city::City;
 use prism_city::economy::names::Number;
+use prism_city::nearness::Nearness;
 use prism_domain::js_math::round;
 use prism_world::js_math::clamp01;
 
@@ -29,7 +30,7 @@ pub enum View {
 }
 
 /// All views and what the page calls them within their kind. The position is the code.
-const VIEWS: [(&str, View); 47] = [
+const VIEWS: [(&str, View); 49] = [
     ("congestion", View::Traffic(TrafficView::Congestion)),
     ("speed", View::Traffic(TrafficView::Speed)),
     ("volume", View::Traffic(TrafficView::Volume)),
@@ -86,6 +87,8 @@ const VIEWS: [(&str, View); 47] = [
     ("stress", View::Housing(HousingView::Stress)),
     ("names", View::Housing(HousingView::Names)),
     ("clusters", View::Economy(EconomyView::Clusters)),
+    ("jobs-nearby", View::Housing(HousingView::JobsNearby)),
+    ("people-nearby", View::Economy(EconomyView::PeopleNearby)),
 ];
 
 /// What the player chooses a view from.
@@ -211,6 +214,15 @@ impl Overlay {
         }
         text
     }
+}
+
+/// A mark for each lot of which this is known.
+fn nearby(city: &City, share: fn(&Nearness, usize) -> Option<f64>) -> Vec<Mark> {
+    let lots = city.lots().iter();
+    let known = lots.filter_map(|lot| Some((lot.cell, share(city.nearness(), lot.cell)?)));
+    known
+        .map(|(cell, share)| Mark::share(cell, share))
+        .collect()
 }
 
 /// From 0 to 1, and 0 if it is unknown.

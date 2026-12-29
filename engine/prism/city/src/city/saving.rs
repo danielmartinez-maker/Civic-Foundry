@@ -250,6 +250,7 @@ impl City {
             deadlines: self.deadlines.saved(),
             family_allowance: self.family_allowance.saved(),
             advertising: self.advertising.saved(),
+            nearness: self.nearness.saved(),
             credit_history: self.credit_history.saved(),
             winter_market: self.winter_market,
             park_lights: self.park_lights,

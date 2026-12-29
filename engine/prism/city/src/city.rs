@@ -87,6 +87,7 @@ use crate::long_illness::{InvalidLongIllness, LongIllness};
 use crate::lots::{Lot, Plots, lot_cell};
 use crate::massing::Drafts;
 use crate::mobility::{InvalidMobility, Mobility};
+use crate::nearness::{InvalidNearness, Nearness};
 use crate::neighborhoods::{CallOutcomes, Neighborhoods, neighborhoods};
 use crate::network::{InvalidTurnBan, Network};
 use crate::nightlife::OpeningHours;
@@ -206,6 +207,7 @@ mod libraries;
 mod long_illness;
 pub mod minimum_wage;
 mod mobility;
+mod nearness;
 mod neighbors;
 mod nightlife;
 pub mod on_street;
@@ -449,6 +451,8 @@ pub enum CityError {
     ReserveFund = 85,
     /// A board for water and sewage that was founded after now.
     UtilityBoard = 86,
+    /// Shares of jobs or people near a place that cannot be, or for another map.
+    Nearness = 87,
 }
 
 impl From<P2AError> for CityError {
@@ -841,6 +845,12 @@ impl From<InvalidCreditHistory> for CityError {
     }
 }
 
+impl From<InvalidNearness> for CityError {
+    fn from(_: InvalidNearness) -> Self {
+        Self::Nearness
+    }
+}
+
 impl From<InvalidAdvertising> for CityError {
     fn from(_: InvalidAdvertising) -> Self {
         Self::Advertising
@@ -1216,6 +1226,7 @@ pub struct City {
     culture: Culture,
     credit_history: CreditHistory,
     advertising: Advertising,
+    nearness: Nearness,
     utility_board: UtilityBoard,
     opening_hours: OpeningHours,
     reserve_fund: ReserveFund,
@@ -1335,6 +1346,7 @@ impl City {
         let zones = Zones::load(&saved.zones, &world, &roads)?;
         let parcels = saved.land.mirror.cadastre;
         let grid = &world.terrain().grid;
+        let nearness = Nearness::load(*grid, saved.nearness)?;
         let plots = Plots::new(&parcels, grid)?;
         let buildings = Buildings::load(
             saved.lot_buildings,
@@ -1632,6 +1644,7 @@ impl City {
             culture,
             credit_history: CreditHistory::load(saved.credit_history)?,
             advertising: Advertising::load(saved.advertising)?,
+            nearness,
             utility_board: UtilityBoard::load(saved.utility_board, tick)?,
             opening_hours: saved.opening_hours,
             reserve_fund: ReserveFund::load(saved.reserve_fund)?,
@@ -2505,7 +2518,7 @@ impl City {
         LotConditions::of(
             lot.zone,
             self.roads.cells()[lot.road],
-            person_accessibility,
+            self.way_there(lot, person_accessibility, leisure),
             self.conditions.freight_accessibility,
             self.service_quality(lot.zone),
             if has_utilities {

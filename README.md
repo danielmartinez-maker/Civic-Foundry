@@ -168,6 +168,7 @@ Current milestone status:
 - Culture: **traditions of districts** — with money for clubs and choirs, districts build traditions that help people under stress and draw visitors. See [Culture](docs/LIF02_CULTURE.md).
 - Budget: **credit history** — lenders remember for years whether the city paid its bills. A good rating makes new bonds cheaper. See [Credit history](docs/GOV05_CREDIT_HISTORY.md).
 - Health: **early warning of the flu** — a laboratory finds the flu earlier, so that schools close and clinics vaccinate in time. See [Early warning](docs/HLT06_EARLY_WARNING.md).
+- Land: **near jobs and people** — lots in the middle of things are worth more and can be built up more densely. See [Nearness](docs/URB06_NEARNESS.md).
 - Visitors: **advertising for the city** — people outside hear what the city is known for, and more of them come. See [Advertising](docs/IDN03_ADVERTISING.md).
 - Region: **bargaining over grants** — ask for more money and do more for it, or take more time and get less. See [Bargaining](docs/POL07_BARGAINING.md).
 - Visitors: **crowds** — too many guests for the size of the city bother those who live near hotels, and the city can limit the rooms. See [Crowds](docs/TOU05_CROWDS.md).

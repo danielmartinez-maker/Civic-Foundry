@@ -98,6 +98,14 @@ pub fn html(city: &City, cell: usize) -> Option<String> {
     }
     rows.extend(built(&buildings));
     rows.extend(ownership(city, parcel, &buildings));
+    let near = city.nearness();
+    let share = |share: Option<f64>| {
+        share.map_or("not known yet".to_owned(), |it| {
+            format!("{}% of the city's", fixed(it * 100.0, 0))
+        })
+    };
+    rows.push(row("Jobs nearby", share(near.jobs(cell))));
+    rows.push(row("People nearby", share(near.people(cell))));
     let drivers = drivers(&buildings, envelope);
     let rules = envelope.map_or(&[][..], |it| &it.limiting_rules);
     let rules: Vec<_> = rules.iter().map(|&rule| rule_name(rule)).collect();

@@ -564,7 +564,7 @@ const PANELS: [(&str, &str, Option<&str>, &str); 89] = [
 ];
 
 /// The title as the page has it, the kind of layer, the name of the view and other words.
-const LAYERS: [(&str, Layer, &str, &str); 46] = [
+const LAYERS: [(&str, Layer, &str, &str); 48] = [
     (
         "Congestion",
         Layer::Traffic,
@@ -743,6 +743,18 @@ const LAYERS: [(&str, Layer, &str, &str); 46] = [
         Layer::Housing,
         "poverty",
         "income inequality",
+    ),
+    (
+        "Jobs nearby",
+        Layer::Housing,
+        "jobs-nearby",
+        "commute distance access land value downtown",
+    ),
+    (
+        "People nearby",
+        Layer::Economy,
+        "people-nearby",
+        "customers workers distance access land value downtown",
     ),
     (
         "Households under stress",
