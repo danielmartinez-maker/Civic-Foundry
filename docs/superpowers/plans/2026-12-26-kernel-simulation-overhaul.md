@@ -115,17 +115,19 @@ What was measured is in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
 
 **Goal:** Trips come from real assignments; mode choice is heterogeneous; traffic spills back; parking and freight obey weight; transit has infrastructure and deletable lines.
 
-- [ ] **Step 1: Failing tests** — `commute_destination_is_the_assigned_workplace`, `school_trips_go_to_assigned_schools`, `mode_choice_varies_with_income_car_ownership_and_fare`, `congested_link_refuses_inflow_and_queue_spills_back`, `parking_consumes_one_space_per_trip`, `freight_trucks_queue_at_junctions`, `deleting_a_line_rescues_passengers`, `metro_without_track_carries_nobody`.
-- [ ] **Step 2:** Run; expect failures.
-- [ ] **Step 3: Implement** activity generation + departure slots, gravity shopping/leisure, logit mode choice, bundle = true trip count, link-queue flow with spillback over existing junction model, parking by weight, truck queueing, tram/BRT right-of-way effect, metro track requirement, line/stop deletion.
-- [ ] **Step 4:** Gate; futures re-recorded deliberately.
-- [ ] **Step 5:** Docs; MOB rows reconciled. Commit.
+- [x] **Step 1: Failing tests** — `commute_destination_is_the_assigned_workplace`, `school_trips_go_to_assigned_schools`, `mode_choice_varies_with_income_car_ownership_and_fare`, `congested_link_refuses_inflow_and_queue_spills_back`, `parking_consumes_one_space_per_trip`, `freight_trucks_queue_at_junctions`, `deleting_a_line_rescues_passengers`, `metro_without_track_carries_nobody`.
+- [x] **Step 2:** Run; expect failures.
+- [x] **Step 3: Implement** activity generation + departure slots, gravity shopping/leisure, logit mode choice, bundle = true trip count, link-queue flow with spillback over existing junction model, parking by weight, truck queueing, tram/BRT right-of-way effect, metro track requirement, line/stop deletion.
+- [x] **Step 4:** Gate; futures re-recorded deliberately.
+- [x] **Step 5:** Docs; MOB rows reconciled. Commit.
 
 The phase comes in slices:
 
 - **First slice:** commutes to real employers, pupils to their schools, shops by size and nearness, a split between ways that are about as good, and a parking place for each car. People who are still on the road do not leave again, which had made queues endless. One trip stands for about ten people, at most four for each building and purpose, so that a city of 40,000 is not slower. See [Journeys to real places](../../TRN08_JOURNEYS.md).
 - **Second slice:** full streets hold others back, trucks queue at junctions, trams and BRT have lanes of their own on wide streets, metro lines need tunnels, and lines and stops can be deleted. Tunnels are dug by a button between the stations of a line instead of being drawn cell by cell. See [Full streets, tunnels and lines that end](../../TRN08_STREETS.md).
 - **Third slice:** journeys count where they begin and end, so prices, building, firms and stress follow the access of each place. People walk to stops, which they never did, and give up waiting after a while. See [How good journeys are, place by place](../../TRN08_ACCESS.md).
+
+**Done (2026-12-29)** with these differences: tunnels are dug by a button for each line, one trip stands for up to a quarter of the people of a building with the same purpose, and people walk to stops and give up waiting. The tests have other names than in step 1. Of the goal that no tick takes more than 150 ms with 40,000 people, the mean is about 250 ms and the slowest ticks take about 2 s. ANA-07 takes that up again.
 
 **Acceptance:** Congestion emerges from assignment (closing a bridge measurably reroutes and delays named commutes); transit ridership responds to fare/headway/land-use changes in tests.
 
