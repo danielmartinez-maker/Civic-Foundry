@@ -5,11 +5,21 @@ Power used to reach every building of a connected street alike: all got the same
 ## What changes for players
 
 - **Lines have a capacity.** They lie along the streets, and wider streets carry more. Many buildings behind one small street can run short although stations have enough. A wider street, a second way or a station nearby helps.
-- **Homes come first.** When power is short, factories do without it first, then shops, and homes last.
+- **Some come first.** When power is short, factories do without it first, then shops, then homes, and hospitals and the other services last.
+- **Services need power.** Fire and police stations, clinics, hospitals, schools and waste depots use some. In the dark they do two fifths of their work, by hand and with their own generators.
 - **Some gets lost on the way.** Fuller and longer lines lose more, and stations have to make that as well.
 - **The game says why.** The inspector of a building says if a full line is the reason, the one of a street shows how full its line is, and the map has a view of power lines under services.
 
 ## Rules
+
+| Service | Power units |
+| --- | --- |
+| Hospital | 60 |
+| Recycling center | 40 |
+| Elementary school | 25 |
+| Clinic | 20 |
+| Fire station, police station | 15 |
+| Landfill | 5 |
 
 | Street | Power units |
 | --- | --- |
@@ -20,18 +30,18 @@ Power used to reach every building of a connected street alike: all got the same
 - Between two kinds of streets, the smaller capacity counts.
 - Who comes first gets as much as the lines can bring, and who comes later gets what fits beside it. Those who come first lose nothing to them.
 - A full line loses 0.2% of its power in each cell, one that is half full half of that share.
-- Losses come out of what stations have to spare. If there is nothing to spare, all get a little less.
+- Losses come out of what stations have to spare. If there is nothing to spare, those who come last get less.
 - Stations that send power to another street group put it into the lines there.
 
 In the test cities of 2,000, 10,000 and 40,000 people, whose stations are spread out, no line is full, and less than half a percent gets lost.
 
 ## Saves
 
-Nothing new is saved. What each building gets already was. What lines carry is worked out every 10 ticks, and unknown for that long after a load.
+Nothing new is saved. What each building gets already was, and now services are in the same list. In older saves they have all their power until the next pass. What lines carry is worked out every 10 ticks, and unknown for that long after a load.
 
 ## Not yet
 
-Hospitals and other services use no power so far. They do in the next slice, and come before homes. Pipes, sewage, heating and what long blackouts do follow after that.
+Parks, libraries, colleges, hotels and the stadium use no power. Pipes, sewage, heating and what long blackouts do follow after that.
 
 ## Where it is
 

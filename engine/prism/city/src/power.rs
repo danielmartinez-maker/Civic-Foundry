@@ -11,8 +11,7 @@ use crate::lines::{Feed, Load, carry};
 use crate::renewables::Skies;
 use crate::road_groups::{RoadGroups, largest};
 use crate::roads::Roads;
-use crate::utilities::{Consumer, Utilities, Utility, UtilityKind, WATER_CAPACITY};
-use crate::zones::ZoneKind;
+use crate::utilities::{Consumer, User, Utilities, Utility, UtilityKind, WATER_CAPACITY};
 
 /// Each station needs maintenance once in this many ticks.
 const MAINTENANCE_CYCLE: u64 = 2_400;
@@ -38,18 +37,6 @@ pub struct PowerLines {
     pub lost: f64,
     /// Cells of buildings that get less because a line on the way is full, in order.
     pub cut: Vec<usize>,
-}
-
-/// How many kinds of buildings there are, by how long they keep power when it is short.
-const RANKS: usize = 3;
-
-/// Homes come before shops, and shops before factories.
-fn rank(zone: ZoneKind) -> usize {
-    match zone {
-        ZoneKind::Residential => 0,
-        ZoneKind::Commercial => 1,
-        ZoneKind::Industrial => 2,
-    }
 }
 
 /// Which part of its demand a building gets.
@@ -138,7 +125,7 @@ pub fn rate(
         .iter()
         .map(|consumer| {
             let beside = groups.beside(consumer.cell);
-            let rank = rank(consumer.definition.zone);
+            let rank = consumer.user.rank();
             (
                 power.connect(&beside, consumer.power_demand, rank),
                 water.connect(&beside, consumer.water_demand as f64, 0),
@@ -162,7 +149,7 @@ pub fn rate(
         .iter()
         .zip(&links)
         .map(|(consumer, links)| {
-            let rank = rank(consumer.definition.zone);
+            let rank = consumer.user.rank();
             Load {
                 cell: consumer.cell,
                 group: links.0,
@@ -187,8 +174,8 @@ pub fn rate(
         .zip(links)
         .zip(&carried.shares)
         .map(|((consumer, links), share)| {
-            let rank = rank(consumer.definition.zone);
-            let left = links.0.map_or(0.0, |group| power.after_losses[group]);
+            let rank = consumer.user.rank();
+            let left = links.0.map_or(0.0, |group| power.after_losses[group][rank]);
             let rating = BuildingRating {
                 cell: consumer.cell,
                 power: power.ratio(links.0, rank) * share * left,
@@ -383,11 +370,12 @@ struct Network {
     batteries: Vec<f64>,
     demand: Vec<f64>,
     /// The part of the demand from buildings of each rank.
-    by_rank: Vec<[f64; RANKS]>,
+    by_rank: Vec<[f64; User::RANKS]>,
     /// What stations have to give for their own group, with what lines lose.
     drawn: Vec<f64>,
-    /// The share that is left of what arrives, where stations cannot make up for losses.
-    after_losses: Vec<f64>,
+    /// The share that is left of what arrives, by rank, where stations cannot make up for
+    /// losses. Those who come last lose it first.
+    after_losses: Vec<[f64; User::RANKS]>,
     /// The parts of wind and sun, batteries and gas that go elsewhere.
     exported: Vec<[f64; 3]>,
     /// Hundredths from elsewhere.
@@ -404,9 +392,9 @@ impl Network {
             clean: zeros.clone(),
             batteries: zeros.clone(),
             demand: zeros.clone(),
-            by_rank: vec![[0.0; RANKS]; groups.count()],
+            by_rank: vec![[0.0; User::RANKS]; groups.count()],
             drawn: zeros.clone(),
-            after_losses: vec![1.0; groups.count()],
+            after_losses: vec![[1.0; User::RANKS]; groups.count()],
             backup: zeros,
             exported: vec![[0.0; 3]; groups.count()],
             total_demand: 0.0,
@@ -425,19 +413,24 @@ impl Network {
     /// Finds out what stations have to give so that the shares of all loads arrive, and
     /// how much less does where they do not have as much.
     fn deliver(&mut self, loads: &[Load], shares: &[f64], lost: &[f64]) {
-        let mut arrives = vec![0.0; self.demand.len()];
+        let mut arrives = vec![[0.0; User::RANKS]; self.demand.len()];
         for (load, share) in loads.iter().zip(shares) {
             if let Some(group) = load.group {
-                arrives[group] += load.units * share;
+                arrives[group][load.rank] += load.units * share;
             }
         }
-        for (group, arrives) in arrives.into_iter().enumerate() {
+        for (group, by_rank) in arrives.into_iter().enumerate() {
             let backup = self.backup[group] / 100.0;
             let sent: f64 = self.exported[group].iter().sum();
             let supply = self.capacity[group] - sent + backup;
-            let needed = arrives + lost[group];
-            if needed > supply && arrives > 0.0 {
-                self.after_losses[group] = f64::max(0.0, supply - lost[group]) / arrives;
+            let needed = by_rank.iter().sum::<f64>() + lost[group];
+            let mut missing = f64::max(0.0, needed - supply);
+            for (rank, arrives) in by_rank.into_iter().enumerate().rev() {
+                if arrives > 0.0 {
+                    let gone = missing.min(arrives);
+                    self.after_losses[group][rank] = 1.0 - gone / arrives;
+                    missing -= gone;
+                }
             }
             self.drawn[group] = f64::max(0.0, needed.min(supply) - backup);
         }
@@ -526,6 +519,7 @@ impl Network {
 #[cfg(test)]
 mod dec26_audit_power {
     use super::*;
+    use crate::zones::ZoneKind;
     use crate::{
         building_types::DEFINITIONS,
         renewables::Source,
@@ -581,7 +575,7 @@ mod dec26_audit_power {
             let cap = sources.iter().map(|&s| skies.output(s)).sum::<f64>() / 2.0;
             let load = |cell| Consumer {
                 cell,
-                definition: &DEFINITIONS[0],
+                user: User::Building(&DEFINITIONS[0]),
                 power_demand: cap / 30.0,
                 water_demand: 1,
             };
@@ -616,6 +610,17 @@ mod dec26_audit_power {
     /// One street of a kind with a station at its west end, and a building of each of
     /// these kinds and demands along it.
     fn street(kind: RoadKind, stations: usize, buildings: &[(ZoneKind, f64)]) -> Rating {
+        let users = buildings
+            .iter()
+            .map(|&(zone, power)| (of_zone(zone), power));
+        street_of(kind, stations, &users.collect::<Vec<_>>())
+    }
+
+    fn of_zone(zone: ZoneKind) -> User {
+        User::Building(DEFINITIONS.iter().find(|it| it.zone == zone).unwrap())
+    }
+
+    fn street_of(kind: RoadKind, stations: usize, users: &[(User, f64)]) -> Rating {
         let width = 64;
         let grid = Grid { width, height: 5 };
         let cells = (0..width * 5).map(|at| (at / width == 2).then_some(kind));
@@ -633,12 +638,12 @@ mod dec26_audit_power {
         for at in 0..stations {
             utilities.add(UtilityKind::Power, 3 * width + at);
         }
-        let consumers: Vec<_> = buildings
+        let consumers: Vec<_> = users
             .iter()
             .enumerate()
-            .map(|(at, &(zone, power_demand))| Consumer {
+            .map(|(at, &(user, power_demand))| Consumer {
                 cell: width + 5 + at,
-                definition: DEFINITIONS.iter().find(|it| it.zone == zone).unwrap(),
+                user,
                 power_demand,
                 water_demand: 1,
             })
@@ -675,5 +680,17 @@ mod dec26_audit_power {
         let rated = street(RoadKind::Collector, 5, &homes);
         assert!((rated.power.service_ratio - 1.0).abs() < 1e-9);
         assert!(rated.lines.cut.is_empty() && rated.lines.lost > 0.0);
+    }
+
+    #[test]
+    fn a_hospital_keeps_power_when_homes_have_to_do_without() {
+        let home = (ZoneKind::Residential, 100.0);
+        let mut rated = street(RoadKind::Local, 1, &[home, home]);
+        assert!(rated.buildings.iter().all(|it| it.power < 0.95));
+        let hospital = User::Service(crate::services::ServiceKind::Hospital.definition());
+        let home = (of_zone(ZoneKind::Residential), 100.0);
+        rated = street_of(RoadKind::Local, 1, &[home, home, (hospital, 60.0)]);
+        assert_eq!(rated.buildings[2].power, 1.0);
+        assert!(rated.buildings[0].power < 0.61);
     }
 }
