@@ -4,7 +4,7 @@
 //! What happens to somebody follows from the seed, their number and the tick, so the order
 //! in which people are looked at changes nothing.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use prism_domain::households::HouseholdKind;
 use prism_domain::math::pow;
@@ -93,10 +93,13 @@ pub(crate) struct Surroundings {
     pub care: f64,
     /// How bad the air is, from 0 to 1.
     pub bad_air: f64,
+    /// How bad it is that people who died there wait for a funeral, from 0 to 1.
+    pub unburied: f64,
 }
 
 const WITHOUT_CARE: f64 = 12.0;
 const IN_BAD_AIR: f64 = 10.0;
+const WITH_THE_DEAD: f64 = 8.0;
 const WITHOUT_HOME: f64 = 20.0;
 
 impl Households {
@@ -251,19 +254,20 @@ impl Households {
 
     /// Lets a month pass. `room` tells how many more residents fit in a building's homes,
     /// and `schooling` how well schools teach those who live in a home, from 0 to 1. `around` tells what life is like
-    /// in a home.
+    /// in a home. Returns how many died, by the cell of their home.
     pub(crate) fn live_month(
         &mut self,
         tick: u64,
         room: impl Fn(Address, Tenure) -> f64,
         schooling: impl Fn(Option<Home>) -> f64,
         around: impl Fn(Home) -> Surroundings,
-    ) {
+    ) -> BTreeMap<Option<usize>, u32> {
         // Months of cities from older saves can be longer or shorter.
         let (before, today) = (self.today(), tick as i64);
         self.last_month_tick = today;
         let seed = self.seed;
         let mut events = self.events;
+        let mut deaths = BTreeMap::new();
         let mut orphans = Vec::new();
         // The room that is left where someone was born or moved in.
         let mut left: HashMap<(usize, Tenure), f64> = HashMap::new();
@@ -281,6 +285,10 @@ impl Households {
             household.members.retain(|it| !dies(it, seed, tick));
             let died = (before - household.members.len()) as f64;
             events.deaths += died;
+            if died > 0.0 {
+                let home = household.home().map(|home| home.address.cell);
+                *deaths.entry(home).or_insert(0) += died as u32;
+            }
             if let Place::Home(address) = household.place
                 && died > 0.0
             {
@@ -349,6 +357,7 @@ impl Households {
         self.adopt(orphans, today);
         self.part(tick);
         self.meet(tick, &room, &mut left);
+        deaths
     }
 
     /// Lets children who lost their parents live with others in the same homes. Without any,
@@ -574,7 +583,9 @@ fn grow_older(
 
 fn follow_health(person: &mut Person, seed: u32, tick: u64, around: Option<Surroundings>) {
     let burden = around.map_or(WITHOUT_HOME + WITHOUT_CARE, |it| {
-        WITHOUT_CARE * (1.0 - it.care.clamp(0.0, 1.0)) + IN_BAD_AIR * it.bad_air.clamp(0.0, 1.0)
+        WITHOUT_CARE * (1.0 - it.care.clamp(0.0, 1.0))
+            + IN_BAD_AIR * it.bad_air.clamp(0.0, 1.0)
+            + WITH_THE_DEAD * it.unburied.clamp(0.0, 1.0)
     });
     // Some days are better than others.
     let varies = 6.0 * (luck(seed, person.number, tick, Event::Health) - 0.5);
@@ -625,6 +636,7 @@ mod tests {
         births: 1.0,
         care: 1.0,
         bad_air: 0.0,
+        unburied: 0.0,
     };
 
     #[test]
@@ -834,6 +846,7 @@ mod tests {
         let bad = Surroundings {
             care: 0.0,
             bad_air: 1.0,
+            unburied: 0.0,
             ..GOOD
         };
         let (good, bad) = (after(GOOD), after(bad));

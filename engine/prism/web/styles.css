@@ -1377,6 +1377,11 @@ kbd {
   --tile: #f2c58a;
 }
 
+.tool-tile[data-tool="cemetery"],
+.tool-tile[data-tool="crematorium"] {
+  --tile: #b7c0d6;
+}
+
 .tool-tile[data-tool="shelter"] {
   --tile: #ffab91;
 }

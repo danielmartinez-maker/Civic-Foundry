@@ -41,7 +41,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 93] = [
+const EDITS: [(&str, Edit); 94] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -61,6 +61,7 @@ const EDITS: [(&str, Edit); 93] = [
     ("college", run_college),
     ("library", run_library),
     ("shelter", run_shelter),
+    ("cemetery", build_cemetery),
     ("fleet", choose_fleet),
     ("city homes", build_public_homes),
     ("rebuilding", plan_reconstruction),
@@ -312,6 +313,13 @@ fn choose_fleet(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome
     let sizes: Vec<_> = service.fleet_sizes().collect();
     let vehicles = pick(random, &sizes).ok_or("no vehicles")?;
     city.set_fleet(service.cell, vehicles).map_err(refusal)
+}
+
+/// Builds a cemetery or a crematorium.
+fn build_cemetery(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
+    let kind = pick(random, &prism_city::funerals::KINDS).ok_or("no kind")?;
+    let (x, y) = site(city, random, cell)?;
+    city.place_cemetery(kind, x, y).map_err(refusal)
 }
 
 /// Builds one, or changes how many beds one has.

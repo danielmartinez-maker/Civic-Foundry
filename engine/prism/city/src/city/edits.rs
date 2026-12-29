@@ -51,6 +51,7 @@ use crate::college::{Course, NoSuchFee, NoSuchPlaces};
 use crate::economy::names::Number;
 use crate::elections::CampaignRefusal;
 use crate::festivals::FestivalRefusal;
+use crate::funerals::Kind as PlaceOfRest;
 use crate::grants::NoOffer as NothingOffered;
 use crate::grants::{BargainRefusal, Grant};
 use crate::heritage::HeritageRefusal;
@@ -248,6 +249,7 @@ edits! {
     PayFamilyDoctors pay_family_doctors do_pay_family_doctors(are_paid: bool) -> ();
     PayForApprentices pay_for_apprentices do_pay_for_apprentices(are_paid: bool) -> ();
     PayMedicines pay_medicines do_pay_medicines(are_paid: bool) -> ();
+    PlaceCemetery place_cemetery do_place_cemetery(kind: PlaceOfRest, x: f64, y: f64) -> Result<(), PlaceRefusal>;
     PlaceCollege place_college do_place_college(x: f64, y: f64) -> Result<(), PlaceRefusal>;
     PlaceDepot place_depot do_place_depot(kind: DepotKind, x: f64, y: f64) -> Result<(), PlaceDepotRefusal>;
     PlaceHotel place_hotel do_place_hotel(kind: HotelKind, x: f64, y: f64) -> Result<(), PlaceRefusal>;

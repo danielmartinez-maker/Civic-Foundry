@@ -33,6 +33,7 @@ use crate::festivals::SavedFestivals;
 use crate::flood_barriers::SavedFloodBarriers;
 use crate::flood_insurance::SavedFloodInsurance;
 use crate::flu::SavedFlu;
+use crate::funerals::SavedFunerals;
 use crate::goals::SavedGoals;
 use crate::grants::SavedGrants;
 use crate::groundwater::SavedGroundwater;
@@ -506,6 +507,9 @@ pub struct SavedCity {
     /// Absent if there are no shelters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shelters: Option<Vec<SavedShelter>>,
+    /// Absent if there are no cemeteries and nobody died in the last month.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub funerals: Option<SavedFunerals>,
     /// Absent if all power stations and water plants are as good as new.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub utility_condition: Option<Vec<SavedUtilityCondition>>,
@@ -1805,6 +1809,7 @@ pub struct ImportedCity {
     pub libraries: Vec<SavedLibrary>,
     pub heating: Option<SavedHeating>,
     pub shelters: Vec<SavedShelter>,
+    pub funerals: Option<SavedFunerals>,
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
     /// Both by building, from when they were last measured.
@@ -2158,6 +2163,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         libraries: save.libraries.unwrap_or_default(),
         heating: save.heating,
         shelters: save.shelters.unwrap_or_default(),
+        funerals: save.funerals,
         services,
         needs: save.service_cached.demand.per_building,
         access: save.service_cached.access_by_building,

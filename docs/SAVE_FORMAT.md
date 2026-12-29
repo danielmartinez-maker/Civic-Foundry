@@ -204,6 +204,8 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 
 **High schools.** `services.facilities` can have the type `high_school`, of the department `education`. See [High schools](CIV06_HIGH_SCHOOLS.md).
 
+**Funerals.** The optional `funerals` has cemeteries and crematoriums, and those who wait for a funeral. See [Cemeteries and hearses](CIV06_FUNERALS.md).
+
 <a id="soil"></a>
 
 **Dirty ground.** `soil` has the `cells` that sewage made dirty, row by row, each with `x`, `y` and `dirt`, which is above 0 and at most 1. It is absent if all ground is clean, as in saves from before. An empty list, cells off the map, out of order or named twice, or other numbers make a save invalid. See [Pipes, sewers and dirty ground](UTL11_PIPES.md).

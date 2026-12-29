@@ -9,6 +9,7 @@ use prism_city::compensation::COMPENSATION;
 use prism_city::elections::CAMPAIGN;
 use prism_city::emission_tax::EMISSION_TAX;
 use prism_city::festivals::{FESTIVAL, TICKETS};
+use prism_city::funerals;
 use prism_city::grants::{FIRST_PART, PAID_BACK, SECOND_PART};
 use prism_city::heating;
 use prism_city::hotels::HOTELS;
@@ -33,7 +34,8 @@ use prism_world::js_math::max;
 
 use super::escape;
 use crate::inspect::{
-    college as courses, heritage, library, public_homes as homes, shelter, stadium as club,
+    cemetery, college as courses, heritage, library, public_homes as homes, shelter,
+    stadium as club,
 };
 use crate::numbers::{dollars, grouped};
 
@@ -224,6 +226,9 @@ fn is_construction(reason: &str) -> bool {
         || built == college::LABEL
         || built == libraries::LABEL
         || built == shelters::LABEL
+        || funerals::KINDS
+            .iter()
+            .any(|it| built == it.definition().label)
         || built == heating::LABEL
         || UTILITIES.iter().any(|it| built == it.name())
         || ServiceKind::all().any(|it| built == it.label)
@@ -293,7 +298,7 @@ pub fn cash_statement(city: &City) -> String {
     });
     let gone = gone.unwrap_or_default();
     format!(
-        "{}<dl>{rows}</dl>{operating}{pensions}{gone}{}{}{}{}{}{}{}{}{}",
+        "{}<dl>{rows}</dl>{operating}{pensions}{gone}{}{}{}{}{}{}{}{}{}{}",
         paragraph(window(&audit)),
         parks(city),
         hotels(city),
@@ -301,6 +306,7 @@ pub fn cash_statement(city: &City) -> String {
         courses::accounts(city).map(paragraph).unwrap_or_default(),
         library::accounts(city).map(paragraph).unwrap_or_default(),
         shelter::accounts(city).map(paragraph).unwrap_or_default(),
+        cemetery::accounts(city).map(paragraph).unwrap_or_default(),
         homes::accounts(city).map(paragraph).unwrap_or_default(),
         heritage::accounts(city).map(paragraph).unwrap_or_default(),
         paragraph(credit(city))

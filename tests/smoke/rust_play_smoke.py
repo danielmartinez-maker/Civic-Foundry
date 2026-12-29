@@ -1461,6 +1461,25 @@ def check_fleets_and_high_schools() -> None:
         expect(page.locator("#dock-city")).to_contain_text("with a seat at a high school")
 
 
+def check_cemetery() -> None:
+    """A player builds a cemetery and reads what it does."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.keyboard.press("]")
+        game.call("lookAt", 50, 40)
+        game.click_cell(50, 40)
+        expect(page.locator("#notification")).to_contain_text("Cemetery placed.")
+        places = game.save()["funerals"]["places"]
+        assert [(it["x"], it["y"], it["kind"]) for it in places] == [(50, 40, "cemetery")]
+        game.call("inspect", 50, 40)
+        inspector = page.locator("#inspector-content")
+        expect(inspector).to_contain_text("Graves: 600 of 600 are free")
+        expect(inspector).to_contain_text("2 hearses and 3 staff")
+        page.get_by_test_id("tab-housing").click()
+        expect(page.get_by_test_id("land-housing-panel")).to_contain_text("Funerals last month")
+
+
 def check_heat_wave() -> None:
     """A heat wave is announced, comes, and shows who is at risk."""
     with open_game(start="play-living") as game:
@@ -3397,6 +3416,7 @@ def main() -> None:
     check_college()
     check_libraries()
     check_fleets_and_high_schools()
+    check_cemetery()
     check_shelters()
     check_city_homes()
     check_scandal()

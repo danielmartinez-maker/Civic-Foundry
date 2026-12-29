@@ -5,6 +5,7 @@ use std::ops::RangeInclusive;
 use prism_city::city::{
     BuildRoadRefusal, City, ClearRefusal, PlaceDepotRefusal, PlaceRefusal, PlaceUtilityRefusal,
 };
+use prism_city::funerals::Kind as PlaceOfRest;
 use prism_city::hotels::HotelKind;
 use prism_city::junctions::{ControlRefusal, controllable};
 use prism_city::parks::ParkKind;
@@ -40,6 +41,7 @@ pub enum Tool {
     College,
     Library,
     Shelter,
+    Cemetery(PlaceOfRest),
     HeatPlant,
     Stop(StopKind),
     Depot(DepotKind),
@@ -65,7 +67,7 @@ const fn spec(tool: Tool, id: &'static str, label: &'static str, key: char) -> T
 }
 
 /// In the order of the toolbar.
-pub const TOOLS: [ToolSpec; 37] = [
+pub const TOOLS: [ToolSpec; 39] = [
     spec(Tool::Inspect, "inspect", "Inspect", 'I'),
     spec(Tool::Road(RoadKind::Local), "road-local", "Local road", 'R'),
     spec(
@@ -178,6 +180,18 @@ pub const TOOLS: [ToolSpec; 37] = [
     spec(Tool::Library, "library", "Library", 'V'),
     spec(Tool::Shelter, "shelter", "Shelter", 'Z'),
     spec(
+        Tool::Cemetery(PlaceOfRest::Cemetery),
+        "cemetery",
+        "Cemetery",
+        ']',
+    ),
+    spec(
+        Tool::Cemetery(PlaceOfRest::Crematorium),
+        "crematorium",
+        "Crematorium",
+        '\\',
+    ),
+    spec(
         Tool::Park(ParkKind::PocketPark),
         "park-pocket",
         "Pocket park",
@@ -267,6 +281,9 @@ pub fn apply(city: &mut City, tool: Tool, cell: usize) -> Result<(), &'static st
         Tool::Shelter => city
             .place_shelter(x, y)
             .map_err(|refusal| place_refusal(refusal, "no more shelters")),
+        Tool::Cemetery(kind) => city
+            .place_cemetery(kind, x, y)
+            .map_err(|refusal| place_refusal(refusal, "no more cemeteries")),
         Tool::HeatPlant => city
             .place_heat_plant(x, y)
             .map_err(|refusal| place_refusal(refusal, "no more heating plants")),

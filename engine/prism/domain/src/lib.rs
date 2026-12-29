@@ -30,6 +30,7 @@ pub mod festivals;
 pub mod flood_barriers;
 pub mod flood_insurance;
 pub mod flu;
+pub mod funerals;
 pub mod goals;
 pub mod grants;
 pub mod groundwater;

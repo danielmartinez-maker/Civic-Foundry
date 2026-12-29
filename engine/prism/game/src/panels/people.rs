@@ -5,7 +5,7 @@ use prism_city::homes::Band;
 use prism_city::households::{ByKind, PeopleSummary};
 use prism_domain::households::HouseholdKind;
 
-use crate::inspect::{public_homes, shelter};
+use crate::inspect::{cemetery, public_homes, shelter};
 
 use super::rows::{Row, capitalized, household_name, index, integer, money, percent};
 use super::rows::{joined, rows_html};
@@ -36,6 +36,7 @@ pub fn html(city: &City) -> String {
     rows.extend(breakdown_rows(&people));
     let events = &people.life_cycle;
     rows.extend([
+        Row::new("Funerals last month", cemetery::summary(city)),
         Row::new(
             "Savings & debt",
             format!(
