@@ -35,7 +35,10 @@ impl City {
 
     /// What this minimum wage would cost firms on top of what they paid lately.
     pub fn wage_payers(&self, wage: Option<MinimumWage>) -> Payers {
-        let (then, now) = (Incomes::with(wage), self.incomes());
+        let (then, now) = (
+            self.incomes_with(wage, self.paid_allowance()),
+            self.incomes(),
+        );
         let mut payers = Payers::default();
         let (mut before, mut after) = (0.0, 0.0);
         for firm in self.economy.firms().filter(|it| !it.is_closed()) {
@@ -88,7 +91,10 @@ mod tests {
         let (before, incomes) = (city.wealth(), city.incomes());
         city.set_minimum_wage(HIGH);
         let raised = city.incomes();
-        assert!((raised.of(Band::Lower) / incomes.of(Band::Lower) - 1.3).abs() < 1e-12);
+        // Work may already bring more than usual, and the minimum wage is measured from that.
+        let usual = Incomes::default().of(Band::Lower);
+        assert!((raised.of(Band::Lower) / usual - 1.3).abs() < 1e-12);
+        assert!(raised.of(Band::Lower) > incomes.of(Band::Lower));
         for band in [Band::Middle, Band::Upper] {
             assert_eq!(raised.of(band), incomes.of(band));
         }
@@ -133,8 +139,9 @@ mod tests {
         let mut raised = city.clone();
         raised.set_minimum_wage(HIGH);
         assert!(raised.wage_payers(None).rise < 0.0);
-        pass(&mut city, 250);
-        pass(&mut raised, 250);
+        // The first books after this still have days before the raise.
+        pass(&mut city, 500);
+        pass(&mut raised, 500);
         let more = payroll(&raised) as f64 / payroll(&city) as f64 - 1.0;
         assert!(more > 0.05 && more < 0.3, "{more}");
     }

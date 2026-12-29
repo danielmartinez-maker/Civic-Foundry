@@ -197,6 +197,11 @@ mod tests {
         let access = 1.0;
         let width = city.world.terrain().grid.width;
         let decisions = |city: &City| city.redevelopment(access).decisions;
+        // Developers do not look at a lot in every month.
+        while decisions(&city).is_empty() {
+            assert!(city.tick < 5_000, "nobody wants to rebuild");
+            city = after(city, 50);
+        }
         let (lot, before) = decisions(&city).remove(0);
         assert_ne!(before, Verdict::Protected);
         let homes = city.sites().into_iter().map(|it| it.cell);

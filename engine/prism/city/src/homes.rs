@@ -9,7 +9,7 @@ use prism_world::js_math::clamp01;
 use serde::Deserialize;
 
 use crate::building_types::{Definition, Intensity};
-use crate::economy::sectors::Profile;
+use crate::economy::sectors::{Profile, SKILLS};
 use crate::lots::lot_cell;
 use crate::public_homes;
 use crate::rent_assistance::{Help, aid};
@@ -226,6 +226,8 @@ pub struct Incomes {
     raise: f64,
     /// What families get each month for each child, in dollars.
     for_child: f64,
+    /// How much more work of each skill brings than usual, from the simplest.
+    wages: [f64; SKILLS],
 }
 
 impl Incomes {
@@ -238,7 +240,7 @@ impl Incomes {
         };
         Self {
             raise,
-            for_child: 0.0,
+            ..Self::default()
         }
     }
 
@@ -249,16 +251,34 @@ impl Incomes {
         }
     }
 
+    /// `wages` is what work costs firms now, by skill, compared to usual.
+    pub(crate) fn at_wages(self, wages: [f64; SKILLS]) -> Self {
+        Self {
+            wages: wages.map(|wage| wage - 1.0),
+            ..self
+        }
+    }
+
     /// What families get for so many children in a month.
     pub(crate) fn for_children(&self, count: f64) -> f64 {
         self.for_child * count
     }
 
-    /// What work brings people of a band, compared to a city without a minimum wage.
+    /// How much more simple work costs than usual. Nobody pays less than the minimum wage.
+    fn simple_work(&self) -> f64 {
+        if self.raise > 0.0 {
+            f64::max(self.raise, self.wages[0])
+        } else {
+            self.wages[0]
+        }
+    }
+
+    /// What work brings people of a band, compared to usual.
     pub fn factor(&self, band: Band) -> f64 {
         match band {
-            Band::Lower => 1.0 + self.raise,
-            Band::Middle | Band::Upper => 1.0,
+            Band::Lower => 1.0 + self.simple_work(),
+            Band::Middle => 1.0 + self.wages[1],
+            Band::Upper => 1.0 + self.wages[2],
         }
     }
 
@@ -266,10 +286,11 @@ impl Incomes {
         BandProfile::of(band).monthly_income * self.factor(band)
     }
 
-    /// What firms pay for a job of a trade, compared to a city without a minimum wage. Only
-    /// simple work gets more expensive.
+    /// What firms pay for a job of a trade, compared to usual. A minimum wage only makes
+    /// simple work more expensive.
     pub(crate) fn wage_cost(&self, profile: &Profile) -> f64 {
-        1.0 + self.raise * profile.skills[0]
+        let [simple, skilled, learned] = profile.skills;
+        1.0 + self.simple_work() * simple + self.wages[1] * skilled + self.wages[2] * learned
     }
 
     /// The most that a home may cost.

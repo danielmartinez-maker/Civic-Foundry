@@ -102,6 +102,21 @@ pub struct SavedEconomy {
     pub logistics_cost_total: f64,
     pub logistics_shipments: u64,
     pub employment: Employment,
+    /// Absent if everything costs what it usually does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub markets: Option<SavedMarkets>,
+}
+
+/// What things cost, compared to usual. The numbers are not checked here.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedMarkets {
+    /// Goods, in the order of `Commodity`.
+    pub goods: [f64; 3],
+    pub region: [f64; 3],
+    /// By skill, the simplest first.
+    pub wages: [f64; 3],
+    /// What came from the region this month, less what went there.
+    pub bought: [f64; 3],
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
