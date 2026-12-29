@@ -133,6 +133,10 @@ pub fn frame_text(show: &Show, is_new: bool) -> String {
                 let place = format!("map {} {} {scale}", plain(at.x), plain(at.y));
                 lines.extend(drawing.0.iter().flat_map(|it| shape_text(&place, it)));
             }
+            Part::Kept(kept) => {
+                let shapes = kept.drawing.0.iter();
+                lines.extend(shapes.flat_map(|it| shape_text("map 0 0 1", it)));
+            }
             Part::Glows(glows) => lines.extend(glows.iter().map(|it| {
                 let (x, y) = (plain(it.at.x), plain(it.at.y));
                 format!("glow {x} {y} {:06x} {}", it.color, plain(it.strength))

@@ -7,6 +7,7 @@ use super::art::{Kind, Picture, Sheet};
 use super::camera::{Lay, Point, TILE_HEIGHT, TILE_WIDTH};
 use super::drawing::{Drawing, Outline, Stroke, rgb, see_through, solid, stroke};
 use super::look;
+use super::mesh::Kept;
 use super::sprites::{Sprite, Stand};
 use super::view::Bounds;
 
@@ -31,15 +32,15 @@ pub struct Chunk {
     /// Water and rock on top of all tiles, which would reach over their edges.
     pub patches: Vec<Tile>,
     /// Shores and rough land, on top of the tiles.
-    pub surface: Drawing,
+    pub surface: Kept,
     /// Only seen from close by.
-    pub waves: Drawing,
+    pub waves: Kept,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Ground {
     /// Below all tiles.
-    pub base: Drawing,
+    pub base: Kept,
     pub chunks: Vec<Chunk>,
 }
 
@@ -209,7 +210,7 @@ impl Land {
 }
 
 /// Two short lines on some water cells.
-fn waves(x: usize, y: usize, at: Point, has_shore: bool, waves: &mut Drawing) {
+fn ripple(x: usize, y: usize, at: Point, has_shore: bool, waves: &mut Drawing) {
     if (x * 13 + y * 29) % 11 >= 3 {
         return;
     }
@@ -260,15 +261,16 @@ impl Ground {
             let (x, y) = (sprite.at.x as usize, sprite.at.y as usize);
             let cell = y * lay.width + x;
             let position = y / CHUNK * columns + x / CHUNK;
-            let chunk = chunks[position].get_or_insert_with(|| {
+            let (chunk, surface, waves) = chunks[position].get_or_insert_with(|| {
                 order.push(position);
-                Chunk {
+                let chunk = Chunk {
                     bounds: Bounds::NONE,
                     tiles: Vec::new(),
                     patches: Vec::new(),
-                    surface: Drawing::default(),
-                    waves: Drawing::default(),
-                }
+                    surface: Kept::default(),
+                    waves: Kept::default(),
+                };
+                (chunk, Drawing::default(), Drawing::default())
             });
             let at = lay.logical(sprite.at);
             let reach = Point::new(TILE_WIDTH / 2.0 + 2.0, TILE_HEIGHT / 2.0 + 2.0);
@@ -281,7 +283,7 @@ impl Ground {
             let mut shores = Drawing::default();
             let has_shore = land.edges(cell, &mut base, &mut shores);
             if !is_patch {
-                chunk.surface.0.extend(shores.0);
+                surface.0.extend(shores.0);
             }
             let is_water = land.is_water[cell];
             let diamond = lay.diamond(sprite.at);
@@ -320,19 +322,26 @@ impl Ground {
             }
             if stand.art.is_rich() && stand.city.biome(cell) == Biome::Forest {
                 let shade = Outline::Haze(at, 30.0, 15.0);
-                chunk.surface.fill(shade, see_through(0x1d_4a1c, 0.42));
+                surface.fill(shade, see_through(0x1d_4a1c, 0.42));
             }
             let is_buildable = stand.city.world.terrain().buildable[cell] != 0;
             if !is_buildable && !is_water && !is_patch {
-                chunk.surface.polygon(&diamond, see_through(0xe6_d7b1, 0.1));
+                surface.polygon(&diamond, see_through(0xe6_d7b1, 0.1));
             }
             if is_water && !is_patch {
-                waves(x, y, at, has_shore, &mut chunk.waves);
+                ripple(x, y, at, has_shore, waves);
             }
         }
-        let chunks = order.into_iter().filter_map(|it| chunks[it].take());
+        let chunks = order.into_iter().filter_map(|it| {
+            let (chunk, surface, waves) = chunks[it].take()?;
+            Some(Chunk {
+                surface: Kept::of(surface),
+                waves: Kept::of(waves),
+                ..chunk
+            })
+        });
         Self {
-            base,
+            base: Kept::of(base),
             chunks: chunks.collect(),
         }
     }

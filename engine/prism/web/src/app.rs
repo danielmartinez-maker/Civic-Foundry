@@ -55,6 +55,8 @@ pub struct App {
     /// Changes whenever the player changed the city.
     pub edits: u64,
     pub needs_frame: bool,
+    /// The triangles of the last frame.
+    mesh: Mesh,
     /// The round and the edit that the flat map knows of while the city shows in 3D.
     pub followed: Option<(u64, u64)>,
     pub is_always_day: bool,
@@ -152,6 +154,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         last_frame_ms: now(),
         edits: 0,
         needs_frame: true,
+        mesh: Mesh::default(),
         followed: None,
         is_always_day: storage::is_always_day(),
         colors: storage::colors(),
@@ -551,7 +554,9 @@ impl App {
         }
         self.needs_frame = false;
         self.frames += 1;
-        let mut mesh = Mesh::default();
+        // Keeps its room, because the next frame needs about as much.
+        let mut mesh = std::mem::take(&mut self.mesh);
+        mesh.0.clear();
         for part in self.show.frame() {
             mesh.add(part, &self.show.camera);
         }
@@ -560,5 +565,6 @@ impl App {
         let daylight = self.show.daylight();
         self.painter
             .draw(&mesh, camera, daylight, (width, height), density);
+        self.mesh = mesh;
     }
 }
