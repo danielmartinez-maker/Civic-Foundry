@@ -121,6 +121,7 @@ pub enum ServiceKind {
     ElementarySchool = 5,
     Landfill = 6,
     RecyclingCenter = 7,
+    HighSchool = 8,
 }
 
 const fn fleet(size: u32, cost_per_vehicle: f64, turnaround_ticks: f64) -> Option<Fleet> {
@@ -132,7 +133,7 @@ const fn fleet(size: u32, cost_per_vehicle: f64, turnaround_ticks: f64) -> Optio
 }
 
 /// In the order of their codes.
-static SERVICE_TYPES: [ServiceType; 7] = [
+static SERVICE_TYPES: [ServiceType; 8] = [
     ServiceType {
         kind: ServiceKind::FireStation,
         label: "Fire Station",
@@ -224,6 +225,19 @@ static SERVICE_TYPES: [ServiceType; 7] = [
         processing_efficiency: 1.15,
         power_demand: 40.0,
     },
+    ServiceType {
+        kind: ServiceKind::HighSchool,
+        label: "High School",
+        department: Department::Education,
+        fleet: None,
+        capacity: 192.0,
+        is_school: true,
+        construction_cost: 32_000.0,
+        operating_cost: 420.0,
+        required_staff: 20,
+        processing_efficiency: 1.0,
+        power_demand: 40.0,
+    },
 ];
 
 impl ServiceKind {
@@ -251,6 +265,7 @@ impl From<SavedServiceKind> for ServiceKind {
             SavedServiceKind::Clinic => Self::Clinic,
             SavedServiceKind::Hospital => Self::Hospital,
             SavedServiceKind::ElementarySchool => Self::ElementarySchool,
+            SavedServiceKind::HighSchool => Self::HighSchool,
             SavedServiceKind::Landfill => Self::Landfill,
             SavedServiceKind::RecyclingCenter => Self::RecyclingCenter,
         }
@@ -265,6 +280,7 @@ impl From<ServiceKind> for SavedServiceKind {
             ServiceKind::Clinic => Self::Clinic,
             ServiceKind::Hospital => Self::Hospital,
             ServiceKind::ElementarySchool => Self::ElementarySchool,
+            ServiceKind::HighSchool => Self::HighSchool,
             ServiceKind::Landfill => Self::Landfill,
             ServiceKind::RecyclingCenter => Self::RecyclingCenter,
         }
@@ -562,6 +578,13 @@ impl Services {
         &self.list
     }
 
+    /// The facilities of a kind, in the order of their names.
+    pub(crate) fn of_kind(&self, kind: ServiceKind) -> Vec<&Service> {
+        let all = self.of(kind.definition().department).into_iter();
+        let all = all.map(|at| &self.list[at]);
+        all.filter(|it| it.definition.kind == kind).collect()
+    }
+
     /// Positions in the list, in the order of the game's names.
     pub(crate) fn by_name(&self) -> Vec<usize> {
         let mut order: Vec<_> = (0..self.list.len()).collect();
@@ -689,7 +712,7 @@ mod tests {
             assert_eq!(definition.kind.definition(), definition);
         }
         assert_eq!(ServiceKind::from_code(0), None);
-        assert_eq!(ServiceKind::from_code(8), None);
+        assert_eq!(ServiceKind::from_code(9), None);
     }
 
     #[test]

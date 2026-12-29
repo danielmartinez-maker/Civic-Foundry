@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::network::Network;
 use crate::service_demand::{Needs, Site};
-use crate::services::{DEPARTMENTS, Department, Service, Services};
+use crate::services::{DEPARTMENTS, Department, Service, ServiceKind, Services};
 
 /// Less than this is nothing.
 const TOLERANCE: f64 = 1e-9;
@@ -317,17 +317,16 @@ pub struct Enrollment {
     pub(crate) work: Vec<(usize, Work)>,
 }
 
-/// Sends pupils to schools with seats, the shortest ways first. `needs` belong to the sites, and
-/// `to_school` is how long pupils travel, of the usual.
+/// Sends pupils to schools of a kind that have seats, the shortest ways first. `wants` is how
+/// many pupils live at each site, and `to_school` how long they travel, of the usual.
 pub fn schooling(
     streets: Streets,
     services: &Services,
+    kind: ServiceKind,
     sites: &[Site],
-    needs: &[Needs],
+    wants: &[f64],
     to_school: f64,
 ) -> Enrollment {
-    // Only homes have pupils.
-    let wants: Vec<_> = needs.iter().map(|needs| needs.pupils).collect();
     let pupils = wants.iter().fold(0.0, |sum, pupils| sum + pupils);
     let mut result = Schooling {
         pupils,
@@ -338,11 +337,7 @@ pub fn schooling(
         average_ticks: 0.0,
         quality: 1.0,
     };
-    let schools: Vec<_> = services
-        .of(Department::Education)
-        .into_iter()
-        .map(|at| &services.list()[at])
-        .collect();
+    let schools = services.of_kind(kind);
     let seats: Vec<_> = schools.iter().map(|school| room(school, 0.0)).collect();
     let doors: Vec<_> = sites.iter().map(|site| streets.doors(site.cell)).collect();
     let starts = streets.network.ends(doors.iter().flatten().copied());
@@ -357,7 +352,7 @@ pub fn schooling(
         .collect();
     let travel = |school: usize, site: usize| Some(least(&ways[school], &doors[site])? * to_school);
     let mut free = seats.clone();
-    let shares = assign(&wants, &mut free, &vec![0.0; schools.len()], travel);
+    let shares = assign(wants, &mut free, &vec![0.0; schools.len()], travel);
 
     let work = schools.iter().zip(seats.iter().zip(&free));
     let work = work.map(|(school, (&possible, left))| {

@@ -210,7 +210,7 @@ mod tests {
                     care: 1.0,
                     bad_air: 0.0,
                 };
-                households.live_month(tick, |_, _| 1e3, 1.0, around);
+                households.live_month(tick, |_, _| 1e3, |_| 1.0, around);
             }
             households.summary().life_cycle.births - before
         };

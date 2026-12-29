@@ -42,7 +42,7 @@ pub struct Results {
 }
 
 /// Other words for tools, by the name of the tool in the page.
-const TOOL_WORDS: [(&str, &str); 36] = [
+const TOOL_WORDS: [(&str, &str); 37] = [
     ("inspect", "look select click"),
     ("road-local", "street"),
     ("road-collector", "street"),
@@ -66,6 +66,10 @@ const TOOL_WORDS: [(&str, &str); 36] = [
     ("service-clinic", "health healthcare doctor"),
     ("service-hospital", "health healthcare doctor"),
     ("service-school", "education pupils"),
+    (
+        "service-high-school",
+        "education teenagers students secondary",
+    ),
     ("service-landfill", "garbage trash landfill"),
     ("service-recycling", "garbage waste trash"),
     (

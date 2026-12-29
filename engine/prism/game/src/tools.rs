@@ -65,7 +65,7 @@ const fn spec(tool: Tool, id: &'static str, label: &'static str, key: char) -> T
 }
 
 /// In the order of the toolbar.
-pub const TOOLS: [ToolSpec; 36] = [
+pub const TOOLS: [ToolSpec; 37] = [
     spec(Tool::Inspect, "inspect", "Inspect", 'I'),
     spec(Tool::Road(RoadKind::Local), "road-local", "Local road", 'R'),
     spec(
@@ -155,6 +155,12 @@ pub const TOOLS: [ToolSpec; 36] = [
         "service-school",
         "Elementary school",
         '7',
+    ),
+    spec(
+        Tool::Service(ServiceKind::HighSchool),
+        "service-high-school",
+        "High school",
+        '[',
     ),
     spec(
         Tool::Service(ServiceKind::Landfill),

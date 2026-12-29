@@ -1,7 +1,7 @@
 //! Tests of how far services go around in a whole city, and of the size of their fleets.
 
 use super::City;
-use crate::coverage::access;
+use crate::coverage::{access, schooling};
 use crate::services::{DEPARTMENTS, Department, FleetRefusal, ServiceKind};
 
 fn town() -> City {
@@ -177,4 +177,52 @@ fn saves_with_fleets_that_cannot_be_do_not_load() {
     // Two are usual, and saves leave that out.
     assert_eq!([0, 2, 7].map(with), [false; 3]);
     assert!(with(3));
+}
+
+#[test]
+fn older_children_go_to_high_schools_as_far_as_there_are_seats() {
+    let mut city = town();
+    let teenagers = |city: &City| city.households.teenagers().values().sum::<f64>();
+    let count = teenagers(&city);
+    let pupils: f64 = city.households.pupils().values().sum();
+    let children: f64 = city.households.at_home().map(|it| it.1.ages.children).sum();
+    assert!(count > 0.0 && pupils > 0.0 && count + pupils < children);
+    go_on(&mut city);
+    assert_eq!(city.high_schooling().unwrap().enrolled, 0.0);
+
+    city.do_place_service(ServiceKind::HighSchool, 58.0, 42.0)
+        .ok()
+        .unwrap();
+    go_on(&mut city);
+    let report = *city.high_schooling().unwrap();
+    assert_eq!(report.pupils, teenagers(&city));
+    assert_eq!(report.enrolled, report.pupils);
+    let school = city.services.list().last().unwrap();
+    assert_eq!(city.pupils_at(school), Some(report.enrolled));
+    // Elementary schools teach only the younger ones.
+    let enrolled = city.schooling().enrolled;
+    assert_eq!(enrolled, city.households.pupils().values().sum::<f64>());
+
+    // Far more than there are seats for.
+    let sites = city.sites();
+    let homes = sites.iter().map(|it| {
+        let is_home = it.definition.zone == crate::zones::ZoneKind::Residential;
+        if is_home { 100.0 } else { 0.0 }
+    });
+    let wants: Vec<_> = homes.collect();
+    let kind = ServiceKind::HighSchool;
+    let many = schooling(city.streets(), &city.services, kind, &sites, &wants, 1.0);
+    assert!(many.report.enrolled <= many.report.effective_seats);
+    assert!(many.report.without_seat > 0.0);
+    let left_out = many.access.iter().zip(&wants);
+    assert!(
+        left_out
+            .clone()
+            .any(|(&access, &want)| want > 0.0 && access == 0.0)
+    );
+    assert!(
+        left_out
+            .clone()
+            .any(|(&access, &want)| want > 0.0 && access > 0.0)
+    );
 }

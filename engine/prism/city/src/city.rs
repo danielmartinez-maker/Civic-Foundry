@@ -44,7 +44,7 @@ use crate::community::{Community, InvalidCommunity};
 use crate::congestion::TrafficReport;
 use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
 use crate::counselors::{Counselors, InvalidCounselors};
-use crate::coverage::{Access, Classes, Streets, Work, access, schooling};
+use crate::coverage::{Access, Classes, Enrollment, Streets, Work, access, schooling};
 use crate::credit_history::{CreditHistory, InvalidCreditHistory};
 use crate::culture::{Culture, InvalidCulture};
 use crate::deadlines::{Deadlines, InvalidDeadlines};
@@ -1107,6 +1107,9 @@ const UNATTRACTIVE: f64 = 0.3;
 const FLEEING_SHARE: f64 = 0.01;
 /// Waste piles up this often.
 const TICKS_PER_WASTE: u64 = 50;
+/// How much older children learn without a seat at a high school of the city, of what they
+/// would with one next door.
+const ELSEWHERE: f64 = 0.7;
 const TICKS_PER_EMERGENCIES: u64 = 100;
 
 /// What `City::run_city_round` cannot know.
@@ -1324,6 +1327,8 @@ pub struct City {
     schooling: Schooling,
     /// `None` until services are measured for the first time after a load.
     classes: Option<Classes>,
+    /// The same for older children. Unknown until it is measured.
+    high_schooling: Option<Schooling>,
     /// What facilities do for how much need, by cell. Unknown until it is measured.
     work: HashMap<usize, Work>,
     /// How much waste there was in the last service round.
@@ -1628,6 +1633,7 @@ impl City {
             quality: by_cell(quality.collect(), grid),
             schooling: saved.schooling,
             classes: None,
+            high_schooling: None,
             work: HashMap::new(),
             generated_waste: saved.generated_waste,
             passes: Passes::default(),
@@ -2230,7 +2236,10 @@ impl City {
     ) -> ServiceReview {
         let streets = self.streets();
         let to_school = self.school_attendance.way_to_school();
-        let enrollment = schooling(streets, &self.services, sites, &needs, to_school);
+        let pupils: Vec<_> = needs.iter().map(|it| it.pupils).collect();
+        let kind = ServiceKind::ElementarySchool;
+        let enrollment = schooling(streets, &self.services, kind, sites, &pupils, to_school);
+        let high_schools = self.high_schools(sites);
         let schooling = enrollment.report;
         let (access, mut work) = access(
             streets,
@@ -2241,9 +2250,13 @@ impl City {
             &enrollment.access,
         );
         self.schooling = schooling;
-        self.classes = Some(enrollment.classes);
+        let mut classes = enrollment.classes;
+        classes.extend(high_schools.classes);
+        self.classes = Some(classes);
         work.extend(enrollment.work);
+        work.extend(high_schools.work);
         self.work = work;
+        self.high_schooling = Some(high_schools.report);
         let neighborhoods = neighborhoods(sites, &access, outcomes, waste);
         self.conditions.service_quality = SavedServiceQuality {
             homes: neighborhoods.homes,
@@ -2863,8 +2876,26 @@ impl City {
         }
     }
 
-    /// A month of births, deaths and other events. `schooling` is as in
-    /// `Households::live_month`.
+    /// Which older children go to which high school.
+    fn high_schools(&self, sites: &[Site]) -> Enrollment {
+        let teenagers = self.households.teenagers();
+        let at = |site: &Site| teenagers.get(&site.cell).copied().unwrap_or(0.0);
+        let wants: Vec<_> = sites.iter().map(at).collect();
+        let (kind, to_school) = (
+            ServiceKind::HighSchool,
+            self.school_attendance.way_to_school(),
+        );
+        let streets = self.streets();
+        schooling(streets, &self.services, kind, sites, &wants, to_school)
+    }
+
+    /// What high schools did when that was last measured.
+    pub fn high_schooling(&self) -> Option<&Schooling> {
+        self.high_schooling.as_ref()
+    }
+
+    /// A month of births, deaths and other events. `schooling` is how much pupils learn at
+    /// elementary schools and from teachers at home, from 0 to 1.
     pub fn run_life_cycle(&mut self, tick: u64, schooling: f64) {
         self.tick = tick;
         let stress = self.stress_at_home();
@@ -2887,7 +2918,17 @@ impl City {
                 .map_or(0.0, |it| it.healthcare),
             bad_air: harm(soil, heating, &air, home.address.cell),
         };
-        self.households.live_month(tick, room, schooling, around);
+        let sites = self.sites();
+        let seats = self.high_schools(&sites).access;
+        let cells = sites.iter().map(|site| site.cell);
+        let seats: HashMap<_, _> = cells.zip(seats).collect();
+        // Nobody is taught much without a seat, but there are schools in other towns.
+        let learned = |home: Option<crate::homes::Home>| {
+            let seat = home.and_then(|home| seats.get(&home.address.cell));
+            let seat = seat.copied().unwrap_or(0.0);
+            schooling * (ELSEWHERE + (1.0 - ELSEWHERE) * seat)
+        };
+        self.households.live_month(tick, room, learned, around);
     }
 
     /// The buildings in use, in the order of their names.

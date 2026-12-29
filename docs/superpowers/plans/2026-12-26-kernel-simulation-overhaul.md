@@ -173,6 +173,7 @@ The phase comes in slices:
 The phase comes in slices:
 
 - **First slice:** all departments share out what they can do, the nearest first, and players choose the size of fleets. Schools and access to education are worked out once. See [Services that run out](../../CIV06_SHARED_CAPACITY.md).
+- **Second slice:** children go to elementary school from 6 and to a high school from 14 years, and finish school more often with a seat nearby. See [High schools](../../CIV06_HIGH_SCHOOLS.md).
 
 **Acceptance:** Review Focus 5.
 

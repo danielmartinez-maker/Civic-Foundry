@@ -250,13 +250,13 @@ impl Households {
     }
 
     /// Lets a month pass. `room` tells how many more residents fit in a building's homes,
-    /// and `schooling` how well schools teach, from 0 to 1. `around` tells what life is like
+    /// and `schooling` how well schools teach those who live in a home, from 0 to 1. `around` tells what life is like
     /// in a home.
     pub(crate) fn live_month(
         &mut self,
         tick: u64,
         room: impl Fn(Address, Tenure) -> f64,
-        schooling: f64,
+        schooling: impl Fn(Option<Home>) -> f64,
         around: impl Fn(Home) -> Surroundings,
     ) {
         // Months of cities from older saves can be longer or shorter.
@@ -272,6 +272,7 @@ impl Households {
         let all = self.change();
         for household in &mut *all {
             let surroundings = household.home().map(&around);
+            let schooling = schooling(household.home());
             for person in household.members.iter_mut() {
                 grow_older(person, seed, before, tick, schooling, &mut events);
                 follow_health(person, seed, tick, surroundings);
@@ -663,7 +664,7 @@ mod tests {
         let start = households.today() as u64;
         for month in 1..=months {
             let tick = start + 50 * month;
-            households.live_month(tick, |_, _| 1e6, schooling, |_| around);
+            households.live_month(tick, |_, _| 1e6, |_| schooling, |_| around);
         }
     }
 
@@ -800,7 +801,7 @@ mod tests {
     }
 
     fn live_until(households: &mut Households, tick: u64) {
-        households.live_month(tick, |_, _| 100.0, 1.0, |_| GOOD);
+        households.live_month(tick, |_, _| 100.0, |_| 1.0, |_| GOOD);
     }
 
     #[test]
@@ -871,7 +872,7 @@ mod tests {
         let people = |households: &Households| households.people_by_cell();
         for month in 1..=24 {
             let before = people(&households);
-            households.live_month(50 * month, |_, _| 0.0, 1.0, |_| GOOD);
+            households.live_month(50 * month, |_, _| 0.0, |_| 1.0, |_| GOOD);
             for (cell, count) in people(&households) {
                 assert!(count <= before[&cell]);
             }
@@ -910,6 +911,31 @@ mod tests {
     }
 
     #[test]
+    fn those_with_a_school_nearby_finish_it_more_often() {
+        let mut households = town(6_000);
+        let teaches = |home: Option<Home>| {
+            let is_even = home.is_some_and(|it| it.address.cell.is_multiple_of(2));
+            if is_even { 1.0 } else { 0.0 }
+        };
+        // The first who come of age learned where they live now.
+        for month in 1..=12 {
+            households.live_month(50 * month, |_, _| 0.0, teaches, |_| GOOD);
+        }
+        let today = households.today();
+        let finished = |even: bool| {
+            let homes = households.at_home();
+            let homes = homes.filter(|it| it.0.address.cell.is_multiple_of(2) == even);
+            let people = homes.flat_map(|it| it.1.members.iter());
+            let young: Vec<_> = people.filter(|it| it.years(today) == 18).collect();
+            assert!(young.len() > 10);
+            let done = young.iter().filter(|it| it.education != Education::Basic);
+            done.count() as f64 / young.len() as f64
+        };
+        let (near, far) = (finished(true), finished(false));
+        assert!(near > far + 0.2, "{near} {far}");
+    }
+
+    #[test]
     fn the_same_month_is_the_same_for_a_copy() {
         let mut one = town(1_000);
         let mut other = one.clone();
@@ -940,7 +966,7 @@ mod tests {
             let mut month = 0;
             time("a month of life", 20, &mut || {
                 month += 1;
-                households.live_month(50 * month, |_, _| 10.0, 0.8, |_| GOOD);
+                households.live_month(50 * month, |_, _| 10.0, |_| 0.8, |_| GOOD);
             });
             let incomes = crate::homes::Incomes::default();
             time("a month of money", 20, &mut || {

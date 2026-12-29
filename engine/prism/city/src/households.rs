@@ -5,6 +5,7 @@
 //! there are, and of what kind, is counted from them.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 pub use prism_domain::households::HouseholdKind;
@@ -22,8 +23,8 @@ use crate::homes::{Address, BANDS, Band, BandProfile, Home, Incomes, Room, TENUR
 use crate::life::OLDEST;
 use crate::mobility::{Chances, above, below};
 use crate::people::{
-    Age, Ages, CAR, Education, Event, Household, Job, MOST_MEMBERS, Members, Person, Place, REACH,
-    TICKS_PER_YEAR, draw, happens,
+    Age, Ages, CAR, ELEMENTARY_SCHOOL, Education, Event, HIGH_SCHOOL, Household, Job, MOST_MEMBERS,
+    Members, Person, Place, REACH, TICKS_PER_YEAR, draw, happens,
 };
 
 /// In the order in which they move to the city.
@@ -584,13 +585,28 @@ impl Households {
 
     /// Children who go to elementary school, by cell.
     pub fn pupils(&self) -> BTreeMap<usize, f64> {
-        let mut pupils = BTreeMap::new();
+        self.children_of(ELEMENTARY_SCHOOL)
+    }
+
+    /// Children who are old enough for a high school, by cell.
+    pub fn teenagers(&self) -> BTreeMap<usize, f64> {
+        self.children_of(HIGH_SCHOOL)
+    }
+
+    /// Children of an age in years, by cell.
+    fn children_of(&self, years: Range<i64>) -> BTreeMap<usize, f64> {
+        let today = self.today();
+        let mut children = BTreeMap::new();
         for (home, it) in self.at_home() {
             if it.ages.children > 0.0 {
-                *pupils.entry(home.address.cell).or_insert(0.0) += it.ages.children;
+                let people = it.members.iter();
+                let count = people.filter(|it| years.contains(&it.years(today))).count();
+                if count > 0 {
+                    *children.entry(home.address.cell).or_insert(0.0) += count as f64;
+                }
             }
         }
-        pupils
+        children
     }
 
     /// Adds a household with people of these ages in years. Without a home, they look for one
@@ -1164,7 +1180,9 @@ mod tests {
         assert_eq!(households.workforce(), 6);
         assert_eq!(households.people_at(3), 8.0);
         assert_eq!(households.living_at(3).count(), 3);
-        assert_eq!(households.pupils(), BTreeMap::from([(3, 3.0)]));
+        // One is nine years old, one seventeen, and one not old enough for a school.
+        assert_eq!(households.pupils(), BTreeMap::from([(3, 1.0)]));
+        assert_eq!(households.teenagers(), BTreeMap::from([(3, 1.0)]));
         let (address, people) = households.displace(3).unwrap();
         assert_eq!((address.cell, people), (3, 8.0));
         assert_eq!(

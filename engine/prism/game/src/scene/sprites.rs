@@ -536,7 +536,14 @@ impl Stand<'_> {
             add("heating", &place, kind, cell, Block::Utility, 25.0);
         }
         for service in self.city.services().list() {
-            let kind = Kind::Civic(Civic::Service(service.definition.kind));
+            let kind = match service.definition.kind {
+                // It has no picture of its own yet.
+                ServiceKind::HighSchool if self.art.is_rich() => Kind::College,
+                ServiceKind::HighSchool => {
+                    Kind::Civic(Civic::Service(ServiceKind::ElementarySchool))
+                }
+                kind => Kind::Civic(Civic::Service(kind)),
+            };
             add("civic", &service.id, kind, service.cell, Block::Civic, 30.0);
         }
         for plant in self.city.utilities().list() {

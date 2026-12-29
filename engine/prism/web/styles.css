@@ -1357,6 +1357,10 @@ kbd {
   --tile: #ffd84d;
 }
 
+.tool-tile[data-tool="service-high-school"] {
+  --tile: #ffd76a;
+}
+
 .tool-tile[data-tool="service-landfill"] {
   --tile: #a7d35a;
 }

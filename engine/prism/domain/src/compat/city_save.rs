@@ -815,6 +815,7 @@ pub enum SavedServiceKind {
     Clinic,
     Hospital,
     ElementarySchool,
+    HighSchool,
     Landfill,
     RecyclingCenter,
 }

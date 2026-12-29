@@ -32,6 +32,13 @@ pub fn html(city: &City) -> String {
         return r#"<p class="dashboard-empty">No children live here yet.</p>"#.to_owned();
     }
     let schools = city.schooling();
+    let high_schools = city.high_schooling().map_or_else(
+        || "not known yet".to_owned(),
+        |it| {
+            let (all, seats) = (integer(it.pupils), integer(it.enrolled));
+            format!("{all} · {seats} with a seat at a high school. The others learn less.")
+        },
+    );
     rows_html(&[
         Row::new(
             "Pupils",
@@ -41,6 +48,7 @@ pub fn html(city: &City) -> String {
                 integer(schools.enrolled)
             ),
         ),
+        Row::new("From 14 to 17", high_schools),
         Row::new(
             "Stay at home",
             format!(

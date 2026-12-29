@@ -176,9 +176,17 @@ fn school(city: &City, school: &Service, operation: &Operation) -> Vec<String> {
         classrooms,
         ..
     } = operation;
-    let all = city.schooling();
+    let is_high_school = school.definition.kind == ServiceKind::HighSchool;
+    let (all, whose) = if is_high_school {
+        (city.high_schooling(), "children of 14 to 17 years")
+    } else {
+        (Some(city.schooling()), "children of 6 to 13 years")
+    };
+    let Some(all) = all else {
+        return vec!["School enrollment: pending next education pass".to_owned()];
+    };
     let breakdown = format!(
-        "{} enrolled of {} housed children · {} can reach a school",
+        "{} enrolled of {} {whose} · {} can reach a school",
         count(all.enrolled),
         count(all.pupils),
         count(all.reachable)
@@ -197,7 +205,7 @@ fn school(city: &City, school: &Service, operation: &Operation) -> Vec<String> {
             "Pupils: {} · average class {class} (24 is ideal)",
             count(pupils)
         ));
-        lines.push(format!("City elementary cohorts: {breakdown}"));
+        lines.push(format!("In the whole city: {breakdown}"));
     } else {
         lines.push("School enrollment: pending next education pass".to_owned());
         if all.pupils > 0.0 {
