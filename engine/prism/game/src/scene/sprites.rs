@@ -1,5 +1,6 @@
 //! What stands and drives on the map, in the order in which it is drawn.
 
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -15,7 +16,7 @@ use prism_city::services::ServiceKind;
 use prism_city::signals::Control;
 use prism_city::zones::ZoneKind;
 use prism_domain::buildings::{Building, BuildingStatus, LotBuildingStatus};
-use prism_domain::cadastre::id_order::id_key;
+use prism_domain::cadastre::id_order::{compare_ids, id_key};
 use prism_domain::compat::city_save::SavedResponderKind;
 use prism_domain::transit::TransitMode;
 use prism_domain::world::types::Biome;
@@ -126,20 +127,40 @@ impl Sprite {
 }
 
 /// Whether it is in front of all that is not, and its name among those as deep in the picture.
-type Named = (bool, String, Sprite);
+pub(super) type Named = (bool, String, Sprite);
 
 /// Puts those farther back first.
-fn in_order(mut sprites: Vec<Named>, lay: Lay) -> Vec<Sprite> {
-    // Whole cells and shares of them are never negative or without order.
-    let depth = |sprite: &Sprite| {
-        let turned = lay.turned(sprite.at);
-        turned.x + turned.y
-    };
+fn sort(sprites: &mut [Named], lay: Lay) {
     sprites.sort_by_cached_key(|(is_front, name, sprite)| {
-        (*is_front, Depth(depth(sprite)), id_key(name))
+        (*is_front, depth(sprite, lay), id_key(name))
     });
+}
+
+fn in_order(mut sprites: Vec<Named>, lay: Lay) -> Vec<Sprite> {
+    sort(&mut sprites, lay);
     sprites.into_iter().map(|(.., sprite)| sprite).collect()
 }
+
+/// Whole cells and shares of them are never negative or without order.
+fn depth(sprite: &Sprite, lay: Lay) -> Depth {
+    let turned = lay.turned(sprite.at);
+    Depth(turned.x + turned.y)
+}
+
+/// Which of two things with names is farther back, if neither has to be in front.
+pub(super) fn compare(a: (&Sprite, &str), b: (&Sprite, &str), lay: Lay) -> Ordering {
+    let by_depth = depth(a.0, lay).cmp(&depth(b.0, lay));
+    by_depth.then_with(|| compare_ids(a.1, b.1))
+}
+
+/// Whether a thing is one of the [`Stand::markers`].
+pub(super) fn is_marker(key: &str) -> bool {
+    let prefixes = ["junction:", "crash:", ISLAND];
+    prefixes.iter().any(|it| key.starts_with(it))
+}
+
+/// Of the names of trees on roundabouts.
+const ISLAND: &str = "tree:roundabout:";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Depth(f64);
@@ -147,13 +168,13 @@ struct Depth(f64);
 impl Eq for Depth {}
 
 impl Ord for Depth {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+    fn cmp(&self, other: &Self) -> Ordering {
         self.0.total_cmp(&other.0)
     }
 }
 
 impl PartialOrd for Depth {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
@@ -311,10 +332,16 @@ impl Stand<'_> {
 
     /// Buildings, markers at junctions, trees and all else that stands on the ground.
     pub fn objects(&self) -> Vec<Sprite> {
+        self.named_objects().into_iter().map(|it| it.2).collect()
+    }
+
+    pub(super) fn named_objects(&self) -> Vec<Named> {
         let built = self.buildings().chain(self.facilities());
         let built = built.chain(self.parks());
         let all = built.chain(self.markers()).chain(self.greenery());
-        in_order(all.collect(), self.lay())
+        let mut all: Vec<_> = all.collect();
+        sort(&mut all, self.lay());
+        all
     }
 
     fn buildings(&self) -> impl Iterator<Item = Named> {
@@ -540,7 +567,7 @@ impl Stand<'_> {
     }
 
     /// Signals and signs at junctions, and crashes, which hide them.
-    fn markers(&self) -> Vec<Named> {
+    pub(super) fn markers(&self) -> Vec<Named> {
         let network = self.city.network();
         let crashes = self.city.crash_markers();
         let width = self.lay().width;
@@ -636,7 +663,7 @@ impl Stand<'_> {
 
     /// What grows on the island of a roundabout.
     fn island_tree(&self, cell: usize) -> Named {
-        let key = format!("tree:roundabout:{}", self.place(cell));
+        let key = format!("{ISLAND}{}", self.place(cell));
         let picture = self.art.pick(Kind::Plant(Plant::Shrub), &key);
         let mut sprite = Sprite::new(key.clone(), picture, self.point(cell), StandIn::Nothing);
         if self.art.is_rich() {

@@ -7,6 +7,7 @@ use prism_domain::js_math::round;
 
 use super::camera::{Lay, Point};
 use super::drawing::{Drawing, Outline, Paint, see_through, solid, stroke};
+use super::mesh::Kept;
 use super::rides::RISE;
 
 /// Four minutes at normal speed.
@@ -212,6 +213,31 @@ impl Lamp {
             reach: [Point::new(60.0, 0.0) * size, Point::new(0.0, 30.0) * size],
             color: LAMP,
             strength: 0.42,
+        }
+    }
+}
+
+/// A street lamp with all that is drawn of it, which only changes with the roads.
+#[derive(Clone, Debug)]
+pub struct Post {
+    /// Its foot.
+    pub at: Point,
+    pub post: Kept,
+    pub shine: Kept,
+    /// Only one, as a part of a frame has it.
+    pub halo: [Glow; 1],
+    pub pool: Glow,
+}
+
+impl Post {
+    pub fn of(lamp: Lamp, lay: Lay) -> Self {
+        let [post, shine] = lamp.draw(lay);
+        Self {
+            at: lay.logical(lamp.at),
+            post: Kept::of(post),
+            shine: Kept::bright(shine),
+            halo: [lamp.halo(lay)],
+            pool: lamp.pool(lay),
         }
     }
 }

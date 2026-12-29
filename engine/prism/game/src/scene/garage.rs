@@ -31,6 +31,14 @@ struct Known {
     round: u64,
     /// Its position in the order of the names of all.
     rank: usize,
+    /// Its position among those that were on the streets then.
+    position: usize,
+}
+
+impl Known {
+    fn is(&self, vehicle: &OnStreet) -> bool {
+        *self.name == *vehicle.name && kind(&self.fleet) == kind(&vehicle.fleet)
+    }
 }
 
 /// Everyone on the streets. Each vehicle keeps its place here until it is gone.
@@ -42,8 +50,13 @@ pub struct Garage {
     by_name: [HashMap<Rc<str>, usize>; 4],
     /// All places with a vehicle, in the order of the names of their sprites.
     ranked: Vec<usize>,
+    /// The places of those in the last round, in their order there. The next round mostly has
+    /// the same, so that few names have to be searched for.
+    parked: Vec<usize>,
     round: u64,
     dressed: usize,
+    /// How often a name was searched for.
+    searched: usize,
 }
 
 fn kind(fleet: &Fleet) -> usize {
@@ -75,8 +88,24 @@ impl Garage {
     ) -> Vec<usize> {
         self.round += 1;
         let mut new = Vec::new();
-        let place = |it| self.place(it, &dress, &mut new);
-        let places = vehicles.iter().map(place).collect();
+        let before = std::mem::take(&mut self.parked);
+        let mut next = 0;
+        let mut places = Vec::with_capacity(vehicles.len());
+        for (position, vehicle) in vehicles.iter().enumerate() {
+            let expected = before.get(next).copied();
+            let expected =
+                expected.filter(|&it| self.places[it].as_ref().is_some_and(|it| it.is(vehicle)));
+            let place = expected.or_else(|| self.search(vehicle));
+            let place = if let Some(place) = place {
+                next = self.greet(place, vehicle, position, &dress) + 1;
+                place
+            } else {
+                let place = self.add(vehicle, position, &dress);
+                new.push(place);
+                place
+            };
+            places.push(place);
+        }
         let mut has_gone = false;
         for (place, known) in self.places.iter_mut().enumerate() {
             if let Some(gone) = known.take_if(|it| it.round != self.round) {
@@ -98,6 +127,7 @@ impl Garage {
                 }
             }
         }
+        self.parked.clone_from(&places);
         places
     }
 
@@ -117,26 +147,40 @@ impl Garage {
         self.ranked = ranked;
     }
 
-    fn place(
+    fn search(&mut self, vehicle: &OnStreet) -> Option<usize> {
+        self.searched += 1;
+        self.by_name[kind(&vehicle.fleet)]
+            .get(&*vehicle.name)
+            .copied()
+    }
+
+    /// Returns where a known vehicle was among those in the last round.
+    fn greet(
+        &mut self,
+        place: usize,
+        vehicle: &OnStreet,
+        position: usize,
+        dress: impl Fn(&OnStreet) -> Dress,
+    ) -> usize {
+        let Some(known) = &mut self.places[place] else {
+            return 0;
+        };
+        known.round = self.round;
+        // A bus can change its line.
+        if known.fleet != vehicle.fleet {
+            self.dressed += 1;
+            known.fleet = vehicle.fleet.clone();
+            known.dress = dress(vehicle);
+        }
+        std::mem::replace(&mut known.position, position)
+    }
+
+    fn add(
         &mut self,
         vehicle: &OnStreet,
+        position: usize,
         dress: impl Fn(&OnStreet) -> Dress,
-        new: &mut Vec<usize>,
     ) -> usize {
-        let names = &mut self.by_name[kind(&vehicle.fleet)];
-        let place = names.get(&*vehicle.name).copied();
-        if let Some(place) = place
-            && let Some(known) = &mut self.places[place]
-        {
-            known.round = self.round;
-            // A bus can change its line.
-            if known.fleet != vehicle.fleet {
-                self.dressed += 1;
-                known.fleet = vehicle.fleet.clone();
-                known.dress = dress(vehicle);
-            }
-            return place;
-        }
         self.dressed += 1;
         let name: Rc<str> = (&*vehicle.name).into();
         let known = Some(Known {
@@ -145,6 +189,7 @@ impl Garage {
             dress: dress(vehicle),
             round: self.round,
             rank: 0,
+            position,
         });
         let place = if let Some(place) = self.free.pop() {
             self.places[place] = known;
@@ -153,8 +198,7 @@ impl Garage {
             self.places.push(known);
             self.places.len() - 1
         };
-        names.insert(name, place);
-        new.push(place);
+        self.by_name[kind(&vehicle.fleet)].insert(name, place);
         place
     }
 
@@ -244,6 +288,27 @@ mod tests {
             assert_eq!(park(&mut garage, &vehicles), [0, 1]);
         }
         assert_eq!(garage.dressed(), 2);
+    }
+
+    #[test]
+    fn names_are_only_searched_for_who_comes_out_of_order() {
+        let mut garage = Garage::default();
+        let mut names = vec!["a", "b", "c", "d", "e"];
+        let mut searched = |names: &[&str], places: &[usize]| {
+            let before = garage.searched;
+            let vehicles: Vec<_> = names.iter().map(|it| car(it)).collect();
+            assert_eq!(park(&mut garage, &vehicles), places);
+            garage.searched - before
+        };
+        assert_eq!(searched(&names, &[0, 1, 2, 3, 4]), 5);
+        assert_eq!(searched(&names, &[0, 1, 2, 3, 4]), 0);
+        // All after someone who is gone are found from the next one on.
+        names.remove(1);
+        assert_eq!(searched(&names, &[0, 2, 3, 4]), 1);
+        names.insert(2, "f");
+        assert_eq!(searched(&names, &[0, 2, 1, 3, 4]), 1);
+        names.reverse();
+        assert!(searched(&names, &[4, 3, 1, 2, 0]) > 0);
     }
 
     #[test]
