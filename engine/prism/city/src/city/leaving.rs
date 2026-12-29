@@ -82,6 +82,8 @@ mod tests {
     use crate::city::CityError;
     use crate::leaving::LONG;
     use crate::utilities::Utilities;
+    use crate::zones::ZoneKind;
+    use std::collections::BTreeSet;
 
     const MONTH: u64 = 50;
 
@@ -91,9 +93,16 @@ mod tests {
         }
     }
 
-    /// A town without power and water.
+    /// A town without power, water and work.
     fn hard() -> City {
         let mut city = City::living().ok().unwrap();
+        // Owners get what their buildings are worth.
+        city.treasury.credit(100_000_000.0, "Test".into());
+        let standing = city.buildings().on_lots().iter();
+        let firms = standing.filter(|(_, it)| it.definition.zone != ZoneKind::Residential);
+        for cell in firms.map(|(&cell, _)| cell).collect::<BTreeSet<_>>() {
+            city.tear_down(cell).unwrap();
+        }
         let grid = &city.world.terrain().grid;
         let mut empty = city.utilities().saved(grid);
         empty.facilities.clear();

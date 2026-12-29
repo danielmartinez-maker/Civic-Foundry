@@ -93,7 +93,8 @@ impl City {
             let look = self.tick / TICKS_PER_LOOK;
             self.traffic.divert(&mut planner, &self.network, look);
             if self.tick % TICKS_PER_FLEET_LOOK == FLEET_LOOKS_AT {
-                self.economy.divert_trucks(&planner, &self.network);
+                self.economy
+                    .divert_trucks(&planner, &self.network, junctions);
                 let responders = &mut self.field_services.responders;
                 responders.divert(&planner, &self.network);
             }

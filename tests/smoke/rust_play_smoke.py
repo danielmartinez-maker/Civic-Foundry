@@ -293,6 +293,17 @@ def check_undo_choices(game) -> None:
     offers(undo, "Undo New line")
     undo.click()
     assert game.save() == start
+    redo.click()
+    with_line = game.save()
+    lines = with_line["transit"]["network"]["lines"]
+    page.get_by_test_id("transit-line").select_option(lines[-1]["id"])
+    page.get_by_test_id("delete-transit-line").click()
+    offers(undo, "Undo Deleted line")
+    assert len(game.save()["transit"]["network"]["lines"]) == len(lines) - 1
+    undo.click()
+    assert game.save() == with_line
+    undo.click()
+    assert game.save() == start
 
     road = next(
         it for it in start["roads"]["cells"]

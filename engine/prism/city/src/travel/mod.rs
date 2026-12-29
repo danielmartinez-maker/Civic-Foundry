@@ -27,6 +27,7 @@ use crate::signals::Control;
 use crate::traffic::{Purpose, Traffic, Trip};
 use crate::transit::Transit;
 use crate::transit::passengers::Cohort;
+use crate::transit::performance::Performance;
 
 use demand::Segment;
 pub(crate) use demand::{Demand, USUAL_MONEY_WEIGHT};
@@ -551,6 +552,15 @@ impl Travel {
             self.earned = now.fares;
         }
         [cost, fares]
+    }
+
+    /// Forgets lines that are gone. `before` is what all lines did until then, and has been
+    /// settled.
+    pub(crate) fn forget_transit(&mut self, before: &Performance, transit: &Transit) {
+        let owed = f64::max(0.0, self.earned - before.fares);
+        let now = transit.performance(|_| true);
+        self.paid = now.cost;
+        self.earned = now.fares + owed;
     }
 
     pub(crate) fn fares_credited(&self) -> f64 {

@@ -7,7 +7,8 @@ use crate::network::Network;
 use crate::roads::RoadKind;
 use crate::traffic::{Outcome, Purpose};
 
-/// How much longer a full street takes. It rises with the fourth power of the traffic.
+/// How much longer a full street takes. It rises with the fourth power of the traffic until
+/// the street is full, and then with the traffic. Cars that do not fit wait behind it.
 const SLOWDOWN: f64 = 3.0;
 /// Trips that take this many times as long as on empty roads count as delayed.
 const DELAYED: f64 = 1.25;
@@ -30,9 +31,15 @@ pub struct Congestion {
 
 impl Congestion {
     pub fn of(road: RoadKind, weight: f64) -> Self {
-        let utilization = weight / road.capacity();
+        let utilization = weight / road.room();
         let square = f64::max(0.0, utilization) * utilization;
-        let slowdown = 1.0 + SLOWDOWN * square * square;
+        // Where more stand than fit, as many as before get out in a tick.
+        let rise = if utilization > 1.0 {
+            utilization
+        } else {
+            square * square
+        };
+        let slowdown = 1.0 + SLOWDOWN * rise;
         let cells_per_second = road.cells_per_second() / slowdown;
         Self {
             weighted_vehicles: weight,

@@ -68,12 +68,14 @@ pub fn checkups(city: &City) -> String {
 pub(crate) fn at(city: &City, cell: usize) -> Option<String> {
     let homes = city.patients_at_home();
     let here = homes.get(&cell)?;
-    let (worst, _) = *here.reasons().iter().find(|it| it.0 != Reason::Chance)?;
+    let known = here.reasons();
+    let worst = known.iter().find(|it| it.0 != Reason::Chance);
+    let risk = worst.map(|it| format!(". Biggest risk here: {}", name(it.0)));
     Some(format!(
-        "Long-term illness: {} of residents, {}. Biggest risk here: {}",
+        "Long-term illness: {} of residents, {}{}",
         percent(here.share()),
         under_control(here),
-        name(worst)
+        risk.unwrap_or_default()
     ))
 }
 

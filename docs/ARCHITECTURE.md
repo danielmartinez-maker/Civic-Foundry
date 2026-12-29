@@ -745,6 +745,8 @@ The college in `Training` has a fee. `City` works out who still wants to come, a
 
 `Households` own who works where, and `coverage::schooling` which school has a seat for whom. `City::leaving_homes` in `engine/prism/city/src/city/travel.rs` only reads them, and leaves out those whom `Traffic` still has on the road. `Travel` puts people into trips and splits them between ways, and `Parking` owns the places that their cars take. See [Journeys to real places](TRN08_JOURNEYS.md).
 
+`Junctions` own who may enter a street and who waits for it, also trucks, whose way `Trucks` own. `Transit` owns lines, stops and the tunnels between metro stations, and gives passengers of a deleted line their money back; `City` pays for tunnels and settles what the line cost. See [Full streets, tunnels and lines that end](TRN08_STREETS.md).
+
 ## Early warning of the flu (HLT-06)
 
 `Flu` in `engine/prism/city/src/flu.rs` also owns whether a laboratory looks for the flu. See [Early warning](HLT06_EARLY_WARNING.md).

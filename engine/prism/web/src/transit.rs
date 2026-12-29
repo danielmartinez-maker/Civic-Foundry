@@ -76,6 +76,11 @@ impl App {
         if let Some(box_) = page::find::<HtmlInputElement>(ENABLED) {
             box_.set_checked(form.is_enabled);
         }
+        let line = chosen_line();
+        page::set_disabled(r#"[data-action="delete-transit-line"]"#, line.is_none());
+        let missing = line.and_then(|it| lines::missing_tunnels(&self.city, it));
+        page::set_hidden("[data-transit-tunnels]", missing.is_none());
+        page::write("[data-transit-tunnels-help]", &missing.unwrap_or_default());
         self.show_service();
         self.show_coach();
     }
@@ -96,8 +101,13 @@ impl App {
     }
 
     fn after_transit(&mut self, result: Result<(), String>, done: &str) {
+        self.after_line(result.map(|()| done.to_owned()));
+    }
+
+    /// `result` has what the player reads.
+    fn after_line(&mut self, result: Result<String, String>) {
         self.edited();
-        self.tell(result.map(|()| done.to_owned()));
+        self.tell(result);
         self.show_lines(None);
         self.show_legend();
     }
@@ -136,6 +146,18 @@ impl App {
                 }
                 _ => self.say("Choose a line and route stop.", Mood::Bad),
             },
+            "dig-metro-tunnels" => {
+                if let Some(line) = chosen_line() {
+                    let result = lines::dig_tunnels(&mut self.city, line);
+                    self.after_line(result);
+                }
+            }
+            "delete-transit-line" => {
+                if let Some(line) = chosen_line() {
+                    let result = lines::delete(&mut self.city, line);
+                    self.after_line(result);
+                }
+            }
             "apply-transit-config" => self.apply_service(),
             "inspect-transit-line" => {
                 if let Some(it) = chosen_line().and_then(|it| inspect::line(&self.city, it)) {

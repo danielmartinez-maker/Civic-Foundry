@@ -171,6 +171,7 @@ pub fn ended_after(city: &City, tick: u64) -> Option<(String, bool)> {
 mod tests {
     use super::*;
     use crate::alerts::alerts;
+    use prism_domain::compat::city_save::ByZone;
 
     fn run(city: &mut City, tick: u64) {
         while city.tick < tick {
@@ -188,7 +189,13 @@ mod tests {
         run(&mut city, 200);
         assert!(status(&city).starts_with("Nobody marches now. People do if fewer than 35%"));
         assert!(!has_news(&city) && votes(&city).is_empty());
-        // A broken promise.
+        // High taxes and a broken promise.
+        let rates = ByZone {
+            residential: 0.25,
+            commercial: 0.25,
+            industrial: 0.25,
+        };
+        city.set_taxes(rates).unwrap();
         city.promise_petition().unwrap();
         while !has_news(&city) {
             assert!(city.tick < 2_400, "nobody marches");

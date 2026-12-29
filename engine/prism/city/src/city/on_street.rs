@@ -170,8 +170,10 @@ impl City {
             let way = truck.way(&self.network)?;
             let progress = truck.progress as f64;
             let (x, y) = self.along(way, self.share(way, progress));
+            let name = truck_id(truck.number);
             Some(OnStreet {
-                name: truck_id(truck.number).into(),
+                is_queued: self.junctions.holds(&name),
+                name: name.into(),
                 fleet: Fleet::Freight {
                     weight: truck.shipment.weight,
                     sender: save_partner(truck.shipment.from).1,
@@ -179,7 +181,6 @@ impl City {
                 x,
                 y,
                 heading: self.facing(way),
-                is_queued: false,
                 ahead: self.ahead(way, progress),
             })
         };

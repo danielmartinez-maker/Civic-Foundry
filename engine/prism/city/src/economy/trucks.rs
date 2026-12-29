@@ -6,8 +6,10 @@ use prism_world::drainage::Grid;
 
 use crate::economy::names::{Number, Partner};
 use crate::economy::orders::{SHIPMENT, load_partner, order_id, read_order, save_partner};
+use crate::junctions::{Junctions, Queued};
 use crate::network::Network;
 use crate::planner::{Mover, Planner, Start};
+use crate::traffic::STREETS_WITHOUT_QUEUE;
 
 const TRUCK: &str = "freight-vehicle:";
 /// A truck waits this long for a loading bay, then unloads on the street.
@@ -141,8 +143,11 @@ impl Trucks {
     }
 
     /// Lets trucks that lose time go another way if that is clearly better.
-    pub(crate) fn divert(&mut self, planner: &Planner, network: &Network) {
+    pub(crate) fn divert(&mut self, planner: &Planner, network: &Network, junctions: &Junctions) {
         for truck in &mut self.list {
+            if junctions.holds(&truck_id(truck.number)) {
+                continue;
+            }
             let Some(way) = truck.way(network) else {
                 continue;
             };
@@ -173,20 +178,28 @@ impl Trucks {
         loads
     }
 
-    /// Moves trucks on by a tick. `costs` says how long each carriageway takes, and
-    /// `arrive` is asked for a bay when a truck gets to a firm, by their numbers.
+    /// Moves trucks on by a tick. They wait their turn at `junctions` as cars do. `costs` says
+    /// how long each carriageway takes, and `arrive` is asked for a bay when a truck gets to a firm, by their numbers.
     pub fn step(
         &mut self,
         network: &Network,
+        junctions: &mut Junctions,
         costs: &[f64],
         tick: u64,
         mut arrive: impl FnMut(Number, Number) -> Bay,
     ) -> Vec<Ending> {
         let mut endings = Vec::new();
         let mut is_gone = vec![false; self.list.len()];
-        for at in self.by_name() {
+        let order = self.by_name();
+        // Some may have gone since the last tick, as when their firm closed.
+        junctions.remove_if(|name| {
+            let number = Number::read(TRUCK, name);
+            let is_there = |it| order.binary_search_by_key(&it, |&at| self.list[at].number);
+            number.is_some_and(|it| is_there(it).is_err())
+        });
+        for at in order {
             let truck = &mut self.list[at];
-            let Some(lateness) = truck.drive(network, costs, tick, &mut arrive) else {
+            let Some(lateness) = truck.drive(network, junctions, costs, tick, &mut arrive) else {
                 continue;
             };
             is_gone[at] = true;
@@ -246,6 +259,7 @@ impl Truck {
     fn drive(
         &mut self,
         network: &Network,
+        junctions: &mut Junctions,
         costs: &[f64],
         tick: u64,
         arrive: &mut impl FnMut(Number, Number) -> Bay,
@@ -257,8 +271,24 @@ impl Truck {
             return Some(None);
         };
         let free = network.road_kind(way).free_flow_ticks();
-        let ticks = f64::max(free, costs[way]);
+        let name = truck_id(self.number);
         self.progress += 1;
+        let ahead = self.route.get(self.step + 1..self.step + 3);
+        let next = ahead.and_then(|cells| network.way_through([cells[0], cells[1]]));
+        if junctions.holds(&name) {
+            let is_open = next.is_some_and(|next| costs[next].is_finite());
+            let may_go = junctions.lets_go(&name);
+            if may_go || !is_open {
+                junctions.remove(&name);
+            }
+            if let (true, true, Some(next)) = (may_go, is_open, next) {
+                self.move_on(next, junctions);
+            } else {
+                self.delay += 1.0;
+            }
+            return None;
+        }
+        let ticks = f64::max(free, costs[way]);
         let delay = if ticks.is_finite() {
             f64::max(0.0, ticks - free) / f64::max(1.0, ticks)
         } else {
@@ -276,10 +306,41 @@ impl Truck {
                 return None;
             }
         }
+        if is_last {
+            self.delay += delay;
+            return Some(Some(f64::max(0.0, tick as f64 - self.expected_tick)));
+        }
+        let Some(next) = next else {
+            return Some(None);
+        };
+        if costs[next].is_infinite() || junctions.is_full(next) {
+            self.delay += 1.0;
+            return None;
+        }
         self.delay += delay;
+        let junction = network.carriageways()[way].to;
+        if network.leaving(junction).len() <= STREETS_WITHOUT_QUEUE {
+            self.move_on(next, junctions);
+            return None;
+        }
+        let cells = &self.route[self.step..self.step + 3];
+        junctions.enqueue(
+            [cells[0], cells[1], cells[2]],
+            Queued {
+                vehicle: name,
+                weight: self.shipment.weight,
+                since: tick,
+                is_emergency: false,
+            },
+        );
+        None
+    }
+
+    /// Turns into the next street of its way.
+    fn move_on(&mut self, way: usize, junctions: &mut Junctions) {
+        junctions.enter(way, self.shipment.weight);
         self.progress = 0;
         self.step += 1;
-        is_last.then(|| Some(f64::max(0.0, tick as f64 - self.expected_tick)))
     }
 }
 
@@ -363,5 +424,98 @@ fn save_truck(truck: &Truck, network: &Network) -> SavedTruck {
         expected_arrival_tick: truck.expected_tick,
         delay_ticks: truck.delay,
         status: TruckStatus::Moving,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::roads::{RoadKind, Roads};
+
+    /// A crossing of two streets, and a truck that comes from the left and goes up.
+    fn crossing() -> (Network, Trucks) {
+        let mut roads = vec![None; 9];
+        for cell in [1, 3, 4, 5, 7] {
+            roads[cell] = Some(RoadKind::Local);
+        }
+        let network = Network::build(&Roads::from_cells(roads), 3);
+        let gate = |cell| Partner::Gateway(crate::economy::names::Place::of(cell, 3));
+        let mut trucks = Trucks {
+            list: Vec::new(),
+            next: 1,
+            capacity: 9,
+        };
+        let shipment = Shipment {
+            number: Number(1),
+            order: Number(1),
+            commodity: Commodity::ConsumerGoods,
+            quantity: 1.0,
+            weight: 2.0,
+            from: gate(3),
+            to: gate(1),
+            ends: [3, 1],
+            created_tick: 0,
+            cost: 0.0,
+        };
+        trucks.send(shipment, vec![3, 4, 1], 20.0, 0);
+        (network, trucks)
+    }
+
+    #[test]
+    fn freight_trucks_queue_at_junctions() {
+        let (network, mut trucks) = crossing();
+        let costs = vec![10.0; network.carriageways().len()];
+        let mut junctions = Junctions::default();
+        for n in 0..5 {
+            let car = Queued {
+                vehicle: format!("vehicle:{n}"),
+                weight: 1.0,
+                since: 0,
+                is_emergency: false,
+            };
+            junctions.enqueue([3, 4, 1], car);
+        }
+        let middle = network.junction_at(4).unwrap();
+        let (mut passed, mut waited) = (0, 0);
+        let mut tick = 0;
+        while !trucks.list.is_empty() {
+            tick += 1;
+            assert!(tick < 5_000, "the truck is stuck");
+            trucks.step(&network, &mut junctions, &costs, tick, |_, _| Bay::None);
+            let name = truck_id(Number(1));
+            if junctions.holds(&name) {
+                waited += 1;
+                assert_eq!(trucks.list[0].step, 0);
+            }
+            let gone = junctions.step(&network, middle, tick, |_| 1.0);
+            let gone: Vec<_> = gone.into_iter().map(str::to_owned).collect();
+            for car in gone.iter().filter(|it| **it != name) {
+                passed += 1;
+                junctions.remove(car);
+            }
+            if junctions.lets_go(&name) {
+                assert_eq!(passed, 5, "it goes after those who came first");
+            }
+        }
+        assert!(waited > 0);
+        assert_eq!(junctions, {
+            let mut empty = junctions.clone();
+            empty.remove_if(|_| true);
+            empty
+        });
+    }
+
+    #[test]
+    fn a_truck_that_is_gone_leaves_the_queue() {
+        let (network, mut trucks) = crossing();
+        let costs = vec![10.0; network.carriageways().len()];
+        let mut junctions = Junctions::default();
+        for tick in 1..=10 {
+            trucks.step(&network, &mut junctions, &costs, tick, |_, _| Bay::None);
+        }
+        assert!(junctions.holds("freight-vehicle:1"));
+        trucks.remove_if(|_| true);
+        trucks.step(&network, &mut junctions, &costs, 11, |_, _| Bay::None);
+        assert!(!junctions.holds("freight-vehicle:1"));
     }
 }

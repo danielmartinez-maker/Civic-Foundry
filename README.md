@@ -22,7 +22,7 @@ In any city, open **City** and look under **On the streets**. Choose cars, walki
 
 ### After your first neighborhood
 
-From **Menu** or the **Transit** panel, choose **Plan a bus route**. The guide counts existing surface stops and follows the selected bus line. Place two stops beside roads, connect them, then set a fleet limit and enable service. Stop construction spends city funds. Resume time to see vehicles and ridership.
+From **Menu** or the **Transit** panel, choose **Plan a bus route**. The guide counts existing surface stops and follows the selected bus line. Place two stops beside roads, connect them, then set a fleet limit and enable service. Metro lines also need tunnels, which **Dig tunnels** in the same panel builds. Stop construction spends city funds. Resume time to see vehicles and ridership.
 
 From **Menu** or **Budget**, choose **Try a tax comparison**. Edit a draft rate and select **Compare rates** to see the effect on currently occupied properties. **Reset draft** discards the proposal. Only **Apply all rates** commits the draft. The separate **Tax rates** fields change policy directly.
 
@@ -175,6 +175,7 @@ Current milestone status:
 - Power: **lines along the streets** — lines carry only so much, services and homes come before shops and factories, and the game says why a building is dark. See [Power lines](docs/UTL11_POWER_LINES.md).
 - Heat: **heating plants** — buildings need heat in winter, old walls let more out, and blackouts make people cold. See [Heating](docs/UTL11_HEATING.md).
 - Transport: **journeys to real places** — people travel to their own workplace, school and nearby shops, choose among ways that suit them, and each car needs a parking place. See [Journeys to real places](docs/TRN08_JOURNEYS.md).
+- Transport: **full streets and tunnels** — full streets hold others back, trucks queue like cars, metro lines need tunnels, and lines and stops can be removed. See [Full streets, tunnels and lines that end](docs/TRN08_STREETS.md).
 - Water: **pipes, sewers and dirty ground** — pipes carry only so much, and sewage that overflows makes the ground dirty and runs into rivers. See [Pipes, sewers and dirty ground](docs/UTL11_PIPES.md).
 - Land: **noise, neighbors and sales nearby** — loud streets and abandoned buildings make land cheaper, and it follows what people paid for homes. See [Noise, neighbors and sales nearby](docs/URB06_SURROUNDINGS.md).
 - Visitors: **advertising for the city** — people outside hear what the city is known for, and more of them come. See [Advertising](docs/IDN03_ADVERTISING.md).

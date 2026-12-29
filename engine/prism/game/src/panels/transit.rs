@@ -49,11 +49,13 @@ fn net(line: &Line) -> f64 {
 }
 
 /// The most urgent trouble of a line.
-fn hint(line: &Line, fleet: &FleetReport) -> &'static str {
+fn hint(line: &Line, fleet: &FleetReport, has_tunnels: bool) -> &'static str {
     let ledger = &line.ledger;
     let schedule = &line.schedule;
     if line.stops.len() < 2 {
         "needs at least two stops to run"
+    } else if !has_tunnels {
+        "tunnels are missing: dig them first"
     } else if !line.is_enabled {
         "line is switched off"
     } else if ledger.missed_runs > 0 || schedule.unit_shortfall > 0 {
@@ -166,7 +168,7 @@ fn line_html(transit: &Transit, number: Number, line: &Line) -> String {
         state = if line.is_enabled { "running" } else { "off" },
         stops = line.stops.len(),
         rows = rows,
-        hint = hint(line, &fleet),
+        hint = hint(line, &fleet, transit.has_tunnels(number)),
     )
 }
 

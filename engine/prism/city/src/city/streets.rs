@@ -28,6 +28,8 @@ impl City {
         self.tick = tick;
         let loads = self.other_loads();
         self.traffic.refresh(&self.network, &loads);
+        self.junctions
+            .see_streets(self.traffic.streets(), &self.network, tick);
         self.advance_parking(tick);
 
         let seed = self.world.climate().seed;

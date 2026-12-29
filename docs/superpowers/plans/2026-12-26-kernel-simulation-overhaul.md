@@ -124,6 +124,7 @@ What was measured is in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
 The phase comes in slices:
 
 - **First slice:** commutes to real employers, pupils to their schools, shops by size and nearness, a split between ways that are about as good, and a parking place for each car. People who are still on the road do not leave again, which had made queues endless. One trip stands for about ten people, at most four for each building and purpose, so that a city of 40,000 is not slower. See [Journeys to real places](../../TRN08_JOURNEYS.md).
+- **Second slice:** full streets hold others back, trucks queue at junctions, trams and BRT have lanes of their own on wide streets, metro lines need tunnels, and lines and stops can be deleted. Tunnels are dug by a button between the stations of a line instead of being drawn cell by cell. See [Full streets, tunnels and lines that end](../../TRN08_STREETS.md).
 
 **Acceptance:** Congestion emerges from assignment (closing a bridge measurably reroutes and delays named commutes); transit ridership responds to fare/headway/land-use changes in tests.
 

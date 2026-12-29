@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 
 use super::earthworks::EarthworksRefusal;
 use super::streets::ResurfaceRefusal;
-use super::transit::{LineService, PlaceDepotRefusal};
+use super::transit::{LineService, PlaceDepotRefusal, TunnelRefusal};
 use super::{
     BuildRoadRefusal, City, ClearRefusal, Cleared, IsolationRefusal, PlaceRefusal,
     PlaceUtilityRefusal, RenewalRefusal,
@@ -218,7 +218,9 @@ edits! {
     DeclineAppeal decline_appeal do_decline_appeal() -> Result<Appeal, NothingToAnswer>;
     DeclinePetition decline_petition do_decline_petition() -> Result<Petition, NothingToAnswer>;
     DefaultOnBonds default_on_bonds do_default_on_bonds() -> Result<f64, RescueRefusal>;
+    DeleteLine delete_line do_delete_line(line: Number) -> Option<f64>;
     DenyFraud deny_fraud do_deny_fraud() -> Result<(), NothingToSay>;
+    DigTunnels dig_tunnels do_dig_tunnels(line: Number) -> Result<f64, TunnelRefusal>;
     DrillWells drill_wells do_drill_wells(has_wells: bool) -> ();
     EndProtection end_protection do_end_protection(cell: usize) -> Result<u64, HeritageRefusal>;
     FundCulture fund_culture do_fund_culture(funding: Funding) -> ();

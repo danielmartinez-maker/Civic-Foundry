@@ -201,6 +201,11 @@ impl Fleet {
         self.next_depot += 1;
     }
 
+    /// Forgets all units of a line.
+    pub(super) fn scrap(&mut self, line: Number) {
+        self.units.retain(|_, unit| unit.line != line);
+    }
+
     fn bays(&self, depot: Option<u64>) -> usize {
         depot.map_or(CONTRACT_BAYS, |depot| {
             modes::depot(self.depots[&depot].kind).bays

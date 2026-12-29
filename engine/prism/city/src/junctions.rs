@@ -14,6 +14,7 @@ use prism_domain::compat::city_save::{
 };
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 
+use crate::congestion::Congestion;
 use crate::network::{Network, Turn, TurnCells};
 use crate::roads::RoadKind;
 use crate::signals::{Control, InvalidTiming, Light, SignalTiming};
@@ -28,6 +29,8 @@ const YIELD_SHARE: f64 = 0.15;
 /// What it costs to build a roundabout.
 pub const ROUNDABOUT_COST: f64 = 2_500.0;
 const MOST_CREDIT_TICKS: f64 = 10.0;
+/// How often a full street takes in one more.
+const TICKS_PER_SQUEEZE: u64 = 20;
 /// Weights this close to nothing are.
 const TOLERANCE: f64 = 1e-9;
 /// Players control junctions from this many streets on.
@@ -147,6 +150,9 @@ pub struct Junctions {
     /// Vehicles that may go but have not left yet, by cell and in the order of
     /// their names. Never empty.
     released: HashMap<usize, Vec<Released>>,
+    /// How many more travelers fit on each carriageway. It is found out again each tick and not
+    /// saved.
+    room_left: Vec<f64>,
     /// How many travelers a turn may still let through.
     credits: HashMap<TurnCells, f64>,
     last_steps: HashMap<usize, u64>,
@@ -496,6 +502,21 @@ impl Junctions {
         self.vehicles.contains_key(vehicle)
     }
 
+    /// Whether a vehicle may make its turn now.
+    pub fn lets_go(&self, vehicle: &str) -> bool {
+        let turn = self.vehicles.get(vehicle);
+        let released = turn.and_then(|turn| self.released.get(&turn[1]));
+        released.is_some_and(|it| it.iter().any(|it| it.vehicle == vehicle))
+    }
+
+    /// Takes all vehicles away for which this is true.
+    pub(crate) fn remove_if(&mut self, is_removed: impl Fn(&str) -> bool) {
+        let names = self.vehicles.keys().filter(|name| is_removed(name));
+        for name in names.cloned().collect::<Vec<_>>() {
+            self.remove(&name);
+        }
+    }
+
     /// The junctions with vehicles, by position.
     pub fn busy(&self, network: &Network) -> Vec<usize> {
         let waiting = self.queues.keys().map(|turn| turn[1]);
@@ -504,6 +525,34 @@ impl Junctions {
         busy.sort_unstable();
         busy.dedup();
         busy
+    }
+
+    /// Finds out how many more fit on each carriageway, before anyone moves in a tick. Now and
+    /// then one more squeezes in where none do, or streets that wait for each other in a ring
+    /// would do so forever.
+    pub fn see_streets(&mut self, streets: &[Congestion], network: &Network, tick: u64) {
+        let least = if tick.is_multiple_of(TICKS_PER_SQUEEZE) {
+            f64::MIN_POSITIVE
+        } else {
+            0.0
+        };
+        let left = |(way, it): (usize, &Congestion)| {
+            f64::max(network.road_kind(way).room() - it.weighted_vehicles, least)
+        };
+        self.room_left.clear();
+        self.room_left.extend(streets.iter().enumerate().map(left));
+    }
+
+    /// Someone moves onto a carriageway.
+    pub fn enter(&mut self, way: usize, weight: f64) {
+        if let Some(left) = self.room_left.get_mut(way) {
+            *left -= weight;
+        }
+    }
+
+    /// Whether a carriageway takes nobody in for the rest of the tick.
+    pub fn is_full(&self, way: usize) -> bool {
+        self.room_left.get(way).is_some_and(|&left| left <= 0.0)
     }
 
     /// How many vehicles wait at a cell.
@@ -565,6 +614,12 @@ impl Junctions {
             f64::from(lanes) * lane * open_share(turn.from) / TICKS_PER_MINUTE
         };
 
+        // An ambulance gets through where others do not fit.
+        let may_enter = |this: &Self, cells: &TurnCells, turn: &Turn| {
+            let is_emergency = this.queues[cells][0].is_emergency;
+            is_emergency || !this.is_full(turn.to)
+        };
+
         let mut released = Vec::new();
         match self.control(network, junction) {
             Control::Stop => {
@@ -573,7 +628,10 @@ impl Junctions {
                     let per_tick = capacity(turn, 1) * STOP_SHARE / ways.len() as f64;
                     self.add_credit(*cells, per_tick, elapsed);
                 }
-                self.discharge_first(waiting.iter().map(|&(cells, _)| cells), &mut released);
+                let free = waiting.iter();
+                let free = free.filter(|(cells, turn)| may_enter(self, cells, turn));
+                let free: Vec<_> = free.map(|&(cells, _)| cells).collect();
+                self.discharge_first(free.into_iter(), &mut released);
             }
             Control::Roundabout => {
                 let mut turns_of: BTreeMap<usize, u32> = BTreeMap::new();
@@ -585,7 +643,9 @@ impl Junctions {
                     // The turns of a street share its lane.
                     let per_tick = capacity(&turn, 1) * share / f64::from(turns_of[&turn.from]);
                     self.add_credit(cells, per_tick, elapsed);
-                    self.discharge(cells, &mut released);
+                    if may_enter(self, &cells, &turn) {
+                        self.discharge(cells, &mut released);
+                    }
                 }
             }
             Control::Signal => {
@@ -598,6 +658,9 @@ impl Junctions {
                     }
                     let lanes = network.road_kind(turn.from).lanes();
                     self.add_credit(cells, capacity(&turn, lanes), elapsed);
+                    if !may_enter(self, &cells, &turn) {
+                        continue;
+                    }
                     if light == Light::Green {
                         self.discharge(cells, &mut released);
                     } else {
