@@ -15,7 +15,7 @@ use prism_domain::js_math::round;
 use prism_world::drainage::Grid;
 
 use crate::economy::names::Place;
-use crate::zones::ZoneKind;
+use crate::zones::{ZoneKind, Zoning};
 
 pub const CELL_METERS: f64 = 20.0;
 const TOLERANCE: f64 = 1e-6;
@@ -24,6 +24,8 @@ const TOLERANCE: f64 = 1e-6;
 pub struct Lot {
     pub cell: usize,
     pub zone: ZoneKind,
+    /// Whether the city wants large buildings there.
+    pub is_dense: bool,
     /// The road cell that the lot faces.
     pub road: usize,
 }
@@ -43,14 +45,19 @@ pub(crate) fn lot_cell(name: &str, grid: &Grid) -> Option<usize> {
 fn lots(parcels: &CadastralGraph, grid: &Grid) -> Vec<Lot> {
     let mut lots: BTreeMap<usize, (u8, &str, Lot)> = BTreeMap::new();
     for parcel in parcels.list_parcels() {
-        let Some(zone) = ZoneKind::from_name(&parcel.zoning_district_id) else {
+        let Some(zoning) = Zoning::of_parcels(&parcel.zoning_district_id) else {
             continue;
         };
         for edge in &parcel.frontage_edge_ids {
             let Some((side, cell, road)) = facing(parcels, edge, grid) else {
                 continue;
             };
-            let lot = Lot { cell, zone, road };
+            let lot = Lot {
+                cell,
+                zone: zoning.kind(),
+                is_dense: zoning.is_dense(),
+                road,
+            };
             let found = (side, parcel.id.as_str(), lot);
             lots.entry(cell)
                 .and_modify(|best| {

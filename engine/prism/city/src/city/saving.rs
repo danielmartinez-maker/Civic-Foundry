@@ -432,7 +432,8 @@ impl City {
                 .map(|(x, y, zone)| SavedZonedCell {
                     x,
                     y,
-                    zone: zone.into(),
+                    zone: zone.kind().into(),
+                    is_dense: zone.is_dense(),
                 })
                 .collect(),
         }

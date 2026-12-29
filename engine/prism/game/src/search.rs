@@ -42,7 +42,7 @@ pub struct Results {
 }
 
 /// Other words for tools, by the name of the tool in the page.
-const TOOL_WORDS: [(&str, &str); 34] = [
+const TOOL_WORDS: [(&str, &str); 35] = [
     ("inspect", "look select click"),
     ("road-local", "street"),
     ("road-collector", "street"),
@@ -51,6 +51,10 @@ const TOOL_WORDS: [(&str, &str); 34] = [
     ("roundabout", "junction crossing circle"),
     ("toll-point", "road money charge"),
     ("zone-residential", "homes houses housing people"),
+    (
+        "zone-apartments",
+        "homes housing people dense density towers upzone",
+    ),
     ("zone-commercial", "shops offices stores jobs"),
     ("zone-industrial", "factories industry jobs"),
     ("power", "electricity energy station"),

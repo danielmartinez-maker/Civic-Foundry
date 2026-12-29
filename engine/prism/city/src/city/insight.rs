@@ -34,7 +34,7 @@ use crate::service_reports::{
 use crate::travel::TransitMap;
 use crate::travel::journeys::{Journey, Transfer, is_gentle};
 use crate::utilities::{Utility, UtilityKind};
-use crate::zones::ZoneKind;
+use crate::zones::Zoning;
 use crate::zoning_rules::District;
 
 /// Streets whose middle is at most this far away can be heard, in cells.
@@ -340,16 +340,9 @@ impl City {
         if let Some(rules) = self.parcel_rules.get(&parcel.id) {
             return District::by_id(&rules.district_id);
         }
-        District::by_id(&parcel.zoning_district_id).or_else(|| {
-            let mut zones = [
-                ZoneKind::Residential,
-                ZoneKind::Commercial,
-                ZoneKind::Industrial,
-            ]
-            .into_iter();
-            let zone = zones.find(|zone| zone.name() == parcel.zoning_district_id)?;
-            Some(District::of(zone))
-        })
+        let zoning = Zoning::of_parcels(&parcel.zoning_district_id);
+        let known = zoning.map(District::of);
+        known.or_else(|| District::by_id(&parcel.zoning_district_id))
     }
 
     /// The buildings on a parcel by name.

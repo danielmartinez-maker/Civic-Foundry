@@ -115,7 +115,7 @@ pub(super) mod tests {
     use super::*;
     use crate::roads::RoadKind;
     use crate::utilities::UtilityKind;
-    use crate::zones::ZoneKind;
+    use crate::zones::Zoning;
 
     const WIDTH: usize = 120;
 
@@ -150,7 +150,7 @@ pub(super) mod tests {
         city.place_utility(UtilityKind::Water, x + 1.0, y + 1.0)
             .unwrap();
         let homes: Vec<_> = (2..6).map(|it| (x + f64::from(it), y + 1.0)).collect();
-        city.paint_zone(&homes, ZoneKind::Residential).unwrap();
+        city.paint_zone(&homes, Zoning::Residential).unwrap();
         while city.population() <= 0.0 {
             assert!(city.tick < 3000, "nobody moves there");
             city.step().unwrap();

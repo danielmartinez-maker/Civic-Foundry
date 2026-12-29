@@ -40,6 +40,8 @@ pub struct Procedure {
     pub has_hearing: bool,
     /// It takes half of the time.
     pub has_deadline: bool,
+    /// It already wants large buildings there, so nobody has to ask for an exception.
+    pub is_dense: bool,
 }
 
 fn stage(permit: &SavedPermit, tick: i64) -> Stage {
@@ -235,7 +237,7 @@ fn request(
         ZoneKind::Residential | ZoneKind::Commercial => Intensity::Medium,
         ZoneKind::Industrial => Intensity::High,
     };
-    let variance = kind.intensity > usual_limit;
+    let variance = kind.intensity > usual_limit && !procedure.is_dense;
     let share = 1.0 - policy.state().permitting_cost_reduction.clamp(0.0, 0.5);
     let pace = if procedure.has_deadline { 0.5 } else { 1.0 };
     let zoning = if variance || procedure.has_hearing {
@@ -281,6 +283,7 @@ mod tests {
             let procedure = Procedure {
                 has_hearing,
                 has_deadline,
+                is_dense: false,
             };
             let mut permits = Permits::default();
             let mut ask = |tick| permits.stage("here", kind, tick, &policy, procedure);

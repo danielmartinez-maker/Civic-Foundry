@@ -261,6 +261,7 @@ mod utility_board;
 mod visitors;
 mod water_charges;
 pub mod wealth;
+mod zoning;
 
 pub use renewal::RenewalReport;
 pub use transit::PlaceDepotRefusal;
@@ -1738,36 +1739,6 @@ impl City {
         self.roads.cells()[cell].is_some() && self.world.is_water(cell)
     }
 
-    /// Zones the cells where that is possible, and returns how many, counting
-    /// ones that already had this zone and cells listed twice.
-    fn do_paint_zone(
-        &mut self,
-        cells: &[(f64, f64)],
-        kind: ZoneKind,
-    ) -> Result<usize, SurveyRefusal> {
-        let cells: Vec<_> = cells
-            .iter()
-            .filter_map(|&(x, y)| self.world.buildable_cell(x, y))
-            .filter(|&cell| self.roads.cells()[cell].is_none() && !self.is_occupied(cell))
-            .collect();
-        if cells.is_empty() {
-            return Ok(0);
-        }
-        self.edit_land(|city| {
-            for &cell in &cells {
-                city.zones.paint(cell, kind);
-            }
-            Ok(cells.len())
-        })
-    }
-
-    /// Whether a zone can go on a cell, as far as parcels allow it.
-    pub fn can_be_zoned(&self, cell: usize) -> bool {
-        self.world.terrain().buildable[cell] != 0
-            && self.roads.cells()[cell].is_none()
-            && !self.is_occupied(cell)
-    }
-
     /// Bulldozes the road, building, park, hotel, stadium, college, library, shelter or zone at a cell of
     /// the map, whichever it has first.
     pub fn clear(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
@@ -1803,7 +1774,7 @@ impl City {
             if let Some(kind) = city.roads.remove(cell) {
                 Ok(Cleared::Road(kind))
             } else if let Some(kind) = city.zones.clear(cell) {
-                Ok(Cleared::Zone(kind))
+                Ok(Cleared::Zone(kind.kind()))
             } else {
                 Err(ClearRefusal::Nothing)
             }
@@ -2516,7 +2487,7 @@ impl City {
         let has = |kind| self.utilities.list().iter().any(|it| it.kind == kind);
         let has_utilities = has(UtilityKind::Power) && has(UtilityKind::Water);
         LotConditions::of(
-            lot.zone,
+            lot,
             self.roads.cells()[lot.road],
             self.way_there(lot, person_accessibility, leisure),
             self.conditions.freight_accessibility,

@@ -4,7 +4,7 @@ use super::City;
 use crate::building_types::{DEFINITIONS, Definition};
 use crate::buildings::LotBuilding;
 use crate::public_homes::{CONSTRUCTION, HomesRefusal, Plan, PublicHomes, upkeep};
-use crate::zones::ZoneKind;
+use crate::zones::{ZoneKind, Zoning};
 use prism_domain::buildings::{LotBuildingStatus, ProjectTerms};
 
 impl City {
@@ -17,7 +17,7 @@ impl City {
         let mut parcels = self.plots.at(cell).iter();
         let lots = parcels.find_map(|&position| {
             let parcel = &self.parcels.list_parcels()[position];
-            let zone = ZoneKind::from_name(&parcel.zoning_district_id);
+            let zone = Zoning::of_parcels(&parcel.zoning_district_id).map(Zoning::kind);
             let lots = self.plots.lots_of(position);
             let first = lots.first()?;
             let is_for_homes = zone == Some(ZoneKind::Residential) && zone == Some(first.zone);

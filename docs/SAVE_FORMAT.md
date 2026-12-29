@@ -175,6 +175,10 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **Nearness.** `nearness` has the shares of all `jobs` and of all `people` that are near each block of 8 × 8 cells, from 0 to 1, row by row, and `null` where there is none. It is absent if nothing was measured yet, as in saves from before; the next round measures everything then. Other numbers, or lists for a map of another size, make a save invalid. See [Nearness](URB06_NEARNESS.md).
 
+<a id="apartments"></a>
+
+**Apartments.** A zoned cell has `isDense: true` if apartments can be built there, and its parcel the district `R5`. It is absent otherwise. With a `zone` other than `residential`, it makes a save invalid. See [Apartments](URB06_APARTMENTS.md).
+
 <a id="laboratory"></a>
 
 **Laboratory.** `laboratory` in `flu` is `true` if the city pays one that looks for the flu, and absent if not. See [Early warning](HLT06_EARLY_WARNING.md).

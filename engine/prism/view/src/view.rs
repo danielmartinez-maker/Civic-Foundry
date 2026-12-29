@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use glam::{Vec2, Vec3};
 use prism_city::city::City;
-use prism_city::zones::ZoneKind;
+use prism_city::zones::{ZoneKind, Zoning};
 use prism_game::scene::art::Catalog;
 use prism_game::scene::charts::Plan;
 use prism_models::{LEVELS, Shelf};
@@ -265,12 +265,16 @@ impl View {
     /// Follows what the player does. Returns whether any cell looks different.
     pub fn mark(&mut self, city: &City, marks: Marks) -> bool {
         self.has_grid = marks.has_grid;
-        let zones = city.zones().cells().iter().map(|it| match it {
-            None => 0,
-            Some(ZoneKind::Residential) => ZONE,
-            Some(ZoneKind::Commercial) => 2 * ZONE,
-            Some(ZoneKind::Industrial) => 3 * ZONE,
-        });
+        let zones = city
+            .zones()
+            .cells()
+            .iter()
+            .map(|it| match it.map(Zoning::kind) {
+                None => 0,
+                Some(ZoneKind::Residential) => ZONE,
+                Some(ZoneKind::Commercial) => 2 * ZONE,
+                Some(ZoneKind::Industrial) => 3 * ZONE,
+            });
         let covers = self.land.covers().iter();
         let mut cells: Vec<_> = covers
             .zip(zones)
@@ -589,7 +593,7 @@ mod tests {
                 Some(ZoneKind::Commercial),
                 Some(ZoneKind::Industrial),
             ][usize::from(now >> 3 & 3)];
-            assert_eq!(city.zones().cells()[cell], zone);
+            assert_eq!(city.zones().cells()[cell].map(Zoning::kind), zone);
         }
         assert!(!view.mark(&city, marks));
         assert!(view.mark(&city, Marks::default()));

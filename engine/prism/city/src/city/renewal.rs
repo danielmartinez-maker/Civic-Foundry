@@ -25,7 +25,7 @@ use crate::lots::{CELL_METERS, Lot, lot_id};
 use crate::projects::{Project, usual_land_value};
 use crate::renovation::{self, GUT, LIGHT, MAJOR, Quote};
 use crate::wear::{self, Care};
-use crate::zones::ZoneKind;
+use crate::zones::{ZoneKind, Zoning};
 use crate::zoning_rules::{District, Envelope, provided_parking, required_parking};
 
 /// Added to the risk of a renovation if the building is for something else after it.
@@ -314,7 +314,8 @@ impl City {
     /// What a parcel would be worth without buildings.
     fn land_value(&self, parcel: &str, land_use: &LandUse) -> f64 {
         let parcel = self.parcels.get_parcel(parcel);
-        let zoned = parcel.and_then(|it| Some((it, ZoneKind::from_name(&it.zoning_district_id)?)));
+        let zoned =
+            parcel.and_then(|it| Some((it, Zoning::of_parcels(&it.zoning_district_id)?.kind())));
         let lot = parcel.and_then(|it| land_use.lots.get(&it.id));
         let (Some((parcel, zone)), Some(lot)) = (zoned, lot) else {
             return 0.0;
@@ -376,7 +377,7 @@ impl City {
         let Some(parcel) = id.and_then(|id| self.parcels.get_parcel(id)) else {
             return Ok(None);
         };
-        let Some(zone) = ZoneKind::from_name(&parcel.zoning_district_id) else {
+        let Some(zoning) = Zoning::of_parcels(&parcel.zoning_district_id) else {
             return Ok(None);
         };
         let rent = rent_per_m2(typology);
@@ -384,7 +385,7 @@ impl City {
         if rent <= 0.0 || suitability <= 0.0 {
             return Ok(None);
         }
-        let envelope = Envelope::of(parcel, &self.parcels, District::of(zone))?;
+        let envelope = Envelope::of(parcel, &self.parcels, District::of(zoning))?;
         let footprint = polygon_area(&building.footprint)?;
         let parking =
             provided_parking(envelope.parcel_area_m2, footprint, envelope.frontage_meters);

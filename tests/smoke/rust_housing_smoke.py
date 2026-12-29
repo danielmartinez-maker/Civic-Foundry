@@ -110,6 +110,20 @@ def check_figures(game, save: dict) -> None:
         expect(inspector).to_contain_text(text)
 
 
+def check_apartments(game) -> None:
+    """Houses can get a zone for larger ones, and stay."""
+    before = game.save()
+    game.use("zone-apartments", (4, 11), (8, 11))
+    after = game.save()
+    assert after["buildings"]["items"] == before["buildings"]["items"]
+    zones = {(it["x"], it["y"]): it for it in after["zoning"]["cells"]}
+    assert all(zones[(x, 11)]["isDense"] for x in range(4, 9)), zones
+    game.call("inspect", 5, 11)
+    expect(game.page.locator("#inspector-content")).to_contain_text("R5")
+    game.use("zone-residential", (4, 11), (8, 11))
+    assert game.save()["zoning"] == before["zoning"]
+
+
 def check_policy(game) -> None:
     page = game.page
     page.get_by_test_id("tab-housing").click()
@@ -244,6 +258,7 @@ def main() -> None:
         check_layers(game.page)
         save = grow_homes(game)
         check_figures(game, save)
+        check_apartments(game)
         check_policy(game)
         check_baseline(game)
         check_eviction(game)

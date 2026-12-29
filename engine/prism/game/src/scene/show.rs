@@ -12,7 +12,7 @@ use prism_city::city::City;
 use prism_city::obstructions::CrashMarker;
 use prism_city::roads::RoadKind;
 use prism_city::travel::StreetJourney;
-use prism_city::zones::ZoneKind;
+use prism_city::zones::Zoning;
 use prism_domain::math::hypot;
 
 use super::art::{Catalog, Picture, SCALE, Sheet, Stage};
@@ -154,7 +154,7 @@ struct Basis {
     surface_water: Vec<u8>,
     buildable: Vec<u8>,
     roads: Vec<Option<RoadKind>>,
-    zones: Vec<Option<ZoneKind>>,
+    zones: Vec<Option<Zoning>>,
     /// With what is built there and how far it is.
     buildings: Vec<(usize, &'static str, Option<Stage>)>,
     /// The names and cells of services, utilities, depots, parks and hotels.

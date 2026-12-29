@@ -5,7 +5,7 @@
 
 use prism_city::city::City;
 use prism_city::signals::Control;
-use prism_city::zones::ZoneKind;
+use prism_city::zones::{ZoneKind, Zoning};
 
 use crate::numbers::whole;
 use crate::panels::rows::money;
@@ -179,7 +179,8 @@ fn removed(before: &City, after: &City, cell: usize) -> String {
         return "shelter".to_owned();
     }
     match before.zones().cells()[cell] {
-        Some(kind) => format!("{} zone", use_of(kind)),
+        Some(Zoning::Apartments) => "apartment zone".to_owned(),
+        Some(zoning) => format!("{} zone", use_of(zoning.kind())),
         None => "what is here".to_owned(),
     }
 }
@@ -289,7 +290,7 @@ mod tests {
         let other = others.find(|&it| city.world.is_water(it) && !city.is_bridge(it));
         let other = other.unwrap();
         assert_eq!(text(&city, "power", other), "Unbuildable terrain");
-        let (cells, _) = tools::zone_area(&city, ZoneKind::Residential, [other, other]);
+        let (cells, _) = tools::zone_area(&city, Zoning::Residential, [other, other]);
         assert!(cells.is_empty());
     }
 
@@ -318,7 +319,7 @@ mod tests {
         let width = city.world.terrain().grid.width;
         let zone = place(&city, "zone-residential");
         let area = [zone, zone + width];
-        let (cells, skipped) = tools::zone_area(&city, ZoneKind::Residential, area);
+        let (cells, skipped) = tools::zone_area(&city, Zoning::Residential, area);
         let rest = match skipped {
             0 => String::new(),
             _ => format!(", {skipped} skipped"),

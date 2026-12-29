@@ -198,7 +198,7 @@ mod tests {
     use crate::city::City;
     use crate::roads::RoadKind;
     use crate::utilities::UtilityKind;
-    use crate::zones::ZoneKind;
+    use crate::zones::Zoning;
 
     fn found() -> City {
         City::mountain_valley().ok().unwrap()
@@ -298,8 +298,7 @@ mod tests {
         };
         for from in [north, south - 12.0] {
             assert_eq!(
-                city.paint_zone(&homes(from), ZoneKind::Residential)
-                    .unwrap(),
+                city.paint_zone(&homes(from), Zoning::Residential).unwrap(),
                 12
             );
         }

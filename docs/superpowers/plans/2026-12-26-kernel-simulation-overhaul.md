@@ -137,6 +137,8 @@ What was measured is in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
 
 - **First slice:** the share of all jobs and residents near each block of 8 × 8 cells changes prices, density and what families like, in place of one number for all lots. It is added to that number and does not replace it, as only journeys know about transit and walking. See [Nearness](../../URB06_NEARNESS.md).
 
+- **Second slice:** a zone for apartments (`R5`), also over houses. Many jobs or people nearby now count by themselves, so the average quality of all journeys no longer keeps large cities low. `MU4` and `MU8` wait until households and firms can share a building, which touches what Phase 4 changes. See [Apartments](../../URB06_APARTMENTS.md).
+
 ### Phase 7 — CIV-06: Capacity-conserving services, deathcare, secondary education
 
 **Goal:** Coverage is assignment with decremented capacity; deathcare and high schools exist; fleet size is a player lever.

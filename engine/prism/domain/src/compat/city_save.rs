@@ -692,10 +692,14 @@ pub struct SavedBudget {
 
 /// Coordinates are not checked against the map here.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SavedZonedCell {
     pub x: f64,
     pub y: f64,
     pub zone: SavedZoneKind,
+    /// Whether apartments can be built there. Only for homes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_dense: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

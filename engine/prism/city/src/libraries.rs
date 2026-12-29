@@ -274,7 +274,7 @@ mod tests {
     use crate::city::{City, Cleared, PlaceRefusal};
     use crate::parks::ParkKind;
     use crate::roads::RoadKind;
-    use crate::zones::ZoneKind;
+    use crate::zones::{ZoneKind, Zoning};
     use prism_world::terrain_generator::Preset;
 
     const WIDTH: usize = 48;
@@ -444,13 +444,13 @@ mod tests {
         let (at, cash) = (cell(10, 13), city.treasury.balance());
         city.place_library(10.0, 13.0).unwrap();
         assert_eq!(city.treasury.balance(), cash - CONSTRUCTION_COST);
-        assert!(!city.can_be_zoned(at));
+        assert!(!city.can_be_zoned(at, Zoning::Residential));
         assert!(city.place_park(ParkKind::PocketPark, 10.0, 13.0).is_err());
         assert!(city.place_library(10.0, 13.0).is_err());
         assert!(city.build_road(&[(10.0, 13.0)], RoadKind::Local).is_err());
         assert!(city.tear_down(cell(10, ROAD)).is_err(), "the only street");
         assert_eq!(city.tear_down(at), Ok(Cleared::Library));
-        assert!(city.can_be_zoned(at));
+        assert!(city.can_be_zoned(at, Zoning::Residential));
         assert!(city.saved().city.libraries.is_none());
     }
 
@@ -471,7 +471,7 @@ mod tests {
     #[test]
     fn saves_with_impossible_libraries_are_refused() {
         let mut city = plain();
-        city.paint_zone(&[(5.0, 11.0)], ZoneKind::Residential)
+        city.paint_zone(&[(5.0, 11.0)], Zoning::Residential)
             .unwrap();
         city.place_park(ParkKind::PocketPark, 20.0, 13.0).unwrap();
         let good = serde_json::to_value(city.saved()).unwrap();

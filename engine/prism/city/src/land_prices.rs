@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use crate::air::LOSS;
 use crate::building_types::Intensity;
+use crate::lots::Lot;
 use crate::policy::Policy;
 use crate::roads::RoadKind;
 use crate::zones::ZoneKind;
@@ -71,7 +72,7 @@ impl LotConditions {
     /// `road` is what the lot faces. `utility_ratio` is zero without a power station
     /// or a water plant.
     pub fn of(
-        zone: ZoneKind,
+        lot: &Lot,
         road: Option<RoadKind>,
         person_accessibility: f64,
         freight_accessibility: f64,
@@ -92,6 +93,12 @@ impl LotConditions {
         } else {
             Intensity::Low
         };
+        // Only zones and policies let homes be larger than a row of houses.
+        let base = match (lot.zone, lot.is_dense) {
+            (_, true) => Intensity::High,
+            (ZoneKind::Residential, false) => base.min(Intensity::Medium),
+            _ => base,
+        };
         let cost_index = 1.0 + (1.0 - utility_ratio) * 0.2 + (1.0 - service_quality) * 0.1;
         Self {
             road_bonus,
@@ -101,7 +108,7 @@ impl LotConditions {
             neighborhood_quality: clamp01(service_quality * 0.7 + person_accessibility * 0.3),
             utility_ratio,
             construction_cost_index: clamp(cost_index, 0.85, 1.5),
-            max_intensity: policy.max_intensity(zone, base),
+            max_intensity: policy.max_intensity(lot.zone, base),
         }
     }
 

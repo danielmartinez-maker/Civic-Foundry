@@ -10,7 +10,7 @@ use super::motion::{Beacon, Hoist};
 use super::sprites::{Block, Sprite, StandIn};
 use super::street_life::Lamps;
 use prism_city::roads::RoadKind;
-use prism_city::zones::ZoneKind;
+use prism_city::zones::{ZoneKind, Zoning};
 use prism_domain::math::{cos, sin};
 
 /// What buildings throw on the ground that have no picture of it.
@@ -330,11 +330,12 @@ fn road_color(kind: RoadKind) -> u32 {
 }
 
 /// The color of zoned land.
-pub fn zone_paint(zone: ZoneKind) -> Paint {
+pub fn zone_paint(zone: Zoning) -> Paint {
     let color = match zone {
-        ZoneKind::Residential => 0x53_b566,
-        ZoneKind::Commercial => 0x49_87d7,
-        ZoneKind::Industrial => 0xcc_9946,
+        Zoning::Residential => 0x53_b566,
+        Zoning::Apartments => 0x1f_8a4c,
+        Zoning::Commercial => 0x49_87d7,
+        Zoning::Industrial => 0xcc_9946,
     };
     see_through(color, 0.28)
 }
