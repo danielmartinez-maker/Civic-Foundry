@@ -1032,7 +1032,7 @@ fn stroll(
         (Start::Junction(start), end),
         // They only go half of the first one.
         (ticks, |_| ticks),
-        f64::INFINITY,
+        (f64::INFINITY, f64::INFINITY),
         step,
         &mut scene.planner.notes(),
     )?;
