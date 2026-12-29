@@ -241,8 +241,8 @@ mod tests {
         let plan = city.public_home_plans(lot).unwrap()[0];
         city.build_public_homes(lot, plan.definition.id).unwrap();
         for _ in 0..8 {
-            let some_wait = city.residents().homeless() > 0.0;
             months(&mut city, 1);
+            let some_wait = city.residents().homeless() > 0.0;
             let came = city.population() > before + 1.0;
             assert!(!(some_wait && came), "others came first");
         }

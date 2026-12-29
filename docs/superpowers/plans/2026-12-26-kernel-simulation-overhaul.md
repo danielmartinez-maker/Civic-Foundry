@@ -139,6 +139,8 @@ What was measured is in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
 
 - **Second slice:** a zone for apartments (`R5`), also over houses. Many jobs or people nearby now count by themselves, so the average quality of all journeys no longer keeps large cities low. `MU4` and `MU8` wait until households and firms can share a building, which touches what Phase 4 changes. See [Apartments](../../URB06_APARTMENTS.md).
 
+- **Third slice:** prices, projects and firms use the services, power and water measured at a place, and firms open where people can get to. Averages of the city are left for demand, for how many can go to work (Phase 4 changes that part) and for opinion. See [Services and supplies by place](../../URB06_LOCAL_CONDITIONS.md).
+
 ### Phase 7 — CIV-06: Capacity-conserving services, deathcare, secondary education
 
 **Goal:** Coverage is assignment with decremented capacity; deathcare and high schools exist; fleet size is a player lever.

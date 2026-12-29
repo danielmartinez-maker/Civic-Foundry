@@ -204,6 +204,7 @@ mod inspections;
 mod justice;
 mod leaving;
 mod libraries;
+mod local;
 mod long_illness;
 pub mod minimum_wage;
 mod mobility;
@@ -2288,7 +2289,13 @@ impl City {
         let width = grid.width;
         let obstructions = &self.obstructions;
         let network = &self.network;
+        let localities = if Economy::asks_about_places(tick) {
+            self.localities(input.person_accessibility)
+        } else {
+            HashMap::new()
+        };
         let around = economy::Surroundings {
+            localities: &localities,
             network: &self.network,
             groups: &self.road_groups,
             road_revision: self.roads.revision(),
@@ -2484,19 +2491,13 @@ impl City {
         person_accessibility: f64,
         leisure: &Leisure,
     ) -> LotConditions {
-        let has = |kind| self.utilities.list().iter().any(|it| it.kind == kind);
-        let has_utilities = has(UtilityKind::Power) && has(UtilityKind::Water);
         LotConditions::of(
             lot,
             self.roads.cells()[lot.road],
-            self.way_there(lot, person_accessibility, leisure),
+            self.way_there(lot, person_accessibility, &leisure.nearness),
             self.conditions.freight_accessibility,
-            self.service_quality(lot.zone),
-            if has_utilities {
-                self.supply.ratio()
-            } else {
-                0.0
-            },
+            self.services_at(lot.cell, lot.zone, &leisure.around),
+            self.supplies_at(lot.cell, &leisure.around),
             &self.policy,
         )
         .with_parks(self.park_worth(lot, &leisure.parks))
