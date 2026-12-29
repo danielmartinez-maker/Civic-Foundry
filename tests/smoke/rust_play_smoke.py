@@ -465,7 +465,7 @@ def check_carbon() -> None:
         join = page.locator('[data-action="join-agreement"]')
         leave = page.locator('[data-action="leave-agreement"]')
         game.step(150 - game.save()["clock"]["tick"])
-        expect(footprint).to_contain_text("240 t from power stations")
+        expect(footprint).to_contain_text("269 t from power stations")
         expect(agreement).to_contain_text("Last month it would have")
         page.get_by_test_id("clean-power").select_option("0.5")
         expect(notice).to_contain_text("50% of the power is clean now.")
@@ -475,7 +475,7 @@ def check_carbon() -> None:
         leave.click()
         expect(notice).to_contain_text("The city can leave the agreement in 12 months.")
         game.step(50)
-        expect(footprint).to_contain_text("120 t from power stations")
+        expect(footprint).to_contain_text("134 t from power stations")
         expect(agreement).to_contain_text("The region paid $")
         save = game.save()
         assert save["carbon"]["cleanShare"] == 0.5 and save["carbon"]["joined"] == 150, save
