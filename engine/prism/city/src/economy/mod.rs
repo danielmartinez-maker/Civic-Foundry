@@ -30,7 +30,9 @@ use crate::economy::firms::{
     Climate, FIRM, FailureReason, Firm, OPENING_SCORE, Premises, is_manufacturer, kind_for,
     opening_score, opportunity, zone_of,
 };
-use crate::economy::labor::{Clearing, Hiring, LaborReport, Worker, Workers, clear, fill, idle};
+use crate::economy::labor::{
+    Clearing, Hiring, LaborReport, Openings, Worker, Workers, clear, fill,
+};
 use crate::economy::names::{Number, Partner, Place};
 use crate::economy::orders::{Offer, Order, Orders, Supplier, save_partner};
 use crate::economy::sectors::Profile;
@@ -790,7 +792,8 @@ impl Economy {
         let founders: Vec<_> = founders.map(|firm| firm.number).collect();
         // Who is without work, until another firm opens.
         let mut without_work = None;
-        let mut workers = None;
+        let mut openings = None;
+        let mut places = self.places();
         for number in founders {
             let firm = &self.firms[&number];
             let groups = around.groups.beside(firm.cell);
@@ -798,13 +801,14 @@ impl Economy {
                 continue;
             }
             let idle_now = without_work.get_or_insert_with(|| {
-                let workers = workers.get_or_insert_with(|| workers_of(input, around));
-                idle(self.firms.values(), workers, civic(around), |firm| {
-                    self.place_of(firm, around)
-                })
+                let openings = openings.get_or_insert_with(|| {
+                    let workers = workers_of(input, around);
+                    let place = |firm: &Firm| self.place_of(firm, around);
+                    Openings::new(self.firms.values(), workers, civic(around), place)
+                });
+                openings.idle()
             });
             let firms = self.firms.values();
-            let places = self.places();
             let cluster = |sector| {
                 let us = clusters::Place {
                     sector,
@@ -824,6 +828,9 @@ impl Economy {
                 continue;
             }
             without_work = None;
+            if let Some(openings) = &mut openings {
+                openings.add(firm, self.place_of(firm, around));
+            }
             let Some(firm) = self.firms.get_mut(&number) else {
                 continue;
             };
@@ -833,6 +840,11 @@ impl Economy {
             firm.financials = Some(Financials::default());
             firm.account = Some(Account::open(sector));
             self.totals.formations += 1;
+            let place = self.place(&self.firms[&number]);
+            if clusters::can_cluster(place.sector) {
+                let at = places.partition_point(|it| it.number < number);
+                places.insert(at, place);
+            }
         }
     }
 

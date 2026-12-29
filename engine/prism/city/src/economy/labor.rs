@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use crate::economy::firms::Firm;
 use crate::economy::names::Number;
-use crate::economy::sectors::{Occupations, SKILLS};
+use crate::economy::sectors::{Occupation, Occupations, SKILLS};
 use crate::people::{Education, Job};
 
 /// Nobody goes further to work, in cells.
@@ -100,13 +100,33 @@ pub struct Workforce {
 type Place = (usize, usize);
 
 /// A firm that looks for workers.
-struct Search<'a> {
-    firm: &'a Firm,
+#[derive(Clone)]
+struct Search {
+    number: Number,
+    health: f64,
+    occupation: Occupation,
     jobs: [u64; SKILLS],
     filled: [u64; SKILLS],
     overqualified: u64,
     commute: u64,
     place: Option<Place>,
+}
+
+impl Search {
+    fn new(firm: &Firm, places: u32, place: Option<Place>) -> Self {
+        let profile = firm.profile();
+        let split = apportion(u64::from(places), &profile.skills);
+        Self {
+            number: firm.number,
+            health: firm.health,
+            occupation: profile.occupation(),
+            jobs: [split[0], split[1], split[2]],
+            filled: [0; SKILLS],
+            overqualified: 0,
+            commute: 0,
+            place,
+        }
+    }
 }
 
 /// Everyone who works or looks for work. It lets the market be cleared for other firms
@@ -195,33 +215,38 @@ fn near(homes: &[Option<Place>], place: Option<Place>) -> Vec<(u32, u64)> {
     near
 }
 
-/// Those who are still without work.
+/// How many are still without work.
+#[derive(Clone)]
 struct Idle {
-    /// Of each home, by skill. Who looked longest is last.
-    waiting: Vec<[Vec<u32>; SKILLS]>,
+    /// Of each home, by skill.
+    homes: Vec<[u32; SKILLS]>,
     all: [u64; SKILLS],
 }
 
-impl Search<'_> {
+impl Search {
     /// Finds somebody a job for their skill, or else one that needs the most of the others.
     fn job_for(&self, skill: usize) -> Option<usize> {
         let mut jobs = (0..=skill).rev();
         jobs.find(|&job| self.filled[job] < self.jobs[job])
     }
 
-    fn take(&mut self, job: usize, worker: usize, distance: u64) {
-        self.filled[job] += 1;
-        self.commute += distance;
-        self.overqualified += u64::from(worker != job);
+    fn take(&mut self, job: usize, worker: usize, count: u64, distance: u64) {
+        self.filled[job] += count;
+        self.commute += count * distance;
+        if worker != job {
+            self.overqualified += count;
+        }
     }
 
+    /// Hires people with one skill for jobs that need another. `hired` gets the number of
+    /// the firm, the home, the skill and how many come from there.
     fn hire(
         &mut self,
         job: usize,
         worker: usize,
         idle: &mut Idle,
         workers: &mut Workers,
-        jobs: &mut [Option<Job>],
+        hired: &mut impl FnMut(Number, usize, usize, u32),
     ) {
         if self.filled[job] == self.jobs[job] || idle.all[worker] == 0 {
             return;
@@ -233,24 +258,53 @@ impl Search<'_> {
             .entry(self.place)
             .or_insert_with(|| near(homes, self.place));
         for &(home, distance) in &*near {
-            while self.filled[job] < self.jobs[job] {
-                let Some(at) = idle.waiting[home as usize][worker].pop() else {
-                    break;
-                };
-                idle.all[worker] -= 1;
-                jobs[at as usize] = Some(Job::Firm(self.firm.number.0));
-                self.take(job, worker, distance);
+            let here = &mut idle.homes[home as usize][worker];
+            if *here == 0 {
+                continue;
             }
-            if self.filled[job] == self.jobs[job] || idle.all[worker] == 0 {
+            let open = self.jobs[job] - self.filled[job];
+            let taken = open.min(u64::from(*here));
+            *here -= taken as u32;
+            idle.all[worker] -= taken;
+            self.take(job, worker, taken, distance);
+            hired(self.number, home as usize, worker, taken as u32);
+            if taken == open || idle.all[worker] == 0 {
                 return;
+            }
+        }
+    }
+
+    /// Hires those with just the skills that jobs need.
+    fn hire_skilled(
+        &mut self,
+        idle: &mut Idle,
+        workers: &mut Workers,
+        hired: &mut impl FnMut(Number, usize, usize, u32),
+    ) {
+        for skill in 0..SKILLS {
+            self.hire(skill, skill, idle, workers, hired);
+        }
+    }
+
+    /// Hires those who could do more, once all firms had a chance to hire them for that.
+    fn hire_overqualified(
+        &mut self,
+        idle: &mut Idle,
+        workers: &mut Workers,
+        hired: &mut impl FnMut(Number, usize, usize, u32),
+    ) {
+        for skill in 0..SKILLS {
+            for better in skill + 1..SKILLS {
+                self.hire(skill, better, idle, workers, hired);
             }
         }
     }
 }
 
-/// What became of everyone on the market.
-struct Hired<'a> {
-    searches: Vec<Search<'a>>,
+/// The market when everyone who can has kept their job, before anyone is hired.
+struct Market {
+    /// Healthy firms first.
+    searches: Vec<Search>,
     idle: Idle,
     /// In the order of the workers.
     jobs: Vec<Option<Job>>,
@@ -258,102 +312,181 @@ struct Hired<'a> {
     civic: u64,
 }
 
-/// Fills `civic` jobs of the city and those of open firms, healthy ones first. `place` gives
-/// the column and row of a firm, and `places` how many it wants to hire.
-fn hire<'a>(
-    firms: impl Iterator<Item = &'a Firm>,
-    workers: &mut Workers,
-    civic: u64,
-    place: impl Fn(&Firm) -> Option<Place>,
-    places: impl Fn(&Firm) -> u32,
-) -> Hired<'a> {
-    let mut firms: Vec<_> = firms.filter(|firm| firm.is_open()).collect();
-    firms.sort_by(|a, b| b.health.total_cmp(&a.health));
-    let searches = firms.into_iter().map(|firm| {
-        let split = apportion(u64::from(places(firm)), &firm.profile().skills);
-        Search {
-            firm,
-            jobs: [split[0], split[1], split[2]],
-            filled: [0; SKILLS],
-            overqualified: 0,
-            commute: 0,
-            place: place(firm),
-        }
-    });
-    let mut searches: Vec<_> = searches.collect();
-    let by_number: HashMap<_, _> = searches
-        .iter()
-        .enumerate()
-        .map(|(at, search)| (search.firm.number.0, at))
-        .collect();
+impl Market {
+    /// The city has `civic` jobs. `place` gives the column and row of a firm, and `places`
+    /// how many it wants to hire.
+    fn new<'a>(
+        firms: impl Iterator<Item = &'a Firm>,
+        workers: &Workers,
+        civic: u64,
+        place: impl Fn(&Firm) -> Option<Place>,
+        places: impl Fn(&Firm) -> u32,
+    ) -> Self {
+        let firms = firms.filter(|firm| firm.is_open());
+        let searches = firms.map(|firm| Search::new(firm, places(firm), place(firm)));
+        let mut searches: Vec<_> = searches.collect();
+        searches.sort_by(|a, b| b.health.total_cmp(&a.health));
+        let by_number: HashMap<_, _> = searches
+            .iter()
+            .enumerate()
+            .map(|(at, search)| (search.number.0, at))
+            .collect();
 
-    let mut jobs = vec![None; workers.list.len()];
-    let mut civic_left = civic;
-    // Everyone who can keeps their job. Who came last goes first.
-    for &at in &workers.by_time {
-        let at = at as usize;
-        let worker = &workers.list[at];
-        match worker.job {
-            // The city finds something to do for those who cannot come.
-            Some(Job::City) if civic_left > 0 => {
-                civic_left -= 1;
-                jobs[at] = worker.job;
-            }
-            Some(Job::Firm(number)) if workers.present[at] => {
-                let Some(&search) = by_number.get(&number) else {
-                    continue;
-                };
-                let search = &mut searches[search];
-                let way = distance(worker.home, search.place);
-                let skill = workers.skills[at];
-                if let Some(job) = search.job_for(skill).filter(|_| way <= LONGEST_COMMUTE) {
-                    search.take(job, skill, way);
+        let mut jobs = vec![None; workers.list.len()];
+        let mut civic_left = civic;
+        // Everyone who can keeps their job. Who came last goes first.
+        for &at in &workers.by_time {
+            let at = at as usize;
+            let worker = &workers.list[at];
+            match worker.job {
+                // The city finds something to do for those who cannot come.
+                Some(Job::City) if civic_left > 0 => {
+                    civic_left -= 1;
                     jobs[at] = worker.job;
                 }
+                Some(Job::Firm(number)) if workers.present[at] => {
+                    let Some(&search) = by_number.get(&number) else {
+                        continue;
+                    };
+                    let search = &mut searches[search];
+                    let way = distance(worker.home, search.place);
+                    let skill = workers.skills[at];
+                    if let Some(job) = search.job_for(skill).filter(|_| way <= LONGEST_COMMUTE) {
+                        search.take(job, skill, 1, way);
+                        jobs[at] = worker.job;
+                    }
+                }
+                _ => {}
             }
-            _ => {}
         }
-    }
-    for &at in &workers.by_time {
-        if civic_left == 0 {
-            break;
+        for &at in &workers.by_time {
+            if civic_left == 0 {
+                break;
+            }
+            let job = &mut jobs[at as usize];
+            if job.is_none() {
+                *job = Some(Job::City);
+                civic_left -= 1;
+            }
         }
-        let job = &mut jobs[at as usize];
-        if job.is_none() {
-            *job = Some(Job::City);
-            civic_left -= 1;
+
+        let mut idle = Idle {
+            homes: vec![[0; SKILLS]; workers.homes.len()],
+            all: [0; SKILLS],
+        };
+        for (at, job) in jobs.iter().enumerate() {
+            if job.is_none() && workers.present[at] {
+                let (home, skill) = (workers.home_of[at], workers.skills[at]);
+                idle.homes[home as usize][skill] += 1;
+                idle.all[skill] += 1;
+            }
+        }
+        Self {
+            searches,
+            idle,
+            jobs,
+            civic: civic - civic_left,
         }
     }
 
-    let mut idle = Idle {
-        waiting: vec![Default::default(); workers.homes.len()],
-        all: [0; SKILLS],
-    };
-    for &at in workers.by_time.iter().rev() {
-        let worker = at as usize;
-        if jobs[worker].is_none() && workers.present[worker] {
-            let (home, skill) = (workers.home_of[worker], workers.skills[worker]);
-            idle.waiting[home as usize][skill].push(at);
-            idle.all[skill] += 1;
-        }
+    /// Before firms hire as many as they have places for. See `clear`.
+    fn open<'a>(
+        firms: impl Iterator<Item = &'a Firm>,
+        workers: &Workers,
+        civic: u64,
+        place: impl Fn(&Firm) -> Option<Place>,
+    ) -> Self {
+        Self::new(firms, workers, civic, place, |firm| firm.job_capacity)
     }
-    for search in &mut searches {
-        for skill in 0..SKILLS {
-            search.hire(skill, skill, &mut idle, workers, &mut jobs);
-        }
-    }
-    for search in &mut searches {
-        for skill in 0..SKILLS {
-            for better in skill + 1..SKILLS {
-                search.hire(skill, better, &mut idle, workers, &mut jobs);
+
+    /// Fills all jobs that can be filled. Who looked longest is hired first.
+    fn hire(&mut self, workers: &mut Workers) {
+        // Of each home, by skill. Who looked longest is last.
+        let mut waiting = vec![<[Vec<u32>; SKILLS]>::default(); workers.homes.len()];
+        for &at in workers.by_time.iter().rev() {
+            let worker = at as usize;
+            if self.jobs[worker].is_none() && workers.present[worker] {
+                let (home, skill) = (workers.home_of[worker], workers.skills[worker]);
+                waiting[home as usize][skill].push(at);
             }
         }
+        let jobs = &mut self.jobs;
+        let mut hired = |firm: Number, home: usize, skill: usize, count: u32| {
+            let waiting = &mut waiting[home][skill];
+            for at in waiting.drain(waiting.len() - count as usize..) {
+                jobs[at as usize] = Some(Job::Firm(firm.0));
+            }
+        };
+        for search in &mut self.searches {
+            search.hire_skilled(&mut self.idle, workers, &mut hired);
+        }
+        for search in &mut self.searches {
+            search.hire_overqualified(&mut self.idle, workers, &mut hired);
+        }
     }
-    Hired {
-        searches,
-        idle,
-        jobs,
-        civic: civic - civic_left,
+}
+
+/// Tells how many people have no work while one firm after another opens, without looking at
+/// everyone again.
+pub struct Openings {
+    workers: Workers,
+    /// Before anyone is hired.
+    before: Market,
+    /// The first of the firms, after they hired those with just the right skills.
+    after: Vec<Search>,
+    idle: Idle,
+}
+
+impl Openings {
+    /// See `clear`.
+    pub fn new<'a>(
+        firms: impl Iterator<Item = &'a Firm>,
+        workers: Workers,
+        civic: u64,
+        place: impl Fn(&Firm) -> Option<Place>,
+    ) -> Self {
+        let before = Market::open(firms, &workers, civic, place);
+        Self {
+            after: Vec::new(),
+            idle: before.idle.clone(),
+            before,
+            workers,
+        }
+    }
+
+    /// Lets another firm look for workers, as if it had always been there.
+    pub fn add(&mut self, firm: &Firm, place: Option<Place>) {
+        let search = Search::new(firm, firm.job_capacity, place);
+        let is_before = |it: &Search| {
+            let order = search.health.total_cmp(&it.health);
+            order.then(it.number.cmp(&search.number)).is_lt()
+        };
+        let at = self.before.searches.partition_point(is_before);
+        self.before.searches.insert(at, search);
+        // Firms after it may get others now.
+        if at < self.after.len() {
+            self.after.clear();
+            self.idle.clone_from(&self.before.idle);
+        }
+    }
+
+    /// How many would find no work, by skill.
+    pub fn idle(&mut self) -> [u64; SKILLS] {
+        let workers = &mut self.workers;
+        let hired = &mut |_, _, _, _| {};
+        for search in &self.before.searches[self.after.len()..] {
+            let mut search = search.clone();
+            search.hire_skilled(&mut self.idle, workers, hired);
+            self.after.push(search);
+        }
+        let mut idle = self.idle.clone();
+        for search in self.after.iter().filter(|it| it.filled != it.jobs) {
+            if idle.all[1..] == [0; SKILLS - 1] {
+                break;
+            }
+            search.clone().hire_overqualified(&mut idle, workers, hired);
+        }
+        idle.all
     }
 }
 
@@ -366,19 +499,9 @@ pub(crate) fn fill<'a>(
     place: impl Fn(&Firm) -> Option<Place>,
 ) -> Vec<Option<Job>> {
     let mut workers = Workers::new(list, f64::INFINITY, [0.0; 2]);
-    hire(firms, &mut workers, civic, place, |firm| firm.filled_jobs).jobs
-}
-
-/// How many would find no work, by skill. See `clear`.
-pub fn idle<'a>(
-    firms: impl Iterator<Item = &'a Firm>,
-    workers: &mut Workers,
-    civic: u64,
-    place: impl Fn(&Firm) -> Option<Place>,
-) -> [u64; SKILLS] {
-    hire(firms, workers, civic, place, |firm| firm.job_capacity)
-        .idle
-        .all
+    let mut market = Market::new(firms, &workers, civic, place, |firm| firm.filled_jobs);
+    market.hire(&mut workers);
+    market.jobs
 }
 
 /// Fills all jobs that can be filled, of which the city has `civic`, and reports on it.
@@ -390,13 +513,14 @@ pub fn clear<'a>(
     place: impl Fn(&Firm) -> Option<Place>,
     tick: u64,
 ) -> Clearing {
-    let hired = hire(firms, workers, civic, place, |firm| firm.job_capacity);
-    let Hired {
+    let mut market = Market::open(firms, workers, civic, place);
+    market.hire(workers);
+    let Market {
         searches,
         idle: Idle { all: idle, .. },
         jobs: all_jobs,
         civic,
-    } = hired;
+    } = market;
     let mut supply = [0; SKILLS];
     for (at, job) in all_jobs.iter().enumerate() {
         if workers.present[at] && *job != Some(Job::City) {
@@ -405,17 +529,14 @@ pub fn clear<'a>(
     }
     let present = workers.present.iter().filter(|&&it| it).count() as u64;
     let graduates = average(workers.graduates, present);
-    let jobs = searches
-        .iter()
-        .map(|search| u64::from(search.firm.job_capacity));
-    let jobs: u64 = jobs.sum();
+    let jobs: u64 = searches.iter().flat_map(|search| search.jobs).sum();
     let mut missing = [0; SKILLS];
     let mut out_of_reach = 0;
     let mut by_occupation = Occupations::default();
     let mut hirings = BTreeMap::new();
     for search in &searches {
         let hired: u64 = search.filled.iter().sum();
-        by_occupation.add(search.firm.profile().occupation(), hired);
+        by_occupation.add(search.occupation, hired);
         for skill in 0..SKILLS {
             let open = search.jobs[skill] - search.filled[skill];
             if idle[skill..].iter().any(|&idle| idle > 0) {
@@ -425,7 +546,7 @@ pub fn clear<'a>(
             }
         }
         hirings.insert(
-            search.firm.number,
+            search.number,
             Hiring {
                 jobs: search.jobs.into(),
                 filled: search.filled.into(),
@@ -537,10 +658,9 @@ mod tests {
     ) -> Clearing {
         let mut workers = Workers::new(people.to_vec(), 1.0, [0.0; 2]);
         let clearing = clear(firms.iter(), &mut workers, civic, &place, 9);
-        assert_eq!(
-            idle(firms.iter(), &mut workers, civic, &place),
-            clearing.idle
-        );
+        let new = || Workers::new(people.to_vec(), 1.0, [0.0; 2]);
+        let mut all = Openings::new(firms.iter(), new(), civic, &place);
+        assert_eq!(all.idle(), clearing.idle);
         // Nothing is left over from one time to the next.
         let again = clear(firms.iter(), &mut workers, civic, &place, 9);
         assert_eq!(again, clearing);
@@ -605,6 +725,32 @@ mod tests {
         assert_eq!(clearing.employment.employed, 3);
         assert_eq!(market(&[], &mut people, 9, |_| None).employment.employed, 5);
         assert_eq!(market(&[], &mut people, 1, |_| None).employment.employed, 1);
+    }
+
+    #[test]
+    fn firms_that_open_one_after_another_hire_as_if_they_had_always_been_there() {
+        use Education::{Basic, Secondary, Tertiary};
+        let skills = [Tertiary, Basic, Tertiary, Secondary, Basic];
+        let people: Vec<_> = (0..60)
+            .map(|at| Worker {
+                job: (at % 7 == 0).then_some(Job::Firm(1)),
+                ..worker(at * 13 % 60, skills[at % 5])
+            })
+            .collect();
+        let place = |firm: &Firm| Some((firm.number.0 as usize * 17 % 60, 0));
+        let new = || Workers::new(people.clone(), 1.0, [0.0; 2]);
+        // Some come after all others, and some before.
+        let firms = [0.5, 0.7, 0.7, 0.7, 0.9, 0.2, 0.7, 0.9, 0.1];
+        let firms: Vec<_> = (1..).zip(firms).map(|(at, it)| shop(at, it)).collect();
+        let mut openings = Openings::new(firms[..1].iter(), new(), 2, place);
+        for open in 1..=firms.len() {
+            let all = clear(firms[..open].iter(), &mut new(), 2, place, 9);
+            assert_eq!(openings.idle(), all.idle, "{open}");
+            if let Some(next) = firms.get(open) {
+                openings.add(next, place(next));
+            }
+        }
+        assert_eq!(openings.idle()[1..], [0, 0]);
     }
 
     #[test]

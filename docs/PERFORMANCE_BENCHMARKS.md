@@ -128,6 +128,15 @@ The people alone, without a city, in milliseconds:
 | 100,000 | 11.7 | 1.3 | 11.6 | 1.1 | 19.2, 8.8 MB |
 | 250,000 | 33.5 | 3.3 | 45.0 | 3.2 | 61.3, 22.3 MB |
 
-So 100,000 people fit in a tick. A whole city of that size does not yet, because of its traffic, as the metropolis above shows. The metropolis was not measured again.
+So 100,000 people fit in a tick. A whole city of that size does not yet, because of its traffic, as the metropolis above shows.
+
+The metropolis was played once each, with persons and the faster search for ways. When firms open, who has no work is now counted once and then followed, where it was worked out again from everyone for each firm:
+
+| 161 × 161 cells, 45,868 people | Tick | Round | Month | 500 ticks | Saving | Loading |
+| --- | --- | --- | --- | --- | --- | --- |
+| Worked out for each firm | 25.14 / 966.62 | 254.34 / 426.11 | 716.87 / 16,066.70 | 84.84 s | 1,144.92, 187.9 MB | 1,663.66 |
+| Followed | 24.66 / 993.46 | 266.71 / 455.22 | 754.61 / 1,820.55 | 70.72 s | 1,149.66, 187.9 MB | 1,713.33 |
+
+So the month in which 4,428 firms open takes 1.8 s instead of the 7.9 s above, with about 18% more people. All three cities ended the same with both.
 
 Older results were for cities without people, so they cannot be compared.
