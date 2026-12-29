@@ -174,11 +174,11 @@ The phase comes in slices:
 
 **Goal:** Power, water, sewage, and heating flow on networks with capacity, losses, priority shedding, and per-building connection state.
 
-- [ ] **Step 1: Failing tests** — `building_beyond_line_capacity_loses_supply`, `hospital_keeps_power_when_homes_shed`, `prolonged_outage_creates_abandonment_pressure`, `heating_demand_follows_season_and_insulation`, `sewage_overflow_pollutes_ground_field`.
-- [ ] **Step 2:** Run; expect failures.
-- [ ] **Step 3: Implement** network flow generalizing water apportionment to four utilities, edge capacities and losses, load-shedding priorities, connection state per building, heating plants and demand, sewage→ground/water pollution fields.
-- [ ] **Step 4:** Gate; futures re-recorded deliberately.
-- [ ] **Step 5:** Docs; UTL rows reconciled. Commit.
+- [x] **Step 1: Failing tests** — `building_beyond_line_capacity_loses_supply`, `hospital_keeps_power_when_homes_shed`, `prolonged_outage_creates_abandonment_pressure`, `heating_demand_follows_season_and_insulation`, `sewage_overflow_pollutes_ground_field`.
+- [x] **Step 2:** Run; expect failures.
+- [x] **Step 3: Implement** network flow generalizing water apportionment to four utilities, edge capacities and losses, load-shedding priorities, connection state per building, heating plants and demand, sewage→ground/water pollution fields.
+- [x] **Step 4:** Gate; futures re-recorded deliberately.
+- [x] **Step 5:** Docs; UTL rows reconciled. Commit.
 
 This phase began before Phase 4 was finished. It needs buildings and streets, but nothing of households. It comes in slices:
 
@@ -186,6 +186,8 @@ This phase began before Phase 4 was finished. It needs buildings and streets, bu
 - **Second slice:** pipes and sewers with capacities, and dirty ground where sewage overflows. See [Pipes, sewers and dirty ground](../../UTL11_PIPES.md).
 - **Third slice:** heating by season and by the age of walls, heating plants, and cold homes in blackouts. See [Heating](../../UTL11_HEATING.md).
 - **Fourth slice:** the prices of the whole city no longer follow one ratio of power and water. Each lot has its own.
+
+**Done (2026-12-29).** The tests have other names than in step 1. What homes, shops and factories get on average still decides how many people and firms come to the city, as an average of what each building gets.
 
 **Acceptance:** Utility failure is local and legible (inspector shows why this building is dark); no citywide utility ratio remains as a decision input.
 
