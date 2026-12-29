@@ -12,7 +12,7 @@ use crate::congestion::{Congestion, TrafficReport};
 use crate::junctions::{Junctions, Queued};
 use crate::network::Network;
 use crate::obstructions::Effect;
-use crate::planner::{Mover, Plan, Planner, Start};
+use crate::planner::{Mover, Plan, Planner, STREETS_FORESEEN, Start};
 use crate::records::given_number;
 
 const TOLERANCE: f64 = 1e-9;
@@ -115,8 +115,12 @@ impl Vehicle {
 
     /// The carriageways after the one it is on.
     fn ahead(&self, network: &Network) -> Vec<usize> {
+        self.streets_ahead(network).collect()
+    }
+
+    fn streets_ahead(&self, network: &Network) -> impl Iterator<Item = usize> {
         let cells = self.cells[self.at + 1..].windows(2);
-        cells.map(|cells| way(network, cells)).collect()
+        cells.map(|cells| way(network, cells))
     }
 
     /// Goes another way after the street it is on.
@@ -532,11 +536,12 @@ impl Traffic {
                 return (start, Plan::default());
             }
             let weight = vehicle.trip.weight;
-            let (ahead, mover) = (vehicle.ahead(network), Mover::car(weight));
+            let mover = Mover::car(weight);
             let plan = if is_whole(vehicle) {
-                planner.follow(start, &ahead, mover)
+                planner.follow(start, &vehicle.ahead(network), mover)
             } else {
-                planner.foresee(start, &ahead, mover)
+                let soon = vehicle.streets_ahead(network).take(STREETS_FORESEEN);
+                planner.foresee(start, &soon.collect::<Vec<_>>(), mover)
             };
             planner.add(&plan, weight);
             (start, plan)

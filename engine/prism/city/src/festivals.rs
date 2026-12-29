@@ -325,7 +325,8 @@ mod tests {
         };
         assert!(on_foot(&city) > 0 || cars(&city) > cars(&other));
         // Reports are about everyday trips.
-        assert_eq!(city.travel_report(), other.travel_report());
+        let ways = |city: &City| city.travel_report().of_residents();
+        assert_eq!(ways(&city), ways(&other));
     }
 
     #[test]

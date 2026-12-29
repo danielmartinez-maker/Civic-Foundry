@@ -263,6 +263,10 @@ mod tests {
     fn players_see_what_the_rules_would_allow_instead() {
         let (mut city, _) = old_town();
         let homes = protectable(&city, ZoneKind::Residential);
+        // Where people hardly get anywhere, homes stay small.
+        for &home in &homes {
+            city.travel.reached_mut().note([home; 2], 500.0, 0.0);
+        }
         let quiet = homes.iter().find(|&&it| city.larger_allowed(it).is_none());
         let quiet = *quiet.unwrap();
         allow_more(&mut city);

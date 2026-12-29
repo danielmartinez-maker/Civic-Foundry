@@ -176,6 +176,7 @@ Current milestone status:
 - Heat: **heating plants** — buildings need heat in winter, old walls let more out, and blackouts make people cold. See [Heating](docs/UTL11_HEATING.md).
 - Transport: **journeys to real places** — people travel to their own workplace, school and nearby shops, choose among ways that suit them, and each car needs a parking place. See [Journeys to real places](docs/TRN08_JOURNEYS.md).
 - Transport: **full streets and tunnels** — full streets hold others back, trucks queue like cars, metro lines need tunnels, and lines and stops can be removed. See [Full streets, tunnels and lines that end](docs/TRN08_STREETS.md).
+- Transport: **access by place** — journeys count where they begin and end, people walk to stops, and nobody waits for a bus forever. See [How good journeys are, place by place](docs/TRN08_ACCESS.md).
 - Water: **pipes, sewers and dirty ground** — pipes carry only so much, and sewage that overflows makes the ground dirty and runs into rivers. See [Pipes, sewers and dirty ground](docs/UTL11_PIPES.md).
 - Land: **noise, neighbors and sales nearby** — loud streets and abandoned buildings make land cheaper, and it follows what people paid for homes. See [Noise, neighbors and sales nearby](docs/URB06_SURROUNDINGS.md).
 - Visitors: **advertising for the city** — people outside hear what the city is known for, and more of them come. See [Advertising](docs/IDN03_ADVERTISING.md).

@@ -126,8 +126,7 @@ mod tests {
         }
     }
 
-    /// The town in its third year with little that anyone did for it and high taxes, when
-    /// people begin to march.
+    /// The town with little that anyone did for it and high taxes, when people begin to march.
     fn marching() -> City {
         let mut city = City::living().ok().unwrap();
         let rates = ByZone {
@@ -136,7 +135,6 @@ mod tests {
             industrial: 0.25,
         };
         city.set_taxes(rates).unwrap();
-        run(&mut city, 1_200);
         while city.protests().march().is_none() {
             assert!(city.tick < 2_400, "nobody marches");
             city.step().unwrap();

@@ -66,6 +66,7 @@ use crate::property::{
 };
 use crate::protests::SavedProtests;
 use crate::public_homes::SavedPublicHomes;
+use crate::reached::SavedReached;
 use crate::reconstruction::SavedReconstruction;
 use crate::referendums::SavedReferendum;
 use crate::rent_assistance::SavedRentAssistance;
@@ -362,6 +363,9 @@ pub struct SavedCity {
     /// Absent if nobody measured yet how near everything is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nearness: Option<SavedNearness>,
+    /// Absent if nobody has traveled since this is kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reached: Option<SavedReached>,
     /// Absent if the city has no deadlines for permits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deadlines: Option<SavedDeadlines>,
@@ -1751,6 +1755,7 @@ pub struct ImportedCity {
     pub credit_history: Option<SavedCreditHistory>,
     pub advertising: Option<SavedAdvertising>,
     pub nearness: Option<SavedNearness>,
+    pub reached: Option<SavedReached>,
     pub deadlines: Option<SavedDeadlines>,
     pub family_allowance: Option<SavedFamilyAllowance>,
     pub groundwater: Option<SavedGroundwater>,
@@ -2117,6 +2122,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         credit_history: save.credit_history,
         advertising: save.advertising,
         nearness: save.nearness,
+        reached: save.reached,
         deadlines: save.deadlines,
         family_allowance: save.family_allowance,
         groundwater: save.groundwater,
