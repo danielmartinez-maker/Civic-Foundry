@@ -127,11 +127,11 @@ What was measured is in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
 
 **Goal:** Accessibility, land value, and environmental fields drive local decisions; buildings level and abandon; all districts and mixed-use are reachable.
 
-- [ ] **Step 1: Failing tests** — `identical_neighborhoods_at_different_accessibility_diverge`, `land_value_tracks_transaction_prices_where_they_exist`, `building_levels_up_with_occupancy_and_access`, `neglected_building_is_abandoned_then_reoccupied_at_lower_price`, `mixed_use_builds_under_mixed_use_district`, `rci_demand_equals_measured_unmet_need`.
-- [ ] **Step 2:** Run; expect failures.
-- [ ] **Step 3: Implement** field system (dirty-tile incremental diffusion, budgeted), accessibility by mode/purpose, land-value field with transaction calibration, environmental fields (air/noise/ground/water) persistent, local intensity caps, leveling/abandonment, district painting for all six districts, demand as measurement.
-- [ ] **Step 4:** Gate; futures re-recorded deliberately.
-- [ ] **Step 5:** Docs; URB rows reconciled. Commit.
+- [x] **Step 1: Failing tests** — `identical_neighborhoods_at_different_accessibility_diverge`, `land_value_tracks_transaction_prices_where_they_exist`, `building_levels_up_with_occupancy_and_access`, `neglected_building_is_abandoned_then_reoccupied_at_lower_price`, `mixed_use_builds_under_mixed_use_district`, `rci_demand_equals_measured_unmet_need`.
+- [x] **Step 2:** Run; expect failures.
+- [x] **Step 3: Implement** field system (dirty-tile incremental diffusion, budgeted), accessibility by mode/purpose, land-value field with transaction calibration, environmental fields (air/noise/ground/water) persistent, local intensity caps, leveling/abandonment, district painting for all six districts, demand as measurement.
+- [x] **Step 4:** Gate; futures re-recorded deliberately.
+- [x] **Step 5:** Docs; URB rows reconciled. Commit.
 
 **Acceptance:** Review Focus 4; global scalars (`person_accessibility` et al.) deleted as decision inputs (grep-proven), retained only as panel summaries if at all.
 
@@ -151,6 +151,8 @@ What was measured is in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
   - Demand as measured need, and `MU4` and `MU8`, go to Phase 9. Shops and factories get real customers and orders there, and households and firms can share a building once Phase 4 is done. Until then demand stays the score that it was, and decides how much is built in the whole city but not where.
   - `person_accessibility` and `freight_accessibility` still say how good journeys are in the whole city, and are the base that nearness changes. Phase 5 measures journeys by place and replaces them.
   - Dirt in the ground and in water goes to Phase 8.
+
+**Done (2026-12-29)** with the differences above.
 
 ### Phase 7 — CIV-06: Capacity-conserving services, deathcare, secondary education
 
