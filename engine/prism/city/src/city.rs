@@ -1959,7 +1959,7 @@ impl City {
     fn rate_utilities(&mut self, consumers: &[Consumer]) -> WaterPass {
         let rating = rate(
             &self.utilities,
-            &self.road_groups,
+            (&self.roads, &self.road_groups),
             consumers,
             self.tick,
             self.skies(),
@@ -1973,7 +1973,7 @@ impl City {
             water: rating.water,
             buildings: buildings.collect(),
         };
-        self.remember_stations(rating.stations);
+        self.remember_stations(rating.stations, rating.lines);
         let water = self.plan_water(consumers);
         self.apply_water_rating(&water);
         water

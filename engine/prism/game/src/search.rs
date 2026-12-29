@@ -568,7 +568,7 @@ const PANELS: [(&str, &str, Option<&str>, &str); 89] = [
 ];
 
 /// The title as the page has it, the kind of layer, the name of the view and other words.
-const LAYERS: [(&str, Layer, &str, &str); 48] = [
+const LAYERS: [(&str, Layer, &str, &str); 49] = [
     (
         "Congestion",
         Layer::Traffic,
@@ -610,6 +610,12 @@ const LAYERS: [(&str, Layer, &str, &str); 48] = [
         Layer::Service,
         "air",
         "pollution smog wind factories",
+    ),
+    (
+        "Power lines",
+        Layer::Service,
+        "power-lines",
+        "electricity grid load blackout full",
     ),
     (
         "Earthquake risk",

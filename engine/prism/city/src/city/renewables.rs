@@ -169,6 +169,8 @@ mod tests {
         run(&mut mixed, 50);
         let own = mixed.own_clean_power();
         assert!(own > 0.0);
+        // How much gets lost on the way changed since the end of the month.
+        mixed.settle_carbon();
         let emitted = mixed.carbon.last_month().unwrap().power;
         let rest = mixed.supply.power.served - own;
         assert!((emitted - 0.5 * rest).abs() < 1e-9, "{emitted} {rest}");

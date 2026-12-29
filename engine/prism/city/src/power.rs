@@ -7,9 +7,12 @@ use prism_domain::compat::city_save::SupplyTotals;
 use prism_domain::js_math::{round, total};
 
 use crate::batteries;
+use crate::lines::{Feed, Load, carry};
 use crate::renewables::Skies;
 use crate::road_groups::{RoadGroups, largest};
+use crate::roads::Roads;
 use crate::utilities::{Consumer, Utilities, Utility, UtilityKind, WATER_CAPACITY};
+use crate::zones::ZoneKind;
 
 /// Each station needs maintenance once in this many ticks.
 const MAINTENANCE_CYCLE: u64 = 2_400;
@@ -23,6 +26,30 @@ pub struct Rating {
     pub buildings: Vec<BuildingRating>,
     /// In order of their names.
     pub stations: Vec<Station>,
+    pub lines: PowerLines,
+}
+
+/// What the lines along the streets did in one pass.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct PowerLines {
+    /// How full they are, from 0 to 1, by cell. Only where something flows.
+    pub used: Vec<(usize, f64)>,
+    /// What gets lost on the way.
+    pub lost: f64,
+    /// Cells of buildings that get less because a line on the way is full, in order.
+    pub cut: Vec<usize>,
+}
+
+/// How many kinds of buildings there are, by how long they keep power when it is short.
+const RANKS: usize = 3;
+
+/// Homes come before shops, and shops before factories.
+fn rank(zone: ZoneKind) -> usize {
+    match zone {
+        ZoneKind::Residential => 0,
+        ZoneKind::Commercial => 1,
+        ZoneKind::Industrial => 2,
+    }
 }
 
 /// Which part of its demand a building gets.
@@ -84,7 +111,7 @@ impl Station {
 /// `consumers` are row by row, because the order of adding up matters.
 pub fn rate(
     utilities: &Utilities,
-    groups: &RoadGroups,
+    (roads, groups): (&Roads, &RoadGroups),
     consumers: &[Consumer],
     tick: u64,
     skies: Skies,
@@ -111,9 +138,10 @@ pub fn rate(
         .iter()
         .map(|consumer| {
             let beside = groups.beside(consumer.cell);
+            let rank = rank(consumer.definition.zone);
             (
-                power.connect(&beside, consumer.power_demand),
-                water.connect(&beside, consumer.water_demand as f64),
+                power.connect(&beside, consumer.power_demand, rank),
+                water.connect(&beside, consumer.water_demand as f64, 0),
             )
         })
         .collect();
@@ -130,6 +158,22 @@ pub fn rate(
             }
         }
     }
+    let loads: Vec<_> = consumers
+        .iter()
+        .zip(&links)
+        .map(|(consumer, links)| {
+            let rank = rank(consumer.definition.zone);
+            Load {
+                cell: consumer.cell,
+                group: links.0,
+                units: consumer.power_demand * power.ratio(links.0, rank),
+                rank,
+            }
+        })
+        .collect();
+    let carried = carry(roads, groups, &feeds(&stations, groups), &loads);
+    power.deliver(&loads, &carried.shares, &carried.lost);
+
     for (station, row) in &mut stations {
         if let Some(&group) = groups.beside(station.cell).first() {
             power.use_station(group, row, station.source.is_clean());
@@ -141,11 +185,14 @@ pub fn rate(
     let buildings = consumers
         .iter()
         .zip(links)
-        .map(|(consumer, links)| {
+        .zip(&carried.shares)
+        .map(|((consumer, links), share)| {
+            let rank = rank(consumer.definition.zone);
+            let left = links.0.map_or(0.0, |group| power.after_losses[group]);
             let rating = BuildingRating {
                 cell: consumer.cell,
-                power: power.ratio(links.0),
-                water: water.ratio(links.1),
+                power: power.ratio(links.0, rank) * share * left,
+                water: water.ratio(links.1, 0),
             };
             served[0] += consumer.power_demand * rating.power;
             served[1] += consumer.water_demand as f64 * rating.water;
@@ -155,6 +202,16 @@ pub fn rate(
     Rating {
         power: power.totals(served[0]),
         water: water.totals(served[1]),
+        lines: PowerLines {
+            used: carried.used,
+            lost: total(carried.lost.iter().copied()),
+            cut: loads
+                .iter()
+                .zip(&carried.shares)
+                .filter(|(load, share)| load.units > 0.0 && **share < 1.0)
+                .map(|(load, _)| load.cell)
+                .collect(),
+        },
         buildings,
         stations: stations.into_iter().map(|(_, row)| row).collect(),
     }
@@ -269,6 +326,29 @@ fn share_spare_power(
     }
 }
 
+/// Where stations put power into the lines: at home what they do not send away.
+fn feeds(stations: &[(&Utility, Station)], groups: &RoadGroups) -> Vec<Feed> {
+    let mut feeds = Vec::new();
+    for (station, row) in stations {
+        let beside = groups.beside(station.cell);
+        let Some((&home, others)) = beside.split_first() else {
+            continue;
+        };
+        let cell = station.cell;
+        feeds.push(Feed {
+            cell,
+            group: home,
+            units: row.capacity - row.backup,
+        });
+        feeds.extend(others.iter().map(|&group| Feed {
+            cell,
+            group,
+            units: row.backup,
+        }));
+    }
+    feeds
+}
+
 /// Lets the batteries of each group of roads take in what wind and sun give there and
 /// nobody needs. Batteries that can take more get more.
 fn charge(stations: &mut [(&Utility, Station)], groups: &RoadGroups, count: usize) {
@@ -302,6 +382,12 @@ struct Network {
     /// The part of it that batteries can give.
     batteries: Vec<f64>,
     demand: Vec<f64>,
+    /// The part of the demand from buildings of each rank.
+    by_rank: Vec<[f64; RANKS]>,
+    /// What stations have to give for their own group, with what lines lose.
+    drawn: Vec<f64>,
+    /// The share that is left of what arrives, where stations cannot make up for losses.
+    after_losses: Vec<f64>,
     /// The parts of wind and sun, batteries and gas that go elsewhere.
     exported: Vec<[f64; 3]>,
     /// Hundredths from elsewhere.
@@ -318,6 +404,9 @@ impl Network {
             clean: zeros.clone(),
             batteries: zeros.clone(),
             demand: zeros.clone(),
+            by_rank: vec![[0.0; RANKS]; groups.count()],
+            drawn: zeros.clone(),
+            after_losses: vec![1.0; groups.count()],
             backup: zeros,
             exported: vec![[0.0; 3]; groups.count()],
             total_demand: 0.0,
@@ -325,11 +414,33 @@ impl Network {
     }
 
     /// Joins a building to the group beside it that has the most.
-    fn connect(&mut self, beside: &[usize], demand: f64) -> Option<usize> {
+    fn connect(&mut self, beside: &[usize], demand: f64, rank: usize) -> Option<usize> {
         self.total_demand += demand;
         let group = largest(beside, &self.capacity)?;
         self.demand[group] += demand;
+        self.by_rank[group][rank] += demand;
         Some(group)
+    }
+
+    /// Finds out what stations have to give so that the shares of all loads arrive, and
+    /// how much less does where they do not have as much.
+    fn deliver(&mut self, loads: &[Load], shares: &[f64], lost: &[f64]) {
+        let mut arrives = vec![0.0; self.demand.len()];
+        for (load, share) in loads.iter().zip(shares) {
+            if let Some(group) = load.group {
+                arrives[group] += load.units * share;
+            }
+        }
+        for (group, arrives) in arrives.into_iter().enumerate() {
+            let backup = self.backup[group] / 100.0;
+            let sent: f64 = self.exported[group].iter().sum();
+            let supply = self.capacity[group] - sent + backup;
+            let needed = arrives + lost[group];
+            if needed > supply && arrives > 0.0 {
+                self.after_losses[group] = f64::max(0.0, supply - lost[group]) / arrives;
+            }
+            self.drawn[group] = f64::max(0.0, needed.min(supply) - backup);
+        }
     }
 
     /// Finds out how much a station gives. Wind and sun go first, then batteries, then gas,
@@ -355,7 +466,7 @@ impl Network {
             }
         };
         let exported = self.exported[group];
-        let demand = self.demand[group];
+        let demand = self.drawn[group];
         let clean = left(self.clean[group], exported[0]);
         let stored = left(self.batteries[group], exported[1]);
         let sent = station.sent(is_clean);
@@ -381,13 +492,21 @@ impl Network {
         };
     }
 
-    fn ratio(&self, group: Option<usize>) -> f64 {
+    /// Which part of its demand a building gets before lines are full. Those with a lower
+    /// rank go first.
+    fn ratio(&self, group: Option<usize>, rank: usize) -> f64 {
         match group {
             None => 0.0,
             Some(group) if self.demand[group] == 0.0 => 1.0,
             Some(group) => {
                 let supply = self.capacity[group] + self.backup[group] / 100.0;
-                f64::min(1.0, supply / self.demand[group])
+                let demands = &self.by_rank[group];
+                let left = supply - demands[..rank].iter().sum::<f64>();
+                if demands[rank] == 0.0 {
+                    f64::from(u8::from(left > 0.0))
+                } else {
+                    (left / demands[rank]).clamp(0.0, 1.0)
+                }
             }
         }
     }
@@ -470,7 +589,7 @@ mod dec26_audit_power {
                 .chain(4 * width + 1..4 * width + 11)
                 .map(load)
                 .collect();
-            let rated = rate(&utilities, &groups, &consumers, 10, skies);
+            let rated = rate(&utilities, (&roads, &groups), &consumers, 10, skies);
             let made: f64 = rated.stations.iter().map(|s| s.load * s.capacity).sum();
             assert!(rated.stations[0].backup > 0.0);
             assert!(
@@ -482,7 +601,7 @@ mod dec26_audit_power {
             for station in &rated.stations {
                 assert!(station.capacity * station.load + 1e-9 >= station.backup);
             }
-            assert!((rated.power.served - made).abs() < 0.01);
+            assert!((rated.power.served + rated.lines.lost - made).abs() < 0.01);
             for station in &rated.stations {
                 let fresh = station.capacity * station.load - station.drawn;
                 assert!((0.0..=station.battery).contains(&station.drawn));
@@ -492,5 +611,69 @@ mod dec26_audit_power {
                 assert!(station.surplus == 0.0 || (fresh + station.surplus - made).abs() < 1e-9);
             }
         }
+    }
+
+    /// One street of a kind with a station at its west end, and a building of each of
+    /// these kinds and demands along it.
+    fn street(kind: RoadKind, stations: usize, buildings: &[(ZoneKind, f64)]) -> Rating {
+        let width = 64;
+        let grid = Grid { width, height: 5 };
+        let cells = (0..width * 5).map(|at| (at / width == 2).then_some(kind));
+        let roads = Roads::from_cells(cells.collect());
+        let groups = RoadGroups::build(&roads, grid);
+        let saved = SavedUtilities {
+            facilities: vec![],
+            next_id: 1,
+            isolated_plants: vec![],
+            stored_water: None,
+            queued_sewage: None,
+            condition: vec![],
+        };
+        let mut utilities = Utilities::load(saved, &grid, 1).unwrap();
+        for at in 0..stations {
+            utilities.add(UtilityKind::Power, 3 * width + at);
+        }
+        let consumers: Vec<_> = buildings
+            .iter()
+            .enumerate()
+            .map(|(at, &(zone, power_demand))| Consumer {
+                cell: width + 5 + at,
+                definition: DEFINITIONS.iter().find(|it| it.zone == zone).unwrap(),
+                power_demand,
+                water_demand: 1,
+            })
+            .collect();
+        let skies = Skies::at(7, 10);
+        rate(&utilities, (&roads, &groups), &consumers, 10, skies)
+    }
+
+    #[test]
+    fn homes_keep_power_when_factories_have_to_do_without() {
+        let (factory, home) = ((ZoneKind::Industrial, 90.0), (ZoneKind::Residential, 90.0));
+        // One station of 180, for three times 90.
+        let short = [factory, factory, home];
+        let rated = street(RoadKind::Local, 1, &short);
+        let power: Vec<_> = rated.buildings.iter().map(|it| it.power).collect();
+        assert!(power[2] > 0.99, "{power:?}");
+        assert!(power[0] < 0.51 && power[0] == power[1], "{power:?}");
+        assert!(rated.lines.cut.is_empty(), "no line is full");
+        let served = rated.power.served + rated.lines.lost;
+        assert!((served - 180.0).abs() < 0.05, "{served}");
+    }
+
+    #[test]
+    fn a_wider_street_ends_a_blackout_behind_a_full_line() {
+        let homes = [(ZoneKind::Residential, 60.0); 10];
+        let rated = street(RoadKind::Local, 5, &homes);
+        assert!(rated.power.production > rated.power.demand);
+        assert!(rated.power.served <= 360.0);
+        assert!(!rated.lines.cut.is_empty());
+        for building in &rated.buildings {
+            let is_cut = rated.lines.cut.contains(&building.cell);
+            assert_eq!(is_cut, building.power < 1.0);
+        }
+        let rated = street(RoadKind::Collector, 5, &homes);
+        assert!((rated.power.service_ratio - 1.0).abs() < 1e-9);
+        assert!(rated.lines.cut.is_empty() && rated.lines.lost > 0.0);
     }
 }

@@ -174,6 +174,10 @@ What was measured is in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
 - [ ] **Step 4:** Gate; futures re-recorded deliberately.
 - [ ] **Step 5:** Docs; UTL rows reconciled. Commit.
 
+This phase began before Phase 4 was finished. It needs buildings and streets, but nothing of households. It comes in slices:
+
+- **First slice:** power flows in lines along the streets, with capacities, losses and an order of who comes first. See [Power lines](../../UTL11_POWER_LINES.md).
+
 **Acceptance:** Utility failure is local and legible (inspector shows why this building is dark); no citywide utility ratio remains as a decision input.
 
 ### Phase 9 — ECO-08: Reconciled economy and dynamic prices

@@ -36,6 +36,8 @@ pub enum ServiceView {
     Condition,
     /// How dirty the air is.
     Air,
+    /// How full the power lines along the streets are, and who gets less because of it.
+    PowerLines,
 }
 
 /// How many waste depots the legend describes.
@@ -64,6 +66,7 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
         ServiceView::Earthquakes => return earthquakes(city),
         ServiceView::Condition => return condition(city),
         ServiceView::Air => return air(city),
+        ServiceView::PowerLines => return power_lines(city),
     };
     let sites = city.sites();
     let marks = sites.iter().map(|site| {
@@ -83,7 +86,8 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
             | ServiceView::Floods
             | ServiceView::Earthquakes
             | ServiceView::Condition
-            | ServiceView::Air => it.combined,
+            | ServiceView::Air
+            | ServiceView::PowerLines => it.combined,
         });
         Mark::share(site.cell, quality)
     });
@@ -271,6 +275,26 @@ fn air(city: &City) -> Overlay {
     }
 }
 
+/// Streets by the room that is left in their power lines, and buildings that get less
+/// because a line is full.
+fn power_lines(city: &City) -> Overlay {
+    let lines = city.power_lines();
+    let streets = lines.used.iter().map(|&(cell, used)| Mark {
+        value: known_share(1.0 - used),
+        ..Mark::share(cell, used)
+    });
+    let cut = lines.cut.iter();
+    let cut = cut.map(|&cell| Mark::share(cell, city.supplied(cell).0));
+    Overlay {
+        legend: format!(
+            "Power lines along streets: 0% empty → 100% full. {} buildings get less power because a line on the way is full. Wider streets carry more. {} units get lost on the way.",
+            lines.cut.len(),
+            whole(lines.lost)
+        ),
+        marks: streets.chain(cut).collect(),
+    }
+}
+
 /// Waste with up to two digits after the point.
 fn units(waste: f64) -> String {
     if waste > 0.0 && waste < 0.01 {
@@ -348,5 +372,31 @@ fn landfills(city: &City) -> Overlay {
             described.join(" ")
         ),
         marks,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn power_lines_show_how_full_they_are() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..10 {
+            city.step().unwrap();
+        }
+        let shown = overlay(&city, ServiceView::PowerLines);
+        assert!(!shown.marks.is_empty());
+        assert!(
+            shown.legend.contains("0 buildings get less"),
+            "{}",
+            shown.legend
+        );
+        for mark in &shown.marks {
+            let Place::Cell(cell) = mark.place else {
+                panic!("lines are along streets");
+            };
+            assert!(city.roads().cells()[cell].is_some());
+        }
     }
 }
