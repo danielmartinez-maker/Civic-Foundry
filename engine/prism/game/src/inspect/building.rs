@@ -22,7 +22,13 @@ pub fn building(city: &City, cell: usize) -> Inspection {
     let definition = building.definition;
     let zone = definition.zone;
     let is_used = building.status == LotBuildingStatus::Occupied;
-    let status = if is_used { "occupied" } else { "construction" };
+    let status = if !is_used {
+        "construction"
+    } else if city.abandoned().contains(&cell) {
+        "abandoned: nobody wanted it for years, and its owner gave it up"
+    } else {
+        "occupied"
+    };
 
     let mut lines = vec![format!("Status: {status}")];
     lines.extend(public_homes::owner(city, cell));

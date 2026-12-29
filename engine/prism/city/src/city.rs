@@ -158,6 +158,7 @@ pub use passes::{PlantView, SourceShare, Waterworks};
 pub use saving::watershed_name;
 use saving::{MapOrigin, Papers};
 
+pub mod abandonment;
 mod advertising;
 pub mod air;
 mod appeals;

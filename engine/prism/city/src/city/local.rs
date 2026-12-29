@@ -106,6 +106,7 @@ impl City {
     /// get around in the whole city.
     pub(super) fn localities(&self, everywhere: f64) -> HashMap<usize, Locality> {
         let (around, usual) = (self.around(), self.usual_nearness());
+        let abandoned = self.abandoned();
         let on_lots = self.buildings.on_lots().iter();
         let places = on_lots.filter(|it| it.1.definition.zone != ZoneKind::Residential);
         places
@@ -116,6 +117,7 @@ impl City {
                     // All services matter to those who work there, as they do to those who live nearby.
                     service_ratio: self.services_at(cell, ZoneKind::Industrial, &around),
                     accessibility: self.way_there(lot, everywhere, &usual),
+                    is_usable: abandoned.binary_search(&cell).is_err(),
                 };
                 Some((cell, locality))
             })

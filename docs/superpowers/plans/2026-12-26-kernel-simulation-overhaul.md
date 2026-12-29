@@ -141,6 +141,8 @@ What was measured is in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
 
 - **Third slice:** prices, projects and firms use the services, power and water measured at a place, and firms open where people can get to. Averages of the city are left for demand, for how many can go to work (Phase 4 changes that part) and for opinion. See [Services and supplies by place](../../URB06_LOCAL_CONDITIONS.md).
 
+- **Fourth slice:** owners give up empty buildings that nobody wants, and others take them over when they are cheap and in demand. There is no separate level of a building: renovation, replacement and rents by condition already do that, and now depend on the place. See [Abandoned buildings](../../URB06_ABANDONED.md).
+
 ### Phase 7 — CIV-06: Capacity-conserving services, deathcare, secondary education
 
 **Goal:** Coverage is assignment with decremented capacity; deathcare and high schools exist; fleet size is a player lever.

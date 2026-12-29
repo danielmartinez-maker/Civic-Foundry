@@ -709,6 +709,10 @@ The college in `Training` has a fee. `City` works out who still wants to come, a
 
 `City::services_at` and `City::supplies_at` in `engine/prism/city/src/city/local.rs` are how prices, projects and firms ask what a place gets. They own nothing: they read what services and utilities measured. See [Services and supplies by place](URB06_LOCAL_CONDITIONS.md).
 
+## Abandoned buildings (URB-06)
+
+`City::run_land_market` sets and clears the status `Abandoned` of a building, and `City::abandoned` lists those buildings. Homes and firms only read it. See [Abandoned buildings](URB06_ABANDONED.md).
+
 ## Early warning of the flu (HLT-06)
 
 `Flu` in `engine/prism/city/src/flu.rs` also owns whether a laboratory looks for the flu. See [Early warning](HLT06_EARLY_WARNING.md).

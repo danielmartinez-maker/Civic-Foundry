@@ -102,6 +102,8 @@ pub struct Locality {
     pub service_ratio: f64,
     /// How well people get there, from 0 to 1.
     pub accessibility: f64,
+    /// Whether a firm can open there. Nobody opens one in an abandoned building.
+    pub is_usable: bool,
 }
 
 /// The city around the firms.
@@ -820,6 +822,10 @@ impl Economy {
             if !groups.iter().any(|group| connected.contains(group)) {
                 continue;
             }
+            let locality = locality_of(firm.cell, input, around);
+            if !locality.is_usable {
+                continue;
+            }
             let idle_now = without_work.get_or_insert_with(|| {
                 let workers = workers.get_or_insert_with(|| workers_of(input, around));
                 idle(self.firms.values(), workers, |firm| {
@@ -838,7 +844,6 @@ impl Economy {
                 f64::max(cluster, around.specialties.of(sector))
             };
             let (sector, chance) = opportunity(firm, firms, idle_now, around.population, cluster);
-            let locality = locality_of(firm.cell, input, around);
             let climate = Climate {
                 utility_ratio: locality.utility_ratio,
                 accessibility: locality.accessibility,
@@ -1407,6 +1412,7 @@ fn locality_of(cell: usize, input: &EconomyInput, around: &Surroundings) -> Loca
         utility_ratio: input.utility_ratio,
         service_ratio: input.service_ratio,
         accessibility: input.person_accessibility,
+        is_usable: true,
     })
 }
 
