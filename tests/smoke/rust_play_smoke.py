@@ -682,7 +682,7 @@ def check_keys() -> None:
                 assert not low_contrast(page, *limits)
                 listed = page.get_by_test_id("key-list")
                 assert listed.evaluate("it => it.scrollWidth <= it.clientWidth"), percent
-                expect(listed.locator("dt")).to_have_count(61)
+                expect(listed.locator("dt")).to_have_count(64)
                 expect(page.get_by_test_id("close-keys")).to_be_in_viewport()
                 page.keyboard.press("r")
                 assert game.state()["tool"] == "inspect", "keys for the map work in the list"
