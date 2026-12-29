@@ -7,23 +7,29 @@ use prism_domain::travel::SavedTravel;
 use super::{City, Streets, sites};
 use crate::planner::Planner;
 use crate::travel::{
-    Demand, Gathering, People, Places, Scene, StreetJourney, Travel, TravelReport,
+    Demand, Gathering, Leaving, People, Places, Scene, StreetJourney, Travel, TravelReport,
 };
 use crate::zones::ZoneKind;
 
+/// How often some of those who drive cars look for a better way, which is when others leave.
+const TICKS_PER_LOOK: u64 = 10;
+/// The same for trucks and crews, who all look then.
+const TICKS_PER_FLEET_LOOK: u64 = 20;
+const FLEET_LOOKS_AT: u64 = 5;
+
 impl City {
-    /// Moves the clock to a tick, then runs transit, and lets people travel every hundred
-    /// ticks.
+    /// Moves the clock to a tick, then runs transit, and lets those travel who leave now.
+    /// Some of those who drive look for a better way then.
     pub fn step_travel(&mut self, tick: u64) {
         self.step_transit(tick);
         self.travel.advance(tick);
-        if Travel::is_due(tick) {
-            self.send_travelers();
+        if let Some(leaving) = Travel::leaving(tick) {
+            self.send_travelers(leaving);
         }
         self.travel_report = self.travel.report(&self.transit, |_| true);
     }
 
-    fn send_travelers(&mut self) {
+    fn send_travelers(&mut self, leaving: Leaving) {
         let car_costs = self.car_costs();
         let sites = sites(&self.buildings, self.world.terrain().grid.width);
         let cells = |is_wanted: fn(ZoneKind) -> bool| {
@@ -31,21 +37,30 @@ impl City {
             let sites = sites.filter(|site| is_wanted(site.definition.zone));
             sites.map(|site| site.cell).collect()
         };
-        let festival = self.festivals.held(self.tick).map(|it| Gathering {
+        let is_for_guests = leaving == Leaving::Guests;
+        let festival = self.festivals.held(self.tick).filter(|_| is_for_guests);
+        let festival = festival.map(|it| Gathering {
             cell: it.cell,
             people: self.festival_goers(it.cell, it.price),
         });
-        let game = self.match_at(self.tick).map(|it| Gathering {
+        let game = self.match_at(self.tick).filter(|_| is_for_guests);
+        let game = game.map(|it| Gathering {
             cell: it.cell(),
             people: self.match_goers(it.price()),
         });
-        let class = self.training.college().map(|it| Gathering {
+        let class = self.training.college().filter(|_| is_for_guests);
+        let class = class.map(|it| Gathering {
             cell: it.cell,
             people: self.students(it.course, it.places, it.tuition),
         });
         let (has_festival, has_match) = (festival.is_some(), game.is_some());
         let has_class = class.is_some();
-        let (wanted, visits): (Vec<_>, Vec<_>) = self.library_visits().into_iter().unzip();
+        let visits = if is_for_guests {
+            self.library_visits()
+        } else {
+            Vec::new()
+        };
+        let (wanted, visits): (Vec<_>, Vec<_>) = visits.into_iter().unzip();
         let libraries: Vec<_> = visits.iter().map(|it| it.cell).collect();
         let places = Places {
             homes: cells(|zone| zone == ZoneKind::Residential),
@@ -72,7 +87,18 @@ impl City {
         let tolls = self.tolls.prices(&self.network);
         let planner = Planner::new(&self.network, junctions, &effects, others, self.tick);
         let mut planner = planner.with_tolls(&tolls);
-        self.traffic.forecast(&mut planner, &self.network);
+        if is_for_guests {
+            self.traffic.forecast(&mut planner, &self.network);
+        } else {
+            // To foresee where all cars go takes long, so that is done once for both.
+            let look = self.tick / TICKS_PER_LOOK;
+            self.traffic.divert(&mut planner, &self.network, look);
+            if self.tick % TICKS_PER_FLEET_LOOK == FLEET_LOOKS_AT {
+                self.economy.divert_trucks(&planner, &self.network);
+                let responders = &mut self.field_services.responders;
+                responders.divert(&planner, &self.network);
+            }
+        }
         let scene = Scene {
             groups: &self.road_groups,
             streets: Streets {
@@ -92,7 +118,12 @@ impl City {
             tolls: &tolls,
         };
         let demand = Demand::of(&self.residents, &self.households);
-        let arrived = self.travel.run(self.tick, &places, &demand, people, scene);
+        let arrived = self
+            .travel
+            .run((self.tick, leaving), &places, &demand, people, scene);
+        if !is_for_guests {
+            return;
+        }
         let mut arrived = arrived.into_iter();
         if has_festival {
             self.end_festival(arrived.next().unwrap_or(0.0));

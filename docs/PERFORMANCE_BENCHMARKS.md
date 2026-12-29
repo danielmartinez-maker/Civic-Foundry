@@ -44,5 +44,16 @@ Two things were tried and left out:
 - **Leaving out streets that are too far from the end on empty roads.** It did not help, because in full streets the limit of a search is far above that.
 - **Fifteen small looks for better ways instead of three large ones.** The largest of these ticks fell from about 220 to 90 ms, but 500 ticks took 18.3 instead of about 13 s, as each look first has to foresee where all cars go. Ticks run on a thread of their own, so the time of all ticks matters more here.
 
+Later that day, homes stopped sending out all travelers in the same tick. A tenth of them leave every ten ticks, together with the drivers who look for a better way, so that where all cars go is foreseen once for both. Two runs each, one after the other:
+
+| 81 × 81 cells, 10,000 people | Tick | Round | Month | 500 ticks |
+| --- | --- | --- | --- | --- |
+| Before | 2.82 / 193.71 | 39.50 / 43.39 | 526.92 / 624.89 | 10.76 s |
+| Before, again | 2.76 / 194.67 | 38.74 / 43.66 | 534.99 / 613.96 | 10.76 s |
+| After | 3.07 / 143.85 | 38.91 / 44.36 | 338.97 / 376.77 | 12.23 s |
+| After, again | 2.88 / 143.90 | 39.21 / 43.70 | 341.04 / 373.85 | 12.14 s |
+
+The long ticks are shorter, but all together take 13% longer, as where cars go is foreseen 11 times in 100 ticks and not 6 times. What is left of a month is mostly the economy, with about 105 ms every other month, and a dozen systems with 15 to 30 ms each.
+
 The metropolis has no row: with 40,000 people it takes too long to measure in passing. Older results
 were for cities without people, so they cannot be compared.

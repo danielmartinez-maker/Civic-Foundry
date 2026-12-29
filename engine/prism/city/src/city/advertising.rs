@@ -33,6 +33,7 @@ impl City {
 mod tests {
     use super::*;
     use crate::city::CityError;
+    use crate::parks::ParkKind;
 
     fn pass(city: &mut City, ticks: u64) {
         for _ in 0..ticks {
@@ -47,6 +48,13 @@ mod tests {
     #[test]
     fn more_visitors_want_to_come_and_the_city_pays_for_it() {
         let mut city = City::living().ok().unwrap();
+        city.treasury.credit(1e6, "Test".to_owned());
+        // Something to see, as only whole visitors count.
+        let grid = city.world.terrain().grid;
+        let cells =
+            (0..grid.len()).map(|cell| ((cell % grid.width) as f64, (cell / grid.width) as f64));
+        let parks = cells.filter(|&(x, y)| city.place_park(ParkKind::Playground, x, y).is_ok());
+        assert_eq!(parks.take(6).count(), 6);
         let mut other = city.clone();
         city.advertise(Reach::Country);
         assert_eq!(city.interest(), other.interest());

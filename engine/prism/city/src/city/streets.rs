@@ -10,14 +10,8 @@ use crate::obstructions::{
     CrashMarker, Detour, Effect, Obstructions, Risks, WorkSite, WorksRefusal,
 };
 use crate::pavement::Resurfacing;
-use crate::planner::Planner;
 use crate::routing::StreetTime;
 use crate::storms::Storm;
-
-/// How often some of those who drive look for a better way, and when. They do so between two
-/// rounds of travelers, and not in a tick in which much else happens.
-const TICKS_PER_LOOK: u64 = 20;
-const LOOK_AT: u64 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResurfaceRefusal {
@@ -82,23 +76,6 @@ impl City {
         for crash in crashes {
             self.field_services.report_crash(crash, &sites, grid, tick);
         }
-    }
-
-    /// Lets everyone who drives and loses time look for a better way, now and then.
-    pub fn divert(&mut self, tick: u64) {
-        if tick % TICKS_PER_LOOK != LOOK_AT {
-            return;
-        }
-        let effects = self.obstructions.effects(&self.network, tick);
-        let others = self.other_loads();
-        let network = &self.network;
-        let tolls = self.tolls.prices(network);
-        let planner = Planner::new(network, &self.junctions, &effects, others, tick);
-        let mut planner = planner.with_tolls(&tolls);
-        self.traffic
-            .divert(&mut planner, network, tick / TICKS_PER_LOOK);
-        self.economy.divert_trucks(&planner, network);
-        self.field_services.responders.divert(&planner, network);
     }
 
     /// What everything but cars adds to the traffic on each carriageway.

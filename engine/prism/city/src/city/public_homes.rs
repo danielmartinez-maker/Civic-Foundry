@@ -160,8 +160,16 @@ mod tests {
         let mut homes = city.buildings().on_lots().iter();
         let home = homes.find(|(_, it)| it.definition.zone == ZoneKind::Residential);
         let lot = *home.unwrap().0;
-        city.tear_down(lot).unwrap();
-        (city, lot)
+        loop {
+            // In some months, too many of them find another home.
+            let mut without = city.clone();
+            without.tear_down(lot).unwrap();
+            if without.residents().homeless() > 5.0 {
+                return (without, lot);
+            }
+            months(&mut city, 1);
+            assert!(city.tick < 5_000, "all find another home");
+        }
     }
 
     /// The same with a small building of the city that opened months ago.

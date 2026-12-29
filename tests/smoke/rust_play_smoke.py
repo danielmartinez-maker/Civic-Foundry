@@ -1799,10 +1799,13 @@ def check_earthquakes() -> None:
         save = game.save()
         assert save["reconstruction"]["prepares"] is True
         assert 0 < len(save["reconstruction"]["strengthened"]) < 40
+        # The first earthquake of the town itself is weak, and may hurt nobody. That of this
+        # seed hurts about seven people.
+        save["seed"] = save["world"]["seed"] = 1915
         game.load(save)
         expect(page.get_by_test_id("safer-buildings")).to_have_value("safer")
 
-        for _ in range(400):
+        for _ in range(100):
             game.step(20)
             if "magnitude" in status.text_content():
                 break

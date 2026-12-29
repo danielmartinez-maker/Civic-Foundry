@@ -139,7 +139,7 @@ mod tests {
         let (art, mut count) = (Catalog::rich(), 0);
         let shelf = Shelf::new(&art);
         for mut city in towns() {
-            for _ in 0..40 {
+            for _ in 0..60 {
                 city.step().expect("a good tick");
             }
             let before = serde_json::to_string(&city.saved()).expect("JSON");
