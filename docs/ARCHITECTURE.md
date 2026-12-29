@@ -733,6 +733,10 @@ The college in `Training` has a fee. `City` works out who still wants to come, a
 
 `lines::carry` works out what the lines along streets carry, from the roads, the stations and what buildings need. It has no state. `power::rate` calls it in each power pass and turns the result into what each building gets, which `City::supply` owns. `City::power_lines` keeps what lines carried in the last pass for the map and the inspectors; nothing that happens in the city depends on it, and saves leave it out. See [Power lines](UTL11_POWER_LINES.md).
 
+## Pipes, sewers and dirty ground
+
+`Soil` in `engine/prism/city/src/soil.rs` owns how dirty the ground is. `City::pump` adds what `sewage::plan` could not collect, and a monthly system lets it fade and run downhill. Water plants, health, stress and land prices read it, through `Sources::with_soil` and `City::harm_at`. Pipes and sewers have no state: `water::plan` and `sewage::plan` ask `lines::carry` what gets through. See [Pipes, sewers and dirty ground](UTL11_PIPES.md).
+
 ## Early warning of the flu (HLT-06)
 
 `Flu` in `engine/prism/city/src/flu.rs` also owns whether a laboratory looks for the flu. See [Early warning](HLT06_EARLY_WARNING.md).

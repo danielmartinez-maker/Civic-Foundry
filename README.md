@@ -173,6 +173,7 @@ Current milestone status:
 - Land: **services and supplies by place** — homes, shops and factories depend on the services, power and water that they get themselves, and not on an average of the city. See [Services and supplies by place](docs/URB06_LOCAL_CONDITIONS.md).
 - Land: **abandoned buildings** — owners give up what nobody used for years, and somebody takes it over once it is cheap and in demand. See [Abandoned buildings](docs/URB06_ABANDONED.md).
 - Power: **lines along the streets** — lines carry only so much, services and homes come before shops and factories, and the game says why a building is dark. See [Power lines](docs/UTL11_POWER_LINES.md).
+- Water: **pipes, sewers and dirty ground** — pipes carry only so much, and sewage that overflows makes the ground dirty and runs into rivers. See [Pipes, sewers and dirty ground](docs/UTL11_PIPES.md).
 - Land: **noise, neighbors and sales nearby** — loud streets and abandoned buildings make land cheaper, and it follows what people paid for homes. See [Noise, neighbors and sales nearby](docs/URB06_SURROUNDINGS.md).
 - Visitors: **advertising for the city** — people outside hear what the city is known for, and more of them come. See [Advertising](docs/IDN03_ADVERTISING.md).
 - Region: **bargaining over grants** — ask for more money and do more for it, or take more time and get less. See [Bargaining](docs/POL07_BARGAINING.md).

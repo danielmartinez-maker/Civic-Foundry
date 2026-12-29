@@ -201,6 +201,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | School buses | `city/src/attendance.rs`, `city/src/coverage.rs`, `game/src/panels/attendance.rs` | None. Only this game has it; see [School buses](EDU06_SCHOOL_BUSES.md) |
 | Family doctors | `city/src/family_doctors.rs`, `city/src/city/family_doctors.rs`, `domain/src/family_doctors.rs`, `game/src/panels/family_doctors.rs` | None. Only this game has it; see [Family doctors](HLT01_FAMILY_DOCTORS.md) |
 | Promises before elections | `city/src/promises.rs`, `city/src/city/promises.rs`, `domain/src/promises.rs`, `game/src/panels/promises.rs` | None. Only this game has it; see [Promises before elections](POL08_PROMISES.md) |
+| Pipes, sewers and dirty ground | `city/src/lines.rs`, `city/src/soil.rs`, `domain/src/soil.rs`, `city/src/water.rs`, `city/src/sewage.rs` | None. Only this game has it; see [Pipes, sewers and dirty ground](UTL11_PIPES.md) |
 | Trees along streets | `city/src/street_trees.rs`, `city/src/city/street_trees.rs`, `domain/src/street_trees.rs`, `game/src/panels/street_trees.rs` | None. Only this game has it; see [Trees along streets](PUB01_STREET_TREES.md) |
 | Bad times in the region | `city/src/slumps.rs`, `city/src/city/slumps.rs`, `game/src/panels/slumps.rs` | None. Only this game has it; see [Bad times in the region](REG05_SLUMPS.md) |
 | Reserve fund | `city/src/reserve_fund.rs`, `city/src/city/reserve_fund.rs`, `domain/src/reserve_fund.rs`, `game/src/panels/reserve_fund.rs` | None. Only this game has it; see [Reserve fund](FIN02_RESERVE_FUND.md) |

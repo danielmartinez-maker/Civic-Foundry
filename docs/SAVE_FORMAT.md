@@ -192,6 +192,10 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 
 **Advertising.** `advertising` has where the city advertises, `reach` (`region` or `country`; absent for nowhere), and the share of people outside who have `heard` of it, 0 or from 0.001 to 1. Other numbers, or a field that says nothing, make a save invalid. See [Advertising](IDN03_ADVERTISING.md).
 
+<a id="soil"></a>
+
+**Dirty ground.** `soil` has the `cells` that sewage made dirty, row by row, each with `x`, `y` and `dirt`, which is above 0 and at most 1. It is absent if all ground is clean, as in saves from before. An empty list, cells off the map, out of order or named twice, or other numbers make a save invalid. See [Pipes, sewers and dirty ground](UTL11_PIPES.md).
+
 <a id="nearness"></a>
 
 **Nearness.** `nearness` has the shares of all `jobs` and of all `people` that are near each block of 8 × 8 cells, from 0 to 1, row by row, and `null` where there is none. It is absent if nothing was measured yet, as in saves from before; the next round measures everything then. Other numbers, or lists for a map of another size, make a save invalid. See [Nearness](URB06_NEARNESS.md).
