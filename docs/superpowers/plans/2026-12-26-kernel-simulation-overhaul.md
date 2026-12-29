@@ -127,7 +127,7 @@ The phase comes in slices:
 - **Second slice:** full streets hold others back, trucks queue at junctions, trams and BRT have lanes of their own on wide streets, metro lines need tunnels, and lines and stops can be deleted. Tunnels are dug by a button between the stations of a line instead of being drawn cell by cell. See [Full streets, tunnels and lines that end](../../TRN08_STREETS.md).
 - **Third slice:** journeys count where they begin and end, so prices, building, firms and stress follow the access of each place. People walk to stops, which they never did, and give up waiting after a while. See [How good journeys are, place by place](../../TRN08_ACCESS.md).
 
-**Done (2026-12-29)** with these differences: tunnels are dug by a button for each line, one trip stands for up to a quarter of the people of a building with the same purpose, and people walk to stops and give up waiting. The tests have other names than in step 1. Of the goal that no tick takes more than 150 ms with 40,000 people, the mean is about 250 ms and the slowest ticks take about 2 s. ANA-07 takes that up again.
+**Done (2026-12-29)** with these differences: tunnels are dug by a button for each line, one trip stands for about ten people, with at most four for each building and purpose, and people walk to stops and give up waiting. The tests have other names than in step 1. Of the goal that no tick takes more than 150 ms with 40,000 people, the mean is about 250 ms and the slowest ticks take about 2 s. ANA-07 takes that up again.
 
 **Acceptance:** Congestion emerges from assignment (closing a bridge measurably reroutes and delays named commutes); transit ridership responds to fare/headway/land-use changes in tests.
 
