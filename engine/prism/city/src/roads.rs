@@ -11,6 +11,8 @@ use crate::treasury::{InsufficientFunds, Treasury};
 
 /// How many times as much as on easy ground a road costs where it crosses water.
 const BRIDGE_PRICE: f64 = 10.0;
+/// How many travelers fit on a cell, of those whom it lets through in a minute.
+const ROOM_SHARE: f64 = 0.25;
 
 /// Codes are shared with `scripts/prism/`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -69,6 +71,11 @@ impl RoadKind {
     /// Travelers that all lanes going one way let through in a minute.
     pub fn capacity(self) -> f64 {
         f64::from(self.lanes()) * self.lane_capacity()
+    }
+
+    /// Travelers in vehicles who fit on a cell, going one way.
+    pub fn room(self) -> f64 {
+        self.capacity() * ROOM_SHARE
     }
 
     fn cost_per_cell(self) -> f64 {

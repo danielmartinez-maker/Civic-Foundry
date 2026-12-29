@@ -193,7 +193,8 @@ mod tests {
         let evicted = city.evictions().evicted();
         assert!((city.households().homeless() - evicted).abs() < 1e-6);
         assert_eq!(calm.households().homeless(), 0.0);
-        assert_eq!(city.population(), calm.population());
+        // They stay in the city, and someone new can get an empty home.
+        assert!(city.population() >= calm.population());
 
         let (mut cases, mut evicted) = (before.cases, evicted);
         for _ in 0..12 {

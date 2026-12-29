@@ -324,10 +324,7 @@ impl<'a> Planner<'a> {
 
     /// How full a carriageway is at a time, from 0 to 1.
     pub(crate) fn bustle(&self, way: usize, at: f64) -> f64 {
-        f64::min(
-            1.0,
-            self.load(way, at) / self.network.road_kind(way).capacity(),
-        )
+        f64::min(1.0, self.load(way, at) / self.network.road_kind(way).room())
     }
 
     /// How long a carriageway takes with this many travelers in cars on it now.

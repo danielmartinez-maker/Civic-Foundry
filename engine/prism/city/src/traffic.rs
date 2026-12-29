@@ -401,7 +401,7 @@ impl Traffic {
             let next_way = network
                 .way_through([vehicle.through(), next])
                 .expect("the route follows existing streets");
-            if around.closed_to_cars(next_way) {
+            if around.closed_to_cars(next_way) || junctions.is_full(next_way) {
                 // Do not cross into a closed street or pay the exit toll yet.
                 vehicle.progress = ticks;
                 vehicle.delay += 1;
@@ -409,6 +409,7 @@ impl Traffic {
             }
             if network.leaving(to).len() <= STREETS_WITHOUT_QUEUE {
                 tolls += around.toll(way, vehicle);
+                junctions.enter(next_way, vehicle.trip.weight);
                 vehicle.move_on();
                 continue;
             }
@@ -470,6 +471,7 @@ impl Traffic {
                 if vehicle.is_queued {
                     tolls += around.toll(vehicle.way(network), vehicle);
                     vehicle.move_on();
+                    junctions.enter(vehicle.way(network), vehicle.trip.weight);
                     junctions.remove(&name);
                 }
             }
@@ -860,6 +862,78 @@ mod tests {
             };
             traffic.step(network, junctions, tick, &around);
         }
+    }
+
+    #[test]
+    fn congested_link_refuses_inflow_and_queue_spills_back() {
+        let network = street();
+        let mut traffic = empty(&network);
+        let mut junctions = Junctions::default();
+        // Cars that stand on the last cells, and others that want to get there.
+        let room = RoadKind::Local.room();
+        let blocked = way(&network, &[3, 4]);
+        let mut effects = Obstructions::default().effects(&network, 0);
+        effects[blocked].open_share = 0.0;
+        for _ in 0..80 {
+            send(&mut traffic, &network, &[0, 1, 2, 3, 4]);
+        }
+        let on = |traffic: &Traffic, ends: [usize; 2]| {
+            traffic.streets()[way(&network, &ends)].weighted_vehicles
+        };
+        for tick in 1..600 {
+            let around = Surroundings {
+                loads: &[],
+                effects: &effects,
+                crossings: &HashSet::new(),
+                tolls: &[],
+            };
+            junctions.see_streets(traffic.streets(), &network, tick);
+            traffic.step(&network, &mut junctions, tick, &around);
+        }
+        assert!(on(&traffic, [2, 3]) >= room);
+        assert!(
+            on(&traffic, [1, 2]) >= room,
+            "it reaches back over the junction"
+        );
+        assert_eq!(traffic.completed, 0);
+        effects[blocked].open_share = 1.0;
+        for tick in 600..12_000 {
+            let around = Surroundings {
+                loads: &[],
+                effects: &effects,
+                crossings: &HashSet::new(),
+                tolls: &[],
+            };
+            junctions.see_streets(traffic.streets(), &network, tick);
+            traffic.step(&network, &mut junctions, tick, &around);
+        }
+        assert_eq!(traffic.completed, 80, "the queue ends with its reason");
+    }
+
+    #[test]
+    fn a_ring_of_full_streets_does_not_lock_up() {
+        let network = block(&[]);
+        let mut traffic = empty(&network);
+        let mut junctions = Junctions::default();
+        let ring = [0, 1, 2, 3, 4, 9, 14, 13, 12, 11, 10, 5];
+        for start in 0..ring.len() {
+            let way: Vec<_> = (0..8).map(|at| ring[(start + at) % ring.len()]).collect();
+            for _ in 0..25 {
+                send(&mut traffic, &network, &way);
+            }
+        }
+        let effects = Obstructions::default().effects(&network, 0);
+        for tick in 1..40_000 {
+            let around = Surroundings {
+                loads: &[],
+                effects: &effects,
+                crossings: &HashSet::new(),
+                tolls: &[],
+            };
+            junctions.see_streets(traffic.streets(), &network, tick);
+            traffic.step(&network, &mut junctions, tick, &around);
+        }
+        assert_eq!(traffic.vehicles.len(), 0);
     }
 
     #[test]

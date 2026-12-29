@@ -118,6 +118,7 @@ impl City {
 mod tests {
     use super::*;
     use crate::city::CityError;
+    use prism_domain::compat::city_save::ByZone;
 
     fn run(city: &mut City, tick: u64) {
         while city.tick < tick {
@@ -125,10 +126,16 @@ mod tests {
         }
     }
 
-    /// The town in its third year with little that anyone did for it, when people begin to
-    /// march.
+    /// The town in its third year with little that anyone did for it and high taxes, when
+    /// people begin to march.
     fn marching() -> City {
         let mut city = City::living().ok().unwrap();
+        let rates = ByZone {
+            residential: 0.25,
+            commercial: 0.25,
+            industrial: 0.25,
+        };
+        city.set_taxes(rates).unwrap();
         run(&mut city, 1_200);
         while city.protests().march().is_none() {
             assert!(city.tick < 2_400, "nobody marches");
