@@ -112,6 +112,7 @@ use crate::property::units::Units;
 use crate::property::{InvalidProperty, Property};
 use crate::protests::{InvalidProtests, Protests};
 use crate::public_homes::{InvalidPublicHomes, PublicHomes};
+use crate::reached::{InvalidReached, Reached};
 use crate::reconstruction::{InvalidReconstruction, Reconstruction};
 use crate::rent_assistance::{InvalidRentAssistance, RentAssistance};
 use crate::rent_limit::{InvalidRentLimit, RentLimit};
@@ -467,6 +468,8 @@ pub enum CityError {
     Soil = 88,
     /// A heating plant where none can be, or a building that cannot be so cold.
     Heating = 89,
+    /// Journeys from or to a place that cannot be, or for another map.
+    Reached = 90,
 }
 
 impl From<P2AError> for CityError {
@@ -865,6 +868,12 @@ impl From<InvalidCreditHistory> for CityError {
     }
 }
 
+impl From<InvalidReached> for CityError {
+    fn from(_: InvalidReached) -> Self {
+        Self::Reached
+    }
+}
+
 impl From<InvalidNearness> for CityError {
     fn from(_: InvalidNearness) -> Self {
         Self::Nearness
@@ -1128,8 +1137,6 @@ pub struct Conditions {
     pub demand: ByZone,
     pub revenue: SavedRevenue,
     pub settlement: Settlement,
-    /// How well people get to work, which tells how well trucks do.
-    pub freight_accessibility: f64,
 }
 
 /// The power and water that buildings got when that was last measured.
@@ -1446,7 +1453,8 @@ impl City {
         let shelters = Shelters::load(&saved.shelters, &world, &roads, &zones, is_taken)?;
         let is_taken = |cell| is_taken(cell) || shelters.at(cell).is_some();
         let heating = Heating::load(saved.heating, &world, &roads, &zones, is_taken)?;
-        let travel = Travel::load(saved.travel, &network, saved.land.tick)?;
+        let reached = Reached::load(*grid, saved.reached)?;
+        let travel = Travel::load(saved.travel, reached, &network, saved.land.tick)?;
         let travel_report = travel.report(&transit, |line| with_ledgers.contains(&line));
         let parking = Parking::load(saved.parking, grid, roads.cells())?;
         let bonds = Bonds::load(&saved.bonds)?;
@@ -1588,7 +1596,6 @@ impl City {
             demand: finances.demand,
             revenue: finances.revenue,
             settlement: finances.settlement,
-            freight_accessibility: traffic_report.job_accessibility,
         };
         let taxes = Taxes::new(finances.tax_rates)?;
         let elections = Elections::load(
@@ -2557,7 +2564,7 @@ impl City {
                 jobs.employed as f64 / jobs.total_jobs as f64
             },
             person_accessibility,
-            freight_accessibility: self.conditions.freight_accessibility,
+            freight_accessibility: self.usual_way_for_goods(),
             service_quality: self.service_quality(ZoneKind::Residential),
         })
     }
@@ -2625,7 +2632,7 @@ impl City {
             lot,
             self.roads.cells()[lot.road],
             self.way_there(lot, person_accessibility, &leisure.nearness),
-            self.conditions.freight_accessibility,
+            self.way_for_goods(lot.cell),
             self.services_at(lot.cell, lot.zone, &leisure.around),
             self.supplies_at(lot.cell, &leisure.around),
             &self.policy,
@@ -3176,7 +3183,6 @@ impl City {
             .step(network, &mut self.junctions, tick, &around);
         self.tolls.collect(tolls);
         let report = self.traffic.report(network);
-        self.conditions.freight_accessibility = report.job_accessibility;
         self.traffic_report = report;
         self.measure_streets(around.effects);
         self.count_traffic();

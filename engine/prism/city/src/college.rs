@@ -378,7 +378,18 @@ mod tests {
             "{students} of {expected}"
         );
         assert!(close(city.training().graduates()[0], students / 3.0));
-        assert_eq!(city.travel_report(), other.travel_report());
+        // They may fill buses, but reports about residents do not count them.
+        let ways = |city: &City| {
+            let it = city.travel_report();
+            [
+                it.car_mode_share,
+                it.transit_mode_share,
+                it.active_mode_share,
+                it.unmet_share,
+                it.person_accessibility,
+            ]
+        };
+        assert_eq!(ways(&city), ways(&other));
         assert!(
             city.street_journeys()
                 .iter()

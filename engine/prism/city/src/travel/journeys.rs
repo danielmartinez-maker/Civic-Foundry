@@ -2,7 +2,7 @@
 //! on.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BinaryHeap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
 use prism_domain::transit::Direction;
 use prism_world::terrain::Terrain;
@@ -22,6 +22,10 @@ pub const DOOR_TICKS: f64 = 8.0;
 const ALIGHT_TICKS: f64 = 1.0;
 pub(super) const CHANGE_TICKS: f64 = 20.0;
 const TICKS_PER_FARE: f64 = 4.0;
+/// Nobody walks farther to a stop.
+const MOST_CELLS_TO_STOP: u64 = 8;
+/// Some people cannot walk farther than this.
+const MOST_CELLS_FOR_ALL: u64 = 4;
 /// Nobody boards more often than this.
 const MOST_BOARDINGS: usize = 6;
 /// The steepest way to a stop that everyone can use.
@@ -53,7 +57,7 @@ enum StepKind {
     Ride,
     /// Along a street.
     Stroll,
-    /// Between a stop and a road beside it.
+    /// Between a stop and a road beside it, or a little farther.
     Walk,
 }
 
@@ -100,6 +104,9 @@ pub(crate) struct TransitMap {
     steps: Vec<Vec<Step>>,
     /// A street may be open in only one direction.
     has_incoming: Vec<bool>,
+    /// The ways on foot between each junction and the stops that are near, but not beside it.
+    /// Empty if nobody walks to stops.
+    walks: Vec<Vec<Step>>,
 }
 
 impl TransitMap {
@@ -123,6 +130,7 @@ impl TransitMap {
         let mut map = Self {
             steps: vec![Vec::new(); nodes.len()],
             has_incoming: vec![false; nodes.len()],
+            walks: Vec::new(),
             nodes,
         };
 
@@ -167,6 +175,50 @@ impl TransitMap {
         map
     }
 
+    /// Lets people walk to stops that are near where they start, and from those near where
+    /// they go.
+    pub fn with_walks(mut self, transit: &Transit, streets: &Streets, terrain: &Terrain) -> Self {
+        let network = streets.network;
+        self.walks = vec![Vec::new(); network.junctions().len()];
+        for (&number, stop) in transit.stops() {
+            let to = self.at(Node::Stop(number));
+            let doors = streets.doors(stop.cell);
+            let is_gentle_door = doors.iter().any(|&door| {
+                let road = network.junctions()[door].cell;
+                is_gentle(terrain, stop.cell, road)
+            });
+            let mut seen: BTreeSet<_> = doors.iter().copied().collect();
+            let mut here = doors;
+            for cells in 1..=MOST_CELLS_TO_STOP {
+                let mut next = Vec::new();
+                for &junction in &here {
+                    for &way in network.leaving(junction) {
+                        let there = network.carriageways()[way].to;
+                        if streets.costs[way].is_finite() && seen.insert(there) {
+                            next.push(there);
+                        }
+                    }
+                }
+                for &junction in &next {
+                    self.walks[junction].push(Step {
+                        kind: StepKind::Walk,
+                        to,
+                        ticks: DOOR_TICKS + (cells * WALK_TICKS) as f64,
+                        fare: 0.0,
+                        is_steep: !is_gentle_door || cells > MOST_CELLS_FOR_ALL,
+                    });
+                }
+                here = next;
+            }
+        }
+        self
+    }
+
+    /// The ways on foot from a junction to stops that are not beside it.
+    fn walks_at(&self, node: usize) -> &[Step] {
+        self.walks.get(node).map_or(&[], Vec::as_slice)
+    }
+
     /// Lets people walk along all streets that are open.
     pub fn with_strolls(mut self, streets: &Streets) -> Self {
         for (way, ends) in streets.network.carriageways().iter().enumerate() {
@@ -209,7 +261,10 @@ impl TransitMap {
     ) -> Option<Journey> {
         // Most junctions are not by a stop. Reject impossible trips before
         // allocating seven search states for every node on the map.
-        if start != end && (self.steps[start].is_empty() || !self.has_incoming[end]) {
+        let is_far = |node: usize| self.walks_at(node).is_empty();
+        let cannot_start = self.steps[start].is_empty() && is_far(start);
+        let cannot_end = !self.has_incoming[end] && is_far(end);
+        if start != end && (cannot_start || cannot_end) {
             return None;
         }
         self.search(transit, &[start], &[end], avoids_slopes)
@@ -314,6 +369,13 @@ impl TransitMap {
             best[state] = 0.0;
             queue.push(Candidate { state, cost: 0.0 });
         }
+        // From which stops people can walk to an end.
+        let last = ends.iter().flat_map(|&end| {
+            let walks = self.walks_at(end).iter();
+            walks.map(move |step| (step.to, Step { to: end, ..*step }))
+        });
+        let mut last: Vec<_> = last.collect();
+        last.sort_unstable_by_key(|(stop, step)| (*stop, step.to));
         let mut found: Option<Candidate> = None;
         while let Some(current) = queue.pop() {
             if current.cost > best[current.state] + TOLERANCE {
@@ -334,7 +396,16 @@ impl TransitMap {
             if found.is_some_and(|found| current.cost >= found.cost) {
                 continue;
             }
-            for step in &self.steps[node] {
+            // Nobody walks to a stop only to go on from there on foot.
+            let (first, last) = if boardings == 0 {
+                (self.walks_at(node), &[][..])
+            } else {
+                let from = last.partition_point(|it| it.0 < node);
+                let to = last.partition_point(|it| it.0 <= node);
+                (&[][..], &last[from..to])
+            };
+            let walks = first.iter().chain(last.iter().map(|it| &it.1));
+            for step in self.steps[node].iter().chain(walks) {
                 let is_boarding = step.kind == StepKind::Board;
                 let boardings_then = boardings + usize::from(is_boarding);
                 if avoids_slopes && step.is_steep || boardings_then > MOST_BOARDINGS {
@@ -370,9 +441,14 @@ impl TransitMap {
         while !is_start(at) {
             let (from, kind) = previous[at]?;
             let [from_node, node] = [from, at].map(|state| state / (MOST_BOARDINGS + 1));
-            let mut steps = self.steps[from_node].iter();
-            let step = steps.find(|step| step.kind == kind && step.to == node)?;
-            path.push((self.nodes[from_node], self.nodes[node], *step));
+            let steps = self.steps[from_node].iter().chain(self.walks_at(from_node));
+            let mut steps = steps.filter(|step| step.kind == kind);
+            let step = steps.find(|step| step.to == node).copied().or_else(|| {
+                let mut back = self.walks_at(node).iter();
+                let back = back.find(|step| kind == StepKind::Walk && step.to == from_node);
+                back.map(|step| Step { to: node, ..*step })
+            })?;
+            path.push((self.nodes[from_node], self.nodes[node], step));
             at = from;
         }
         path.reverse();
@@ -566,5 +642,41 @@ mod tests {
             );
         }
         eprintln!("2000 transit queries: {:?}", start.elapsed());
+    }
+
+    #[test]
+    fn people_walk_a_little_to_a_stop() {
+        let city = City::living().ok().unwrap();
+        let (transit, streets) = (city.transit(), city.streets());
+        let terrain = city.world.terrain();
+        let door = TransitMap::of(transit, &streets, terrain);
+        let map = TransitMap::of(transit, &streets, terrain).with_walks(transit, &streets, terrain);
+        let line = transit.lines().values().next().unwrap();
+        let ends = [line.stops[0], line.stops[line.stops.len() - 1]];
+        let ends = ends.map(|stop| streets.doors(transit.stops()[&stop].cell)[0]);
+        let near = (0..streets.network.junctions().len()).filter(|&junction| {
+            let is_there = |stop: Number| {
+                let stop = map.at(Node::Stop(stop));
+                map.walks[junction].iter().any(|step| step.to == stop)
+            };
+            is_there(line.stops[0]) && map.steps[junction].is_empty()
+        });
+        let near: Vec<_> = near.collect();
+        assert!(!near.is_empty());
+        for start in near {
+            assert!(door.plan(transit, start, ends[1], false).is_none());
+            let journey = map.plan(transit, start, ends[1], false).unwrap();
+            assert!(!journey.rides.is_empty(), "nobody walks through a stop");
+            let least = DOOR_TICKS + WALK_TICKS as f64;
+            assert!(journey.walking >= least, "{journey:?}");
+            let back = map.plan(transit, ends[1], start, false).unwrap();
+            assert!(!back.rides.is_empty() && back.walking >= least);
+        }
+        // Without stops nearby nobody rides.
+        assert!(
+            map.walks.iter().all(|it| it.iter().all(|step| {
+                step.ticks <= DOOR_TICKS + (MOST_CELLS_TO_STOP * WALK_TICKS) as f64
+            }))
+        );
     }
 }

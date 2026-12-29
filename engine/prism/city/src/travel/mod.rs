@@ -21,6 +21,7 @@ use crate::junctions::Junctions;
 use crate::network::{BICYCLE, Network};
 use crate::parking::Parking;
 use crate::planner::{Mover, Planner, Start, search};
+use crate::reached::Reached;
 use crate::roads::RoadKind;
 use crate::routes::Route;
 use crate::signals::Control;
@@ -146,6 +147,7 @@ pub struct Travel {
     paid: f64,
     earned: f64,
     crossings: Vec<Crossing>,
+    reached: Reached,
     /// Not saved. The last ones, oldest first.
     journeys: VecDeque<StreetJourney>,
 }
@@ -404,6 +406,19 @@ impl Ways {
     }
 }
 
+fn is_met(decision: &SavedDecision) -> bool {
+    decision.mode != TravelMode::Unmet && decision.chosen_cost.is_finite()
+}
+
+/// How good a journey is, from 0, if there is no way, to 1.
+fn quality(decision: &SavedDecision) -> f64 {
+    if !is_met(decision) {
+        return 0.0;
+    }
+    let longest = Purpose::from(decision.purpose).longest_ticks();
+    clamp01(1.0 - decision.chosen_cost / longest)
+}
+
 /// Along streets in a grid without gaps.
 fn cells_between(grid: Grid, a: usize, b: usize) -> usize {
     (a % grid.width).abs_diff(b % grid.width) + (a / grid.width).abs_diff(b / grid.width)
@@ -464,6 +479,7 @@ fn bundles(places: &[(usize, f64)], luck: f64) -> Vec<(usize, f64)> {
 impl Travel {
     pub(crate) fn load(
         saved: SavedTravel,
+        reached: Reached,
         network: &Network,
         tick: u64,
     ) -> Result<Self, InvalidTravel> {
@@ -497,6 +513,7 @@ impl Travel {
             paid: choices.fiscal_operating_cursor,
             earned: choices.fiscal_fare_cursor,
             crossings: crossings.ok_or(InvalidTravel)?,
+            reached,
             journeys: VecDeque::new(),
         };
         is_valid.then_some(travel).ok_or(InvalidTravel)
@@ -521,6 +538,16 @@ impl Travel {
             },
             crossings: Some(crossings.collect()),
         }
+    }
+
+    /// How well journeys from and to each part of the city went.
+    pub fn reached(&self) -> &Reached {
+        &self.reached
+    }
+
+    #[cfg(test)]
+    pub(crate) fn reached_mut(&mut self) -> &mut Reached {
+        &mut self.reached
     }
 
     pub fn journeys(&self) -> &VecDeque<StreetJourney> {
@@ -594,18 +621,7 @@ impl Travel {
                 travelers / everyone
             }
         };
-        let is_met =
-            |it: &SavedDecision| it.mode != TravelMode::Unmet && it.chosen_cost.is_finite();
-        let quality = |it: &SavedDecision| {
-            clamp01(1.0 - it.chosen_cost / Purpose::from(it.purpose).longest_ticks())
-        };
-        let reached = total(&|it| {
-            if is_met(it) {
-                quality(it) * it.traveler_weight
-            } else {
-                0.0
-            }
-        });
+        let reached = total(&|it| quality(it) * it.traveler_weight);
         let riders = by(TravelMode::Transit);
         let waits =
             total(&|it| it.expected_wait_ticks * weight(it, it.mode == TravelMode::Transit));
@@ -656,12 +672,19 @@ impl Travel {
         demand: &Demand,
         mut scene: Scene,
     ) -> Vec<f64> {
+        if leaving == Leaving::Guests {
+            self.reached.fade();
+        }
         let mut arrived = vec![0.0; places.events.len()];
         let trips = self.trips((tick, leaving), places, demand, scene.streets.grid);
         if trips.is_empty() {
             return arrived;
         }
-        let map = TransitMap::of(scene.transit, &scene.streets, scene.terrain);
+        let map = TransitMap::of(scene.transit, &scene.streets, scene.terrain).with_walks(
+            scene.transit,
+            &scene.streets,
+            scene.terrain,
+        );
         for trip in trips {
             let count = self.travel(trip, demand, &map, &mut scene);
             if let Occasion::Event(event) = trip.occasion {
@@ -859,6 +882,8 @@ impl Travel {
         if trip.occasion != Occasion::Everyday {
             return;
         }
+        let cells = [trip.origin, trip.destination];
+        (self.reached).note(cells, decision.traveler_weight, quality(&decision));
         self.decisions.push_back(decision);
         while self.decisions.len() > MEMORY {
             self.decisions.pop_front();

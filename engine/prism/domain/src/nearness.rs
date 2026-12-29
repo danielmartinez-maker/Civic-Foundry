@@ -11,4 +11,8 @@ pub struct SavedNearness {
     pub jobs: Vec<Option<f64>>,
     /// The same of all residents.
     pub people: Vec<Option<f64>>,
+    /// How near the best connection to other cities is, for trucks. Absent from saves before
+    /// this was measured.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gateways: Vec<Option<f64>>,
 }
