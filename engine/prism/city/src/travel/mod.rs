@@ -3,10 +3,12 @@
 
 use std::collections::{HashSet, VecDeque};
 
-use prism_domain::js_math::{MAX_SAFE_INTEGER, round};
+use prism_domain::js_math::MAX_SAFE_INTEGER;
+use prism_domain::math;
 use prism_domain::travel::{
     SavedChoices, SavedCrossing, SavedDecision, SavedTravel, SavedTripGeneration, TravelMode,
 };
+use prism_world::drainage::Grid;
 use prism_world::js_math::clamp01;
 use prism_world::random::SeededRandom;
 use prism_world::terrain::Terrain;
@@ -42,6 +44,17 @@ const GROUPS: usize = 10;
 const TICKS_PER_GROUP: u64 = TICKS_PER_ROUND / GROUPS as u64;
 /// Not when a round or a month ends, as much else happens then.
 const GROUPS_LEAVE_AT: u64 = 5;
+/// People who go from one home to one place at the same time share a trip, and so do some who
+/// go elsewhere if a home has more than this many trips for a purpose. Who stands for them
+/// changes from round to round.
+const PEOPLE_PER_TRIP: f64 = 10.0;
+const MOST_TRIPS: f64 = 4.0;
+/// How many ticks more people hardly mind when they choose how to travel.
+const HARDLY_MATTERS: f64 = 12.0;
+/// Fewer than this share of those who choose alike are none.
+const FEWEST: f64 = 0.05;
+/// People like a shop half as much if it is this many cells farther away.
+const FARTHER_SHOP: f64 = 8.0;
 /// Share of the residents who go shopping in a round.
 const SHOPPERS: f64 = 0.25;
 /// Decisions and journeys that are remembered.
@@ -161,13 +174,23 @@ pub(crate) struct Scene<'a, 'b> {
 
 /// Where people travel from and to. The lists are in the order of the game's names.
 pub(crate) struct Places {
-    pub homes: Vec<usize>,
-    pub workplaces: Vec<usize>,
-    pub shops: Vec<usize>,
+    pub homes: Vec<Home>,
+    /// With how many work there.
+    pub shops: Vec<(usize, f64)>,
     /// With their guests, by cell.
     pub hotels: Vec<(usize, f64)>,
     /// Events in this round.
     pub events: Vec<Gathering>,
+}
+
+/// A building where people live who leave now.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Home {
+    pub cell: usize,
+    pub people: f64,
+    /// Where they work, or learn if they go to school, with how many go there. By cell.
+    pub work: Vec<(usize, f64)>,
+    pub schools: Vec<(usize, f64)>,
 }
 
 /// Many people who go to one place.
@@ -188,7 +211,7 @@ pub(crate) enum Leaving {
 
 impl Leaving {
     /// Each home is always in the same group, whatever is built elsewhere.
-    fn has(self, home: usize) -> bool {
+    pub fn has(self, home: usize) -> bool {
         self == Self::Homes(home % GROUPS)
     }
 }
@@ -289,91 +312,152 @@ struct Ways {
 
 impl Ways {
     /// Decides who goes which way, takes their places and lets them go. Nobody
-    /// drives without a parking place.
+    /// drives without a parking place. Returns each choice with how many made it.
     fn settle(
         &self,
         trip: &PersonTrip,
         choices: &[Vec<Choice>],
         weights: &[f64],
         scene: &mut Scene,
-    ) -> Vec<Choice> {
-        let mut can_drive = true;
-        let mut has_parking = false;
+    ) -> Vec<(Choice, f64)> {
         // The game also plans journeys without a ride, but nobody can take them.
         let can_ride = |at: usize| !self.transit[at].rides.is_empty();
-        loop {
-            let is_possible = |choice: &&Choice| match choice.way {
-                Way::Car => can_drive,
-                Way::Transit(at) => can_ride(at),
-                _ => true,
-            };
-            let picks: Vec<_> = choices
-                .iter()
-                .map(|choices| {
-                    choices.iter().find(is_possible).copied().unwrap_or(Choice {
-                        way: Way::Unmet,
-                        cost: f64::INFINITY,
-                        wait: 0.0,
-                    })
-                })
-                .collect();
-            let travelers = |way: Way| {
-                let picks = picks.iter().zip(weights);
-                let picks = picks.filter(|(pick, _)| pick.way == way);
-                picks.fold(0.0, |sum, (_, weight)| sum + weight)
-            };
-            let width = scene.streets.grid.width;
-            let drivers = travelers(Way::Car);
-            if drivers > 0.0 && !has_parking {
-                has_parking = scene.parking.reserve(trip.destination, width, &trip.name());
-                if !has_parking {
-                    can_drive = false;
-                    continue;
-                }
-            }
-            let journeys = 0..self.transit.len();
-            let mut riders: Vec<_> = journeys
-                .map(|at| (at, travelers(Way::Transit(at))))
-                .filter(|&(_, weight)| weight > 0.0)
-                .collect();
-            // The journey of the first segment comes first.
-            let first = |at: usize| {
-                let mut picks = picks.iter().zip(weights);
-                picks.position(|(pick, &weight)| pick.way == Way::Transit(at) && weight > 0.0)
-            };
-            riders.sort_by_key(|&(at, _)| first(at));
-            for (kind, (at, weight)) in ["", "-alt"].into_iter().zip(riders) {
-                let person = format!("person-{}", trip.name());
-                let mut rides = self.transit[at].rides.iter().copied();
-                scene.transit.queue(Cohort {
-                    name: format!("transit-passenger{kind}:{person}"),
-                    trip: person,
-                    weight,
-                    leg: rides.next().expect("only journeys with a ride are chosen"),
-                    transfers: rides.collect(),
-                    destination: self.end,
-                    waiting_since: trip.departed,
-                    paid: None,
+        let choose = |driving: f64| -> Vec<_> {
+            let of = |choices: &[Choice], can_drive: bool, people: f64| {
+                let possible = choices.iter().copied().filter(|choice| match choice.way {
+                    Way::Car => can_drive,
+                    Way::Transit(at) => can_ride(at),
+                    _ => true,
                 });
+                split(possible.collect(), people)
+            };
+            let all = choices.iter().zip(weights);
+            all.flat_map(|(choices, &weight)| {
+                let mut picks = of(choices, true, weight * driving);
+                if driving < 1.0 {
+                    picks.extend(of(choices, false, weight * (1.0 - driving)));
+                }
+                picks
+            })
+            .collect()
+        };
+        let travelers = |picks: &[(Choice, f64)], way: Way| {
+            let picks = picks.iter().filter(|(pick, _)| pick.way == way);
+            picks.fold(0.0, |sum, (_, weight)| sum + weight)
+        };
+        let width = scene.streets.grid.width;
+        let mut picks = choose(1.0);
+        let mut drivers = travelers(&picks, Way::Car);
+        let room = scene.parking.room(trip.destination, width);
+        if let Some(room) = room.filter(|&room| drivers > room as f64) {
+            // As many drive as can park, and the others go some other way.
+            picks = choose(room as f64 / drivers);
+            drivers = travelers(&picks, Way::Car);
+        }
+        let cars = (drivers.ceil() as u64).min(room.unwrap_or(u64::MAX));
+        if cars > 0 {
+            let name = trip.name();
+            scene.parking.reserve(trip.destination, width, &name, cars);
+        }
+        let journeys = 0..self.transit.len();
+        let mut riders: Vec<_> = journeys
+            .map(|at| (at, travelers(&picks, Way::Transit(at))))
+            .filter(|&(_, weight)| weight > 0.0)
+            .collect();
+        // The journey of the first segment comes first.
+        let first = |at: usize| {
+            let mut picks = picks.iter();
+            picks.position(|&(pick, weight)| pick.way == Way::Transit(at) && weight > 0.0)
+        };
+        riders.sort_by_key(|&(at, _)| first(at));
+        for (kind, (at, weight)) in ["", "-alt"].into_iter().zip(riders) {
+            let person = format!("person-{}", trip.name());
+            let mut rides = self.transit[at].rides.iter().copied();
+            scene.transit.queue(Cohort {
+                name: format!("transit-passenger{kind}:{person}"),
+                trip: person,
+                weight,
+                leg: rides.next().expect("only journeys with a ride are chosen"),
+                transfers: rides.collect(),
+                destination: self.end,
+                waiting_since: trip.departed,
+                paid: None,
+            });
+        }
+        if let Some(route) = self.car.as_ref().filter(|_| drivers > 0.0) {
+            let start = Start::Junction(route.junctions[0]);
+            let mover = Mover::car(drivers);
+            let plan = scene.planner.follow(start, &route.carriageways, mover);
+            scene.planner.add(&plan, drivers);
+            let trip_by_car = trip.by_car(drivers, width);
+            // The game stops here when it runs out of names. This city goes on
+            // without the car.
+            let _ = scene.traffic.submit(
+                scene.streets.network,
+                trip_by_car,
+                &route.carriageways,
+                trip.departed,
+            );
+        }
+        picks
+    }
+}
+
+/// Along streets in a grid without gaps.
+fn cells_between(grid: Grid, a: usize, b: usize) -> usize {
+    (a % grid.width).abs_diff(b % grid.width) + (a / grid.width).abs_diff(b / grid.width)
+}
+
+/// Splits people who mind the same things between their choices, the best of which is first.
+/// Nearly all take the best if the others are much worse, and as many take each if they are
+/// as good.
+fn split(choices: Vec<Choice>, people: f64) -> Vec<(Choice, f64)> {
+    let Some(best) = choices.first().map(|it| it.cost) else {
+        let nowhere = Choice {
+            way: Way::Unmet,
+            cost: f64::INFINITY,
+            wait: 0.0,
+        };
+        return vec![(nowhere, people)];
+    };
+    let liking = |it: &Choice| math::exp((best - it.cost) / HARDLY_MATTERS);
+    let all = choices.iter().fold(0.0, |sum, it| sum + liking(it));
+    let mut picks: Vec<_> = choices
+        .into_iter()
+        .map(|it| (it, liking(&it) / all))
+        .filter(|it| it.1 >= FEWEST)
+        .collect();
+    let left = picks.iter().fold(0.0, |sum, it| sum + it.1);
+    for pick in &mut picks {
+        pick.1 *= people / left;
+    }
+    picks
+}
+
+/// Puts people who go to these places into a few trips. If there are too many places, some
+/// stand for the others; `luck` from 0 to 1 decides who. All places are as likely as people go
+/// there.
+fn bundles(places: &[(usize, f64)], luck: f64) -> Vec<(usize, f64)> {
+    let all = places.iter().fold(0.0, |sum, it| sum + it.1);
+    let count = (all / PEOPLE_PER_TRIP).ceil().clamp(1.0, MOST_TRIPS);
+    if places.len() as f64 <= count {
+        return places.iter().copied().filter(|it| it.1 > 0.0).collect();
+    }
+    let each = all / count;
+    let mut trips: Vec<(usize, f64)> = Vec::new();
+    let mut next = luck * each;
+    let mut passed = 0.0;
+    for &(place, people) in places {
+        passed += people;
+        while next < passed {
+            next += each;
+            match trips.last_mut() {
+                Some(last) if last.0 == place => last.1 += each,
+                _ => trips.push((place, each)),
             }
-            if let Some(route) = self.car.as_ref().filter(|_| drivers > 0.0) {
-                let start = Start::Junction(route.junctions[0]);
-                let mover = Mover::car(drivers);
-                let plan = scene.planner.follow(start, &route.carriageways, mover);
-                scene.planner.add(&plan, drivers);
-                let trip_by_car = trip.by_car(drivers, width);
-                // The game stops here when it runs out of names. This city goes on
-                // without the car.
-                let _ = scene.traffic.submit(
-                    scene.streets.network,
-                    trip_by_car,
-                    &route.carriageways,
-                    trip.departed,
-                );
-            }
-            return picks;
         }
     }
+    trips
 }
 
 impl Travel {
@@ -560,11 +644,10 @@ impl Travel {
         (tick, leaving): (u64, Leaving),
         places: &Places,
         demand: &Demand,
-        people: People,
         mut scene: Scene,
     ) -> Vec<f64> {
         let mut arrived = vec![0.0; places.events.len()];
-        let trips = self.trips((tick, leaving), places, demand, people);
+        let trips = self.trips((tick, leaving), places, demand, scene.streets.grid);
         if trips.is_empty() {
             return arrived;
         }
@@ -578,75 +661,67 @@ impl Travel {
         arrived
     }
 
-    /// One trip from each home for each purpose, in the order of their names.
+    /// The trips of everyone who leaves now, in the order of their names. Residents go where
+    /// they work or learn, and to shops that are near or large.
     fn trips(
         &mut self,
         (tick, leaving): (u64, Leaving),
         places: &Places,
         demand: &Demand,
-        people: People,
+        grid: Grid,
     ) -> Vec<PersonTrip> {
         let mut trips = Vec::new();
-        let homes = &places.homes;
-        let count = homes.len() as f64;
-        let mut add = |home: usize, to: &[usize], weight: f64, purpose| {
-            if !leaving.has(homes[home]) {
-                return;
+        let mut add = |this: &mut Self, origin, to: &[(usize, f64)], purpose, occasion| {
+            let luck = this.random.next_f64();
+            for (destination, weight) in bundles(to, luck) {
+                // The game stops here when it runs out of numbers.
+                if this.next_trip >= MAX_SAFE_INTEGER as u64 {
+                    return;
+                }
+                trips.push(PersonTrip {
+                    number: Number(this.next_trip),
+                    origin,
+                    destination,
+                    weight,
+                    purpose,
+                    departed: tick,
+                    occasion,
+                });
+                this.next_trip += 1;
             }
-            let offset = self.random.next_below(to.len() as u32);
-            // The game stops here when it runs out of numbers.
-            if weight <= 0.0 || self.next_trip >= MAX_SAFE_INTEGER as u64 {
-                return;
-            }
-            trips.push(PersonTrip {
-                number: Number(self.next_trip),
-                origin: homes[home],
-                destination: to[(home + offset) % to.len()],
-                weight,
-                purpose,
-                departed: tick,
-                occasion: Occasion::Everyday,
-            });
-            self.next_trip += 1;
         };
-        if !places.workplaces.is_empty() && people.employed > 0.0 {
-            let habits: Vec<_> = homes.iter().map(|&home| demand.commutes(home)).collect();
-            let total = habits.iter().fold(0.0, |sum, habit| sum + habit);
-            let is_even = habits.iter().all(|&habit| habit == 1.0);
-            for (home, habit) in habits.into_iter().enumerate() {
-                let weight = if is_even {
-                    people.employed / count
-                } else if total > 0.0 {
-                    people.employed * habit / total
-                } else {
-                    0.0
-                };
-                add(home, &places.workplaces, weight, Purpose::Commute);
+        let shops = |from: usize, people: f64| {
+            let liking = places.shops.iter().map(|&(shop, size)| {
+                let cells = cells_between(grid, from, shop) as f64;
+                (shop, size * math::pow(0.5, cells / FARTHER_SHOP))
+            });
+            let mut liking: Vec<_> = liking.collect();
+            let all = liking.iter().fold(0.0, |sum, it| sum + it.1);
+            for it in &mut liking {
+                it.1 *= if all > 0.0 { people / all } else { 0.0 };
             }
-        }
-        let shoppers = round(people.population * SHOPPERS);
-        if !places.shops.is_empty() && shoppers > 0.0 {
-            for (home, &cell) in homes.iter().enumerate() {
-                let weight = shoppers / count * demand.shopping(cell);
-                add(home, &places.shops, weight, Purpose::Shopping);
+            liking
+        };
+        for home in &places.homes {
+            let everyday = Occasion::Everyday;
+            if !home.work.is_empty() {
+                add(self, home.cell, &home.work, Purpose::Commute, everyday);
+            }
+            if !home.schools.is_empty() {
+                add(self, home.cell, &home.schools, Purpose::Commute, everyday);
+            }
+            let shoppers = home.people * SHOPPERS * demand.shopping(home.cell);
+            if !places.shops.is_empty() && shoppers > 0.0 {
+                let shops = shops(home.cell, shoppers);
+                add(self, home.cell, &shops, Purpose::Shopping, everyday);
             }
         }
         if leaving == Leaving::Guests && !places.shops.is_empty() {
             for &(hotel, guests) in &places.hotels {
-                let shop = self.random.next_below(places.shops.len() as u32);
-                if guests <= 0.0 || self.next_trip >= MAX_SAFE_INTEGER as u64 {
-                    continue;
+                if guests > 0.0 {
+                    let shops = shops(hotel, guests);
+                    add(self, hotel, &shops, Purpose::Shopping, Occasion::Visit);
                 }
-                trips.push(PersonTrip {
-                    number: Number(self.next_trip),
-                    origin: hotel,
-                    destination: places.shops[shop],
-                    weight: guests,
-                    purpose: Purpose::Shopping,
-                    departed: tick,
-                    occasion: Occasion::Visit,
-                });
-                self.next_trip += 1;
             }
         }
         for (at, event) in places.events.iter().enumerate() {
@@ -719,10 +794,7 @@ impl Travel {
             TravelMode::Cycle,
             TravelMode::Unmet,
         ] {
-            let picks = || {
-                let picks = picks.iter().zip(&weights);
-                picks.filter(|(pick, _)| pick.way.mode() == mode)
-            };
+            let picks = || picks.iter().filter(|(pick, _)| pick.way.mode() == mode);
             let weight = picks().fold(0.0, |sum, (_, weight)| sum + weight);
             if weight <= 0.0 {
                 continue;
@@ -887,13 +959,6 @@ impl Travel {
             at += step as f64;
         }
     }
-}
-
-/// How many people there are.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct People {
-    pub population: f64,
-    pub employed: f64,
 }
 
 fn has_crossing(network: &Network, cell: usize) -> bool {
@@ -1098,6 +1163,54 @@ mod tests {
             .iter()
             .map(|it| (0..50).filter(|&home| it.has(home)).count());
         assert_eq!(most.max(), Some(5));
+    }
+
+    fn choice(way: Way, cost: f64) -> Choice {
+        Choice {
+            way,
+            cost,
+            wait: 0.0,
+        }
+    }
+
+    #[test]
+    fn people_split_between_ways_that_are_about_as_good() {
+        let share = |others: f64| {
+            let picks = split(
+                vec![choice(Way::Walk, 50.0), choice(Way::Car, others)],
+                10.0,
+            );
+            let sum: f64 = picks.iter().map(|it| it.1).sum();
+            assert!((sum - 10.0).abs() < 1e-9);
+            picks[0].1
+        };
+        assert_eq!(share(50.0), 5.0);
+        assert!(share(55.0) > 5.0 && share(55.0) < share(65.0));
+        assert_eq!(share(120.0), 10.0);
+        let nowhere = split(Vec::new(), 3.0);
+        assert_eq!((nowhere[0].0.way, nowhere[0].1), (Way::Unmet, 3.0));
+    }
+
+    #[test]
+    fn a_few_stand_for_all_who_go_elsewhere() {
+        let all = |trips: &[(usize, f64)]| trips.iter().map(|it| it.1).sum::<f64>();
+        // A few people go together.
+        assert_eq!(bundles(&[(7, 3.0)], 0.9), [(7, 3.0)]);
+        let places: Vec<_> = (0..60).map(|at| (at, f64::from(at as u32 % 3))).collect();
+        let mut seen = std::collections::BTreeMap::new();
+        for round in 0..1_000 {
+            let trips = bundles(&places, (f64::from(round) + 0.5) / 1_000.0);
+            assert!(trips.len() <= MOST_TRIPS as usize);
+            assert!((all(&trips) - all(&places)).abs() < 1e-9);
+            for (place, people) in trips {
+                *seen.entry(place).or_insert(0.0) += people / 1_000.0;
+            }
+        }
+        // In the long run, as many go everywhere as should.
+        for (place, people) in places {
+            let went = seen.get(&place).copied().unwrap_or(0.0);
+            assert!((went - people).abs() < 0.1, "{place}: {went} for {people}");
+        }
     }
 
     #[test]

@@ -1,13 +1,16 @@
 //! How people get around in the city.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use prism_domain::travel::SavedTravel;
 
 use super::{City, Streets, sites};
+use crate::coverage::schooling;
+use crate::people::Job;
 use crate::planner::Planner;
+use crate::service_demand::{Needs, Site};
 use crate::travel::{
-    Demand, Gathering, Leaving, People, Places, Scene, StreetJourney, Travel, TravelReport,
+    Demand, Gathering, Home, Leaving, Places, Scene, StreetJourney, Travel, TravelReport,
 };
 use crate::zones::ZoneKind;
 
@@ -32,11 +35,6 @@ impl City {
     fn send_travelers(&mut self, leaving: Leaving) {
         let car_costs = self.car_costs();
         let sites = sites(&self.buildings, self.world.terrain().grid.width);
-        let cells = |is_wanted: fn(ZoneKind) -> bool| {
-            let sites = sites.iter();
-            let sites = sites.filter(|site| is_wanted(site.definition.zone));
-            sites.map(|site| site.cell).collect()
-        };
         let is_for_guests = leaving == Leaving::Guests;
         let festival = self.festivals.held(self.tick).filter(|_| is_for_guests);
         let festival = festival.map(|it| Gathering {
@@ -63,9 +61,12 @@ impl City {
         let (wanted, visits): (Vec<_>, Vec<_>) = visits.into_iter().unzip();
         let libraries: Vec<_> = visits.iter().map(|it| it.cell).collect();
         let places = Places {
-            homes: cells(|zone| zone == ZoneKind::Residential),
-            workplaces: cells(|zone| zone != ZoneKind::Residential),
-            shops: cells(|zone| zone == ZoneKind::Commercial),
+            homes: self.leaving_homes(leaving, &sites),
+            shops: sites
+                .iter()
+                .filter(|site| site.definition.zone == ZoneKind::Commercial)
+                .map(|site| (site.cell, f64::from(site.definition.job_capacity)))
+                .collect(),
             hotels: self
                 .hotels
                 .list()
@@ -75,10 +76,6 @@ impl City {
                 let events = festival.into_iter().chain(game).chain(class);
                 events.chain(visits).collect()
             },
-        };
-        let people = People {
-            population: self.population(),
-            employed: self.economy.employment().employed as f64,
         };
         let terrain = self.world.terrain();
         let effects = self.obstructions.effects(&self.network, self.tick);
@@ -120,7 +117,7 @@ impl City {
         let demand = Demand::of(&self.households);
         let arrived = self
             .travel
-            .run((self.tick, leaving), &places, &demand, people, scene);
+            .run((self.tick, leaving), &places, &demand, scene);
         if !is_for_guests {
             return;
         }
@@ -136,6 +133,86 @@ impl City {
         for (cell, wanted) in libraries.into_iter().zip(wanted) {
             self.end_library_visit(cell, wanted, arrived.next().unwrap_or(0.0));
         }
+    }
+
+    /// The homes of a group, with where their residents work and learn.
+    fn leaving_homes(&self, leaving: Leaving, sites: &[Site]) -> Vec<Home> {
+        let mut homes: BTreeMap<usize, Home> = BTreeMap::new();
+        if leaving == Leaving::Guests {
+            return Vec::new();
+        }
+        let offices = self.offices();
+        let firms: BTreeMap<_, _> = self
+            .economy
+            .firms()
+            .map(|firm| (firm.number.0, firm.cell))
+            .collect();
+        let mut work: BTreeMap<(usize, usize), f64> = BTreeMap::new();
+        let today = self.households.today();
+        for (home, household) in self.households.at_home() {
+            let cell = home.address.cell;
+            if !leaving.has(cell) {
+                continue;
+            }
+            let here = homes.entry(cell).or_insert_with(|| Home {
+                cell,
+                ..Home::default()
+            });
+            here.people += household.size();
+            for person in household.members.iter().filter(|it| it.is_worker(today)) {
+                let at = match person.job {
+                    Some(Job::Firm(number)) => firms.get(&number).copied(),
+                    // The city does not say who works where, but nobody changes places.
+                    Some(Job::City) if !offices.is_empty() => {
+                        Some(offices[person.number as usize % offices.len()])
+                    }
+                    _ => None,
+                };
+                if let Some(at) = at {
+                    *work.entry((cell, at)).or_default() += 1.0;
+                }
+            }
+        }
+        for ((cell, at), people) in work {
+            if let Some(home) = homes.get_mut(&cell) {
+                home.work.push((at, people));
+            }
+        }
+        for (cell, school, pupils) in self.school_runs(sites) {
+            if let Some(home) = homes.get_mut(&cell) {
+                home.schools.push((school, pupils));
+            }
+        }
+        homes.into_values().collect()
+    }
+
+    /// The cells where people work for the city, one for each place.
+    fn offices(&self) -> Vec<usize> {
+        let services = self.services.list().iter();
+        let services = services.map(|it| (it.cell, it.upkeep.resident_staff));
+        let libraries = self.libraries.list();
+        let libraries = libraries.map(|(cell, it)| (cell, it.hours.opening().staff));
+        let shelters = self.shelters.list();
+        let shelters = shelters.map(|(cell, beds)| (cell, crate::shelters::staff(beds)));
+        let all = services.chain(libraries).chain(shelters);
+        all.flat_map(|(cell, staff)| std::iter::repeat_n(cell, staff as usize))
+            .collect()
+    }
+
+    /// Which pupils go to which school now.
+    fn school_runs(&self, sites: &[Site]) -> Vec<(usize, usize, f64)> {
+        let pupils = self.households.pupils();
+        let needs = sites.iter().map(|site| Needs {
+            fire: 0.0,
+            police: 0.0,
+            healthcare: 0.0,
+            pupils: pupils.get(&site.cell).copied().unwrap_or(0.0),
+            garbage: 0.0,
+        });
+        let needs: Vec<_> = needs.collect();
+        let to_school = self.school_attendance.way_to_school();
+        let (streets, services) = (self.streets(), &self.services);
+        schooling(streets, services, sites, &needs, to_school).2
     }
 
     /// What transit cost and earned since this was last asked.
@@ -165,5 +242,76 @@ impl City {
     /// As a save has it.
     pub fn saved_travel(&self) -> SavedTravel {
         self.travel.saved(&self.network)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+    use crate::traffic::Purpose;
+
+    fn homes(city: &City) -> Vec<Home> {
+        let sites = sites(&city.buildings, city.world.terrain().grid.width);
+        let groups = 0..10;
+        let groups = groups.flat_map(|group| city.leaving_homes(Leaving::Homes(group), &sites));
+        groups.collect()
+    }
+
+    #[test]
+    fn commute_destination_is_the_assigned_workplace() {
+        let mut city = City::living().ok().unwrap();
+        let homes = homes(&city);
+        let commuters: f64 = homes.iter().flat_map(|it| &it.work).map(|it| it.1).sum();
+        let employed = city.economy.employment().employed as f64;
+        assert!(commuters > 0.8 * employed && commuters <= employed);
+        let mut allowed = BTreeSet::new();
+        let offices = city.offices();
+        for (home, household) in city.households.at_home() {
+            for person in household.members.iter() {
+                match person.job {
+                    Some(Job::Firm(number)) => {
+                        let firm = city.economy.firms().find(|it| it.number.0 == number);
+                        allowed.insert((home.address.cell, firm.unwrap().cell));
+                    }
+                    Some(Job::City) => {
+                        allowed.extend(offices.iter().map(|&at| (home.address.cell, at)));
+                    }
+                    None => {}
+                }
+            }
+        }
+        let sites = sites(&city.buildings, city.world.terrain().grid.width);
+        let runs = city.school_runs(&sites);
+        allowed.extend(runs.iter().map(|&(home, school, _)| (home, school)));
+        // Until the next month, everyone keeps their job.
+        for _ in 0..30 {
+            city.step().unwrap();
+        }
+        let started = city.street_journeys().iter().filter(|it| it.departed > 110);
+        let commutes: Vec<_> = started
+            .filter(|it| it.purpose == Purpose::Commute)
+            .collect();
+        assert!(!commutes.is_empty());
+        for it in commutes {
+            assert!(allowed.contains(&(it.origin, it.destination)), "{it:?}");
+        }
+    }
+
+    #[test]
+    fn school_trips_go_to_assigned_schools() {
+        let city = City::living().ok().unwrap();
+        let schools: Vec<_> = city
+            .services
+            .of(crate::services::Department::Education)
+            .into_iter()
+            .map(|at| city.services.list()[at].cell)
+            .collect();
+        let homes = homes(&city);
+        let runs = homes.iter().flat_map(|it| &it.schools);
+        let (at, pupils): (Vec<_>, Vec<_>) = runs.copied().unzip();
+        assert!(!at.is_empty() && at.iter().all(|it| schools.contains(it)));
+        assert!((pupils.iter().sum::<f64>() - city.schooling().enrolled).abs() < 1.0);
     }
 }

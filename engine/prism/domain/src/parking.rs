@@ -73,4 +73,15 @@ pub struct SavedReservation {
         skip_serializing_if = "Option::is_none"
     )]
     pub release_tick: Option<u64>,
+    /// How many places it takes. Absent if it is one.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub spaces: u64,
+}
+
+fn one() -> u64 {
+    1
+}
+
+fn is_one(count: &u64) -> bool {
+    *count == 1
 }

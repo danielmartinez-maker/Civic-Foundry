@@ -30,10 +30,10 @@ fn quoted_price_matches_next_reservable_place() {
         &[Some(RoadKind::Local)],
     )
     .unwrap();
-    assert!(p.reserve(0, 1, "first"));
+    assert!(p.reserve(0, 1, "first", 1));
     let q = p.supply(0, 1).unwrap();
     assert_eq!(q.available, 1);
-    assert!(p.reserve(0, 1, "second"));
+    assert!(p.reserve(0, 1, "second", 1));
     let saved = p.saved(1);
     let res = saved
         .reservations
