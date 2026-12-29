@@ -110,7 +110,7 @@ mod tests {
         let mut city = ill_town();
         let present = |city: &City| {
             let mut city = city.clone();
-            city.follow_attendance();
+            city.follow_attendance(&city.stress().1);
             city.school_attendance().present()
         };
         let (closed, less_work) = (present(&city), city.attendance());

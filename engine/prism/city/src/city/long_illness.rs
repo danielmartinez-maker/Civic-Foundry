@@ -55,8 +55,8 @@ impl City {
     }
 
     /// The end of a month.
-    pub(super) fn follow_illness(&mut self) {
-        let homes = self.homes_of_patients();
+    pub(super) fn follow_illness(&mut self, stress: &BTreeMap<usize, Stress>) {
+        let homes = self.homes_with(stress);
         self.long_illness.advance(&homes);
     }
 
