@@ -12,11 +12,11 @@ Water pipes and sewers lie along the streets, as [power lines](UTL11_POWER_LINES
 
 ## Rules
 
-| Street | Units of water, and of sewage |
-| --- | --- |
-| Local | 300, as much as two water plants make |
-| Collector | 750 |
-| Arterial | 2,000 |
+| Street    | Units of water, and of sewage         |
+| --------- | ------------------------------------- |
+| Local     | 300, as much as two water plants make |
+| Collector | 750                                   |
+| Arterial  | 2,000                                 |
 
 - When there is too little water, all buildings of a connected street lose the same share, as before. Then pipes limit what gets there, and those near a plant are served first. What does not fit stays in the tanks.
 - Water that comes from another group of streets, for buildings beside both, does not count for pipes.
