@@ -198,6 +198,8 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 
 **Metro tunnels.** `transit.network.tunnels` has pairs of metro stations, the lower number first. It is there whenever there are metro stations. If it is absent, each metro line has its tunnels, which is what older saves mean. Pairs that repeat, or that name anything but two metro stations, make a save invalid. See [Full streets, tunnels and lines that end](TRN08_STREETS.md).
 
+**Journeys by place.** `reached` has two lists, `from` and `to`, with a pair for each block of 8 × 8 cells: people, and those who made it. `nearness.gateways` has a share or `null` for each block. Both are absent until they are measured. Lists of another length, shares outside 0 to 1, and more arrivals than people make a save invalid. See [How good journeys are, place by place](TRN08_ACCESS.md).
+
 <a id="soil"></a>
 
 **Dirty ground.** `soil` has the `cells` that sewage made dirty, row by row, each with `x`, `y` and `dirt`, which is above 0 and at most 1. It is absent if all ground is clean, as in saves from before. An empty list, cells off the map, out of order or named twice, or other numbers make a save invalid. See [Pipes, sewers and dirty ground](UTL11_PIPES.md).

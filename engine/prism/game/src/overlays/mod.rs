@@ -261,11 +261,13 @@ mod legend_tests {
             .expect("transit fixture");
         let mut city = City::load(town["save"].to_string().as_bytes()).expect("city");
         let wait = View::Transit(TransitView::Wait);
-        assert!(Overlay::of(&city, wait).legend.contains("275 ticks"));
+        let legend = Overlay::of(&city, wait).legend;
+        assert!(legend.contains("188 ticks"), "{legend}");
         for _ in 0..30 {
             city.step().expect("tick");
         }
-        assert!(Overlay::of(&city, wait).legend.contains("109 ticks"));
+        let legend = Overlay::of(&city, wait).legend;
+        assert!(legend.contains("109 ticks"), "{legend}");
         for view in [
             TransitView::Wait,
             TransitView::Ridership,

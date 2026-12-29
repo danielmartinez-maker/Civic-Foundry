@@ -27,7 +27,7 @@ People used to set off for any workplace and any shop, picked by turns. Now they
 
 ## What is not there yet
 
-Reports still have one number for how good journeys are in the whole city.
+Reports have one number for how good journeys are in the whole city. What it is at each place is in [How good journeys are, place by place](TRN08_ACCESS.md).
 
 See also [Full streets, tunnels and lines that end](TRN08_STREETS.md).
 

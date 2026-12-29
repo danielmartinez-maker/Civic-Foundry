@@ -307,7 +307,9 @@ mod tests {
         let homes = homes.filter(|(at, _)| !city.public_homes().is_at(**at));
         let homes = homes.map(|(_, it)| it.definition);
         assert_eq!(settlement.tax_revenue, city.taxes().revenue(homes).total);
-        let all = settlement.tax_revenue + settlement.public_rent_revenue;
+        let all = settlement.tax_revenue
+            + settlement.public_rent_revenue
+            + settlement.transit_fare_revenue;
         let net = settlement.net_recurring_balance + settlement.facility_operating_cost;
         assert!((net - all).abs() < 1e-6, "{settlement:?}");
         assert_eq!(city.public_rents(None), city.public_rents(Some(cell)));

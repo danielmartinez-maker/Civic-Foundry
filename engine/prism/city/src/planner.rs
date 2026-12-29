@@ -27,6 +27,8 @@ const SLOTS: usize = 40;
 const FORESIGHT: f64 = SLOTS as f64 * SLOT_TICKS;
 /// The time on the fastest road, for a guess that is never too high.
 const FASTEST_CELL: f64 = 2.5;
+/// Nobody gets through more streets than this in the time that is foreseen.
+pub(crate) const STREETS_FORESEEN: usize = (FORESIGHT / FASTEST_CELL) as usize;
 /// People who plan a long way do not weigh every street. After this many looks at a junction,
 /// those that lead on to the end count twice as much as at first, and so on. Of 1,670 ways in
 /// a city of 40,000, that made one in five more than a tenth worse, and none by half.

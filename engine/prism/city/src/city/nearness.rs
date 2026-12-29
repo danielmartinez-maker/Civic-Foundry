@@ -1,7 +1,5 @@
 //! How near each lot is to jobs and people, and what that means for it.
 
-use prism_world::js_math::clamp01;
-
 use super::City;
 use super::tick::TICKS_PER_ROUND;
 use crate::lots::Lot;
@@ -35,7 +33,11 @@ impl City {
         let (jobs, people) = (self.jobs_by_cell(), self.residents_by_cell());
         let mut nearness =
             std::mem::replace(&mut self.nearness, Nearness::new(self.world.terrain().grid));
-        nearness.measure(self.streets(), &jobs, &people, tick / TICKS_PER_ROUND);
+        let width = self.world.terrain().grid.width;
+        let gateways = self.economy.gateways();
+        let gateways: Vec<_> = gateways.map(|(place, _)| place.cell(width)).collect();
+        let round = tick / TICKS_PER_ROUND;
+        nearness.measure(self.streets(), [&jobs, &people], &gateways, round);
         self.nearness = nearness;
     }
 
@@ -66,9 +68,10 @@ impl City {
         }
     }
 
-    /// How well people get to a lot, from 0 to 1. `everywhere` is how well they get around in
-    /// the whole city. Homes are better off near jobs, and firms near people. Where there are
-    /// many of them, it does not matter that journeys elsewhere are slow.
+    /// How well people get to a lot, or from it if it is for homes, from 0 to 1. Their journeys
+    /// tell. Where there were few, homes should be better off near jobs and firms near people,
+    /// compared to `everywhere`, which is how well they get around in the whole city. Where there
+    /// are many jobs or people, it does not matter that journeys elsewhere are slow.
     pub fn way_there(&self, lot: &Lot, everywhere: f64, usual: &Usual) -> f64 {
         let (here, usual, all, many) = match lot.zone {
             ZoneKind::Residential => (
@@ -84,12 +87,52 @@ impl City {
                 MANY_PEOPLE,
             ),
         };
+        let reached = self.travel.reached();
+        let measured = |expected: f64| match lot.zone {
+            ZoneKind::Residential => reached.from(lot.cell, expected),
+            ZoneKind::Commercial | ZoneKind::Industrial => reached.to(lot.cell, expected),
+        };
         let Some((here, usual)) = here.zip(usual) else {
-            return clamp01(everywhere);
+            return measured(everywhere);
         };
         let nearby = here * all;
         let center = nearby / (nearby + many);
-        clamp01(f64::max(everywhere + here - usual, center))
+        f64::max(measured(everywhere + here - usual), center)
+    }
+
+    /// How well people get to the lot at a cell, or from it if it is for homes, and what it is
+    /// for. `None` if there is no lot.
+    pub fn way_at(&self, cell: usize) -> Option<(ZoneKind, f64)> {
+        let lot = self.plots.lot_at(cell)?;
+        let everywhere = self.person_accessibility();
+        Some((
+            lot.zone,
+            self.way_there(lot, everywhere, &self.usual_nearness()),
+        ))
+    }
+
+    /// How well goods get to a cell from outside and back, from 0 to 1. Before that is measured,
+    /// it is as easy as for people who drive to work.
+    pub fn way_for_goods(&self, cell: usize) -> f64 {
+        let known = self.nearness.gateways(cell);
+        known.unwrap_or(self.traffic_report.job_accessibility)
+    }
+
+    /// The same for most factories and shops. If there are none, all lots count.
+    pub(super) fn usual_way_for_goods(&self) -> f64 {
+        let firms = self.economy.firms().filter(|firm| firm.is_open());
+        let mut cells: Vec<_> = firms.map(|firm| firm.cell).collect();
+        if cells.is_empty() {
+            cells = self.plots.lots().iter().map(|lot| lot.cell).collect();
+        }
+        let sum = cells
+            .iter()
+            .fold(0.0, |sum, &cell| sum + self.way_for_goods(cell));
+        if cells.is_empty() {
+            1.0
+        } else {
+            sum / cells.len() as f64
+        }
     }
 }
 
@@ -97,6 +140,7 @@ impl City {
 mod tests {
     use super::*;
     use crate::city::CityError;
+    use crate::nearness::{block_of, blocks_around};
 
     fn played(ticks: usize) -> City {
         let mut city = City::living().ok().unwrap();
@@ -148,6 +192,54 @@ mod tests {
             assert!(near.land_value_multiplier > far.land_value_multiplier);
             assert!(near.market_rent_multiplier > far.market_rent_multiplier);
         }
+    }
+
+    #[test]
+    fn journeys_that_fail_matter_only_where_they_begin() {
+        let mut city = played(400);
+        let grid = city.world.terrain().grid;
+        let lots = city.plots.lots().iter().copied();
+        let homes: Vec<_> = lots.filter(|it| it.zone == ZoneKind::Residential).collect();
+        let from = homes[0];
+        // Farther away, those journeys do not count.
+        let here = block_of(grid, from.cell);
+        let lots = city.plots.lots().iter();
+        let mut lots = lots.map(|&lot| Lot {
+            zone: ZoneKind::Residential,
+            ..lot
+        });
+        let far = lots
+            .find(|it| blocks_around(grid, it.cell).all(|(at, part)| at != here || part == 0.0));
+        let ways = |city: &City| {
+            let usual = city.usual_nearness();
+            [Some(from), far].map(|lot| Some(city.way_there(&lot?, 0.5, &usual)))
+        };
+        let stress = |city: &City| city.stress().1;
+        let (before, calm) = (ways(&city), stress(&city));
+        for _ in 0..20 {
+            city.travel.reached_mut().note([from.cell; 2], 50.0, 0.0);
+        }
+        let (after, tense) = (ways(&city), stress(&city));
+        assert!(after[0] < before[0], "{before:?} {after:?}");
+        assert_eq!(after[1], before[1]);
+        assert!(far.is_some());
+        let is_same = |cell: usize| tense[&cell].causes() == calm[&cell].causes();
+        assert!(calm.keys().any(|&cell| !is_same(cell)));
+        assert!(calm.keys().any(|&cell| is_same(cell)));
+
+        let again = City::load(&city.save_file().unwrap()).ok().unwrap();
+        assert_eq!(again.travel.reached(), city.travel.reached());
+        assert_eq!(ways(&again), after);
+        // Journeys that work out are measured too.
+        assert!(
+            city.saved()
+                .city
+                .reached
+                .unwrap()
+                .from
+                .iter()
+                .any(|it| it[1] > 0.0)
+        );
     }
 
     #[test]

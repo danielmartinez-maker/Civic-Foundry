@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use prism_city::city::City;
 use prism_city::city::insight::Frontage;
 use prism_city::uses::ByUse;
+use prism_city::zones::ZoneKind;
 use prism_city::zoning_rules::{
     Envelope, Rule, frontage_length, provided_parking, required_parking_by_use,
 };
@@ -106,6 +107,22 @@ pub fn html(city: &City, cell: usize) -> Option<String> {
     };
     rows.push(row("Jobs nearby", share(near.jobs(cell))));
     rows.push(row("People nearby", share(near.people(cell))));
+    if let Some((zone, way)) = city.way_at(cell) {
+        let what = if zone == ZoneKind::Residential {
+            "Journeys from here"
+        } else {
+            "Journeys to here"
+        };
+        rows.push(row(
+            what,
+            format!("{}% as good as can be", fixed(way * 100.0, 0)),
+        ));
+        let goods = fixed(city.way_for_goods(cell) * 100.0, 0);
+        rows.push(row(
+            "Way out of the city",
+            format!("{goods}% as short as can be"),
+        ));
+    }
     let around = city.surroundings();
     let paid = format!(
         "{}% of the usual price",

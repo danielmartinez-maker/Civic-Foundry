@@ -320,7 +320,8 @@ mod tests {
         let tickets = postings.iter().find(|it| it.posting.reason == TICKETS);
         let income = f64::from(game.people) * 20.0;
         assert_eq!(tickets.unwrap().posting.amount, income);
-        assert_eq!(city.travel_report(), other.travel_report());
+        let ways = |city: &City| city.travel_report().of_residents();
+        assert_eq!(ways(&city), ways(&other));
         run_to(&mut city, 1300);
         let ticks = city.stadium().unwrap().matches().iter().map(|it| it.tick);
         assert!(ticks.eq([400, 600, 800, 1000, 1200]), "the last five");

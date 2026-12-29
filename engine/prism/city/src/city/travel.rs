@@ -113,6 +113,7 @@ impl City {
             congestion: self.traffic_report.congestion_index,
             reliability: self.travel_report.reliability,
             traffic: &mut self.traffic,
+            crowds: self.transit.crowds(),
             transit: &mut self.transit,
             parking: &mut self.parking,
             tolls: &tolls,
@@ -373,5 +374,92 @@ mod tests {
         let (at, pupils): (Vec<_>, Vec<_>) = runs.copied().unzip();
         assert!(!at.is_empty() && at.iter().all(|it| schools.contains(it)));
         assert!((pupils.iter().sum::<f64>() - city.schooling().enrolled).abs() < 1.0);
+    }
+
+    #[test]
+    fn a_closed_street_sends_commuters_another_way() {
+        let journeys = |city: &mut City| {
+            let mut all = Vec::new();
+            for _ in 0..200 {
+                city.step().unwrap();
+                let now = city.tick;
+                let journeys = city.street_journeys().iter();
+                all.extend(journeys.filter(|it| it.departed == now).cloned());
+            }
+            all
+        };
+        let mut open = City::living().ok().unwrap();
+        for _ in 0..200 {
+            open.step().unwrap();
+        }
+        let before = journeys(&mut open.clone());
+        // The street in the middle of the ways that most people take.
+        let mut crowds: BTreeMap<usize, f64> = BTreeMap::new();
+        for it in before.iter().filter(|it| it.cells.len() > 4) {
+            *crowds.entry(it.cells[it.cells.len() / 2]).or_default() += it.weight;
+        }
+        let mut crowds: Vec<_> = crowds.into_iter().collect();
+        crowds.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let is_same = |a: &StreetJourney, b: &StreetJourney| {
+            [a.origin, a.destination] == [b.origin, b.destination] && a.purpose == b.purpose
+        };
+        let is_felt = crowds.iter().any(|&(street, _)| {
+            let mut closed = open.clone();
+            if closed.tear_down(street).is_err() {
+                return false;
+            }
+            let after = journeys(&mut closed);
+            assert!(after.iter().all(|it| !it.cells.contains(&street)));
+            let passed = before.iter().filter(|it| it.cells.contains(&street));
+            let mut detours = passed.filter_map(|it| {
+                let now = after.iter().find(|now| is_same(it, now))?;
+                Some((it.cells.len(), now.cells.len()))
+            });
+            detours.any(|(was, now)| now > was)
+        });
+        assert!(is_felt, "nobody has a longer way");
+    }
+
+    #[test]
+    fn riders_follow_fares_waits_and_workplaces() {
+        let riders = |change: &dyn Fn(&mut City)| {
+            let mut city = City::living().ok().unwrap();
+            change(&mut city);
+            for _ in 0..1_000 {
+                city.step().unwrap();
+            }
+            let lines = city.transit().lines().values();
+            lines.map(|it| it.ledger.boardings).sum::<f64>()
+        };
+        let service = |headway: f64, fare: f64| {
+            move |city: &mut City| {
+                let lines: Vec<_> = city.transit().lines().keys().copied().collect();
+                for line in lines {
+                    let service = crate::city::transit::LineService {
+                        headway,
+                        fare,
+                        fleet: 6.0,
+                        is_enabled: true,
+                    };
+                    city.set_line_service(line, service);
+                }
+            }
+        };
+        let usual = riders(&service(30.0, 2.0));
+        assert!(usual > 0.0);
+        assert!(riders(&service(30.0, 20.0)) < usual, "a dear line");
+        assert!(riders(&service(240.0, 2.0)) < usual, "a rare line");
+        let without_work = riders(&|city| {
+            service(30.0, 2.0)(city);
+            city.treasury.credit(100_000_000.0, "Test".into());
+            let sites = city.sites();
+            let work = sites
+                .iter()
+                .filter(|it| it.definition.zone != ZoneKind::Residential);
+            for cell in work.map(|it| it.cell).collect::<Vec<_>>() {
+                city.tear_down(cell).unwrap();
+            }
+        });
+        assert!(without_work < usual, "nowhere to go");
     }
 }

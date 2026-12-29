@@ -253,6 +253,7 @@ impl City {
             family_allowance: self.family_allowance.saved(),
             advertising: self.advertising.saved(),
             nearness: self.nearness.saved(),
+            reached: self.travel.reached().saved(),
             credit_history: self.credit_history.saved(),
             winter_market: self.winter_market,
             park_lights: self.park_lights,

@@ -22,7 +22,7 @@ Homes are worth more near jobs, and shops and factories near people. Until now, 
 
 - How well people get around in the whole city is still measured by their journeys, on foot, by car and by transit. Nearness only counts streets.
 - Whether a new firm opens still depends on the whole city.
-- How easily freight gets to a lot is still one number.
+- How easily freight gets to a lot was one number here. Now it is measured by place, and journeys count where they begin and end: see [How good journeys are, place by place](TRN08_ACCESS.md).
 
 ## Where it is
 
