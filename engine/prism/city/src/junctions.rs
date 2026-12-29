@@ -502,6 +502,21 @@ impl Junctions {
         self.vehicles.contains_key(vehicle)
     }
 
+    /// Whether a vehicle may make its turn now.
+    pub fn lets_go(&self, vehicle: &str) -> bool {
+        let turn = self.vehicles.get(vehicle);
+        let released = turn.and_then(|turn| self.released.get(&turn[1]));
+        released.is_some_and(|it| it.iter().any(|it| it.vehicle == vehicle))
+    }
+
+    /// Takes all vehicles away for which this is true.
+    pub(crate) fn remove_if(&mut self, is_removed: impl Fn(&str) -> bool) {
+        let names = self.vehicles.keys().filter(|name| is_removed(name));
+        for name in names.cloned().collect::<Vec<_>>() {
+            self.remove(&name);
+        }
+    }
+
     /// The junctions with vehicles, by position.
     pub fn busy(&self, network: &Network) -> Vec<usize> {
         let waiting = self.queues.keys().map(|turn| turn[1]);

@@ -22,6 +22,8 @@ impl City {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
     use crate::difficulty::Difficulty;
 
@@ -51,6 +53,8 @@ mod tests {
             let (before, input) = (sold(city), city.economy_input());
             for tick in slump.start..slump.end {
                 city.run_economy(tick, &input);
+                // Trucks wait for others at junctions.
+                city.step_traffic(tick, &[], &HashSet::new());
             }
             sold(city) - before
         });

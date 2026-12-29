@@ -40,6 +40,7 @@ use crate::economy::stocks::{COMMODITIES, Conditions, price, shop_price};
 use crate::economy::trucks::{Bay, Ending, Shipment, Truck, Trucks, shipment_id, truck_id};
 use crate::emission_tax::EmissionRules;
 use crate::homes::{Address, Incomes};
+use crate::junctions::Junctions;
 use crate::neighbors::Neighbors;
 use crate::network::Network;
 use crate::people::Job;
@@ -537,8 +538,13 @@ impl Economy {
         self.trucks.loads(network)
     }
 
-    pub(crate) fn divert_trucks(&mut self, planner: &Planner, network: &Network) {
-        self.trucks.divert(planner, network);
+    pub(crate) fn divert_trucks(
+        &mut self,
+        planner: &Planner,
+        network: &Network,
+        junctions: &Junctions,
+    ) {
+        self.trucks.divert(planner, network, junctions);
     }
 
     /// Whether it matters in this tick what single firms find where they are.
@@ -546,7 +552,7 @@ impl Economy {
         tick.is_multiple_of(TICKS_PER_SHIFT)
     }
 
-    /// Everything that happens in a tick.
+    /// Everything that happens in a tick. Trucks wait their turn at `junctions`.
     /// `unload` is given the cell of a firm and the name of a truck that wants a bay.
     /// Returns the cents that firms paid as tax on their profits.
     pub fn run(
@@ -554,6 +560,7 @@ impl Economy {
         tick: u64,
         input: &EconomyInput,
         around: &Surroundings,
+        junctions: &mut Junctions,
         unload: impl FnMut(usize, &str) -> Bay,
     ) -> i64 {
         let paid = self.ledger.flows.profit_tax;
@@ -562,7 +569,7 @@ impl Economy {
             self.firms.values_mut().for_each(Firm::spoil);
         }
         self.find_gateways(around.network, around.road_revision);
-        self.move_trucks(tick, around, unload);
+        self.move_trucks(tick, around, junctions, unload);
         if tick.is_multiple_of(TICKS_PER_SETTLEMENT) {
             let sites = (around.sites)();
             self.premises = premises(&sites);
@@ -688,6 +695,7 @@ impl Economy {
         &mut self,
         tick: u64,
         around: &Surroundings,
+        junctions: &mut Junctions,
         mut unload: impl FnMut(usize, &str) -> Bay,
     ) {
         let firms = &self.firms;
@@ -695,7 +703,7 @@ impl Economy {
             let firm = firms.get(&number).filter(|firm| !firm.is_closed());
             firm.map_or(Bay::None, |firm| unload(firm.cell, &truck_id(truck)))
         };
-        let endings = self.trucks.step(around.network, around.costs, tick, arrive);
+        let endings = (self.trucks).step(around.network, junctions, around.costs, tick, arrive);
         self.end_shipments(endings, around.surcharges);
     }
 

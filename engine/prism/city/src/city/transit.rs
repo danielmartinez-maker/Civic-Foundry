@@ -7,6 +7,7 @@ use super::{City, PlaceRefusal};
 use crate::economy::names::Number;
 use crate::transit::saves::Land;
 use crate::transit::{StopsRefusal, Transit, modes};
+use crate::travel::TransitMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlaceDepotRefusal {
@@ -20,6 +21,15 @@ impl From<PlaceRefusal> for PlaceDepotRefusal {
     fn from(refusal: PlaceRefusal) -> Self {
         Self::Place(refusal)
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TunnelRefusal {
+    /// No such line, or it has all that it needs.
+    Nothing,
+    InsufficientFunds {
+        cost: f64,
+    },
 }
 
 /// What utilities and services cost in a round.
@@ -71,6 +81,51 @@ impl City {
         self.transit.set_fleet_limit(line, service.fleet);
         self.transit
             .set_enabled(line, service.is_enabled, self.tick);
+    }
+
+    /// Digs the tunnels that a metro line lacks, and pays for them. Returns the cost.
+    pub(super) fn do_dig_tunnels(&mut self, line: Number) -> Result<f64, TunnelRefusal> {
+        let grid = self.world.terrain().grid;
+        let missing = self.transit.missing_tunnels(line, &grid);
+        let cost = missing.ok_or(TunnelRefusal::Nothing)?.cost;
+        self.treasury
+            .try_debit(cost, "Metro tunnels".into())
+            .map_err(|_| TunnelRefusal::InsufficientFunds { cost })?;
+        self.transit.dig(line, self.tick);
+        Ok(cost)
+    }
+
+    /// Deletes a line. Its passengers get their money back and look for another way from where
+    /// they are. Tunnels and stops stay. Returns how many walk now, or `None` if there is no
+    /// such line.
+    pub(super) fn do_delete_line(&mut self, line: Number) -> Option<f64> {
+        if !self.transit.lines().contains_key(&line) {
+            return None;
+        }
+        self.transit.withdraw(line, self.tick);
+        // What it cost and earned since the last budget would be forgotten with it.
+        let [cost, fares] = self.settle_transit();
+        self.treasury.credit(fares, "Fares of a closed line".into());
+        let cost = f64::min(cost, self.treasury.balance().max(0.0));
+        let paid = (self.treasury).try_debit(cost, "Costs of a closed line".into());
+        debug_assert!(paid.is_ok(), "it is not more than there is");
+        let before = self.transit.performance(|_| true);
+        let stranded = self.transit.delete_line(line);
+        self.travel.forget_transit(&before, &self.transit);
+
+        let terrain = self.world.terrain();
+        let streets = super::Streets {
+            network: &self.network,
+            grid: terrain.grid,
+            costs: &self.street_costs,
+        };
+        let map = TransitMap::of(&self.transit, &streets, terrain).with_strolls(&streets);
+        let walking = self.transit.replan(stranded, |transit, stop, end| {
+            let end = streets.network.junction_at(end);
+            end.map_or_else(Vec::new, |end| map.rides_from(transit, stop, end))
+        });
+        self.travel_report = self.travel.report(&self.transit, |_| true);
+        Some(walking)
     }
 
     /// Builds a stop at these coordinates and pays for it.
@@ -159,5 +214,208 @@ impl City {
             is_buildable: &|_| true,
             is_taken: &|_| false,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::transit::passengers::weight;
+
+    /// The living town with some more stops, far from each other.
+    fn town(kind: StopKind, stops: usize) -> (City, Vec<Number>) {
+        let mut city = City::living().ok().unwrap();
+        city.treasury.credit(1_000_000.0, "Test".into());
+        // It has a line already.
+        let old = city.transit().stops().len();
+        let grid = city.world.terrain().grid;
+        let mut places: Vec<usize> = Vec::new();
+        for cell in 0..grid.len() {
+            let (x, y) = (cell % grid.width, cell / grid.width);
+            let is_near =
+                |&it: &usize| x.abs_diff(it % grid.width) <= 3 && y.abs_diff(it / grid.width) <= 3;
+            if places.len() == stops || places.iter().any(is_near) {
+                continue;
+            }
+            if city.place_stop(kind, x as f64, y as f64).is_ok() {
+                places.push(cell);
+            }
+        }
+        assert_eq!(places.len(), stops);
+        let known = city.transit().stops().keys().copied();
+        let new = known.skip(old).collect();
+        (city, new)
+    }
+
+    fn line(city: &mut City, mode: TransitMode, stops: &[Number]) -> Number {
+        let line = city.create_line(mode, "").unwrap();
+        city.set_line_stops(line, stops).unwrap();
+        let service = LineService {
+            headway: 20.0,
+            fare: 2.0,
+            fleet: 3.0,
+            is_enabled: true,
+        };
+        city.set_line_service(line, service);
+        line
+    }
+
+    fn run(city: &mut City, ticks: u64) {
+        for _ in 0..ticks {
+            city.step().unwrap();
+        }
+    }
+
+    /// Everyone who waits or rides, and whether all their lines and stops are there.
+    fn travelers(city: &City) -> f64 {
+        let transit = city.transit();
+        let waiting = transit.queues().list().iter().flat_map(|it| &it.cohorts);
+        let riding = transit.vehicles().values().flat_map(|it| &it.onboard);
+        let mut sum = 0.0;
+        for it in waiting.chain(riding) {
+            for leg in [&it.leg].into_iter().chain(&it.transfers) {
+                let line = &transit.lines()[&leg.line];
+                assert!(line.stops.contains(&leg.boarding), "{it:?}");
+                assert!(line.stops.contains(&leg.alighting), "{it:?}");
+            }
+            sum += weight(std::slice::from_ref(it));
+        }
+        sum
+    }
+
+    fn passengers(city: &mut City, line: Number, [from, to]: [Number; 2], people: f64) {
+        let end = city.transit().stops()[&to].cell;
+        let grid = city.world.terrain().grid;
+        let end = grid
+            .sides(end)
+            .find(|&it| city.network().junction_at(it).is_some());
+        let stops = &city.transit().lines()[&line].stops;
+        let at = |stop| stops.iter().position(|&it| it == stop).unwrap();
+        let direction = if at(from) < at(to) {
+            prism_domain::transit::Direction::Forward
+        } else {
+            prism_domain::transit::Direction::Reverse
+        };
+        let cohort = crate::transit::Cohort {
+            name: format!("test:{}", people as u64),
+            trip: "test".into(),
+            weight: people,
+            leg: crate::transit::Leg {
+                line,
+                direction,
+                boarding: from,
+                alighting: to,
+            },
+            transfers: Vec::new(),
+            destination: end.unwrap(),
+            waiting_since: city.tick,
+            paid: None,
+        };
+        assert!(city.transit_mut().queue(cohort));
+    }
+
+    #[test]
+    fn deleting_a_line_rescues_passengers() {
+        let (mut city, stops) = town(StopKind::SurfaceStop, 3);
+        let first = line(&mut city, TransitMode::Bus, &stops);
+        line(&mut city, TransitMode::Tram, &stops);
+        passengers(&mut city, first, [stops[0], stops[2]], 7.0);
+        run(&mut city, 3);
+        let vehicles = city.transit().vehicles().values();
+        let vehicles = vehicles.filter(|it| it.line == first);
+        let riding: f64 = vehicles.map(|it| weight(&it.onboard)).sum();
+        assert!(riding >= 7.0, "they are in the bus");
+        passengers(&mut city, first, [stops[1], stops[2]], 5.0);
+        let before = travelers(&city);
+        let walking = city.delete_line(first).unwrap();
+        assert!(!city.transit().lines().contains_key(&first));
+        assert_eq!(city.transit().vehicles_on(first), 0);
+        assert!(
+            (travelers(&city) + walking - before).abs() < 1e-9,
+            "nobody is lost"
+        );
+        assert!(travelers(&city) > 0.0, "some take the tram");
+        assert_eq!(city.delete_line(first), None);
+
+        let loaded = City::load(&city.save_file().unwrap()).ok().unwrap();
+        assert_eq!(loaded.saved_transit(), city.saved_transit());
+        // Without any line, everyone walks.
+        let left = travelers(&city);
+        let lines: Vec<_> = city.transit().lines().keys().copied().collect();
+        let walking = lines.into_iter().map(|it| city.delete_line(it).unwrap());
+        assert!((walking.sum::<f64>() - left).abs() < 1e-9);
+        assert_eq!(travelers(&city), 0.0);
+        run(&mut city, 200);
+        assert_ne!(city.create_line(TransitMode::Bus, ""), Some(first));
+    }
+
+    #[test]
+    fn a_closed_line_is_paid_for_once() {
+        let (mut city, stops) = town(StopKind::SurfaceStop, 3);
+        let first = line(&mut city, TransitMode::Bus, &stops);
+        line(&mut city, TransitMode::Tram, &stops);
+        run(&mut city, 130);
+        let cost = |city: &City| city.transit().performance(|_| true).cost;
+        let before = cost(&city);
+        let cash = city.treasury.balance();
+        city.delete_line(first).unwrap();
+        assert!(
+            city.treasury.balance() < cash,
+            "what it cost since the last budget is paid"
+        );
+        assert!(cost(&city) < before);
+        assert_eq!(city.settle_transit(), [0.0, 0.0]);
+        let before = cost(&city);
+        run(&mut city, 1);
+        let [due, _] = city.settle_transit();
+        assert!((due - (cost(&city) - before)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn metro_without_track_carries_nobody() {
+        let (mut city, stops) = town(StopKind::MetroStation, 3);
+        let metro = line(&mut city, TransitMode::Metro, &stops);
+        passengers(&mut city, metro, [stops[0], stops[2]], 7.0);
+        run(&mut city, 60);
+        assert_eq!(city.transit().vehicles_on(metro), 0);
+        let grid = city.world.terrain().grid;
+        let missing = city.transit().missing_tunnels(metro, &grid).unwrap();
+        assert_eq!(missing.between.len(), 2);
+
+        let cash = city.treasury.balance();
+        assert_eq!(city.dig_tunnels(metro), Ok(missing.cost));
+        assert_eq!(city.treasury.balance(), cash - missing.cost);
+        assert_eq!(city.dig_tunnels(metro), Err(TunnelRefusal::Nothing));
+        run(&mut city, 60);
+        assert!(city.transit().vehicles_on(metro) > 0);
+        let ledger = &city.transit().lines()[&metro].ledger;
+        assert!(ledger.boardings >= 7.0);
+        assert_eq!(ledger.missed_runs, 0, "nobody waited for trains before");
+
+        // Trains can pass a station that is gone.
+        let cell = city.transit().stops()[&stops[1]].cell;
+        assert_eq!(city.tear_down(cell), Ok(super::super::Cleared::Stop));
+        assert!(city.transit().has_tunnels(metro));
+        assert_eq!(city.transit().lines()[&metro].stops, [stops[0], stops[2]]);
+        let cell = city.transit().stops()[&stops[0]].cell;
+        let refusal = super::super::ClearRefusal::NeededByLine;
+        assert_eq!(city.tear_down(cell), Err(refusal));
+
+        let loaded = City::load(&city.save_file().unwrap()).ok().unwrap();
+        assert_eq!(loaded.saved_transit(), city.saved_transit());
+    }
+
+    #[test]
+    fn a_poor_city_digs_nothing() {
+        let (mut city, stops) = town(StopKind::MetroStation, 2);
+        let metro = line(&mut city, TransitMode::Metro, &stops);
+        let cash = city.treasury.balance();
+        city.treasury.try_debit(cash, "Test".into()).unwrap();
+        let refusal = city.dig_tunnels(metro);
+        assert!(matches!(
+            refusal,
+            Err(TunnelRefusal::InsufficientFunds { .. })
+        ));
+        assert!(!city.transit().has_tunnels(metro));
     }
 }

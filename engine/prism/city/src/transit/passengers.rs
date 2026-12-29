@@ -196,7 +196,7 @@ impl Queues {
 }
 
 /// All people, added up in this order.
-pub(super) fn weight(cohorts: &[Cohort]) -> f64 {
+pub(crate) fn weight(cohorts: &[Cohort]) -> f64 {
     cohorts.iter().fold(0.0, |sum, cohort| sum + cohort.weight)
 }
 

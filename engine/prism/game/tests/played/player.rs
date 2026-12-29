@@ -29,7 +29,7 @@ use prism_city::utilities::UtilityKind;
 use prism_city::zones::Zoning;
 use prism_domain::compat::city_save::{ByZone, SavedPolicy};
 use prism_domain::parking::CurbRule;
-use prism_domain::transit::TransitMode;
+use prism_domain::transit::{StopKind, TransitMode};
 use prism_game::inspect::editors::{self, EarthworksDraft};
 use prism_game::panels::lines::{self, Settings};
 use prism_game::preview;
@@ -41,7 +41,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 89] = [
+const EDITS: [(&str, Edit); 91] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -50,6 +50,8 @@ const EDITS: [(&str, Edit); 89] = [
     ("line", add_line),
     ("line stop", change_line),
     ("line service", serve_line),
+    ("tunnels", dig_tunnels),
+    ("line that ends", delete_line),
     ("taxes", set_taxes),
     ("grant", accept_grant),
     ("petition", answer_petition),
@@ -671,6 +673,36 @@ fn change_line(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome 
     } else {
         lines::append(city, line, stop)
     }
+}
+
+/// Builds stations until there are two, then a metro line between them.
+fn dig_tunnels(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
+    let stops = city.transit().stops().iter();
+    let stations = stops.filter(|(_, it)| it.kind == StopKind::MetroStation);
+    let stations: Vec<_> = stations.map(|(&it, _)| it).take(2).collect();
+    if stations.len() < 2 {
+        let (x, y) = site(city, random, cell)?;
+        let built = city.place_stop(StopKind::MetroStation, x, y);
+        return built.map_err(refusal);
+    }
+    let lines = city.transit().lines().iter();
+    let metros = lines.filter(|(_, it)| it.mode == TransitMode::Metro);
+    let metros: Vec<_> = metros.map(|(&it, _)| it).collect();
+    let line = match pick(random, &metros) {
+        Some(line) => line,
+        None => city
+            .create_line(TransitMode::Metro, "")
+            .ok_or("no number")?,
+    };
+    if city.transit().lines()[&line].stops.is_empty() {
+        lines::set_stops(city, line, &stations)?;
+    }
+    lines::dig_tunnels(city, line).map(|_| ())
+}
+
+fn delete_line(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let line = some_line(city, random)?;
+    lines::delete(city, line).map(|_| ())
 }
 
 fn serve_line(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {

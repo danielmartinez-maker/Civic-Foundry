@@ -1,20 +1,21 @@
 //! Lines, stops, vehicles, passengers and depots of public transport, from
 //! `src/simulation/transit/`.
 //!
-//! Lines are never removed, and neither are stops: they only leave lines.
+//! Numbers of lines and stops that are gone are never given again.
 
 mod fleet;
 pub mod modes;
 pub(crate) mod passengers;
-mod performance;
+pub(crate) mod performance;
 mod rerouting;
 pub(crate) mod saves;
 mod vehicles;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use prism_domain::js_math::{MAX_SAFE_INTEGER, round};
 use prism_domain::transit::{Direction, LineLedger, LineSchedule, StopKind, TransitMode};
+use prism_world::drainage::Grid;
 use prism_world::js_math::clamp;
 
 use self::rerouting::StopChange;
@@ -28,6 +29,8 @@ pub use vehicles::{Duty, Vehicle};
 
 const HEADWAYS: [f64; 2] = [20.0, 600.0];
 const FARES: [f64; 2] = [0.0, 20.0];
+/// For each cell between two metro stations.
+pub const TUNNEL_PRICE: f64 = 400.0;
 
 /// Saved lines, vehicles, passengers or depots that refer to something which is not
 /// there, share a name, or have impossible numbers.
@@ -63,6 +66,14 @@ impl Line {
     }
 }
 
+/// People who lost a line that they wanted to use.
+#[derive(Clone, Debug)]
+pub(crate) struct Stranded {
+    waiting: Vec<Cohort>,
+    /// The vehicle that they are in, and their name.
+    riding: Vec<(Number, String)>,
+}
+
 /// Why a line cannot go by some stops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StopsRefusal {
@@ -87,6 +98,23 @@ pub struct Transit {
     next_stop: u64,
     next_line: u64,
     next_vehicle: u64,
+    /// Between two metro stations each, the one with the lower number first.
+    tunnels: BTreeSet<[Number; 2]>,
+}
+
+/// What a metro line lacks before it can run.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MissingTunnels {
+    /// Neighbors on the line.
+    pub between: Vec<[Number; 2]>,
+    pub cells: usize,
+    pub cost: f64,
+}
+
+/// A tunnel by the stations at its ends.
+fn tunnel(ends: &[Number]) -> [Number; 2] {
+    let (a, b) = (ends[0], ends[1]);
+    if a < b { [a, b] } else { [b, a] }
 }
 
 impl Transit {
@@ -186,6 +214,7 @@ impl Transit {
             return Ok(());
         }
         let before = std::mem::replace(&mut line.stops, stops.to_vec());
+        self.pass_through(&before, stops);
         self.revision += 1;
         let change = StopChange {
             line: number,
@@ -194,6 +223,175 @@ impl Transit {
         };
         self.follow_stops(&change, tick + 1);
         Ok(())
+    }
+
+    /// The metro line's sections without a tunnel, once each.
+    fn sections_without_tunnel(&self, number: Number) -> impl Iterator<Item = [Number; 2]> {
+        let line = self.lines.get(&number);
+        let line = line.filter(|it| it.mode == TransitMode::Metro);
+        let stops = line.map_or(&[][..], |it| &it.stops);
+        let sections = stops.windows(2).map(tunnel);
+        sections.filter(|it| !self.tunnels.contains(it))
+    }
+
+    /// Whether nothing is missing under the ground. Other lines than those of metros need
+    /// nothing there.
+    pub fn has_tunnels(&self, line: Number) -> bool {
+        self.sections_without_tunnel(line).next().is_none()
+    }
+
+    /// Whether a line carries people.
+    pub(crate) fn runs(&self, number: Number) -> bool {
+        self.lines[&number].is_running() && self.has_tunnels(number)
+    }
+
+    /// `None` if the line can run.
+    pub fn missing_tunnels(&self, line: Number, grid: &Grid) -> Option<MissingTunnels> {
+        let between: Vec<_> = self.sections_without_tunnel(line).collect();
+        let cells = between.iter().map(|ends| {
+            let [a, b] = ends.map(|stop| self.stops[&stop].cell);
+            vehicles::distance(a, b, grid)
+        });
+        let cells = cells.sum();
+        (!between.is_empty()).then_some(MissingTunnels {
+            between,
+            cells,
+            cost: cells as f64 * TUNNEL_PRICE,
+        })
+    }
+
+    /// Digs what a line lacks. It begins to run in the tick after this one, if it is enabled.
+    pub(crate) fn dig(&mut self, number: Number, tick: u64) {
+        let missing: Vec<_> = self.sections_without_tunnel(number).collect();
+        self.tunnels.extend(missing);
+        self.revision += 1;
+        if let Some(line) = self.lines.get_mut(&number) {
+            line.schedule.pending_slots.clear();
+            line.ledger.next_dispatch_tick = tick + 1;
+        }
+    }
+
+    /// Digs all that lines lack.
+    fn dig_all(&mut self) {
+        let lines = self.lines.keys();
+        let missing = lines.flat_map(|&number| self.sections_without_tunnel(number));
+        let missing: Vec<_> = missing.collect();
+        self.tunnels.extend(missing);
+    }
+
+    /// Trains can pass stations at which a line does not stop any more.
+    fn pass_through(&mut self, before: &[Number], after: &[Number]) {
+        for ends in after.windows(2) {
+            let at = |stop| before.iter().position(|&other| other == stop);
+            let (Some(a), Some(b)) = (at(ends[0]), at(ends[1])) else {
+                continue;
+            };
+            let passed = &before[a.min(b)..=a.max(b)];
+            if passed
+                .windows(2)
+                .all(|it| self.tunnels.contains(&tunnel(it)))
+            {
+                self.tunnels.insert(tunnel(ends));
+            }
+        }
+    }
+
+    /// Takes all vehicles of a line off the road, for good. Their passengers get their money
+    /// back.
+    pub(crate) fn withdraw(&mut self, number: Number, tick: u64) {
+        let vehicles = self.vehicles.iter();
+        let vehicles = vehicles.filter(|(_, it)| it.line == number);
+        for vehicle in vehicles.map(|(&it, _)| it).collect::<Vec<_>>() {
+            if let Some(vehicle) = self.vehicles.remove(&vehicle) {
+                self.fail(vehicle, tick);
+            }
+        }
+    }
+
+    /// Deletes a line that has no vehicles any more. Returns who waits somewhere and wanted to
+    /// use it, and those in other vehicles who wanted to change to it: they ride on without
+    /// further plans, and `replan` gives them new ones.
+    pub(crate) fn delete_line(&mut self, number: Number) -> Stranded {
+        let uses = |leg: &Leg| leg.line == number;
+        let waiting =
+            (self.queues).replan(|cohort| !uses(&cohort.leg) && !cohort.transfers.iter().any(uses));
+        let mut riding = Vec::new();
+        for (&vehicle, it) in &mut self.vehicles {
+            for cohort in &mut it.onboard {
+                if cohort.transfers.iter().any(uses) {
+                    cohort.transfers.clear();
+                    riding.push((vehicle, cohort.name.clone()));
+                }
+            }
+        }
+        self.lines.remove(&number);
+        self.fleet.scrap(number);
+        self.revision += 1;
+        Stranded { waiting, riding }
+    }
+
+    /// Gives those who were left without a line a new way, which `plan` finds from a stop to a
+    /// road. Returns how many of those who wait find none, and walk.
+    pub(crate) fn replan(
+        &mut self,
+        stranded: Stranded,
+        plan: impl Fn(&Self, Number, usize) -> Vec<Leg>,
+    ) -> f64 {
+        for (vehicle, name) in stranded.riding {
+            let cohorts = self.vehicles.get(&vehicle);
+            let mut cohorts = cohorts.iter().flat_map(|it| &it.onboard);
+            let Some(cohort) = cohorts.find(|it| it.name == name) else {
+                continue;
+            };
+            let legs = plan(self, cohort.leg.alighting, cohort.destination);
+            let vehicle = self.vehicles.get_mut(&vehicle);
+            let mut cohorts = vehicle.into_iter().flat_map(|it| &mut it.onboard);
+            if let Some(cohort) = cohorts.find(|it| it.name == name) {
+                cohort.transfers = legs;
+            }
+        }
+        let mut walking = 0.0;
+        for cohort in stranded.waiting {
+            let mut legs = plan(self, cohort.leg.boarding, cohort.destination).into_iter();
+            let Some(leg) = legs.next() else {
+                walking += cohort.weight;
+                continue;
+            };
+            let transfers = legs.collect();
+            self.queues.add(Cohort {
+                leg,
+                transfers,
+                ..cohort
+            });
+        }
+        walking
+    }
+
+    /// The stop at a cell.
+    pub fn stop_at(&self, cell: usize) -> Option<Number> {
+        let mut stops = self.stops.iter();
+        stops.find(|(_, it)| it.cell == cell).map(|(&it, _)| it)
+    }
+
+    /// Removes a stop from the map and all lines, which pass it from now on. Returns false, and
+    /// does nothing, if a line would have only one left.
+    pub(crate) fn remove_stop(&mut self, stop: Number, tick: u64) -> bool {
+        let lines = self.lines.iter();
+        let lines = lines.filter(|(_, it)| it.stops.contains(&stop));
+        let lines: Vec<_> = lines.map(|(&it, line)| (it, line.stops.clone())).collect();
+        if lines.iter().any(|(_, stops)| stops.len() <= 2) {
+            return false;
+        }
+        for (line, mut stops) in lines {
+            stops.retain(|&it| it != stop);
+            if self.set_stops(line, &stops, tick).is_err() {
+                return false;
+            }
+        }
+        self.tunnels.retain(|ends| !ends.contains(&stop));
+        self.stops.remove(&stop);
+        self.revision += 1;
+        true
     }
 
     /// Returns the ticks between departures that are possible.
@@ -259,7 +457,7 @@ impl Transit {
         self.fleet.prepare(&mut self.lines);
         let numbers: Vec<_> = self.lines.keys().copied().collect();
         for number in numbers {
-            if self.lines[&number].is_enabled {
+            if self.lines[&number].is_enabled && self.has_tunnels(number) {
                 self.dispatch(number, tick);
             }
         }

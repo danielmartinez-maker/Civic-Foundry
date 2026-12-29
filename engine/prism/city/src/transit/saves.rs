@@ -1,13 +1,13 @@
 //! Transit in saves.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 use prism_domain::transit::{
     Direction, LineLedger, LineSchedule, SavedArrival, SavedCohort, SavedDepot, SavedFleet,
     SavedLedger, SavedLedgers, SavedLeg, SavedLine, SavedLines, SavedPassengers, SavedPlatform,
     SavedRun, SavedSchedule, SavedStop, SavedTransit, SavedTransitDuty, SavedTransitVehicle,
-    SavedTransitVehicles, SavedUnit, SavedUnitState,
+    SavedTransitVehicles, SavedUnit, SavedUnitState, StopKind,
 };
 use prism_world::drainage::Grid;
 
@@ -64,6 +64,8 @@ impl Transit {
     fn read(saved: SavedTransit, land: &Land) -> Option<Self> {
         let network = saved.network;
         let stops = read_stops(&network, land)?;
+        let tunnels = read_tunnels(&network, &stops)?;
+        let has_tunnels = tunnels.is_some();
         let mut lines = read_lines(network.lines, network.next_line_id, &stops)?;
         read_ledgers(saved.operations, &mut lines)?;
         let (fleet, mut runs) = match saved.fleet {
@@ -100,7 +102,11 @@ impl Transit {
             next_stop: network.next_stop_id,
             next_line: network.next_line_id,
             next_vehicle: saved.vehicles.next_vehicle_id,
+            tunnels: tunnels.unwrap_or_default(),
         };
+        if !has_tunnels {
+            transit.dig_all();
+        }
         for vehicle in saved.vehicles.vehicles {
             let number = read_number(VEHICLE, &vehicle.id, transit.next_vehicle)?;
             let run = runs.remove(&number)?;
@@ -292,7 +298,10 @@ impl Transit {
             fare: line.fare,
             enabled: line.is_enabled,
         });
+        let has_metro = (self.stops.values()).any(|it| it.kind == StopKind::MetroStation);
+        let tunnels = self.tunnels.iter().map(|pair| pair.map(stop_id));
         SavedLines {
+            tunnels: has_metro.then(|| tunnels.collect()),
             revision: self.revision as f64,
             next_stop_id: self.next_stop,
             next_line_id: self.next_line,
@@ -417,6 +426,29 @@ fn read_stops(saved: &SavedLines, land: &Land) -> Option<BTreeMap<Number, Stop>>
         }
     }
     Some(stops)
+}
+
+/// `None` if there are tunnels that cannot be.
+fn read_tunnels(
+    saved: &SavedLines,
+    stops: &BTreeMap<Number, Stop>,
+) -> Option<Option<BTreeSet<[Number; 2]>>> {
+    let Some(saved) = &saved.tunnels else {
+        return Some(None);
+    };
+    let mut tunnels = BTreeSet::new();
+    for [from, to] in saved {
+        let [from, to] = [Number::read(STOP, from)?, Number::read(STOP, to)?];
+        let is_station = |stop| {
+            let stop = stops.get(&stop);
+            stop.is_some_and(|it: &Stop| it.kind == StopKind::MetroStation)
+        };
+        let is_valid = from < to && is_station(from) && is_station(to);
+        if !is_valid || !tunnels.insert([from, to]) {
+            return None;
+        }
+    }
+    Some(Some(tunnels))
 }
 
 fn read_lines(

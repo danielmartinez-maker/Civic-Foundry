@@ -753,6 +753,10 @@
           </select>
         </label>
         <button class="action-btn ghost" data-action="remove-transit-stop" data-testid="remove-transit-stop">Remove stop</button>
+        <div data-transit-tunnels data-testid="transit-tunnels" hidden>
+          <p class="legend" data-transit-tunnels-help></p>
+          <button class="action-btn" data-action="dig-metro-tunnels" data-testid="dig-metro-tunnels">Dig tunnels</button>
+        </div>
         <h3>Service</h3>
         <div class="transit-config">
           <label>
@@ -773,6 +777,7 @@
           <span>Line running</span>
         </label>
         <button class="action-btn" data-action="apply-transit-config" data-testid="apply-transit-config">Apply service settings</button>
+        <button class="action-btn ghost" data-action="delete-transit-line" data-testid="delete-transit-line" disabled>Delete line</button>
         <div class="transit-inspect-actions">
           <button class="action-btn ghost" data-action="inspect-transit-line" data-testid="inspect-transit-line">Inspect line</button>
           <select data-transit-vehicle data-testid="transit-vehicle" aria-label="Vehicle">

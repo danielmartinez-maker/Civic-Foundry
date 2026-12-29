@@ -58,6 +58,10 @@ pub struct SavedLines {
     pub next_line_id: u64,
     pub stops: Vec<SavedStop>,
     pub lines: Vec<SavedLine>,
+    /// Between two metro stations each, by their names. Absent without metro stations, and from
+    /// saves in which nobody had to dig: there every metro line has its tunnels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tunnels: Option<Vec<[String; 2]>>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

@@ -1164,6 +1164,7 @@ pub enum Cleared {
     Library,
     Shelter,
     HeatPlant,
+    Stop,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1173,6 +1174,8 @@ pub enum ClearRefusal {
     RequiredFrontage,
     /// It is a protected building.
     Protected,
+    /// A line would have only one stop left.
+    NeededByLine,
     /// Owners get money for their building.
     InsufficientFunds,
     Survey(SurveyRefusal),
@@ -1782,14 +1785,20 @@ impl City {
         self.roads.cells()[cell].is_some() && self.world.is_water(cell)
     }
 
-    /// Bulldozes the road, building, park, hotel, stadium, college, library, shelter, heating plant or zone at a cell of
-    /// the map, whichever it has first.
+    /// Bulldozes the road, building, transit stop, park, hotel, stadium, college, library,
+    /// shelter, heating plant or zone at a cell of the map, whichever it has first.
     pub fn clear(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
         if self.roads.cells()[cell].is_some() && self.is_required_frontage(cell) {
             return Err(ClearRefusal::RequiredFrontage);
         }
         if self.roads.cells()[cell].is_none() && self.buildings.on_lots().contains_key(&cell) {
             return self.clear_building(cell);
+        }
+        if let Some(stop) = self.transit.stop_at(cell) {
+            let is_gone = self.transit.remove_stop(stop, self.tick);
+            return is_gone
+                .then_some(Cleared::Stop)
+                .ok_or(ClearRefusal::NeededByLine);
         }
         if let Some(kind) = self.parks.remove(cell) {
             self.festivals.cancel_at(cell);
@@ -2420,7 +2429,8 @@ impl City {
             },
         };
         let before = self.economy.ledger().flows;
-        let paid = self.economy.run(tick, input, &around, |firm, truck| {
+        let junctions = &mut self.junctions;
+        let paid = (self.economy).run(tick, input, &around, junctions, |firm, truck| {
             self.parking.unload(firm, width, truck, tick)
         });
         if let Some(jobs) = self.economy.take_hired() {

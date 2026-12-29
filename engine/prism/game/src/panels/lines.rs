@@ -2,12 +2,14 @@
 
 use prism_city::city::City;
 pub use prism_city::city::transit::LineService as Settings;
+use prism_city::city::transit::TunnelRefusal;
 use prism_city::economy::names::Number;
 use prism_city::transit::{Line, Stop, StopsRefusal, modes};
 use prism_domain::transit::StopKind;
 use prism_world::js_math::round;
 
 use super::escape;
+use super::rows::money;
 use super::transit::mode_name;
 use crate::inspect::transit::{recovery, reliability, stop_name};
 use crate::numbers::{fixed, plain, whole};
@@ -256,6 +258,47 @@ pub fn apply(city: &mut City, number: Number, settings: Settings) -> Result<(), 
     }
     city.set_line_service(number, settings);
     Ok(())
+}
+
+/// Why a metro line needs tunnels before it can run, and what they cost. `None` if it needs
+/// none.
+pub fn missing_tunnels(city: &City, line: Number) -> Option<String> {
+    let grid = &city.world.terrain().grid;
+    let missing = city.transit().missing_tunnels(line, grid)?;
+    let between = missing.between.iter();
+    let between: Vec<_> = between
+        .map(|&[a, b]| format!("{} and {}", stop_name(a), stop_name(b)))
+        .collect();
+    Some(format!(
+        "No train runs yet: tunnels are missing between {}. They are {} cells long and cost {}.",
+        between.join(", "),
+        missing.cells,
+        money(missing.cost)
+    ))
+}
+
+/// Returns what players read then.
+pub fn dig_tunnels(city: &mut City, line: Number) -> Result<String, String> {
+    match city.dig_tunnels(line) {
+        Ok(cost) => Ok(format!("Tunnels dug for {}.", money(cost))),
+        Err(TunnelRefusal::Nothing) => Err("this line needs no tunnels".to_owned()),
+        Err(TunnelRefusal::InsufficientFunds { cost }) => Err(format!(
+            "insufficient funds: the tunnels cost {}",
+            money(cost)
+        )),
+    }
+}
+
+/// Returns what players read then.
+pub fn delete(city: &mut City, line: Number) -> Result<String, String> {
+    let known = city.transit().lines().get(&line);
+    let name = known.map(|it| it.name.clone()).ok_or("unknown line")?;
+    let walking = city.delete_line(line).unwrap_or_default();
+    Ok(if walking > 0.0 {
+        format!("{name} is gone. {} passengers walk now.", fixed(walking, 0))
+    } else {
+        format!("{name} is gone.")
+    })
 }
 
 /// Lets a line go on to another stop.

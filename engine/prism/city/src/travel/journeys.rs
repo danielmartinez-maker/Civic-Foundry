@@ -104,7 +104,12 @@ pub(crate) struct TransitMap {
 
 impl TransitMap {
     pub fn of(transit: &Transit, streets: &Streets, terrain: &Terrain) -> Self {
-        let lines = || transit.lines().iter().filter(|(_, line)| line.is_running());
+        let lines = || {
+            transit
+                .lines()
+                .iter()
+                .filter(|(number, _)| transit.runs(**number))
+        };
         let platforms = lines().flat_map(|(&line, it)| {
             let stops = it.stops.iter();
             stops.map(move |&stop| Node::Platform { line, stop })
@@ -208,6 +213,14 @@ impl TransitMap {
             return None;
         }
         self.search(transit, &[start], &[end], avoids_slopes)
+    }
+
+    /// The rides of the best journey from a stop to a road. None if there is no such journey,
+    /// or if it is best to walk.
+    pub fn rides_from(&self, transit: &Transit, stop: Number, junction: usize) -> Vec<Leg> {
+        let start = self.at(Node::Stop(stop));
+        let journey = self.search(transit, &[start], &[junction], false);
+        journey.map_or_else(Vec::new, |it| it.rides)
     }
 
     /// Where people who arrive at a stop can change to a line of another mode, at the same

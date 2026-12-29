@@ -12,6 +12,7 @@ use super::{Transit, modes};
 use crate::coverage::Streets;
 use crate::economy::names::Number;
 use crate::network::Network;
+use crate::roads::RoadKind;
 use crate::routes::Route;
 
 const TOLERANCE: f64 = 1e-9;
@@ -19,8 +20,10 @@ const TOLERANCE: f64 = 1e-9;
 const PUNCTUAL: f64 = 5.0;
 /// The longest that one waits to keep its distance to the one ahead.
 const LONGEST_HOLD: f64 = 12.0;
-/// The share of congestion that BRT is stuck in.
-const BRT_CONGESTION: f64 = 0.35;
+/// The share of congestion that BRT and trams are stuck in along a collector, where their own
+/// lanes end at each junction. Arterials have room for lanes of their own all the way, and
+/// local streets for none.
+const PARTLY_FREE: f64 = 0.35;
 const METRO_TICKS_PER_CELL: usize = 5;
 const SHORTEST_METRO_RIDE: usize = 10;
 
@@ -102,13 +105,20 @@ impl Vehicle {
 }
 
 /// How long a street takes a transit vehicle.
-fn travel_ticks(mode: TransitMode, free: f64, cost: f64) -> f64 {
+fn travel_ticks(mode: TransitMode, road: RoadKind, cost: f64) -> f64 {
+    let free = road.free_flow_ticks();
     let ticks = f64::max(free, cost);
-    if mode == TransitMode::Brt {
-        free + (ticks - free) * BRT_CONGESTION
-    } else {
-        ticks
+    let has_lanes = matches!(mode, TransitMode::Brt | TransitMode::Tram);
+    // Nobody gets through a closed street.
+    if !has_lanes || ticks.is_infinite() {
+        return ticks;
     }
+    let stuck = match road {
+        RoadKind::Local => 1.0,
+        RoadKind::Collector => PARTLY_FREE,
+        RoadKind::Arterial => 0.0,
+    };
+    free + (ticks - free) * stuck
 }
 
 /// How long a metro takes from one station to the next.
@@ -117,7 +127,7 @@ fn metro_ticks(from: usize, to: usize, grid: &Grid) -> u64 {
     ticks.max(SHORTEST_METRO_RIDE) as u64
 }
 
-fn distance(a: usize, b: usize, grid: &Grid) -> usize {
+pub(super) fn distance(a: usize, b: usize, grid: &Grid) -> usize {
     let [a, b] = [a, b].map(|cell| (cell % grid.width, cell / grid.width));
     a.0.abs_diff(b.0) + a.1.abs_diff(b.1)
 }
@@ -204,7 +214,7 @@ impl Transit {
                     ..
                 }
             );
-            if !is_closed || !self.lines[&vehicle.line].is_running() {
+            if !is_closed || !self.runs(vehicle.line) {
                 continue;
             }
             let vehicle = self.vehicles.remove(&number).expect("it was just there");
@@ -271,7 +281,7 @@ impl Transit {
     ) -> Option<Vehicle> {
         vehicle.in_service += 1;
         let line = &self.lines[&vehicle.line];
-        if !line.is_running() {
+        if !self.runs(vehicle.line) {
             self.fail(vehicle, tick);
             return None;
         }
@@ -402,7 +412,7 @@ impl Transit {
 
     /// Takes a vehicle off the road. Its passengers get their money back, and wait
     /// where it is or was last.
-    fn fail(&mut self, vehicle: Vehicle, tick: u64) {
+    pub(super) fn fail(&mut self, vehicle: Vehicle, tick: u64) {
         let Vehicle {
             line: number,
             direction,
@@ -491,9 +501,9 @@ impl Vehicle {
             return;
         };
         if let Some(way) = way {
-            let free = streets.network.road_kind(way).free_flow_ticks();
+            let road = streets.network.road_kind(way);
             *progress += 1;
-            if *progress as f64 + TOLERANCE < travel_ticks(mode, free, streets.costs[way]) {
+            if *progress as f64 + TOLERANCE < travel_ticks(mode, road, streets.costs[way]) {
                 return;
             }
             *progress = 0;
@@ -556,10 +566,7 @@ impl Streets<'_> {
             roads.sort_by_key(|&junction| name(junction));
             roads
         };
-        let cost = |way| {
-            let free = self.network.road_kind(way).free_flow_ticks();
-            travel_ticks(mode, free, self.costs[way])
-        };
+        let cost = |way| travel_ticks(mode, self.network.road_kind(way), self.costs[way]);
         let mut best: Option<Route> = None;
         for start in beside(from) {
             for end in beside(to) {
@@ -577,5 +584,24 @@ impl Streets<'_> {
             }
         }
         best
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trams_and_brt_pass_a_jam_where_they_have_lanes() {
+        let slow = |mode, road: RoadKind| {
+            travel_ticks(mode, road, 100.0) / travel_ticks(mode, road, 0.0) > 1.5
+        };
+        for mode in [TransitMode::Brt, TransitMode::Tram] {
+            assert!(slow(mode, RoadKind::Local));
+            assert!(!slow(mode, RoadKind::Arterial));
+        }
+        assert!(slow(TransitMode::Bus, RoadKind::Arterial));
+        let closed = travel_ticks(TransitMode::Tram, RoadKind::Arterial, f64::INFINITY);
+        assert!(closed.is_infinite());
     }
 }

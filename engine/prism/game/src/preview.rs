@@ -164,6 +164,9 @@ fn removed(before: &City, after: &City, cell: usize) -> String {
     if let (Some(kind), None) = (building(before), building(after)) {
         return format!("{} building", use_of(kind));
     }
+    if before.transit().stop_at(cell) != after.transit().stop_at(cell) {
+        return "transit stop".to_owned();
+    }
     if let (Some(kind), None) = (before.parks().at(cell), after.parks().at(cell)) {
         return kind.definition().label.to_lowercase();
     }
