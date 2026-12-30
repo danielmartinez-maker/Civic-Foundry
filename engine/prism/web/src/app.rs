@@ -64,6 +64,7 @@ pub struct App {
     pub colors: Colors,
     pub sound: Sound,
     pub reading: Reading,
+    pub bindings: prism_game::keys::bindings::Bindings,
     /// How often the map was drawn.
     pub frames: u64,
     /// The tick and the edit after which the page last read the city.
@@ -160,6 +161,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         colors: storage::colors(),
         sound: Sound::new(storage::volume(), storage::sound_levels()),
         reading: Reading::kept(),
+        bindings: storage::bindings(),
         frames: 0,
         read_at: None,
         readings: 0,
@@ -325,6 +327,7 @@ impl App {
         if self.colors == Colors::Clear {
             page::set_value("#layer-colors", storage::CLEAR_COLORS);
         }
+        self.show_binding_hints();
         self.reading.show_choices();
         self.sound.show_choices();
         // Otherwise a menu that stays open replaces the last one with an untouched city.

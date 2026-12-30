@@ -1,5 +1,6 @@
 //! What each key does, and the list of keys that players can read.
 
+pub mod bindings;
 use crate::tools::{TOOLS, ToolSpec};
 
 /// How fast time can run, with the pause.
