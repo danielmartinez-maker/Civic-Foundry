@@ -193,6 +193,7 @@ Whether the city is a good borrower is worked out in the Budget panel from the l
 | Tools and what they answer | `game/src/tools.rs` | [Previews](UX02_PREVIEWS.md) |
 | The Inspector, panels, map layers | `game/src/inspect/`, `game/src/panels/`, `game/src/overlays/` | [Colors](UX05_CLEAR_COLORS.md) |
 | The picture | `game/src/scene/`, drawn by `web/src/gl.rs`, or in 3D by `view/src/painter.rs` | [ADR 0006](adr/0006-real-3d-view.md) |
+| Keyboard shortcuts | `game/src/keys.rs` defines default actions; `game/src/keys/bindings.rs` validates profile overrides. The web app owns the live profile, restored by `web/src/storage.rs`; no city or save fields. | [Keyboard shortcuts](UX03_KEYBOARD.md) |
 | News, search, keys, sounds | `news.rs`, `search.rs`, `keys.rs` and `sound/` in `game/src/` | [News](UX04_CITY_NEWS.md), [search](UX04_SEARCH.md), [keys](UX03_KEYBOARD.md), [sounds](AUD01_CITY_SOUNDS.md) |
 | Undo | `Undo` in `game/src/undo.rs`, which keeps earlier saves | [Undo](UX02_UNDO.md) |
 | Saves in the browser and as files | `storage.rs`, `slots.rs` and `save_files.rs` in `web/src/` | [Slots](GAM01_SAVE_SLOTS.md), [files](GAM01_SAVE_FILES.md) |

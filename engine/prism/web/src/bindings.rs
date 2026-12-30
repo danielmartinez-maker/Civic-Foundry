@@ -143,6 +143,36 @@ impl App {
                 .map_or(default, String::as_str);
             page::write(&format!(r#"[data-binding-hint="{id}"]"#), value);
         }
+        let pause = self
+            .bindings
+            .choices()
+            .get("pause")
+            .map_or("Space", String::as_str);
+        let pause_help = if pause == "Unassigned" {
+            "Pause the simulation.".to_owned()
+        } else {
+            format!("Pause the simulation. {pause} toggles playback when no control has focus.")
+        };
+        page::write("#speed-help-0", &pause_help);
+        if let Some(button) = page::find::<Element>(r#"button[data-speed="0"]"#) {
+            let _ = button.set_attribute("data-tooltip", &format!("Pause. {pause_help}"));
+        }
+        if let Some(search) = page::find::<Element>(r#"button[data-dock-tab="search"]"#) {
+            let key = self
+                .bindings
+                .choices()
+                .get("search")
+                .map_or("/", String::as_str);
+            let prefix = "Search for tools, panels, map layers and what is on the map";
+            let tooltip = if key == "Unassigned" {
+                let _ = search.remove_attribute("aria-keyshortcuts");
+                format!("{prefix}. Activate again to close it.")
+            } else {
+                let _ = search.set_attribute("aria-keyshortcuts", key);
+                format!("{prefix} ({key}). Activate again to close it.")
+            };
+            let _ = search.set_attribute("data-tooltip", &tooltip);
+        }
         for tool in TOOLS {
             let Some(button) =
                 page::find::<Element>(&format!(r#"button[data-tool="{}"]"#, tool.id))

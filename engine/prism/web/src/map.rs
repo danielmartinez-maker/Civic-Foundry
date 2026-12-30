@@ -19,9 +19,8 @@ const KEY_STEP: f64 = 28.0;
 const SOLID_STEP: f32 = 0.08;
 const TILT_STEP: f32 = 0.1;
 /// What has its own use for keys while it has the focus.
-const CONTROLS: &str =
-    r#"button, input, select, textarea, [contenteditable="true"], [role="textbox"]"#;
-const FIELDS: &str = r#"input, select, textarea, [contenteditable="true"], [role="textbox"]"#;
+const CONTROLS: &str = r#"button, input, select, textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"]"#;
+const FIELDS: &str = r#"input, select, textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"]"#;
 
 /// Something that takes longer than a click.
 #[derive(Clone, Copy, Debug, PartialEq)]

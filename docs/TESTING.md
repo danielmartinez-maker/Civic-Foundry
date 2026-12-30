@@ -67,3 +67,5 @@ saw. Do not say that something passed that was not run.
 
 The contracts of the TypeScript game, version by version, are in
 `git show 0926cf72:docs/TESTING.md`.
+
+The keyboard preference checks in `prism-game` cover conflicts, restoring shortcuts and damaged profiles. `check_key_preferences` in `tests/smoke/rust_play_smoke.py` uses the real shortcut editor, verifies persistence after reloading, and checks that a paused city is unchanged.
