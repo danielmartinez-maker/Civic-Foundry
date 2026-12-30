@@ -205,9 +205,13 @@ A check of this found an older mistake: **a grown city that was saved and loaded
 
 Power and water have to stay in the tick of a round: power stations wear by their load, which is not in saves.
 
+## Orders of firms
+
+Every 100 ticks, firms order goods, and the city looks for the cheapest supplier of each. It looked for ways from all that could be it, as far as the straight line told: 252 for 65 orders in one such tick, of which only 22 won. Now it looks back once from the customer, which tells how far it is from all of them, and looks for the way of the winner. The same suppliers win. This also happens in tick 12 now, not in tick 17, when homes leave as well. With 40,000 people these ticks took up to 640 ms and take up to about 160 now.
+
 ## What is left
 
-The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. In the optimized build, ends of months take about 300 ms, and up to 400 if firms settle, rounds about 155, the land market about 275 and ticks with journeys 150 to 200. Every 100 ticks, one in which firms order goods takes about 600. Ticks run on [a thread of their own](PRF03_BACKGROUND_TICKS.md) where a browser allows it, so the page goes on drawing meanwhile.
+The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. In the optimized build, ends of months take about 300 ms, and up to 400 if firms settle, rounds about 155, the land market about 275 and ticks with journeys 150 to 200. Ticks run on [a thread of their own](PRF03_BACKGROUND_TICKS.md) where a browser allows it, so the page goes on drawing meanwhile.
 
 The rest of this section is from before journeys were spread over more ticks. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes. Since then they do so in smaller parts, see [Smaller groups](#smaller-groups).
 Where the time goes in a tick with journeys, in one run of 100 ticks with about 48,000 cars. Such a tick took about 1,000 ms:
