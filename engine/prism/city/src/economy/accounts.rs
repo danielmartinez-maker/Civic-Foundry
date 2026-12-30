@@ -6,8 +6,8 @@ use prism_domain::economy::{
 };
 use prism_domain::js_math::{MAX_SAFE_INTEGER, round};
 
-use crate::economy::firms::{FIRM, Firm};
-use crate::economy::names::Number;
+use crate::economy::firms::Firm;
+use crate::economy::names::FirmNumber;
 use crate::economy::sectors::Profile;
 use crate::profit_tax::ProfitRate;
 use crate::subsidies::Support;
@@ -95,13 +95,13 @@ impl Ledger {
     /// Gives the saved accounts to their firms, which must be all that are open.
     pub fn load<'a>(
         saved: SavedAccounts,
-        mut find: impl FnMut(Number) -> Option<&'a mut Firm>,
+        mut find: impl FnMut(FirmNumber) -> Option<&'a mut Firm>,
     ) -> Result<Self, InvalidAccounts> {
         let is_safe = |amount: i64| amount.unsigned_abs() <= MAX_SAFE_INTEGER as u64;
         let is_amount = |amount: i64| amount >= 0 && is_safe(amount);
         let mut total = 0_i128;
         for saved in saved.accounts {
-            let number = Number::read(FIRM, &saved.firm_id).ok_or(InvalidAccounts)?;
+            let number = FirmNumber::read(&saved.firm_id).ok_or(InvalidAccounts)?;
             let firm = find(number).ok_or(InvalidAccounts)?;
             let is_valid = firm.is_open()
                 && firm.account.is_none()
@@ -160,7 +160,7 @@ impl Ledger {
         let accounts = firms.filter_map(|firm| {
             let account = firm.account?;
             Some(SavedAccount {
-                firm_id: format!("{FIRM}{}", firm.number.0),
+                firm_id: firm.number.to_string(),
                 sector: account.sector,
                 cash: account.cash,
                 debt: account.debt,
@@ -448,7 +448,7 @@ mod tests {
         Firm {
             status: FirmStatus::Operating,
             filled_jobs: 8,
-            ..Firm::forming(Number(1), 0, FirmKind::RetailLocal, 0)
+            ..Firm::forming(FirmNumber::new(1), 0, FirmKind::RetailLocal, 0)
         }
     }
 
@@ -582,7 +582,7 @@ mod tests {
             FirmKind::LightManufacturing,
             FirmKind::AssemblyManufacturing,
         ] {
-            let mut firm = Firm::forming(Number(1), 0, kind, 0);
+            let mut firm = Firm::forming(FirmNumber::new(1), 0, kind, 0);
             firm.status = FirmStatus::Operating;
             firm.filled_jobs = firm.job_capacity;
             let trade = firm.trade();

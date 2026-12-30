@@ -151,7 +151,7 @@ impl City {
         let firms: BTreeMap<_, _> = self
             .economy
             .firms()
-            .map(|firm| (firm.number.0, firm.cell))
+            .map(|firm| (firm.number.get(), firm.cell))
             .collect();
         let mut work: BTreeMap<(usize, usize), f64> = BTreeMap::new();
         let today = self.households.today();
@@ -313,7 +313,7 @@ mod tests {
             for person in household.members.iter() {
                 match person.job {
                     Some(Job::Firm(number)) => {
-                        let firm = city.economy.firms().find(|it| it.number.0 == number);
+                        let firm = city.economy.firms().find(|it| it.number.get() == number);
                         allowed.insert((home.address.cell, firm.unwrap().cell));
                     }
                     Some(Job::City) => {

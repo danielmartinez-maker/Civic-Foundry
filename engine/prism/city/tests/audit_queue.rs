@@ -1,13 +1,13 @@
 use prism_city::{
     city::City,
-    economy::names::Number,
+    economy::names::{LineNumber, StopNumber},
     transit::{Cohort, Leg},
 };
 use prism_domain::transit::{
     Direction::{self, Forward},
     StopKind, TransitMode,
 };
-fn base() -> (City, Number, Number, Number) {
+fn base() -> (City, LineNumber, StopNumber, StopNumber) {
     let mut c = City::starter().map_err(|e| e.0).unwrap();
     for x in [50, 54] {
         c.place_stop(StopKind::SurfaceStop, x as f64, 35.).unwrap();

@@ -201,7 +201,7 @@ fn workers(city: &City, must: Must) {
             *staff.entry(number).or_default() += 1;
         }
     }
-    let firms = city.economy().firms().map(|it| (it.number.0, it));
+    let firms = city.economy().firms().map(|it| (it.number.get(), it));
     let firms: BTreeMap<_, _> = firms.collect();
     for (number, count) in staff {
         let firm = firms.get(&number).filter(|it| it.is_open());
@@ -238,14 +238,14 @@ fn firms(city: &City, must: Must) {
         must(JOBS, filled <= jobs, &|| {
             format!(
                 "firm {} has {filled} workers for {jobs} jobs",
-                firm.number.0
+                firm.number.get()
             )
         });
         let amounts = firm.stocks.0.iter().flatten();
         for stock in amounts {
             let on_hand = stock.on_hand;
             must(GOODS, on_hand.is_finite() && on_hand >= 0.0, &|| {
-                format!("firm {} has {on_hand} units", firm.number.0)
+                format!("firm {} has {on_hand} units", firm.number.get())
             });
         }
     }
@@ -257,7 +257,7 @@ fn riders(city: &City, must: Must) {
         must(RIDERS, riders <= places as f64 + GOODS_TOLERANCE, &|| {
             format!(
                 "vehicle {} has {riders} riders for {places} places",
-                number.0
+                number.get()
             )
         });
     }
@@ -305,7 +305,7 @@ mod tests {
         }
         let firms = city.economy().firms();
         let staffed = firms.filter(|it| it.is_open() && it.filled_jobs > 0);
-        let (firm, cell) = staffed.map(|it| (it.number.0, it.cell)).next().unwrap();
+        let (firm, cell) = staffed.map(|it| (it.number.get(), it.cell)).next().unwrap();
         let staff = |city: &City| {
             let households = city.households().all().iter();
             let people = households.flat_map(|it| it.members.iter());

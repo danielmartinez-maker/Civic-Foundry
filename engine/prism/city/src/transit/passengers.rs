@@ -2,7 +2,7 @@
 
 use prism_domain::transit::Direction;
 
-use crate::economy::names::Number;
+use crate::economy::names::{LineNumber, StopNumber};
 
 pub(super) const SPLIT: &str = "passenger-split:";
 const TOLERANCE: f64 = 1e-9;
@@ -10,10 +10,10 @@ const TOLERANCE: f64 = 1e-9;
 /// A ride on one line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Leg {
-    pub line: Number,
+    pub line: LineNumber,
     pub direction: Direction,
-    pub boarding: Number,
-    pub alighting: Number,
+    pub boarding: StopNumber,
+    pub alighting: StopNumber,
 }
 
 /// People who travel together.
@@ -60,8 +60,8 @@ pub(super) fn name_order(name: &str) -> impl Ord + '_ {
 /// Where people wait for a line in one direction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Platform {
-    pub stop: Number,
-    pub line: Number,
+    pub stop: StopNumber,
+    pub line: LineNumber,
     pub direction: Direction,
 }
 
@@ -144,7 +144,7 @@ impl Queues {
     }
 
     /// Lets those go who came before a tick. `latest` tells it for each line.
-    pub(super) fn give_up(&mut self, latest: impl Fn(Number) -> u64) {
+    pub(super) fn give_up(&mut self, latest: impl Fn(LineNumber) -> u64) {
         for queue in &mut self.list {
             let latest = latest(queue.platform.line);
             // Those who came first are first.
@@ -157,7 +157,7 @@ impl Queues {
     }
 
     /// Who waits for a line at a stop, in both directions.
-    pub fn waiting_for(&self, line: Number, stop: Number) -> f64 {
+    pub fn waiting_for(&self, line: LineNumber, stop: StopNumber) -> f64 {
         let mut queues: Vec<_> = self.list.iter().collect();
         queues.retain(|queue| queue.platform.line == line && queue.platform.stop == stop);
         queues.sort_by_cached_key(|queue| queue.platform.name());
@@ -167,7 +167,7 @@ impl Queues {
     }
 
     /// Who waits at a stop, by platform in the order of the game's names.
-    pub fn at_stop(&self, stop: Number) -> Vec<&[Cohort]> {
+    pub fn at_stop(&self, stop: StopNumber) -> Vec<&[Cohort]> {
         let mut queues: Vec<_> = self.list.iter().collect();
         queues.retain(|queue| queue.platform.stop == stop);
         queues.sort_by_cached_key(|queue| queue.platform.name());

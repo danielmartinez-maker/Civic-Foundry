@@ -1,6 +1,7 @@
 //! What players read about a place, and the forms with which they change it there.
 
 use prism_city::city::streets::ResurfaceRefusal;
+use prism_city::economy::names::StopNumber;
 use prism_city::obstructions::WorkSite;
 use prism_city::property::mortgages::LoanOffer;
 use prism_city::services::ServiceKind;
@@ -24,7 +25,6 @@ use crate::app::App;
 use crate::hud::Mood;
 use crate::map::Cell;
 use crate::page;
-use crate::transit::numbered;
 
 const INSPECTOR: &str = "#inspector-content";
 const STREET: &str = "#inspector-content > [data-street]";
@@ -772,7 +772,7 @@ impl App {
                 let to = page::value(r#"[data-testid="stop-journey-destination"]"#);
                 let stops = self.city.transit().stops();
                 let from = stops.iter().find(|(_, stop)| stop.cell == at);
-                let (Some((&from, _)), Some(to)) = (from, numbered(&to)) else {
+                let (Some((&from, _)), Some(to)) = (from, StopNumber::read(&to)) else {
                     return;
                 };
                 let box_ = page::find_in::<Element>(form, r#"input[type="checkbox"]"#);

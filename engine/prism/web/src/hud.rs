@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use prism_city::economy::names::Number;
+use prism_city::economy::names::LineNumber;
 use prism_game::alerts;
 use prism_game::alerts::{Alert, Remedy};
 use prism_game::inspect::festival;
@@ -318,7 +318,7 @@ impl App {
                 self.leave_coach_for("transit");
                 self.open_panel(Some("transit"));
                 page::focus(r#"[data-dock-tab="transit"]"#);
-                let number = Number(number);
+                let number = LineNumber::new(number);
                 let line = self.city.transit().lines().get(&number);
                 let stop = line.and_then(|line| line.stops.first());
                 let cell = stop.and_then(|stop| self.city.transit().stops().get(stop));

@@ -44,9 +44,8 @@ building. This is Phase 1 of the kernel/simulation overhaul
 
 - A demolished building's `BuildingId` stays stale, also after a city is saved
   and opened.
-- Nothing refers to buildings by `BuildingId` yet. Emergencies, waste and
-  journeys still use cells, and are told when a building is gone; insurance,
-  reconstruction and inspections still use names. KRN-07 moves them.
+- Emergencies, waste and journeys use cells, and insurance, reconstruction and
+  inspections use names. All are told when a building is gone. See the amendments.
 - Parcels have no kernel identity, and keep their names. See the amendment.
 - The order in which systems go through entities does not change here.
 
@@ -69,3 +68,20 @@ building. This is Phase 1 of the kernel/simulation overhaul
   position in the list of parcels longer than that. New identities and a format
   without the old names would change nothing for players, but each opened city
   would need another migration.
+
+## Amendment of 2026-12-30: a type for each kind of number (KRN-07)
+
+- Firms, orders, shipments, trucks, stops, lines, runs and trips have numbers of
+  their own types (`FirmNumber`, `StopNumber` and so on, in
+  `city/src/economy/names.rs`). The compiler refuses a line where a stop is wanted.
+  Each type reads and writes its own names, so no other code puts them together.
+- They are not generational and need no store: their counters never give a number
+  out twice, so an old one names nothing. That is what the generation of a
+  `BuildingId` is for, as its slots are used again.
+- They stay in the order of their names as texts. Another order would change which
+  firm is served first, and so the future of every city, for nothing in return.
+- Records that keep a name from a save (calls, emergencies, jobs of collectors,
+  cars at a curb) keep it. Old saves can have names there that no counter gave.
+- What belongs to a building ends with it: `City::settle_buildings` tells the
+  insurers, the inspectors and the crews that repair, and `close_firm` the
+  households and the economy. So nothing has to look up a stale `BuildingId`.

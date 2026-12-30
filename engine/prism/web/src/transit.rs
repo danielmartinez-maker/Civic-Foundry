@@ -1,6 +1,6 @@
 //! The panel for public transport.
 
-use prism_city::economy::names::Number;
+use prism_city::economy::names::{LineNumber, StopNumber, VehicleNumber};
 use prism_domain::transit::TransitMode;
 use prism_game::inspect::transit as inspect;
 use prism_game::panels::lines::{self, Form, Settings};
@@ -22,12 +22,6 @@ const FARE: &str = "[data-transit-fare]";
 const FLEET: &str = "[data-transit-fleet]";
 const ENABLED: &str = "[data-transit-enabled]";
 
-/// The number at the end of a name such as `transit-line:3`.
-pub fn numbered(name: &str) -> Option<Number> {
-    let number = name.rsplit_once(':')?.1.parse().ok()?;
-    Some(Number(number))
-}
-
 fn mode(name: &str) -> TransitMode {
     match name {
         "brt" => TransitMode::Brt,
@@ -38,17 +32,17 @@ fn mode(name: &str) -> TransitMode {
 }
 
 /// The line that the panel is about.
-pub fn chosen_line() -> Option<Number> {
-    numbered(&page::value(LINE))
+pub fn chosen_line() -> Option<LineNumber> {
+    LineNumber::read(&page::value(LINE))
 }
 
 impl App {
     /// Shows the lines, and this one in detail or else the one that was shown.
-    pub fn show_lines(&mut self, line: Option<Number>) {
+    pub fn show_lines(&mut self, line: Option<LineNumber>) {
         let line = line.or_else(chosen_line);
         page::write_html(LINE, &lines::choices(&self.city));
         if let Some(line) = line.filter(|it| self.city.transit().lines().contains_key(it)) {
-            page::set_value(LINE, &format!("transit-line:{}", line.0));
+            page::set_value(LINE, &line.to_string());
         }
         self.show_line();
     }
@@ -91,8 +85,8 @@ impl App {
         page::write_html("[data-transit-summary]", &status);
         let vehicle = page::value(VEHICLE);
         page::write_html(VEHICLE, &lines::vehicles(&self.city));
-        let is_there =
-            numbered(&vehicle).is_some_and(|it| self.city.transit().vehicles().contains_key(&it));
+        let is_there = VehicleNumber::read(&vehicle)
+            .is_some_and(|it| self.city.transit().vehicles().contains_key(&it));
         if is_there {
             page::set_value(VEHICLE, &vehicle);
         }
@@ -120,7 +114,7 @@ impl App {
             }
             "create-transit-line" => self.create_line(),
             "set-transit-route" => {
-                let ends = [FROM, TO].map(|it| numbered(&page::value(it)));
+                let ends = [FROM, TO].map(|it| StopNumber::read(&page::value(it)));
                 match (chosen_line(), ends) {
                     (Some(line), [Some(from), Some(to)]) if from != to => {
                         let result = lines::set_stops(&mut self.city, line, &[from, to]);
@@ -132,20 +126,22 @@ impl App {
                     ),
                 }
             }
-            "append-transit-stop" => match (chosen_line(), numbered(&page::value(ADD))) {
+            "append-transit-stop" => match (chosen_line(), StopNumber::read(&page::value(ADD))) {
                 (Some(line), Some(stop)) => {
                     let result = lines::append(&mut self.city, line, stop);
                     self.after_transit(result, "Stop appended.");
                 }
                 _ => self.say("Choose a line and stop.", Mood::Bad),
             },
-            "remove-transit-stop" => match (chosen_line(), numbered(&page::value(REMOVE))) {
-                (Some(line), Some(stop)) => {
-                    let result = lines::remove(&mut self.city, line, stop);
-                    self.after_transit(result, "Stop removed.");
+            "remove-transit-stop" => {
+                match (chosen_line(), StopNumber::read(&page::value(REMOVE))) {
+                    (Some(line), Some(stop)) => {
+                        let result = lines::remove(&mut self.city, line, stop);
+                        self.after_transit(result, "Stop removed.");
+                    }
+                    _ => self.say("Choose a line and route stop.", Mood::Bad),
                 }
-                _ => self.say("Choose a line and route stop.", Mood::Bad),
-            },
+            }
             "dig-metro-tunnels" => {
                 if let Some(line) = chosen_line() {
                     let result = lines::dig_tunnels(&mut self.city, line);
@@ -165,7 +161,7 @@ impl App {
                 }
             }
             "inspect-transit-vehicle" => {
-                let vehicle = numbered(&page::value(VEHICLE));
+                let vehicle = VehicleNumber::read(&page::value(VEHICLE));
                 if let Some(it) = vehicle.and_then(|it| inspect::vehicle(&self.city, it)) {
                     self.show_inspection(&it);
                 }

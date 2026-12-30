@@ -10,13 +10,12 @@ use crate::building_types::{Definition, Intensity};
 use crate::definitions::Definitions;
 use crate::economy::accounts::Account;
 use crate::economy::clusters::PULL;
-use crate::economy::names::Number;
+use crate::economy::names::FirmNumber;
 use crate::economy::orders::Supplier;
 use crate::economy::sectors::{Profile, SKILLS};
 use crate::economy::stocks::{ByGood, GOODS, Goods, Stocks};
 use crate::zones::ZoneKind;
 
-pub const FIRM: &str = "firm:";
 pub const FIRST_HEALTH: f64 = 0.6;
 const DISTRESS_HEALTH: f64 = 0.28;
 const CLOSING_HEALTH: f64 = 0.08;
@@ -156,7 +155,7 @@ pub struct Premises {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Firm {
-    pub number: Number,
+    pub number: FirmNumber,
     /// Where its building is.
     pub cell: usize,
     pub kind: FirmKind,
@@ -185,12 +184,12 @@ pub struct Firm {
 
 impl Firm {
     /// A founder who waits for a chance to open.
-    pub fn forming(number: Number, cell: usize, kind: FirmKind, tick: u64) -> Self {
+    pub fn forming(number: FirmNumber, cell: usize, kind: FirmKind, tick: u64) -> Self {
         Self::forming_in(number, cell, Trade::of(kind), tick)
     }
 
     /// The same in a certain line of business.
-    pub fn forming_in(number: Number, cell: usize, trade: &'static Trade, tick: u64) -> Self {
+    pub fn forming_in(number: FirmNumber, cell: usize, trade: &'static Trade, tick: u64) -> Self {
         Self {
             number,
             cell,
@@ -406,9 +405,9 @@ pub fn job_gaps<'a>(firms: impl Iterator<Item = &'a Firm>, population: f64) -> J
 }
 
 /// The sector of a firm that has not chosen any.
-pub fn usual_sector(number: Number, kind: FirmKind) -> Sector {
+pub fn usual_sector(number: FirmNumber, kind: FirmKind) -> Sector {
     let choices: Vec<_> = Profile::open_to(kind).collect();
-    let hash = hash(&format!("{FIRM}{}", number.0), HASH_START);
+    let hash = hash(&number.to_string(), HASH_START);
     choices[hash as usize % choices.len()].sector
 }
 
@@ -540,7 +539,7 @@ mod tests {
     fn shop(status: FirmStatus) -> Firm {
         Firm {
             status,
-            ..Firm::forming(Number(1), 5, FirmKind::RetailLocal, 0)
+            ..Firm::forming(FirmNumber::new(1), 5, FirmKind::RetailLocal, 0)
         }
     }
 
@@ -554,8 +553,14 @@ mod tests {
 
     #[test]
     fn a_city_lacks_the_jobs_that_nobody_offers() {
-        let shop =
-            |number| Firm::forming(Number(number), number as usize, FirmKind::RetailLocal, 0);
+        let shop = |number| {
+            Firm::forming(
+                FirmNumber::new(number),
+                number as usize,
+                FirmKind::RetailLocal,
+                0,
+            )
+        };
         let gaps = |shops: u64, people| {
             let firms: Vec<_> = (1..=shops).map(shop).collect();
             job_gaps(firms.iter(), people)
@@ -630,7 +635,7 @@ mod tests {
 
     #[test]
     fn founders_choose_the_trade_of_their_neighbors() {
-        let founder = Firm::forming(Number(1), 0, FirmKind::LightManufacturing, 0);
+        let founder = Firm::forming(FirmNumber::new(1), 0, FirmKind::LightManufacturing, 0);
         let choose = |near: Option<Sector>| {
             let cluster = |sector| if Some(sector) == near { 1.0 } else { 0.0 };
             opportunity(&founder, [].into_iter(), &[90, 90, 90], 1000.0, cluster).0
@@ -677,7 +682,7 @@ mod tests {
         let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} is not {b}");
         let open = |kind| Firm {
             status: FirmStatus::Operating,
-            ..Firm::forming(Number(2), 6, kind, 0)
+            ..Firm::forming(FirmNumber::new(2), 6, kind, 0)
         };
         let firms = [
             open(FirmKind::RetailLocal),

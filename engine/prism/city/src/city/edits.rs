@@ -52,7 +52,7 @@ use crate::goals::{Goal, Reward, RewardRefusal};
 
 use crate::carbon::{AgreementRefusal, InvalidShare};
 use crate::college::{Course, NoSuchFee, NoSuchPlaces};
-use crate::economy::names::Number;
+use crate::economy::names::{LineNumber, StopNumber};
 use crate::elections::CampaignRefusal;
 use crate::festivals::FestivalRefusal;
 use crate::funerals::Kind as PlaceOfRest;
@@ -221,13 +221,13 @@ edits! {
     ChooseSentence choose_sentence do_choose_sentence(sentence: Sentence) -> ();
     ClearProtest clear_protest do_clear_protest() -> Result<March, ProtestRefusal>;
     CloseLandfill close_landfill do_close_landfill(name: &str => String) -> Result<(), ClosingRefusal>;
-    CreateLine create_line do_create_line(mode: TransitMode, name: &str => String) -> Option<Number>;
+    CreateLine create_line do_create_line(mode: TransitMode, name: &str => String) -> Option<LineNumber>;
     DeclineAppeal decline_appeal do_decline_appeal() -> Result<Appeal, NothingToAnswer>;
     DeclinePetition decline_petition do_decline_petition() -> Result<Petition, NothingToAnswer>;
     DefaultOnBonds default_on_bonds do_default_on_bonds() -> Result<f64, RescueRefusal>;
-    DeleteLine delete_line do_delete_line(line: Number) -> Option<f64>;
+    DeleteLine delete_line do_delete_line(line: LineNumber) -> Option<f64>;
     DenyFraud deny_fraud do_deny_fraud() -> Result<(), NothingToSay>;
-    DigTunnels dig_tunnels do_dig_tunnels(line: Number) -> Result<f64, TunnelRefusal>;
+    DigTunnels dig_tunnels do_dig_tunnels(line: LineNumber) -> Result<f64, TunnelRefusal>;
     DrawArea draw_area do_draw_area(area: Option<u32>, cells: &[usize] => Vec<usize>) -> Result<u32, AreaRefusal>;
     DrillWells drill_wells do_drill_wells(has_wells: bool) -> ();
     EndProtection end_protection do_end_protection(cell: usize) -> Result<u64, HeritageRefusal>;
@@ -307,8 +307,8 @@ edits! {
     SetFunding set_funding do_set_funding(department: Department, percent: f64) -> f64;
     SetJunctionControl set_junction_control do_set_junction_control(cell: usize, control: Control) -> Result<(), ControlRefusal>;
     SetLibraryHours set_library_hours do_set_library_hours(cell: usize, hours: Hours) -> Result<(), NoLibrary>;
-    SetLineService set_line_service do_set_line_service(line: Number, service: LineService) -> ();
-    SetLineStops set_line_stops do_set_line_stops(line: Number, stops: &[Number] => Vec<Number>) -> Result<(), StopsRefusal>;
+    SetLineService set_line_service do_set_line_service(line: LineNumber, service: LineService) -> ();
+    SetLineStops set_line_stops do_set_line_stops(line: LineNumber, stops: &[StopNumber] => Vec<StopNumber>) -> Result<(), StopsRefusal>;
     SetMatchPrice set_match_price do_set_match_price(price: u32) -> Result<(), NoSuchPrice>;
     SetMeterRate set_meter_rate do_set_meter_rate(rate: f64) -> Result<(), InvalidMeterRate>;
     SetMinimumWage set_minimum_wage do_set_minimum_wage(wage: Option<MinimumWage>) -> ();

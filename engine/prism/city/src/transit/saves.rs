@@ -17,12 +17,9 @@ use super::{
     Cohort, Depot, Duty, Fleet, InvalidTransit, Leg, Line, Platform, Queue, Queues, Stop, Transit,
     Unit, UnitState, Vehicle, allowed_fare, allowed_headway, are_distinct, modes,
 };
-use crate::economy::names::Number;
+use crate::economy::names::{LineNumber, Number, StopNumber, VehicleNumber};
 use crate::network::Network;
 
-const STOP: &str = "transit-stop:";
-const LINE: &str = "transit-line:";
-const VEHICLE: &str = "transit-vehicle:";
 const DEPOT: &str = "transit-depot:";
 const UNIT: &str = "transit-unit:";
 const CONTRACTOR: &str = "depot:regional";
@@ -108,7 +105,7 @@ impl Transit {
             transit.dig_all();
         }
         for vehicle in saved.vehicles.vehicles {
-            let number = read_number(VEHICLE, &vehicle.id, transit.next_vehicle)?;
+            let number = given(VehicleNumber::read(&vehicle.id), transit.next_vehicle)?;
             let run = runs.remove(&number)?;
             let vehicle = transit.read_vehicle(vehicle, run, land)?;
             transit.vehicles.insert(number, vehicle);
@@ -132,7 +129,7 @@ impl Transit {
     }
 
     fn read_vehicle(&self, saved: SavedTransitVehicle, run: Run, land: &Land) -> Option<Vehicle> {
-        let line = read_number(LINE, &saved.line_id, self.next_line)?;
+        let line = given(LineNumber::read(&saved.line_id), self.next_line)?;
         let mut route = land.network.route_cells(&saved.road_edge_ids)?;
         // Past the last street, it arrives.
         if saved.current_road_edge_index > saved.road_edge_ids.len() {
@@ -190,8 +187,8 @@ impl Transit {
     /// `Some(None)` if nobody is there.
     fn read_queue(&self, saved: SavedPlatform, land: &Land) -> Option<Option<Queue>> {
         let platform = Platform {
-            stop: read_number(STOP, &saved.stop_id, self.next_stop)?,
-            line: read_number(LINE, &saved.line_id, self.next_line)?,
+            stop: given(StopNumber::read(&saved.stop_id), self.next_stop)?,
+            line: given(LineNumber::read(&saved.line_id), self.next_line)?,
             direction: saved.direction_key,
         };
         let is_there = self.stops.contains_key(&platform.stop)
@@ -218,10 +215,10 @@ impl Transit {
     pub fn read_cohort(&self, saved: SavedCohort, network: &Network) -> Option<Cohort> {
         let read_leg = |saved: &SavedLeg| {
             let leg = Leg {
-                line: read_number(LINE, &saved.line_id, self.next_line)?,
+                line: given(LineNumber::read(&saved.line_id), self.next_line)?,
                 direction: saved.direction_key,
-                boarding: read_number(STOP, &saved.boarding_stop_id, self.next_stop)?,
-                alighting: read_number(STOP, &saved.alighting_stop_id, self.next_stop)?,
+                boarding: given(StopNumber::read(&saved.boarding_stop_id), self.next_stop)?,
+                alighting: given(StopNumber::read(&saved.alighting_stop_id), self.next_stop)?,
             };
             self.has_leg(&leg).then_some(leg)
         };
@@ -312,7 +309,7 @@ impl Transit {
 
     fn save_vehicle(
         &self,
-        number: Number,
+        number: VehicleNumber,
         vehicle: &Vehicle,
         network: &Network,
     ) -> SavedTransitVehicle {
@@ -411,11 +408,11 @@ impl Platform {
     }
 }
 
-fn read_stops(saved: &SavedLines, land: &Land) -> Option<BTreeMap<Number, Stop>> {
+fn read_stops(saved: &SavedLines, land: &Land) -> Option<BTreeMap<StopNumber, Stop>> {
     let mut stops = BTreeMap::new();
     let mut cells = HashSet::new();
     for stop in &saved.stops {
-        let number = read_number(STOP, &stop.id, saved.next_stop_id)?;
+        let number = given(StopNumber::read(&stop.id), saved.next_stop_id)?;
         let cell = land.open_cell(stop.x, stop.y)?;
         let mut sides = land.grid.sides(cell);
         let is_beside_road = sides.any(|side| land.network.junction_at(side).is_some());
@@ -431,14 +428,14 @@ fn read_stops(saved: &SavedLines, land: &Land) -> Option<BTreeMap<Number, Stop>>
 /// `None` if there are tunnels that cannot be.
 fn read_tunnels(
     saved: &SavedLines,
-    stops: &BTreeMap<Number, Stop>,
-) -> Option<Option<BTreeSet<[Number; 2]>>> {
+    stops: &BTreeMap<StopNumber, Stop>,
+) -> Option<Option<BTreeSet<[StopNumber; 2]>>> {
     let Some(saved) = &saved.tunnels else {
         return Some(None);
     };
     let mut tunnels = BTreeSet::new();
     for [from, to] in saved {
-        let [from, to] = [Number::read(STOP, from)?, Number::read(STOP, to)?];
+        let [from, to] = [StopNumber::read(from)?, StopNumber::read(to)?];
         let is_station = |stop| {
             let stop = stops.get(&stop);
             stop.is_some_and(|it: &Stop| it.kind == StopKind::MetroStation)
@@ -454,14 +451,14 @@ fn read_tunnels(
 fn read_lines(
     saved: Vec<SavedLine>,
     next: u64,
-    known: &BTreeMap<Number, Stop>,
-) -> Option<BTreeMap<Number, Line>> {
+    known: &BTreeMap<StopNumber, Stop>,
+) -> Option<BTreeMap<LineNumber, Line>> {
     let mut lines = BTreeMap::new();
     for saved in saved {
-        let number = read_number(LINE, &saved.id, next)?;
+        let number = given(LineNumber::read(&saved.id), next)?;
         let kind = modes::mode(saved.mode).stop;
         let stops = saved.stop_ids.iter().map(|id| {
-            let number = Number::read(STOP, id)?;
+            let number = StopNumber::read(id)?;
             known.get(&number).filter(|stop| stop.kind == kind)?;
             Some(number)
         });
@@ -486,17 +483,17 @@ fn read_lines(
 }
 
 /// The lines that have a ledger. New lines get one when the city runs.
-pub(crate) fn lines_with_ledgers(saved: &SavedLedgers) -> HashSet<Number> {
+pub(crate) fn lines_with_ledgers(saved: &SavedLedgers) -> HashSet<LineNumber> {
     let lines = saved.lines.iter();
     lines
-        .filter_map(|ledger| Number::read(LINE, &ledger.line_id))
+        .filter_map(|ledger| LineNumber::read(&ledger.line_id))
         .collect()
 }
 
-fn read_ledgers(saved: SavedLedgers, lines: &mut BTreeMap<Number, Line>) -> Option<()> {
+fn read_ledgers(saved: SavedLedgers, lines: &mut BTreeMap<LineNumber, Line>) -> Option<()> {
     let mut seen = HashSet::new();
     for SavedLedger { line_id, ledger } in saved.lines {
-        let number = Number::read(LINE, &line_id)?;
+        let number = LineNumber::read(&line_id)?;
         let amounts = [
             ledger.boardings,
             ledger.completed_passenger_weight,
@@ -512,10 +509,10 @@ fn read_ledgers(saved: SavedLedgers, lines: &mut BTreeMap<Number, Line>) -> Opti
     Some(())
 }
 
-fn read_schedules(saved: &[SavedSchedule], lines: &mut BTreeMap<Number, Line>) -> Option<()> {
+fn read_schedules(saved: &[SavedSchedule], lines: &mut BTreeMap<LineNumber, Line>) -> Option<()> {
     let mut seen = HashSet::new();
     for SavedSchedule { line_id, schedule } in saved {
-        let number = Number::read(LINE, line_id)?;
+        let number = LineNumber::read(line_id)?;
         let is_valid = schedule.on_time_arrivals <= schedule.arrivals
             && schedule.bunched_arrivals <= schedule.arrivals
             && schedule.missed_slots <= schedule.scheduled_runs
@@ -530,7 +527,7 @@ fn read_schedules(saved: &[SavedSchedule], lines: &mut BTreeMap<Number, Line>) -
     Some(())
 }
 
-fn read_arrivals(saved: &[SavedArrival], lines: &mut BTreeMap<Number, Line>) -> Option<()> {
+fn read_arrivals(saved: &[SavedArrival], lines: &mut BTreeMap<LineNumber, Line>) -> Option<()> {
     for SavedArrival { key, tick } in saved {
         let (line, place) = key.split_once('|')?;
         let (direction, stop) = place.split_once('|')?;
@@ -538,7 +535,7 @@ fn read_arrivals(saved: &[SavedArrival], lines: &mut BTreeMap<Number, Line>) -> 
         let direction = directions.find(|&it| direction_name(it) == direction)?;
         let position: u64 = stop.parse().ok()?;
         let is_same = position.to_string() == stop;
-        let line = lines.get_mut(&Number::read(LINE, line)?)?;
+        let line = lines.get_mut(&LineNumber::read(line)?)?;
         let at = (direction, Number(position));
         if !is_same || line.last_arrivals.insert(at, *tick).is_some() {
             return None;
@@ -558,7 +555,7 @@ fn read_depots(
         let number = read_number(DEPOT, &depot.id, saved.next_depot_id)?;
         let cell = land.open_cell(depot.x, depot.y)?;
         let kind = depot.kind;
-        let is_new = depots.insert(number.0, Depot { kind, cell }).is_none() && cells.insert(cell);
+        let is_new = depots.insert(number, Depot { kind, cell }).is_none() && cells.insert(cell);
         if !is_new || !is_free(cell) {
             return None;
         }
@@ -569,7 +566,7 @@ fn read_depots(
 fn read_units(
     saved: &SavedFleet,
     depots: &BTreeMap<u64, Depot>,
-    lines: &BTreeMap<Number, Line>,
+    lines: &BTreeMap<LineNumber, Line>,
 ) -> Option<BTreeMap<u64, Unit>> {
     let mut units = BTreeMap::new();
     for unit in &saved.units {
@@ -578,11 +575,11 @@ fn read_units(
             CONTRACTOR => None,
             id => Some(Number::read(DEPOT, id)?.0),
         };
-        let line = Number::read(LINE, &unit.line_id)?;
+        let line = LineNumber::read(&unit.line_id)?;
         let state = match (unit.state, &unit.vehicle_id) {
             (SavedUnitState::Ready, None) => UnitState::Ready,
             (SavedUnitState::InService, Some(vehicle)) => {
-                UnitState::InService(Number::read(VEHICLE, vehicle)?)
+                UnitState::InService(VehicleNumber::read(vehicle)?)
             }
             (SavedUnitState::AwaitingBay, None) => UnitState::AwaitingBay,
             (SavedUnitState::Maintenance, None) => UnitState::Maintenance,
@@ -602,7 +599,7 @@ fn read_units(
             remaining: unit.remaining_ticks,
             service_start: unit.service_start_tick,
         };
-        if !is_valid || units.insert(number.0, unit).is_some() {
+        if !is_valid || units.insert(number, unit).is_some() {
             return None;
         }
     }
@@ -610,10 +607,13 @@ fn read_units(
 }
 
 /// Every unit in service has a run, and the other way around.
-fn read_runs(saved: &[SavedRun], units: &BTreeMap<u64, Unit>) -> Option<HashMap<Number, Run>> {
+fn read_runs(
+    saved: &[SavedRun],
+    units: &BTreeMap<u64, Unit>,
+) -> Option<HashMap<VehicleNumber, Run>> {
     let mut runs = HashMap::new();
     for saved in saved {
-        let vehicle = Number::read(VEHICLE, &saved.vehicle_id)?;
+        let vehicle = VehicleNumber::read(&saved.vehicle_id)?;
         let unit = Number::read(UNIT, &saved.unit_id)?.0;
         let known = units.get(&unit)?;
         let is_valid = known.state == UnitState::InService(vehicle)
@@ -634,9 +634,9 @@ fn read_runs(saved: &[SavedRun], units: &BTreeMap<u64, Unit>) -> Option<HashMap<
 
 /// Lets the contractor run everything, as in saves that know no depots.
 fn lend_fleet(
-    lines: &BTreeMap<Number, Line>,
+    lines: &BTreeMap<LineNumber, Line>,
     vehicles: &[SavedTransitVehicle],
-) -> Option<(Fleet, HashMap<Number, Run>)> {
+) -> Option<(Fleet, HashMap<VehicleNumber, Run>)> {
     let limits = lines.values().map(|line| line.ledger.fleet_limit);
     let wanted = limits.fold(0, u64::saturating_add);
     let mut fleet = Fleet {
@@ -645,11 +645,11 @@ fn lend_fleet(
     };
     let mut runs = BTreeMap::new();
     for vehicle in vehicles {
-        runs.insert(Number::read(VEHICLE, &vehicle.id)?, vehicle);
+        runs.insert(VehicleNumber::read(&vehicle.id)?, vehicle);
     }
     let is_distinct = runs.len() == vehicles.len();
     let runs = runs.into_iter().map(|(number, vehicle)| {
-        let line = Number::read(LINE, &vehicle.line_id)?;
+        let line = LineNumber::read(&vehicle.line_id)?;
         let tick = vehicle.run_started_tick;
         let unit = fleet.add_unit(Unit {
             state: UnitState::InService(number),
@@ -667,9 +667,15 @@ fn lend_fleet(
     is_distinct.then_some((fleet, runs))
 }
 
-/// A name that was given before the next one.
-fn read_number(prefix: &str, name: &str, next: u64) -> Option<Number> {
-    Number::read(prefix, name).filter(|number| number.0 < next)
+/// The number in a name that was given before the next one.
+fn read_number(prefix: &str, name: &str, next: u64) -> Option<u64> {
+    let number = Number::read(prefix, name)?.0;
+    (number < next).then_some(number)
+}
+
+/// A number that was given before the next one.
+fn given<T: Copy + Into<u64>>(number: Option<T>, next: u64) -> Option<T> {
+    number.filter(|&number| number.into() < next)
 }
 
 fn is_counter(next: u64) -> bool {
@@ -727,16 +733,16 @@ fn direction_name(direction: Direction) -> &'static str {
     }
 }
 
-fn stop_id(number: Number) -> String {
-    format!("{STOP}{}", number.0)
+fn stop_id(number: StopNumber) -> String {
+    number.to_string()
 }
 
-pub(crate) fn line_id(number: Number) -> String {
-    format!("{LINE}{}", number.0)
+pub(crate) fn line_id(number: LineNumber) -> String {
+    number.to_string()
 }
 
-pub(crate) fn vehicle_id(number: Number) -> String {
-    format!("{VEHICLE}{}", number.0)
+pub(crate) fn vehicle_id(number: VehicleNumber) -> String {
+    number.to_string()
 }
 
 fn unit_id(number: u64) -> String {

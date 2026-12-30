@@ -3,7 +3,7 @@
 use prism_city::city::City;
 pub use prism_city::city::transit::LineService as Settings;
 use prism_city::city::transit::TunnelRefusal;
-use prism_city::economy::names::Number;
+use prism_city::economy::names::{LineNumber, StopNumber};
 use prism_city::transit::{Line, Stop, StopsRefusal, modes};
 use prism_domain::transit::StopKind;
 use prism_world::js_math::round;
@@ -35,7 +35,7 @@ pub fn choices(city: &City) -> String {
     let lines = city.transit().lines().iter();
     let options = lines.map(|(number, line)| {
         let label = format!("{} · {}", escape(&line.name), mode_name(line.mode));
-        option(&format!("transit-line:{}", number.0), &label)
+        option(&number.to_string(), &label)
     });
     or_empty(options.collect(), "No lines")
 }
@@ -44,7 +44,7 @@ pub fn choices(city: &City) -> String {
 pub fn vehicles(city: &City) -> String {
     let transit = city.transit();
     let options = transit.vehicles().iter().map(|(number, vehicle)| {
-        let name = format!("transit-vehicle:{}", number.0);
+        let name = number.to_string();
         let mode = mode_name(transit.lines()[&vehicle.line].mode);
         option(&name, &format!("{name} · {mode}"))
     });
@@ -73,14 +73,14 @@ pub struct Form {
 }
 
 impl Form {
-    pub fn of(city: &City, number: Option<Number>) -> Self {
+    pub fn of(city: &City, number: Option<LineNumber>) -> Self {
         let transit = city.transit();
         let line = number.and_then(|number| transit.lines().get(&number));
         let kind = line.map(|line| modes::mode(line.mode).stop);
         let fitting = transit.stops().iter();
         let fitting: Vec<_> = fitting.filter(|(_, it)| Some(it.kind) == kind).collect();
         let width = city.world.terrain().grid.width;
-        let offer = |&(&number, stop): &(&Number, &Stop)| {
+        let offer = |&(&number, stop): &(&StopNumber, &Stop)| {
             let kind = match stop.kind {
                 StopKind::SurfaceStop => "surface_stop",
                 StopKind::MetroStation => "metro_station",
@@ -100,7 +100,7 @@ impl Form {
         let last = last
             .or_else(|| numbers.clone().find(|&number| Some(number) != first))
             .or_else(|| numbers.next());
-        let name = |stop: Option<Number>| stop.map(stop_name).unwrap_or_default();
+        let name = |stop: Option<StopNumber>| stop.map(stop_name).unwrap_or_default();
 
         let stops = route.iter().enumerate().map(|(at, &stop)| {
             let name = stop_name(stop);
@@ -156,7 +156,7 @@ impl Form {
 }
 
 /// How a line does, and public transport in the whole city.
-pub fn status(city: &City, number: Option<Number>) -> String {
+pub fn status(city: &City, number: Option<LineNumber>) -> String {
     let transit = city.transit();
     let line = number.and_then(|number| Some((number, transit.lines().get(&number)?)));
     let Some((number, line)) = line else {
@@ -225,7 +225,7 @@ pub fn status(city: &City, number: Option<Number>) -> String {
 
 /// What players can set for a line.
 /// Changes all settings of a line, or says why none.
-pub fn apply(city: &mut City, number: Number, settings: Settings) -> Result<(), String> {
+pub fn apply(city: &mut City, number: LineNumber, settings: Settings) -> Result<(), String> {
     let line = city.transit().lines().get(&number).ok_or("unknown line")?;
     let Settings {
         headway,
@@ -262,7 +262,7 @@ pub fn apply(city: &mut City, number: Number, settings: Settings) -> Result<(), 
 
 /// Why a metro line needs tunnels before it can run, and what they cost. `None` if it needs
 /// none.
-pub fn missing_tunnels(city: &City, line: Number) -> Option<String> {
+pub fn missing_tunnels(city: &City, line: LineNumber) -> Option<String> {
     let grid = &city.world.terrain().grid;
     let missing = city.transit().missing_tunnels(line, grid)?;
     let between = missing.between.iter();
@@ -278,7 +278,7 @@ pub fn missing_tunnels(city: &City, line: Number) -> Option<String> {
 }
 
 /// Returns what players read then.
-pub fn dig_tunnels(city: &mut City, line: Number) -> Result<String, String> {
+pub fn dig_tunnels(city: &mut City, line: LineNumber) -> Result<String, String> {
     match city.dig_tunnels(line) {
         Ok(cost) => Ok(format!("Tunnels dug for {}.", money(cost))),
         Err(TunnelRefusal::Nothing) => Err("this line needs no tunnels".to_owned()),
@@ -290,7 +290,7 @@ pub fn dig_tunnels(city: &mut City, line: Number) -> Result<String, String> {
 }
 
 /// Returns what players read then.
-pub fn delete(city: &mut City, line: Number) -> Result<String, String> {
+pub fn delete(city: &mut City, line: LineNumber) -> Result<String, String> {
     let known = city.transit().lines().get(&line);
     let name = known.map(|it| it.name.clone()).ok_or("unknown line")?;
     let walking = city.delete_line(line).unwrap_or_default();
@@ -302,7 +302,7 @@ pub fn delete(city: &mut City, line: Number) -> Result<String, String> {
 }
 
 /// Lets a line go on to another stop.
-pub fn append(city: &mut City, line: Number, stop: Number) -> Result<(), String> {
+pub fn append(city: &mut City, line: LineNumber, stop: StopNumber) -> Result<(), String> {
     let known = city.transit().lines().get(&line).ok_or("unknown line")?;
     if known.stops.contains(&stop) {
         return Err("stop already belongs to line".to_owned());
@@ -312,7 +312,7 @@ pub fn append(city: &mut City, line: Number, stop: Number) -> Result<(), String>
 }
 
 /// Takes a stop out of a line.
-pub fn remove(city: &mut City, line: Number, stop: Number) -> Result<(), String> {
+pub fn remove(city: &mut City, line: LineNumber, stop: StopNumber) -> Result<(), String> {
     let known = city.transit().lines().get(&line).ok_or("unknown line")?;
     let mut stops = known.stops.clone();
     stops.retain(|&it| it != stop);
@@ -322,7 +322,7 @@ pub fn remove(city: &mut City, line: Number, stop: Number) -> Result<(), String>
     set_stops(city, line, &stops)
 }
 
-pub fn set_stops(city: &mut City, number: Number, stops: &[Number]) -> Result<(), String> {
+pub fn set_stops(city: &mut City, number: LineNumber, stops: &[StopNumber]) -> Result<(), String> {
     let refusal = match city.set_line_stops(number, stops) {
         Ok(()) => return Ok(()),
         Err(refusal) => refusal,

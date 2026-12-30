@@ -4,7 +4,7 @@ use prism_domain::transit::{DepotKind, SavedTransit, StopKind, TransitMode};
 use serde::{Deserialize, Serialize};
 
 use super::{City, PlaceRefusal};
-use crate::economy::names::Number;
+use crate::economy::names::{LineNumber, StopNumber};
 use crate::transit::saves::Land;
 use crate::transit::{StopsRefusal, Transit, modes};
 use crate::travel::TransitMap;
@@ -70,12 +70,12 @@ impl City {
     }
 
     /// Adds a line without stops, which does not run yet. `None` if there are too many.
-    pub(super) fn do_create_line(&mut self, mode: TransitMode, name: &str) -> Option<Number> {
+    pub(super) fn do_create_line(&mut self, mode: TransitMode, name: &str) -> Option<LineNumber> {
         self.transit.create_line(mode, name)
     }
 
     /// Changes how a line runs, as far as that is possible.
-    pub(super) fn do_set_line_service(&mut self, line: Number, service: LineService) {
+    pub(super) fn do_set_line_service(&mut self, line: LineNumber, service: LineService) {
         self.transit.set_headway(line, service.headway);
         self.transit.set_fare(line, service.fare);
         self.transit.set_fleet_limit(line, service.fleet);
@@ -84,7 +84,7 @@ impl City {
     }
 
     /// Digs the tunnels that a metro line lacks, and pays for them. Returns the cost.
-    pub(super) fn do_dig_tunnels(&mut self, line: Number) -> Result<f64, TunnelRefusal> {
+    pub(super) fn do_dig_tunnels(&mut self, line: LineNumber) -> Result<f64, TunnelRefusal> {
         let grid = self.world.terrain().grid;
         let missing = self.transit.missing_tunnels(line, &grid);
         let cost = missing.ok_or(TunnelRefusal::Nothing)?.cost;
@@ -98,7 +98,7 @@ impl City {
     /// Deletes a line. Its passengers get their money back and look for another way from where
     /// they are. Tunnels and stops stay. Returns how many walk now, or `None` if there is no
     /// such line.
-    pub(super) fn do_delete_line(&mut self, line: Number) -> Option<f64> {
+    pub(super) fn do_delete_line(&mut self, line: LineNumber) -> Option<f64> {
         if !self.transit.lines().contains_key(&line) {
             return None;
         }
@@ -189,8 +189,8 @@ impl City {
     /// Sends a line by these stops. Vehicles and passengers follow.
     pub(super) fn do_set_line_stops(
         &mut self,
-        line: Number,
-        stops: &[Number],
+        line: LineNumber,
+        stops: &[StopNumber],
     ) -> Result<(), StopsRefusal> {
         self.transit.set_stops(line, stops, self.tick)
     }
@@ -223,7 +223,7 @@ mod tests {
     use crate::transit::passengers::weight;
 
     /// The living town with some more stops, far from each other.
-    fn town(kind: StopKind, stops: usize) -> (City, Vec<Number>) {
+    fn town(kind: StopKind, stops: usize) -> (City, Vec<StopNumber>) {
         let mut city = City::living().ok().unwrap();
         city.treasury.credit(1_000_000.0, "Test".into());
         // It has a line already.
@@ -247,7 +247,7 @@ mod tests {
         (city, new)
     }
 
-    fn line(city: &mut City, mode: TransitMode, stops: &[Number]) -> Number {
+    fn line(city: &mut City, mode: TransitMode, stops: &[StopNumber]) -> LineNumber {
         let line = city.create_line(mode, "").unwrap();
         city.set_line_stops(line, stops).unwrap();
         let service = LineService {
@@ -283,7 +283,7 @@ mod tests {
         sum
     }
 
-    fn passengers(city: &mut City, line: Number, [from, to]: [Number; 2], people: f64) {
+    fn passengers(city: &mut City, line: LineNumber, [from, to]: [StopNumber; 2], people: f64) {
         let end = city.transit().stops()[&to].cell;
         let grid = city.world.terrain().grid;
         let end = grid
@@ -453,8 +453,11 @@ mod tests {
             }
             City::load(&serde_json::to_vec(&save).unwrap()).ok()
         };
-        let name = |stop: Number| format!("transit-stop:{}", stop.0);
-        let [a, b, bus] = [name(stops[0]), name(stops[1]), "transit-stop:1".to_owned()];
+        let [a, b, bus] = [
+            stops[0].to_string(),
+            stops[1].to_string(),
+            "transit-stop:1".to_owned(),
+        ];
         // Nobody had to dig when older saves were made.
         assert!(load(None).unwrap().transit().has_tunnels(metro));
         let dug = load(Some(serde_json::json!([[a, b]]))).unwrap();

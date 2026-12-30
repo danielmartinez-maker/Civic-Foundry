@@ -8,7 +8,7 @@ use prism_domain::transit::{DepotKind, TransitMode};
 
 use super::Line;
 use super::modes;
-use crate::economy::names::Number;
+use crate::economy::names::{LineNumber, Number, VehicleNumber};
 
 pub(super) const CONTRACT_UNITS: u64 = 6;
 const CONTRACT_BAYS: usize = 2;
@@ -30,7 +30,7 @@ pub struct Depot {
 pub enum UnitState {
     Ready,
     /// On the road as this vehicle.
-    InService(Number),
+    InService(VehicleNumber),
     AwaitingBay,
     Maintenance,
 }
@@ -40,7 +40,7 @@ pub enum UnitState {
 pub struct Unit {
     /// `None` if it is the contractor's.
     pub depot: Option<u64>,
-    pub line: Number,
+    pub line: LineNumber,
     pub mode: TransitMode,
     /// From 0 to 100.
     pub condition: f64,
@@ -51,7 +51,7 @@ pub struct Unit {
 }
 
 impl Unit {
-    pub(super) fn new(depot: Option<u64>, line: Number, mode: TransitMode) -> Self {
+    pub(super) fn new(depot: Option<u64>, line: LineNumber, mode: TransitMode) -> Self {
         Self {
             depot,
             line,
@@ -119,7 +119,7 @@ pub struct FleetReport {
 #[derive(Default)]
 struct FleetIndex {
     // These are lookup-only; iteration always follows the authoritative BTreeMaps.
-    by_line: HashMap<Number, Vec<u64>>,
+    by_line: HashMap<LineNumber, Vec<u64>>,
     occupancy: HashMap<Option<u64>, usize>,
 }
 
@@ -153,7 +153,7 @@ impl FleetIndex {
 
     /// Earlier lines can retire a disabled later line's idle unit. Those retired
     /// IDs are removed lazily, without touching any other line's ordered bucket.
-    fn take_line(&mut self, number: Number, fleet: &Fleet) -> Vec<u64> {
+    fn take_line(&mut self, number: LineNumber, fleet: &Fleet) -> Vec<u64> {
         let mut units = self.by_line.remove(&number).unwrap_or_default();
         units.retain(|unit| fleet.units.contains_key(unit));
         units
@@ -161,7 +161,7 @@ impl FleetIndex {
 }
 
 impl Fleet {
-    pub fn report(&self, line: Number) -> FleetReport {
+    pub fn report(&self, line: LineNumber) -> FleetReport {
         let mut units: Vec<_> = self.units.iter().collect();
         units.retain(|(_, unit)| unit.line == line);
         units.sort_by_key(|&(&number, _)| Number(number));
@@ -202,7 +202,7 @@ impl Fleet {
     }
 
     /// Forgets all units of a line.
-    pub(super) fn scrap(&mut self, line: Number) {
+    pub(super) fn scrap(&mut self, line: LineNumber) {
         self.units.retain(|_, unit| unit.line != line);
     }
 
@@ -222,7 +222,7 @@ impl Fleet {
     }
 
     /// Maintains units, and gives each line as many as it should have.
-    pub(super) fn prepare(&mut self, lines: &mut BTreeMap<Number, Line>) {
+    pub(super) fn prepare(&mut self, lines: &mut BTreeMap<LineNumber, Line>) {
         self.maintain(lines);
         let mut index = FleetIndex::new(self);
         let numbers: Vec<_> = lines.keys().copied().collect();
@@ -233,7 +233,7 @@ impl Fleet {
         }
     }
 
-    fn maintain(&mut self, lines: &BTreeMap<Number, Line>) {
+    fn maintain(&mut self, lines: &BTreeMap<LineNumber, Line>) {
         let mut busy: BTreeMap<Option<u64>, usize> = BTreeMap::new();
         for unit in self.units.values_mut() {
             if unit.state != UnitState::Maintenance {
@@ -273,8 +273,8 @@ impl Fleet {
     /// Gives a line units or takes some, and returns how many it still lacks.
     fn equip(
         &mut self,
-        number: Number,
-        lines: &BTreeMap<Number, Line>,
+        number: LineNumber,
+        lines: &BTreeMap<LineNumber, Line>,
         index: &mut FleetIndex,
     ) -> u64 {
         let line = &lines[&number];
@@ -334,8 +334,8 @@ impl Fleet {
     /// for another line then.
     fn retire_idle(
         &mut self,
-        line: Number,
-        lines: &BTreeMap<Number, Line>,
+        line: LineNumber,
+        lines: &BTreeMap<LineNumber, Line>,
         index: &mut FleetIndex,
     ) -> Option<u64> {
         let mode = lines[&line].mode;
@@ -354,7 +354,7 @@ impl Fleet {
     }
 
     /// A unit that can leave for a line.
-    pub(super) fn ready_unit(&self, line: Number) -> Option<u64> {
+    pub(super) fn ready_unit(&self, line: LineNumber) -> Option<u64> {
         let mut units = self.units.iter();
         let ready = units.find(|(_, unit)| {
             unit.line == line && unit.state == UnitState::Ready && unit.condition >= UNSAFE
@@ -362,7 +362,7 @@ impl Fleet {
         ready.map(|(&number, _)| number)
     }
 
-    pub(super) fn start(&mut self, unit: u64, vehicle: Number, tick: u64) {
+    pub(super) fn start(&mut self, unit: u64, vehicle: VehicleNumber, tick: u64) {
         let unit = self.units.get_mut(&unit).expect("the unit is there");
         unit.state = UnitState::InService(vehicle);
         unit.service_start = tick;
@@ -393,6 +393,7 @@ impl Fleet {
 #[cfg(test)]
 mod index_tests {
     use super::*;
+    use crate::economy::names::StopNumber;
     use std::hint::black_box;
     use std::time::{Duration, Instant};
 
@@ -413,7 +414,11 @@ mod index_tests {
         found.map(|(&number, _)| number)
     }
 
-    fn reference_equip(fleet: &mut Fleet, number: Number, lines: &BTreeMap<Number, Line>) -> u64 {
+    fn reference_equip(
+        fleet: &mut Fleet,
+        number: LineNumber,
+        lines: &BTreeMap<LineNumber, Line>,
+    ) -> u64 {
         let line = &lines[&number];
         let target = line.ledger.fleet_limit;
         let units = fleet.units.iter();
@@ -460,8 +465,8 @@ mod index_tests {
 
     fn reference_retire_idle(
         fleet: &mut Fleet,
-        line: Number,
-        lines: &BTreeMap<Number, Line>,
+        line: LineNumber,
+        lines: &BTreeMap<LineNumber, Line>,
     ) -> Option<u64> {
         let mode = lines[&line].mode;
         let mut units = fleet.units.iter();
@@ -477,7 +482,7 @@ mod index_tests {
         Some(depot)
     }
 
-    fn reference_prepare(fleet: &mut Fleet, lines: &mut BTreeMap<Number, Line>) {
+    fn reference_prepare(fleet: &mut Fleet, lines: &mut BTreeMap<LineNumber, Line>) {
         fleet.maintain(lines);
         let numbers: Vec<_> = lines.keys().copied().collect();
         for number in numbers {
@@ -486,7 +491,7 @@ mod index_tests {
         }
     }
 
-    fn fixture(n: usize, ample: bool) -> (Fleet, BTreeMap<Number, Line>) {
+    fn fixture(n: usize, ample: bool) -> (Fleet, BTreeMap<LineNumber, Line>) {
         let mut fleet = Fleet::default();
         let mut lines = BTreeMap::new();
         for (i, mode) in [
@@ -500,11 +505,11 @@ mod index_tests {
         .take(n)
         .enumerate()
         {
-            let line = Number((i + 1) as u64);
+            let line = LineNumber::new((i + 1) as u64);
             let item = Line {
                 name: format!("Line {}", i + 1),
                 mode,
-                stops: vec![Number(1), Number(2)],
+                stops: [1, 2].map(StopNumber::new).to_vec(),
                 headway: 20,
                 fare: 0.0,
                 is_enabled: true,
@@ -544,7 +549,7 @@ mod index_tests {
                 let (mut actual, mut lines) = fixture(n, ample);
                 for (i, unit) in actual.units.values_mut().enumerate() {
                     match i % 7 {
-                        0 => unit.state = UnitState::InService(Number(123)),
+                        0 => unit.state = UnitState::InService(VehicleNumber::new(123)),
                         1 => {
                             unit.state = UnitState::Maintenance;
                             unit.remaining = 2;
@@ -560,8 +565,8 @@ mod index_tests {
                 let (mut expected, mut reference_lines) = (actual.clone(), lines.clone());
                 for tick in 0..15 {
                     for (id, line) in &mut lines {
-                        line.is_enabled = !(id.0 + tick).is_multiple_of(4);
-                        line.ledger.fleet_limit = (id.0 + tick) % 9;
+                        line.is_enabled = !(id.get() + tick).is_multiple_of(4);
+                        line.ledger.fleet_limit = (id.get() + tick) % 9;
                     }
                     reference_lines.clone_from(&lines);
                     reference_prepare(&mut expected, &mut reference_lines);
@@ -578,16 +583,20 @@ mod index_tests {
         let (_, mut lines) = fixture(2, true);
         let mut fleet = Fleet::default();
         fleet.add_depot(DepotKind::BusDepot, 1);
-        lines.get_mut(&Number(1)).unwrap().ledger.fleet_limit = 3;
-        let later = lines.get_mut(&Number(2)).unwrap();
+        lines
+            .get_mut(&LineNumber::new(1))
+            .unwrap()
+            .ledger
+            .fleet_limit = 3;
+        let later = lines.get_mut(&LineNumber::new(2)).unwrap();
         later.ledger.fleet_limit = 12;
         later.is_enabled = false;
         for _ in 0..12 {
-            fleet.add_unit(Unit::new(Some(1), Number(2), TransitMode::Brt));
+            fleet.add_unit(Unit::new(Some(1), LineNumber::new(2), TransitMode::Brt));
         }
         // The contractor's ready unit can go to a depot only after capacity
         // is freed; the first line must retire the lowest eligible IDs.
-        fleet.add_unit(Unit::new(None, Number(1), TransitMode::Bus));
+        fleet.add_unit(Unit::new(None, LineNumber::new(1), TransitMode::Bus));
         let (mut expected, mut reference_lines) = (fleet.clone(), lines.clone());
         reference_prepare(&mut expected, &mut reference_lines);
         fleet.prepare(&mut lines);
@@ -598,7 +607,7 @@ mod index_tests {
         assert_eq!(fleet.units[&13].depot, None);
         assert_eq!(fleet.units[&14].depot, Some(1));
         assert_eq!(fleet.units[&15].depot, Some(1));
-        assert_eq!(lines[&Number(1)].schedule.unit_shortfall, 0);
+        assert_eq!(lines[&LineNumber::new(1)].schedule.unit_shortfall, 0);
 
         // A newly placed depot receives the contract unit, so the indexed
         // contract occupancy must be decremented during the pass.

@@ -7,7 +7,7 @@ mod traffic;
 mod transit;
 
 use prism_city::city::City;
-use prism_city::economy::names::Number;
+use prism_city::economy::names::LineNumber;
 use prism_city::nearness::Nearness;
 use prism_domain::js_math::round;
 use prism_world::js_math::clamp01;
@@ -157,7 +157,7 @@ pub enum Place {
     Street([usize; 2]),
     /// Along road cells. Empty for trucks that are where they are going.
     Route(Vec<usize>),
-    Line(Number),
+    Line(LineNumber),
     /// A stop and the road cells beside it.
     Stop(usize, Vec<usize>),
 }
@@ -216,7 +216,7 @@ impl Overlay {
                 Place::Cell(cell) => at(*cell),
                 Place::Street(ends) => all(ends),
                 Place::Route(cells) => all(cells),
-                Place::Line(line) => format!("transit-line:{}", line.0),
+                Place::Line(line) => line.to_string(),
                 Place::Stop(stop, roads) => format!("{} / {}", at(*stop), all(roads)),
             };
             let value = plain(*value);

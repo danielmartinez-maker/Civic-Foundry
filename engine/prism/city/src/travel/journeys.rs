@@ -8,7 +8,7 @@ use prism_domain::transit::Direction;
 use prism_world::terrain::Terrain;
 
 use crate::coverage::Streets;
-use crate::economy::names::Number;
+use crate::economy::names::{LineNumber, StopNumber};
 use crate::network::Network;
 use crate::road_groups::RoadGroups;
 use crate::transit::Transit;
@@ -43,10 +43,10 @@ enum Node {
     Junction(usize),
     /// Waiting for a line, or on it, at a stop.
     Platform {
-        line: Number,
-        stop: Number,
+        line: LineNumber,
+        stop: StopNumber,
     },
-    Stop(Number),
+    Stop(StopNumber),
 }
 
 /// In the order of the game's names.
@@ -87,9 +87,9 @@ pub struct Journey {
 /// A change from one line to another.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transfer {
-    pub from: Number,
-    pub to: Number,
-    pub to_stop: Number,
+    pub from: LineNumber,
+    pub to: LineNumber,
+    pub to_stop: StopNumber,
     /// For the way between the stops.
     pub ticks: f64,
     /// Whether some people cannot use that way.
@@ -152,7 +152,7 @@ impl TransitMap {
                 map.add(ends[0], ends[1], StepKind::Board, wait, line.fare, false);
                 map.add(ends[1], ends[0], StepKind::Alight, ALIGHT_TICKS, 0.0, false);
             }
-            let cell = |stop: Number| transit.stops()[&stop].cell;
+            let cell = |stop: StopNumber| transit.stops()[&stop].cell;
             for (at, &from) in line.stops.iter().enumerate() {
                 let next = [at.checked_sub(1), Some(at + 1)].into_iter().flatten();
                 let next: Vec<_> = next.filter_map(|at| line.stops.get(at).copied()).collect();
@@ -270,7 +270,7 @@ impl TransitMap {
 
     /// The rides of the best journey from a stop to a road. None if there is no such journey,
     /// or if it is best to walk.
-    pub fn rides_from(&self, transit: &Transit, stop: Number, junction: usize) -> Vec<Leg> {
+    pub fn rides_from(&self, transit: &Transit, stop: StopNumber, junction: usize) -> Vec<Leg> {
         let start = self.at(Node::Stop(stop));
         let journey = self.search(transit, &[start], &[junction], false);
         journey.map_or_else(Vec::new, |it| it.rides)
@@ -278,9 +278,9 @@ impl TransitMap {
 
     /// Where people who arrive at a stop can change to a line of another mode, at the same
     /// stop or one that is on the same road. The nearest stops come first.
-    pub fn transfers_at(&self, transit: &Transit, stop: Number) -> Vec<Transfer> {
+    pub fn transfers_at(&self, transit: &Transit, stop: StopNumber) -> Vec<Transfer> {
         let is_ride = |step: &Step| step.kind == StepKind::Ride;
-        let boards = |stop: Number| {
+        let boards = |stop: StopNumber| {
             let steps = self.steps[self.at(Node::Stop(stop))].iter();
             let steps = steps.filter(|step| step.kind == StepKind::Board);
             steps.filter_map(|step| match self.nodes[step.to] {
@@ -313,7 +313,7 @@ impl TransitMap {
         }
         let near = near.into_iter();
         let near = near.map(|(other, is_steep)| (other, 2.0 * DOOR_TICKS, is_steep));
-        let mode = |line: Number| transit.lines()[&line].mode;
+        let mode = |line: LineNumber| transit.lines()[&line].mode;
         let mut transfers = Vec::new();
         for (to_stop, ticks, is_steep) in std::iter::once((stop, 0.0, false)).chain(near) {
             let onward: Vec<_> = boards(to_stop)
@@ -340,7 +340,7 @@ impl TransitMap {
     pub fn plan_between_stops(
         &self,
         transit: &Transit,
-        stops: [Number; 2],
+        stops: [StopNumber; 2],
         avoids_slopes: bool,
     ) -> Option<Journey> {
         let [start, end] = stops.map(|stop| self.at(Node::Stop(stop)));
@@ -653,7 +653,7 @@ mod tests {
         let ends = [line.stops[0], line.stops[line.stops.len() - 1]];
         let ends = ends.map(|stop| streets.doors(transit.stops()[&stop].cell)[0]);
         let near = (0..streets.network.junctions().len()).filter(|&junction| {
-            let is_there = |stop: Number| {
+            let is_there = |stop: StopNumber| {
                 let stop = map.at(Node::Stop(stop));
                 map.walks[junction].iter().any(|step| step.to == stop)
             };

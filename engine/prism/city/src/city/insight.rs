@@ -16,7 +16,7 @@ use crate::building_types::Definition;
 use crate::calls::CallKind;
 use crate::coverage::Access;
 use crate::developers::{Award, Bid};
-use crate::economy::names::Number;
+use crate::economy::names::StopNumber;
 use crate::homes::Address;
 use crate::lots::{CELL_METERS, lot_cell, lot_id, parse_cell};
 use crate::network::{BICYCLE, TurnKind};
@@ -591,7 +591,7 @@ impl City {
     /// The best journey between two stops that exist.
     pub fn journey_between_stops(
         &self,
-        stops: [Number; 2],
+        stops: [StopNumber; 2],
         avoids_slopes: bool,
     ) -> Option<Journey> {
         let map = TransitMap::of(&self.transit, &self.streets(), self.world.terrain());
@@ -599,7 +599,7 @@ impl City {
     }
 
     /// See `TransitMap::transfers_at`. The stop must exist.
-    pub fn transfers_at(&self, stop: Number) -> Vec<Transfer> {
+    pub fn transfers_at(&self, stop: StopNumber) -> Vec<Transfer> {
         let map = TransitMap::of(&self.transit, &self.streets(), self.world.terrain());
         map.transfers_at(&self.transit, stop)
     }

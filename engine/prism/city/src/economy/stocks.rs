@@ -249,7 +249,7 @@ impl Firm {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::economy::names::Number;
+    use crate::economy::names::FirmNumber;
     use prism_domain::economy::FirmStatus;
 
     const GOOD: Conditions = Conditions {
@@ -262,7 +262,7 @@ mod tests {
     };
 
     fn firm(kind: FirmKind) -> Firm {
-        let firm = Firm::forming(Number(1), 0, kind, 0);
+        let firm = Firm::forming(FirmNumber::new(1), 0, kind, 0);
         Firm {
             status: FirmStatus::Operating,
             filled_jobs: firm.job_capacity,
