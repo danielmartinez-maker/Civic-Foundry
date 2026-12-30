@@ -2,7 +2,7 @@
 
 Inspect an operating business that keeps a target for its input commodity. The stock outlook compares goods it already has with its own replenishment target. It then shows two separate quantities: units on dispatched orders and units on orders still waiting for dispatch. These are goods, not truck or order counts. Cargo for another buyer or commodity is excluded.
 
-The outcome is conditional: if all dispatched cargo arrives before any more stock is used, the target will be covered or the Inspector shows the remaining gap. A waiting order cannot cover that gap until dispatch. The view does not predict arrival dates, reserve a supplier or claim future production is guaranteed. Check freight routes and the buyer's latest supplier quote if goods stay short. An office or a business without a positive target has no outlook.
+The outcome is conditional: if all dispatched cargo arrives before any more stock is used, the target will be covered or the Inspector shows the remaining gap. A waiting order cannot cover that gap until dispatch. The countdown names the next routine order review, not the arrival of a truck. The view does not predict arrival dates, reserve a supplier or claim future production is guaranteed. Check freight routes and the buyer's latest supplier quote if goods stay short. An office or a business without a positive target has no outlook.
 
 ## Where the numbers come from
 
