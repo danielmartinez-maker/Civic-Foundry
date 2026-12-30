@@ -1704,6 +1704,17 @@ impl City {
             tick,
             &taxes,
         )?;
+        let elections = elections.with_charter(saved.charter_adopted, tick)?;
+        if elections.open_seat_due()
+            && saved.promise.is_some_and(|p| {
+                elections
+                    .results()
+                    .last()
+                    .is_some_and(|last| p.tick >= last.tick)
+            })
+        {
+            return Err(InvalidPromise.into());
+        }
         let elections = elections.with_campaign(saved.campaign, saved.opponent, tick)?;
         let names = &field_services.districts.names;
         let reputations = Reputations::load(saved.reputations, names)?;

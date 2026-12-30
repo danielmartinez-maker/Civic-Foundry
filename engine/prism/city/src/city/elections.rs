@@ -18,6 +18,12 @@ impl City {
         &self.elections
     }
 
+    pub(super) fn do_adopt_term_limits(
+        &mut self,
+    ) -> Result<(), crate::elections::CharterAlreadyAdopted> {
+        self.elections.adopt_charter(self.tick)
+    }
+
     /// Lets residents vote if this is the day.
     pub(super) fn hold_election(&mut self, tick: u64) {
         if !tick.is_multiple_of(TICKS_PER_TERM) {
@@ -60,6 +66,9 @@ impl City {
 
     /// What a campaign about something would cost now, or why there can be none.
     pub fn campaign_price(&self, topic: Concern) -> Result<f64, CampaignRefusal> {
+        if self.elections.open_seat_due() {
+            return Err(CampaignRefusal::TermLimited);
+        }
         if !is_season(self.tick) {
             return Err(CampaignRefusal::TooEarly);
         }

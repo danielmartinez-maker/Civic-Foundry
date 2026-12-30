@@ -13,6 +13,8 @@ pub enum Happening {
     },
     ElectionWon,
     ElectionLost,
+    OpenSeatContinuity,
+    OpenSeatChange,
     /// Residents voted for what the mayor asked.
     VotePassed,
     VoteFailed,

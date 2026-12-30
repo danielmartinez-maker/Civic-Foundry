@@ -15,11 +15,11 @@ use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
     air, appeals, attendance, budget, campaign, carbon, chronicle, climate, community, counselors,
-    culture, deadlines, difficulty, drought, earthquakes, emission_tax, escape, family_doctors,
-    flood_insurance, floods, flu, goals, grants, groundwater, hearings, inspections, justice,
-    long_illness, medicines, mods, nightlife, opinion, oversight, park_lights, petitions, promises,
-    protests, reconstruction, referendum, reputation, reversals, step_free, storms, street_trees,
-    weather,
+    culture, deadlines, difficulty, drought, earthquakes, elections, emission_tax, escape,
+    family_doctors, flood_insurance, floods, flu, goals, grants, groundwater, hearings,
+    inspections, justice, long_illness, medicines, mods, nightlife, opinion, oversight,
+    park_lights, petitions, promises, protests, reconstruction, referendum, reputation, reversals,
+    step_free, storms, street_trees, weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
@@ -146,6 +146,11 @@ impl App {
         page::write("[data-difficulty-status]", &difficulty::status(&self.city));
         page::write_html("[data-reputation]", &reputation::html(&self.city));
         page::write_html("[data-opinion]", &opinion::html(&self.city));
+        page::write("[data-term-charter]", elections::charter(&self.city));
+        page::set_disabled(
+            r#"[data-action="adopt-term-limits"]"#,
+            self.city.elections().charter_adopted().is_some(),
+        );
         self.show_campaign();
         self.show_referendum();
         page::write_html("[data-weather]", &weather::html(&self.city));
@@ -510,6 +515,18 @@ impl App {
                 page::write_html("[data-road-access-audit]", &html);
             }
             "start-imported-city" => self.start_imported(),
+            "adopt-term-limits" => {
+                let result = self.city.adopt_term_limits();
+                self.tell(
+                    result
+                        .map(|()| "Two-term charter adopted.".to_owned())
+                        .map_err(|_| "The charter is already in force."),
+                );
+                if result.is_ok() {
+                    self.edited();
+                    self.show_mood();
+                }
+            }
             "start-campaign" => self.start_campaign(),
             "give-promise" => self.give_promise(),
             "call-referendum" => self.call_referendum(),

@@ -60,6 +60,8 @@ The City panel shows how many residents approve of the city, in each district an
 
 Every 24 months, adults vote for or against the mayor. After a defeat, the council allows no higher taxes and no new bonds until the next election. See [Elections](docs/POL02_ELECTIONS.md). You can ask voters to allow one or the other. See [Referendums](docs/POL05_REFERENDUMS.md). In the six months before, you can pay for a campaign about one topic, which then counts twice when people vote. See [Election campaigns](docs/POL03_CAMPAIGNS.md). Somebody stands against you with what residents find worst, and leads the council if you lose. See [Opponents](docs/POL02_OPPONENTS.md).
 
+In the City panel, you can adopt a permanent [two-term mayoral charter](docs/POL07_TERM_LIMITS.md). A second-term mayor cannot spend city funds on a personal campaign. Residents choose a successor, and the city remains playable.
+
 ## Heat waves
 
 Some summers have a heat wave. The game warns before it starts. Cooling then takes more power, and more people need healthcare. Schools, fire stations and police stations can open as [cooling centers](docs/RSK02_COOLING_CENTERS.md). See [Heat waves](docs/RSK01_HEAT_WAVES.md).

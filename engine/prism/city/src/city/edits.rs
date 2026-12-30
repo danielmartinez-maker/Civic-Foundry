@@ -327,6 +327,7 @@ edits! {
     SetTurnBan set_turn_ban do_set_turn_ban(turn: usize, banned: bool) -> bool;
     SetWaterPrice set_water_price do_set_water_price(price: f64) -> Result<(), PriceRefusal>;
     SetWaterShare set_water_share do_set_water_share(share: f64) -> Result<(), NoSuchShare>;
+    AdoptTermLimits adopt_term_limits do_adopt_term_limits() -> Result<(), crate::elections::CharterAlreadyAdopted>;
     StartCampaign start_campaign do_start_campaign(topic: Concern) -> Result<f64, CampaignRefusal>;
     SupportFamilies support_families do_support_families(allowance: Allowance) -> ();
     SupportFirms support_firms do_support_firms(support: Subsidy) -> ();

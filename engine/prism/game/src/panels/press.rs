@@ -53,6 +53,10 @@ fn headline(lead: &Lead) -> &'static str {
 /// Of the event, for the second story.
 fn event(issue: &Issue) -> Option<String> {
     let text = match issue.event? {
+        Event::OpenSeatContinuity => "A new mayor won the open seat on a continuity mandate.",
+        Event::OpenSeatChange => {
+            "The challenger won the open seat. The council now watches the money."
+        }
         Event::Elected => "The mayor won the election.",
         Event::Defeated => "The mayor lost the election. The council now watches the money.",
         Event::Fraud => "Money is missing in city hall, and somebody took it.",

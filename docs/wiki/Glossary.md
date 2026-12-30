@@ -411,3 +411,5 @@
 **Grant** — money from the region for something the city lacks. Half comes when the mayor accepts, half when the city has done it. If it is late, it pays the first half back.
 
 **Marked cell** — the cell that players without a mouse chose with Shift and the arrow keys. Enter uses the tool there.
+
+**Open mayoral seat:** under the optional two-term charter the incumbent sits out. Residents choose a continuity candidate or a challenger; either result starts a new first term.

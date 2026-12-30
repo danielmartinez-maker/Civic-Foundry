@@ -67,3 +67,5 @@ saw. Do not say that something passed that was not run.
 
 The contracts of the TypeScript game, version by version, are in
 `git show 0926cf72:docs/TESTING.md`.
+
+The POL-07 charter tests run with `cargo test -p prism-city charter_` and `cargo test -p prism-game charter_`. The main play smoke also adopts the charter and checks campaign eligibility in Chromium.
