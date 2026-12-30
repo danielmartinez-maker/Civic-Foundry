@@ -77,7 +77,14 @@ Where the time goes in a tick with journeys, in one run of 100 ticks with about 
 | Costs of streets before all that | 95 ms  | Partly                               |
 | The rest of the trips            | 240 ms | Partly                               |
 
-So several threads alone would leave about 600 ms, as long as cars do the same as now. To get below 150 ms with 40,000 people, traffic would have to be flows on streets instead of single cars. That is another model of traffic and the owner's decision. The slowest ticks in that run, at the end of a month, took about 1,400 ms.
+So several threads alone would leave about 600 ms, as long as cars do the same as now.
+
+Another way is to spread the work of journeys over the ticks between them, with every car as it is. That was not tried. Two things stand in its way:
+
+- A tick takes 220 to 247 ms on average in two runs of this city, journeys about 110 ms of it. So even work that is spread evenly is too much, and at least 30 to 40% of it has to go as well.
+- What is foreseen in one tick and used in a later one has to be saved, or a loaded city would go on in another way.
+
+Traffic as flows on streets instead of single cars would need less work, but it is another model of traffic and the owner's decision. The slowest ticks in these runs, at the end of a month, took about 1,400 ms.
 
 With 10,000 people, usual ticks take up to about 170 ms, and those at the end of a month about 180 to 220 ms.
 
