@@ -6,7 +6,7 @@ use prism_world::js_math::clamp01;
 
 use super::passengers::weight;
 use super::{Line, Transit, modes};
-use crate::economy::names::Number;
+use crate::economy::names::LineNumber;
 
 /// Ticks that people expect to lose if as many wait as fit in all vehicles.
 const PRESSURE: f64 = 60.0;
@@ -36,7 +36,7 @@ impl Line {
 
 impl Transit {
     /// Only counts some of the lines.
-    pub(crate) fn performance(&self, is_counted: impl Fn(Number) -> bool) -> Performance {
+    pub(crate) fn performance(&self, is_counted: impl Fn(LineNumber) -> bool) -> Performance {
         let lines = || {
             let lines = self.lines.iter();
             lines
@@ -69,12 +69,12 @@ impl Transit {
 
     /// Ticks that people expect to lose because others wait for the same line, for each line for
     /// which someone waits, with how many do.
-    fn pressures(&self) -> BTreeMap<Number, (f64, f64)> {
-        let mut waiting: BTreeMap<Number, f64> = BTreeMap::new();
+    fn pressures(&self) -> BTreeMap<LineNumber, (f64, f64)> {
+        let mut waiting: BTreeMap<LineNumber, f64> = BTreeMap::new();
         for queue in self.queues.list() {
             *waiting.entry(queue.platform.line).or_default() += weight(&queue.cohorts);
         }
-        let mut room: BTreeMap<Number, u64> = BTreeMap::new();
+        let mut room: BTreeMap<LineNumber, u64> = BTreeMap::new();
         for vehicle in self.vehicles.values() {
             *room.entry(vehicle.line).or_default() += vehicle.capacity;
         }
@@ -90,7 +90,7 @@ impl Transit {
 
     /// Ticks that people expect to lose on each line because others wait too. Lines for which
     /// nobody waits are left out.
-    pub(crate) fn crowds(&self) -> BTreeMap<Number, f64> {
+    pub(crate) fn crowds(&self) -> BTreeMap<LineNumber, f64> {
         let pressures = self.pressures().into_iter();
         pressures.map(|(line, (lost, _))| (line, lost)).collect()
     }

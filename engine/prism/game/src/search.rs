@@ -969,7 +969,7 @@ pub fn search(city: &City, news: &News, typed: &str) -> Results {
     }
     for (number, line) in city.transit().lines() {
         let other = format!("{} transit line", mode_name(line.mode));
-        let target = Target::Go(Remedy::Line(number.0));
+        let target = Target::Go(Remedy::Line(number.get()));
         offer("Transit line", &line.name, &other, target);
     }
     let cells = city.world.terrain().grid.len();

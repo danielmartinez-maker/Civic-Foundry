@@ -10,7 +10,7 @@ use super::passengers::{Cohort, Platform, name_order, weight};
 use super::rerouting::StopChange;
 use super::{Transit, modes};
 use crate::coverage::Streets;
-use crate::economy::names::Number;
+use crate::economy::names::{LineNumber, Number, StopNumber, VehicleNumber};
 use crate::network::Network;
 use crate::roads::RoadKind;
 use crate::routes::Route;
@@ -52,7 +52,7 @@ const ARRIVED: Duty = Duty::Stopped {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Vehicle {
-    pub line: Number,
+    pub line: LineNumber,
     pub direction: Direction,
     /// The position of the stop it is at, or comes from.
     pub stop: usize,
@@ -80,7 +80,7 @@ impl Vehicle {
     }
 
     /// Takes those out who get off at a stop.
-    fn leaving_at(&mut self, stop: Number) -> Vec<Cohort> {
+    fn leaving_at(&mut self, stop: StopNumber) -> Vec<Cohort> {
         let leaving = |cohort: &mut Cohort| cohort.leg.alighting == stop;
         self.onboard.extract_if(.., leaving).collect()
     }
@@ -134,7 +134,7 @@ pub(super) fn distance(a: usize, b: usize, grid: &Grid) -> usize {
 
 impl Transit {
     /// Sends out what the timetable of a line asks for.
-    pub(super) fn dispatch(&mut self, number: Number, tick: u64) {
+    pub(super) fn dispatch(&mut self, number: LineNumber, tick: u64) {
         let line = self.lines.get_mut(&number).expect("the line is there");
         while tick >= line.ledger.next_dispatch_tick {
             let slot = line.ledger.next_dispatch_tick;
@@ -162,7 +162,7 @@ impl Transit {
                 line.ledger.missed_runs += 1;
                 continue;
             }
-            let vehicle = Number(self.next_vehicle);
+            let vehicle = VehicleNumber::new(self.next_vehicle);
             self.next_vehicle += 1;
             self.fleet.start(unit, vehicle, tick);
             self.vehicles.insert(
@@ -259,7 +259,7 @@ impl Transit {
     }
 
     /// Those who have left a vehicle go on to another line, or have arrived.
-    fn let_off(&mut self, line: Number, leaving: Vec<Cohort>, tick: u64) {
+    fn let_off(&mut self, line: LineNumber, leaving: Vec<Cohort>, tick: u64) {
         let line = self.lines.get_mut(&line).expect("the line is there");
         for cohort in leaving {
             let weight = cohort.weight;
@@ -275,7 +275,7 @@ impl Transit {
         &mut self,
         mut vehicle: Vehicle,
         has_arrived: bool,
-        room: &mut HashMap<Number, f64>,
+        room: &mut HashMap<StopNumber, f64>,
         streets: &Streets,
         tick: u64,
     ) -> Option<Vehicle> {
@@ -468,7 +468,7 @@ impl Transit {
     /// Lets vehicles and people follow a change of stops.
     pub(super) fn follow_stops(&mut self, change: &StopChange, tick: u64) {
         let mut numbers: Vec<_> = self.vehicles.keys().copied().collect();
-        numbers.sort_by_key(|number| number.0);
+        numbers.sort_by_key(|number| number.get());
         for number in numbers {
             let vehicle = self.vehicles.get_mut(&number).expect("it is still there");
             for cohort in &mut vehicle.onboard {
@@ -516,7 +516,7 @@ impl Vehicle {
 
     /// Finds its place among other stops. Returns false if the stop it is at is gone.
     fn follow_stops(&mut self, change: &StopChange) -> bool {
-        let position = |stop: Number| change.after.iter().position(|&other| other == stop);
+        let position = |stop: StopNumber| change.after.iter().position(|&other| other == stop);
         let current = change.before[self.stop];
         let here = position(current);
         if matches!(self.duty, Duty::Stopped { .. }) {

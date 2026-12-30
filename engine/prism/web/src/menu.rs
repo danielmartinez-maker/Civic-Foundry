@@ -1,6 +1,6 @@
 //! The menu, the first lessons and the guides beside the panels.
 
-use prism_city::economy::names::Number;
+use prism_city::economy::names::LineNumber;
 use prism_domain::transit::TransitMode;
 use prism_game::keys;
 use prism_game::panels::escape;
@@ -518,7 +518,7 @@ impl App {
             );
         }
         let lines = self.city.transit().lines();
-        let line = chosen_line().and_then(|it: Number| lines.get(&it));
+        let line = chosen_line().and_then(|it: LineNumber| lines.get(&it));
         let Some(line) = line.filter(|it| it.mode == TransitMode::Bus) else {
             return new(
                 "Choose a bus line",

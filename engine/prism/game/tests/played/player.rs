@@ -7,7 +7,7 @@ use prism_city::city::City;
 use prism_city::college::{COURSES, PLACES, TUITIONS};
 use prism_city::culture::FUNDINGS;
 use prism_city::definitions::{EXAMPLE, read};
-use prism_city::economy::names::Number;
+use prism_city::economy::names::LineNumber;
 use prism_city::evictions::Rule;
 use prism_city::family_allowance::ALLOWANCES;
 use prism_city::festivals::{PRICES, days};
@@ -722,7 +722,7 @@ fn add_line(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     Ok(())
 }
 
-fn some_line(city: &City, random: &mut SeededRandom) -> Result<Number, String> {
+fn some_line(city: &City, random: &mut SeededRandom) -> Result<LineNumber, String> {
     let lines: Vec<_> = city.transit().lines().keys().copied().collect();
     pick(random, &lines).ok_or_else(|| "no line".to_owned())
 }

@@ -151,8 +151,7 @@ mod tests {
         let dear = worth(&city, &|it| it.sales = vec![(home, 1.3); 6]);
         assert!(dear.0 > quiet.0 && dear.1 == quiet.1);
 
-        let width = city.world.terrain().grid.width;
-        let position = city.buildings().by_cell(width)[&neighbor];
+        let position = city.buildings().by_cell()[&neighbor];
         city.buildings.standing_mut()[position].status = BuildingStatus::Abandoned;
         let is_near = city.surroundings().blight(home) > 0.0;
         assert_eq!(worth(&city, &|_| {}).0 < quiet.0, is_near);

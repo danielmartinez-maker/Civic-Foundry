@@ -61,6 +61,10 @@ Dependency order is strict for Phases 1–4 (identity → journal/scheduler → 
 
 **Acceptance:** Review Focus 1 and 7; zero `id: String` in authoritative city/domain state (grep-proven in PR); benchmark fixture not regressed.
 
+**Done in KRN-08 (73496).** A building on a lot and what stands there share one identity. Until then a building that replaced another at once, as developers do, kept the floors, the age and the claims of the old one. Changes to this plan: the two records of a building stay apart, and there is no `ParcelId` and no save format 3, as they would change nothing for players. The reasons are in [ADR 0008](../../adr/0008-kernel-authority.md).
+
+**Done in KRN-07 (11860).** Each kind of numbered thing has a type of its own, which reads and writes its names. Changes to this plan: their counters never repeat a number, so they need no generation and no store; and they stay in the order of their names, as another order would change every city for nothing.
+
 ### Phase 2 — KRN-06: Phase scheduler and command journal
 
 **Goal:** `step()` becomes a declared-access phase scheduler; every player edit is a journaled command; sessions replay byte-identically; undo is journal truncation.

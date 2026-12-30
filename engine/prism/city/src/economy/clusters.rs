@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use prism_domain::economy::Sector;
 use prism_world::js_math::clamp01;
 
-use crate::economy::names::Number;
+use crate::economy::names::FirmNumber;
 
 /// Firms that are this many cells away are of no use to each other, and closer ones the
 /// more the closer they are.
@@ -28,7 +28,7 @@ pub fn can_cluster(sector: Sector) -> bool {
 /// An open firm.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
-    pub number: Number,
+    pub number: FirmNumber,
     pub sector: Sector,
     pub column: usize,
     pub row: usize,
@@ -58,7 +58,7 @@ pub fn boost(strength: f64) -> f64 {
 }
 
 /// The strength for each firm that has any.
-pub fn strengths(places: &[Place]) -> BTreeMap<Number, f64> {
+pub fn strengths(places: &[Place]) -> BTreeMap<FirmNumber, f64> {
     let strengths = places
         .iter()
         .map(|it| (it.number, strength(it, places.iter())));
@@ -70,7 +70,7 @@ pub fn strengths(places: &[Place]) -> BTreeMap<Number, f64> {
 pub struct Cluster {
     pub sector: Sector,
     /// In the order of their numbers.
-    pub firms: Vec<Number>,
+    pub firms: Vec<FirmNumber>,
     /// Of its firms on average.
     pub strength: f64,
 }
@@ -116,7 +116,7 @@ mod tests {
 
     fn at(number: u64, sector: Sector, column: usize) -> Place {
         Place {
-            number: Number(number),
+            number: FirmNumber::new(number),
             sector,
             column,
             row: 0,
@@ -130,7 +130,9 @@ mod tests {
 
     #[test]
     fn firms_of_one_trade_help_each_other_if_they_are_near() {
-        let of = |columns: &[usize]| strengths(&row(Sector::Machinery, columns)).remove(&Number(1));
+        let of = |columns: &[usize]| {
+            strengths(&row(Sector::Machinery, columns)).remove(&FirmNumber::new(1))
+        };
         assert_eq!(of(&[0]), None);
         assert_eq!(of(&[0, 10]), None);
         assert_eq!(of(&[0, 1]), Some(0.9 / ENOUGH));
@@ -158,14 +160,14 @@ mod tests {
         let found = clusters(&places);
         let firms: Vec<Vec<_>> = found
             .iter()
-            .map(|it| it.firms.iter().map(|it| it.0).collect())
+            .map(|it| it.firms.iter().map(|it| it.get()).collect())
             .collect();
         assert_eq!(firms, [vec![1, 2, 3], vec![4, 5]]);
         // The order in which firms come does not matter.
         places.reverse();
         assert_eq!(clusters(&places), found);
         // Without the one in the middle, the cluster is gone.
-        places.retain(|it| it.number != Number(2));
+        places.retain(|it| it.number != FirmNumber::new(2));
         assert_eq!(clusters(&places).len(), 1);
     }
 }

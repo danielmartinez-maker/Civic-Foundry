@@ -5,7 +5,7 @@ use prism_city::breakdowns::{CareRefusal, OVERHAUL_CONDITION};
 use prism_city::city::City;
 use prism_city::city::RenewalRefusal;
 use prism_city::city::streets::ResurfaceRefusal;
-use prism_city::economy::names::Number;
+use prism_city::economy::names::StopNumber;
 use prism_city::obstructions::{Detour, WORKS_DELAY, WORKS_OPEN_SHARE, WorksRefusal};
 use prism_city::parking::CurbRefusal;
 use prism_city::service_reports::{ClosingRefusal, Renewal, Renewals};
@@ -502,7 +502,7 @@ pub fn stop_journey(city: &City, cell: usize) -> String {
         return String::new();
     };
     let others = stops.iter().filter(|&(&number, _)| number != own);
-    let options = others.map(|(&number, stop): (&Number, _)| {
+    let options = others.map(|(&number, stop): (&StopNumber, _)| {
         let kind = match stop.kind {
             StopKind::MetroStation => "Metro",
             StopKind::SurfaceStop => "Stop",

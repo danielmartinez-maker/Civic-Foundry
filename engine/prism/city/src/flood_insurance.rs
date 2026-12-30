@@ -180,6 +180,11 @@ impl FloodInsurance {
         self.damage.retain(|id, _| is_building(id));
     }
 
+    /// A building is gone, and with it its claim.
+    pub(crate) fn forget(&mut self, building: &str) {
+        self.damage.remove(building);
+    }
+
     /// Notes what a building lost in a flood.
     pub(crate) fn report(&mut self, building: &str, lost: Damage) {
         let covered = lost.map(|it| f64::max(0.0, it) * share(self.in_force));

@@ -4,22 +4,21 @@ use prism_domain::economy::{Commodity, SavedShipment, SavedTruck, SavedTrucks, T
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 use prism_world::drainage::Grid;
 
-use crate::economy::names::{Number, Partner};
-use crate::economy::orders::{SHIPMENT, load_partner, order_id, read_order, save_partner};
+use crate::economy::names::{FirmNumber, OrderNumber, Partner, ShipmentNumber, TruckNumber};
+use crate::economy::orders::{load_partner, order_id, read_order, save_partner};
 use crate::junctions::{Junctions, Queued};
 use crate::network::Network;
 use crate::planner::{Mover, Planner, Start};
 use crate::traffic::STREETS_WITHOUT_QUEUE;
 
-const TRUCK: &str = "freight-vehicle:";
 /// A truck waits this long for a loading bay, then unloads on the street.
 const LONGEST_WAIT: f64 = 24.0;
 
 /// What a truck brings, and to whom.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shipment {
-    pub number: Number,
-    pub order: Number,
+    pub number: ShipmentNumber,
+    pub order: OrderNumber,
     pub commodity: Commodity,
     pub quantity: f64,
     /// How much it adds to traffic.
@@ -34,7 +33,7 @@ pub struct Shipment {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Truck {
-    pub number: Number,
+    pub number: TruckNumber,
     pub shipment: Shipment,
     /// Cells from start to end. Empty if there is no way to go.
     pub route: Vec<usize>,
@@ -87,7 +86,7 @@ impl Trucks {
         numbers.sort_unstable();
         let is_valid = (1..=MAX_SAFE_INTEGER as u64).contains(&next)
             && numbers.is_sorted_by(|a, b| a < b)
-            && numbers.iter().all(|number| number.0 < next);
+            && numbers.iter().all(|number| number.get() < next);
         if !is_valid {
             return Err(InvalidTrucks);
         }
@@ -130,7 +129,7 @@ impl Trucks {
 
     pub fn send(&mut self, shipment: Shipment, route: Vec<usize>, route_cost: f64, tick: u64) {
         self.list.push(Truck {
-            number: Number(self.next),
+            number: TruckNumber::new(self.next),
             shipment,
             route,
             step: 0,
@@ -186,14 +185,14 @@ impl Trucks {
         junctions: &mut Junctions,
         costs: &[f64],
         tick: u64,
-        mut arrive: impl FnMut(Number, Number) -> Bay,
+        mut arrive: impl FnMut(FirmNumber, TruckNumber) -> Bay,
     ) -> Vec<Ending> {
         let mut endings = Vec::new();
         let mut is_gone = vec![false; self.list.len()];
         let order = self.by_name();
         // Some may have gone since the last tick, as when their firm closed.
         junctions.remove_if(|name| {
-            let number = Number::read(TRUCK, name);
+            let number = TruckNumber::read(name);
             let is_there = |it| order.binary_search_by_key(&it, |&at| self.list[at].number);
             number.is_some_and(|it| is_there(it).is_err())
         });
@@ -262,7 +261,7 @@ impl Truck {
         junctions: &mut Junctions,
         costs: &[f64],
         tick: u64,
-        arrive: &mut impl FnMut(Number, Number) -> Bay,
+        arrive: &mut impl FnMut(FirmNumber, TruckNumber) -> Bay,
     ) -> Option<Option<f64>> {
         if self.route.len() < 2 {
             return Some(Some(0.0));
@@ -344,8 +343,8 @@ impl Truck {
     }
 }
 
-pub fn truck_id(number: Number) -> String {
-    format!("{TRUCK}{}", number.0)
+pub fn truck_id(number: TruckNumber) -> String {
+    number.to_string()
 }
 
 fn load_truck(saved: &SavedTruck, grid: &Grid, network: &Network) -> Option<Truck> {
@@ -366,9 +365,9 @@ fn load_truck(saved: &SavedTruck, grid: &Grid, network: &Network) -> Option<Truc
         && saved.edge_progress_ticks <= MAX_SAFE_INTEGER as u64;
     let partner = |kind, id| load_partner(kind, id, grid);
     is_valid.then_some(Truck {
-        number: Number::read(TRUCK, &saved.id)?,
+        number: TruckNumber::read(&saved.id)?,
         shipment: Shipment {
-            number: Number::read(SHIPMENT, &shipment.id)?,
+            number: ShipmentNumber::read(&shipment.id)?,
             order: read_order(&shipment.order_id)?,
             commodity: shipment.commodity,
             quantity: shipment.quantity,
@@ -391,8 +390,8 @@ fn load_truck(saved: &SavedTruck, grid: &Grid, network: &Network) -> Option<Truc
     })
 }
 
-pub fn shipment_id(number: Number) -> String {
-    format!("{SHIPMENT}{}", number.0)
+pub fn shipment_id(number: ShipmentNumber) -> String {
+    number.to_string()
 }
 
 fn save_truck(truck: &Truck, network: &Network) -> SavedTruck {
@@ -446,8 +445,8 @@ mod tests {
             capacity: 9,
         };
         let shipment = Shipment {
-            number: Number(1),
-            order: Number(1),
+            number: ShipmentNumber::new(1),
+            order: OrderNumber::new(1),
             commodity: Commodity::ConsumerGoods,
             quantity: 1.0,
             weight: 2.0,
@@ -482,7 +481,7 @@ mod tests {
             tick += 1;
             assert!(tick < 5_000, "the truck is stuck");
             trucks.step(&network, &mut junctions, &costs, tick, |_, _| Bay::None);
-            let name = truck_id(Number(1));
+            let name = truck_id(TruckNumber::new(1));
             if junctions.holds(&name) {
                 waited += 1;
                 assert_eq!(trucks.list[0].step, 0);

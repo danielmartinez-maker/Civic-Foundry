@@ -1,7 +1,7 @@
 //! How lines of public transport do.
 
 use prism_city::city::City;
-use prism_city::economy::names::Number;
+use prism_city::economy::names::{LineNumber, StopNumber};
 use prism_city::transit::{FleetReport, Line, Transit};
 use prism_domain::transit::TransitMode;
 use prism_world::js_math::{clamp01, max};
@@ -78,7 +78,7 @@ fn hint(line: &Line, fleet: &FleetReport, has_tunnels: bool) -> &'static str {
 }
 
 /// Where most people wait for a line.
-fn waiting(transit: &Transit, number: Number, line: &Line) -> Vec<(Number, f64)> {
+fn waiting(transit: &Transit, number: LineNumber, line: &Line) -> Vec<(StopNumber, f64)> {
     let queues = transit.queues();
     let stops = line.stops.iter();
     let mut waiting: Vec<_> = stops
@@ -94,14 +94,14 @@ fn row(label: &str, value: &str) -> String {
     format!(r#"<div class="transit-ops-row"><span>{label}</span><strong>{value}</strong></div>"#)
 }
 
-fn line_html(transit: &Transit, number: Number, line: &Line) -> String {
+fn line_html(transit: &Transit, number: LineNumber, line: &Line) -> String {
     let fleet = transit.fleet().report(number);
     let ledger = &line.ledger;
     let schedule = &line.schedule;
     let waiting = waiting(transit, number, line);
     let waiting: Vec<_> = waiting
         .iter()
-        .map(|(stop, weight)| format!("transit-stop:{} · {}", stop.0, self::number(*weight)))
+        .map(|(stop, weight)| format!("{stop} · {}", self::number(*weight)))
         .collect();
     let waiting = if waiting.is_empty() {
         "none waiting".to_owned()
@@ -158,11 +158,11 @@ fn line_html(transit: &Transit, number: Number, line: &Line) -> String {
         .collect();
     format!(
         concat!(
-            r#"<section class="transit-ops-line" data-testid="transit-operations-line" data-line-id="transit-line:{id}">"#,
+            r#"<section class="transit-ops-line" data-testid="transit-operations-line" data-line-id="{id}">"#,
             r#"<div class="transit-ops-heading"><strong>{name}</strong><span>{mode} · {state} · {stops} stops</span></div>"#,
             r#"{rows}<p class="transit-ops-hint">{hint}</p></section>"#
         ),
-        id = number.0,
+        id = number,
         name = escape(&line.name),
         mode = mode_name(line.mode),
         state = if line.is_enabled { "running" } else { "off" },
@@ -240,12 +240,12 @@ pub fn fare_settlement(city: &City) -> String {
 const TRANSFERS_SHOWN: usize = 8;
 
 /// Where people can change to another mode from a stop, by line. The stop must exist.
-pub fn transfers(city: &City, stop: Number) -> Vec<String> {
+pub fn transfers(city: &City, stop: StopNumber) -> Vec<String> {
     let transfers = city.transfers_at(stop);
     if transfers.is_empty() {
         return vec!["No incoming and onward rides connect different modes here via the same stop or a shared street approach.".to_owned()];
     }
-    let line = |number: Number| {
+    let line = |number: LineNumber| {
         let line = &city.transit().lines()[&number];
         format!("{} ({})", line.name, mode_name(line.mode))
     };
@@ -253,8 +253,8 @@ pub fn transfers(city: &City, stop: Number) -> Vec<String> {
         let way = if transfer.to_stop == stop {
             "same stop".to_owned()
         } else {
-            let (ticks, to) = (plain(transfer.ticks), transfer.to_stop.0);
-            format!("{ticks} ticks walking to transit-stop:{to}")
+            let (ticks, to) = (plain(transfer.ticks), transfer.to_stop);
+            format!("{ticks} ticks walking to {to}")
         };
         let note = if transfer.is_steep {
             "; approach exceeds the modeled low-gradient threshold"

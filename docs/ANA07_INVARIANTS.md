@@ -21,17 +21,18 @@ The last two are errors that the checks below found.
 
 `violations` in `engine/prism/city/src/invariants.rs` looks at a city between two ticks, and names what is wrong:
 
-| Name | What must be so |
-| --- | --- |
-| `PEOPLE` | Everyone is counted once, and ages and groups add up |
-| `HOMES`, `ROOM` | People live in homes that stand, and no home has more people than room |
+| Name              | What must be so                                                                        |
+| ----------------- | -------------------------------------------------------------------------------------- |
+| `BUILDINGS`       | What stands on a lot is what was built there last                                      |
+| `PEOPLE`          | Everyone is counted once, and ages and groups add up                                   |
+| `HOMES`, `ROOM`   | People live in homes that stand, and no home has more people than room                 |
 | `HOUSEHOLD_MONEY` | What households have and owe is what their books say, and each amount has another side |
-| `FIRM_MONEY` | All accounts of firms add up to nothing |
-| `TREASURY` | The cash book of the city adds up |
-| `GOODS` | Goods only appear and vanish when firms work, trade with the region or close |
-| `SHIPMENTS` | Each truck carries what was ordered |
-| `JOBS`, `WORKERS` | No firm has more workers than jobs, and nobody works at a firm that is gone |
-| `RIDERS` | No vehicle has more riders than places |
+| `FIRM_MONEY`      | All accounts of firms add up to nothing                                                |
+| `TREASURY`        | The cash book of the city adds up                                                      |
+| `GOODS`           | Goods only appear and vanish when firms work, trade with the region or close           |
+| `SHIPMENTS`       | Each truck carries what was ordered                                                    |
+| `JOBS`, `WORKERS` | No firm has more workers than jobs, and nobody works at a firm that is gone            |
+| `RIDERS`          | No vehicle has more riders than places                                                 |
 
 `Checker` asks this after each tick, and remembers what it needs to compare two of them: goods, and mistakes in the cash book. Some old saves have a cash book that never added up, so only new mistakes count.
 

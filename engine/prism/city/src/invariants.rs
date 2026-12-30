@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use prism_domain::buildings::LotBuildingStatus;
+use prism_domain::buildings::{BuildingStatus, LotBuildingStatus};
 
 use crate::city::City;
 use crate::economy::Economy;
@@ -31,6 +31,7 @@ impl fmt::Display for Violation {
     }
 }
 
+pub const BUILDINGS: &str = "what stands on a lot is what was built there";
 pub const PEOPLE: &str = "everyone is counted once";
 pub const HOMES: &str = "people live in homes that stand";
 pub const ROOM: &str = "homes have no more people than room";
@@ -93,6 +94,7 @@ pub fn violations(city: &City) -> Vec<Violation> {
             found.push(Violation { invariant, detail });
         }
     };
+    buildings(city, &mut must);
     people(city, &mut must);
     room(city, &mut must);
     workers(city, &mut must);
@@ -103,6 +105,27 @@ pub fn violations(city: &City) -> Vec<Violation> {
 }
 
 type Must<'a> = &'a mut dyn FnMut(&'static str, bool, &dyn Fn() -> String);
+
+fn buildings(city: &City, must: Must) {
+    let buildings = city.buildings();
+    if buildings.is_unsettled() {
+        return;
+    }
+    for (cell, position) in buildings.by_cell() {
+        let (built, standing) = (&buildings.on_lots()[&cell], &buildings.standing()[position]);
+        let is_so = built.construction_started_tick == standing.year_built
+            && (built.status == LotBuildingStatus::Construction)
+                == (standing.status == BuildingStatus::Construction);
+        must(BUILDINGS, is_so, &|| {
+            let (began, year, status) = (
+                built.construction_started_tick,
+                standing.year_built,
+                standing.status,
+            );
+            format!("cell {cell} got one at tick {began}, but {status:?} from {year} stands")
+        });
+    }
+}
 
 fn people(city: &City, must: Must) {
     let households = city.households();
@@ -178,7 +201,7 @@ fn workers(city: &City, must: Must) {
             *staff.entry(number).or_default() += 1;
         }
     }
-    let firms = city.economy().firms().map(|it| (it.number.0, it));
+    let firms = city.economy().firms().map(|it| (it.number.get(), it));
     let firms: BTreeMap<_, _> = firms.collect();
     for (number, count) in staff {
         let firm = firms.get(&number).filter(|it| it.is_open());
@@ -215,14 +238,14 @@ fn firms(city: &City, must: Must) {
         must(JOBS, filled <= jobs, &|| {
             format!(
                 "firm {} has {filled} workers for {jobs} jobs",
-                firm.number.0
+                firm.number.get()
             )
         });
         let amounts = firm.stocks.0.iter().flatten();
         for stock in amounts {
             let on_hand = stock.on_hand;
             must(GOODS, on_hand.is_finite() && on_hand >= 0.0, &|| {
-                format!("firm {} has {on_hand} units", firm.number.0)
+                format!("firm {} has {on_hand} units", firm.number.get())
             });
         }
     }
@@ -234,7 +257,7 @@ fn riders(city: &City, must: Must) {
         must(RIDERS, riders <= places as f64 + GOODS_TOLERANCE, &|| {
             format!(
                 "vehicle {} has {riders} riders for {places} places",
-                number.0
+                number.get()
             )
         });
     }
@@ -282,7 +305,7 @@ mod tests {
         }
         let firms = city.economy().firms();
         let staffed = firms.filter(|it| it.is_open() && it.filled_jobs > 0);
-        let (firm, cell) = staffed.map(|it| (it.number.0, it.cell)).next().unwrap();
+        let (firm, cell) = staffed.map(|it| (it.number.get(), it.cell)).next().unwrap();
         let staff = |city: &City| {
             let households = city.households().all().iter();
             let people = households.flat_map(|it| it.members.iter());

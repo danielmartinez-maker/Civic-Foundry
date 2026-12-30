@@ -7,7 +7,7 @@ use prism_domain::economy::Employment;
 use serde::Serialize;
 
 use crate::economy::firms::Firm;
-use crate::economy::names::Number;
+use crate::economy::names::FirmNumber;
 use crate::economy::sectors::{Occupation, Occupations, SKILLS};
 use crate::people::{Education, Job};
 
@@ -77,7 +77,7 @@ pub struct LaborReport {
 pub struct Clearing {
     pub report: LaborReport,
     pub employment: Employment,
-    pub firms: BTreeMap<Number, Hiring>,
+    pub firms: BTreeMap<FirmNumber, Hiring>,
     /// Workers without work, by skill.
     pub idle: [u64; SKILLS],
     /// What everyone does now, in the order of the workers.
@@ -102,7 +102,7 @@ type Place = (usize, usize);
 /// A firm that looks for workers.
 #[derive(Clone)]
 struct Search {
-    number: Number,
+    number: FirmNumber,
     health: f64,
     occupation: Occupation,
     jobs: [u64; SKILLS],
@@ -246,7 +246,7 @@ impl Search {
         worker: usize,
         idle: &mut Idle,
         workers: &mut Workers,
-        hired: &mut impl FnMut(Number, usize, usize, u32),
+        hired: &mut impl FnMut(FirmNumber, usize, usize, u32),
     ) {
         if self.filled[job] == self.jobs[job] || idle.all[worker] == 0 {
             return;
@@ -279,7 +279,7 @@ impl Search {
         &mut self,
         idle: &mut Idle,
         workers: &mut Workers,
-        hired: &mut impl FnMut(Number, usize, usize, u32),
+        hired: &mut impl FnMut(FirmNumber, usize, usize, u32),
     ) {
         for skill in 0..SKILLS {
             self.hire(skill, skill, idle, workers, hired);
@@ -291,7 +291,7 @@ impl Search {
         &mut self,
         idle: &mut Idle,
         workers: &mut Workers,
-        hired: &mut impl FnMut(Number, usize, usize, u32),
+        hired: &mut impl FnMut(FirmNumber, usize, usize, u32),
     ) {
         for skill in 0..SKILLS {
             for better in skill + 1..SKILLS {
@@ -329,7 +329,7 @@ impl Market {
         let by_number: HashMap<_, _> = searches
             .iter()
             .enumerate()
-            .map(|(at, search)| (search.number.0, at))
+            .map(|(at, search)| (search.number.get(), at))
             .collect();
 
         let mut jobs = vec![None; workers.list.len()];
@@ -411,10 +411,10 @@ impl Market {
             }
         }
         let jobs = &mut self.jobs;
-        let mut hired = |firm: Number, home: usize, skill: usize, count: u32| {
+        let mut hired = |firm: FirmNumber, home: usize, skill: usize, count: u32| {
             let waiting = &mut waiting[home][skill];
             for at in waiting.drain(waiting.len() - count as usize..) {
-                jobs[at as usize] = Some(Job::Firm(firm.0));
+                jobs[at as usize] = Some(Job::Firm(firm.get()));
             }
         };
         for search in &mut self.searches {
@@ -634,7 +634,7 @@ mod tests {
         Firm {
             status: FirmStatus::Operating,
             health,
-            ..Firm::forming(Number(number), 0, FirmKind::RetailLocal, 0)
+            ..Firm::forming(FirmNumber::new(number), 0, FirmKind::RetailLocal, 0)
         }
     }
 
@@ -675,7 +675,7 @@ mod tests {
         let firms = [shop(1, 0.5), shop(2, 0.9)];
         let mut people = [worker(3, Education::Basic); 8];
         let clearing = market(&firms, &mut people, 0, |_| Some((0, 0)));
-        let [second, first] = [1, 2].map(|number| clearing.firms[&Number(number)]);
+        let [second, first] = [1, 2].map(|number| clearing.firms[&FirmNumber::new(number)]);
         assert!(first.filled.low > 0 && second.filled.low > 0);
         assert_eq!(first.filled.low, first.jobs.low);
         assert_eq!(second.filled.low, 8 - first.jobs.low);
@@ -737,7 +737,7 @@ mod tests {
                 ..worker(at * 13 % 60, skills[at % 5])
             })
             .collect();
-        let place = |firm: &Firm| Some((firm.number.0 as usize * 17 % 60, 0));
+        let place = |firm: &Firm| Some((firm.number.get() as usize * 17 % 60, 0));
         let new = || Workers::new(people.clone(), 1.0, [0.0; 2]);
         // Some come after all others, and some before.
         let firms = [0.5, 0.7, 0.7, 0.7, 0.9, 0.2, 0.7, 0.9, 0.1];

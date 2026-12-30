@@ -15,7 +15,7 @@ use prism_world::terrain::Terrain;
 use serde::Serialize;
 
 use crate::coverage::Streets;
-use crate::economy::names::Number;
+use crate::economy::names::{LineNumber, TripNumber};
 use crate::homes::Address;
 use crate::junctions::Junctions;
 use crate::network::{BICYCLE, Network};
@@ -186,7 +186,7 @@ pub(crate) struct Scene<'a, 'b> {
     pub transit: &'a mut Transit,
     pub parking: &'a mut Parking,
     /// See `Transit::crowds`.
-    pub crowds: BTreeMap<Number, f64>,
+    pub crowds: BTreeMap<LineNumber, f64>,
     /// See `Tolls::prices`.
     pub tolls: &'a [f64],
 }
@@ -248,7 +248,7 @@ enum Occasion {
 
 #[derive(Clone, Copy, Debug)]
 struct PersonTrip {
-    number: Number,
+    number: TripNumber,
     /// The cells of the buildings.
     origin: usize,
     destination: usize,
@@ -260,7 +260,7 @@ struct PersonTrip {
 
 impl PersonTrip {
     fn name(&self) -> String {
-        format!("trip:{}", self.number.0)
+        format!("trip:{}", self.number.get())
     }
 
     /// With travelers who all drive.
@@ -614,7 +614,7 @@ impl Travel {
     pub(crate) fn report(
         &self,
         transit: &Transit,
-        is_counted: impl Fn(Number) -> bool,
+        is_counted: impl Fn(LineNumber) -> bool,
     ) -> TravelReport {
         let total = |value: &dyn Fn(&SavedDecision) -> f64| {
             let decisions = self.decisions.iter();
@@ -728,7 +728,7 @@ impl Travel {
                     return;
                 }
                 trips.push(PersonTrip {
-                    number: Number(this.next_trip),
+                    number: TripNumber::new(this.next_trip),
                     origin,
                     destination,
                     weight,
@@ -783,7 +783,7 @@ impl Travel {
                     continue;
                 }
                 trips.push(PersonTrip {
-                    number: Number(self.next_trip),
+                    number: TripNumber::new(self.next_trip),
                     origin,
                     destination: event.cell,
                     weight,
@@ -862,7 +862,7 @@ impl Travel {
             };
             if let Some(route) = route {
                 let journey = StreetJourney {
-                    trip: trip.number.0,
+                    trip: trip.number.get(),
                     origin: trip.origin,
                     destination: trip.destination,
                     purpose: trip.purpose,
