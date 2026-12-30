@@ -305,7 +305,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | REL-03 | CLAIMED | 34188 | Zonko-Astra-Backup | 2026-12-30T19:00:09Z | feature/rel-03-34188-original-backup | Download original quicksave offline before upgrade or recovery without replacing the city or rewriting slots; web save/menu, focused smoke and docs. Save format unchanged. | - |
 | REL-04 | AVAILABLE | - | - | - | - | accessibility review; release notes | - |
 | REL-05 | AVAILABLE | - | - | - | - | platform compatibility; Steam readiness | - |
-| REL-06 | REVIEW | 44349 | Codex | 2026-12-30T19:01:25Z | feature/rel-06-44349-desktop-support | Local copyable desktop failure reports in desktop/main.mjs, tests/build_script.test.mjs and related docs. | Claim #1192. Desktop and build tests 30 passed, verify:fast 76 passed. Full verification pending. |
+| REL-06 | DONE | 44349 | Codex | 2026-12-30T20:06:05Z | feature/rel-06-44349-desktop-support | Local copyable desktop failure reports in desktop/main.mjs, tests/build_script.test.mjs and related docs. | Claim #1192. [#1197](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1197) merged `f4a31deef0e00b62f690654029d18ea66c85fec0` on 2026-12-30. npm run verify passed (76 Node, 1538 Rust passed, 8 ignored, 0 failed). CI 52818989975 and Windows 52818989970 passed. No save changes. |
 | MUL-01 | AVAILABLE | - | - | - | - | Optional cooperative regional governance; command synchronization | - |
 | MUL-02 | AVAILABLE | - | - | - | - | permissions; conflict arbitration | - |
 | MUL-03 | AVAILABLE | - | - | - | - | asynchronous turns; multiplayer saves | - |
