@@ -114,10 +114,10 @@ mod tests {
         }
     }
 
-    /// Goes to just after the end of the month.
+    /// Goes to when people have moved after the end of the month.
     fn end_month(city: &mut City) {
         let month = city.tick - city.tick % 50 + 50;
-        step_to(city, month);
+        step_to(city, month + 6);
     }
 
     #[test]

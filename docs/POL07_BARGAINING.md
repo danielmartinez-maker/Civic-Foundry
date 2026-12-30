@@ -18,4 +18,6 @@ When the region offers a [grant](GOV03_GRANTS.md), the mayor can ask for another
 
 **Saves.** The optional field [`asked`](SAVE_FORMAT.md#bargaining) in an offer or an accepted grant.
 
-**Not there yet.** Term limits, votes in a regional council, and bargaining about loans or climate agreements. The numbers are first guesses.
+**Elsewhere.** [Two-term mayoral charter](POL07_TERM_LIMITS.md).
+
+**Not there yet.** Votes in a regional council, and bargaining about loans or climate agreements. The numbers are first guesses.

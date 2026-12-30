@@ -82,7 +82,7 @@
       <canvas id="solid" data-testid="solid-canvas" aria-hidden="true" hidden></canvas>
       <canvas data-testid="land-housing-overlay-canvas" aria-hidden="true" style="position: absolute; inset: 0px; width: 100%; height: 100%; pointer-events: none;"></canvas>
       <div class="map-note" data-preview data-testid="edit-preview" aria-hidden="true" hidden></div>
-      <div class="canvas-hint"><kbd>Q</kbd><kbd>E</kbd> rotate <kbd>Wheel</kbd> zoom <kbd>Right drag</kbd> pan <span data-hint="solid" hidden><kbd>Middle drag</kbd> turn and tilt</span> <kbd>Space</kbd> pause <kbd>?</kbd> all keys</div>
+      <div class="canvas-hint"><kbd data-binding-hint="left-turn">Q</kbd><kbd data-binding-hint="right-turn">E</kbd> rotate <kbd>Wheel</kbd> zoom <kbd>Right drag</kbd> pan <span data-hint="solid" hidden><kbd>Middle drag</kbd> turn and tilt</span> <kbd data-binding-hint="pause">Space</kbd> pause <kbd data-binding-hint="help">?</kbd> all keys</div>
     </section>
     <nav class="rail" aria-label="City panels">
       <button class="rail-tab" data-dock-tab="city" data-testid="tab-city" aria-controls="dock-city" aria-expanded="false" aria-describedby="tab-help-city" data-tooltip="Open the City panel. Activate again to close it." data-tooltip-placement="right"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 21h18"/><path d="M5 21V10h4v11M10 21V4h5v17M16 21v-8h4v8"/></svg><span>City</span></button>
@@ -133,6 +133,10 @@
         <section class="economy-summary" aria-label="Names of districts"><h3>Names of districts</h3>
           <p class="legend">People prefer districts with a good name, and homes there cost more. Safety, doctors, schools, parks and clean streets make it, but slowly.</p>
           <div data-reputation data-testid="reputation"></div>
+        </section>
+        <section class="economy-summary" aria-label="Mayoral charter"><h3>Mayoral charter</h3>
+          <p class="legend" id="term-charter-status" data-term-charter role="status"></p>
+          <button class="action-btn" type="button" data-action="adopt-term-limits" aria-describedby="term-charter-status">Adopt permanent two-term limit</button>
         </section>
         <section class="economy-summary" aria-label="Election campaign"><h3>Election campaign</h3>
           <p class="legend">Pay to talk about one topic. People then care twice as much about it when they vote, so choose what the city does well.</p>
@@ -795,6 +799,18 @@
       <section class="dock-page" id="dock-economy" data-dock="economy" hidden>
         <h2>Economy</h2>
         <div data-economy-summary data-testid="economy-panel" class="economy-summary"></div>
+        <section class="economy-summary" aria-label="Freight receiving windows">
+          <h3>Freight receiving windows</h3>
+          <label class="field-row"><span>When firms accept deliveries</span>
+            <select data-receiving-window data-testid="receiving-window">
+              <option value="anytime">At any tick</option>
+              <option value="early">First half of each 50-tick cycle (0–24)</option>
+              <option value="late">Second half (25–49)</option>
+            </select>
+          </label>
+          <p class="legend" data-receiving-status data-testid="receiving-status"></p>
+          <p class="legend">Outside the window, trucks keep their cargo and fleet slot until firms reopen. Exports through gateways are unaffected.</p>
+        </section>
         <section class="economy-summary" aria-label="Petitions of firms"><h3>Petitions of firms</h3><p data-appeals data-testid="appeals"></p>
           <div data-appeal-answers hidden>
             <button class="action-btn" type="button" data-action="promise-appeal">Promise it</button>
@@ -1562,6 +1578,15 @@
     <h2 id="keys-title">Keys</h2>
     <button type="button" data-do="close-keys" data-testid="close-keys">Close</button>
   </header>
+  <details class="binding-editor">
+    <summary>Change keyboard shortcuts</summary>
+    <p>Choose an action and a shortcut. Free an occupied key by changing its current action first. Tab, Enter, Esc, Shift + arrows and system shortcuts stay fixed.</p>
+    <label for="binding-action">Action</label> <select id="binding-action"></select>
+    <label for="binding-key">Shortcut</label> <select id="binding-key"></select>
+    <button type="button" data-do="apply-binding">Apply shortcut</button>
+    <button type="button" data-do="reset-bindings">Restore all defaults</button>
+    <p id="binding-result" role="status" aria-live="polite"></p>
+  </details>
   <div class="key-list" data-keys data-testid="key-list" tabindex="0" role="region" aria-labelledby="keys-title"></div>
 </dialog>
 <dialog id="city-menu" aria-labelledby="menu-title">
@@ -1598,6 +1623,18 @@
       <button type="button" data-action="choose-city-file">Open a city file</button>
       <input id="city-file" type="file" accept=".json,.gz,application/json,application/gzip" aria-label="City file" hidden>
     </div>
+    <fieldset>
+      <legend>Before loading or upgrading</legend>
+      <p>Download what the Save button kept in this browser, without opening the city. Manual slots and the five-minute autosave have their own download buttons below.</p>
+      <label for="quicksave-copy">Quicksave copy</label>
+      <select id="quicksave-copy">
+        <option value="first">First stored copy in load order</option>
+        <option value="compressed">Compressed slot</option>
+        <option value="plain">Plain slot</option>
+        <option value="legacy">Legacy slot</option>
+      </select>
+      <button type="button" data-action="backup-quicksave">Back up stored quicksave</button>
+    </fieldset>
     <div data-file-question></div>
     <p data-slots-note role="status"></p>
     <ul data-slots></ul>

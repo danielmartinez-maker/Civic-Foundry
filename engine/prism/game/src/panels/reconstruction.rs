@@ -1,11 +1,27 @@
 //! What floods and earthquakes left to repair, and what the city does about it.
 
 use prism_city::city::City;
-use prism_city::reconstruction::{First, REGION_SHARE, STRONGER_LOSS, repair_cost};
+use prism_city::reconstruction::{First, REGION_SHARE, STRONGER_LOSS, SiteOrder, repair_cost};
 
 use super::budget::plural;
 use super::rows::money;
-use crate::numbers::whole;
+use crate::numbers::{grouped, whole};
+
+/// No menu noise on sites without an actionable reconstruction decision.
+pub fn site_order_form(offer: SiteOrder) -> String {
+    let (verb, term) = if offer.approved {
+        ("Withdraw this change order", "Approved extra scope")
+    } else {
+        (
+            "Approve strengthening for this building",
+            "Extra scope available",
+        )
+    };
+    let amount = grouped(offer.price, 2, 2);
+    format!(
+        r#"<section aria-label="Reconstruction change order"><p id="rebuild-site-quote">{term}: up to ${amount} for this building alone. The city pays the extra cost at repair completion. The region pays none of it.</p><button type="button" class="action-btn" data-testid="rebuild-site-order" aria-describedby="rebuild-site-quote">{verb}</button></section>"#
+    )
+}
 
 /// How many homes and other buildings are damaged.
 fn damaged(homes: usize, others: usize) -> String {
@@ -36,6 +52,9 @@ pub fn status(city: &City) -> String {
         if plan.is_aided() {
             let theirs = losses.repairs / (1.0 - REGION_SHARE) * REGION_SHARE;
             text.push(format!("The region pays another {}.", money(theirs)));
+        }
+        if losses.approved_extra > 0.0 {
+            text.push(format!("Site change orders authorize up to ${} in extra work, payable only when performed.", grouped(losses.approved_extra,2,2)));
         }
         if losses.stronger > 0.0 {
             text.push(format!(

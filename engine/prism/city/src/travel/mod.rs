@@ -43,10 +43,10 @@ pub mod journeys;
 pub(crate) const TICKS_PER_ROUND: u64 = 100;
 /// Homes are in so many groups that leave one after the other. All at once, they would take
 /// too long for one tick, and fill the streets at the same time.
-const GROUPS: usize = 10;
+const GROUPS: usize = 50;
 const TICKS_PER_GROUP: u64 = TICKS_PER_ROUND / GROUPS as u64;
 /// Not when a round or a month ends, as much else happens then.
-const GROUPS_LEAVE_AT: u64 = 5;
+const GROUPS_LEAVE_AT: u64 = 1;
 /// People who go from one home to one place at the same time share a trip, and so do some who
 /// go elsewhere if a home has more than this many trips for a purpose. Who stands for them
 /// changes from round to round.
@@ -1239,7 +1239,7 @@ mod tests {
         let most = leaving
             .iter()
             .map(|it| (0..50).filter(|&home| it.has(home)).count());
-        assert_eq!(most.max(), Some(5));
+        assert_eq!(most.max(), Some(1));
     }
 
     #[test]

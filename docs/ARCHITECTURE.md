@@ -9,6 +9,8 @@ Civic Foundry is one deterministic simulation of a city, and a page that shows i
 
 Paths below start in `engine/prism/`. How the old TypeScript game was built is in `git show 446e7270:docs/ARCHITECTURE.md`.
 
+Quicksave backups read persistent browser slots through `web/src/storage.rs` and use the existing file handoff. They never call the simulation or a storage write; see [Saves as files](GAM01_SAVE_FILES.md).
+
 ## What runs
 
 ```text
@@ -24,6 +26,7 @@ Each crate may use those below it, never one above. `view` and `models` draw the
 
 - **`city` decides everything that happens.** `game` and `web` read a `City` and pass on what players do. They have no rules or prices of their own.
 - **Electron only hosts the page.** It loads local files, without Node in the page, and refuses to open other sites. No state of a city gets to its main process. See [ADR 0002](adr/0002-desktop-gpu-runtime.md).
+- The desktop main process builds the failure dialog from build metadata and known renderer exit categories. It writes the preview to the clipboard only on request. No page bridge, network request or saved state is involved.
 - **Ticks run on a second thread** where the browser shares memory, and on the page otherwise. The thread gets a copy of the city, and the page takes over the result unless an edit came first. Edits always run on the page. `game/src/pace.rs` decides when ticks are due, and `web/src/ticks.rs` knows the thread. See [ADR 0007](adr/0007-background-ticks.md).
 - **The C++ in `cpp/` is not a part of the game.**
 
@@ -146,7 +149,7 @@ Whether and when they come is worked out by `Fate` in `city/src/weather.rs` from
 | Which emergencies belong to a disaster | `Casualties` in `city/src/casualties.rs` | [People hurt](RSK01_PEOPLE_HURT.md) |
 | Crews in storms, barriers, cooling centers | `StormCrews`, `FloodBarriers`, `CoolingCenters` | [Cooling centers](RSK02_COOLING_CENTERS.md) |
 | What insurers repair | `FloodInsurance` in `city/src/flood_insurance.rs` | [Insurance](RSK03_FLOOD_INSURANCE.md) |
-| What the city repairs, and stronger buildings | `Reconstruction` in `city/src/reconstruction.rs` | [Rebuilding](RSK04_RECONSTRUCTION.md), [building code](RSK03_BUILDING_CODE.md) |
+| What the city repairs, and stronger buildings | `Reconstruction` in `city/src/reconstruction.rs` | [Rebuilding](RSK04_RECONSTRUCTION.md), [site change orders](BLD04_SITE_CHANGE_ORDERS.md), [building code](RSK03_BUILDING_CODE.md) |
 
 ### Money of the city
 
@@ -154,6 +157,7 @@ Whether and when they come is worked out by `Fate` in `city/src/weather.rs` from
 | --- | --- | --- |
 | The city's money | `Treasury` in `city/src/treasury.rs` | [Cash statement](GOV01_MUNICIPAL_CASH_STATEMENT.md) |
 | A month of income and bills | nobody: `budget::settle` in `city/src/budget.rs` | [Audit](GOV05_RECENT_CASH_AUDIT.md) |
+| Property assessment corrections | Buildings keeps pending one-bill reductions on the taxable lot. The tax projection and monthly settlement read that assessment; no household, lender, title or treasury is edited on approval. | [Assessment appeals](REA04_ASSESSMENT_APPEALS.md) |
 | Tax rates | `Taxes` in `city/src/taxes.rs`; `Neighbors` compares them | [Other towns](REG04_NEIGHBORS.md) |
 | Tax on profits, subsidies | `ProfitTax`, `Subsidies` | [Profit tax](ECO04_PROFIT_TAX.md), [subsidies](ECO04_SUBSIDIES.md) |
 | Bonds, and what lenders remember | `Bonds`, `CreditHistory` | [Bonds](GOV02_BONDS.md), [refinancing](GOV02_REFINANCING.md), [credit history](GOV05_CREDIT_HISTORY.md) |
@@ -169,6 +173,7 @@ Whether the city is a good borrower is worked out in the Budget panel from the l
 | What | Owner | More |
 | --- | --- | --- |
 | What people think of the mayor | nobody: `City::public_opinion` | [Public opinion](POL01_PUBLIC_OPINION.md) |
+| Mayoral eligibility | The same `Elections` authority as the ballots below | [Two-term charter](POL07_TERM_LIMITS.md). No parallel office clock or counter. |
 | Elections, campaigns, opponents, referendums | `Elections` in `city/src/elections.rs` | [Elections](POL02_ELECTIONS.md), [opponents](POL02_OPPONENTS.md), [campaigns](POL03_CAMPAIGNS.md), [referendums](POL05_REFERENDUMS.md) |
 | Petitions of residents and of firms | `Petitions`, `Appeals` | [Residents](POL04_PETITIONS.md), [firms](POL04_FIRMS.md) |
 | Protests | `Protests` in `city/src/protests.rs` | [Protests](POL05_PROTESTS.md) |
@@ -193,6 +198,7 @@ Whether the city is a good borrower is worked out in the Budget panel from the l
 | Tools and what they answer | `game/src/tools.rs` | [Previews](UX02_PREVIEWS.md) |
 | The Inspector, panels, map layers | `game/src/inspect/`, `game/src/panels/`, `game/src/overlays/` | [Colors](UX05_CLEAR_COLORS.md) |
 | The picture | `game/src/scene/`, drawn by `web/src/gl.rs`, or in 3D by `view/src/painter.rs` | [ADR 0006](adr/0006-real-3d-view.md) |
+| Keyboard shortcuts | `game/src/keys.rs` defines default actions; `game/src/keys/bindings.rs` validates profile overrides. The web app owns the live profile, restored by `web/src/storage.rs`; no city or save fields. | [Keyboard shortcuts](UX03_KEYBOARD.md) |
 | News, search, keys, sounds | `news.rs`, `search.rs`, `keys.rs` and `sound/` in `game/src/` | [News](UX04_CITY_NEWS.md), [search](UX04_SEARCH.md), [keys](UX03_KEYBOARD.md), [sounds](AUD01_CITY_SOUNDS.md) |
 | Undo | `Undo` in `game/src/undo.rs`, which keeps earlier saves | [Undo](UX02_UNDO.md) |
 | Saves in the browser and as files | `storage.rs`, `slots.rs` and `save_files.rs` in `web/src/` | [Slots](GAM01_SAVE_SLOTS.md), [files](GAM01_SAVE_FILES.md) |
@@ -248,3 +254,7 @@ Planned times decide which streets people take. Whether and how they travel depe
 ## Emissions
 
 `Carbon` owns the count of traffic since the last settlement, the footprint of the last month, the share of clean power and the climate agreement. It has no power or traffic of its own: `city/src/city/carbon.rs` reads how full `Traffic` says that streets are, and what `Supply` served when a month ends. `Utilities` owns what each station runs on, and `Skies` in `city/src/renewables.rs` says what wind and sun give in the weather of a tick.
+
+### Freight receiving windows (LOG-03)
+
+The freight fleet owns the citywide receiving rule. A journaled city edit changes it; orders, stocks, settlement and the loading bays keep their existing owners. At a firm's door a closed window makes the truck spend one tick waiting, without allocating a bay, booking income, delivering inventory, or acquiring another truck. On reopening, normal bay competition and settlement resume. Earlier road legs and export gateways are unaffected. Closing a road or a firm continues through the normal cancellation/return path. Waiting runs on the city's integer tick and uses a constant-time phase check; it does not advance a second clock.

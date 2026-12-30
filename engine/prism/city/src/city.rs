@@ -31,6 +31,7 @@ use crate::air::Air;
 use crate::appeals::{Appeals, InvalidAppeals};
 use crate::areas::{Areas, InvalidAreas};
 use crate::attendance::{Attendance, InvalidAttendance};
+use crate::best_use::Rooms;
 use crate::bonds::{
     BOND_ISSUE, BondRefusal, Bonds, EARLY_REPAYMENT, InvalidBonds, Offer, RepayRefusal,
 };
@@ -75,7 +76,7 @@ use crate::groundwater::{Groundwater, InvalidGroundwater};
 use crate::hearings::{Hearings, InvalidHearings};
 use crate::heating::{HeatPass, Heating, InvalidHeating};
 use crate::heritage::{Heritage, HeritageAccess, InvalidHeritage};
-use crate::homes::{Address, Band, LivingQuality, Market, MinimumWage, Quote, Room};
+use crate::homes::{Address, Band, InvalidMarket, LivingQuality, Market, MinimumWage, Quote, Room};
 use crate::hotels::{HotelKind, Hotels, InvalidHotels, spending};
 use crate::households::{HouseholdMonth, Households, InvalidHouseholds};
 use crate::inspections::{Inspections, InvalidInspections};
@@ -93,7 +94,7 @@ use crate::lots::{Lot, Plots, lot_cell};
 use crate::massing::Drafts;
 use crate::mobility::{InvalidMobility, Mobility};
 use crate::nearness::{InvalidNearness, Nearness};
-use crate::neighborhoods::{CallOutcomes, Neighborhoods, neighborhoods};
+use crate::neighborhoods::{CallOutcomes, neighborhoods};
 use crate::network::{InvalidTurnBan, Network};
 use crate::nightlife::OpeningHours;
 use crate::obstructions::{InvalidObstructions, Obstructions};
@@ -128,6 +129,7 @@ use crate::reversals::{InvalidReversals, Reversals};
 use crate::road_groups::RoadGroups;
 use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
 use crate::routing::Routing;
+use crate::school_runs::{InvalidSchoolRuns, SchoolRun};
 use crate::service_demand::{FireRisk, Needs, People, Site, Situation, fire_risks, homes, needs};
 use crate::service_reports::{
     ClosingRefusal, DistrictReport, Measured, Renewals, closable_landfill, district_reports,
@@ -173,6 +175,7 @@ pub mod air;
 mod appeals;
 pub mod apprentices;
 mod areas;
+pub mod assessment;
 mod attendance;
 mod batteries;
 mod breakdowns;
@@ -488,6 +491,10 @@ pub enum CityError {
     Mods(ModError) = 93,
     /// A building of a kind that neither the game nor a mod of the city has.
     UnknownBuilding(String) = 94,
+    /// Pupils from where nobody lives, or to where no school is.
+    SchoolRuns = 95,
+    /// Prices of homes that are not there, or that are no prices.
+    HomePrices = 96,
 }
 
 impl From<P2AError> for CityError {
@@ -763,6 +770,18 @@ impl From<InvalidCarbon> for CityError {
 impl From<InvalidHeating> for CityError {
     fn from(_: InvalidHeating) -> Self {
         Self::Heating
+    }
+}
+
+impl From<InvalidMarket> for CityError {
+    fn from(_: InvalidMarket) -> Self {
+        Self::HomePrices
+    }
+}
+
+impl From<InvalidSchoolRuns> for CityError {
+    fn from(_: InvalidSchoolRuns) -> Self {
+        Self::SchoolRuns
     }
 }
 
@@ -1118,7 +1137,7 @@ pub enum RenewalRefusal {
     InsufficientFunds,
 }
 
-/// What `City::run_service_round` cannot know.
+/// What services have to know of the rest of the city.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoundInput {
@@ -1181,14 +1200,23 @@ pub struct Supply {
     buildings: HashMap<usize, Supplied>,
 }
 
-/// How services do. The lists belong to the cells.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct ServiceReview {
-    pub cells: Vec<usize>,
-    pub needs: Vec<Needs>,
-    pub access: Vec<Access>,
-    pub schooling: Schooling,
-    pub neighborhoods: Neighborhoods,
+/// A plan of the water, with everything that it depends on.
+#[derive(Clone, Debug)]
+struct WaterPlan {
+    basis: WaterBasis,
+    pass: WaterPass,
+}
+
+/// The ground and the map do not change within a tick.
+#[derive(Clone, Debug, PartialEq)]
+struct WaterBasis {
+    tick: u64,
+    roads: u64,
+    consumers: Vec<Consumer>,
+    utilities: Utilities,
+    soil: Soil,
+    dryness: f64,
+    groundwater: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1242,6 +1270,8 @@ pub struct City {
     // survey replaces both parts together, leaving any previous copy intact.
     parcels: Arc<CadastralGraph>,
     plots: Arc<Plots>,
+    /// Not saved.
+    rooms: Arc<Rooms>,
     drafts: Drafts,
     roads: Roads,
     zones: Zones,
@@ -1332,6 +1362,10 @@ pub struct City {
     funerals: Funerals,
     heating: Heating,
     heat_pass: HeatPass,
+    /// What everyone thinks, while a month ends and many ask.
+    poll: Option<opinion::Poll>,
+    /// What was planned when utilities were rated, until water flows.
+    water_plan: Option<WaterPlan>,
     /// Zoning rules that parcels have of their own, by parcel.
     parcel_rules: BTreeMap<String, SavedParcelRules>,
     /// Always built from `roads`, as are the groups.
@@ -1361,6 +1395,8 @@ pub struct City {
     schooling: Schooling,
     /// `None` until services are measured for the first time after a load.
     classes: Option<Classes>,
+    /// Who went to which school when that was last measured. Some of the buildings may be gone.
+    school_runs: Option<Vec<SchoolRun>>,
     /// The same for older children. Unknown until it is measured.
     high_schooling: Option<Schooling>,
     /// What facilities do for how much need, by cell. Unknown until it is measured.
@@ -1442,6 +1478,15 @@ impl City {
         buildings.identify(&parcels, &plots, grid.width)?;
         let utilities = Utilities::load(saved.utilities, grid, saved.land.tick)?;
         let services = Services::load(saved.services, grid)?;
+        let is_known = |home: usize, school: usize| {
+            let school = services.at(school).map(|at| &services.list()[at]);
+            buildings.on_lots().contains_key(&home)
+                && school.is_some_and(|it| it.definition.department == Department::Education)
+        };
+        let school_runs = saved.school_runs.as_deref();
+        let school_runs = school_runs
+            .map(|it| crate::school_runs::load(it, *grid, is_known))
+            .transpose()?;
         let mut parcel_rules = BTreeMap::new();
         for mut rules in saved.parcel_rules {
             rules.overlay_ids.sort();
@@ -1598,6 +1643,9 @@ impl City {
             let building = buildings.on_lots().get(&cell);
             building.is_some_and(|it| it.definition.zone == ZoneKind::Residential)
         })?;
+        if buildings.assessments().any(|cell| public_homes.is_at(cell)) {
+            return Err(InvalidBuilding.into());
+        }
         let heritage = Heritage::load(saved.heritage, &world, saved.land.tick, |cell| {
             let building = buildings.on_lots().get(&cell);
             building.is_some_and(|it| it.status == LotBuildingStatus::Occupied)
@@ -1663,6 +1711,17 @@ impl City {
             tick,
             &taxes,
         )?;
+        let elections = elections.with_charter(saved.charter_adopted, tick)?;
+        if elections.open_seat_due()
+            && saved.promise.is_some_and(|p| {
+                elections
+                    .results()
+                    .last()
+                    .is_some_and(|last| p.tick >= last.tick)
+            })
+        {
+            return Err(InvalidPromise.into());
+        }
         let elections = elections.with_campaign(saved.campaign, saved.opponent, tick)?;
         let names = &field_services.districts.names;
         let reputations = Reputations::load(saved.reputations, names)?;
@@ -1682,6 +1741,7 @@ impl City {
             quality: by_cell(quality.collect(), grid),
             schooling: saved.schooling,
             classes: None,
+            school_runs,
             high_schooling: None,
             work: HashMap::new(),
             generated_waste: saved.generated_waste,
@@ -1790,6 +1850,8 @@ impl City {
             funerals,
             heating,
             heat_pass: HeatPass::default(),
+            poll: None,
+            water_plan: None,
             parcel_rules,
             junctions,
             traffic,
@@ -1806,6 +1868,7 @@ impl City {
             world,
             parcels: Arc::new(parcels),
             plots: Arc::new(plots),
+            rooms: Arc::default(),
             drafts: Drafts::default(),
             treasury: saved.treasury.into(),
         };
@@ -1816,7 +1879,21 @@ impl City {
         if !city.has_known_owners() {
             return Err(CityError::Property);
         }
-        city.look_around();
+        let prices = saved.home_prices.as_ref();
+        let market = prices.map(|it| {
+            let home_at = |cell| {
+                let building = city.buildings.on_lots().get(&cell);
+                let definition = building.map(|it| it.definition);
+                definition.filter(|it| it.has_homes())
+            };
+            Market::load(it, city.world.terrain().grid, home_at, |cell| {
+                city.public_homes.is_at(cell)
+            })
+        });
+        match market.transpose()? {
+            Some(market) => city.recall_prices(market),
+            None => city.look_around(),
+        }
         if !has_ledger {
             // Everyone gets an account.
             city.run_property_month(tick);
@@ -2020,6 +2097,25 @@ impl City {
         Ok(())
     }
 
+    /// The plan of this tick, if there was one and everything that it depends on is as it was.
+    fn known_water_plan(&mut self, consumers: &[Consumer]) -> Option<WaterPass> {
+        let known = self.water_plan.take()?;
+        let is_same = known.basis == self.water_basis(consumers);
+        is_same.then_some(known.pass)
+    }
+
+    fn water_basis(&self, consumers: &[Consumer]) -> WaterBasis {
+        WaterBasis {
+            tick: self.tick,
+            roads: self.roads.revision(),
+            consumers: consumers.to_vec(),
+            utilities: self.utilities.clone(),
+            soil: self.soil.clone(),
+            dryness: self.dryness(),
+            groundwater: self.groundwater().units(),
+        }
+    }
+
     /// How much water plants would send to the buildings in use.
     fn plan_water(&self, consumers: &[Consumer]) -> WaterPass {
         let sources = self.sources(self.dryness());
@@ -2033,7 +2129,8 @@ impl City {
 
     /// Lets water flow, and what comes back.
     fn pump(&mut self, consumers: &[Consumer]) -> (WaterPass, SewagePass) {
-        let water = self.plan_water(consumers);
+        let known = self.known_water_plan(consumers);
+        let water = known.unwrap_or_else(|| self.plan_water(consumers));
         let sewage = sewage::plan(
             &self.utilities,
             (&self.roads, &self.road_groups),
@@ -2117,6 +2214,10 @@ impl City {
         self.remember_stations(rating.stations, rating.lines);
         let water = self.plan_water(consumers);
         self.apply_water_rating(&water);
+        self.water_plan = Some(WaterPlan {
+            basis: self.water_basis(consumers),
+            pass: water.clone(),
+        });
         water
     }
 
@@ -2301,7 +2402,7 @@ impl City {
         waste: impl Fn(usize) -> f64,
         open_calls: &[f64],
         outcomes: &CallOutcomes,
-    ) -> ServiceReview {
+    ) {
         let streets = self.streets();
         let to_school = self.school_attendance.way_to_school();
         let pupils: Vec<_> = needs.iter().map(|it| it.pupils).collect();
@@ -2318,6 +2419,9 @@ impl City {
             &enrollment.access,
         );
         self.schooling = schooling;
+        let mut runs = enrollment.runs;
+        runs.extend(high_schools.runs);
+        self.school_runs = Some(runs);
         let mut classes = enrollment.classes;
         classes.extend(high_schools.classes);
         self.classes = Some(classes);
@@ -2334,20 +2438,34 @@ impl City {
         self.needs = cells.clone().zip(needs.iter().copied()).collect();
         self.access = cells.clone().zip(access.iter().copied()).collect();
         let quality = neighborhoods.buildings.iter().copied();
-        self.quality = cells.clone().zip(quality).collect();
-        ServiceReview {
-            cells: cells.collect(),
-            needs,
-            access,
-            schooling,
-            neighborhoods,
-        }
+        self.quality = cells.zip(quality).collect();
     }
 
-    /// What services do every ten ticks: waste piles up, emergencies happen, vehicles
-    /// are sent, and then the services are measured. Returns also how much waste there
-    /// was.
-    pub fn run_service_round(&mut self, tick: u64, input: &RoundInput) -> (f64, ServiceReview) {
+    fn needs_of_now(&self, sites: &[Site], input: &RoundInput) -> Vec<Needs> {
+        let unresolved = self.field_services.emergencies.unresolved();
+        let unresolved = |cell: usize| unresolved.get(&cell).copied().unwrap_or_default();
+        let share = |of: &HashMap<_, f64>, cell: usize| of.get(&cell).copied().unwrap_or(0.0);
+        let collection = &self.field_services.collection;
+        let heat = self.heat_wave().map(|_| self.heat_risks());
+        let heat = heat.unwrap_or_default();
+        let air = self.air();
+        let residents = self.households.needy();
+        let living = |cell: usize| residents.get(&cell).copied().unwrap_or_default();
+        self.find_needs(sites, &input.people, |cell| Situation {
+            residents: living(cell),
+            elementary_pupils: share(&input.elementary_pupils, cell),
+            water: share(&input.water, cell),
+            waste: collection.at(cell),
+            unresolved: unresolved(cell),
+            heat: heat.get(&cell).map_or(0.0, |it| it.score),
+            sick: self.flu.at(cell).sick,
+            bad_air: self.harm_at(cell, &air),
+        })
+    }
+
+    /// What services do every ten ticks: waste piles up, emergencies happen and vehicles
+    /// are sent.
+    pub fn run_service_round(&mut self, tick: u64, input: &RoundInput) {
         self.tick = tick;
         let sites = self.sites();
         let field = &mut self.field_services;
@@ -2363,26 +2481,12 @@ impl City {
         self.pay_storm_crews();
         self.pay_flood_barriers();
         self.spread_flu(tick);
-        let unresolved = self.field_services.emergencies.unresolved();
-        let unresolved = |cell: usize| unresolved.get(&cell).copied().unwrap_or_default();
-        let share = |of: &HashMap<_, f64>, cell: usize| of.get(&cell).copied().unwrap_or(0.0);
-        let collection = &self.field_services.collection;
-        let heat = self.heat_wave().map(|_| self.heat_risks());
-        let heat = heat.unwrap_or_default();
-        let air = self.air();
-        let residents = self.households.needy();
-        let living = |cell: usize| residents.get(&cell).copied().unwrap_or_default();
-        let needs = self.find_needs(&sites, &input.people, |cell| Situation {
-            residents: living(cell),
-            elementary_pupils: share(&input.elementary_pupils, cell),
-            water: share(&input.water, cell),
-            waste: collection.at(cell),
-            unresolved: unresolved(cell),
-            heat: heat.get(&cell).map_or(0.0, |it| it.score),
-            sick: self.flu.at(cell).sick,
-            bad_air: self.harm_at(cell, &air),
-        });
         if tick.is_multiple_of(TICKS_PER_EMERGENCIES) {
+            let unresolved = self.field_services.emergencies.unresolved();
+            let unresolved = |cell: usize| unresolved.get(&cell).copied().unwrap_or_default();
+            let needs = self.needs_of_now(&sites, input);
+            let residents = self.households.needy();
+            let living = |cell: usize| residents.get(&cell).copied().unwrap_or_default();
             let access = |cell| self.access.get(&cell);
             let risks = fire_risks(
                 &sites,
@@ -2414,6 +2518,18 @@ impl City {
             tick,
         );
 
+        if !self.services.of(Department::Garbage).is_empty() {
+            let collection = &self.field_services.collection;
+            let backlog = collection.backlog(&self.services);
+            self.conditions.waste = old_waste::balance(generated, collection.processed(), backlog);
+        }
+    }
+
+    /// Finds out how well services reach everyone. It takes long, so it has a tick of its own.
+    pub fn measure_services(&mut self, tick: u64, input: &RoundInput) {
+        self.tick = tick;
+        let sites = self.sites();
+        let field = &self.field_services;
         let waste = sites.iter().map(|site| field.collection.at(site.cell));
         let waste: HashMap<_, _> = used_cells(&sites).zip(waste).collect();
         let busy = field.calls.busy(self.services.list().len());
@@ -2423,13 +2539,8 @@ impl City {
             police: outcome(EmergencyKind::Police),
             healthcare: outcome(EmergencyKind::Medical) * self.services.outcome_factor(),
         };
-        let review = self.measure(&sites, needs, |cell| waste[&cell], &busy, &outcomes);
-        if !self.services.of(Department::Garbage).is_empty() {
-            let collection = &self.field_services.collection;
-            let backlog = collection.backlog(&self.services);
-            self.conditions.waste = old_waste::balance(generated, collection.processed(), backlog);
-        }
-        (generated, review)
+        let needs = self.needs_of_now(&sites, input);
+        self.measure(&sites, needs, |cell| waste[&cell], &busy, &outcomes);
     }
 
     /// Moves the clock to a tick, then service vehicles on, with everything that
@@ -2487,6 +2598,13 @@ impl City {
 
     pub fn households(&self) -> &Households {
         &self.households
+    }
+
+    pub(super) fn do_set_receiving_window(
+        &mut self,
+        window: prism_domain::economy::ReceivingWindow,
+    ) {
+        self.economy.set_receiving_window(window);
     }
 
     pub fn economy(&self) -> &Economy {
@@ -2824,7 +2942,8 @@ impl City {
     }
 
     /// What the city does every fifty ticks: collects taxes, pays its bills, finds out
-    /// what is missing, and lets people come, leave and move.
+    /// what is missing, and how many people want to come or leave. Homes cost what they did
+    /// when they were priced last.
     /// Who has power and water was found out before, for the services of the same tick.
     pub fn run_city_round(&mut self, tick: u64, input: &CityInput) {
         self.tick = tick;
@@ -2839,14 +2958,16 @@ impl City {
         let taxed = consumers.iter();
         let taxed = taxed.filter(|consumer| !self.public_homes.is_at(consumer.cell));
         let buildings = taxed.filter_map(|consumer| match consumer.user {
-            User::Building(definition) => Some((definition, self.tax_factor(consumer.cell))),
+            User::Building(definition) => Some((
+                definition.zone,
+                self.assessed_base(consumer.cell, definition),
+                self.tax_factor(consumer.cell),
+            )),
             User::Service(_) => None,
         });
-        self.conditions.revenue = self.taxes.revenue(buildings);
+        self.conditions.revenue = self.taxes.assessed_revenue(buildings);
+        self.buildings.close_assessments();
 
-        self.hear_of_districts();
-        self.price_homes(input.person_accessibility);
-        self.settle_residents(Moves::IfNeeded);
         let affordability = self.residents.affordability(&self.households, &self.market);
         let employment = *self.economy.employment();
         self.conditions.demand = demand(&DemandInput {
@@ -2953,9 +3074,15 @@ impl City {
             water_price: self.price_appeal(),
         };
         self.grow(appeal.attractiveness());
-        self.price_homes(input.person_accessibility);
+    }
+
+    /// Works out what homes cost, and lets people come and move who want to.
+    fn run_moves(&mut self, tick: u64, person_accessibility: f64) {
+        self.tick = tick;
+        self.hear_of_districts();
+        self.price_homes(person_accessibility);
         self.settle_residents(Moves::Free);
-        self.review_homes(input.person_accessibility);
+        self.review_homes(person_accessibility);
     }
 
     /// Lets people come, go and move, as many as `grow` and `moves` say.
@@ -3322,8 +3449,14 @@ impl City {
     pub fn compare_taxes(&self, draft: ByZone) -> Option<Comparison> {
         let used = used_lots(&self.buildings);
         let taxed = used.filter(|(cell, _)| !self.public_homes.is_at(*cell));
-        self.taxes.compare(
-            taxed.map(|(cell, it)| (it.definition, self.tax_factor(cell))),
+        self.taxes.compare_assessed(
+            taxed.map(|(cell, it)| {
+                (
+                    it.definition.zone,
+                    self.assessed_base(cell, it.definition),
+                    self.tax_factor(cell),
+                )
+            }),
             draft,
         )
     }

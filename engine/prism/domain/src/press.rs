@@ -11,6 +11,8 @@ use crate::elections::Concern;
 pub enum Event {
     Elected,
     Defeated,
+    OpenSeatContinuity,
+    OpenSeatChange,
     /// Somebody took money of the city.
     Fraud,
     /// A disaster hurt many people.

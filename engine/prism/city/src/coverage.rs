@@ -9,6 +9,7 @@ use prism_world::js_math::clamp01;
 use serde::Serialize;
 
 use crate::network::Network;
+use crate::school_runs::SchoolRun;
 use crate::service_demand::{Needs, Site};
 use crate::services::{DEPARTMENTS, Department, Service, ServiceKind, Services};
 
@@ -180,24 +181,50 @@ impl PartialOrd for Choice {
     }
 }
 
+/// How long the ways from some facilities to all sites take, one site after the other.
+/// Endless if there is no way.
+struct Travels {
+    facilities: usize,
+    ticks: Vec<f64>,
+}
+
+impl Travels {
+    fn new(facilities: usize, sites: usize, travel: impl Fn(usize, usize) -> Option<f64>) -> Self {
+        let mut ticks = Vec::with_capacity(facilities * sites);
+        for site in 0..sites {
+            let all = (0..facilities).map(|facility| travel(facility, site));
+            ticks.extend(all.map(|it| it.unwrap_or(f64::INFINITY)));
+        }
+        Self { facilities, ticks }
+    }
+
+    /// Those with a way there, in the order of facilities.
+    fn to(&self, site: usize) -> impl Iterator<Item = (usize, f64)> + '_ {
+        let all = &self.ticks[site * self.facilities..][..self.facilities];
+        all.iter()
+            .copied()
+            .enumerate()
+            .filter(|it| it.1 < f64::INFINITY)
+    }
+}
+
 /// Shares out what facilities can do, the shortest ways first, until nothing is left or nobody
-/// needs more. `room` is what is left at each, `travel` tells how long the way between a
-/// facility and a site takes, and `preparation` how long each facility needs before that.
+/// needs more. `room` is what is left at each, and `preparation` how long each facility needs
+/// before the way.
 fn assign(
     wants: &[f64],
     room: &mut [f64],
     preparation: &[f64],
-    travel: impl Fn(usize, usize) -> Option<f64>,
+    travels: &Travels,
 ) -> Vec<Vec<Share>> {
-    // The next one after a facility that was full.
-    let next = |site: usize, after: Option<Choice>| {
-        let choices = (0..preparation.len()).filter_map(|facility| {
-            let cost = travel(facility, site)? + preparation[facility];
-            Some(Choice {
-                cost,
-                facility,
-                site,
-            })
+    // The next one after a facility that was full. Those that are full by now have nothing
+    // to give later either.
+    let next = |site: usize, after: Option<Choice>, room: &[f64]| {
+        let open = travels.to(site).filter(|&(it, _)| room[it] > TOLERANCE);
+        let choices = open.map(|(facility, travel)| Choice {
+            cost: travel + preparation[facility],
+            facility,
+            site,
         });
         let choices = choices.filter(|it| after.is_none_or(|after| *it < after));
         choices.max()
@@ -205,22 +232,21 @@ fn assign(
     let mut shares = vec![Vec::new(); wants.len()];
     let mut left = wants.to_vec();
     let sites = (0..wants.len()).filter(|&site| wants[site] > 0.0);
-    let mut choices: BinaryHeap<_> = sites.filter_map(|site| next(site, None)).collect();
+    let mut choices: BinaryHeap<_> = sites.filter_map(|site| next(site, None, room)).collect();
     while let Some(choice) = choices.pop() {
         let Choice { facility, site, .. } = choice;
         let amount = f64::min(left[site], room[facility]);
         if amount > TOLERANCE {
             room[facility] -= amount;
             left[site] -= amount;
-            let travel = travel(facility, site).unwrap_or(0.0);
             shares[site].push(Share {
                 facility,
                 amount,
-                travel,
+                travel: travels.ticks[site * travels.facilities + facility],
             });
         }
         if left[site] > TOLERANCE {
-            choices.extend(next(site, Some(choice)));
+            choices.extend(next(site, Some(choice), room));
         }
     }
     shares
@@ -277,10 +303,12 @@ pub fn access(
                 streets.network.costs_from(&starts, &ends, limit, cost)
             })
             .collect();
-        let travel = |facility: usize, site: usize| least(&costs[facility], &doors[site]);
+        let travels = Travels::new(facilities.len(), sites.len(), |facility, site| {
+            least(&costs[facility], &doors[site])
+        });
         let wants: Vec<_> = needs.iter().map(|it| it.of(department)).collect();
         let possible = room.clone();
-        let shares = assign(&wants, &mut room, &preparation, travel);
+        let shares = assign(&wants, &mut room, &preparation, &travels);
         let left = possible.iter().zip(&room);
         for (&at, (&possible, left)) in facilities.iter().zip(left) {
             let done = possible - left;
@@ -291,8 +319,8 @@ pub fn access(
             *access.of_mut(department) = if wants[site] > 0.0 {
                 served(wants[site], &shares[site], nearness)
             } else {
-                let ways = (0..facilities.len()).filter_map(|facility| travel(facility, site));
-                ways.map(nearness).fold(0.0, f64::max)
+                let ways = travels.to(site).map(|it| nearness(it.1));
+                ways.fold(0.0, f64::max)
             };
         }
     }
@@ -301,9 +329,6 @@ pub fn access(
 
 /// Pupils by the cell of their school. Those without any may be missing.
 pub(crate) type Classes = HashMap<usize, f64>;
-
-/// How many pupils of a home go to a school. The cells of both come first.
-pub(crate) type SchoolRun = (usize, usize, f64);
 
 /// Which pupils go to which school.
 #[derive(Clone, Debug, PartialEq)]
@@ -350,9 +375,11 @@ pub fn schooling(
             streets.network.costs_to(&ends, &starts, cost)
         })
         .collect();
-    let travel = |school: usize, site: usize| Some(least(&ways[school], &doors[site])? * to_school);
+    let travels = Travels::new(schools.len(), sites.len(), |school, site| {
+        Some(least(&ways[school], &doors[site])? * to_school)
+    });
     let mut free = seats.clone();
-    let shares = assign(wants, &mut free, &vec![0.0; schools.len()], travel);
+    let shares = assign(wants, &mut free, &vec![0.0; schools.len()], &travels);
 
     let work = schools.iter().zip(seats.iter().zip(&free));
     let work = work.map(|(school, (&possible, left))| {
@@ -367,7 +394,7 @@ pub fn schooling(
     let mut runs = Vec::new();
     let mut access = Vec::with_capacity(sites.len());
     for (site, shares) in shares.iter().enumerate() {
-        let near = (0..schools.len()).filter_map(|school| Some((travel(school, site)?, school)));
+        let near = travels.to(site).map(|(school, ticks)| (ticks, school));
         if wants[site] <= 0.0 {
             access.push(near.map(|(ticks, _)| nearness(ticks)).fold(0.0, f64::max));
             continue;
@@ -440,10 +467,11 @@ mod tests {
     fn shares(facilities: &[(f64, f64)], sites: &[(f64, f64)]) -> (Vec<Vec<Share>>, Vec<f64>) {
         let wants: Vec<_> = sites.iter().map(|it| it.1).collect();
         let mut room: Vec<_> = facilities.iter().map(|it| it.1).collect();
-        let travel =
-            |facility: usize, site: usize| Some(f64::abs(facilities[facility].0 - sites[site].0));
+        let travels = Travels::new(facilities.len(), sites.len(), |facility, site| {
+            Some(f64::abs(facilities[facility].0 - sites[site].0))
+        });
         let none = vec![0.0; facilities.len()];
-        let shares = assign(&wants, &mut room, &none, travel);
+        let shares = assign(&wants, &mut room, &none, &travels);
         (shares, room)
     }
 
@@ -482,5 +510,81 @@ mod tests {
             assert!(left >= 0.0 && f64::abs(given + left - had) < 1e-9);
         }
         assert!(sums(&all).iter().all(|&it| it <= 1.3 + 1e-9));
+    }
+
+    /// The rule as such: everyone asks all facilities again when one was full.
+    fn one_by_one(
+        wants: &[f64],
+        room: &mut [f64],
+        preparation: &[f64],
+        travel: impl Fn(usize, usize) -> Option<f64>,
+    ) -> Vec<Vec<Share>> {
+        // The next one after a facility that was full.
+        let next = |site: usize, after: Option<Choice>| {
+            let choices = (0..preparation.len()).filter_map(|facility| {
+                let cost = travel(facility, site)? + preparation[facility];
+                Some(Choice {
+                    cost,
+                    facility,
+                    site,
+                })
+            });
+            let choices = choices.filter(|it| after.is_none_or(|after| *it < after));
+            choices.max()
+        };
+        let mut shares = vec![Vec::new(); wants.len()];
+        let mut left = wants.to_vec();
+        let sites = (0..wants.len()).filter(|&site| wants[site] > 0.0);
+        let mut choices: BinaryHeap<_> = sites.filter_map(|site| next(site, None)).collect();
+        while let Some(choice) = choices.pop() {
+            let Choice { facility, site, .. } = choice;
+            let amount = f64::min(left[site], room[facility]);
+            if amount > TOLERANCE {
+                room[facility] -= amount;
+                left[site] -= amount;
+                let travel = travel(facility, site).unwrap_or(0.0);
+                shares[site].push(Share {
+                    facility,
+                    amount,
+                    travel,
+                });
+            }
+            if left[site] > TOLERANCE {
+                choices.extend(next(site, Some(choice)));
+            }
+        }
+        shares
+    }
+
+    #[test]
+    fn facilities_that_are_full_need_not_be_asked_again() {
+        // Few steps, so that many ways are equally long.
+        let mut seed = 7_u64;
+        let mut roll = |below: u64| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((seed >> 33) % below) as f64
+        };
+        let mut went_on = 0;
+        for _ in 0..300 {
+            let (facilities, sites) = (1 + roll(9) as usize, roll(40) as usize);
+            let ways: Vec<_> = (0..facilities * sites)
+                .map(|_| (roll(6) > 0.0).then_some(roll(12) * 2.5))
+                .collect();
+            let wants: Vec<_> = (0..sites)
+                .map(|_| f64::max(0.0, roll(8) - 1.0) * 0.7)
+                .collect();
+            let preparation: Vec<_> = (0..facilities).map(|_| roll(3)).collect();
+            let mut room: Vec<_> = (0..facilities).map(|_| roll(20)).collect();
+            let mut other = room.clone();
+            let travel = |facility: usize, site: usize| ways[site * facilities + facility];
+            let travels = Travels::new(facilities, sites, travel);
+            let shares = assign(&wants, &mut room, &preparation, &travels);
+            assert_eq!(shares, one_by_one(&wants, &mut other, &preparation, travel));
+            assert_eq!(room, other);
+            went_on += shares.iter().filter(|it| it.len() > 1).count();
+        }
+        assert!(went_on > 100, "{went_on}");
     }
 }

@@ -41,6 +41,7 @@ use crate::groundwater::SavedGroundwater;
 use crate::hearings::SavedHearings;
 use crate::heating::SavedHeating;
 use crate::heritage::SavedHeritage;
+use crate::home_prices::SavedHomePrices;
 use crate::hotels::SavedHotels;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use crate::inspections::SavedInspections;
@@ -79,6 +80,7 @@ use crate::rescue::SavedRescue;
 use crate::research::SavedResearch;
 use crate::reserve_fund::SavedReserveFund;
 use crate::reversals::SavedReversals;
+use crate::school_runs::SavedSchoolRun;
 use crate::sewage_charges::SavedSewageCharges;
 use crate::shelters::SavedShelter;
 use crate::soil::SavedSoil;
@@ -518,12 +520,21 @@ pub struct SavedCity {
     /// Absent if there are no cemeteries and nobody died in the last month.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub funerals: Option<SavedFunerals>,
+    /// Absent until schools are measured for the first time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub school_runs: Option<Vec<SavedSchoolRun>>,
+    /// Absent in saves from before homes kept their prices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_prices: Option<SavedHomePrices>,
     /// Absent if all power stations and water plants are as good as new.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub utility_condition: Option<Vec<SavedUtilityCondition>>,
     /// Absent if there never was one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub elections: Option<Vec<SavedElection>>,
+    /// Adoption tick of the prospective two-term charter. Absent under the original rules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charter_adopted: Option<u64>,
     /// Absent unless the mayor campaigns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub campaign: Option<SavedCampaign>,
@@ -1744,6 +1755,7 @@ pub struct ImportedCity {
     pub hotels: Option<SavedHotels>,
     pub bonds: Vec<SavedBond>,
     pub elections: Vec<SavedElection>,
+    pub charter_adopted: Option<u64>,
     pub campaign: Option<SavedCampaign>,
     pub opponent: Option<SavedOpponent>,
     pub council_leader: Option<SavedOpponent>,
@@ -1821,6 +1833,8 @@ pub struct ImportedCity {
     pub areas: Vec<SavedArea>,
     pub mods: Vec<ModFile>,
     pub funerals: Option<SavedFunerals>,
+    pub school_runs: Option<Vec<SavedSchoolRun>>,
+    pub home_prices: Option<SavedHomePrices>,
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
     /// Both by building, from when they were last measured.
@@ -2100,6 +2114,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         hotels: save.hotels,
         bonds: save.bonds.unwrap_or_default(),
         elections: save.elections.unwrap_or_default(),
+        charter_adopted: save.charter_adopted,
         campaign: save.campaign,
         opponent: save.opponent,
         council_leader: save.council_leader,
@@ -2177,6 +2192,8 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         areas: save.areas,
         mods: save.mods,
         funerals: save.funerals,
+        school_runs: save.school_runs,
+        home_prices: save.home_prices,
         services,
         needs: save.service_cached.demand.per_building,
         access: save.service_cached.access_by_building,

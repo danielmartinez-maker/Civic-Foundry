@@ -73,7 +73,16 @@ pub fn alerts(city: &City) -> Vec<Alert> {
         city.is_watched(),
         "election-lost",
         Remedy::Panel("city", Some("opinion")),
-        "The mayor lost the election. Until the next one, the council allows no new bonds and no higher taxes. The City panel shows what residents want, and lets you ask them to allow it.".to_owned(),
+        if city
+            .elections()
+            .results()
+            .last()
+            .is_some_and(|it| it.open_seat)
+        {
+            "A challenger won the open seat. The City panel shows the council's current borrowing and tax limits.".to_owned()
+        } else {
+            "The mayor lost the election. Until the next one, the council allows no new bonds and no higher taxes. The City panel shows what residents want, and lets you ask them to allow it.".to_owned()
+        },
     );
     let news = elections::news(city);
     let remedy = Remedy::Panel("city", Some("opinion"));

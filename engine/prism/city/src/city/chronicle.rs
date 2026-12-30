@@ -48,10 +48,11 @@ impl City {
     fn end_chronicle_month(&mut self, tick: u64) {
         self.chronicle.measure(tick, self.population());
         for election in self.elections.results() {
-            let what = if is_won(election) {
-                Happening::ElectionWon
-            } else {
-                Happening::ElectionLost
+            let what = match (election.open_seat, is_won(election)) {
+                (true, true) => Happening::OpenSeatContinuity,
+                (true, false) => Happening::OpenSeatChange,
+                (false, true) => Happening::ElectionWon,
+                (false, false) => Happening::ElectionLost,
             };
             self.chronicle.note(election.tick, what);
         }

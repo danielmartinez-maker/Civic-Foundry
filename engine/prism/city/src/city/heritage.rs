@@ -219,8 +219,9 @@ mod tests {
         assert!((300.0..400.0).contains(&upkeep), "{upkeep}");
         let with = after(city, 250);
         assert!(condition(&with, home) > condition(&without, home) + 0.5);
-        assert!(with.heritage.saved(1).unwrap().owed > 300.0);
         assert!(with.treasury.balance() < without.treasury.balance());
+        // Repairs are paid for when the month ends.
+        assert!(after(with, 20).heritage.saved(1).unwrap().owed > 300.0);
     }
 
     #[test]

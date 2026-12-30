@@ -222,6 +222,7 @@ fn click(app: &Shared, event: &MouseEvent) {
         "save" => return storage::save(app),
         "load" => return storage::load(app),
         "download-city" => return save_files::download(app),
+        "backup-quicksave" => return crate::quicksave_backup::download(),
         "download-recording" => return save_files::download_recording(app),
         "choose-city-file" => return save_files::choose(save_files::CITY_FIELD),
         "choose-mod-file" => return save_files::choose(save_files::MOD_FIELD),
@@ -337,6 +338,10 @@ fn change(app: &mut App, control: &Element) {
         return;
     }
     if let Some(list) = control.dyn_ref::<HtmlSelectElement>() {
+        if list.id() == "binding-action" {
+            app.show_current_binding();
+            return;
+        }
         if list.id() == "daylight" {
             app.is_always_day = list.value() == storage::ALWAYS_DAY;
             storage::keep_daylight(app.is_always_day);

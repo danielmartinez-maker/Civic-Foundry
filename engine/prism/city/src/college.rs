@@ -416,7 +416,8 @@ mod tests {
         other.training = Training::default();
         let made = |city: &mut City| {
             let before = city.economy().report(city.tick).industrial_output;
-            run_to(city, 1300);
+            // It takes a while until there are many of them.
+            run_to(city, 3000);
             city.economy().report(city.tick).industrial_output - before
         };
         let (with, without) = (made(&mut city), made(&mut other));

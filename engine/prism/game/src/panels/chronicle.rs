@@ -31,6 +31,8 @@ fn text(happening: Happening) -> String {
         Happening::Residents { people } => {
             return format!("{} people live here", integer(f64::from(people)));
         }
+        Happening::OpenSeatContinuity => "A new mayor took office on a continuity mandate",
+        Happening::OpenSeatChange => "A challenger won the open mayoral seat",
         Happening::ElectionWon => "The mayor won the election",
         Happening::ElectionLost => "The mayor lost the election",
         Happening::VotePassed => "Residents voted yes in a referendum",

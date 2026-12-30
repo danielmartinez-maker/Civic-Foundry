@@ -1,6 +1,6 @@
 //! How people get around in the city.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use prism_domain::travel::SavedTravel;
 
@@ -9,15 +9,16 @@ use crate::coverage::schooling;
 use crate::homes::Address;
 use crate::people::Job;
 use crate::planner::Planner;
+use crate::school_runs::SchoolRun;
 use crate::service_demand::Site;
-use crate::services::ServiceKind;
+use crate::services::{Department, ServiceKind};
 use crate::travel::{
     Demand, Gathering, Home, Leaving, Places, Scene, StreetJourney, Travel, TravelReport,
 };
 use crate::zones::ZoneKind;
 
 /// How often some of those who drive cars look for a better way, which is when others leave.
-const TICKS_PER_LOOK: u64 = 10;
+const TICKS_PER_LOOK: u64 = 2;
 /// The same for trucks and crews, who all look then.
 const TICKS_PER_FLEET_LOOK: u64 = 20;
 const FLEET_LOOKS_AT: u64 = 5;
@@ -246,8 +247,22 @@ impl City {
             .collect()
     }
 
-    /// Which pupils go to which school now.
-    fn school_runs(&self, sites: &[Site]) -> Vec<(usize, usize, f64)> {
+    /// Which pupils go to which school since that was last measured, if both are still there.
+    pub(super) fn known_school_runs(&self) -> Option<Vec<SchoolRun>> {
+        let homes = self.buildings.on_lots();
+        let schools = self.services.of(Department::Education).into_iter();
+        let schools: HashSet<_> = schools.map(|at| self.services.list()[at].cell).collect();
+        let runs = self.school_runs.as_ref()?.iter().copied();
+        let known =
+            runs.filter(|(home, school, _)| homes.contains_key(home) && schools.contains(school));
+        Some(known.collect())
+    }
+
+    /// The same, or who would go where if nobody measured it yet.
+    fn school_runs(&self, sites: &[Site]) -> Vec<SchoolRun> {
+        if let Some(runs) = self.known_school_runs() {
+            return runs;
+        }
         let pupils = self.households.pupils();
         let at = |site: &Site| pupils.get(&site.cell).copied().unwrap_or(0.0);
         let wants: Vec<_> = sites.iter().map(at).collect();
@@ -312,7 +327,7 @@ mod tests {
         no_traffic.vehicles.clear();
         city.traffic = Traffic::load(no_traffic, &city.network).unwrap();
         let sites = sites(&city.buildings, city.world.terrain().grid.width);
-        let groups = 0..10;
+        let groups = 0..50;
         let groups = groups.flat_map(|group| city.leaving_homes(Leaving::Homes(group), &sites));
         groups.collect()
     }
@@ -369,6 +384,42 @@ mod tests {
         for it in commutes {
             assert!(allowed.contains(&(it.origin, it.destination)), "{it:?}");
         }
+    }
+
+    #[test]
+    fn the_known_cars_on_the_road_are_those_of_now() {
+        let mut city = City::living().ok().unwrap();
+        // Copies share what is known, but whoever is loaded has to look.
+        let check = |city: &City| {
+            let on_road = |city: &City| {
+                let traffic = &city.traffic;
+                traffic.on_the_road(&city.network).collect::<Vec<_>>()
+            };
+            let known = on_road(city);
+            let saved = city.traffic.saved(&city.network);
+            let fresh = Traffic::load(saved, &city.network).unwrap();
+            assert!(known == fresh.on_the_road(&city.network).collect::<Vec<_>>());
+            known.len()
+        };
+        let mut most = 0;
+        for _ in 0..300 {
+            most = most.max(check(&city));
+            city.step().unwrap();
+        }
+        assert!(most > 20, "{most}");
+        // Without a street, others have other numbers.
+        let streets = city.roads.cells().iter().enumerate();
+        let streets: Vec<_> = streets.filter(|it| it.1.is_some()).map(|it| it.0).collect();
+        let before = city.network.clone();
+        let gone = streets
+            .iter()
+            .take(40)
+            .filter(|&&it| city.clear(it).is_ok());
+        assert!(gone.count() > 0);
+        assert!(check(&city) > 0);
+        city.step().unwrap();
+        assert!(city.network != before);
+        check(&city);
     }
 
     #[test]
@@ -573,5 +624,61 @@ mod tests {
             }
         });
         assert!(without_work < usual, "nowhere to go");
+    }
+
+    /// Schools are measured every ten ticks, but homes leave in between.
+    #[test]
+    fn pupils_go_to_the_same_school_until_schools_are_measured_again() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..10 {
+            city.step().unwrap();
+        }
+        assert!(city.tick.is_multiple_of(10));
+        let runs = city.known_school_runs().unwrap();
+        assert!(!runs.is_empty());
+        for _ in 0..5 {
+            city.step().unwrap();
+            assert_eq!(city.known_school_runs().as_ref(), Some(&runs));
+        }
+        let loaded = City::load(&city.save_file().unwrap()).unwrap();
+        assert_eq!(loaded.known_school_runs(), Some(runs.clone()));
+
+        // Nobody comes from a home that is gone.
+        let home = runs[0].0;
+        city.do_tear_down(home).ok().unwrap();
+        let left = city.known_school_runs().unwrap();
+        assert!(left.len() < runs.len() && left.iter().all(|it| it.0 != home));
+        assert!(City::load(&city.save_file().unwrap()).is_ok());
+    }
+
+    #[test]
+    fn saves_with_school_runs_that_cannot_be_do_not_load() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..10 {
+            city.step().unwrap();
+        }
+        let save = serde_json::to_value(city.saved()).unwrap();
+        let load = |change: &dyn Fn(&mut Vec<serde_json::Value>)| {
+            let mut save = save.clone();
+            change(save["schoolRuns"].as_array_mut().unwrap());
+            City::load(&serde_json::to_vec(&save).unwrap()).err()
+        };
+        assert_eq!(load(&|_| {}), None);
+        let wrong = Some(super::super::CityError::SchoolRuns);
+        assert_eq!(load(&|runs| runs.push(runs[0].clone())), wrong);
+        for (field, value) in [
+            ("pupils", 0.0),
+            ("pupils", -1.0),
+            ("x", -1.0),
+            ("x", 0.5),
+            ("schoolX", 1e9),
+            ("schoolY", 0.0),
+        ] {
+            assert_eq!(
+                load(&|runs| runs[0][field] = value.into()),
+                wrong,
+                "{field}"
+            );
+        }
     }
 }

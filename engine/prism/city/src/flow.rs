@@ -11,6 +11,18 @@ pub struct Flow {
     starts: Vec<u32>,
     /// The pipes at each node, both ways.
     order: Vec<u32>,
+    /// What the search for ways has to know of those in `order`, next to each other in memory.
+    doors: Vec<Door>,
+    /// Where each pipe is in `order`.
+    places: Vec<u32>,
+}
+
+/// A pipe as seen from the node that it leads away from.
+#[derive(Clone, Copy)]
+struct Door {
+    to: u32,
+    /// Whether the same pipe backwards has room.
+    lets_in: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -79,11 +91,20 @@ impl Flow {
             order[*at as usize] = pipe as u32;
             *at += 1;
         }
+        self.places = vec![0; order.len()];
+        for (place, &pipe) in order.iter().enumerate() {
+            self.places[pipe as usize] = place as u32;
+        }
         (self.starts, self.order) = (starts, order);
     }
 
     pub fn fill(&mut self, source: usize, sink: usize) {
         self.sort_pipes();
+        let doors = self.order.iter().map(|&pipe| Door {
+            to: self.pipes[pipe as usize].to,
+            lets_in: self.pipes[pipe as usize ^ 1].room > 0,
+        });
+        self.doors = doors.collect();
         let mut left = Vec::new();
         let mut waiting = Vec::new();
         let mut next = Vec::new();
@@ -101,6 +122,9 @@ impl Flow {
                     let pipe = pipe as usize;
                     self.pipes[pipe].room -= units;
                     self.pipes[pipe ^ 1].room += units;
+                    self.doors[self.places[pipe] as usize].lets_in = true;
+                    let is_open = self.pipes[pipe].room > 0;
+                    self.doors[self.places[pipe ^ 1] as usize].lets_in = is_open;
                     if self.pipes[pipe].room == 0 && full.is_none() {
                         full = Some(at);
                     }
@@ -135,19 +159,16 @@ impl Flow {
             if node == source {
                 return true;
             }
-            for &pipe in self.pipes_at(node) {
-                let before = self.pipes[pipe as usize].to as usize;
-                if left[before] == FAR && self.pipes[pipe as usize ^ 1].room > 0 {
+            let doors = self.starts[node] as usize..self.starts[node + 1] as usize;
+            for door in &self.doors[doors] {
+                let before = door.to as usize;
+                if door.lets_in && left[before] == FAR {
                     left[before] = left[node] + 1;
-                    waiting.push(before as u32);
+                    waiting.push(door.to);
                 }
             }
         }
         false
-    }
-
-    fn pipes_at(&self, node: usize) -> &[u32] {
-        &self.order[self.starts[node] as usize..self.starts[node + 1] as usize]
     }
 
     /// Goes on from `node`, at the end of `path`, to the sink by a shortest path with room.

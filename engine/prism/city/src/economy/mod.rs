@@ -503,6 +503,14 @@ impl Economy {
         self.gateways.iter().map(|&place| (place, GATEWAY_CAPACITY))
     }
 
+    pub fn receiving_window(&self) -> prism_domain::economy::ReceivingWindow {
+        self.trucks.receiving_window
+    }
+
+    pub(crate) fn set_receiving_window(&mut self, window: prism_domain::economy::ReceivingWindow) {
+        self.trucks.receiving_window = window;
+    }
+
     /// Those on their way, in the order of their names.
     pub fn trucks(&self) -> impl Iterator<Item = &Truck> {
         self.trucks.named()
@@ -746,6 +754,7 @@ impl Economy {
         let was_open = firm.is_open();
         firm.close(tick, Trouble::Removed);
         self.wind_up(number, was_open);
+        self.cancel_orders(&HashSet::from([number]));
     }
 
     fn find_gateways(&mut self, network: &Network, revision: u64) {
@@ -986,6 +995,7 @@ impl Economy {
         around: &Surroundings,
     ) {
         let (profit_rate, support) = (&around.profit_rate, &around.support);
+        let mut closed = HashSet::new();
         for number in due {
             let Some(firm) = self.firms.get_mut(&number) else {
                 continue;
@@ -1026,20 +1036,30 @@ impl Economy {
             }
             if firm.is_closed() {
                 self.wind_up(number, true);
+                closed.insert(number);
             } else {
                 firm.financials = Some(Financials::default());
             }
         }
+        // To look through all orders takes long, so that is done once for all firms.
+        if !closed.is_empty() {
+            self.cancel_orders(&closed);
+        }
     }
 
-    /// Ends the business of a closed firm.
+    /// Cancels what closed firms ordered or were to send.
+    fn cancel_orders(&mut self, closed: &HashSet<FirmNumber>) {
+        let is_closed = |number: Option<FirmNumber>| number.is_some_and(|it| closed.contains(&it));
+        self.orders
+            .cancel_if(|order| is_closed(order.destination.firm()) || is_closed(order.exporter));
+    }
+
+    /// Ends the business of a closed firm, but for its orders.
     fn wind_up(&mut self, number: FirmNumber, was_open: bool) {
         if let Some(account) = self.firms.get_mut(&number).and_then(|it| it.account.take()) {
             self.ledger.close(account);
         }
         let us = Partner::Firm(number);
-        self.orders
-            .cancel_if(|order| order.destination == us || order.exporter == Some(number));
         let ours = self
             .trucks
             .remove_if(|truck| truck.shipment.from == us || truck.shipment.to == us);
@@ -2186,8 +2206,7 @@ mod supplier_index_tests {
         );
     }
 
-    #[test]
-    fn freight_index_dispatch_matches_full_scan_with_depletion_and_tie() {
+    fn with_freight_fixture(run: impl FnOnce(Economy, &Surroundings)) {
         use crate::roads::{RoadKind, Roads};
         use prism_domain::economy::{SavedOrders, SavedTrucks};
 
@@ -2260,7 +2279,7 @@ mod supplier_index_tests {
                 1,
             );
         }
-        let mut indexed = Economy {
+        let indexed = Economy {
             grid,
             seed: 1.0,
             firms,
@@ -2272,6 +2291,7 @@ mod supplier_index_tests {
                 SavedTrucks {
                     next_vehicle_id: 1,
                     dispatch_capacity: 5,
+                    receiving_window: Default::default(),
                     vehicles: vec![],
                 },
                 &grid,
@@ -2300,43 +2320,138 @@ mod supplier_index_tests {
             clearing: None,
             hired: None,
         };
-        let mut original = indexed.clone();
-        let waiting: Vec<_> = original.orders.waiting().copied().collect();
-        let mut scan = SupplierIndex {
-            sparse: std::array::from_fn(|_| None),
-        };
-        original.send_waiting(10, &around, &waiting, &mut scan);
-        indexed.send_trucks(10, &around);
-        assert_eq!(indexed, original);
-        assert_eq!(indexed.saved(&network), original.saved(&network));
-        let senders: Vec<_> = indexed
-            .trucks
-            .list()
-            .iter()
-            .map(|truck| truck.shipment.from)
-            .collect();
-        assert_eq!(
-            senders,
-            vec![
-                Partner::Firm(FirmNumber::new(1)),
-                Partner::Firm(FirmNumber::new(11))
-            ]
-        );
-        assert_eq!(indexed.orders.waiting().count(), 1);
-        assert_eq!(
-            indexed.firms[&FirmNumber::new(1)]
-                .stocks
-                .get(Commodity::ConsumerGoods)
-                .on_hand,
-            0.0
-        );
-        assert_eq!(
-            indexed.firms[&FirmNumber::new(11)]
-                .stocks
-                .get(Commodity::ConsumerGoods)
-                .on_hand,
-            0.0
-        );
+        run(indexed, &around);
+    }
+
+    #[test]
+    fn freight_index_dispatch_matches_full_scan_with_depletion_and_tie() {
+        with_freight_fixture(|mut indexed, around| {
+            let mut original = indexed.clone();
+            let waiting: Vec<_> = original.orders.waiting().copied().collect();
+            let mut scan = SupplierIndex {
+                sparse: std::array::from_fn(|_| None),
+            };
+            original.send_waiting(10, around, &waiting, &mut scan);
+            indexed.send_trucks(10, around);
+            assert_eq!(indexed, original);
+            assert_eq!(
+                indexed.saved(around.network),
+                original.saved(around.network)
+            );
+            let senders: Vec<_> = indexed
+                .trucks
+                .list()
+                .iter()
+                .map(|truck| truck.shipment.from)
+                .collect();
+            assert_eq!(
+                senders,
+                vec![
+                    Partner::Firm(FirmNumber::new(1)),
+                    Partner::Firm(FirmNumber::new(11))
+                ]
+            );
+            assert_eq!(indexed.orders.waiting().count(), 1);
+            assert_eq!(
+                indexed.firms[&FirmNumber::new(1)]
+                    .stocks
+                    .get(Commodity::ConsumerGoods)
+                    .on_hand,
+                0.0
+            );
+            assert_eq!(
+                indexed.firms[&FirmNumber::new(11)]
+                    .stocks
+                    .get(Commodity::ConsumerGoods)
+                    .on_hand,
+                0.0
+            );
+        });
+    }
+
+    #[test]
+    fn receiving_window_defers_inventory_and_settles_each_order_once() {
+        use prism_domain::economy::ReceivingWindow;
+        with_freight_fixture(|mut economy, around| {
+            economy.send_trucks(10, around);
+            assert_eq!(economy.trucks.list().len(), 2);
+            let mut baseline = economy.clone();
+            let mut junctions = Junctions::default();
+            let first = (11..250)
+                .find(|tick| {
+                    baseline.move_trucks(*tick, around, &mut junctions, |_, _| Bay::Free);
+                    baseline.totals.deliveries > 0
+                })
+                .expect("baseline trucks reach the buyer");
+            let window = if first % 50 < 25 {
+                ReceivingWindow::Late
+            } else {
+                ReceivingWindow::Early
+            };
+            let opens = first + window.wait(first);
+            assert!(opens > first);
+            economy.set_receiving_window(window);
+            let buyer = FirmNumber::new(2);
+            let good = Commodity::ConsumerGoods;
+            let mut junctions = Junctions::default();
+            for tick in 11..opens {
+                economy.move_trucks(tick, around, &mut junctions, |_, _| {
+                    panic!("bay requested before receiving opened")
+                });
+                assert_eq!(
+                    economy
+                        .trucks
+                        .list()
+                        .iter()
+                        .map(|it| it.shipment.quantity)
+                        .sum::<f64>(),
+                    10.0
+                );
+                assert_eq!(economy.totals.deliveries, 0);
+                assert_eq!(economy.firms[&buyer].stocks.get(good).on_hand, 0.0);
+            }
+            let mut failed = economy.clone();
+            let cargos = failed.trucks.remove_if(|_| true);
+            failed.end_shipments(
+                cargos
+                    .into_iter()
+                    .map(|shipment| Ending {
+                        shipment,
+                        lateness: None,
+                    })
+                    .collect(),
+                around.surcharges,
+            );
+            assert_eq!(failed.orders.waiting().count(), 3);
+            assert_eq!(failed.totals.deliveries, 0);
+            for n in [1, 11] {
+                assert_eq!(
+                    failed.firms[&FirmNumber::new(n)].stocks.get(good).on_hand,
+                    5.0
+                );
+            }
+            for tick in opens..opens + 100 {
+                economy.move_trucks(tick, around, &mut junctions, |_, _| Bay::Free);
+            }
+            assert!(economy.trucks.list().is_empty());
+            assert_eq!(economy.firms[&buyer].stocks.get(good).on_hand, 10.0);
+            assert_eq!(economy.totals.deliveries, 2);
+            assert_eq!(economy.orders.waiting().count(), 1);
+            let input = economy.firms.get_mut(&buyer).unwrap().book().input_cost;
+            let revenue: f64 = [1, 11]
+                .iter()
+                .map(|&n| {
+                    economy
+                        .firms
+                        .get_mut(&FirmNumber::new(n))
+                        .unwrap()
+                        .book()
+                        .revenue
+                })
+                .sum();
+            assert!(input > 0.0);
+            assert_eq!(input, revenue);
+        });
     }
 
     #[test]
@@ -2377,5 +2492,29 @@ mod supplier_index_tests {
             "ECO-06 5000 firms x 500 orders median seven rounds, scan={} us,index={} us",
             baseline[3], indexed[3]
         );
+    }
+
+    #[test]
+    fn nobody_sends_goods_to_or_from_firms_that_closed_together() {
+        use crate::city::City;
+
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..1_000 {
+            city.step().unwrap();
+        }
+        let mut economy = city.economy().clone();
+        let orders = economy.orders.active();
+        let firms: BTreeSet<_> = orders.filter_map(|it| it.destination.firm()).collect();
+        let closed: HashSet<_> = firms.iter().copied().take(2).collect();
+        assert_eq!(closed.len(), 2, "too few firms wait for goods");
+        let is_of = |order: &Order| {
+            let both = [order.destination.firm(), order.exporter];
+            both.into_iter().flatten().any(|it| closed.contains(&it))
+        };
+        let others = economy.orders.active().filter(|it| !is_of(it)).count();
+        economy.cancel_orders(&closed);
+        let left: Vec<_> = economy.orders.active().collect();
+        assert!(!left.iter().any(|it| is_of(it)));
+        assert_eq!(left.len(), others);
     }
 }

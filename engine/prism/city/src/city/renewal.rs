@@ -1,6 +1,7 @@
 //! How buildings age and are renovated, and what land is worth.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use prism_domain::buildings::{Building, BuildingStatus, LotBuildingStatus, ProjectPhase, Use};
 use prism_domain::cadastre::geometry::{point_in_ring, polygon_area};
@@ -206,7 +207,11 @@ impl City {
         let mut given_up = Vec::new();
         let mut assemblies = 0;
         let standing = self.buildings.standing();
+        let mut rooms = std::mem::take(&mut self.rooms);
+        let known = Arc::make_mut(&mut rooms);
+        known.follow(&self.parcels);
         let mut assembler = Assembler::new(
+            known,
             &self.parcels,
             &self.property.land,
             standing,
@@ -282,6 +287,8 @@ impl City {
             changes.extend(change.map(|change| (position, change)));
             reports.push(report);
         }
+
+        self.rooms = rooms;
 
         self.renewal.given_up += given_up.len();
         for position in given_up {

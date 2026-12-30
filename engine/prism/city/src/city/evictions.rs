@@ -330,7 +330,8 @@ mod tests {
     fn nobody_is_evicted_without_a_rule_or_from_homes_of_the_city() {
         let mut city = town();
         pass(&mut city, 12);
-        assert_eq!(city.households().homeless(), 0.0);
+        // Others may be without a home for a while, if they found none.
+        assert!(!city.households.all().iter().any(|it| it.is_evicted()));
         let home = |city: &City| {
             let mut homes = city.households.at_home();
             let home = homes.find(|(home, it)| home.tenure == Tenure::Renter && it.debt > 100_000);
