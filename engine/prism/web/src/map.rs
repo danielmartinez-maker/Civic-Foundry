@@ -512,7 +512,10 @@ impl App {
             return;
         }
         let is_typing = target.is_some_and(|it| page::closest::<Element>(it, FIELDS).is_some());
-        if key == "/" && !is_typing {
+        let assigned = self
+            .bindings
+            .resolve(&key, &event.code(), event.shift_key());
+        if key == "/" && !is_typing && matches!(assigned, Some(Action::Panel("search"))) {
             // The browser would type it into the field.
             event.prevent_default();
             self.leave_coach_for("search");
@@ -526,7 +529,7 @@ impl App {
             event.prevent_default();
             return;
         }
-        if let Some(action) = keys::action(&key, &event.code(), event.shift_key()) {
+        if let Some(action) = assigned {
             self.act(action, event);
         }
     }

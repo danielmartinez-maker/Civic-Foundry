@@ -101,6 +101,29 @@ fn kept(name: &str) -> Option<String> {
     browser()?.get_item(name).ok().flatten()
 }
 
+/// Keyboard preferences belong to this browser profile, never a saved city.
+const BINDINGS: &str = "civic-foundry-keybindings-v1";
+
+pub fn bindings() -> prism_game::keys::bindings::Bindings {
+    kept(BINDINGS)
+        .filter(|s| s.len() <= 16_384)
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .map(prism_game::keys::bindings::Bindings::from_choices)
+        .unwrap_or_default()
+}
+
+pub fn keep_bindings(bindings: &prism_game::keys::bindings::Bindings) -> bool {
+    let Some(storage) = browser() else {
+        return false;
+    };
+    if bindings.choices().is_empty() {
+        return storage.remove_item(BINDINGS).is_ok();
+    }
+    serde_json::to_string(bindings.choices())
+        .ok()
+        .is_some_and(|text| storage.set_item(BINDINGS, &text).is_ok())
+}
+
 /// Whether the player wants that it is always day.
 pub fn is_always_day() -> bool {
     kept(DAYLIGHT).as_deref() == Some(ALWAYS_DAY)
