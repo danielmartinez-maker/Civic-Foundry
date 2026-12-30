@@ -162,6 +162,7 @@ impl City {
         Month "counselors" => |city, _| city.charge_for_counselors();
         Month "courts" => |city, _| city.follow_justice();
         Month "review of rules" => |city, tick| city.review_rules(tick);
+        Month "poll" => |city, _| city.take_poll();
         // People read the papers before they vote.
         Month "newspapers" => |city, tick| city.print_newspapers(tick);
         Month "promises" => |city, _| city.review_promise();
@@ -173,7 +174,10 @@ impl City {
         Month "appeals of firms" => |city, tick| city.review_appeals(tick);
         Month "protests" => |city, tick| city.review_protests(tick);
         Month "opponents" => |city, tick| city.review_opponents(tick);
-        Month "city hall" => |city, tick| city.review_city_hall(tick);
+        Month "city hall" => |city, tick| {
+            city.end_poll();
+            city.review_city_hall(tick);
+        };
         Round "water supply" => |city, _| city.supply_water();
         Month "dirty ground" => |city, _| city.wash_soil();
         Round "water charges" => |city, _| city.charge_for_water();
@@ -395,6 +399,32 @@ mod tests {
             }
         }
         assert!(known >= 8, "{known} known, {new} new");
+    }
+
+    #[test]
+    fn a_poll_says_the_same_until_it_ends() {
+        let mut city = City::living().ok().unwrap();
+        let mut compared = 0;
+        for _ in 0..14 * TICKS_PER_MONTH {
+            let tick = city.tick + 1;
+            for System { name, when, run } in City::SYSTEMS {
+                if !when.is_at(tick) {
+                    continue;
+                }
+                run(&mut city, tick).unwrap();
+                if city.poll.is_some() {
+                    compared += 1;
+                    let mut other = city.clone();
+                    other.end_poll();
+                    assert!(
+                        city.public_opinion() == other.public_opinion(),
+                        "after {name}"
+                    );
+                }
+            }
+            assert!(city.poll.is_none());
+        }
+        assert!(compared > 14 * 5, "{compared}");
     }
 
     #[test]

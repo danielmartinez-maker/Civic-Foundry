@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use prism_domain::households::HouseholdKind;
+
 use super::City;
 use super::air::in_air;
 use crate::air::Air;
@@ -14,6 +16,14 @@ use crate::petitions::Petitions;
 use crate::press::Press;
 use crate::protests::Protests;
 use crate::referendums::Question;
+
+/// How satisfied everyone is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Poll {
+    /// Those of one kind in the same homes, how many of them are adults, and what they think.
+    groups: Vec<(Home, HouseholdKind, f64, Satisfaction)>,
+    people: f64,
+}
 
 impl City {
     /// What everyone thinks of the city as it is now.
@@ -86,28 +96,22 @@ impl City {
             - self.appeals.envy(self.tick)
             + self.promise_swing();
         let salience = press.salience(self.tick);
-        let parks = self.park_access();
-        let air = self.air();
         let annoyed = self.annoyed_districts();
         let mut homes: BTreeMap<usize, Tally> = BTreeMap::new();
-        let mut people = 0.0;
-        let mut last: Option<(Home, Satisfaction)> = None;
-        for group in self.households.groups() {
-            let (home, who) = (group.home, group.people);
-            let adults = who.count() - who.children;
-            people += who.count();
-            // Groups in the same homes come one after another.
-            let satisfaction = match last {
-                Some((before, it)) if before == home => it,
-                _ => self.satisfaction(home, &parks, &air),
-            };
-            last = Some((home, satisfaction));
+        let asked;
+        let poll = if let Some(known) = &self.poll {
+            known
+        } else {
+            asked = self.ask_everyone();
+            &asked
+        };
+        for &(home, kind, adults, satisfaction) in &poll.groups {
             let cell = home.address.cell;
             let tally = homes.entry(cell).or_insert_with(|| {
                 let swing = places.by_cell[cell].map_or(0.0, |it| swings[it] - annoyed[it]);
                 Tally::during(ballot, swing + trust, salience)
             });
-            tally.add(adults, (home.band, group.kind), &satisfaction);
+            tally.add(adults, (home.band, kind), &satisfaction);
         }
 
         let mut all = Tally::default();
@@ -119,8 +123,8 @@ impl City {
             }
         }
         // Nobody knows how old they are, so they are like the others.
-        let adult_share = if people > 0.0 {
-            all.adults / people
+        let adult_share = if poll.people > 0.0 {
+            all.adults / poll.people
         } else {
             1.0
         };
@@ -141,6 +145,34 @@ impl City {
                 .filter_map(|(&cell, tally)| Some((cell, tally.opinion()?)))
                 .collect(),
         }
+    }
+
+    /// Asks how satisfied everyone is. Whom they would vote for depends on more.
+    fn ask_everyone(&self) -> Poll {
+        let parks = self.park_access();
+        let air = self.air();
+        let mut poll = Poll::default();
+        for group in self.households.groups() {
+            let (home, who) = (group.home, group.people);
+            poll.people += who.count();
+            // Groups in the same homes come one after another.
+            let satisfaction = match poll.groups.last() {
+                Some(&(before, _, _, it)) if before == home => it,
+                _ => self.satisfaction(home, &parks, &air),
+            };
+            let adults = who.count() - who.children;
+            poll.groups.push((home, group.kind, adults, satisfaction));
+        }
+        poll
+    }
+
+    /// Many ask for opinions when a month ends. The answers count for all of them.
+    pub(super) fn take_poll(&mut self) {
+        self.poll = Some(self.ask_everyone());
+    }
+
+    pub(super) fn end_poll(&mut self) {
+        self.poll = None;
     }
 
     /// How satisfied those who live in some homes are.

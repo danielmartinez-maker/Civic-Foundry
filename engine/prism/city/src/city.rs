@@ -1350,6 +1350,8 @@ pub struct City {
     funerals: Funerals,
     heating: Heating,
     heat_pass: HeatPass,
+    /// What everyone thinks, while a month ends and many ask.
+    poll: Option<opinion::Poll>,
     /// What was planned when utilities were rated, until water flows.
     water_plan: Option<WaterPlan>,
     /// Zoning rules that parcels have of their own, by parcel.
@@ -1822,6 +1824,7 @@ impl City {
             funerals,
             heating,
             heat_pass: HeatPass::default(),
+            poll: None,
             water_plan: None,
             parcel_rules,
             junctions,
