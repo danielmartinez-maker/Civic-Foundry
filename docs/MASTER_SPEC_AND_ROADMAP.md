@@ -236,7 +236,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | FIN-06 | AVAILABLE | - | - | - | - | systemic exposure | - |
 | LOG-01 | AVAILABLE | - | - | - | - | Warehouses; distribution centers | - |
 | LOG-02 | AVAILABLE | - | - | - | - | fleet dispatch; shipment consolidation | - |
-| LOG-03 | CLAIMED | 80210 | Zonko-Astra-Logistics | 2026-12-30T19:01:23Z | feature/log-03-80210-delivery-windows | Opt-in freight delivery windows in the Rust order/dispatch authority, playable freight view, conservation, refusal and save/continuation tests; optional format-2 fields only. Cold chain remains separate. | - |
+| LOG-03 | IN_PROGRESS | 80210 | Zonko-Astra-Logistics | 2026-12-30T19:01:23Z | feature/log-03-80210-delivery-windows | Opt-in freight delivery windows in the Rust order/dispatch authority, playable freight view, conservation, refusal and save/continuation tests; optional format-2 fields only. Cold chain remains separate. | - |
 | LOG-04 | AVAILABLE | - | - | - | - | intermodal transfers; last mile | - |
 | LOG-05 | AVAILABLE | - | - | - | - | inventory forecasting; disruptions and alternate suppliers | - |
 | HLT-01 | AVAILABLE | - | - | - | - | Remaining: practices on the map, referrals to specialists, and doctors who learn in the city. | Claim: [#1089](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1089); implementation: [#1090](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1090). See [Family doctors](HLT01_FAMILY_DOCTORS.md); earlier slices in completed claims. |
