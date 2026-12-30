@@ -82,22 +82,40 @@ def check(game):
     put({OLD: old_text})
     backed_up = download("legacy", "legacy.json", old_text.encode())
     before = snapshot()
+    # Capture the exact canonical save when the player sees the load notice,
+    # before the next animation frame advances this unmodified 1x fixture.
+    page.evaluate("""() => {
+      window.backupAtOpen = null;
+      const notice = document.querySelector('#notification');
+      const observer = new MutationObserver(() => {
+        if (!notice.textContent.includes('City from the file opened at tick ')) return;
+        const saved = JSON.parse(window.__civicApp.save());
+        window.backupAtOpen = {
+          message: notice.textContent, clock: saved.clock,
+          seed: saved.seed, format: saved.saveFormat
+        };
+        observer.disconnect();
+      });
+      observer.observe(notice, {subtree: true, childList: true, characterData: true});
+    }""")
     area.locator("#city-file").set_input_files(
         {"name": "backup.json", "mimeType": "application/json", "buffer": backed_up}
     )
     page.wait_for_function(
-        """() => !!document.querySelector('[data-file-do="open"]') ||
-            JSON.parse(window.__civicApp.save()).clock.tick === 260"""
+        """() => !!document.querySelector('[data-file-do="open"]') || window.backupAtOpen"""
     )
     confirm = area.locator('[data-file-do="open"]')
     if confirm.is_visible():
         confirm.click()
-    page.wait_for_function(
-        "tick => JSON.parse(window.__civicApp.save()).clock.tick === tick",
-        arg=old_city["clock"]["tick"],
-    )
+    page.wait_for_function("!!window.backupAtOpen")
+    opened = page.evaluate("window.backupAtOpen")
+    assert opened == {
+        "message": f"City from the file opened at tick {old_city['clock']['tick']}.",
+        "clock": old_city["clock"], "seed": old_city["seed"], "format": 2,
+    }
     current = json.loads(game.call("save"))
-    assert current["saveFormat"] == 2 and snapshot() == before
+    assert current["saveFormat"] == 2 and current["seed"] == old_city["seed"]
+    assert snapshot() == before
 
 
 if __name__ == "__main__":
