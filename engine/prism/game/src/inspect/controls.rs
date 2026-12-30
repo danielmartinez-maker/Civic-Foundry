@@ -677,8 +677,7 @@ mod tests {
         assert!(landfill(&full, first.cell).contains("No room for waste"));
         let html = landfill(&full, second.cell);
         assert!(
-            html.contains("buried waste")
-                && !html.contains("Replacement capacity is 0 of 45 needed."),
+            html.contains("buried waste") && !html.contains("Replacement capacity"),
             "{html}"
         );
     }
