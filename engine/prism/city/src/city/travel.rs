@@ -17,7 +17,7 @@ use crate::travel::{
 use crate::zones::ZoneKind;
 
 /// How often some of those who drive cars look for a better way, which is when others leave.
-const TICKS_PER_LOOK: u64 = 10;
+const TICKS_PER_LOOK: u64 = 2;
 /// The same for trucks and crews, who all look then.
 const TICKS_PER_FLEET_LOOK: u64 = 20;
 const FLEET_LOOKS_AT: u64 = 5;
@@ -310,7 +310,7 @@ mod tests {
         no_traffic.vehicles.clear();
         city.traffic = Traffic::load(no_traffic, &city.network).unwrap();
         let sites = sites(&city.buildings, city.world.terrain().grid.width);
-        let groups = 0..10;
+        let groups = 0..50;
         let groups = groups.flat_map(|group| city.leaving_homes(Leaving::Homes(group), &sites));
         groups.collect()
     }

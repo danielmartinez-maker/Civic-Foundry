@@ -20,7 +20,7 @@ const RECENT_OUTCOMES: usize = 128;
 /// Vehicles wait their turn where more streets than this leave.
 pub(crate) const STREETS_WITHOUT_QUEUE: usize = 2;
 /// Each driver only looks for a better way every so many times that some do.
-const LOOKS_PER_TURN: u64 = 6;
+const LOOKS_PER_TURN: u64 = 30;
 const EPOCH_TICKS: u64 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
