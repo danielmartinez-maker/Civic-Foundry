@@ -3182,7 +3182,7 @@ impl City {
                 .map_err(|_| FleetRefusal::InsufficientFunds)?;
         }
         self.services.list[at].vehicles = vehicles;
-        responders.sync_facility(&self.services, at);
+        self.field_services.follow_fleet(&self.services, at);
         Ok(())
     }
 
