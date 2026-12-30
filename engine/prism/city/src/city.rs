@@ -128,6 +128,7 @@ use crate::reversals::{InvalidReversals, Reversals};
 use crate::road_groups::RoadGroups;
 use crate::roads::{MisplacedRoad, RoadKind, RoadRefusal, Roads};
 use crate::routing::Routing;
+use crate::school_runs::{InvalidSchoolRuns, SchoolRun};
 use crate::service_demand::{FireRisk, Needs, People, Site, Situation, fire_risks, homes, needs};
 use crate::service_reports::{
     ClosingRefusal, DistrictReport, Measured, Renewals, closable_landfill, district_reports,
@@ -488,6 +489,8 @@ pub enum CityError {
     Mods(ModError) = 93,
     /// A building of a kind that neither the game nor a mod of the city has.
     UnknownBuilding(String) = 94,
+    /// Pupils from where nobody lives, or to where no school is.
+    SchoolRuns = 95,
 }
 
 impl From<P2AError> for CityError {
@@ -763,6 +766,12 @@ impl From<InvalidCarbon> for CityError {
 impl From<InvalidHeating> for CityError {
     fn from(_: InvalidHeating) -> Self {
         Self::Heating
+    }
+}
+
+impl From<InvalidSchoolRuns> for CityError {
+    fn from(_: InvalidSchoolRuns) -> Self {
+        Self::SchoolRuns
     }
 }
 
@@ -1361,6 +1370,8 @@ pub struct City {
     schooling: Schooling,
     /// `None` until services are measured for the first time after a load.
     classes: Option<Classes>,
+    /// Who went to which school when that was last measured. Some of the buildings may be gone.
+    school_runs: Option<Vec<SchoolRun>>,
     /// The same for older children. Unknown until it is measured.
     high_schooling: Option<Schooling>,
     /// What facilities do for how much need, by cell. Unknown until it is measured.
@@ -1442,6 +1453,15 @@ impl City {
         buildings.identify(&parcels, &plots, grid.width)?;
         let utilities = Utilities::load(saved.utilities, grid, saved.land.tick)?;
         let services = Services::load(saved.services, grid)?;
+        let is_known = |home: usize, school: usize| {
+            let school = services.at(school).map(|at| &services.list()[at]);
+            buildings.on_lots().contains_key(&home)
+                && school.is_some_and(|it| it.definition.department == Department::Education)
+        };
+        let school_runs = saved.school_runs.as_deref();
+        let school_runs = school_runs
+            .map(|it| crate::school_runs::load(it, *grid, is_known))
+            .transpose()?;
         let mut parcel_rules = BTreeMap::new();
         for mut rules in saved.parcel_rules {
             rules.overlay_ids.sort();
@@ -1682,6 +1702,7 @@ impl City {
             quality: by_cell(quality.collect(), grid),
             schooling: saved.schooling,
             classes: None,
+            school_runs,
             high_schooling: None,
             work: HashMap::new(),
             generated_waste: saved.generated_waste,
@@ -2318,6 +2339,9 @@ impl City {
             &enrollment.access,
         );
         self.schooling = schooling;
+        let mut runs = enrollment.runs;
+        runs.extend(high_schools.runs);
+        self.school_runs = Some(runs);
         let mut classes = enrollment.classes;
         classes.extend(high_schools.classes);
         self.classes = Some(classes);

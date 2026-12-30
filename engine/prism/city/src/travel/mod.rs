@@ -1230,7 +1230,7 @@ mod tests {
         let most = leaving
             .iter()
             .map(|it| (0..50).filter(|&home| it.has(home)).count());
-        assert_eq!(most.max(), Some(5));
+        assert_eq!(most.max(), Some(1));
     }
 
     #[test]

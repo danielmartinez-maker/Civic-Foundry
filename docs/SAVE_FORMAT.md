@@ -7,14 +7,14 @@ New saves carry two markers:
 
 The rest is the city data that Save V34 held, with new optional fields, and with `residents` instead of five older fields. Players never see the format number.
 
-| File | Result |
-| --- | --- |
-| `saveFormat: 2` | Loads. |
-| `saveFormat: 1` | Loads. Its groups of residents become [people](#people). The next save writes format 2. |
-| No `saveFormat` | Loads through the V9 to V34 readers. V1 to V8 are refused. The readers are in `engine/prism/domain/src/compat/`. The next save writes format 2. |
-| A `saveFormat` above 2 | Refused: "This city was saved by a newer version of Civic Foundry." |
-| `saveFormat` that is not a positive integer | Refused. |
-| `saveFormat` together with `saveVersion` or `gameVersion` | Refused. |
+| File                                                      | Result                                                                                                                                          |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `saveFormat: 2`                                           | Loads.                                                                                                                                          |
+| `saveFormat: 1`                                           | Loads. Its groups of residents become [people](#people). The next save writes format 2.                                                         |
+| No `saveFormat`                                           | Loads through the V9 to V34 readers. V1 to V8 are refused. The readers are in `engine/prism/domain/src/compat/`. The next save writes format 2. |
+| A `saveFormat` above 2                                    | Refused: "This city was saved by a newer version of Civic Foundry."                                                                             |
+| `saveFormat` that is not a positive integer               | Refused.                                                                                                                                        |
+| `saveFormat` together with `saveVersion` or `gameVersion` | Refused.                                                                                                                                        |
 
 A refused file changes neither the running city nor the stored save. V1 to V34 are frozen: keep the readers of V9 to V34 working and never add another V number. The game version in `package.json` and `GAME_VERSION` is separate and rises only when the owner makes a release.
 
@@ -50,15 +50,15 @@ Against these rules, V32, V33 and V34 would not have needed a new number, becaus
 
 **People.** `residents` has everyone in the city:
 
-| Field | Meaning |
-| --- | --- |
-| `households` | By `id`, which rises. See below. |
-| `nextHousehold`, `nextPerson` | The numbers that the next ones get. No number is used twice. |
-| `flow` | People who are still to come, or to leave if it is below 0. Absent if it is 0. |
-| `formedHouseholds` | Households that ever moved to the city. |
-| `relocations` | How many people ever moved, lost their home and found another. |
-| `events` | `births`, `deaths`, `graduations`, `cameOfAge`, `retirements` and `leftHome` since the city began. |
-| `lastMonthTick`, `lastSettledTick` | When people last lived a month, and when money was last settled. -1 before the first time. |
+| Field                              | Meaning                                                                                            |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `households`                       | By `id`, which rises. See below.                                                                   |
+| `nextHousehold`, `nextPerson`      | The numbers that the next ones get. No number is used twice.                                       |
+| `flow`                             | People who are still to come, or to leave if it is below 0. Absent if it is 0.                     |
+| `formedHouseholds`                 | Households that ever moved to the city.                                                            |
+| `relocations`                      | How many people ever moved, lost their home and found another.                                     |
+| `events`                           | `births`, `deaths`, `graduations`, `cameOfAge`, `retirements` and `leftHome` since the city began. |
+| `lastMonthTick`, `lastSettledTick` | When people last lived a month, and when money was last settled. -1 before the first time.         |
 
 A household has a `band` (`lower`, `middle` or `upper`), a `tenure` (`renter` or `owner`), a `buildingId` if it has a home, `savings` and `debt` in whole cents if they are not 0, and one to six `people`. Without a home, `lost` can have the `buildingId` of the one it lost, and `evicted` if it owed too much rent. A person is a list, because there are many: number, tick of birth, `basic`, `secondary` or `tertiary` education, health from 0 to 100, what they do, and the tick since when. What they do is `none`, `studies`, `city`, or the number of a firm.
 
@@ -203,6 +203,8 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 **Fleets.** A facility in `services.facilities` has `vehicles` if it does not have the usual number for its type. The usual number, zero, more than three times the usual, and any number for a school make a save invalid. See [Services that run out](CIV06_SHARED_CAPACITY.md).
 
 **High schools.** `services.facilities` can have the type `high_school`, of the department `education`. See [High schools](CIV06_HIGH_SCHOOLS.md).
+
+**Who goes to which school.** The optional `schoolRuns` has the pupils of each home who go to the same school, as they were when services were measured: `x` and `y` of the home, `schoolX` and `schoolY`, and `pupils`. Without it, that is found anew. Homes without a building, schools that are not there, a pair that is there twice, and a number of pupils that is not positive make a save invalid. See [Smaller groups](PRF03_GROWN_CITIES.md#smaller-groups).
 
 **Funerals.** The optional `funerals` has cemeteries and crematoriums, and those who wait for a funeral. See [Cemeteries and hearses](CIV06_FUNERALS.md).
 
@@ -463,9 +465,9 @@ V30 and earlier migrate through their unchanged hydrators, with revision zero an
 ```ts
 wastewater: {
   facilities: Array<{
-    facilityId: string   // a placed `water` utility facility, sorted by facilityId
-    pendingUnits: number // safe integer, 0..150 (queueCapacityPerFacility)
-  }>
+    facilityId: string; // a placed `water` utility facility, sorted by facilityId
+    pendingUnits: number; // safe integer, 0..150 (queueCapacityPerFacility)
+  }>;
 }
 ```
 
@@ -478,9 +480,9 @@ wastewater: {
 ```ts
 waterSupply: {
   facilities: Array<{
-    facilityId: string   // a placed `water` utility facility, sorted by facilityId
-    storageUnits: number // safe integer, 0..150 (storageCapacityPerFacility)
-  }>
+    facilityId: string; // a placed `water` utility facility, sorted by facilityId
+    storageUnits: number; // safe integer, 0..150 (storageCapacityPerFacility)
+  }>;
 }
 ```
 
@@ -539,14 +541,15 @@ transportation3R: {
 services: {
   incidents: Array<{
     // ...every earlier field unchanged, plus when this incident is a crash response:
-    roadwayTarget?: {                               // recorded at creation, never re-derived
-      crashId: string                               // transportation crash id: crash:<tick>:<segmentId>:<severity>
-      segmentId: string                             // the crash segment id, also embedded in crashId
-      anchorNodeId: string                          // roadway destination node (n:<x>,<y>), a segment endpoint
-      laneIds: readonly string[]                    // lanes the crash closed
-    }
-  }>
-  jobs: Array<{ /* ...the identical roadwayTarget on the spawned job */ }>
+    roadwayTarget?: {
+      // recorded at creation, never re-derived
+      crashId: string; // transportation crash id: crash:<tick>:<segmentId>:<severity>
+      segmentId: string; // the crash segment id, also embedded in crashId
+      anchorNodeId: string; // roadway destination node (n:<x>,<y>), a segment endpoint
+      laneIds: readonly string[]; // lanes the crash closed
+    };
+  }>;
+  jobs: Array<{/* ...the identical roadwayTarget on the spawned job */}>;
 }
 ```
 
@@ -560,15 +563,15 @@ services: {
 developmentFinance: {
   projects: Array<{
     // ...every V17 field unchanged, plus:
-    postedDrawCents: number                      // cash principal draws posted to the ledger, integer cents
-    postedInterestCents: number                  // capitalized interest posted to the ledger, integer cents
-  }>
+    postedDrawCents: number; // cash principal draws posted to the ledger, integer cents
+    postedInterestCents: number; // capitalized interest posted to the ledger, integer cents
+  }>;
 }
 realEstate: {
   owners: Array<{
     // ...every V14 field unchanged, plus:
-    constructionDebtCents: number                // construction draws + capitalized interest posted, integer cents
-  }>
+    constructionDebtCents: number; // construction draws + capitalized interest posted, integer cents
+  }>;
 }
 ```
 
@@ -580,17 +583,18 @@ realEstate: {
 
 ```ts
 householdLifeCycle: {
-  carriedBirths: number                         // fraction of a birth accrued, 0..1
-  carriedDeaths: number                         // fraction of a death accrued, 0..1
-  totals: {                                     // weighted people since the city began
-    births: number
-    deaths: number
-    graduations: number
-    cameOfAge: number
-    retirements: number
-    leftHome: number
+  carriedBirths: number; // fraction of a birth accrued, 0..1
+  carriedDeaths: number; // fraction of a death accrued, 0..1
+  totals: {
+    // weighted people since the city began
+    births: number;
+    deaths: number;
+    graduations: number;
+    cameOfAge: number;
+    retirements: number;
+    leftHome: number;
   }
-  lastMonthTick: number                         // -1 before the first month
+  lastMonthTick: number; // -1 before the first month
 }
 ```
 
@@ -600,6 +604,7 @@ householdLifeCycle: {
   - families and single parents see their children leave home at 1/18 a year. The parents stay as a couple or single, and the children form young single households with a quarter of their band's starting savings.
 
   Youth in further education graduate after four years; graduations are counted.
+
 - **Births and deaths.** Couples have children at 8% a year (two children, becoming a family) and singles at 1.5% (becoming single parents). Seniors die at 4% a year: a single senior leaves, or a senior couple becomes a single senior.
 - **Whole people.** Births and deaths accrue citywide and happen in whole people, spread across homes by their rates. A birth also needs room in its building's units for that tenure: the room is the vacancy when the month starts plus the places freed by the senior deaths planned this month in the same building and tenure, so births still happen in a saturated city as deaths free room (bounded by those deaths and any vacancies), and a birth claimed this month is in place before the next legacy refill can give the vacancy to a new arrival. Planned births are shared across homes in proportion to their expected births, capped by that room and by each home's eligible households, and scaled down to a whole number. The fraction carries to the next month, up to one whole birth: `carriedBirths` stays the 0..1 fraction defined by V21, accrual beyond one whole birth while no room frees does not accumulate, and no new save version is added for this fix. Coming of age, retirement and children leaving home are likewise drawn from the household weights at the start of the month, so moves do not cascade within a month. The residents placed in each home and the population change by the same whole number, so housing has no one to add or remove.
 - **Validation.** Negative totals, carried fractions outside 0..1, and a bad month tick fail the load. Each total is also bounded by what the months that have actually run could accrue — at most 10^7 weighted events a month, a level that would take over 8×10^8 residents in the affected groups at the fastest flow, with one extra month of slack — so a total such as 10^15 fails the load. Hydration also rejects a `lastMonthTick` later than the save's clock tick, and every total is capped absolutely at 10^12, so inflating the month tick and the clock tick together cannot loosen the bound.
@@ -614,17 +619,25 @@ Save V20 is the households (Phase 8 slice 1) format. It is the complete V19 enve
 
 ```ts
 households: {
-  cohorts: Array<{                              // sorted by building, band, tenure and type
-    buildingId: string                          // the home the housing system placed them in
-    band: 'lower' | 'middle' | 'upper'
-    tenure: 'renter' | 'owner'
-    type: 'young_single' | 'single' | 'couple' | 'family' | 'single_parent' | 'senior_single' | 'senior_couple'
-    households: number                          // weight: how many such households, > 0
-    savings: number                             // cents per household (registry-local shadow balance; never posted to the ledger)
-    debt: number                                // cents per household (registry-local shadow balance; never posted to the ledger)
-  }>
-  formedHouseholds: number                      // households that have arrived, weighted
-  lastSettledTick: number                       // last monthly settlement, -1 before the first
+  cohorts: Array<{
+    // sorted by building, band, tenure and type
+    buildingId: string; // the home the housing system placed them in
+    band: "lower" | "middle" | "upper";
+    tenure: "renter" | "owner";
+    type:
+      | "young_single"
+      | "single"
+      | "couple"
+      | "family"
+      | "single_parent"
+      | "senior_single"
+      | "senior_couple";
+    households: number; // weight: how many such households, > 0
+    savings: number; // cents per household (registry-local shadow balance; never posted to the ledger)
+    debt: number; // cents per household (registry-local shadow balance; never posted to the ledger)
+  }>;
+  formedHouseholds: number; // households that have arrived, weighted
+  lastSettledTick: number; // last monthly settlement, -1 before the first
 }
 ```
 
@@ -672,7 +685,7 @@ redevelopmentSafeguards: {
   - relocation capacity: the homes listed for rent, listed for sale or vacant elsewhere must hold every displaced renter and owner;
   - lower-income protection: the lower-income share of displaced renters, scaled by the lower-income relocation protection policy, must fit in rentals listed elsewhere at rents lower-income households can afford;
   - net loss of homes: the replacement must hold at least as many homes as it displaces (resident capacity / 2.5).
-  A blocked award is cancelled with full capital recovery and counted. These checks add to the V7 redevelopment safeguards; they do not replace them.
+    A blocked award is cancelled with full capital recovery and counted. These checks add to the V7 redevelopment safeguards; they do not replace them.
 - **Settlement.** When a redevelopment closes financing, the developer pays each displaced renter three months of the building's posted rent and buys each owner-occupied home at 110% of its asking price. The building's household mortgages are paid off. Payments move from the developer to the ledger's `households` account; lenders cover a developer's shortfall as debt, so the ledger still balances.
 - **Validation.** Negative or non-integer counts, more than 24 cases, and more cases than approvals fail the load.
 
@@ -688,24 +701,32 @@ Save V18 is the planning (7R slice 5) format. It is the complete V17 envelope pl
 
 ```ts
 planning: {
-  entitlements: Array<{                         // open applications and unused permits
-    key: string                                 // `${lotId}|${definitionId}`
-    lotId: string
-    definitionId: string
-    zone: 'residential' | 'commercial' | 'industrial'
-    variance: boolean                           // needed a variance hearing
-    filedTick: number
-    zoningTick: number                          // zoning check or variance hearing ends
-    reviewTick: number                          // planning review ends
-    permitTick: number                          // permit issued; financing may close from here
-    expiresTick: number                         // permit lapses
-  }>
-  approvals: Array<{ awardId, key, variance, filedTick, permitTick, startTick }>  // projects under way
-  filed: number
-  variances: number
-  expired: number
-  started: number
-  financingFailed: number
+  entitlements: Array<{
+    // open applications and unused permits
+    key: string; // `${lotId}|${definitionId}`
+    lotId: string;
+    definitionId: string;
+    zone: "residential" | "commercial" | "industrial";
+    variance: boolean; // needed a variance hearing
+    filedTick: number;
+    zoningTick: number; // zoning check or variance hearing ends
+    reviewTick: number; // planning review ends
+    permitTick: number; // permit issued; financing may close from here
+    expiresTick: number; // permit lapses
+  }>;
+  approvals: Array<{
+    awardId;
+    key;
+    variance;
+    filedTick;
+    permitTick;
+    startTick;
+  }>; // projects under way
+  filed: number;
+  variances: number;
+  expired: number;
+  started: number;
+  financingFailed: number;
 }
 ```
 
@@ -729,27 +750,49 @@ Save V17 is the development-finance (7R slice 4) format. It is the complete V16 
 ```ts
 developmentFinance: {
   projects: Array<{
-    awardId: string                             // the developer award; its commitment keeps this id across saves
-    buildingId: string                          // the building id the award was made for
-    developerId: string
-    lenderId: 'lender:community_bank' | 'lender:regional_bank' | 'lender:pension_fund'
-    contractorId: 'contractor:corner_builders' | 'contractor:metro_construction' | 'contractor:heavy_works'
-    crews: number                               // 1..the contractor's crews
-    startTick: number
-    completionTick: number                      // start plus the schedule, delay included
-    escalation: number                          // boom cost escalation, 0..0.3
-    proForma: {                                 // dollars, finite
-      landAcquisition, demolition, hardCost, sitePreparation, softCost, fees, interestCarry, totalCost,
-      scheduleTicks, delayTicks, leaseUpTicks, netOperatingIncome, capRate, value,
-      loan, equity, rate, debtServiceCoverage, irr, equityMultiple
-    }
-  }>
-  admitted: number
-  completed: number
-  cancelled: number
-  deferredForContractors: number
-  refusedFinancing: number
-  refusedEquity: number
+    awardId: string; // the developer award; its commitment keeps this id across saves
+    buildingId: string; // the building id the award was made for
+    developerId: string;
+    lenderId:
+      "lender:community_bank" | "lender:regional_bank" | "lender:pension_fund";
+    contractorId:
+      | "contractor:corner_builders"
+      | "contractor:metro_construction"
+      | "contractor:heavy_works";
+    crews: number; // 1..the contractor's crews
+    startTick: number;
+    completionTick: number; // start plus the schedule, delay included
+    escalation: number; // boom cost escalation, 0..0.3
+    proForma: {
+      // dollars, finite
+      landAcquisition;
+      demolition;
+      hardCost;
+      sitePreparation;
+      softCost;
+      fees;
+      interestCarry;
+      totalCost;
+      scheduleTicks;
+      delayTicks;
+      leaseUpTicks;
+      netOperatingIncome;
+      capRate;
+      value;
+      loan;
+      equity;
+      rate;
+      debtServiceCoverage;
+      irr;
+      equityMultiple;
+    };
+  }>;
+  admitted: number;
+  completed: number;
+  cancelled: number;
+  deferredForContractors: number;
+  refusedFinancing: number;
+  refusedEquity: number;
 }
 ```
 
@@ -759,6 +802,7 @@ developmentFinance: {
   - Heavy works: 8 crews, 7% markup.
 
   Crews are busy until the project's completion tick. When no contractor has room, the attempt is counted as deferred for contractors, the award is cancelled and the developer recovers its capital in full; the site stays open to a later bid.
+
 - **Construction booms.** Above 60% city-wide crew use, labor and material costs escalate by up to 30% and the finance schedule stretches by up to half. The pro forma's `scheduleTicks` is `constructionTicks + delayTicks`, and its completion tick remains the immutable commitment finish plus `delayTicks`. For newly admitted delayed awards, the same `delayTicks` extends the physical prefab completion recorded in the inherited building record, and the existing commitment `releaseTick` holds equity until stabilization after the later of those two dates. Zero-delay awards and already-saved in-flight dates keep their previous behavior. Existing fields still carry their original meanings; no migration or new save version is needed.
 - **Lenders (7R.7).** The cheapest lender that accepts makes the construction loan:
   - Pension fund: 75% loan-to-cost, 1.2× minimum coverage, 1.8% spread, $8M exposure;
@@ -766,6 +810,7 @@ developmentFinance: {
   - Community bank: 65%, 1.3×, 3%, $1.5M.
 
   The loan is the developer's leverage cut to the lender's loan-to-cost limit. Coverage is net operating income over 25-year amortizing debt service. Exposure counts open loans until the developer's commitment is released.
+
 - **Equity.** Any equity above what the developer set aside at award must fit within its free capital. If it does not, the lender may make a stretch loan up to its own loan-to-cost limit, still subject to coverage. If that is not enough, the project is refused.
 - **Pro forma (7R.6).** The pro forma covers:
   - land acquisition and demolition (with relocation);
@@ -789,24 +834,24 @@ Save V16 is the mortgages (7R slice 3) format. It is the complete V15 envelope p
 ```ts
 mortgages: {
   loans: Array<{
-    loanId: string                              // mortgage:N, below nextLoan
-    buildingId: string                          // the building the financed home is in
-    band: 'lower' | 'middle' | 'upper'          // the borrowing household's income band
-    principal: number                           // cents, >= 1
-    balance: number                             // cents, 1..principal
-    rate: number                                // annual rate, integer x1,000,000
-    payment: number                             // level monthly payment, cents
-    originatedTick: number
-    monthsPaid: number
-  }>
-  nextLoan: number
-  originated: number
-  originatedVolume: number                      // cents
-  cashPurchases: number
-  rejectedApplications: Record<'lower' | 'middle' | 'upper', number>
-  interestPaid: number                          // cents
-  principalRepaid: number                       // cents
-  prepaid: number
+    loanId: string; // mortgage:N, below nextLoan
+    buildingId: string; // the building the financed home is in
+    band: "lower" | "middle" | "upper"; // the borrowing household's income band
+    principal: number; // cents, >= 1
+    balance: number; // cents, 1..principal
+    rate: number; // annual rate, integer x1,000,000
+    payment: number; // level monthly payment, cents
+    originatedTick: number;
+    monthsPaid: number;
+  }>;
+  nextLoan: number;
+  originated: number;
+  originatedVolume: number; // cents
+  cashPurchases: number;
+  rejectedApplications: Record<"lower" | "middle" | "upper", number>;
+  interestPaid: number; // cents
+  principalRepaid: number; // cents
+  prepaid: number;
 }
 ```
 
@@ -832,26 +877,27 @@ Save V15 is the property-markets (7R slice 2) format. It is the complete V14 env
 ```ts
 propertyMarkets: {
   listings: Array<{
-    buildingId: string                          // a residential building
-    rentPremium: number                         // integer, x10000; 6000..18000 (0.6..1.8 of appraised rent)
-    pricePremium: number                        // integer, x10000; same bounds, on the asking price
-    rented: number                              // rented units at the last market cycle
-    owned: number                               // owner-occupied units at the last market cycle
-    leases: number                              // leases signed since first listed
-    sales: number                               // homes sold since first listed
-  }>
-  comparables: Array<{                          // the last 48 home sales, oldest first
-    tick: number
-    buildingId: string
-    units: number
-    pricePerUnit: number                        // cents
-    appraisalPerUnit: number                    // cents
-  }>
-  priceIndex: number                            // integer, x10000; 6000..16000
-  leasesSigned: number
-  homesSold: number
-  rentCollected: number                         // cents, of all landlords since ECO-08
-  saleVolume: number                            // cents
+    buildingId: string; // a residential building
+    rentPremium: number; // integer, x10000; 6000..18000 (0.6..1.8 of appraised rent)
+    pricePremium: number; // integer, x10000; same bounds, on the asking price
+    rented: number; // rented units at the last market cycle
+    owned: number; // owner-occupied units at the last market cycle
+    leases: number; // leases signed since first listed
+    sales: number; // homes sold since first listed
+  }>;
+  comparables: Array<{
+    // the last 48 home sales, oldest first
+    tick: number;
+    buildingId: string;
+    units: number;
+    pricePerUnit: number; // cents
+    appraisalPerUnit: number; // cents
+  }>;
+  priceIndex: number; // integer, x10000; 6000..16000
+  leasesSigned: number;
+  homesSold: number;
+  rentCollected: number; // cents, of all landlords since ECO-08
+  saleVolume: number; // cents
 }
 ```
 
@@ -861,6 +907,7 @@ propertyMarkets: {
   - in between it holds.
 
   The posted rent is the appraised rent times the premium, and it is what households see when choosing housing. Rented units pay one posted rent each cycle, from `households` to the owner in the ledger; the owner's debt is repaid first. New leases are the increase in rented units.
+
 - **For-sale market (7R.4).** Homes that become owner-occupied were sold. The asking price is the appraisal times the price index and the building's price premium. The buyer's offer is discounted by a quarter of the share of homes still listed, and never falls below 90% of asking, the seller's reservation price. A sale is recorded only when its proceeds actually move to a registered owner: the comparable, the sale counters and the returned mortgage sale all sit inside that collection, as with rent, so an ownerless building's increase feeds none of them.
 - **Price index.** The median sale-to-appraisal ratio of the comparables. With fewer than eight comparables it is blended toward 1 in proportion, and it is bounded to 0.6–1.6.
 - **Ledger.** `realEstate.balances` gains a `households` account. A V14 ledger without one reads it as zero.
@@ -877,18 +924,24 @@ Save V14 is the Real Estate Capitalism (7R) owners format. It is the complete V1
 ```ts
 realEstate: {
   owners: Array<{
-    ownerId: string                             // a parcel holder or a party to a property transaction
-    kind: 'household' | 'landlord' | 'developer' | 'firm' | 'institutional' | 'government'
-    cash: number                                // integer cents
-    debt: number                                // integer cents owed to lenders, >= 0
-    purchases: number
-    sales: number
-  }>
-  balances: Record<'lenders' | 'municipal' | 'region' | 'households', number>  // integer cents; households since V15
-  lastPostedTransaction: number                 // sequence of the last property:tx:N posted to the ledger
-  transfers: number
-  transferVolume: number                        // cents
-  transferTaxes: number                         // cents
+    ownerId: string; // a parcel holder or a party to a property transaction
+    kind:
+      | "household"
+      | "landlord"
+      | "developer"
+      | "firm"
+      | "institutional"
+      | "government";
+    cash: number; // integer cents
+    debt: number; // integer cents owed to lenders, >= 0
+    purchases: number;
+    sales: number;
+  }>;
+  balances: Record<"lenders" | "municipal" | "region" | "households", number>; // integer cents; households since V15
+  lastPostedTransaction: number; // sequence of the last property:tx:N posted to the ledger
+  transfers: number;
+  transferVolume: number; // cents
+  transferTaxes: number; // cents
 }
 ```
 
@@ -905,6 +958,7 @@ realEstate: {
   - the seller repays its debt from the proceeds.
 
   Amounts are integer cents, and owner cash plus the named balances always sum to zero. A transaction rolled back by a rejected mutation never posts.
+
 - **Units.** Housing units are derived and not saved. A building holds its resident capacity ÷ 2.5 units. Each unit is in exactly one state:
   - owner-occupied or rented, if it houses anyone;
   - listed for rent or for sale, by the building's tenure mix;
@@ -923,19 +977,38 @@ Save V13 is the Economy 2.0 (6R) format. It is the complete V12 envelope plus on
 ```ts
 firmAccounts: {
   accounts: Array<{
-    firmId: string                              // an operating or distressed firm
-    sector: SectorId                            // one of the sectors its V7 archetype supports
-    cash: number                                // integer cents; may not stay negative after a settlement
-    debt: number                                // integer cents owed to lenders, >= 0
-    last: Record<'revenue'|'inputs'|'payroll'|'rent'|'utilities'|'logistics'|'taxes'|'interest'|'capex', number>  // last cycle, cents
-    cumulativeRevenue: number
-    cumulativeProfit: number
-    cycles: number                              // lifecycle cycles settled
-  }>
-  balances: Record<'households'|'landlords'|'utilities'|'lenders'|'municipal'|'region', number>  // integer cents
-  flows: Record<StatementLine, number>          // cumulative cents posted per statement line
-  writtenOff: number                            // debt written off when insolvent or closed firms were wound up
-  insolvencies: number
+    firmId: string; // an operating or distressed firm
+    sector: SectorId; // one of the sectors its V7 archetype supports
+    cash: number; // integer cents; may not stay negative after a settlement
+    debt: number; // integer cents owed to lenders, >= 0
+    last: Record<
+      | "revenue"
+      | "inputs"
+      | "payroll"
+      | "rent"
+      | "utilities"
+      | "logistics"
+      | "taxes"
+      | "interest"
+      | "capex",
+      number
+    >; // last cycle, cents
+    cumulativeRevenue: number;
+    cumulativeProfit: number;
+    cycles: number; // lifecycle cycles settled
+  }>;
+  balances: Record<
+    | "households"
+    | "landlords"
+    | "utilities"
+    | "lenders"
+    | "municipal"
+    | "region",
+    number
+  >; // integer cents
+  flows: Record<StatementLine, number>; // cumulative cents posted per statement line
+  writtenOff: number; // debt written off when insolvent or closed firms were wound up
+  insolvencies: number;
 }
 ```
 
@@ -956,31 +1029,39 @@ Loading V12 or older opens an account for every active firm in a sector its arch
 
 ```ts
 transitFleet: {
-  contractCapacity: number                      // units the regional contract operator lends (6, or more after migration)
-  nextDepotId: number
-  nextUnitId: number
-  depots: Array<{ id, type: 'bus_depot' | 'rail_yard', x, y }>
+  contractCapacity: number; // units the regional contract operator lends (6, or more after migration)
+  nextDepotId: number;
+  nextUnitId: number;
+  depots: Array<{ id; type: "bus_depot" | "rail_yard"; x; y }>;
   units: Array<{
-    id: string
-    depotId: string                             // a placed depot, or 'depot:regional' for a contract unit
-    lineId: string
-    mode: TransitMode
-    condition: number                           // 0..100; wears 0.02 per tick in service
-    state: 'ready' | 'in_service' | 'awaiting_bay' | 'maintenance'
-    remainingTicks: number                      // maintenance ticks left
-    vehicleId: string | null                    // the running vehicle, exactly when in service
-    serviceStartTick: number
-  }>
-  runs: Array<{ vehicleId, unitId, lineId, slotTick, departedTick }>  // the timetable slot each running vehicle serves
+    id: string;
+    depotId: string; // a placed depot, or 'depot:regional' for a contract unit
+    lineId: string;
+    mode: TransitMode;
+    condition: number; // 0..100; wears 0.02 per tick in service
+    state: "ready" | "in_service" | "awaiting_bay" | "maintenance";
+    remainingTicks: number; // maintenance ticks left
+    vehicleId: string | null; // the running vehicle, exactly when in service
+    serviceStartTick: number;
+  }>;
+  runs: Array<{ vehicleId; unitId; lineId; slotTick; departedTick }>; // the timetable slot each running vehicle serves
   schedules: Array<{
-    lineId: string
-    pendingSlots: number[]                      // timetable slots still waiting for a free unit
-    scheduledRuns, missedSlots, lateDepartures, departureLatenessTicks, unitShortTicks: number
-    arrivals, onTimeArrivals, arrivalLatenessTicks, bunchedArrivals, holdTicks: number
-    leftBehindWeight: number                    // passengers a full vehicle could not board
-    unitShortfall: number                       // units the line wants but no depot or contract can store
-  }>
-  lastArrivals: Array<{ key: 'lineId|direction|stopIndex', tick }>  // headway reference for bunching and holding
+    lineId: string;
+    pendingSlots: number[]; // timetable slots still waiting for a free unit
+    scheduledRuns;
+    missedSlots;
+    lateDepartures;
+    departureLatenessTicks;
+    unitShortTicks: number;
+    arrivals;
+    onTimeArrivals;
+    arrivalLatenessTicks;
+    bunchedArrivals;
+    holdTicks: number;
+    leftBehindWeight: number; // passengers a full vehicle could not board
+    unitShortfall: number; // units the line wants but no depot or contract can store
+  }>;
+  lastArrivals: Array<{ key: "lineId|direction|stopIndex"; tick }>; // headway reference for bunching and holding
 }
 ```
 
@@ -1040,10 +1121,10 @@ Save V10 is the Transportation Engine 2.0 (3R) format. It is the complete V9 Urb
 
 ```ts
 transportation3R: {
-  intersections: IntersectionControlSnapshot   // per-junction control overrides and signal/queue state
-  dynamicRouting: DynamicRoutingSnapshot       // cost epoch + per-carriageway travel/congestion/incident/blocked state
-  incidents: TransportationIncidentSnapshot    // current tick + crash/closure/hazard incidents
-  parking: ParkingAuthoritySnapshot            // facilities + reservations (optional releaseTick per parked vehicle)
+  intersections: IntersectionControlSnapshot; // per-junction control overrides and signal/queue state
+  dynamicRouting: DynamicRoutingSnapshot; // cost epoch + per-carriageway travel/congestion/incident/blocked state
+  incidents: TransportationIncidentSnapshot; // current tick + crash/closure/hazard incidents
+  parking: ParkingAuthoritySnapshot; // facilities + reservations (optional releaseTick per parked vehicle)
 }
 ```
 

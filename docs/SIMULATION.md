@@ -52,7 +52,7 @@ Who works where is found at each shift of 50 ticks, by skill and by how long the
 
 ### A day of traffic
 
-Every ten ticks, a tenth of the homes sends out trips, to the job, the school or the shops that these people really have. They choose between walking, cycling, public transport and driving by time and money. Cars wait at junctions, queue where the next street is full, and need a place to park. How journeys went decides what a place is worth. See [Journeys](TRN08_JOURNEYS.md).
+Every second tick, a fiftieth of the homes sends out trips, so that each home does once in 100 ticks, to the job, the school or the shops that these people really have. They choose between walking, cycling, public transport and driving by time and money. Cars wait at junctions, queue where the next street is full, and need a place to park. How journeys went decides what a place is worth. See [Journeys](TRN08_JOURNEYS.md).
 
 ### Services
 

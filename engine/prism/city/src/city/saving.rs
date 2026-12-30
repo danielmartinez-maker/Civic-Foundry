@@ -284,6 +284,10 @@ impl City {
             areas: self.areas.saved(),
             mods: self.definitions.mods().to_vec(),
             funerals: self.funerals.saved(self.world.terrain().grid.width),
+            school_runs: self.known_school_runs().map(|runs| {
+                let width = self.world.terrain().grid.width;
+                crate::school_runs::saved(&runs, width)
+            }),
             utility_condition: Some(utilities.condition).filter(|it| !it.is_empty()),
             water_supply: utilities.stored_water.map(|levels| {
                 let level = |SavedLevel { facility_id, units }| StoredWater {
