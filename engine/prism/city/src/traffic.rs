@@ -20,7 +20,7 @@ const RECENT_OUTCOMES: usize = 128;
 /// Vehicles wait their turn where more streets than this leave.
 pub(crate) const STREETS_WITHOUT_QUEUE: usize = 2;
 /// Each driver only looks for a better way every so many times that some do.
-const LOOKS_PER_TURN: u64 = 6;
+const LOOKS_PER_TURN: u64 = 30;
 const EPOCH_TICKS: u64 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1097,7 +1097,7 @@ mod tests {
         // One in so many looks is that of this driver.
         let mut looks = (0..LOOKS_PER_TURN).map(|look| divert(others.clone(), look));
         let turned_off = looks.position(|cells| cells != [0, 1, 2, 3, 4]);
-        assert_eq!(turned_off.map(|look| look as u64), Some(5));
+        assert_eq!(turned_off.map(|look| look as u64), Some(LOOKS_PER_TURN - 1));
         let cells = divert(others.clone(), 0);
         assert_eq!((cells[1], cells.last()), (1, Some(&4)));
         assert!(!cells.windows(2).any(|cells| cells == [2, 3]));

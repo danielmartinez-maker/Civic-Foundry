@@ -98,9 +98,24 @@ Needs for services take about 225 ms instead of 410 with 40,000 people.
 
 These two times, unlike all others above, are from the optimized build that players use. The tests' build, in which the others were measured, takes 10 to 30% longer for slow ticks.
 
+## Smaller groups
+
+Homes left in 10 groups, one every ten ticks. Of the 500 ms that this took with 40,000 people, only about 50 did not depend on how many leave. So there are 50 groups now, one every second tick. Each home still sends out trips once in 100 ticks, and each driver looks for a better way as often as before.
+
+To choose schools took a third of what was left, as each group did that anew for all pupils of the city. Now everyone goes to the school that was found for them when services were measured, until that is done again ten ticks later. Saves keep it in the optional `schoolRuns`.
+
+|                             | Before | After  |
+| --------------------------- | ------ | ------ |
+| 40,000 people: such a tick  | 502 ms | 153 ms |
+| 40,000 people: mean of all  | 129 ms | 153 ms |
+| 10,000 people: slowest tick | 340 ms | 235 ms |
+| 10,000 people: with a job   | 2,200  | 2,145  |
+
+The mean grows, as where all cars go is foreseen five times as often. Times for 40,000 people are from the optimized build, after old cars were taken off the streets; the others are from the build of the tests, as means of four parts of 2,000 ticks.
+
 ## What is left
 
-The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes.
+The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes. Since then they do so in smaller parts, see [Smaller groups](#smaller-groups).
 Where the time goes in a tick with journeys, in one run of 100 ticks with about 48,000 cars. Such a tick took about 1,000 ms:
 
 | Part                             | Time   | Several threads                      |

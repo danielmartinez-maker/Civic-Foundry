@@ -127,6 +127,7 @@ pub mod road_groups;
 pub mod roads;
 pub mod routes;
 pub mod routing;
+mod school_runs;
 pub mod seasons;
 pub mod service_demand;
 pub mod service_reports;

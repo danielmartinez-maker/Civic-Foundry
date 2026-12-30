@@ -9,6 +9,7 @@ use prism_world::js_math::clamp01;
 use serde::Serialize;
 
 use crate::network::Network;
+use crate::school_runs::SchoolRun;
 use crate::service_demand::{Needs, Site};
 use crate::services::{DEPARTMENTS, Department, Service, ServiceKind, Services};
 
@@ -328,9 +329,6 @@ pub fn access(
 
 /// Pupils by the cell of their school. Those without any may be missing.
 pub(crate) type Classes = HashMap<usize, f64>;
-
-/// How many pupils of a home go to a school. The cells of both come first.
-pub(crate) type SchoolRun = (usize, usize, f64);
 
 /// Which pupils go to which school.
 #[derive(Clone, Debug, PartialEq)]

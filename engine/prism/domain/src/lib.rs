@@ -75,6 +75,7 @@ pub mod rescue;
 pub mod research;
 pub mod reserve_fund;
 pub mod reversals;
+pub mod school_runs;
 pub mod sewage_charges;
 pub mod shelters;
 pub mod soil;
