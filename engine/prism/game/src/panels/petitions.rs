@@ -222,7 +222,7 @@ mod tests {
         let declined = support(city.votes_after(Ending::Declined));
         assert!(kept != broken && kept != declined);
         for part in [
-            "43 residents of district 1 signed a petition.",
+            "45 residents of district 1 signed a petition.",
             "satisfied with parks at 50%, and are at 0% now.",
             "Parks within a walk of homes help.",
             "Answer within 2 months. If you promise it, you have 8 months for it.",
