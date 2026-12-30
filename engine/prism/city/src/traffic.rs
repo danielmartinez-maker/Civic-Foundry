@@ -38,11 +38,11 @@ impl Purpose {
         }
     }
 
-    /// Trips that take this long are of no use.
+    /// Trips that take this long, with the time at junctions, are of no use.
     pub(crate) fn longest_ticks(self) -> f64 {
         match self {
-            Self::Commute => 240.0,
-            Self::Shopping => 180.0,
+            Self::Commute => 360.0,
+            Self::Shopping => 270.0,
         }
     }
 }

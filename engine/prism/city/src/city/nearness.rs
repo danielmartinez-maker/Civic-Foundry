@@ -171,16 +171,20 @@ mod tests {
         let city = played(400);
         let leisure = city.leisure();
         let usual = leisure.nearness;
+        let everywhere = city.person_accessibility();
         assert!(usual.jobs.is_some() && usual.people.is_some(), "{usual:?}");
         for zone in [ZoneKind::Residential, ZoneKind::Commercial] {
             let lots = city.plots.lots().iter().copied();
             let lots = lots.map(|lot| Lot { zone, ..lot });
             let mut lots: Vec<_> = lots
-                .map(|lot| (city.way_there(&lot, 0.5, &usual), lot))
+                .map(|lot| (city.way_there(&lot, everywhere, &usual), lot))
                 .collect();
             lots.sort_by(|a, b| a.0.total_cmp(&b.0));
             let [(far, there), (near, here)] = [lots[0], lots[lots.len() - 1]];
-            assert!(far < 0.5 && near > 0.5, "{zone:?} {far} {near}");
+            assert!(
+                far < everywhere && near > everywhere,
+                "{zone:?} {far} {near}"
+            );
             let prices = city.land_prices(0.5);
             let [far, near] = [there, here].map(|lot| {
                 let mut conditions = city.lot_conditions(&lot, 0.5, &leisure);

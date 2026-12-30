@@ -300,7 +300,12 @@ mod tests {
         aided.assist_renters(Help::Full);
         aided.rehome(aided.person_accessibility());
         let after = owed(&aided);
-        assert!(after.1 < before.1 / 2.0, "{before:?} {after:?}");
+        // As many as there are homes for find one, and take what they owe with them.
+        let evicted = |city: &City| city.households().evicted(Band::Lower);
+        assert!(evicted(&aided) < evicted(&city));
+        let (gone, come) = (before.1 - after.1, after.0 - before.0);
+        assert!(gone > 100_000.0, "{before:?} {after:?}");
+        assert!((come / gone - 1.0).abs() < 0.01, "{before:?} {after:?}");
         let (before, after) = (before.0 + before.1, after.0 + after.1);
         assert!((after / before - 1.0).abs() < 0.01, "{before} {after}");
     }

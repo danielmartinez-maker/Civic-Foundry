@@ -575,6 +575,11 @@ impl Travel {
         &mut self.reached
     }
 
+    #[cfg(test)]
+    pub(crate) fn forget_decisions(&mut self) {
+        self.decisions.clear();
+    }
+
     pub fn journeys(&self) -> &VecDeque<StreetJourney> {
         &self.journeys
     }
@@ -975,6 +980,7 @@ impl Travel {
                 + (price + fuel + tolls) * segment.money_weight;
             Some((Way::Car, cost, 0.0))
         };
+        let longest = trip.purpose.longest_ticks();
         let choices = segments.iter().map(|segment| {
             let all = [
                 walk(segment),
@@ -987,6 +993,8 @@ impl Travel {
                 .flatten()
                 .map(|(way, cost, wait)| Choice { way, cost, wait })
                 .collect();
+            // Nobody leaves for what is too far away to be of use.
+            choices.retain(|it| it.cost < longest);
             choices.sort_by(|a, b| a.cost.total_cmp(&b.cost).then(a.way.cmp(&b.way)));
             choices
         });
@@ -1057,7 +1065,8 @@ fn find_ways(
             let ends = ends.map(|&way| network.carriageways()[way].to);
             Route {
                 junctions: std::iter::once(start).chain(ends).collect(),
-                cost: network.cost_along(&carriageways, scene.car_costs),
+                // With the queues at junctions, as far as anybody can foresee them.
+                cost: scene.planner.follow(from, &carriageways, mover).ticks,
                 carriageways,
             }
         })

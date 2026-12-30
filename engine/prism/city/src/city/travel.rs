@@ -300,6 +300,8 @@ impl City {
 mod tests {
     use std::collections::BTreeSet;
 
+    use prism_domain::travel::TravelMode;
+
     use super::*;
     use crate::traffic::{Purpose, Traffic};
 
@@ -428,6 +430,46 @@ mod tests {
         let [free, usual, dear] = shares;
         assert!(free > usual && usual > dear, "{free} {usual} {dear}");
         assert!(dear > 0.0, "some need their cars");
+    }
+
+    #[test]
+    fn drivers_expect_to_wait_as_long_as_they_do() {
+        let mut city = City::living().ok().unwrap();
+        let (mut expected, mut drivers) = (0.0, 0.0);
+        let (mut took, mut arrived) = (0.0, 0.0);
+        for _ in 0..2_000 {
+            let before = city.traffic.finished()[0];
+            city.travel.forget_decisions();
+            city.step().unwrap();
+            let decisions = city.saved_travel().choices.decisions.into_iter();
+            for it in decisions.filter(|it| it.mode == TravelMode::Car) {
+                expected += it.chosen_cost * it.traveler_weight;
+                drivers += it.traveler_weight;
+            }
+            let new = city.traffic.finished()[0] - before;
+            let outcomes: Vec<_> = city.traffic.outcomes().collect();
+            for it in outcomes.iter().rev().take(new as usize) {
+                took += it.weighted_ticks();
+                arrived += it.weight;
+            }
+        }
+        assert!(arrived > 100.0);
+        let (expected, took) = (expected / drivers, took / arrived);
+        assert!((expected / took - 1.0).abs() < 0.2, "{expected} {took}");
+    }
+
+    #[test]
+    fn nobody_leaves_for_what_is_too_far_away() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..1_000 {
+            city.step().unwrap();
+        }
+        let decisions = city.saved_travel().choices.decisions;
+        assert!(!decisions.is_empty());
+        for it in decisions.iter().filter(|it| it.mode != TravelMode::Unmet) {
+            let longest = Purpose::from(it.purpose).longest_ticks();
+            assert!(it.chosen_cost < longest, "{it:?}");
+        }
     }
 
     #[test]
