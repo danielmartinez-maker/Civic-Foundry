@@ -182,6 +182,7 @@ Current milestone status:
 - Services: **cemeteries and crematoriums** — hearses fetch those who died. Who waits too long makes the people of that building ill. See [Cemeteries and hearses](docs/CIV06_FUNERALS.md).
 - Economy: **prices and wages that move** — what is scarce gets dearer, wages rise where workers lack, and every cent that households pay is a cent that someone gets. See [Prices, wages and the money of households](docs/ECO08_PRICES.md).
 - Economy: **offices and shared customers** — offices need people with good schooling, shops share the customers there are, and demand follows the jobs that are missing. See [Offices, customers and jobs that are missing](docs/ECO08_OFFICES.md).
+- Zones: **homes above shops** — a mixed-use zone for buildings where people live above a shop or an office. See [Homes above shops](docs/ECO08_MIXED_USE.md).
 - Water: **pipes, sewers and dirty ground** — pipes carry only so much, and sewage that overflows makes the ground dirty and runs into rivers. See [Pipes, sewers and dirty ground](docs/UTL11_PIPES.md).
 - Land: **noise, neighbors and sales nearby** — loud streets and abandoned buildings make land cheaper, and it follows what people paid for homes. See [Noise, neighbors and sales nearby](docs/URB06_SURROUNDINGS.md).
 - Visitors: **advertising for the city** — people outside hear what the city is known for, and more of them come. See [Advertising](docs/IDN03_ADVERTISING.md).

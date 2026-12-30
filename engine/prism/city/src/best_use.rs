@@ -66,7 +66,10 @@ pub fn rent_per_m2(typology: &Typology) -> f64 {
 pub fn usual_rent(wanted: Use) -> Option<f64> {
     static RENTS: LazyLock<HashMap<Use, f64>> = LazyLock::new(|| {
         let mut totals: HashMap<Use, (f64, f64)> = HashMap::new();
-        for typology in TYPOLOGIES.iter().filter(|it| it.definition.is_some()) {
+        for typology in TYPOLOGIES
+            .iter()
+            .filter(|it| it.definition.is_some_and(|kind| !kind.is_mixed()))
+        {
             let (sum, count) = totals.entry(typology.primary_use).or_default();
             *sum += rent_per_m2(typology);
             *count += 1.0;

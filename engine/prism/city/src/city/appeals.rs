@@ -38,7 +38,7 @@ impl City {
             self.profit_tax.rate().share(),
             f64::max(rates.commercial, rates.industrial),
             1.0 - clamp01(
-                self.supplied_to(|zone| zone != ZoneKind::Residential)
+                self.supplied_to(|kind| kind.zone != ZoneKind::Residential)
                     .least(),
             ),
         ]

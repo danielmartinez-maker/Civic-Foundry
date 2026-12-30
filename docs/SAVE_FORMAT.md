@@ -224,7 +224,7 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 
 <a id="apartments"></a>
 
-**Apartments.** A zoned cell has `isDense: true` if apartments can be built there, and its parcel the district `R5`. It is absent otherwise. With a `zone` other than `residential`, it makes a save invalid. See [Apartments](URB06_APARTMENTS.md).
+**Apartments.** A zoned cell has `isDense: true` if apartments can be built there, and its parcel the district `R5`. It is absent otherwise. With the `zone` `commercial`, it stands for [homes above shops](ECO08_MIXED_USE.md) and the district `MU4`. With `industrial`, it makes a save invalid. See [Apartments](URB06_APARTMENTS.md).
 
 <a id="laboratory"></a>
 

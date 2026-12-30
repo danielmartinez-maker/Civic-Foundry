@@ -159,11 +159,11 @@ mod tests {
     }
 
     #[test]
-    fn saves_with_dense_shops_are_refused() {
+    fn saves_with_dense_factories_are_refused() {
         let mut save = living().saved();
         let mut zones = save.city.zoning.cells.iter_mut();
-        let shop = zones.find(|it| ZoneKind::from(it.zone) != ZoneKind::Residential);
-        shop.unwrap().is_dense = true;
+        let factory = zones.find(|it| ZoneKind::from(it.zone) == ZoneKind::Industrial);
+        factory.unwrap().is_dense = true;
         let bytes = serde_json::to_vec(&save).unwrap();
         let refusal = City::load(&bytes).err();
         assert!(matches!(refusal, Some(CityError::Zones)), "{refusal:?}");

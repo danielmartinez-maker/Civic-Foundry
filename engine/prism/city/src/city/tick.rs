@@ -201,8 +201,10 @@ impl City {
     /// Bulldozes a cell between two ticks, as `clear`. Those who lose their home look for
     /// another at once.
     pub(super) fn do_tear_down(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
+        let building = self.buildings.on_lots().get(&cell);
+        let had_homes = building.is_some_and(|it| it.definition.has_homes());
         let cleared = self.clear(cell)?;
-        if cleared == Cleared::Building(ZoneKind::Residential) {
+        if had_homes && matches!(cleared, Cleared::Building(_)) {
             self.rehome(self.person_accessibility());
             self.review_homes(self.person_accessibility());
         }
@@ -253,7 +255,7 @@ impl City {
         let rates = self.taxes.rates();
         EconomyInput {
             utility_ratio: self
-                .supplied_to(|zone| zone != ZoneKind::Residential)
+                .supplied_to(|kind| kind.zone != ZoneKind::Residential)
                 .least(),
             service_ratio: self.service_quality(ZoneKind::Residential),
             attendance: self.attendance(),

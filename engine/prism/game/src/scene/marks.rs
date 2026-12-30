@@ -335,6 +335,7 @@ pub fn zone_paint(zone: Zoning) -> Paint {
         Zoning::Residential => 0x53_b566,
         Zoning::Apartments => 0x1f_8a4c,
         Zoning::Commercial => 0x49_87d7,
+        Zoning::Mixed => 0x8a_6fd1,
         Zoning::Industrial => 0xcc_9946,
     };
     see_through(color, 0.28)

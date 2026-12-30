@@ -5,7 +5,7 @@ use prism_domain::economy::{
 };
 use prism_world::js_math::clamp01;
 
-use crate::building_types::Intensity;
+use crate::building_types::{Definition, Intensity};
 use crate::economy::accounts::Account;
 use crate::economy::clusters::PULL;
 use crate::economy::names::Number;
@@ -352,16 +352,17 @@ fn hash(text: &str, start: u32) -> u32 {
 const HASH_START: u32 = 2_166_136_261;
 
 /// The kind of firm that starts in a building. Large ones for shops are offices, and some of
-/// the others have one, too.
-pub fn kind_for(building_id: &str, zone: FirmZone, size: Intensity, seed: u32) -> FirmKind {
+/// the others have one, too. Below homes there are no warehouses.
+pub fn kind_for(building_id: &str, building: &Definition, seed: u32) -> FirmKind {
     use FirmKind::{
         AssemblyManufacturing, LightManufacturing, Office, RetailLocal, WholesaleLogistics,
     };
-    let choices: &[FirmKind] = match (zone, size) {
-        (FirmZone::Commercial, Intensity::Low) => &[RetailLocal, WholesaleLogistics],
-        (FirmZone::Commercial, Intensity::Medium) => &[RetailLocal, WholesaleLogistics, Office],
-        (FirmZone::Commercial, Intensity::High) => &[Office],
-        (FirmZone::Industrial, _) => &[LightManufacturing, AssemblyManufacturing],
+    let choices: &[FirmKind] = match (building.zone, building.intensity) {
+        _ if building.is_mixed() => &[RetailLocal, Office],
+        (ZoneKind::Commercial, Intensity::Low) => &[RetailLocal, WholesaleLogistics],
+        (ZoneKind::Commercial, Intensity::Medium) => &[RetailLocal, WholesaleLogistics, Office],
+        (ZoneKind::Commercial, Intensity::High) => &[Office],
+        _ => &[LightManufacturing, AssemblyManufacturing],
     };
     choices[hash(building_id, HASH_START ^ seed) as usize % choices.len()]
 }
@@ -563,19 +564,20 @@ mod tests {
 
     #[test]
     fn large_buildings_have_offices() {
-        let kinds = |size| {
+        let kinds = |id| {
+            let building = Definition::by_id(id).unwrap();
             let names = (0..60).map(|it| format!("building:{it}"));
-            let kinds = names.map(|name| kind_for(&name, FirmZone::Commercial, size, 7));
+            let kinds = names.map(|name| kind_for(&name, building, 7));
             kinds.collect::<Vec<_>>()
         };
         assert!(
-            kinds(Intensity::High)
+            kinds("commercial_office")
                 .iter()
                 .all(|it| *it == FirmKind::Office)
         );
-        let some = kinds(Intensity::Medium);
+        let some = kinds("commercial_block");
         assert!(some.contains(&FirmKind::Office) && some.contains(&FirmKind::RetailLocal));
-        assert!(!kinds(Intensity::Low).contains(&FirmKind::Office));
+        assert!(!kinds("commercial_shop").contains(&FirmKind::Office));
     }
 
     #[test]

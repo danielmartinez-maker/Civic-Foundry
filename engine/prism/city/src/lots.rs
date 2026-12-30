@@ -14,6 +14,7 @@ use prism_domain::error::P2AError;
 use prism_domain::js_math::round;
 use prism_world::drainage::Grid;
 
+use crate::building_types::Definition;
 use crate::economy::names::Place;
 use crate::zones::{ZoneKind, Zoning};
 
@@ -24,10 +25,26 @@ const TOLERANCE: f64 = 1e-6;
 pub struct Lot {
     pub cell: usize,
     pub zone: ZoneKind,
-    /// Whether the city wants large buildings there.
+    /// Whether the city wants apartments there, or homes above shops.
     pub is_dense: bool,
     /// The road cell that the lot faces.
     pub road: usize,
+}
+
+impl Lot {
+    /// Whether it is for homes above shops and offices.
+    pub fn is_mixed(&self) -> bool {
+        self.is_dense && self.zone == ZoneKind::Commercial
+    }
+
+    pub fn has_homes(&self) -> bool {
+        self.zone == ZoneKind::Residential || self.is_mixed()
+    }
+
+    /// Whether such a building is of the sort that the zone is for.
+    pub fn takes(&self, kind: &Definition) -> bool {
+        kind.zone == self.zone && kind.is_mixed() == self.is_mixed()
+    }
 }
 
 pub fn lot_id(cell: usize, map_width: usize) -> String {

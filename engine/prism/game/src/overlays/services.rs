@@ -5,7 +5,6 @@ use std::collections::BTreeSet;
 use prism_city::city::City;
 use prism_city::service_reports::LandfillReadiness;
 use prism_city::waste_sites::LANDFILL_VOLUME;
-use prism_city::zones::ZoneKind;
 
 use super::{Mark, Overlay, Place, known_share};
 use crate::numbers::{fixed, plain, whole};
@@ -119,9 +118,7 @@ fn parks(city: &City) -> Overlay {
         };
     }
     let sites = city.sites();
-    let homes = sites
-        .iter()
-        .filter(|it| it.definition.zone == ZoneKind::Residential);
+    let homes = sites.iter().filter(|it| it.definition.has_homes());
     let homes = homes.map(|it| Mark::share(it.cell, access.worth_at(city.streets(), it.cell)));
     let parks = access.list().iter().map(|park| {
         let room = park.kind.definition().capacity;

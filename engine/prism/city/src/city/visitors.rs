@@ -81,7 +81,7 @@ impl City {
             heritage: self.heritage.sights(),
             culture: self.culture_sights(),
             comfort: clamp01(
-                self.supplied_to(|zone| zone == ZoneKind::Commercial)
+                self.supplied_to(|kind| kind.zone == ZoneKind::Commercial)
                     .least(),
             ) * clamp01(self.person_accessibility()),
             room_tax: self.hotels.room_tax(),

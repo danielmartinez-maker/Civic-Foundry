@@ -414,10 +414,12 @@ impl User {
         }
     }
 
-    /// Services come before homes, homes before shops, and shops before factories.
+    /// Services come before homes, homes before shops, and shops before factories. Homes above
+    /// shops are homes.
     pub fn rank(self) -> usize {
         match self {
             Self::Service(_) => 0,
+            Self::Building(definition) if definition.has_homes() => 1,
             Self::Building(definition) => match definition.zone {
                 ZoneKind::Residential => 1,
                 ZoneKind::Commercial => 2,

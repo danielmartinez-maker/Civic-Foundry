@@ -36,7 +36,7 @@ pub fn building(city: &City, cell: usize) -> Inspection {
     lines.extend(project::lines(city, cell));
     lines.extend(to_tear_down(city, cell));
     lines.extend(business::lines(city, cell));
-    if is_used && zone == ZoneKind::Residential {
+    if is_used && definition.has_homes() {
         lines.extend(homes::lines(city, cell, definition));
     }
     let (power, water) = city.supplied(cell);

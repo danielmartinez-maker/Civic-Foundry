@@ -6,7 +6,7 @@ The residential zone is for houses of up to two stories. With the new apartment 
 
 - Pick **Apartment zone** (key `;`) among the zones and draw it like the others.
 - It can also go over houses that stand already, and the residential zone over apartments. Nothing is torn down: that only changes what can be built there next. A parcel with a building keeps its outline, so the zone must cover all of it.
-- Under shops, factories and other buildings, zones stay as they are.
+- Under factories and other buildings, zones stay as they are. Over shops, only the [mixed-use zone](ECO08_MIXED_USE.md) can go.
 
 ## Rules
 

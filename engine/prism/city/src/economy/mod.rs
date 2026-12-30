@@ -803,15 +803,10 @@ impl Economy {
             if taken.contains(&site.cell) {
                 continue;
             }
-            let zone = match site.definition.zone {
-                ZoneKind::Industrial => FirmZone::Industrial,
-                _ => FirmZone::Commercial,
-            };
             let name = Address::new(site.cell, self.grid.width).building_id();
             let number = Number(self.next_firm);
             self.next_firm += 1;
-            let size = site.definition.intensity;
-            let kind = kind_for(&name, zone, size, self.seed as i64 as u32);
+            let kind = kind_for(&name, site.definition, self.seed as i64 as u32);
             let firm = Firm::forming(number, site.cell, kind, tick);
             self.firms.insert(number, firm);
         }

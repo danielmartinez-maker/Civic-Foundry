@@ -162,6 +162,7 @@ impl District {
             Zoning::Residential => "R2",
             Zoning::Apartments => "R5",
             Zoning::Commercial => "C6",
+            Zoning::Mixed => "MU4",
             Zoning::Industrial => "IND",
         };
         Self::by_id(id).expect("the district exists")
