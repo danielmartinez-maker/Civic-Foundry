@@ -151,6 +151,15 @@ impl City {
 
     /// A small town with people, shops, industry and a bus line, in the morning.
     pub fn living() -> Result<Self, BrokenScenario> {
+        Self::market_town(false)
+    }
+
+    /// Fictional 1954 service hearing. Four shift workers at the first stop still need a bus.
+    pub fn market_street_1954() -> Result<Self, BrokenScenario> {
+        Self::market_town(true)
+    }
+
+    fn market_town(charter: bool) -> Result<Self, BrokenScenario> {
         use UtilityKind::{Landfill, Power, Water};
         let mut city = Self::with_streets(LIVING_CITY_FUNDS)?;
         let utilities = [
@@ -196,10 +205,44 @@ impl City {
         let line = city.transit.create_line(TransitMode::Bus, "Market Street");
         let line = line.ok_or("no name for a line")?;
         city.do_set_line_stops(line, &stops)?;
-        let tick = city.tick;
-        city.transit.set_enabled(line, true, tick);
-        for _ in 0..LIVING_CITY_TICKS {
-            city.step()?;
+        if charter {
+            use crate::transit::{Cohort, Leg};
+            use prism_domain::transit::Direction;
+            city.papers.map.scenario_id = Some(crate::goals::MARKET_STREET_ID.to_owned());
+            city.papers.speed = 0.0;
+            let &[first, second, ..] = stops.as_slice() else {
+                return Err("the charter has no bus stops".into());
+            };
+            // This is opening demand, not a scripted arrival or a credit to the ledger.
+            // Passengers can abandon the queue under the usual timetable rules.
+            let destination = city
+                .stop_roads(city.transit.stops()[&second].cell)
+                .first()
+                .copied()
+                .ok_or("the shift workers' destination has no street")?;
+            let queued = city.transit.queue(Cohort {
+                name: "market-shift-workers".into(),
+                trip: "market-shift-trip".into(),
+                weight: 4.0,
+                leg: Leg {
+                    line,
+                    direction: Direction::Forward,
+                    boarding: first,
+                    alighting: second,
+                },
+                transfers: Vec::new(),
+                destination,
+                waiting_since: 0,
+                paid: None,
+            });
+            if !queued {
+                return Err("the charter's shift workers could not queue".into());
+            }
+        } else {
+            city.transit.set_enabled(line, true, city.tick);
+            for _ in 0..LIVING_CITY_TICKS {
+                city.step()?;
+            }
         }
         Ok(city)
     }

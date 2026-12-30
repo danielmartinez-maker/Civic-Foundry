@@ -1,0 +1,9 @@
+# Market Street, 1954
+
+A fictional council has suspended the four-stop Market Street bus before the morning shift. Start the charter from the opening menu. The populated town is paused and four shift workers are waiting at the first stop. Open **Transit**, select Market Street, check **Line running**, apply the service settings and start the clock. Players can change the timetable, fleet or fare, or build a replacement bus line.
+
+The council checks at ticks 50, 100, 150 and 200, including the last meeting. At a meeting, one enabled bus line serving at least three stops must have delivered at least four passenger equivalents to their destinations. Boarding a vehicle, waiting at a stop, adding more stops or dispatching an empty bus cannot meet the target. Deliveries on different lines do not add together. A replacement line can win on its own record. Waiting workers can abandon a queue under the ordinary transit rules; the existing travel system can generate new riders.
+
+**City → Goals** shows progress and the verdict. The first successful meeting permanently renews the charter. Otherwise, after tick 200 the charter expires. The city remains playable either way, and the verdict does not pay a cash reward or change ordinary milestones. This is an authored fictional start, not a reconstruction of a real city or a general-purpose scripting language.
+
+**Authority and compatibility.** Transit alone owns stops, service and delivered passenger weights. City goals read those values at month-end. The existing world origin identifies this scenario. Only a successful meeting adds optional `goals.marketStreetWonAt` to format 2; it must identify a past or current scheduled hearing and this specific scenario. A missing result means an open or missed charter according to the saved simulation clock. Ordinary starts, saves, ledgers and goal review schedules do not change.

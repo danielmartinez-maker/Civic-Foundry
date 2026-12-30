@@ -5,6 +5,7 @@ from __future__ import annotations
 from playwright.sync_api import expect
 
 from rust_game import open_game
+from rust_market_charter_smoke import main as check_market_charter
 
 ROAD = 45
 ROAD_END = 34
@@ -40,6 +41,7 @@ def main() -> None:
         # Another city would replace the one that is open.
         page.locator('[data-do="menu"]').first.click()
         expect(page.locator('#city-menu [data-do="play-valley"]')).not_to_be_visible()
+    check_market_charter()
     print("RUST_MAPS_SMOKE_PASS")
 
 

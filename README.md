@@ -18,11 +18,17 @@ Before opening an older city, go to **Menu → Saved cities → Back up stored q
 
 Choose **Play Mountain Valley** at launch for an empty valley below a ridge that rises about 800 m above it. One road leads in from the south and crosses the river on a bridge. Build more with the road tools: where a road crosses water it is a bridge, at ten times the price of a road on easy ground. See [Road bridges](docs/BLD06_ROAD_BRIDGES.md). The flat land lies along both banks. You start paused with the same funds as in the starter city.
 
+### Restore Market Street, 1954
+
+Optional playable scenario: [Market Street, 1954](docs/MOD02_MARKET_STREET.md). Restart a suspended bus and show the council four real passenger completions before its deadline.
+
 ### Explore a populated city
 
 Choose **Play populated city** at launch to take over Market Street with homes, shops, industry, utilities, public services and a four-stop bus line. The city is already running and has ongoing costs. Starting it leaves your previous save in place until you choose **Save**.
 
 In any city, open **City** and look under **On the streets**. Choose cars, walking, cycling, surface transit, freight or city services to center the map on a trip. Repeat to visit another. For walkers and cyclists the Inspector also highlights the route. A zero means there is currently no trip to show. Homes need destinations such as shops and workplaces, and travel demand updates every 100 ticks. A journey can represent multiple travelers. Drivers know about queues, signals and the traffic that is on its way, and leave a jammed or closed street if another way is clearly faster.
+
+Inspect a hospital or clinic for its next [bed intake review](docs/INS02_HOSPITAL_BED_REVIEW.md). It shows who can enter on the next tick and how many would reach their waiting deadline without a bed.
 
 ### After your first neighborhood
 
@@ -32,7 +38,11 @@ From **Menu** or **Budget**, choose **Try a tax comparison**. Edit a draft rate 
 
 Both guides pause time when opened. End the guide or switch to another panel to restore the Inspector. Resume time when ready.
 
+Inspect an operating shop, warehouse or factory to see its input stock outlook. The Inspector distinguishes goods on the shelf, goods already dispatched, and orders still awaiting dispatch. It shows whether current shipments would cover the firm's stock target before further use.
+
 Open **Economy** for an **Economy advisor** briefing above the detailed figures. It highlights up to three current priorities, explains the evidence, suggests a next step, and tells you what outcome to watch. It distinguishes first businesses, supply shortages, struggling firms, missing skills and commuting limits. [Economy guidance](docs/UX07_ECONOMY_ADVISOR.md) explains its scope and update timing.
+
+In **Inspect**, select a vacant zoned parcel and open **Subdivision survey**. It compares two centerline cuts against the district’s lot area and current street frontage requirements. It shows the proposed cut and both lots without changing the city.
 
 ## Geological materials and watersheds
 

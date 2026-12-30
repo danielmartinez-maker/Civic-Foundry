@@ -3,6 +3,7 @@
 pub mod accounts;
 pub mod clusters;
 pub mod firms;
+pub mod input_stock;
 pub mod labor;
 pub mod markets;
 pub mod names;

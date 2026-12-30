@@ -696,6 +696,19 @@ impl App {
         true
     }
 
+    /// Opens the optional historical fiction start, paused for the first service decision.
+    pub fn start_market_charter(&mut self) -> bool {
+        let Ok(mut city) = City::market_street_1954() else {
+            return false;
+        };
+        city.begin(chosen(DIFFICULTY));
+        self.open_city(city);
+        self.set_speed(0.0);
+        self.look_at(MARKET_STREET, false);
+        self.say("Market Street, 1954. Four shift workers are waiting. Open Transit to restart the bus; track the charter under City → Goals.", Mood::Good);
+        true
+    }
+
     /// Opens an empty city in Mountain Valley. Returns whether that worked.
     pub fn start_valley(&mut self) -> bool {
         let Ok(mut city) = City::mountain_valley() else {
