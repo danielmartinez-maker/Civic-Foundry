@@ -201,8 +201,12 @@ mod tests {
 
     #[test]
     fn players_read_what_could_stand_there_instead() {
-        let shop = Definition::by_id("commercial_shop").unwrap();
-        let home = Definition::by_id("residential_rowhouse").unwrap();
+        let shop = prism_city::definitions::Definitions::stock()
+            .building("commercial_shop")
+            .unwrap();
+        let home = prism_city::definitions::Definitions::stock()
+            .building("residential_rowhouse")
+            .unwrap();
         assert!(what_for(shop).ends_with(" jobs"));
         assert_eq!(what_for(home), "28 people");
     }

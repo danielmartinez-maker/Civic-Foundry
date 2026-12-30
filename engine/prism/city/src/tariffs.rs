@@ -173,7 +173,7 @@ mod tests {
                 let mut save = serde_json::to_value(living(2.0).saved()).unwrap();
                 save[kind]["firmShare"] = serde_json::json!(share);
                 let refused = City::load(save.to_string().as_bytes());
-                assert_eq!(refused.err(), Some(error));
+                assert_eq!(refused.err(), Some(error.clone()));
             }
         }
     }

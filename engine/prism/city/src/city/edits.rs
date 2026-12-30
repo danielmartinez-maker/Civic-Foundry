@@ -23,6 +23,7 @@ use prism_domain::grants::Ask;
 use prism_domain::inspections::{Strictness, Visits};
 use prism_domain::justice::Sentence;
 use prism_domain::minimum_wage::MinimumWage;
+use prism_domain::mods::ModFile;
 use prism_domain::nightlife::OpeningHours;
 use prism_domain::parking::CurbRule;
 use prism_domain::pensions::SetAside;
@@ -46,6 +47,7 @@ use crate::areas::{AreaRefusal, AreaRules};
 use crate::batteries::BatteryRefusal;
 use crate::bonds::{BondRefusal, Offer, Refinancing, RefinancingRefusal, RepayRefusal};
 use crate::breakdowns::CareRefusal;
+use crate::definitions::ModError;
 use crate::goals::{Goal, Reward, RewardRefusal};
 
 use crate::carbon::{AgreementRefusal, InvalidShare};
@@ -199,6 +201,7 @@ enum Change {
 }
 
 edits! {
+    AddMod add_mod do_add_mod(file: &ModFile => ModFile) -> Result<(), ModError>;
     AcceptGrant accept_grant do_accept_grant() -> Result<Grant, NothingOffered>;
     AcceptLoan accept_loan do_accept_loan(cell: usize, offer: &LoanOffer => LoanOffer) -> Result<(), LoanRefusal>;
     AcceptRescue accept_rescue do_accept_rescue() -> Result<f64, RescueRefusal>;

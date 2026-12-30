@@ -477,7 +477,6 @@ mod tests {
     use prism_world::drainage::Grid;
 
     use super::*;
-    use crate::building_types::DEFINITIONS;
     use crate::roads::RoadKind;
     use crate::utilities::User;
 
@@ -539,7 +538,7 @@ mod tests {
         let consumers: Vec<_> = (0..count)
             .map(|at| Consumer {
                 cell: (row - 1) * width + 6 + at,
-                user: User::Building(&DEFINITIONS[0]),
+                user: User::Building(crate::definitions::Definitions::stock().buildings()[0]),
                 power_demand: 0.0,
                 heat_demand: 0.0,
                 water_demand: 50,

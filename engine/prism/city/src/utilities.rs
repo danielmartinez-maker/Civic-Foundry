@@ -11,6 +11,7 @@ use crate::batteries;
 use crate::breakdowns::Health;
 use crate::building_types::Definition;
 use crate::economy::names::Place;
+use crate::numbers::{Numbers, UtilityNumbers};
 use crate::renewables::Source;
 use crate::services::ServiceType;
 use crate::zones::ZoneKind;
@@ -63,20 +64,16 @@ impl UtilityKind {
         self != Self::Landfill
     }
 
+    fn numbers(self) -> &'static UtilityNumbers {
+        &Numbers::get().utilities[self as usize - 1]
+    }
+
     pub fn construction_cost(self) -> f64 {
-        match self {
-            Self::Power => 18_000.0,
-            Self::Water => 12_000.0,
-            Self::Landfill => 10_000.0,
-        }
+        self.numbers().construction_cost
     }
 
     pub fn operating_cost(self) -> f64 {
-        match self {
-            Self::Power => 260.0,
-            Self::Water => 170.0,
-            Self::Landfill => 140.0,
-        }
+        self.numbers().operating_cost
     }
 }
 

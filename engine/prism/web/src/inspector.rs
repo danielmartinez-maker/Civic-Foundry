@@ -408,6 +408,14 @@ impl App {
             };
             let result = self.city.set_area_rules(number, rules);
             self.after_edit(area::changed(number, result), &[AREA]);
+        } else if name == "area-policy" {
+            let id = button.get_attribute("data-policy").unwrap_or_default();
+            let rules = area::policy(&self.city, &id);
+            let (Some(rules), Some(number)) = (rules, self.city.areas().at(at)) else {
+                return;
+            };
+            let result = self.city.set_area_rules(number, rules);
+            self.after_edit(area::changed(number, result), &[AREA]);
         } else if name == "area-remove" {
             let Some(number) = self.city.areas().at(at) else {
                 return;

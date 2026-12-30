@@ -3,6 +3,8 @@
 
 use js_sys::Uint8Array;
 use js_sys::futures::{JsFuture, spawn_local};
+use prism_city::definitions::EXAMPLE;
+use prism_game::panels::mods::EXAMPLE_NAME;
 use prism_game::reading::{Contrast, Size};
 use prism_game::scene::palette::Colors;
 use prism_game::sound::Group;
@@ -15,6 +17,7 @@ use web_sys::{
 };
 
 use crate::app::{App, Shared};
+use crate::hud::Mood;
 use crate::layers;
 use crate::menu;
 use crate::page;
@@ -173,6 +176,9 @@ pub fn wire(app: &Shared) -> Result<(), JsValue> {
         if let Some(field) = element_of(&event).filter(|it| it.id() == "city-file") {
             save_files::read(&picked, &field);
         }
+        if let Some(field) = element_of(&event).filter(|it| it.id() == "mod-file") {
+            save_files::read_mod(&picked, field);
+        }
     })?;
     on(app, &root, "input", |app: &mut App, event: &Event| {
         if let Some(field) = element_of(event) {
@@ -217,7 +223,16 @@ fn click(app: &Shared, event: &MouseEvent) {
         "load" => return storage::load(app),
         "download-city" => return save_files::download(app),
         "download-recording" => return save_files::download_recording(app),
-        "choose-city-file" => return save_files::choose(),
+        "choose-city-file" => return save_files::choose(save_files::CITY_FIELD),
+        "choose-mod-file" => return save_files::choose(save_files::MOD_FIELD),
+        "download-example-mod" => {
+            if save_files::hand_over(EXAMPLE_NAME, EXAMPLE.as_bytes()).is_err()
+                && let Ok(mut app) = app.try_borrow_mut()
+            {
+                app.say("The example could not be downloaded.", Mood::Bad);
+            }
+            return;
+        }
         "download-terrain-example" => {
             if let Err(error) = menu::download_example() {
                 web_sys::console::error_1(&error);

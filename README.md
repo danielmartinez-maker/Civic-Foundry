@@ -88,6 +88,10 @@ The News panel lists all problems there are now, since when, and takes players t
 
 The City panel has ten goals, from a village of 250 residents to a popular mayor. They measure what the city really does. For goals that take a year you can choose a reward, and you can get your tools step by step instead of all at once. See [Goals](docs/GAM01_GOALS.md) and [Policy areas, and tools step by step](docs/GAM02_POLICY_AREAS.md).
 
+## Mods
+
+A mod is a file with new buildings, goods, trades and rules for policy areas. Add one in the City panel, where you can also download an example. Saves contain their mods. See [Mods](docs/MOD07_MODS.md).
+
 ## Crossing priority
 
 Private cars now yield at junctions reserved by walking and cycling trips. Inspect an intersection to see when priority is active. Save V30 keeps scheduled crossings through reloads. Older cities start with an empty schedule.

@@ -615,7 +615,7 @@ mod tests {
         save.as_object_mut().unwrap().remove("utilityCondition");
         save["isolatedAlternatePowerPlantIds"] = serde_json::json!([]);
         let dark = City::load(&serde_json::to_vec(&save).unwrap());
-        let mut dark = dark.map_err(|it| it as u8).unwrap();
+        let mut dark = dark.ok().unwrap();
         run(&mut dark, 50);
         assert_eq!(dark.hotels().guests(), 0, "it is dark");
 

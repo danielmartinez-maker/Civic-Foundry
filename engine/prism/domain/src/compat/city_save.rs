@@ -51,6 +51,7 @@ use crate::libraries::SavedLibrary;
 use crate::long_illness::SavedLongIllness;
 use crate::minimum_wage::MinimumWage;
 use crate::mobility::SavedMobility;
+use crate::mods::ModFile;
 use crate::nearness::SavedNearness;
 use crate::nightlife::OpeningHours;
 use crate::obstructions::{SavedObstructions, SavedWear};
@@ -511,6 +512,9 @@ pub struct SavedCity {
     /// Absent if players drew no areas with rules of their own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub areas: Vec<SavedArea>,
+    /// Absent if the city has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mods: Vec<ModFile>,
     /// Absent if there are no cemeteries and nobody died in the last month.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub funerals: Option<SavedFunerals>,
@@ -1815,6 +1819,7 @@ pub struct ImportedCity {
     pub heating: Option<SavedHeating>,
     pub shelters: Vec<SavedShelter>,
     pub areas: Vec<SavedArea>,
+    pub mods: Vec<ModFile>,
     pub funerals: Option<SavedFunerals>,
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
@@ -2170,6 +2175,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         heating: save.heating,
         shelters: save.shelters.unwrap_or_default(),
         areas: save.areas,
+        mods: save.mods,
         funerals: save.funerals,
         services,
         needs: save.service_cached.demand.per_building,

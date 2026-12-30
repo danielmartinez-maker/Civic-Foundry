@@ -43,7 +43,7 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::building_types::{DEFINITIONS, Definition, Intensity, Typology};
+    use crate::building_types::{Definition, Intensity};
     use crate::city::CityError;
     use crate::massing::Drafts;
     use crate::zones::ZoneKind;
@@ -141,9 +141,13 @@ mod tests {
         plot.conditions.utility_ratio = 1.0;
         plot.prices.market_rent_multiplier = 2.0;
         plot.rejections.clear();
-        let kind = DEFINITIONS.iter().find(|it| is_large(it)).unwrap();
+        let kind = crate::definitions::Definitions::stock()
+            .buildings()
+            .iter()
+            .find(|it| is_large(it))
+            .unwrap();
         let project = plot.on_lot(kind);
-        let typologies = [Typology::of(kind)];
+        let typologies = [kind.typology];
         let mut drafts = Drafts::default();
         let drafts = drafts.of(position, &city.parcels, zoning, &typologies);
         let area = city.parcels.list_parcels()[position].area_m2;

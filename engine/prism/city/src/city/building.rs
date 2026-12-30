@@ -11,7 +11,7 @@ use serde::Serialize;
 use super::City;
 use super::libraries::Leisure;
 use crate::budget::interest_rate;
-use crate::building_types::{DEFINITIONS, Definition, Typology};
+use crate::building_types::Definition;
 use crate::buildings::LotBuilding;
 use crate::developers::{Award, Bid, Developers, MAX_LEVERAGE, Opportunity};
 use crate::homes::{Address, Band};
@@ -273,12 +273,16 @@ impl City {
                 continue;
             }
             let plot = self.plot(lot, &prices, person_accessibility, &leisure);
-            let kinds = DEFINITIONS.iter().filter(|kind| lot.takes(kind));
+            let kinds = self
+                .definitions
+                .buildings()
+                .iter()
+                .filter(|kind| lot.takes(kind));
             let projects: Vec<_> = kinds.map(|kind| plot.on_lot(kind)).collect();
             let projects: Vec<_> = projects.iter().filter(|project| project.legal).collect();
             let typologies: Vec<_> = projects
                 .iter()
-                .map(|project| Typology::of(project.definition))
+                .map(|project| project.definition.typology)
                 .collect();
             for candidate in drafts.of(position, &self.parcels, zoning, &typologies)? {
                 let like = typologies
@@ -354,8 +358,11 @@ impl City {
             let plot = self.plot(lot, prices, person_accessibility, &leisure);
             let now = building.definition;
             let is_larger = |kind: &&Definition| lot.takes(kind) && kind.intensity > now.intensity;
-            let options: Vec<Project> = DEFINITIONS
+            let options: Vec<Project> = self
+                .definitions
+                .buildings()
                 .iter()
+                .copied()
                 .filter(is_larger)
                 .map(|kind| plot.on_lot(kind))
                 .collect();

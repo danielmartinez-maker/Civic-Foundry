@@ -25,11 +25,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::buildings::Buildings;
 use crate::college::know_how;
+use crate::definitions::Definitions;
 use crate::economy::accounts::{Account, Ledger, Verdict, WAGE_PER_JOB, profit, stocked};
 use crate::economy::clusters::Cluster;
 use crate::economy::firms::{
-    Climate, FIRM, FailureReason, Firm, JobGaps, OPENING_SCORE, Premises, is_manufacturer,
-    kind_for, opening_score, opportunity, zone_of,
+    Climate, FIRM, FailureReason, Firm, JobGaps, OPENING_SCORE, Premises, Trade, is_manufacturer,
+    kind_for, opening_score, opportunity, trade_for, zone_of,
 };
 use crate::economy::labor::{
     BySkill, Clearing, Hiring, LaborReport, Openings, Worker, Workers, clear, fill,
@@ -38,7 +39,7 @@ use crate::economy::markets::{Markets, Search};
 use crate::economy::names::{Number, Partner, Place};
 use crate::economy::orders::{Offer, Order, Orders, Supplier, save_partner};
 use crate::economy::sectors::Profile;
-use crate::economy::stocks::{COMMODITIES, Conditions, price, shop_price};
+use crate::economy::stocks::{COMMODITIES, Conditions, GOODS, Goods};
 use crate::economy::trucks::{Bay, Ending, Shipment, Truck, Trucks, shipment_id, truck_id};
 use crate::emission_tax::EmissionRules;
 use crate::homes::{Address, Incomes};
@@ -202,6 +203,7 @@ pub struct Economy {
     markets: Markets,
     /// Buildings in use when firms were last settled.
     premises: HashMap<usize, Premises>,
+    definitions: &'static Definitions,
     /// The city's staff when jobs were last filled.
     civic_staff: u64,
     /// `None` until jobs are filled after loading.
@@ -219,6 +221,7 @@ impl Economy {
         buildings: &Buildings,
         sites: &[Site],
         civic_staff: u64,
+        definitions: &'static Definitions,
     ) -> Result<Self, InvalidEconomy> {
         let has_accounts = saved.accounts.is_some();
         let economy = saved.economy;
@@ -226,7 +229,8 @@ impl Economy {
         if !is_safe_integer(seed) {
             return Err(InvalidEconomy);
         }
-        let mut firms = load_firms(&economy.firms, &grid, buildings).ok_or(InvalidEconomy)?;
+        let mut firms =
+            load_firms(&economy.firms, &grid, buildings, definitions).ok_or(InvalidEconomy)?;
         load_stocks(economy.inventories.records, &mut firms).ok_or(InvalidEconomy)?;
         load_financials(economy.financials, &mut firms).ok_or(InvalidEconomy)?;
         let gateways = load_gateways(&economy.trade.gateways, &grid).ok_or(InvalidEconomy)?;
@@ -240,6 +244,18 @@ impl Economy {
             }
             None => Ledger::default(),
         };
+        // Firms can only have and move goods that the city knows.
+        let is_known = |it| definitions.goods().get(it).is_some();
+        let has_known_goods = |firm: &Firm| {
+            let mut held = Commodity::ALL.into_iter();
+            held.all(|it| is_known(it) || firm.stocks.0[it as usize].is_none())
+        };
+        if !firms.values().all(has_known_goods)
+            || !orders.all().all(|order| is_known(order.commodity))
+            || !(trucks.list().iter()).all(|truck| is_known(truck.shipment.commodity))
+        {
+            return Err(InvalidEconomy);
+        }
         for firm in firms.values_mut().filter(|firm| firm.is_open()) {
             if has_accounts && firm.account.is_none() {
                 return Err(InvalidEconomy);
@@ -277,6 +293,7 @@ impl Economy {
             ledger,
             markets: Markets::load(economy.markets).map_err(|_| InvalidEconomy)?,
             premises: premises(sites),
+            definitions,
             civic_staff,
             clearing: None,
             hired: None,
@@ -422,7 +439,28 @@ impl Economy {
             closure_tick: firm.closure_tick,
             last_operating_margin: firm.margin,
             distress_reason: firm.trouble,
+            trade: firm.trade().is_extra.then(|| firm.trade().id.to_owned()),
         }
+    }
+
+    /// From now on, new firms can be in the lines of business that these have.
+    pub(crate) fn follow_definitions(&mut self, definitions: &'static Definitions) {
+        self.definitions = definitions;
+    }
+
+    /// The first firm of the right kind that has workers starts a trade.
+    #[cfg(test)]
+    pub(crate) fn take_up(&mut self, trade: &str) {
+        let trade = self.definitions.trade(trade).unwrap();
+        let mut firms = self.firms.values_mut();
+        let firm = firms.find(|it| it.filled_jobs > 0 && it.kind == trade.kind);
+        let firm = firm.unwrap();
+        (firm.trade, firm.stocks) = (trade, Default::default());
+    }
+
+    /// What firms deal in here.
+    pub fn goods(&self) -> &Goods {
+        self.definitions.goods()
     }
 
     /// Whether goods come and go at a cell of the border, and how much in a cycle.
@@ -654,7 +692,7 @@ impl Economy {
         self.find_gateways(network, revision);
         let lost = self.trucks.follow_roads(network);
         // None of them arrived.
-        self.end_shipments(lost, [0.0; 3]);
+        self.end_shipments(lost, Surcharges::default());
     }
 
     /// Closes the firm in a building that is gone.
@@ -736,7 +774,7 @@ impl Economy {
                 quantity,
                 ..
             } = shipment;
-            let mut value = quantity * price(commodity);
+            let mut value = quantity * self.definitions.goods().price(commodity);
             let (from, to) = (shipment.from.gateway(), shipment.to.gateway());
             value *= if from.or(to).is_some() {
                 self.markets.region[commodity as usize]
@@ -809,7 +847,8 @@ impl Economy {
             let number = Number(self.next_firm);
             self.next_firm += 1;
             let kind = kind_for(&name, site.definition, self.seed as i64 as u32);
-            let firm = Firm::forming(number, site.cell, kind, tick);
+            let trade = trade_for(&name, kind, self.definitions, self.seed as i64 as u32);
+            let firm = Firm::forming_in(number, site.cell, trade, tick);
             self.firms.insert(number, firm);
         }
         for number in homeless {
@@ -1079,7 +1118,9 @@ impl Economy {
             let sales = match firm.trade().produces {
                 None => {
                     let commodity = firm.trade().consumes.commodity;
-                    output.units * shop_price(commodity) * goods[commodity as usize]
+                    output.units
+                        * firm.trade().goods.shop_price(commodity)
+                        * goods[commodity as usize]
                 }
                 Some(_) => 0.0,
             };
@@ -1110,10 +1151,10 @@ impl Economy {
     }
 
     /// What firms hold of each good, and what they would like to.
-    pub fn stock_levels(&self) -> [[f64; 2]; 3] {
-        let mut stocks = [[0.0; 2]; 3];
+    pub fn stock_levels(&self) -> [[f64; 2]; GOODS] {
+        let mut stocks = [[0.0; 2]; GOODS];
         for firm in self.firms.values().filter(|firm| firm.is_open()) {
-            for (commodity, sums) in COMMODITIES.into_iter().zip(&mut stocks) {
+            for (commodity, sums) in Commodity::ALL.into_iter().zip(&mut stocks) {
                 let stock = firm.stocks.get(commodity);
                 sums[0] += f64::max(0.0, stock.on_hand);
                 sums[1] += stock.target_stock;
@@ -1165,8 +1206,8 @@ impl Economy {
         let ends = self.gateways.iter();
         let ends = ends.filter_map(|gate| around.network.junction_at(gate.cell(self.grid.width)));
         let ends = around.network.ends(ends);
-        let commodity = Commodity::ManufacturedGoods;
         for firm in self.firms.values() {
+            let commodity = firm.trade().sells();
             let stock = firm.stocks.get(commodity);
             let surplus = stock.on_hand - f64::max(SMALLEST_EXPORT, stock.target_stock);
             let is_exporting = firm.status == FirmStatus::Operating
@@ -1290,7 +1331,7 @@ impl Economy {
                 let Some(way) = self.best_way(starts, doors, &drives, network) else {
                     continue;
                 };
-                let cost = offer.delivered_cost(order, way.time);
+                let cost = offer.delivered_cost(order, way.time, self.definitions.goods());
                 if best.as_ref().is_none_or(|(_, _, least)| cost < *least) {
                     best = Some((offer, way, cost));
                 }
@@ -1428,7 +1469,13 @@ impl Economy {
         if let Some(firm) = payer.and_then(|number| self.firms.get_mut(&number)) {
             firm.book().logistics_cost += travel * BOOKED_ROUTE_SHARE;
             if order.exporter.is_none() {
-                firm.supplier = Some(Supplier::of(order, offer, travel, tick));
+                firm.supplier = Some(Supplier::of(
+                    order,
+                    offer,
+                    travel,
+                    self.definitions.goods(),
+                    tick,
+                ));
             }
         }
     }
@@ -1443,13 +1490,13 @@ impl Economy {
 /// exports. Failed routes and imports change no local seller stock. Keep dense
 /// or one-off searches sequential.
 struct SupplierIndex {
-    sparse: [Option<Vec<Offer>>; 3],
+    sparse: [Option<Vec<Offer>>; GOODS],
 }
 
 impl SupplierIndex {
     fn new(firms: &BTreeMap<Number, Firm>, waiting: &[Order]) -> Self {
-        let mut smallest = [f64::INFINITY; 3];
-        let mut count = [0; 3];
+        let mut smallest = [f64::INFINITY; GOODS];
+        let mut count = [0; GOODS];
         for order in waiting.iter().filter(|order| {
             order.exporter.is_none() && order.commodity != Commodity::IndustrialInputs
         }) {
@@ -1457,7 +1504,7 @@ impl SupplierIndex {
             smallest[at] = smallest[at].min(order.quantity);
             count[at] += 1;
         }
-        let sparse = COMMODITIES.map(|commodity| {
+        let sparse = Commodity::ALL.map(|commodity| {
             let at = commodity as usize;
             if count[at] < 2 {
                 return None;
@@ -1588,6 +1635,10 @@ fn cargo_of(shipment: &Shipment) -> SavedCargoToken {
 fn save_stocks(firm: &Firm) -> impl Iterator<Item = SavedStock> {
     let commodities = [
         Commodity::ConsumerGoods,
+        Commodity::Extra1,
+        Commodity::Extra2,
+        Commodity::Extra3,
+        Commodity::Extra4,
         Commodity::IndustrialInputs,
         Commodity::ManufacturedGoods,
     ];
@@ -1605,6 +1656,7 @@ fn load_firms(
     saved: &SavedFirms,
     grid: &Grid,
     buildings: &Buildings,
+    definitions: &Definitions,
 ) -> Option<BTreeMap<Number, Firm>> {
     if !(1..=MAX_SAFE_INTEGER as u64).contains(&saved.next_id) {
         return None;
@@ -1612,7 +1664,7 @@ fn load_firms(
     let mut firms = BTreeMap::new();
     let mut taken = HashSet::new();
     for saved_firm in &saved.firms {
-        let firm = load_firm(saved_firm, grid)?;
+        let firm = load_firm(saved_firm, grid, definitions)?;
         let has_building = || {
             let building = buildings.on_lots().get(&firm.cell);
             building.is_some_and(|building| {
@@ -1632,12 +1684,18 @@ fn load_firms(
     Some(firms)
 }
 
-fn load_firm(saved: &SavedFirm, grid: &Grid) -> Option<Firm> {
+fn load_firm(saved: &SavedFirm, grid: &Grid, definitions: &Definitions) -> Option<Firm> {
     let cell = Address::parse(&saved.building_id, grid)?.cell;
     let firm = Firm {
         number: Number::read(FIRM, &saved.id)?,
         cell,
         kind: saved.archetype,
+        trade: match &saved.trade {
+            Some(id) => definitions
+                .trade(id)
+                .filter(|it| it.kind == saved.archetype)?,
+            None => Trade::of(saved.archetype),
+        },
         status: saved.status,
         job_capacity: saved.job_capacity,
         filled_jobs: saved.filled_jobs,
@@ -1970,7 +2028,8 @@ mod supplier_index_tests {
                 (
                     o.from,
                     o.available.to_bits(),
-                    o.delivered_cost(order, 8.25).to_bits(),
+                    o.delivered_cost(order, 8.25, Definitions::stock().goods())
+                        .to_bits(),
                 )
             })
             .collect()
@@ -2079,7 +2138,7 @@ mod supplier_index_tests {
             population: 0.0,
             visitor_spending: 1.0,
             sales: 1.0,
-            surcharges: [0.0; 3],
+            surcharges: Surcharges::default(),
             neighbors: Neighbors::at(0, 0),
             workers: &Vec::new,
             workforce: 0,
@@ -2140,6 +2199,7 @@ mod supplier_index_tests {
             .unwrap(),
             next_shipment: 1,
             totals: Totals::default(),
+            definitions: Definitions::stock(),
             employment: Employment::default(),
             markets: Markets::default(),
             ledger: Ledger::default(),

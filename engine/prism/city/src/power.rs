@@ -525,7 +525,6 @@ mod dec26_audit_power {
     use super::*;
     use crate::zones::ZoneKind;
     use crate::{
-        building_types::DEFINITIONS,
         renewables::Source,
         roads::{RoadKind, Roads},
     };
@@ -579,7 +578,7 @@ mod dec26_audit_power {
             let cap = sources.iter().map(|&s| skies.output(s)).sum::<f64>() / 2.0;
             let load = |cell| Consumer {
                 cell,
-                user: User::Building(&DEFINITIONS[0]),
+                user: User::Building(crate::definitions::Definitions::stock().buildings()[0]),
                 power_demand: cap / 30.0,
                 heat_demand: 0.0,
                 water_demand: 1,
@@ -622,7 +621,13 @@ mod dec26_audit_power {
     }
 
     fn of_zone(zone: ZoneKind) -> User {
-        User::Building(DEFINITIONS.iter().find(|it| it.zone == zone).unwrap())
+        User::Building(
+            crate::definitions::Definitions::stock()
+                .buildings()
+                .iter()
+                .find(|it| it.zone == zone)
+                .unwrap(),
+        )
     }
 
     fn street_of(kind: RoadKind, stations: usize, users: &[(User, f64)]) -> Rating {

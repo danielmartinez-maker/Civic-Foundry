@@ -6,7 +6,7 @@ use prism_domain::buildings::{Building, BuildingStatus, Use};
 
 use super::City;
 use super::flood_insurance::{is_insured, missing};
-use crate::building_types::Typology;
+use crate::definitions::Definitions;
 use crate::reconstruction::{
     CREWS, First, Reconstruction, STRONGER_LOSS, repair_cost, stronger_cost,
 };
@@ -28,8 +28,8 @@ impl Losses {
     }
 }
 
-fn is_home(building: &Building) -> bool {
-    let typology = Typology::by_id(&building.typology_id);
+fn is_home(definitions: &Definitions, building: &Building) -> bool {
+    let typology = definitions.typology(&building.typology_id);
     typology.is_some_and(|it| it.primary_use == Use::Residential)
 }
 
@@ -54,7 +54,7 @@ impl City {
                 continue;
             };
             let floor = building.gross_floor_area_m2;
-            if is_home(building) {
+            if is_home(self.definitions, building) {
                 losses.homes += 1;
             } else {
                 losses.others += 1;
@@ -108,7 +108,7 @@ impl City {
             it.status != BuildingStatus::Renovation && damage.contains_key(&it.id)
         });
         let mut waiting: Vec<_> = waiting
-            .map(|(at, it)| (is_home(it) != (first == First::Homes), at))
+            .map(|(at, it)| (is_home(self.definitions, it) != (first == First::Homes), at))
             .collect();
         waiting.sort_unstable();
         for (_, at) in waiting.into_iter().take(CREWS) {
@@ -210,7 +210,7 @@ mod tests {
             let left = city.reconstruction().damage();
             let standing = city.buildings().standing().iter();
             let done = standing.filter(|it| before.get(&it.id) != left.get(&it.id));
-            let done: Vec<_> = done.map(is_home).collect();
+            let done: Vec<_> = done.map(|it| is_home(Definitions::stock(), it)).collect();
             assert_eq!(done, [first == First::Homes; CREWS]);
         }
     }

@@ -344,6 +344,8 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 
 **Policy areas.** `areas` has a `number` from 1 to 8, `cells` in order, and the rules that differ from the city: `taxes` and `funding` in percent (-50, -25, 25 or 50), `isCalm`, and `limit` (`small` or `medium`). It is absent without areas. See [Policy areas](GAM02_POLICY_AREAS.md).
 
+**Mods.** `mods` has the whole file of each mod, in the order in which the city got them. A firm in a trade of a mod has its id as `trade`, goods of mods are `extra1` to `extra4`, and the lists of `markets` go on after three goods if one of a mod does not cost what it usually does. All are absent without mods. A save is invalid if a mod breaks [the rules](MOD07_MODS.md), or if a building, a trade or goods are unknown.
+
 <a id="utility-condition"></a>
 
 **Condition of utilities.** `utilityCondition` lists the power stations and water plants that are not as good as new, by name. Each entry has a `facilityId`, a `condition` from 0 to 100 and, only if it is broken down, the `repairedTick` when its crew is done. That is a multiple of 10, later than the tick of the save and at most 120 ticks away. Without an entry, or without the field, a facility has a condition of 100 and works, as in all cities before. A save is invalid if a name is there twice or is not that of a power station or water plant, or if a number cannot be. See [Breakdowns](UTL05_BREAKDOWNS.md).

@@ -16,7 +16,7 @@ use super::libraries::Leisure;
 use super::local::Around;
 use super::surroundings::Surroundings;
 use crate::best_use::{
-    Assembler, Assembly, BestUse, Place, Prospect, Strategy, rent_per_m2, share, usual_rent, value,
+    Assembler, Assembly, BestUse, Place, Prospect, Strategy, share, usual_rent, value,
 };
 use crate::budget::interest_rate;
 use crate::building_types::Typology;
@@ -130,7 +130,7 @@ impl City {
                 building.status,
                 BuildingStatus::Occupied | BuildingStatus::Vacant | BuildingStatus::Abandoned
             );
-            let Some(typology) = Typology::by_id(&building.typology_id) else {
+            let Some(typology) = self.typology_of(building) else {
                 continue;
             };
             if !can_age || building.gross_floor_area_m2 <= 0.0 {
@@ -187,7 +187,12 @@ impl City {
         let mut given_up = Vec::new();
         let mut assemblies = 0;
         let standing = self.buildings.standing();
-        let mut assembler = Assembler::new(&self.parcels, &self.property.land, standing);
+        let mut assembler = Assembler::new(
+            &self.parcels,
+            &self.property.land,
+            standing,
+            self.definitions,
+        );
         for (position, (building, tenancy)) in standing.iter().zip(&tenancies).enumerate() {
             let is_idle = building
                 .project
@@ -197,7 +202,7 @@ impl City {
             if building.status != BuildingStatus::Occupied && !is_given_up || !is_idle {
                 continue;
             }
-            let Some(typology) = Typology::by_id(&building.typology_id) else {
+            let Some(typology) = self.typology_of(building) else {
                 continue;
             };
             let Some(place) = self.place_of(building, tenancy, &land_use) else {
@@ -318,7 +323,7 @@ impl City {
 
     /// What a building is worth without its land. `None` if nobody knows.
     fn worth_of(&self, building: &Building, tenancy: &Tenancy, land_use: &LandUse) -> Option<f64> {
-        let typology = Typology::by_id(&building.typology_id)?;
+        let typology = self.typology_of(building)?;
         let place = self.place_of(building, tenancy, land_use)?;
         let is_built =
             building.status != BuildingStatus::Construction && building.gross_floor_area_m2 > 0.0;
@@ -417,7 +422,7 @@ impl City {
         let Some(zoning) = Zoning::of_parcels(&parcel.zoning_district_id) else {
             return Ok(None);
         };
-        let rent = rent_per_m2(typology);
+        let rent = typology.rent_per_m2;
         let suitability = typology.conversion_suitability;
         if rent <= 0.0 || suitability <= 0.0 {
             return Ok(None);
@@ -492,7 +497,7 @@ impl City {
 
         let standing = self.buildings.standing().iter().enumerate();
         let tenancies = standing.map(|(position, building)| {
-            let typology = Typology::by_id(&building.typology_id);
+            let typology = self.typology_of(building);
             let is_home = typology.is_some_and(|it| it.primary_use == Use::Residential);
             let Some(cells) = on_standing.get(&position) else {
                 return Tenancy {
@@ -568,7 +573,7 @@ impl City {
         }
         let mut found: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
         for (&cell, building) in self.buildings.on_lots() {
-            let kind = Typology::of(building.definition).id;
+            let kind = building.definition.typology.id;
             let middle = WorldPoint {
                 x: ((cell % width) as f64 + 0.5) * CELL_METERS,
                 y: ((cell / width) as f64 + 0.5) * CELL_METERS,

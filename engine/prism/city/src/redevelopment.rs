@@ -226,7 +226,9 @@ mod tests {
 
     fn project(id: &str, stabilized_value: f64) -> Project {
         Project {
-            definition: Definition::by_id(id).unwrap(),
+            definition: crate::definitions::Definitions::stock()
+                .building(id)
+                .unwrap(),
             construction_ticks: 10,
             legal: true,
             feasible: true,
@@ -259,7 +261,8 @@ mod tests {
     /// A small home that is worth 100,000. Something larger would be worth `gain` more than
     /// that and all it costs: building it, tearing this down and moving ten residents.
     fn home(gain: f64) -> Home {
-        let definition = crate::building_types::DEFINITIONS
+        let definition = crate::definitions::Definitions::stock()
+            .buildings()
             .iter()
             .filter(|it| it.resident_capacity > 0)
             .min_by_key(|it| it.resident_capacity)

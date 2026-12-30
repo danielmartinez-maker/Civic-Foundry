@@ -79,7 +79,6 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::building_types::DEFINITIONS;
     use crate::homes::Address;
     use crate::zones::ZoneKind;
 
@@ -193,7 +192,7 @@ mod tests {
     fn developers_count_with_less_rent() {
         let mut city = town();
         pass(&mut city, 1);
-        let kind = DEFINITIONS.iter();
+        let kind = crate::definitions::Definitions::stock().buildings().iter();
         let kind = kind.clone().find(|it| it.zone == ZoneKind::Residential);
         let rent = |city: &mut City| {
             let access = city.person_accessibility();

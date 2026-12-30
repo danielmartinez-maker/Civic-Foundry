@@ -21,7 +21,7 @@ Start with **[Civic Foundry Wiki Home](wiki/Home.md)** for a structured overview
 - [Engineering Standards](ENGINEERING_STANDARDS.md) — repository engineering rules.
 - [Prism in Rust](PRISM_RUST.md) — the game that players run, where each system is, and how it is tested.
 - [Native Engine — Stack 0](cpp/NATIVE_ENGINE.md) — transitional C++ mirror that the game does not load.
-- [Balancing](BALANCING.md) — balancing/calibration guidance.
+- [Mods, and the game's own data](MOD07_MODS.md) — how to make a mod, and the files with the numbers of the game.
 - [ADRs](adr/) — accepted architecture decisions.
 - [Art documentation](art/) — presentation and asset guidance.
 - [Superpowers design/spec material](superpowers/) — approved designs, plans, and historical implementation material.

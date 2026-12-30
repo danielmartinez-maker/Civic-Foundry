@@ -104,7 +104,7 @@ fn each_zone_has_its_own_buildings() {
         let lots = city.plots.lots().iter();
         let lots = lots.filter(|it| it.zone == ZoneKind::Commercial);
         let kinds = lots.flat_map(|lot| {
-            let all = crate::building_types::DEFINITIONS.iter();
+            let all = crate::definitions::Definitions::stock().buildings().iter();
             all.filter(|kind| lot.takes(kind)).map(|kind| kind.is_mixed())
         });
         kinds.collect::<Vec<_>>()

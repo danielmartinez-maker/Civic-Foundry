@@ -244,7 +244,6 @@ impl Heating {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::building_types::DEFINITIONS;
     use crate::utilities::User;
 
     #[test]
@@ -275,7 +274,7 @@ mod tests {
         }
         let homes = (2..12).map(|cell| Consumer {
             cell,
-            user: User::Building(&DEFINITIONS[2]),
+            user: User::Building(crate::definitions::Definitions::stock().buildings()[2]),
             power_demand: 38.0,
             heat_demand: 20.0,
             water_demand: 0,

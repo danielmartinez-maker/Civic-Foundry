@@ -5,7 +5,7 @@ use prism_world::js_math::{clamp, clamp01};
 use prism_world::survey::Rejection;
 use serde::Serialize;
 
-use crate::building_types::{Definition, Typology};
+use crate::building_types::Definition;
 use crate::land_prices::{LotConditions, LotPrices};
 use crate::massing::Candidate;
 use crate::policy::Policy;
@@ -182,7 +182,7 @@ impl Plot<'_> {
     /// on a whole lot.
     pub fn on_parcel(&self, candidate: &Candidate, area_m2: f64, like: &Project) -> Project {
         let kind = like.definition;
-        let typology = Typology::of(kind);
+        let typology = kind.typology;
         let state = self.policy.state();
         let scale = area_m2 / CELL_AREA_M2;
 

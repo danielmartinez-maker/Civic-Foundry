@@ -12,6 +12,23 @@ pub enum Commodity {
     IndustrialInputs,
     ManufacturedGoods,
     ConsumerGoods,
+    /// Goods of mods, in the order in which the city got them.
+    Extra1,
+    Extra2,
+    Extra3,
+    Extra4,
+}
+
+impl Commodity {
+    pub const ALL: [Self; 7] = [
+        Self::IndustrialInputs,
+        Self::ManufacturedGoods,
+        Self::ConsumerGoods,
+        Self::Extra1,
+        Self::Extra2,
+        Self::Extra3,
+        Self::Extra4,
+    ];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -111,15 +128,15 @@ pub struct SavedEconomy {
 }
 
 /// What things cost, compared to usual. The numbers are not checked here.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SavedMarkets {
-    /// Goods, in the order of `Commodity`.
-    pub goods: [f64; 3],
-    pub region: [f64; 3],
+    /// Goods, in the order of `Commodity`. Those of mods are absent if they are as usual.
+    pub goods: Vec<f64>,
+    pub region: Vec<f64>,
     /// By skill, the simplest first.
     pub wages: [f64; 3],
     /// What came from the region this month, less what went there.
-    pub bought: [f64; 3],
+    pub bought: Vec<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -152,6 +169,9 @@ pub struct SavedFirm {
     pub last_operating_margin: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub distress_reason: Option<Trouble>,
+    /// Its line of business, if that is one of a mod.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trade: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

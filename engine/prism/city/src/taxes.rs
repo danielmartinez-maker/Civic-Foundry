@@ -130,7 +130,9 @@ mod tests {
             industrial: 0.0,
         });
         let zones = ["residential", "commercial", "industrial"];
-        let buildings: Vec<_> = crate::building_types::DEFINITIONS.iter().collect();
+        let buildings: Vec<_> = crate::definitions::Definitions::stock()
+            .buildings()
+            .to_vec();
         let first = |zone: &str| {
             let is_in = |it: &&&Definition| it.zone.name() == zone;
             **buildings.iter().find(is_in).unwrap()
@@ -152,8 +154,10 @@ mod tests {
         };
         let taxes = Taxes::new(rates(0.125)).unwrap();
         let is_home = |it: &&Definition| it.zone == ZoneKind::Residential;
-        let homes: Vec<_> = crate::building_types::DEFINITIONS
+        let homes: Vec<_> = crate::definitions::Definitions::stock()
+            .buildings()
             .iter()
+            .copied()
             .filter(is_home)
             .take(2)
             .collect();

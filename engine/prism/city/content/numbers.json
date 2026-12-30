@@ -1,0 +1,248 @@
+{
+  "services": [
+    {
+      "kind": "fireStation",
+      "label": "Fire Station",
+      "department": "fire",
+      "fleet": {
+        "size": 2,
+        "costPerVehicle": 5000,
+        "turnaroundTicks": 10
+      },
+      "capacity": 2,
+      "isSchool": false,
+      "constructionCost": 20000,
+      "operatingCost": 300,
+      "requiredStaff": 12,
+      "processingEfficiency": 1,
+      "powerDemand": 15
+    },
+    {
+      "kind": "policeStation",
+      "label": "Police Station",
+      "department": "police",
+      "fleet": {
+        "size": 2,
+        "costPerVehicle": 3000,
+        "turnaroundTicks": 8
+      },
+      "capacity": 3,
+      "isSchool": false,
+      "constructionCost": 18000,
+      "operatingCost": 260,
+      "requiredStaff": 10,
+      "processingEfficiency": 1,
+      "powerDemand": 15
+    },
+    {
+      "kind": "clinic",
+      "label": "Clinic",
+      "department": "healthcare",
+      "fleet": {
+        "size": 1,
+        "costPerVehicle": 5500,
+        "turnaroundTicks": 12
+      },
+      "capacity": 20,
+      "isSchool": false,
+      "constructionCost": 22000,
+      "operatingCost": 320,
+      "requiredStaff": 14,
+      "processingEfficiency": 1,
+      "powerDemand": 20
+    },
+    {
+      "kind": "hospital",
+      "label": "Hospital",
+      "department": "healthcare",
+      "fleet": {
+        "size": 3,
+        "costPerVehicle": 5500,
+        "turnaroundTicks": 9
+      },
+      "capacity": 80,
+      "isSchool": false,
+      "constructionCost": 65000,
+      "operatingCost": 900,
+      "requiredStaff": 40,
+      "processingEfficiency": 1,
+      "powerDemand": 60
+    },
+    {
+      "kind": "elementarySchool",
+      "label": "Elementary School",
+      "department": "education",
+      "capacity": 120,
+      "isSchool": true,
+      "constructionCost": 16000,
+      "operatingCost": 240,
+      "requiredStaff": 12,
+      "processingEfficiency": 1,
+      "powerDemand": 25
+    },
+    {
+      "kind": "landfill",
+      "label": "Landfill",
+      "department": "garbage",
+      "fleet": {
+        "size": 2,
+        "costPerVehicle": 4200,
+        "turnaroundTicks": 8
+      },
+      "capacity": 90,
+      "isSchool": false,
+      "constructionCost": 10000,
+      "operatingCost": 140,
+      "requiredStaff": 8,
+      "processingEfficiency": 1,
+      "powerDemand": 5
+    },
+    {
+      "kind": "recyclingCenter",
+      "label": "Recycling Center",
+      "department": "garbage",
+      "fleet": {
+        "size": 2,
+        "costPerVehicle": 4200,
+        "turnaroundTicks": 8
+      },
+      "capacity": 70,
+      "isSchool": false,
+      "constructionCost": 14000,
+      "operatingCost": 190,
+      "requiredStaff": 10,
+      "processingEfficiency": 1.15,
+      "powerDemand": 40
+    },
+    {
+      "kind": "highSchool",
+      "label": "High School",
+      "department": "education",
+      "capacity": 192,
+      "isSchool": true,
+      "constructionCost": 32000,
+      "operatingCost": 420,
+      "requiredStaff": 20,
+      "processingEfficiency": 1,
+      "powerDemand": 40
+    }
+  ],
+  "utilities": [
+    {
+      "kind": "power",
+      "constructionCost": 18000,
+      "operatingCost": 260
+    },
+    {
+      "kind": "water",
+      "constructionCost": 12000,
+      "operatingCost": 170
+    },
+    {
+      "kind": "landfill",
+      "constructionCost": 10000,
+      "operatingCost": 140
+    }
+  ],
+  "roads": [
+    {
+      "kind": "local",
+      "cellsPerSecond": 1.5,
+      "lanes": 1,
+      "laneCapacity": 60,
+      "costPerCell": 40
+    },
+    {
+      "kind": "collector",
+      "cellsPerSecond": 2.5,
+      "lanes": 2,
+      "laneCapacity": 60,
+      "costPerCell": 65
+    },
+    {
+      "kind": "arterial",
+      "cellsPerSecond": 4,
+      "lanes": 3,
+      "laneCapacity": 80,
+      "costPerCell": 100
+    }
+  ],
+  "modes": [
+    {
+      "mode": "bus",
+      "label": "Bus",
+      "headway": 80,
+      "fare": 2,
+      "capacity": 60,
+      "dwell": 6,
+      "stop": "surface_stop",
+      "costPerTick": 0.06,
+      "load": 2
+    },
+    {
+      "mode": "brt",
+      "label": "BRT",
+      "headway": 60,
+      "fare": 2.5,
+      "capacity": 110,
+      "dwell": 8,
+      "stop": "surface_stop",
+      "costPerTick": 0.09,
+      "load": 3
+    },
+    {
+      "mode": "tram",
+      "label": "Tram",
+      "headway": 90,
+      "fare": 2.5,
+      "capacity": 140,
+      "dwell": 10,
+      "stop": "surface_stop",
+      "costPerTick": 0.12,
+      "load": 4
+    },
+    {
+      "mode": "metro",
+      "label": "Metro",
+      "headway": 50,
+      "fare": 3,
+      "capacity": 600,
+      "dwell": 12,
+      "stop": "metro_station",
+      "costPerTick": 0.25,
+      "load": 0
+    }
+  ],
+  "stops": [
+    {
+      "kind": "surface_stop",
+      "label": "Surface Stop",
+      "cost": 500,
+      "boardings": 140
+    },
+    {
+      "kind": "metro_station",
+      "label": "Metro Station",
+      "cost": 6000,
+      "boardings": 600
+    }
+  ],
+  "depots": [
+    {
+      "kind": "bus_depot",
+      "label": "Bus Depot",
+      "modes": ["bus", "brt", "tram"],
+      "storage": 12,
+      "bays": 2,
+      "cost": 12000
+    },
+    {
+      "kind": "rail_yard",
+      "label": "Rail Yard",
+      "modes": ["metro"],
+      "storage": 8,
+      "bays": 2,
+      "cost": 40000
+    }
+  ]
+}

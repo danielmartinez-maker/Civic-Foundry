@@ -184,7 +184,7 @@ impl Areas {
     }
 }
 
-fn check(rules: AreaRules) -> Result<(), AreaRefusal> {
+pub(crate) fn check(rules: AreaRules) -> Result<(), AreaRefusal> {
     if !TAX_STEPS.contains(&rules.taxes) {
         return Err(AreaRefusal::Taxes);
     }

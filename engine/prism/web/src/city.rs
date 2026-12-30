@@ -9,6 +9,7 @@ use prism_city::grants::Ask;
 use prism_city::maps::{VALLEY_ROAD, VALLEY_ROAD_END};
 use prism_city::opinion::Concern;
 use prism_city::referendums::Question;
+use prism_domain::mods::ModFile;
 use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
@@ -16,7 +17,7 @@ use prism_game::panels::{
     air, appeals, attendance, budget, campaign, carbon, chronicle, climate, community, counselors,
     culture, deadlines, difficulty, drought, earthquakes, emission_tax, escape, family_doctors,
     flood_insurance, floods, flu, goals, grants, groundwater, hearings, inspections, justice,
-    long_illness, medicines, nightlife, opinion, oversight, park_lights, petitions, promises,
+    long_illness, medicines, mods, nightlife, opinion, oversight, park_lights, petitions, promises,
     protests, reconstruction, referendum, reputation, reversals, step_free, storms, street_trees,
     weather,
 };
@@ -150,6 +151,7 @@ impl App {
         page::write_html("[data-weather]", &weather::html(&self.city));
         page::write("[data-cooling-status]", &weather::centers(&self.city));
         page::write_html("[data-goals]", &goals::html(&self.city));
+        page::write_html("[data-mods]", &mods::html(&self.city));
         self.show_locks();
         self.show_carbon();
         page::write("[data-grants]", &grants::status(&self.city));
@@ -336,6 +338,20 @@ impl App {
         self.edited();
         self.say(goals::chosen(is_wanted), Mood::Good);
         self.show_mood();
+    }
+
+    /// Adds the mod that a player chose.
+    pub fn add_mod(&mut self, file: Result<ModFile, String>) {
+        let result = file.and_then(|file| {
+            let result = self.city.add_mod(&file);
+            mods::added(&file, result)
+        });
+        let is_added = result.is_ok();
+        self.tell(result);
+        if is_added {
+            self.edited();
+            self.show_mood();
+        }
     }
 
     /// Marks the tools that the player does not have yet.

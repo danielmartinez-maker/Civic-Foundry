@@ -5,6 +5,7 @@ use prism_city::economy::accounts::{Account, credit_limit, profit};
 use prism_city::economy::firms::{Firm, is_manufacturer};
 use prism_city::economy::labor::Hiring;
 use prism_city::economy::sectors::{Occupation, Profile};
+use prism_city::economy::stocks::COMMODITIES;
 use prism_city::economy::{FirmReport, SupplierReport};
 use prism_domain::economy::{Commodity, FirmKind, FirmStatus, PartnerKind};
 
@@ -63,7 +64,12 @@ fn overview(firm: &Firm, id: &str, (arriving, leaving): (usize, usize)) -> Vec<S
     };
     let logistics = firm.financials.map_or(0.0, |it| it.logistics_cost);
     let stock = |commodity| fixed(firm.stocks.get(commodity).on_hand, 1);
-    vec![
+    let trade = firm.trade();
+    let kind = if trade.is_extra { trade.name } else { kind };
+    let extras = trade.goods.list().skip(COMMODITIES.len());
+    let extras = extras.filter(|it| trade.deals_in(it.0));
+    let extras = extras.map(|(it, good)| format!("Stock of {}: {}", good.name, stock(it)));
+    let mut lines = vec![
         format!("Firm: {id} · {kind} · {status}"),
         format!(
             "Firm jobs: {}/{} · {} vacancies",
@@ -80,7 +86,9 @@ fn overview(firm: &Firm, id: &str, (arriving, leaving): (usize, usize)) -> Vec<S
             stock(Commodity::ConsumerGoods)
         ),
         format!("Active shipments in / out: {arriving} / {leaving}"),
-    ]
+    ];
+    lines.extend(extras);
+    lines
 }
 
 /// Cents as dollars.

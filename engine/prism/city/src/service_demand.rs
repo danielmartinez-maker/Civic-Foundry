@@ -308,10 +308,10 @@ pub fn fire_risks<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::building_types;
 
     fn homes_with(residents: Residents) -> Needs {
-        let definition = building_types::DEFINITIONS
+        let definition = crate::definitions::Definitions::stock()
+            .buildings()
             .iter()
             .find(|it| it.resident_capacity > 0)
             .unwrap();

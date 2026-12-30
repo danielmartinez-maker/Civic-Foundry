@@ -12,6 +12,7 @@ use prism_domain::compat::city_save::{
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 use prism_world::drainage::Grid;
 
+use crate::numbers::Numbers;
 use crate::patients::Patients;
 use crate::waste_sites::WasteSites;
 
@@ -83,7 +84,8 @@ impl From<Department> for SavedDepartment {
 }
 
 /// Vehicles that belong to a facility.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Fleet {
     pub size: u32,
     pub cost_per_vehicle: f64,
@@ -91,7 +93,8 @@ pub struct Fleet {
     pub turnaround_ticks: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ServiceType {
     pub kind: ServiceKind,
     pub label: &'static str,
@@ -124,136 +127,19 @@ pub enum ServiceKind {
     HighSchool = 8,
 }
 
-const fn fleet(size: u32, cost_per_vehicle: f64, turnaround_ticks: f64) -> Option<Fleet> {
-    Some(Fleet {
-        size,
-        cost_per_vehicle,
-        turnaround_ticks,
-    })
-}
-
-/// In the order of their codes.
-static SERVICE_TYPES: [ServiceType; 8] = [
-    ServiceType {
-        kind: ServiceKind::FireStation,
-        label: "Fire Station",
-        department: Department::Fire,
-        fleet: fleet(2, 5_000.0, 10.0),
-        capacity: 2.0,
-        is_school: false,
-        construction_cost: 20_000.0,
-        operating_cost: 300.0,
-        required_staff: 12,
-        processing_efficiency: 1.0,
-        power_demand: 15.0,
-    },
-    ServiceType {
-        kind: ServiceKind::PoliceStation,
-        label: "Police Station",
-        department: Department::Police,
-        fleet: fleet(2, 3_000.0, 8.0),
-        capacity: 3.0,
-        is_school: false,
-        construction_cost: 18_000.0,
-        operating_cost: 260.0,
-        required_staff: 10,
-        processing_efficiency: 1.0,
-        power_demand: 15.0,
-    },
-    ServiceType {
-        kind: ServiceKind::Clinic,
-        label: "Clinic",
-        department: Department::Healthcare,
-        fleet: fleet(1, 5_500.0, 12.0),
-        capacity: 20.0,
-        is_school: false,
-        construction_cost: 22_000.0,
-        operating_cost: 320.0,
-        required_staff: 14,
-        processing_efficiency: 1.0,
-        power_demand: 20.0,
-    },
-    ServiceType {
-        kind: ServiceKind::Hospital,
-        label: "Hospital",
-        department: Department::Healthcare,
-        fleet: fleet(3, 5_500.0, 9.0),
-        capacity: 80.0,
-        is_school: false,
-        construction_cost: 65_000.0,
-        operating_cost: 900.0,
-        required_staff: 40,
-        processing_efficiency: 1.0,
-        power_demand: 60.0,
-    },
-    ServiceType {
-        kind: ServiceKind::ElementarySchool,
-        label: "Elementary School",
-        department: Department::Education,
-        fleet: None,
-        capacity: 120.0,
-        is_school: true,
-        construction_cost: 16_000.0,
-        operating_cost: 240.0,
-        required_staff: 12,
-        processing_efficiency: 1.0,
-        power_demand: 25.0,
-    },
-    ServiceType {
-        kind: ServiceKind::Landfill,
-        label: "Landfill",
-        department: Department::Garbage,
-        fleet: fleet(2, 4_200.0, 8.0),
-        capacity: 90.0,
-        is_school: false,
-        construction_cost: 10_000.0,
-        operating_cost: 140.0,
-        required_staff: 8,
-        processing_efficiency: 1.0,
-        power_demand: 5.0,
-    },
-    ServiceType {
-        kind: ServiceKind::RecyclingCenter,
-        label: "Recycling Center",
-        department: Department::Garbage,
-        fleet: fleet(2, 4_200.0, 8.0),
-        capacity: 70.0,
-        is_school: false,
-        construction_cost: 14_000.0,
-        operating_cost: 190.0,
-        required_staff: 10,
-        processing_efficiency: 1.15,
-        power_demand: 40.0,
-    },
-    ServiceType {
-        kind: ServiceKind::HighSchool,
-        label: "High School",
-        department: Department::Education,
-        fleet: None,
-        capacity: 192.0,
-        is_school: true,
-        construction_cost: 32_000.0,
-        operating_cost: 420.0,
-        required_staff: 20,
-        processing_efficiency: 1.0,
-        power_demand: 40.0,
-    },
-];
-
 impl ServiceKind {
     pub fn all() -> impl Iterator<Item = &'static ServiceType> {
-        SERVICE_TYPES.iter()
+        Numbers::get().services.iter()
     }
 
     pub fn from_code(code: u32) -> Option<Self> {
-        SERVICE_TYPES
-            .iter()
+        Self::all()
             .map(|service| service.kind)
             .find(|&kind| kind as u32 == code)
     }
 
     pub fn definition(self) -> &'static ServiceType {
-        &SERVICE_TYPES[self as usize - 1]
+        &Numbers::get().services[self as usize - 1]
     }
 }
 
@@ -722,7 +608,7 @@ mod tests {
 
     #[test]
     fn kinds_have_their_own_definition() {
-        for definition in &SERVICE_TYPES {
+        for definition in ServiceKind::all() {
             assert_eq!(definition.kind.definition(), definition);
         }
         assert_eq!(ServiceKind::from_code(0), None);

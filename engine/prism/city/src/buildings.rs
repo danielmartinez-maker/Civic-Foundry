@@ -19,7 +19,8 @@ use prism_domain::cadastre::types::{Parcel, WorldPoint};
 use prism_domain::error::P2AError;
 use prism_world::drainage::Grid;
 
-use crate::building_types::{Definition, Typology};
+use crate::building_types::Definition;
+use crate::definitions::Definitions;
 use crate::kernel::id::Building as BuildingKind;
 use crate::kernel::{BuildingId, Store};
 use crate::lots::{CELL_METERS, Plots, lot_id};
@@ -69,13 +70,14 @@ impl Buildings {
         on_lots: Vec<SavedLotBuilding>,
         mut standing: Vec<Building>,
         identity: Option<SavedBuildingIdentity>,
+        definitions: &Definitions,
         grid: &Grid,
         parcels: &CadastralGraph,
     ) -> Result<Self, InvalidBuilding> {
         let ids: Option<Vec<_>> = on_lots.iter().map(|it| it.kernel_id).collect();
         let on_lots = on_lots
             .into_iter()
-            .map(|saved| load_lot_building(saved, grid))
+            .map(|saved| load_lot_building(saved, definitions, grid))
             .collect::<Option<Vec<_>>>()
             .ok_or(InvalidBuilding)?;
         let cells = || on_lots.iter().map(|&(cell, _)| cell);
@@ -344,9 +346,13 @@ impl Buildings {
     }
 }
 
-fn load_lot_building(saved: SavedLotBuilding, grid: &Grid) -> Option<(usize, LotBuilding)> {
+fn load_lot_building(
+    saved: SavedLotBuilding,
+    definitions: &Definitions,
+    grid: &Grid,
+) -> Option<(usize, LotBuilding)> {
     let cell = grid.cell_at(saved.x, saved.y)?;
-    let definition = Definition::by_id(&saved.definition_id)?;
+    let definition = definitions.building(&saved.definition_id)?;
     let lot_id = lot_id(cell, grid.width);
     let is_valid = definition.zone == saved.zone.into()
         && saved.id.strip_prefix("building:") == Some(&lot_id)
@@ -380,7 +386,7 @@ fn find_alike(
     cell: usize,
     map_width: usize,
 ) -> Result<Option<usize>, P2AError> {
-    let typology = Typology::of(definition);
+    let typology = definition.typology;
     let mut footprint = None;
     for (position, building) in before.iter().enumerate() {
         let Some(building) = building else { continue };
@@ -477,7 +483,7 @@ impl Shape {
 
         let gross_area = definition.reference_area();
         let needed = (gross_area / ground_area).ceil() as u32;
-        let stories = Typology::of(definition).preferred_stories.max(needed);
+        let stories = definition.typology.preferred_stories.max(needed);
         let footprint_area = ground_area.min(gross_area / f64::from(stories));
         Ok(Self {
             footprint: shrink(&ground, footprint_area)?,
@@ -494,7 +500,7 @@ fn newly_standing(
     parcel: &Parcel,
     envelope: &Envelope,
 ) -> Result<Building, P2AError> {
-    let typology = Typology::of(building.definition);
+    let typology = building.definition.typology;
     let Shape {
         footprint,
         stories,
@@ -602,7 +608,9 @@ mod tests {
 
     fn home() -> LotBuilding {
         LotBuilding {
-            definition: Definition::by_id("residential_cottage").unwrap(),
+            definition: crate::definitions::Definitions::stock()
+                .building("residential_cottage")
+                .unwrap(),
             status: LotBuildingStatus::Occupied,
             construction_started_tick: 0,
             completion_tick: 0,
@@ -645,7 +653,14 @@ mod tests {
             lineage: Vec::new(),
         })
         .unwrap();
-        Buildings::load(lots, Vec::new(), identity, &grid, &parcels)
+        Buildings::load(
+            lots,
+            Vec::new(),
+            identity,
+            Definitions::stock(),
+            &grid,
+            &parcels,
+        )
     }
 
     /// Homes on the lots 9 and 11, after one on lot 7 was demolished and its slot was
