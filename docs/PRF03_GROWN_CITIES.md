@@ -48,6 +48,20 @@ Now those who are on the way to a workplace are taken off those who work there, 
 
 One run each, both versions at the same time. This changes how cities develop, so `futures.txt` was recorded again.
 
+## The end of a month
+
+Every fifth month firms settled, a month ended and land was sold in one tick. Land is sold 30 ticks earlier now, in a round of its own. Each lot also was compared with every abandoned building of the city; now only those in rows nearby are looked at, which gives the same numbers.
+
+A grown city of 10,000 people for 300 ticks, two runs each, in turns:
+
+|                     | Before           | After            |
+| ------------------- | ---------------- | ---------------- |
+| Slowest tick        | 480 and 473 ms   | 257 and 247 ms   |
+| Slowest usual month | 316 and 311 ms   | 255 and 241 ms   |
+| Mean tick           | 40.2 and 39.5 ms | 37.1 and 36.3 ms |
+
+Cities develop differently, as their owners decide at another time, so `futures.txt` was recorded again.
+
 ## What is left
 
 The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes. Several threads could do parts of that, or fewer people could travel one by one.

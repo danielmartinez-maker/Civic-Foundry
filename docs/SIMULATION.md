@@ -6,13 +6,13 @@ How the parts of a city work on each other. [Architecture](ARCHITECTURE.md) says
 
 `City::step` in `city/src/city/tick.rs` lets one tick pass. It goes through the table `City::SYSTEMS` from top to bottom. Each system has a name and runs at one of these times:
 
-| When | Every | What |
-| --- | --- | --- |
-| `Tick` | tick | Streets, services, calls and crews, firms, journeys, traffic, building sites |
-| `Round` | 10 ticks | What buildings need from services, nearness, developers, visitors, renovations, water and sewage, breakdowns, damage and repairs |
-| `Month` | 50 ticks | Budget and moves, wear, property, money of households, courts, elections and all that people ask of the city |
-| `MidMonth` | 50 ticks, 20 before the end of a month | Births and deaths, long illness, attendance at schools. They have a tick of their own so that none takes too long |
-| `LandMarket` | 250 ticks | Renovation, other uses, replacing and abandoning buildings |
+| When         | Every                                  | What                                                                                                                             |
+| ------------ | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `Tick`       | tick                                   | Streets, services, calls and crews, firms, journeys, traffic, building sites                                                     |
+| `Round`      | 10 ticks                               | What buildings need from services, nearness, developers, visitors, renovations, water and sewage, breakdowns, damage and repairs |
+| `Month`      | 50 ticks                               | Budget and moves, wear, property, money of households, courts, elections and all that people ask of the city                     |
+| `MidMonth`   | 50 ticks, 20 before the end of a month | Births and deaths, long illness, attendance at schools. They have a tick of their own so that none takes too long                |
+| `LandMarket` | 250 ticks, first at 220                | Renovation, other uses, replacing and abandoning buildings                                                                       |
 
 A year has 12 months, or 600 ticks.
 
