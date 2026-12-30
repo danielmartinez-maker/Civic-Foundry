@@ -266,6 +266,16 @@ impl Calls {
         });
     }
 
+    /// Lets finished calls forget vehicles that were given away.
+    pub(crate) fn forget_vehicles(&mut self, is_gone: impl Fn(&str) -> bool) {
+        self.0.change_all(|call| {
+            let vehicle = &mut call.response.vehicle;
+            if call.completed.is_some() && vehicle.as_ref().is_some_and(|name| is_gone(name)) {
+                *vehicle = None;
+            }
+        });
+    }
+
     /// How many open calls each facility answers.
     pub(crate) fn busy(&self, facilities: usize) -> Vec<f64> {
         let mut busy = vec![0.0; facilities];
