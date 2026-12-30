@@ -28,6 +28,8 @@ From **Menu** or **Budget**, choose **Try a tax comparison**. Edit a draft rate 
 
 Both guides pause time when opened. End the guide or switch to another panel to restore the Inspector. Resume time when ready.
 
+Inspect an operating shop, warehouse or factory to see its input stock outlook. The Inspector distinguishes goods on the shelf, goods already dispatched, and orders still waiting for a supplier. It shows whether today's shipments would cover the firm's stock target before further use.
+
 Open **Economy** for an **Economy advisor** briefing above the detailed figures. It highlights up to three current priorities, explains the evidence, suggests a next step, and tells you what outcome to watch. It distinguishes first businesses, supply shortages, struggling firms, missing skills and commuting limits. [Economy guidance](docs/UX07_ECONOMY_ADVISOR.md) explains its scope and update timing.
 
 ## Geological materials and watersheds
