@@ -140,11 +140,15 @@ Utilities are rated with a plan of where water flows, and later in the same tick
 
 Opinions and protests of a month ask many times which cars are on which street. That list is now kept until a vehicle changes, so an end of a month takes about 20 to 30 ms less with 40,000 people. The search for ways through pipes and lines reads what it needs from one place in memory, about 15 ms less in a round. Both builds save the same city.
 
+## Services in a tick of their own
+
+How well services reach each building was found out at the end of each round, together with power, water, emergencies and, every fifth time, all that happens in a month. Now it is found out in the eighth tick of the round. Saves had what comes from it before, so a loaded city goes on in the same way. What waste, emergencies and crews do stays at the end of the round, as their dates are there.
+
+With 40,000 people, a round takes about 160 ms instead of 310 on the same machine, an end of a month about 580 instead of 770, and the eighth tick about 140. Services are measured with the water of the round before, and whoever builds or tears down waits as long as before until that counts.
+
 ## What is left
 
-The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. In the optimized build, ends of months in which firms settle take about 570 to 650 ms, rounds about 240 to 260 and ticks with journeys 150 to 260. Ticks run on [a thread of their own](PRF03_BACKGROUND_TICKS.md) where a browser allows it, so the page goes on drawing meanwhile.
-
-What would help most is to measure services, about 230 ms, some ticks before the round ends.
+The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. In the optimized build, ends of months in which firms settle take about 620 to 670 ms and other ends of months about 580, rounds about 160, the land market about 400 and ticks with journeys about 200. Ticks run on [a thread of their own](PRF03_BACKGROUND_TICKS.md) where a browser allows it, so the page goes on drawing meanwhile.
 
 The rest of this section is from before journeys were spread over more ticks. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes. Since then they do so in smaller parts, see [Smaller groups](#smaller-groups).
 Where the time goes in a tick with journeys, in one run of 100 ticks with about 48,000 cars. Such a tick took about 1,000 ms:
