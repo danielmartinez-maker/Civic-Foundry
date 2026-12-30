@@ -321,6 +321,7 @@ mod tests {
                 it.when == When::Tick
                     || it.when == When::MidRound && city.tick % 10 == MID_ROUND
                     || it.when == When::LateRound && city.tick % 10 == LATE_ROUND
+                    || it.when == When::EarlyMonth && city.tick % 50 == EARLY_MONTH
             });
             assert_eq!(seen, due.map(|it| it.name).collect::<Vec<_>>());
         }
