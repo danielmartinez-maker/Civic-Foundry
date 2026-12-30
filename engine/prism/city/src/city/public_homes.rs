@@ -1,7 +1,7 @@
 //! Builds homes for the city, and counts who lives there.
 
 use super::City;
-use crate::building_types::{DEFINITIONS, Definition};
+use crate::building_types::Definition;
 use crate::buildings::LotBuilding;
 use crate::public_homes::{CONSTRUCTION, HomesRefusal, Plan, PublicHomes, upkeep};
 use crate::zones::{ZoneKind, Zoning};
@@ -33,7 +33,11 @@ impl City {
         }
         let access = self.person_accessibility();
         let plot = self.plot(lot, &self.land_prices(access), access, &self.leisure());
-        let kinds = DEFINITIONS.iter().filter(|kind| kind.zone == lot.zone);
+        let kinds = self
+            .definitions
+            .buildings()
+            .iter()
+            .filter(|kind| kind.zone == lot.zone);
         let projects = kinds.map(|kind| plot.on_lot(kind));
         let plans = projects
             .filter(|project| project.legal)

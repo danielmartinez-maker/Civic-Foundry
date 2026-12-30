@@ -18,7 +18,6 @@ use serde_json::{Value, json};
 
 use super::City;
 use super::saving::{MapOrigin, saved_world};
-use crate::building_types::DEFINITIONS;
 use crate::buildings::LotBuilding;
 use crate::city::CityError;
 use crate::maps;
@@ -217,9 +216,13 @@ impl City {
     /// Puts the smallest building on every lot, as if it had always been there.
     fn build_all_lots(&mut self) -> Result<(), BrokenScenario> {
         for lot in self.plots.lots() {
-            let definition = DEFINITIONS.iter().find(|it| it.zone == lot.zone);
+            let definition = self
+                .definitions
+                .buildings()
+                .iter()
+                .find(|it| it.zone == lot.zone);
             let building = LotBuilding {
-                definition: definition.ok_or("no building for a zone")?,
+                definition: definition.copied().ok_or("no building for a zone")?,
                 status: LotBuildingStatus::Occupied,
                 construction_started_tick: 0,
                 completion_tick: 0,

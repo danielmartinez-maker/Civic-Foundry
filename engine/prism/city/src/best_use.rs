@@ -12,7 +12,8 @@ use prism_domain::error::P2AError;
 use prism_world::js_math::{clamp, clamp01, max};
 use serde::Serialize;
 
-use crate::building_types::{TYPOLOGIES, Typology};
+use crate::building_types::Typology;
+use crate::definitions::Definitions;
 use crate::property::land::LandMarket;
 use crate::renovation::LEAST_RETURN;
 use crate::wear::rent_factor;
@@ -39,39 +40,15 @@ pub struct Place {
     pub interest_rate: f64,
 }
 
-/// What a square meter of a kind of building earns in a year if nothing is vacant.
-pub fn rent_per_m2(typology: &Typology) -> f64 {
-    if let Some(kind) = typology.definition {
-        let area = if typology.cost_per_m2 > 0.0 {
-            kind.base_construction_cost / typology.cost_per_m2
-        } else {
-            0.0
-        };
-        let capacity = f64::from(kind.resident_capacity + kind.job_capacity);
-        return if area > 0.0 {
-            kind.base_rent * capacity / area
-        } else {
-            0.0
-        };
-    }
-    let kept = (1.0 - typology.base_vacancy) * (1.0 - typology.operating_expense_ratio);
-    if kept > 0.0 {
-        typology.cost_per_m2 * typology.base_cap_rate * 1.75 / kept
-    } else {
-        0.0
-    }
-}
-
-/// The average rent of the buildings that are mostly for a use. None if there are none.
+/// The average rent of the game's buildings that are mostly for a use. `None` if there are
+/// none.
 pub fn usual_rent(wanted: Use) -> Option<f64> {
     static RENTS: LazyLock<HashMap<Use, f64>> = LazyLock::new(|| {
         let mut totals: HashMap<Use, (f64, f64)> = HashMap::new();
-        for typology in TYPOLOGIES
-            .iter()
-            .filter(|it| it.definition.is_some_and(|kind| !kind.is_mixed()))
-        {
-            let (sum, count) = totals.entry(typology.primary_use).or_default();
-            *sum += rent_per_m2(typology);
+        let kinds = Definitions::stock().buildings().iter();
+        for kind in kinds.filter(|kind| !kind.is_mixed()) {
+            let (sum, count) = totals.entry(kind.typology.primary_use).or_default();
+            *sum += kind.typology.rent_per_m2;
             *count += 1.0;
         }
         let averages = totals.into_iter();
@@ -86,7 +63,7 @@ pub fn usual_rent(wanted: Use) -> Option<f64> {
 fn value_per_m2(typology: &Typology, place: &Place, condition: f64) -> f64 {
     let vacancy = place.vacancy_rate + (typology.base_vacancy - 0.1);
     let cap_rate = typology.base_cap_rate + typology.risk_weight * 0.015;
-    let income = rent_per_m2(typology)
+    let income = typology.rent_per_m2
         * place.rent_multiplier
         * rent_factor(condition)
         * (1.0 - clamp(vacancy, 0.03, 0.35))
@@ -239,10 +216,11 @@ impl<'a> Assembler<'a> {
         parcels: &'a CadastralGraph,
         land: &'a LandMarket,
         standing: &'a [Building],
+        definitions: &Definitions,
     ) -> Self {
         let mut demolitions: HashMap<_, Vec<_>> = HashMap::new();
         for (position, building) in standing.iter().enumerate() {
-            let typology = Typology::by_id(&building.typology_id);
+            let typology = definitions.typology(&building.typology_id);
             let new = typology.map_or(0.0, |it| building.gross_floor_area_m2 * it.cost_per_m2);
             for parcel in &building.parcel_ids {
                 let costs = demolitions.entry(parcel.as_str()).or_default();
@@ -486,7 +464,7 @@ mod tests {
         }
 
         let whole = city.parcels();
-        let mut assembler = Assembler::new(whole, &city.property().land, &[]);
+        let mut assembler = Assembler::new(whole, &city.property().land, &[], Definitions::stock());
         let (mut joined, mut refused) = (0, 0);
         for parcel in whole.list_parcels() {
             let zoning = Zoning::of_parcels(&parcel.zoning_district_id).unwrap();

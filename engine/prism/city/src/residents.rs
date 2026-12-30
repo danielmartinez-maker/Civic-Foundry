@@ -792,12 +792,13 @@ pub struct BuildingAffordability {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::building_types::Definition;
     use crate::homes::{LivingQuality, Quote};
 
     /// Homes in these cells for this rent. All have the same size.
     fn market(homes: &[(usize, f64)]) -> Market {
-        let definition = Definition::by_id("residential_apartment").expect("a kind");
+        let definition = crate::definitions::Definitions::stock()
+            .building("residential_apartment")
+            .expect("a kind");
         let quality = LivingQuality {
             person_accessibility: 0.9,
             service_quality: 0.8,

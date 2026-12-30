@@ -62,7 +62,7 @@ impl City {
 mod tests {
     use super::*;
     use crate::areas::Limit;
-    use crate::building_types::{DEFINITIONS, Intensity};
+    use crate::building_types::Intensity;
     use crate::zones::{ZoneKind, Zoning};
 
     fn living() -> City {
@@ -99,7 +99,10 @@ mod tests {
             let lot = *city.lots().iter().find(|it| it.cell == cell).unwrap();
             let access = city.person_accessibility();
             let plot = city.plot(&lot, &city.land_prices(access), access, &city.leisure());
-            let kinds = DEFINITIONS.iter().filter(|kind| lot.takes(kind));
+            let kinds = crate::definitions::Definitions::stock()
+                .buildings()
+                .iter()
+                .filter(|kind| lot.takes(kind));
             let legal = kinds.filter(|kind| plot.on_lot(kind).legal);
             (legal.map(|kind| kind.intensity).max(), plot.tax_rate)
         };

@@ -270,12 +270,12 @@ fn request(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::building_types::DEFINITIONS;
 
     #[test]
     fn projects_with_a_hearing_wait_a_month_longer_and_ask_once() {
         let policy = Policy::default();
-        let kind = DEFINITIONS
+        let kind = crate::definitions::Definitions::stock()
+            .buildings()
             .iter()
             .find(|it| it.zone == ZoneKind::Residential && it.intensity == Intensity::Low)
             .unwrap();

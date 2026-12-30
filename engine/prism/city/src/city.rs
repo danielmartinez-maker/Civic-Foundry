@@ -49,6 +49,7 @@ use crate::coverage::{Access, Classes, Enrollment, Streets, Work, access, school
 use crate::credit_history::{CreditHistory, InvalidCreditHistory};
 use crate::culture::{Culture, InvalidCulture};
 use crate::deadlines::{Deadlines, InvalidDeadlines};
+use crate::definitions::{Definitions, ModError};
 use crate::demand::{DemandInput, demand};
 use crate::developers::{Developers, InvalidDevelopers};
 use crate::difficulty::Difficulty;
@@ -224,6 +225,7 @@ mod local;
 mod long_illness;
 pub mod minimum_wage;
 mod mobility;
+mod mods;
 mod nearness;
 mod neighbors;
 mod nightlife;
@@ -287,7 +289,7 @@ pub use transit::PlaceDepotRefusal;
 pub use building::{Auction, Decision};
 pub use outlook::HousingOutlook;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[repr(i32)]
 pub enum CityError {
     /// Not a save this version reads, or its land or parcels are invalid.
@@ -482,6 +484,10 @@ pub enum CityError {
     Funerals = 91,
     /// Areas with rules of their own that cannot be.
     Areas = 92,
+    /// A mod that cannot be.
+    Mods(ModError) = 93,
+    /// A building of a kind that neither the game nor a mod of the city has.
+    UnknownBuilding(String) = 94,
 }
 
 impl From<P2AError> for CityError {
@@ -1293,6 +1299,8 @@ pub struct City {
     reserve_fund: ReserveFund,
     soil: Soil,
     areas: Areas,
+    /// What can be in the city.
+    definitions: &'static Definitions,
     street_trees: StreetTrees,
     promise: Option<Promise>,
     family_doctors: FamilyDoctors,
@@ -1383,7 +1391,9 @@ pub struct City {
 impl City {
     /// Reads a save file. Its drainage is kept as saved, not worked out again.
     pub fn load(save: &[u8]) -> Result<Self, CityError> {
-        let saved = import_city_save_json(save)?;
+        let mut saved = import_city_save_json(save)?;
+        let mods = std::mem::take(&mut saved.mods);
+        let definitions = Definitions::load(mods).map_err(CityError::Mods)?;
         let world = load_world(saved.land.mirror.world.snapshot(), saved.land.earthworks)?;
         let roads = Roads::load(&saved.roads, &world)?;
         let mut network = Network::build(&roads, world.terrain().grid.width);
@@ -1416,10 +1426,16 @@ impl City {
         let grid = &world.terrain().grid;
         let nearness = Nearness::load(*grid, saved.nearness)?;
         let plots = Plots::new(&parcels, grid)?;
+        let unknown = |id: &str| definitions.building(id).is_none();
+        let mut kinds = saved.lot_buildings.iter().map(|it| &it.definition_id);
+        if let Some(id) = kinds.find(|it| unknown(it)) {
+            return Err(CityError::UnknownBuilding(id.clone()));
+        }
         let buildings = Buildings::load(
             saved.lot_buildings,
             saved.buildings,
             saved.building_identity,
+            definitions,
             grid,
             &parcels,
         )?;
@@ -1739,6 +1755,7 @@ impl City {
             reserve_fund: ReserveFund::load(saved.reserve_fund)?,
             soil: Soil::load(saved.soil, *grid)?,
             areas: Areas::load(saved.areas, grid.len())?,
+            definitions,
             street_trees: StreetTrees::load(saved.street_trees)?,
             promise: crate::promises::load(saved.promise, tick)?,
             family_doctors: FamilyDoctors::load(saved.family_doctors)?,

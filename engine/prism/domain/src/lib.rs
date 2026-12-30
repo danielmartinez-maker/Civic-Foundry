@@ -49,6 +49,7 @@ pub mod long_illness;
 pub mod math;
 pub mod minimum_wage;
 pub mod mobility;
+pub mod mods;
 pub mod nearness;
 pub mod nightlife;
 pub mod obstructions;

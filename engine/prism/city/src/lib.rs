@@ -29,6 +29,7 @@ pub mod credit_history;
 pub mod crowds;
 pub mod culture;
 pub mod deadlines;
+pub mod definitions;
 pub mod demand;
 pub mod developers;
 pub mod difficulty;

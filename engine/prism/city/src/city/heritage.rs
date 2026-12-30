@@ -1,7 +1,7 @@
 //! Protects old buildings, and pays for a part of their repairs.
 
 use super::City;
-use crate::building_types::{DEFINITIONS, Definition, Typology};
+use crate::building_types::Definition;
 use crate::heritage::{CITY_PART, Heritage, HeritageAccess, HeritageRefusal, is_old};
 use crate::wear;
 use prism_domain::buildings::{Building, LotBuildingStatus};
@@ -55,7 +55,7 @@ impl City {
     pub fn heritage_upkeep(&self, cell: usize) -> f64 {
         let building = self.old_building(cell);
         let cost = building.and_then(|it| {
-            let typology = Typology::by_id(&it.typology_id)?;
+            let typology = self.typology_of(it)?;
             Some(wear::maintenance_cost(it, typology) * CITY_PART)
         });
         cost.unwrap_or(0.0)
@@ -68,9 +68,8 @@ impl City {
         let lot = self.plots.lot_at(cell)?;
         let access = self.person_accessibility();
         let plot = self.plot(lot, &self.land_prices(access), access, &self.leisure());
-        let larger = DEFINITIONS
-            .iter()
-            .filter(|kind| lot.takes(kind) && kind.intensity > now.intensity);
+        let larger = self.definitions.buildings().iter().copied();
+        let larger = larger.filter(|kind| lot.takes(kind) && kind.intensity > now.intensity);
         let allowed = larger.filter(|kind| plot.on_lot(kind).legal);
         allowed.max_by_key(|kind| kind.intensity)
     }

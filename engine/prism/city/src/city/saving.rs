@@ -282,6 +282,7 @@ impl City {
             heating: self.heating.saved(self.world.terrain().grid),
             shelters: self.shelters.saved(self.world.terrain().grid.width),
             areas: self.areas.saved(),
+            mods: self.definitions.mods().to_vec(),
             funerals: self.funerals.saved(self.world.terrain().grid.width),
             utility_condition: Some(utilities.condition).filter(|it| !it.is_empty()),
             water_supply: utilities.stored_water.map(|levels| {

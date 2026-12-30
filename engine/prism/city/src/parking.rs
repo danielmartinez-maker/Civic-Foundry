@@ -10,7 +10,7 @@ use prism_domain::parking::{
 };
 use prism_world::drainage::Grid;
 
-use crate::building_types::{Definition, Intensity, Typology};
+use crate::building_types::{Definition, Intensity};
 use crate::economy::names::Place;
 use crate::economy::trucks::Bay;
 use crate::lots::{lot_cell, lot_id};
@@ -533,7 +533,7 @@ fn check_curb(roads: &[Option<RoadKind>], cell: usize) -> Result<(), CurbRefusal
 fn usual_rule(definition: &Definition) -> CurbRule {
     let is_low = definition.intensity == Intensity::Low;
     match definition.zone {
-        ZoneKind::Commercial if !is_low || Typology::of(definition).primary_use == Use::Retail => {
+        ZoneKind::Commercial if !is_low || definition.typology.primary_use == Use::Retail => {
             CurbRule::Metered
         }
         ZoneKind::Industrial => CurbRule::TimeLimited,

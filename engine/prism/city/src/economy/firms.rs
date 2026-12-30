@@ -565,7 +565,9 @@ mod tests {
     #[test]
     fn large_buildings_have_offices() {
         let kinds = |id| {
-            let building = Definition::by_id(id).unwrap();
+            let building = crate::definitions::Definitions::stock()
+                .building(id)
+                .unwrap();
             let names = (0..60).map(|it| format!("building:{it}"));
             let kinds = names.map(|name| kind_for(&name, building, 7));
             kinds.collect::<Vec<_>>()
