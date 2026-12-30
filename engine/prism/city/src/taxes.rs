@@ -69,17 +69,29 @@ impl Taxes {
         buildings: impl Iterator<Item = (&'a Definition, f64)> + Clone,
         draft: ByZone,
     ) -> Option<Comparison> {
+        self.compare_assessed(
+            buildings.map(|(building, factor)| (building.zone, building.tax_base, factor)),
+            draft,
+        )
+    }
+
+    /// Assess only actual occupied taxable lots, after any individual appeal.
+    pub(crate) fn compare_assessed(
+        &self,
+        buildings: impl Iterator<Item = (ZoneKind, f64, f64)> + Clone,
+        draft: ByZone,
+    ) -> Option<Comparison> {
         let draft = Self::new(draft).ok()?;
         let mut bases = [Base::default(); 3];
-        for (building, _) in buildings.clone() {
-            let base = &mut bases[building.zone as usize - 1];
+        for (zone, value, _) in buildings.clone() {
+            let base = &mut bases[zone as usize - 1];
             base.buildings += 1;
-            base.value += building.tax_base;
+            base.value += value;
         }
         Some(Comparison {
             bases,
-            now: self.revenue(buildings.clone()),
-            then: draft.revenue(buildings),
+            now: self.assessed_revenue(buildings.clone()),
+            then: draft.assessed_revenue(buildings),
         })
     }
 
@@ -88,14 +100,23 @@ impl Taxes {
         &self,
         buildings: impl Iterator<Item = (&'a Definition, f64)>,
     ) -> SavedRevenue {
+        self.assessed_revenue(
+            buildings.map(|(building, factor)| (building.zone, building.tax_base, factor)),
+        )
+    }
+
+    pub(crate) fn assessed_revenue(
+        &self,
+        buildings: impl Iterator<Item = (ZoneKind, f64, f64)>,
+    ) -> SavedRevenue {
         let mut revenue = SavedRevenue::default();
-        for (building, factor) in buildings {
-            let (rate, sum) = match building.zone {
+        for (zone, value, factor) in buildings {
+            let (rate, sum) = match zone {
                 ZoneKind::Residential => (self.rates.residential, &mut revenue.residential),
                 ZoneKind::Commercial => (self.rates.commercial, &mut revenue.commercial),
                 ZoneKind::Industrial => (self.rates.industrial, &mut revenue.industrial),
             };
-            let tax = building.tax_base * rate * factor;
+            let tax = value * rate * factor;
             *sum += tax;
             revenue.total += tax;
         }

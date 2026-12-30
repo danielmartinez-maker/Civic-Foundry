@@ -40,6 +40,8 @@ pub type Campaign = SavedCampaign;
 /// Why there can be no campaign.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CampaignRefusal {
+    /// The outgoing mayor cannot campaign for an open seat.
+    TermLimited,
     /// The city is too small to vote.
     NoVote,
     TooEarly,
@@ -93,6 +95,7 @@ pub fn is_won(election: &Election) -> bool {
 /// The results of the last elections.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Elections {
+    charter_adopted: Option<u64>,
     results: Vec<Election>,
     /// For the next election.
     campaign: Option<Campaign>,
@@ -104,7 +107,63 @@ pub struct Elections {
     referendums: Referendums,
 }
 
+/// The permanent charter is already in force.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CharterAlreadyAdopted;
+
 impl Elections {
+    /// Tick when the city adopted two consecutive terms, counting the current term as the first.
+    pub fn charter_adopted(&self) -> Option<u64> {
+        self.charter_adopted
+    }
+
+    /// One personal reelection after adoption starts the final term. A loss or open ballot
+    /// seats a first-term successor. A skipped ballot does not change the office.
+    pub fn open_seat_due(&self) -> bool {
+        self.charter_adopted.is_some_and(|at| {
+            self.results
+                .last()
+                .is_some_and(|it| it.tick > at && !it.open_seat && is_won(it))
+        })
+    }
+
+    pub(crate) fn adopt_charter(&mut self, tick: u64) -> Result<(), CharterAlreadyAdopted> {
+        if self.charter_adopted.is_some() {
+            return Err(CharterAlreadyAdopted);
+        }
+        self.charter_adopted = Some(tick);
+        Ok(())
+    }
+
+    /// Cross-check retained ballots. Only the oldest ballot of a full rolling history may
+    /// have lost a predecessor that would determine the incumbent's eligibility.
+    pub(crate) fn with_charter(
+        mut self,
+        adopted: Option<u64>,
+        now: u64,
+    ) -> Result<Self, InvalidElections> {
+        if adopted.is_some_and(|at| at > now) {
+            return Err(InvalidElections);
+        }
+        for (i, it) in self.results.iter().enumerate() {
+            let expected = adopted
+                .filter(|at| *at < it.tick)
+                .map_or(Some(false), |at| {
+                    if let Some(prev) = i.checked_sub(1).and_then(|j| self.results.get(j)) {
+                        Some(prev.tick > at && !prev.open_seat && is_won(prev))
+                    } else if self.results.len() < MOST_RESULTS || it.tick - TICKS_PER_TERM <= at {
+                        Some(false)
+                    } else {
+                        None
+                    }
+                });
+            if expected.is_some_and(|open| open != it.open_seat) {
+                return Err(InvalidElections);
+            }
+        }
+        self.charter_adopted = adopted;
+        Ok(self)
+    }
     /// `tick` and `taxes` are those of the city.
     pub(crate) fn load(
         saved: &[SavedElection],
@@ -155,7 +214,10 @@ impl Elections {
         tick: u64,
     ) -> Result<Self, InvalidElections> {
         let is_valid = campaign.is_none_or(|it| {
-            it.tick <= tick && is_season(it.tick) && next_after(it.tick) == next_after(tick)
+            !self.open_seat_due()
+                && it.tick <= tick
+                && is_season(it.tick)
+                && next_after(it.tick) == next_after(tick)
         });
         let is_valid = is_valid && opponent.is_none_or(|it| can_stand(&it, tick));
         let campaigning = Self {
@@ -256,6 +318,7 @@ impl Elections {
             eligible: whole(opinion.adults),
             votes_for: whole(opinion.votes_for),
             votes_against: whole(opinion.votes_against),
+            open_seat: self.open_seat_due(),
             tax_limit: None,
         };
         if !is_won(&result) {
@@ -578,5 +641,136 @@ mod tests {
         let mut later: serde_json::Value = serde_json::from_str(&text(&city)).unwrap();
         later["campaign"] = save["campaign"].clone();
         assert!(load(&later.to_string()).is_err());
+    }
+}
+
+#[cfg(test)]
+mod charter_tests {
+    use super::*;
+    use crate::{
+        city::City,
+        opinion::{Concern, Judgment},
+    };
+
+    fn voters(adults: f64, win: bool) -> Opinion {
+        Opinion {
+            adults,
+            approval: 0.5,
+            votes_for: if win { 70.0 } else { 30.0 },
+            votes_against: if win { 30.0 } else { 70.0 },
+            judgments: [Judgment::default(); 10],
+        }
+    }
+
+    #[test]
+    fn charter_applies_prospectively_and_requires_an_actual_open_ballot() {
+        let rates = ByZone {
+            residential: 0.1,
+            commercial: 0.1,
+            industrial: 0.1,
+        };
+        let day = TICKS_PER_TERM;
+        let mut e = Elections::default();
+        e.hold(day, &voters(200.0, true), &rates);
+        e.adopt_charter(day).unwrap();
+        assert!(!e.open_seat_due());
+        e.hold(2 * day, &voters(200.0, true), &rates);
+        assert!(e.open_seat_due());
+        e.hold(3 * day, &voters(20.0, true), &rates);
+        assert!(e.open_seat_due());
+        e.hold(4 * day, &voters(200.0, false), &rates);
+        assert!(e.results().last().unwrap().open_seat);
+        assert_eq!(e.tax_limit(4 * day), Some(rates));
+        assert!(!e.open_seat_due());
+        e.hold(5 * day, &voters(200.0, false), &rates);
+        assert!(!e.results().last().unwrap().open_seat);
+        assert!(!e.open_seat_due());
+    }
+
+    #[test]
+    fn charter_matches_truncated_histories_and_rejects_false_open_ballots() {
+        let rates = ByZone {
+            residential: 0.1,
+            commercial: 0.1,
+            industrial: 0.1,
+        };
+        let mut election = Elections::default();
+        election.adopt_charter(0).unwrap();
+        for index in 1..=24 {
+            election.hold(TICKS_PER_TERM * index, &voters(200.0, true), &rates);
+            assert_eq!(election.open_seat_due(), index % 2 == 1);
+            assert_eq!(election.results().last().unwrap().open_seat, index % 2 == 0);
+            assert!(
+                election
+                    .clone()
+                    .with_charter(Some(0), TICKS_PER_TERM * index)
+                    .is_ok()
+            );
+        }
+        assert_eq!(election.results().len(), MOST_RESULTS);
+        let now = 24 * TICKS_PER_TERM;
+        assert!(election.clone().with_charter(None, now).is_err());
+        election.results[3].open_seat = !election.results[3].open_seat;
+        assert!(election.with_charter(Some(0), now).is_err());
+    }
+
+    #[test]
+    fn charter_disallows_personal_spending_and_new_promises_on_open_seats() {
+        let mut city = City::living().ok().unwrap();
+        city.adopt_term_limits().unwrap();
+        // Real elapsed time keeps every unrelated authority valid. Force only the first
+        // ballot outcome so this test does not depend on the town's economic balance.
+        while city.tick < TICKS_PER_TERM {
+            city.step().unwrap();
+        }
+        let mut won = serde_json::to_value(city.saved()).unwrap();
+        let ballot = &mut won["elections"][0];
+        ballot["votesFor"] = serde_json::json!(70);
+        ballot["votesAgainst"] = serde_json::json!(30);
+        ballot.as_object_mut().unwrap().remove("taxLimit");
+        won.as_object_mut().unwrap().remove("councilLeader");
+        let mut city = City::load(&serde_json::to_vec(&won).unwrap()).unwrap();
+        while city.tick < TICKS_PER_TERM * 2 - 100 {
+            city.step().unwrap();
+        }
+        let before = serde_json::to_vec(&city.saved()).unwrap();
+        assert_eq!(
+            city.start_campaign(Concern::Schools),
+            Err(CampaignRefusal::TermLimited)
+        );
+        assert_eq!(
+            city.give_promise(Concern::Schools),
+            Err(crate::promises::PromiseRefusal::TermLimited)
+        );
+        assert_eq!(serde_json::to_vec(&city.saved()).unwrap(), before);
+        let mut valid: serde_json::Value = serde_json::from_slice(&before).unwrap();
+        valid["campaign"] = serde_json::json!({"tick":city.tick,"topic":"schools"});
+        assert!(City::load(&serde_json::to_vec(&valid).unwrap()).is_err());
+    }
+
+    #[test]
+    fn charter_round_trips_and_refuses_impossible_histories() {
+        let mut city = City::living().ok().unwrap();
+        let old = serde_json::to_vec(&city.saved()).unwrap();
+        assert!(!String::from_utf8_lossy(&old).contains("charterAdopted"));
+        assert_eq!(
+            old,
+            serde_json::to_vec(&City::load(&old).unwrap().saved()).unwrap()
+        );
+        city.adopt_term_limits().unwrap();
+        let data = serde_json::to_vec(&city.saved()).unwrap();
+        assert!(city.adopt_term_limits().is_err());
+        assert_eq!(data, serde_json::to_vec(&city.saved()).unwrap());
+        let mut loaded = City::load(&data).unwrap();
+        assert_eq!(loaded.elections().charter_adopted(), Some(city.tick));
+        city.step().unwrap();
+        loaded.step().unwrap();
+        assert_eq!(
+            serde_json::to_vec(&city.saved()).unwrap(),
+            serde_json::to_vec(&loaded.saved()).unwrap()
+        );
+        let mut corrupt: serde_json::Value = serde_json::from_slice(&data).unwrap();
+        corrupt["charterAdopted"] = serde_json::json!(city.tick + 1);
+        assert!(City::load(&serde_json::to_vec(&corrupt).unwrap()).is_err());
     }
 }

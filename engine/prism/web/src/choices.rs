@@ -6,7 +6,7 @@ use web_sys::Element;
 use crate::app::App;
 
 /// Fields that hold a value, by what finds them, and what they are called.
-const FIELDS: [(&str, &str); 68] = [
+const FIELDS: &[(&str, &str)] = &[
     (r#"[data-tax="residential"]"#, "Tax on homes"),
     (r#"[data-tax="commercial"]"#, "Tax on shops and offices"),
     (r#"[data-tax="industrial"]"#, "Tax on industry"),
@@ -44,6 +44,7 @@ const FIELDS: [(&str, &str); 68] = [
     ("[data-safer-buildings]", "Safer buildings"),
     ("[data-inspections], [data-strictness]", "Inspections"),
     ("[data-rent-assistance]", "Help with rents"),
+    ("[data-receiving-window]", "When firms accept deliveries"),
     ("[data-rent-limit]", "Limit on rents"),
     ("[data-minimum-wage]", "Minimum wage"),
     ("[data-families]", "Family allowance"),
@@ -78,7 +79,7 @@ const FIELDS: [(&str, &str); 68] = [
 ];
 
 /// What adds something, or is about one place. Doing it twice is two steps.
-const DEEDS: [(&str, &str); 60] = [
+const DEEDS: [(&str, &str); 62] = [
     (r#"[data-action="issue-bond"]"#, "New bond"),
     (r#"[data-action="repay-bond"]"#, "Bond payment"),
     (r#"[data-action="refinance-bond"]"#, "Bond rate"),
@@ -86,6 +87,7 @@ const DEEDS: [(&str, &str); 60] = [
     (r#"[data-action="repay-rescue"]"#, "Rescue payment"),
     (r#"[data-action="default-on-bonds"]"#, "Default on bonds"),
     (r#"[data-action="apply-tax-scenario"]"#, "New tax rates"),
+    (r#"[data-action="adopt-term-limits"]"#, "Mayoral charter"),
     (r#"[data-action="start-campaign"]"#, "Campaign"),
     (r#"[data-action="give-promise"]"#, "Promise"),
     (r#"[data-action="call-referendum"]"#, "Referendum"),
@@ -142,6 +144,10 @@ const DEEDS: [(&str, &str); 60] = [
         r#"[data-testid="decommission-landfill"]"#,
         "Closing the landfill",
     ),
+    (
+        r#"[data-testid="rebuild-site-order"]"#,
+        "Reconstruction change order",
+    ),
     (r#"[data-testid="resurface-road"]"#, "New pavement"),
     (r#"[data-testid="utility-rush"]"#, "Extra repair crew"),
     (r#"[data-testid="utility-overhaul"]"#, "Overhaul"),
@@ -185,7 +191,7 @@ fn choice(control: &Element) -> Option<Choice> {
         let found = names.iter().find(|it| control.matches(it.0) == Ok(true));
         found.map(|it| it.1)
     };
-    let field = find(&FIELDS).map(|label| Choice {
+    let field = find(FIELDS).map(|label| Choice {
         label,
         has_value: true,
     });

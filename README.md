@@ -10,6 +10,10 @@ Choose **Start tutorial** to explore the starter roads with time paused. Each le
 
 Choose **Play starter city** to explore on your own. **Menu** pauses play and lets you restart the tutorial in your current city. Changes made in the tutorial are real. **Save** replaces the previous local save, and **Load saved city** restores it in place of unsaved work.
 
+Inspect an occupied private building to review its property assessment. Worn buildings can qualify for a one-bill reduction. See [Property assessment appeals](docs/REA04_ASSESSMENT_APPEALS.md).
+
+Before opening an older city, go to **Menu → Saved cities → Back up stored quicksave** to keep the original file. See [Saves as files](docs/GAM01_SAVE_FILES.md).
+
 ### Settle Mountain Valley
 
 Choose **Play Mountain Valley** at launch for an empty valley below a ridge that rises about 800 m above it. One road leads in from the south and crosses the river on a bridge. Build more with the road tools: where a road crosses water it is a bridge, at ten times the price of a road on easy ground. See [Road bridges](docs/BLD06_ROAD_BRIDGES.md). The flat land lies along both banks. You start paused with the same funds as in the starter city.
@@ -60,6 +64,8 @@ The City panel shows how many residents approve of the city, in each district an
 
 Every 24 months, adults vote for or against the mayor. After a defeat, the council allows no higher taxes and no new bonds until the next election. See [Elections](docs/POL02_ELECTIONS.md). You can ask voters to allow one or the other. See [Referendums](docs/POL05_REFERENDUMS.md). In the six months before, you can pay for a campaign about one topic, which then counts twice when people vote. See [Election campaigns](docs/POL03_CAMPAIGNS.md). Somebody stands against you with what residents find worst, and leads the council if you lose. See [Opponents](docs/POL02_OPPONENTS.md).
 
+In the City panel, you can adopt a permanent [two-term mayoral charter](docs/POL07_TERM_LIMITS.md). A second-term mayor cannot spend city funds on a personal campaign. Residents choose a successor, and the city remains playable.
+
 ## Heat waves
 
 Some summers have a heat wave. The game warns before it starts. Cooling then takes more power, and more people need healthcare. Schools, fire stations and police stations can open as [cooling centers](docs/RSK02_COOLING_CENTERS.md). See [Heat waves](docs/RSK01_HEAT_WAVES.md).
@@ -75,6 +81,8 @@ In some autumns and winters, a storm breaks worn power stations and water plants
 ## Floods
 
 In some springs, rivers and lakes rise and low ground beside them goes under water. That closes streets, stops power stations and water plants, and wears down buildings. Players hear of it before, see on the map what is at risk, and can build higher up, raise the ground or pay for barriers. See [Floods](docs/RSK01_FLOODS.md).
+
+While the city repairs disaster damage, inspect one building to approve or withdraw a [site change order](docs/BLD04_SITE_CHANGE_ORDERS.md) without strengthening the whole city.
 
 ## Flu
 
@@ -375,3 +383,5 @@ The target `main` protection settings are documented in `docs/repository/MAIN_BR
 ## Roadmap
 
 The [canonical product specification and delivery roadmap](docs/MASTER_SPEC_AND_ROADMAP.md) defines scope, work packages, dependencies, acceptance gates and the mandatory five-digit agent claim register. Use the [agent implementation prompt](docs/AGENT_IMPLEMENTATION_PROMPT.md) to select and deliver a bounded slice. Current runtime claims must be verified against source and fresh evidence; design targets are not implementation claims.
+
+**Freight receiving windows:** In **Economy**, choose when firms accept deliveries. A truck arriving outside the selected half of a 50-tick cycle holds its load and fleet slot; the firm only receives and pays for the shipment after it opens. Gateway exports keep moving.

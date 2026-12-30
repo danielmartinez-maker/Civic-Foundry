@@ -40,6 +40,9 @@ pub fn offer(city: &City, topic: Concern) -> Result<String, String> {
 pub fn why_not(city: &City, refusal: CampaignRefusal) -> String {
     let left = next_after(city.tick) - city.tick;
     match refusal {
+        CampaignRefusal::TermLimited => {
+            "Term limit: the outgoing mayor cannot campaign in the open election.".to_owned()
+        }
         CampaignRefusal::NoVote => "A city this small does not vote.".to_owned(),
         CampaignRefusal::TooEarly => format!(
             "Campaigns start {} before an election. That is in {}.",

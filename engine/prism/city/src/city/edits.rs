@@ -12,6 +12,7 @@ use prism_domain::community::Support;
 use prism_domain::compat::city_save::{ByZone, SavedPolicy};
 use prism_domain::culture::Funding;
 use prism_domain::difficulty::Difficulty;
+use prism_domain::economy::ReceivingWindow;
 use prism_domain::economy::Sector;
 use prism_domain::elections::Concern;
 use prism_domain::emission_tax::EmissionRate;
@@ -272,6 +273,7 @@ edits! {
     PlanCourses plan_courses do_plan_courses(course: Course, places: u32) -> Result<(), NoSuchPlaces>;
     PlanFestival plan_festival do_plan_festival(park: usize, tick: u64, price: u32) -> Result<f64, FestivalRefusal>;
     PlanInspections plan_inspections do_plan_inspections(visits: Visits, strictness: Strictness) -> ();
+    SetSiteOrder set_site_order do_set_site_order(cell: usize, identity: u64, price: f64, add: bool) -> Option<()>;
     PlanReconstruction plan_reconstruction do_plan_reconstruction(first: Option<First>, stronger: bool) -> ();
     PlantStreetTrees plant_street_trees do_plant_street_trees(are_planted: bool) -> ();
     PrepareBuildings prepare_buildings do_prepare_buildings(prepares: bool) -> ();
@@ -313,9 +315,11 @@ edits! {
     SetMeterRate set_meter_rate do_set_meter_rate(rate: f64) -> Result<(), InvalidMeterRate>;
     SetMinimumWage set_minimum_wage do_set_minimum_wage(wage: Option<MinimumWage>) -> ();
     SetOpeningHours set_opening_hours do_set_opening_hours(hours: OpeningHours) -> ();
+    ReviewAssessment review_assessment do_review_assessment(cell: usize) -> Result<super::assessment::Correction, super::assessment::Refusal>;
     SetProfitTax set_profit_tax do_set_profit_tax(rate: ProfitRate) -> ();
     SetReserveFund set_reserve_fund do_set_reserve_fund(months: u32) -> Result<f64, InvalidReserveFund>;
     SetRoadWorks set_road_works do_set_road_works(cells: [usize; 2], duration: Option<f64>) -> Result<(), WorksRefusal>;
+    SetReceivingWindow set_receiving_window do_set_receiving_window(window: ReceivingWindow) -> ();
     SetRoomTax set_room_tax do_set_room_tax(dollars: u32) -> Result<(), NoSuchTax>;
     SetSewagePrice set_sewage_price do_set_sewage_price(price: f64) -> Result<(), PriceRefusal>;
     SetSewageShare set_sewage_share do_set_sewage_share(share: f64) -> Result<(), NoSuchShare>;
@@ -327,6 +331,7 @@ edits! {
     SetTurnBan set_turn_ban do_set_turn_ban(turn: usize, banned: bool) -> bool;
     SetWaterPrice set_water_price do_set_water_price(price: f64) -> Result<(), PriceRefusal>;
     SetWaterShare set_water_share do_set_water_share(share: f64) -> Result<(), NoSuchShare>;
+    AdoptTermLimits adopt_term_limits do_adopt_term_limits() -> Result<(), crate::elections::CharterAlreadyAdopted>;
     StartCampaign start_campaign do_start_campaign(topic: Concern) -> Result<f64, CampaignRefusal>;
     SupportFamilies support_families do_support_families(allowance: Allowance) -> ();
     SupportFirms support_firms do_support_firms(support: Subsidy) -> ();

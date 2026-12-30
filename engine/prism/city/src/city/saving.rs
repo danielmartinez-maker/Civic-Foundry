@@ -201,6 +201,7 @@ impl City {
             hotels: self.hotels.saved(width),
             bonds: self.bonds.saved(),
             elections: self.elections.saved(),
+            charter_adopted: self.elections.charter_adopted(),
             campaign: self.elections.campaign(),
             opponent: self.elections.opponent(),
             council_leader: self.elections.leader(self.tick),
