@@ -1,7 +1,7 @@
 //! Fire and police stations, clinics, schools and waste sites. `upkeep`, `patients` and
 //! `waste_sites` hold what goes on inside them.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 
 use prism_domain::cadastre::id_order::id_key;
@@ -383,6 +383,9 @@ pub struct Services {
     next_number: u64,
     /// Percent of the normal budget, in the order of `DEPARTMENTS`.
     funding: [f64; 5],
+    /// By how much that is multiplied, by cell. Only where it differs. Comes from the areas
+    /// that players draw, so saves have it there.
+    local_funding: BTreeMap<usize, f64>,
     /// Share of its running costs that the city could pay.
     payment_ratio: f64,
     pub(crate) last_shift: Option<u64>,
@@ -433,6 +436,7 @@ impl Services {
             next_number,
             funding: [fire, police, healthcare, education, garbage]
                 .map(|percent| limit_funding(percent.unwrap_or(100.0))),
+            local_funding: BTreeMap::new(),
             payment_ratio: saved.fiscal_payment_ratio.unwrap_or(1.0).clamp(0.0, 1.0),
             last_shift: None,
             patients: Patients::default(),
@@ -653,6 +657,16 @@ impl Services {
         };
     }
 
+    /// Percent of the normal budget of one facility.
+    pub fn funding_at(&self, service: &Service) -> f64 {
+        let factor = self.local_funding.get(&service.cell);
+        self.funding(service.definition.department) * factor.copied().unwrap_or(1.0)
+    }
+
+    pub(crate) fn set_local_funding(&mut self, funding: BTreeMap<usize, f64>) {
+        self.local_funding = funding;
+    }
+
     /// Of all departments.
     pub fn total_operating_cost(&self) -> f64 {
         let costs = DEPARTMENTS.map(|department| self.operating_cost(department));
@@ -664,7 +678,7 @@ impl Services {
         self.list
             .iter()
             .filter(|service| service.definition.department == department)
-            .map(|service| service.plan().operating_cost * (self.funding(department) / 100.0))
+            .map(|service| service.plan().operating_cost * (self.funding_at(service) / 100.0))
             .fold(0.0, |sum, cost| sum + cost)
     }
 }

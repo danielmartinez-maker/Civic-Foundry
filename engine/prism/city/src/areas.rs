@@ -11,6 +11,8 @@ use crate::building_types::Intensity;
 pub const MOST_AREAS: u32 = 8;
 /// How much more or less taxes can be, in percent.
 pub const TAX_STEPS: [i32; 5] = [-50, -25, 0, 25, 50];
+/// How much more or less services can have to spend, in percent.
+pub const FUNDING_STEPS: [i32; 5] = [-50, -25, 0, 25, 50];
 
 /// Saved areas that cannot be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +29,8 @@ pub enum AreaRefusal {
     Nowhere,
     /// Taxes change only in steps.
     Taxes,
+    /// Money for services changes only in steps.
+    Funding,
 }
 
 /// Whether areas can have lower or higher taxes than the city now.
@@ -56,7 +60,7 @@ impl Areas {
         let mut areas = Self::default();
         for it in saved {
             let is_valid = (1..=MOST_AREAS).contains(&it.number)
-                && TAX_STEPS.contains(&it.rules.taxes)
+                && check(it.rules).is_ok()
                 && !it.cells.is_empty()
                 && it.cells.is_sorted_by(|a, b| a < b)
                 && it.cells.last().is_some_and(|&last| last < cells);
@@ -115,6 +119,17 @@ impl Areas {
         }
     }
 
+    /// By how much the money for services is multiplied, by cell. Only where it differs.
+    pub(crate) fn funding(&self) -> BTreeMap<usize, f64> {
+        let areas = self.list.values().filter(|it| it.rules.funding != 0);
+        areas
+            .flat_map(|it| {
+                let factor = 1.0 + f64::from(it.rules.funding) / 100.0;
+                it.cells.iter().map(move |&cell| (cell, factor))
+            })
+            .collect()
+    }
+
     /// The largest building that the area of a cell allows.
     pub fn largest_at(&self, cell: usize) -> Intensity {
         match self.rules_at(cell).limit {
@@ -154,9 +169,7 @@ impl Areas {
     }
 
     pub(crate) fn set_rules(&mut self, number: u32, rules: AreaRules) -> Result<(), AreaRefusal> {
-        if !TAX_STEPS.contains(&rules.taxes) {
-            return Err(AreaRefusal::Taxes);
-        }
+        check(rules)?;
         let area = self.list.get_mut(&number).ok_or(AreaRefusal::Unknown)?;
         area.rules = rules;
         Ok(())
@@ -169,6 +182,16 @@ impl Areas {
         }
         Ok(())
     }
+}
+
+fn check(rules: AreaRules) -> Result<(), AreaRefusal> {
+    if !TAX_STEPS.contains(&rules.taxes) {
+        return Err(AreaRefusal::Taxes);
+    }
+    if !FUNDING_STEPS.contains(&rules.funding) {
+        return Err(AreaRefusal::Funding);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -205,15 +228,22 @@ mod tests {
         areas.draw(None, &[5]).unwrap();
         let rules = AreaRules {
             taxes: -25,
+            funding: 50,
+            is_calm: true,
             limit: Some(Limit::Small),
         };
         areas.set_rules(1, rules).unwrap();
         let odd = AreaRules { taxes: 7, ..rules };
         assert_eq!(areas.set_rules(1, odd), Err(AreaRefusal::Taxes));
+        let odd = AreaRules {
+            funding: 7,
+            ..rules
+        };
+        assert_eq!(areas.set_rules(1, odd), Err(AreaRefusal::Funding));
         let saved = areas.saved();
         assert_eq!(Areas::load(saved.clone(), 9), Ok(areas));
         assert_eq!(Areas::load(saved.clone(), 8), Err(InvalidAreas));
-        let changes: [fn(&mut Vec<SavedArea>); 7] = [
+        let changes: [fn(&mut Vec<SavedArea>); 8] = [
             |it| it[0].number = 0,
             |it| it[0].number = 9,
             |it| it[0].number = 2,
@@ -221,6 +251,7 @@ mod tests {
             |it| it[0].cells = vec![],
             |it| it[0].cells = vec![4, 3],
             |it| it[0].rules.taxes = 60,
+            |it| it[0].rules.funding = 60,
         ];
         for change in changes {
             let mut wrong = saved.clone();

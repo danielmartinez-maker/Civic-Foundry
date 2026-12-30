@@ -13,6 +13,10 @@ use crate::pavement::Resurfacing;
 use crate::routing::StreetTime;
 use crate::storms::Storm;
 
+/// How much longer a street of a calm area seems to drivers, of what it takes when it is
+/// empty.
+const CALM_DELAY: f64 = 2.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResurfaceRefusal {
     NoStreets,
@@ -55,7 +59,7 @@ impl City {
             self.obstructions.drown(&self.network, tick, &flooded);
         }
         self.drop_rubble(tick);
-        let effects = self.obstructions.effects(&self.network, tick);
+        let effects = self.street_effects(tick);
         self.measure_streets(&effects);
         self.look_at_streets(&effects);
         drop(effects);
@@ -99,8 +103,24 @@ impl City {
 
     /// Prices streets again after one was closed or opened between two measurements.
     pub(super) fn reprice_streets(&mut self) {
-        let effects = self.obstructions.effects(&self.network, self.tick);
+        let effects = self.street_effects(self.tick);
         self.price_streets(&effects);
+    }
+
+    /// What obstructions do to each carriageway, and areas that keep drivers from using their
+    /// streets as a shortcut.
+    pub(super) fn street_effects(&self, tick: u64) -> Vec<Effect> {
+        let network = &self.network;
+        let mut effects = self.obstructions.effects(network, tick);
+        if self.areas.list().values().any(|it| it.rules.is_calm) {
+            let is_calm = |cell: usize| self.areas.rules_at(cell).is_calm;
+            for (way, effect) in effects.iter_mut().enumerate() {
+                if network.ends_of(way).into_iter().all(is_calm) {
+                    effect.delay += CALM_DELAY * network.road_kind(way).free_flow_ticks();
+                }
+            }
+        }
+        effects
     }
 
     fn price_streets(&mut self, effects: &[Effect]) {
@@ -130,7 +150,7 @@ impl City {
 
     /// How long each carriageway takes a car or bicycle, in ticks.
     pub(super) fn car_costs(&self) -> Vec<f64> {
-        let effects = self.obstructions.effects(&self.network, self.tick);
+        let effects = self.street_effects(self.tick);
         let ways = self.street_ticks.iter().zip(&effects).enumerate();
         ways.map(|(way, (&ticks, effect))| {
             if effect.is_closed() || effect.has_no_lanes {
@@ -158,7 +178,7 @@ impl City {
         self.traffic.follow_streets(&before, &self.network);
         self.obstructions.follow_roads(&self.network, self.tick);
         self.pavement.follow_roads(&self.network);
-        let effects = self.obstructions.effects(&self.network, self.tick);
+        let effects = self.street_effects(self.tick);
         let ways = effects.iter().enumerate();
         (self.street_ticks, self.street_costs) = ways
             .map(|(way, effect)| {
@@ -208,7 +228,7 @@ impl City {
             Some(ticks) => self.obstructions.start_works(network, way, tick, ticks)?,
             None => self.obstructions.stop_works(network, way, tick)?,
         }
-        let effects = self.obstructions.effects(network, tick);
+        let effects = self.street_effects(tick);
         self.price_streets(&effects);
         self.look_at_streets(&effects);
         Ok(())

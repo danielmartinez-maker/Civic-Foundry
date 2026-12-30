@@ -1789,7 +1789,8 @@ impl City {
         };
         city.tell_services_their_power();
         city.reversals = Reversals::load(saved.reversals, tick, &city.rules_of_now())?;
-        city.measure_streets(&city.obstructions.effects(&city.network, tick));
+        city.services.set_local_funding(city.areas.funding());
+        city.measure_streets(&city.street_effects(tick));
         if !city.has_known_owners() {
             return Err(CityError::Property);
         }
@@ -3106,7 +3107,7 @@ impl City {
             );
             // It counts as part of the next tick.
             let others = self.other_loads();
-            let effects = self.obstructions.effects(&self.network, self.tick);
+            let effects = self.street_effects(self.tick);
             let tolls = self.tolls.prices(&self.network);
             self.traffic.repair(
                 &self.network,
@@ -3128,7 +3129,7 @@ impl City {
                 |(before, now): (&Option<_>, &Option<_>)| before.is_some() && now.is_none();
             // The game waits for the next tick if there are only new streets.
             if before.0.cells().iter().zip(now).any(was_removed) {
-                self.look_at_streets(&self.obstructions.effects(&self.network, self.tick));
+                self.look_at_streets(&self.street_effects(self.tick));
             }
         }
         result
@@ -3316,7 +3317,7 @@ impl City {
         let on_foot = on_foot.filter_map(|cell| network.junction_at(cell));
         let around = Surroundings {
             loads: &loads,
-            effects: &self.obstructions.effects(network, tick),
+            effects: &self.street_effects(tick),
             crossings: &on_foot.chain(crossings.iter().copied()).collect(),
             tolls: &self.tolls.prices(network),
         };

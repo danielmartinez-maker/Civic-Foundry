@@ -288,10 +288,10 @@ impl Services {
         let mut pool = unemployed.min(workforce.saturating_sub(self.resident_staff()));
         for at in self.by_name() {
             let definition = &self.list[at].plan();
-            let funding = self.funding(definition.department) / 100.0;
+            let funding = self.funding_at(&self.list[at]) / 100.0;
             let paying = self.payment_ratio();
             let required = f64::from(definition.required_staff);
-            // Funding is at most 1.5 times the normal budget.
+            // More money than for that does not bring more staff.
             let target =
                 round((required * funding * paying).min(required * MOST_STAFF_RATIO)) as u64;
             let upkeep = &mut self.list[at].upkeep;

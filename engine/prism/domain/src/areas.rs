@@ -19,6 +19,13 @@ pub struct AreaRules {
     /// How much more taxes are than elsewhere, in percent. Below zero if they are lower.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub taxes: i32,
+    /// How much more services there have to spend than elsewhere, in percent. Below zero if
+    /// it is less.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub funding: i32,
+    /// Whether drivers are kept from using its streets as a shortcut.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_calm: bool,
     /// Absent if buildings can be as large as elsewhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<Limit>,

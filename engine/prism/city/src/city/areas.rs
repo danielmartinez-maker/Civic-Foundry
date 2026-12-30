@@ -16,7 +16,9 @@ impl City {
     ) -> Result<u32, AreaRefusal> {
         let all = self.world.terrain().grid.len();
         let cells: Vec<_> = cells.iter().copied().filter(|&cell| cell < all).collect();
-        self.areas.draw(area, &cells)
+        let number = self.areas.draw(area, &cells)?;
+        self.follow_areas();
+        Ok(number)
     }
 
     pub(super) fn do_set_area_rules(
@@ -24,12 +26,22 @@ impl City {
         area: u32,
         rules: AreaRules,
     ) -> Result<(), AreaRefusal> {
-        self.areas.set_rules(area, rules)
+        self.areas.set_rules(area, rules)?;
+        self.follow_areas();
+        Ok(())
     }
 
     /// The cells follow the rules of the city again.
     pub(super) fn do_remove_area(&mut self, area: u32) -> Result<(), AreaRefusal> {
-        self.areas.remove(area)
+        self.areas.remove(area)?;
+        self.follow_areas();
+        Ok(())
+    }
+
+    /// Tells services what they can spend, and drivers which streets to avoid.
+    fn follow_areas(&mut self) {
+        self.services.set_local_funding(self.areas.funding());
+        self.reprice_streets();
     }
 
     /// What the area of a cell makes of the city's taxes.
@@ -67,7 +79,10 @@ mod tests {
     }
 
     fn rules(taxes: i32) -> AreaRules {
-        AreaRules { taxes, limit: None }
+        AreaRules {
+            taxes,
+            ..AreaRules::default()
+        }
     }
 
     #[test]
@@ -96,6 +111,7 @@ mod tests {
         let small = AreaRules {
             taxes: 50,
             limit: Some(Limit::Small),
+            ..AreaRules::default()
         };
         city.set_area_rules(area, small).unwrap();
         for &cell in &inside {
@@ -162,5 +178,108 @@ mod tests {
         wrong.city.areas[0].cells = vec![usize::MAX];
         let refusal = City::load(&serde_json::to_vec(&wrong).unwrap()).err();
         assert!(matches!(refusal, Some(crate::city::CityError::Areas)));
+    }
+
+    #[test]
+    fn services_get_more_only_in_their_area() {
+        let mut city = living();
+        let cells: Vec<_> = city.services().list().iter().map(|it| it.cell).collect();
+        let before = city.services().total_operating_cost();
+        let area = city.draw_area(None, &cells[..1]).unwrap();
+        let more = AreaRules {
+            funding: 50,
+            ..AreaRules::default()
+        };
+        city.set_area_rules(area, more).unwrap();
+        let services = city.services();
+        let list = services.list();
+        let usual = list[0].plan().operating_cost;
+        let more = services.total_operating_cost() - before;
+        assert!((more - usual / 2.0).abs() < 1e-6, "{more} {usual}");
+        let department = |at: usize| services.funding(list[at].definition.department);
+        assert_eq!(services.funding_at(&list[0]), department(0) * 1.5);
+        assert_eq!(services.funding_at(&list[1]), department(1));
+    }
+
+    #[test]
+    fn drivers_avoid_the_streets_of_a_calm_area() {
+        let mut city = living();
+        let way = (0..city.street_costs.len())
+            .find(|&way| city.street_costs[way].is_finite())
+            .unwrap();
+        let ends = city.network.ends_of(way);
+        let before = city.street_costs.clone();
+        let area = city.draw_area(None, &ends).unwrap();
+        let calm = AreaRules {
+            is_calm: true,
+            ..AreaRules::default()
+        };
+        city.set_area_rules(area, calm).unwrap();
+        let free = city.network.road_kind(way).free_flow_ticks();
+        assert_eq!(city.street_costs[way], before[way] + 2.0 * free);
+        let changed = city.street_costs.iter().zip(&before);
+        assert_eq!(changed.filter(|(now, was)| now != was).count(), 2);
+        city.remove_area(area).unwrap();
+        assert_eq!(city.street_costs, before);
+    }
+
+    /// Homes that stand in the west and in the east some time after all were torn down, with
+    /// taxes that differ.
+    fn homes_after(taxes: [i32; 2]) -> [usize; 2] {
+        let mut city = living();
+        let width = city.world.terrain().grid.width;
+        let mut columns: Vec<_> = city.lots().iter().map(|it| it.cell % width).collect();
+        columns.sort_unstable();
+        let middle = columns[columns.len() / 2];
+        let cells = 0..city.world.terrain().grid.len();
+        let (west, east): (Vec<_>, Vec<_>) = cells.partition(|cell| cell % width < middle);
+        for (cells, taxes) in [west, east].iter().zip(taxes) {
+            let area = city.draw_area(None, cells).unwrap();
+            city.set_area_rules(area, rules(taxes)).unwrap();
+        }
+        city.treasury.credit(1e7, "test".into());
+        let homes: Vec<_> = city.buildings().on_lots().keys().copied().collect();
+        for cell in homes {
+            let zone = city.zones().cells()[cell].unwrap();
+            if zone == Zoning::Residential {
+                city.tear_down(cell).unwrap();
+                let place = ((cell % width) as f64, (cell / width) as f64);
+                city.paint_zone(&[place], zone).unwrap();
+            }
+        }
+        for _ in 0..100 {
+            city.step().unwrap();
+        }
+        let homes = city.buildings().on_lots().iter();
+        let homes = homes.filter(|(_, it)| it.definition.zone == ZoneKind::Residential);
+        let (west, east): (Vec<_>, Vec<_>) = homes.partition(|(cell, _)| **cell % width < middle);
+        [west.len(), east.len()]
+    }
+
+    #[test]
+    fn district_tax_modifier_moves_development_across_the_boundary() {
+        let [with_cheap_west, with_cheap_east] = [[-50, 50], [50, -50]].map(homes_after);
+        // The same places, once cheap and once dear.
+        assert!(with_cheap_west[0] > with_cheap_east[0]);
+        assert!(with_cheap_west[1] < with_cheap_east[1]);
+    }
+
+    #[test]
+    fn areas_cannot_get_around_limits_of_the_region_and_the_council() {
+        let mut areas = Areas::default();
+        for (cell, taxes) in [(1, -50), (2, 50), (3, 0)] {
+            let area = areas.draw(None, &[cell]).unwrap();
+            areas.set_rules(area, rules(taxes)).unwrap();
+        }
+        let factors = |can_be_lower, can_be_higher| {
+            let bounds = TaxBounds {
+                can_be_lower,
+                can_be_higher,
+            };
+            [1, 2, 3].map(|cell| areas.tax_factor(cell, bounds))
+        };
+        assert_eq!(factors(true, true), [0.5, 1.5, 1.0]);
+        assert_eq!(factors(false, true), [1.0, 1.5, 1.0]);
+        assert_eq!(factors(true, false), [0.5, 1.0, 1.0]);
     }
 }

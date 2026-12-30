@@ -178,7 +178,7 @@ impl City {
     /// Sends cars with visitors between hotels and places where streets leave the city.
     fn drive_visitors(&mut self, tick: u64, drives: &[(usize, [usize; 2], u32, bool)]) {
         let width = self.world.terrain().grid.width;
-        let effects = self.obstructions.effects(&self.network, tick);
+        let effects = self.street_effects(tick);
         let others = self.other_loads();
         let tolls = self.tolls.prices(&self.network);
         let network = &self.network;

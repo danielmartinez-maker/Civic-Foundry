@@ -81,7 +81,7 @@ impl City {
             },
         };
         let terrain = self.world.terrain();
-        let effects = self.obstructions.effects(&self.network, self.tick);
+        let effects = self.street_effects(self.tick);
         let others = self.other_loads();
         let junctions = &self.junctions;
         let tolls = self.tolls.prices(&self.network);
