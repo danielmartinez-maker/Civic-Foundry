@@ -88,25 +88,27 @@ Two cities whose streets were emptied first, one run each:
 
 People chose between a car and other ways by how long the streets take, without the queues at junctions. In the city of 10,000 people they expected 52 ticks where 127 were needed (medians). What the planner of ways foresees is close: 119 ticks. And they leave even if a trip takes longer than it is of use.
 
-Both are put right now: the time of a car is what the planner foresees, with the queues, and nobody leaves if every way takes longer than it is of use.
+Both are put right now: the time of a car is what the planner foresees, with the queues, and nobody leaves if every way takes too long.
 
-On its own, that cost about half of the jobs in the city of 10,000 people, as access is measured by the times that people expect, and those are longer now. So the scale of access changed with them: a commute is of no use from 360 ticks on instead of 240, and shopping from 270 instead of 180. Among scales of 1.5, 2, 2.5, 3 and 4 times the old one, 1.5 keeps access and jobs as they were. Averages of four measurements in 2,000 ticks (10,000 people) and 600 ticks (40,000), one run each:
+- **Access.** It is measured by the times that people expect, which are longer now. So its scale changed with them: a job is as good as out of reach from 360 ticks on instead of 240, and a shop from 270 instead of 180. Among scales of 1.5, 2, 2.5, 3 and 4 times the old one, 1.5 keeps access as it was.
+- **Patience.** People go to work through a bad jam, but not to the shops. Workers stay at home from 720 ticks on and shoppers from 405. If both gave up at 360 and 270, 45% of the ways to work were not made in the city of 40,000 people.
 
-|                    | Before | After  |
-| ------------------ | ------ | ------ |
-| 10,000 people      |        |        |
-| Access             | 0.31   | 0.30   |
-| People with a job  | 2,200  | 2,153  |
-| Trips by car       | 39%    | 23%    |
-| Trips nobody makes | 30%    | 40%    |
-| 40,000 people      |        |        |
-| Access             | 0.31   | 0.30   |
-| People with a job  | 9,295  | 8,861  |
-| Mean tick          | 207 ms | 187 ms |
+Means after the first third of 3,000 ticks (10,000 people) and 2,400 ticks (40,000), one run each:
 
-More trips are not made. Nobody rides public transport in these cities, so people who do not want to stand in a jam have no other way if it is too far to walk or cycle.
+|                        | Before | 360 and 270 | 720 and 405 |
+| ---------------------- | ------ | ----------- | ----------- |
+| 10,000 people          |        |             |             |
+| People with a job      | 2,162  | 2,285       | 2,370       |
+| Ways to work not made  | 30%    | 37%         | 19%         |
+| Ways to shops not made | 36%    | 50%         | 40%         |
+| Ways to work by car    | 40%    | 25%         | 30%         |
+| 40,000 people          |        |             |             |
+| People with a job      | 8,126  | 8,500       | 9,580       |
+| Ways to work not made  | 28%    | 45%         | 28%         |
+| Ways to shops not made | 39%    | 47%         | 38%         |
+| Ways to work by car    | 41%    | 20%         | 19%         |
 
-In a small town of 200 people, over 6,000 ticks, 70 people had a job instead of 68 on average.
+Those who do not drive walk or cycle. Nobody rides public transport in these cities, so where it is too far for that, people without a car have no way, before as after.
 
 ## Who serves whom
 

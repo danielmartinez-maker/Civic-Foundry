@@ -980,7 +980,7 @@ impl Travel {
                 + (price + fuel + tolls) * segment.money_weight;
             Some((Way::Car, cost, 0.0))
         };
-        let longest = trip.purpose.longest_ticks();
+        let most = trip.purpose.most_ticks();
         let choices = segments.iter().map(|segment| {
             let all = [
                 walk(segment),
@@ -993,8 +993,8 @@ impl Travel {
                 .flatten()
                 .map(|(way, cost, wait)| Choice { way, cost, wait })
                 .collect();
-            // Nobody leaves for what is too far away to be of use.
-            choices.retain(|it| it.cost < longest);
+            // Nobody leaves for what is too far away.
+            choices.retain(|it| it.cost < most);
             choices.sort_by(|a, b| a.cost.total_cmp(&b.cost).then(a.way.cmp(&b.way)));
             choices
         });

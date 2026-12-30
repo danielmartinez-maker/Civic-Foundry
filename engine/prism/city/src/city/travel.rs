@@ -510,7 +510,7 @@ mod tests {
     }
 
     #[test]
-    fn nobody_leaves_for_what_is_too_far_away() {
+    fn people_go_to_work_through_jams_that_keep_shoppers_at_home() {
         let mut city = City::living().ok().unwrap();
         for _ in 0..1_000 {
             city.step().unwrap();
@@ -518,9 +518,14 @@ mod tests {
         let decisions = city.saved_travel().choices.decisions;
         assert!(!decisions.is_empty());
         for it in decisions.iter().filter(|it| it.mode != TravelMode::Unmet) {
-            let longest = Purpose::from(it.purpose).longest_ticks();
-            assert!(it.chosen_cost < longest, "{it:?}");
+            let most = Purpose::from(it.purpose).most_ticks();
+            assert!(it.chosen_cost < most, "{it:?}");
         }
+        for purpose in [Purpose::Commute, Purpose::Shopping] {
+            assert!(purpose.most_ticks() > purpose.longest_ticks());
+        }
+        // Shopping can wait or be done elsewhere, and a job cannot.
+        assert!(Purpose::Commute.most_ticks() > 1.5 * Purpose::Shopping.most_ticks());
     }
 
     #[test]
