@@ -79,6 +79,8 @@ const TOLERANCE: f64 = 1e-9;
 
 /// The same for all gateways. Nothing changes it.
 const GATEWAY_CAPACITY: f64 = 60.0;
+/// More than the last digits of a time on streets can be wrong by.
+const ROUNDING: f64 = 1e-6;
 
 /// What firms need to know from elsewhere in each tick.
 #[derive(Clone, Debug, Deserialize)]
@@ -1403,6 +1405,36 @@ impl Economy {
                 })
                 .collect();
             offers.sort_by(|a, b| a.0.total_cmp(&b.0));
+            // One look back from where the goods go tells how far it is from everywhere. If only
+            // one place is left to look from, that would not help.
+            let unknown = offers
+                .iter()
+                .flat_map(|it| frontages[&it.2.from].iter().copied());
+            let unknown = network.ends(unknown.filter(|&start| drives[start].is_none()));
+            if unknown.count() > 1 {
+                let times = network.costs_to(doors, &unknown, |way| around.costs[way]);
+                for (least, _, offer) in &mut offers {
+                    let starts = frontages[&offer.from].iter();
+                    let known = starts.map(|&start| match &drives[start] {
+                        Some(drives) => doors
+                            .iter()
+                            .filter_map(|&end| drives.times[end])
+                            .fold(f64::INFINITY, f64::min),
+                        None => times[start].unwrap_or(f64::INFINITY),
+                    });
+                    let time = known.fold(f64::INFINITY, f64::min);
+                    if time.is_finite() {
+                        // Sums in another order have other last digits.
+                        let time = f64::max(0.0, time * (1.0 - ROUNDING) - ROUNDING);
+                        *least = f64::max(*least, offer.delivered_cost(order, time, goods));
+                    } else {
+                        // No truck can drive from there.
+                        *least = f64::INFINITY;
+                    }
+                }
+                offers.retain(|it| it.0 < f64::INFINITY);
+                offers.sort_by(|a, b| a.0.total_cmp(&b.0));
+            }
             let mut best: Option<(Offer, Way, f64)> = None;
             let mut best_at = 0;
             for (least, at, offer) in offers {
