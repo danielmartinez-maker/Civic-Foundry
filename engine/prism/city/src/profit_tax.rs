@@ -234,23 +234,36 @@ mod tests {
 
     #[test]
     fn saves_keep_the_tax() {
-        let mut city = City::living().ok().unwrap();
-        assert!(city.saved().city.profit_tax.is_none());
-        city.set_profit_tax(ProfitRate::new(0.1, true).unwrap());
-        for _ in 0..1_500 {
-            city.step().unwrap();
-        }
-        let mut loaded = again(&city);
-        assert_eq!(loaded.profit_tax(), city.profit_tax());
-        for _ in 0..1_000 {
-            city.step().unwrap();
-            loaded.step().unwrap();
-        }
-        assert_eq!(
-            serde_json::to_string(&loaded.saved()).unwrap(),
-            serde_json::to_string(&city.saved()).unwrap()
+        assert!(
+            City::living()
+                .ok()
+                .unwrap()
+                .saved()
+                .city
+                .profit_tax
+                .is_none()
         );
-        assert!(city.economy().ledger().flows.profit_tax > 0);
+        for spares_new in [true, false] {
+            let mut city = City::living().ok().unwrap();
+            city.set_profit_tax(ProfitRate::new(0.1, spares_new).unwrap());
+            for _ in 0..1_500 {
+                city.step().unwrap();
+            }
+            let mut loaded = again(&city);
+            assert_eq!(loaded.profit_tax(), city.profit_tax());
+            for _ in 0..1_000 {
+                city.step().unwrap();
+                loaded.step().unwrap();
+            }
+            assert_eq!(
+                serde_json::to_string(&loaded.saved()).unwrap(),
+                serde_json::to_string(&city.saved()).unwrap()
+            );
+            // In a town this small, all firms that earn something can be new.
+            if !spares_new {
+                assert!(city.economy().ledger().flows.profit_tax > 0);
+            }
+        }
     }
 
     #[test]
