@@ -278,13 +278,13 @@ mod tests {
         city.build_public_homes(lot, plan.definition.id).unwrap();
         for _ in 0..12 {
             months(&mut city, 1);
-            let private = city.outlook().affordability.physical_capacity
-                - city.public_homes().list().fold(0.0, |sum, cell| {
-                    let building = &city.buildings().on_lots()[&cell];
-                    let is_open = building.status == LotBuildingStatus::Occupied;
-                    let room = f64::from(building.definition.resident_capacity);
-                    sum + if is_open { room } else { 0.0 }
-                });
+            let public: Vec<_> = city.public_homes().list().collect();
+            let homes = city.buildings().on_lots().iter();
+            let homes = homes.filter(|(cell, it)| {
+                it.status == LotBuildingStatus::Occupied && !public.contains(cell)
+            });
+            let private: u32 = homes.map(|it| it.1.definition.resident_capacity).sum();
+            let private = f64::from(private);
             assert!(city.population() <= private + city.public_tenants() + 1.0);
         }
     }

@@ -113,7 +113,8 @@ mod tests {
 
     #[test]
     fn homes_are_easier_to_pay() {
-        let city = town(100);
+        // Right after homes were appraised.
+        let city = town(104);
         let mut raised = city.clone();
         raised.set_minimum_wage(HIGH);
         assert!(!city.market().offers().is_empty());
