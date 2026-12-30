@@ -316,6 +316,20 @@ mod tests {
     }
 
     #[test]
+    fn cars_have_whole_people_in_them() {
+        let mut city = City::living().ok().unwrap();
+        let mut seen = 0;
+        for _ in 0..200 {
+            city.step().unwrap();
+            for trip in city.traffic.trips() {
+                assert!(trip.weight >= 1.0 && trip.weight.fract() == 0.0, "{trip:?}");
+                seen += 1;
+            }
+        }
+        assert!(seen > 0);
+    }
+
+    #[test]
     fn commute_destination_is_the_assigned_workplace() {
         let mut city = City::living().ok().unwrap();
         let homes = homes(&city);

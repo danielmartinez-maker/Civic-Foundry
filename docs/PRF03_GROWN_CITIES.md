@@ -64,6 +64,32 @@ Cities develop differently, as their owners decide at another time, so `futures.
 
 Power and water were also rated twice at the end of a month, for services and for the budget, with the same result. Now they are rated once. That saves 15 ms of a month's end in the same city, and changes no city.
 
+## Jams
+
+Most of the time goes to cars, and most cars stood in a jam that never ended. In the grown cities about three of four cars waited at a junction, and there were more cars on the streets than people in the city.
+
+One reason was that cars still had parts of people in them: how many of a trip go by car is an average, such as 0.3. A full street lets one more car in now and then, so that a jam can end. If that is a tenth of a person, it never does. Now such a trip is one car with one person in three of ten cases, and no car in the others. On average as many people drive as before.
+
+Two cities whose streets were emptied first, one run each:
+
+|                                  | Before  | After   |
+| -------------------------------- | ------- | ------- |
+| 10,000 people, after 1,200 ticks |         |         |
+| Cars on the streets              | 9,624   | 6,421   |
+| Slowest journeys in a tick       | 155 ms  | 90 ms   |
+| Mean tick                        | 30.7 ms | 25.9 ms |
+| Trips that nobody makes          | 36%     | 30%     |
+| People with a job                | 2,454   | 2,403   |
+| 40,000 people, after 400 ticks   |         |         |
+| Cars on the streets              | 25,742  | 21,012  |
+| Mean time for journeys in a tick | 91 ms   | 70 ms   |
+
+### What drivers do not know
+
+People choose between a car and other ways by how long the streets take, without the queues at junctions. In the city of 10,000 people they expected 52 ticks where 127 were needed (medians). What the planner of ways foresees is close: 119 ticks. And they leave even if a trip takes longer than it is of use.
+
+With both put right, 40,000 people had 4,333 cars instead of 25,742, and slightly more trips ended. But jobs, prices and firms are tuned to the times that people expect now. In the city of 10,000 people, 1,225 had a job instead of 2,454. So this is not in the game yet. It needs those numbers to be tuned again.
+
 ## What is left
 
 The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes.
@@ -84,7 +110,7 @@ Another way is to spread the work of journeys over the ticks between them, with 
 - A tick takes 220 to 247 ms on average in two runs of this city, journeys about 110 ms of it. So even work that is spread evenly is too much, and at least 30 to 40% of it has to go as well.
 - What is foreseen in one tick and used in a later one has to be saved, or a loaded city would go on in another way.
 
-Traffic as flows on streets instead of single cars would need less work, but it is another model of traffic and the owner's decision. The slowest ticks in these runs, at the end of a month, took about 1,400 ms.
+Fewer cars in jams make this much easier; see above. Traffic as flows on streets instead of single cars would need less work, but it is another model of traffic and the owner's decision. The slowest ticks in these runs, at the end of a month, took about 1,400 ms.
 
 With 10,000 people, usual ticks take up to about 170 ms, and those at the end of a month about 180 to 220 ms.
 
