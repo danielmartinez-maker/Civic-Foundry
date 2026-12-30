@@ -6,6 +6,8 @@
 
 **Battery** — stores spare power of wind parks and solar parks for calm and dark times.
 
+**Hospital bed review**: the [estimate for the next intake](../INS02_HOSPITAL_BED_REVIEW.md) at one clinic or hospital, based on its staffed beds, scheduled releases and existing waiting groups.
+
 **Derived state** — caches, indexes, rendering geometry, heatmaps, or other data computed from authoritative state and normally safe to rebuild.
 
 **Compatibility facade** — API/read model that keeps older callers working while a newer system becomes authoritative.

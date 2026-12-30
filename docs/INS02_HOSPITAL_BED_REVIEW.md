@@ -1,0 +1,11 @@
+# Hospital board: next intake
+
+Click a hospital or clinic. Below its staffing and beds, the Inspector projects what will happen to **its current queue on the next simulation tick** if staffing stays constant and no one else arrives. The review is dated; click the facility again after advancing time for a fresh reading. The nearby clinic's beds cannot take a patient out of this hospital's queue. No transfer, expenditure or change to admissions happens when the Inspector opens.
+
+The queue follows the existing admission rule. Stays ending on or before the next tick release their beds first. Staffed beds are counted after those discharges, even if staffing has fallen below the number of patients still in bed. The oldest waiting groups get first choice. Patients at their 240-tick deadline can still take a bed that tick; only the remainder leave without one. The panel separates projected admissions, departures without a bed and people still waiting. The three counts add up to today's waiting queue.
+
+For example, five patients wait, two at their deadline. The ward is full today and has just one discharge scheduled next tick. One patient can enter, one would leave without a bed, and three would keep waiting. Check the facility's existing staffing, power and building-condition lines before spending on another ambulance: ambulances do not create beds.
+
+**Authority and limits.** Services owns staffed capacity; its Patients store holds occupied beds and waiting cohorts. Estimates and first discharge/deadline come directly from these records, in a single pass over each list with fixed temporary storage. There is no forecast tick, per-person expansion, new actor, queue reservation, saved field or migration. The report does not predict future staffing, ambulance arrivals, treatment outcomes or access for the wider city. School governance is outside this slice.
+
+**Checks.** From `engine/prism`, run `cargo test -p prism-city --lib hospital_board`. Against a built or extracted Windows game, run `python tests/smoke/rust_hospital_board_smoke.py` with the normal smoke-test environment. It compares two facilities, the next actual intake and a saved continuation at 1600×1000 and 1024×650.

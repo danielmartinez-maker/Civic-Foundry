@@ -20,6 +20,8 @@ A refused file changes neither the running city nor the stored save. V1 to V34 a
 
 <a id="when-the-save-version-may-go-up"></a>
 
+The [hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) is derived from staffed capacity and the existing `civicInstitutions.healthcare` stays and queues; no predictions are stored.
+
 ## When the save format may go up
 
 The save format tells the game how to read a file. It is not a feature counter or a release number. **Leave it alone unless at least one of these is true:**

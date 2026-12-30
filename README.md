@@ -20,6 +20,8 @@ Choose **Play populated city** at launch to take over Market Street with homes, 
 
 In any city, open **City** and look under **On the streets**. Choose cars, walking, cycling, surface transit, freight or city services to center the map on a trip. Repeat to visit another. For walkers and cyclists the Inspector also highlights the route. A zero means there is currently no trip to show. Homes need destinations such as shops and workplaces, and travel demand updates every 100 ticks. A journey can represent multiple travelers. Drivers know about queues, signals and the traffic that is on its way, and leave a jammed or closed street if another way is clearly faster.
 
+Inspect a hospital or clinic for its next [bed intake review](docs/INS02_HOSPITAL_BED_REVIEW.md). It shows who can enter on the next tick and how many would reach their waiting deadline without a bed.
+
 ### After your first neighborhood
 
 From **Menu** or the **Transit** panel, choose **Plan a bus route**. The guide counts existing surface stops and follows the selected bus line. Place two stops beside roads, connect them, then set a fleet limit and enable service. Metro lines also need tunnels, which **Dig tunnels** in the same panel builds. Stop construction spends city funds. Resume time to see vehicles and ridership.

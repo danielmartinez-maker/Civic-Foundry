@@ -116,6 +116,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Stations, clinics, schools, waste sites, their staff, condition and fleets | `Services` in `city/src/services.rs` | [Staff](CIV01_CIVIC_EMPLOYMENT.md), [renewal](CIV02_CAPITAL_RENEWAL.md) |
 | How well services reach buildings | nobody: `city/src/coverage.rs` shares out what facilities can do | [Shared capacity](CIV06_SHARED_CAPACITY.md) |
 | Fires, crimes, patients, calls, vehicles and waste on its way | `FieldServices` in `city/src/field_services.rs` | [Triage](CIV04_AMBULANCE_TRIAGE.md), [fire aid](CIV03_DISTRICT_FIRE_AID.md) |
+| Hospital stays, waiting groups and admission deadlines | `Services::patients` in `city/src/patients.rs`; the hospital Inspector reads its next-intake review. | [Hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) |
 | Graves, and who waits for a funeral | `Funerals` in `city/src/funerals.rs` | [Funerals](CIV06_FUNERALS.md) |
 | The college, graduates, apprentices, skilled newcomers | `Training` in `city/src/college.rs` | [College](EDU02_COLLEGE.md), [apprentices](ECO05_APPRENTICES.md), [newcomers](EDU04_RECRUITING.md) |
 | Who is at school, meals and buses | `Attendance` in `city/src/attendance.rs` | [Attendance](EDU01_ATTENDANCE.md), [buses](EDU06_SCHOOL_BUSES.md), [high schools](CIV06_HIGH_SCHOOLS.md) |

@@ -47,7 +47,59 @@ pub struct Patients {
     recent_wait: f64,
 }
 
+/// At one facility, with capacity held fixed and no new arrivals before the next intake.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct IntakeReview {
+    pub occupied: u64,
+    pub waiting: u64,
+    pub free_now: u64,
+    /// First intake tick that can release existing stays, and how many finish together.
+    pub next_discharge: Option<(u64, u64)>,
+    pub oldest_deadline: Option<u64>,
+    pub admissions: u64,
+    pub expirations: u64,
+    pub still_waiting: u64,
+}
+
 impl Patients {
+    /// Summarizes existing cohorts without copying, ordering or advancing the queue.
+    pub fn intake_review(&self, facility: usize, tick: u64, staffed: u64) -> IntakeReview {
+        let next = tick.saturating_add(1);
+        let mut report = IntakeReview::default();
+        let mut continuing: u64 = 0;
+        for stay in self.stays.iter().filter(|s| s.facility == facility) {
+            report.occupied = report.occupied.saturating_add(stay.patients);
+            if stay.release_tick > next {
+                continuing = continuing.saturating_add(stay.patients);
+            }
+            let release = stay.release_tick.max(next);
+            match &mut report.next_discharge {
+                Some((first, count)) if *first == release => {
+                    *count = count.saturating_add(stay.patients);
+                }
+                Some((first, _)) if *first < release => {}
+                x => *x = Some((release, stay.patients)),
+            }
+        }
+        let mut due: u64 = 0;
+        for group in self.waiting.iter().filter(|g| g.facility == facility) {
+            let deadline = group.arrived_tick.saturating_add(LONGEST_WAIT_TICKS as u64);
+            report.oldest_deadline =
+                Some(report.oldest_deadline.map_or(deadline, |d| d.min(deadline)));
+            report.waiting = report.waiting.saturating_add(group.patients);
+            if deadline <= next {
+                due = due.saturating_add(group.patients);
+            }
+        }
+        // Every cohort at the deadline precedes every younger cohort under the
+        // admission rule. Releasing beds first matters when staffing has fallen.
+        report.free_now = staffed.saturating_sub(report.occupied);
+        report.admissions = staffed.saturating_sub(continuing).min(report.waiting);
+        report.expirations = due.saturating_sub(report.admissions);
+        report.still_waiting = report.waiting - report.admissions - report.expirations;
+        report
+    }
+
     /// `position` finds clinics and hospitals by name.
     pub(crate) fn load(
         saved: SavedPatients,
@@ -266,7 +318,7 @@ mod tests {
     use prism_domain::compat::city_save::{ByDepartment, SavedServices};
     use prism_world::drainage::Grid;
 
-    fn clinic() -> Services {
+    pub(super) fn clinic() -> Services {
         let grid = Grid {
             width: 1,
             height: 1,
@@ -318,5 +370,116 @@ mod tests {
         assert_eq!(services.patients().at(0).0, beds);
         services.advance_patients(300);
         assert_eq!(services.patients().at(0).0, 0);
+    }
+}
+
+#[cfg(test)]
+mod board_tests {
+    use super::*;
+
+    fn stays(facility: usize, patients: u64, release_tick: u64) -> Stay {
+        Stay {
+            facility,
+            patients,
+            release_tick,
+        }
+    }
+
+    fn waits(facility: usize, patients: u64, arrived_tick: u64) -> Waiting {
+        Waiting {
+            facility,
+            patients,
+            arrived_tick,
+            stay_ticks: 50,
+        }
+    }
+
+    #[test]
+    fn hospital_board_counts_actual_deadlines_and_releases_only_at_this_site() {
+        let patients = Patients {
+            stays: vec![stays(0, 4, 250), stays(0, 1, 240), stays(1, 18, 239)],
+            // Saved order is not required to be oldest first.
+            waiting: vec![waits(0, 3, 239), waits(1, 10, 0), waits(0, 2, 0)],
+            ..Patients::default()
+        };
+        let original = patients.clone();
+        let report = patients.intake_review(0, 239, 5);
+        assert_eq!(
+            (report.occupied, report.waiting, report.free_now),
+            (5, 5, 0)
+        );
+        assert_eq!(report.next_discharge, Some((240, 1)));
+        assert_eq!(report.oldest_deadline, Some(240));
+        assert_eq!(
+            (report.admissions, report.expirations, report.still_waiting),
+            (1, 1, 3)
+        );
+        assert_eq!(patients, original);
+        let low_staff = patients.intake_review(0, 239, 2);
+        assert_eq!((low_staff.admissions, low_staff.expirations), (0, 2));
+        let early = patients.intake_review(0, 238, 5);
+        assert_eq!(
+            (early.admissions, early.expirations, early.still_waiting),
+            (0, 0, 5)
+        );
+    }
+
+    #[test]
+    fn hospital_board_after_removal_tracks_reindexed_facility_no_ghost_patients() {
+        let mut patients = Patients {
+            stays: vec![stays(0, 2, 250), stays(1, 3, 245), stays(1, 2, 245)],
+            waiting: vec![waits(0, 7, 10), waits(1, 3, 15)],
+            ..Patients::default()
+        };
+        patients.forget_facility(0);
+        let report = patients.intake_review(0, 244, 6);
+        assert_eq!(report.next_discharge, Some((245, 5)));
+        assert_eq!(report.oldest_deadline, Some(255));
+        assert_eq!(
+            (report.free_now, report.admissions, report.still_waiting),
+            (1, 3, 0)
+        );
+        let empty = patients.intake_review(1, 244, 0);
+        assert_eq!((empty.next_discharge, empty.oldest_deadline), (None, None));
+        assert_eq!((empty.occupied, empty.waiting), (0, 0));
+    }
+    #[test]
+    fn hospital_board_matches_next_real_admission_for_mixed_cohorts() {
+        let mut services = super::tests::clinic();
+        let beds = services.beds(0);
+        assert!(beds > 0);
+        for seed in 0..48_u64 {
+            let tick = 300 + seed;
+            let next = tick + 1;
+            let groups = [
+                waits(0, 2, tick),
+                waits(0, seed % 5 + 1, next - 240),
+                waits(0, 3, next - 241),
+            ];
+            let waits = if seed % 2 == 0 {
+                groups.into_iter().rev().collect()
+            } else {
+                groups.to_vec()
+            };
+            services.patients = Patients {
+                stays: vec![
+                    stays(0, (beds + seed % 4).saturating_sub(2), next + 3),
+                    stays(0, (seed % 3) + 1, next),
+                ],
+                waiting: waits,
+                ..Patients::default()
+            };
+            let review = services.patients().intake_review(0, tick, beds);
+            let before = services.patients().saved(|_| "clinic".to_owned());
+            let restored = Patients::load(before, |_| Ok(0)).unwrap();
+            assert_eq!(review, restored.intake_review(0, tick, beds));
+            services.advance_patients(next);
+            let actual = services.patients();
+            assert_eq!(
+                (review.admissions, review.expirations, review.still_waiting),
+                (actual.admitted, actual.turned_away, actual.at(0).1),
+                "case {seed}"
+            );
+        }
     }
 }

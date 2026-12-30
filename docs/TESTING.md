@@ -14,6 +14,8 @@ kind of test to write.
 | The page itself: buttons, keys, menus, drawing | A smoke in `tests/smoke/rust_*.py` |
 | The build, the desktop host, repository rules | `tests/*.test.mjs` |
 
+The [hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) has native admission-boundary tests and a two-viewport Chromium smoke comparing the forecast with an actual intake tick after save/load.
+
 ## What to test
 
 - **The rule**, with numbers that a reader can check by hand.
