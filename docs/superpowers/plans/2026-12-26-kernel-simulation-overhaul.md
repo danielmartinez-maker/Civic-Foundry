@@ -250,11 +250,11 @@ The phase comes in slices:
 
 **Goal:** Content is data: definitions load from validated files; saves name their definition set; unknown definitions fail legibly.
 
-- [ ] **Step 1: Failing tests** — `new_building_definition_loads_without_code_change`, `invalid_definition_file_is_refused_with_named_error`, `save_with_unknown_definition_names_the_missing_definition`, `declared_fallback_substitutes_with_warning`, `balance_constants_come_from_definition_files`.
-- [ ] **Step 2:** Run; expect failures.
-- [ ] **Step 3: Implement** definition registry + schemas + versioning, migrate all const tables and triaged constants, mod manifest (name, version, definition files, compatibility), `BALANCING.md` generated or deleted.
-- [ ] **Step 4:** Gate; futures unchanged with stock definitions (proven), changed only under a test mod.
-- [ ] **Step 5:** Docs; MOD-04 closed. Commit.
+- [x] **Step 1: Failing tests** — `new_building_definition_loads_without_code_change`, `invalid_definition_file_is_refused_with_named_error`, `save_with_unknown_definition_names_the_missing_definition`, `declared_fallback_substitutes_with_warning`, `balance_constants_come_from_definition_files`.
+- [x] **Step 2:** Run; expect failures.
+- [x] **Step 3: Implement** definition registry + schemas + versioning, migrate all const tables and triaged constants, mod manifest (name, version, definition files, compatibility), `BALANCING.md` generated or deleted.
+- [x] **Step 4:** Gate; futures unchanged with stock definitions (proven), changed only under a test mod.
+- [x] **Step 5:** Docs; MOD-04 closed. Commit.
 
 **Acceptance:** A test mod adds a building type, a commodity, and a policy, plays 600 ticks, saves, reloads, continues byte-identically.
 
