@@ -24,6 +24,7 @@ Each crate may use those below it, never one above. `view` and `models` draw the
 
 - **`city` decides everything that happens.** `game` and `web` read a `City` and pass on what players do. They have no rules or prices of their own.
 - **Electron only hosts the page.** It loads local files, without Node in the page, and refuses to open other sites. No state of a city gets to its main process. See [ADR 0002](adr/0002-desktop-gpu-runtime.md).
+- The desktop main process builds the failure dialog from build metadata and known renderer exit categories. It writes the preview to the clipboard only on request. No page bridge, network request or saved state is involved.
 - **Ticks run on a second thread** where the browser shares memory, and on the page otherwise. The thread gets a copy of the city, and the page takes over the result unless an edit came first. Edits always run on the page. `game/src/pace.rs` decides when ticks are due, and `web/src/ticks.rs` knows the thread. See [ADR 0007](adr/0007-background-ticks.md).
 - **The C++ in `cpp/` is not a part of the game.**
 
@@ -195,6 +196,7 @@ Whether the city is a good borrower is worked out in the Budget panel from the l
 | Tools and what they answer | `game/src/tools.rs` | [Previews](UX02_PREVIEWS.md) |
 | The Inspector, panels, map layers | `game/src/inspect/`, `game/src/panels/`, `game/src/overlays/` | [Colors](UX05_CLEAR_COLORS.md) |
 | The picture | `game/src/scene/`, drawn by `web/src/gl.rs`, or in 3D by `view/src/painter.rs` | [ADR 0006](adr/0006-real-3d-view.md) |
+| Keyboard shortcuts | `game/src/keys.rs` defines default actions; `game/src/keys/bindings.rs` validates profile overrides. The web app owns the live profile, restored by `web/src/storage.rs`; no city or save fields. | [Keyboard shortcuts](UX03_KEYBOARD.md) |
 | News, search, keys, sounds | `news.rs`, `search.rs`, `keys.rs` and `sound/` in `game/src/` | [News](UX04_CITY_NEWS.md), [search](UX04_SEARCH.md), [keys](UX03_KEYBOARD.md), [sounds](AUD01_CITY_SOUNDS.md) |
 | Undo | `Undo` in `game/src/undo.rs`, which keeps earlier saves | [Undo](UX02_UNDO.md) |
 | Saves in the browser and as files | `storage.rs`, `slots.rs` and `save_files.rs` in `web/src/` | [Slots](GAM01_SAVE_SLOTS.md), [files](GAM01_SAVE_FILES.md) |

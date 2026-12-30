@@ -308,6 +308,10 @@
 #keys header button { padding: 8px 16px; color: white; background: var(--cobalt-deep); border: 1px solid #9bc4da; border-radius: 10px; font: 750 16px/1.25 var(--text); }
 #keys header button:hover { background: var(--yellow); color: var(--ink); }
 #keys :is(button, .key-list):focus-visible { outline: 3px solid #0075ac; outline-offset: 2px; }
+.binding-editor { overflow: auto; flex-shrink: 0; max-height: 45%; margin: .5em 0; }
+.binding-editor summary { cursor: pointer; font-weight: bold; }
+.binding-editor :is(select, button) { font: inherit; max-width: 100%; margin: .2em; }
+.binding-editor :focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
 .key-list { min-height: 0; overflow-y: auto; columns: 250px; column-gap: 28px; }
 .key-list section:not(:last-child) { break-inside: avoid; }
 .key-list h3 { margin: 12px 0 4px; font: 750 16px/1.25 var(--text); }

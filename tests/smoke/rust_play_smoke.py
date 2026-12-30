@@ -706,6 +706,64 @@ def check_keys() -> None:
                 expect(keys).to_be_hidden()
 
 
+def check_key_preferences() -> None:
+    """Change a shortcut with a keyboard, keep it outside the save, reject conflicts and reset it."""
+    with open_game(1024, 650, start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        original = game.save()
+
+        def editor():
+            page.locator("#world").focus()
+            page.keyboard.press("?")
+            expect(page.locator("#keys")).to_be_visible()
+            summary = page.locator("#keys summary")
+            if not page.locator("#binding-action").is_visible():
+                summary.focus()
+                page.keyboard.press("Enter")
+
+        editor()
+        page.get_by_label("Action", exact=True).select_option("road-local")
+        shortcut = page.get_by_label("Shortcut", exact=True)
+        apply = page.get_by_role("button", name="Apply shortcut")
+        shortcut.select_option("I")
+        apply.focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#binding-result")).to_contain_text("already uses")
+        shortcut.select_option("Shift+I")
+        apply.focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#binding-result")).to_contain_text("Shortcut saved")
+        expect(page.get_by_test_id("key-list")).to_contain_text("Shift+I")
+        page.keyboard.press("Escape")
+        page.locator("#world").focus()
+        page.keyboard.press("r")
+        assert game.state()["tool"] == "inspect"
+        page.keyboard.press("Shift+i")
+        assert game.state()["tool"] == "road-local"
+        assert game.save() == original, "changing a shortcut edited a paused city"
+        page.reload()
+        page.locator('[data-do="play"]').click()
+        page.locator("#world").focus()
+        page.keyboard.press("Shift+i")
+        assert game.state()["tool"] == "road-local"
+        expect(page.get_by_test_id("tool-road-local")).to_have_attribute("aria-label", "Local road (Shift+I)")
+        page.keyboard.press("/")
+        page.keyboard.type("r")
+        expect(page.locator("#search")).to_have_value("r")
+        assert game.state()["tool"] == "road-local", "typing fired a game shortcut"
+        editor()
+        page.get_by_role("button", name="Restore all defaults").focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#binding-result")).to_contain_text("Default shortcuts restored")
+        page.keyboard.press("Escape")
+        page.locator("#world").focus()
+        page.keyboard.press("i")
+        page.keyboard.press("r")
+        assert game.state()["tool"] == "road-local"
+        assert page.evaluate("localStorage.getItem('civic-foundry-keybindings-v1')") is None
+
+
 def check_reading() -> None:
     """Players enlarge the texts and make them stand out. Nothing gets out of reach."""
     with open_game(1100, 700, start="play-living") as game:
@@ -3505,6 +3563,7 @@ def main() -> None:
     check_chronicle()
     check_clusters()
     check_keys()
+    check_key_preferences()
     check_reading()
     check_inspector_reading()
     check_sounds()

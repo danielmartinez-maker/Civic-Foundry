@@ -136,9 +136,39 @@ When firms settle, every 250 ticks, some close, and what they ordered or were to
 
 Utilities are rated with a plan of where water flows, and later in the same tick water flows by a plan of its own. Both are the same unless something changed in between. So the first one is kept until water flows, with all that it depends on: buildings, plants, roads, dirty ground, drought and groundwater. If any of that is different then, there is a new plan. Water supply takes 18 ms instead of 70 with 40,000 people, and a round about 290 instead of 340. Both builds save the same city.
 
+## Cars and pipes are read faster
+
+Opinions and protests of a month ask many times which cars are on which street. That list is now kept until a vehicle changes, so an end of a month takes about 20 to 30 ms less with 40,000 people. The search for ways through pipes and lines reads what it needs from one place in memory, about 15 ms less in a round. Both builds save the same city.
+
+## Services in a tick of their own
+
+How well services reach each building was found out at the end of each round, together with power, water, emergencies and, every fifth time, all that happens in a month. Now it is found out in the eighth tick of the round. Saves had what comes from it before, so a loaded city goes on in the same way. What waste, emergencies and crews do stays at the end of the round, as their dates are there.
+
+With 40,000 people, a round takes about 160 ms instead of 310 on the same machine, an end of a month about 580 instead of 770, and the eighth tick about 140. Services are measured with the water of the round before, and whoever builds or tears down waits as long as before until that counts.
+
+## What can leave the end of a month
+
+It was tried for eight of the larger parts of a month what happens if they run in another tick:
+
+| Part                                        | What stands in its way                                                                                                      |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Wear of buildings, goals                    | Nothing. They run in tick 16 of a month now, which takes 10 to 40 ms off its end with 40,000 people                         |
+| Budget and moves, property, household money | Prices of homes are quoted when a month ends and are not in saves. Later parts would read older ones than a loaded city has |
+| Leaving because of stress, newspapers       | Saves are refused if the dates of these are not at the end of a month                                                       |
+| Protests                                    | Streets close and open at the end of a month                                                                                |
+
+## Asked once, and remembered
+
+- Newspapers, elections, petitions, protests and others each worked out how satisfied everyone is when a month ends. Now everyone is asked once, and all of them use the answers.
+- The land market tried for every building what fits on its parcel joined with those beside it, about 60% of its time. That only depends on the survey, so it is kept until streets or zones change it. With 40,000 people, the land market takes about 190 ms instead of 390, but for the first one after loading a city or changing its parcels.
+
+Both builds save the same city.
+
 ## What is left
 
-The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes. Since then they do so in smaller parts, see [Smaller groups](#smaller-groups).
+The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. In the optimized build, ends of months in which firms settle take about 620 to 670 ms and other ends of months about 580, rounds about 160, the land market about 400 and ticks with journeys about 200. Ticks run on [a thread of their own](PRF03_BACKGROUND_TICKS.md) where a browser allows it, so the page goes on drawing meanwhile.
+
+The rest of this section is from before journeys were spread over more ticks. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes. Since then they do so in smaller parts, see [Smaller groups](#smaller-groups).
 Where the time goes in a tick with journeys, in one run of 100 ticks with about 48,000 cars. Such a tick took about 1,000 ms:
 
 | Part                             | Time   | Several threads                      |

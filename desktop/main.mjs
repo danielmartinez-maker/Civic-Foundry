@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu } from "electron";
+import { app, BrowserWindow, clipboard, dialog, Menu } from "electron";
 import { cpus, totalmem } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -127,6 +127,48 @@ function refreshHardwareAdvisory(window, gpuInfoReady) {
     });
 }
 
+// Raw load errors can contain absolute paths. Only share known failure categories.
+async function showFailureReport(guidance, reason, detail) {
+  const knownReasons = [
+    "clean-exit",
+    "abnormal-exit",
+    "killed",
+    "crashed",
+    "oom",
+    "launch-failed",
+    "integrity-failure",
+    "memory-eviction",
+  ];
+  const category = knownReasons.includes(detail) ? detail : "unknown";
+  const report = [
+    `Civic Foundry ${app.getVersion()} (${app.isPackaged ? "packaged" : "development"})`,
+    `${process.platform} ${process.arch}`,
+    `Electron ${process.versions.electron ?? "unknown"}`,
+    reason === "asset load failed"
+      ? "Game files failed to load"
+      : `Renderer stopped (${category})`,
+  ].join("\n");
+  const { response } = await dialog.showMessageBox({
+    type: "error",
+    title: "Civic Foundry",
+    message: guidance,
+    detail: report,
+    buttons: ["Close", "Copy report and close"],
+    defaultId: 0,
+    cancelId: 0,
+  });
+  if (response === 1) {
+    try {
+      clipboard.writeText(report);
+    } catch {
+      dialog.showErrorBox(
+        "Civic Foundry",
+        `Could not copy the report. You can take a screenshot instead.\n\n${report}`,
+      );
+    }
+  }
+}
+
 function createWindow() {
   const window = new BrowserWindow({
     width: 1600,
@@ -175,9 +217,9 @@ function createWindow() {
       reason === "asset load failed"
         ? "Civic Foundry could not load its game files. Reopen the game. If this continues, repair or reinstall it without removing user data."
         : "The game window stopped unexpectedly. Reopen Civic Foundry and use Load to continue from your last save.";
-    dialog.showErrorBox("Civic Foundry", guidance);
-    // Quit normally rather than repeatedly relaunching a damaged install.
-    app.quit();
+    void showFailureReport(guidance, reason, detail)
+      .catch(() => dialog.showErrorBox("Civic Foundry", guidance))
+      .finally(() => app.quit());
   };
   window.webContents.on("render-process-gone", (_event, details) => {
     showFailure("renderer gone", details.reason);

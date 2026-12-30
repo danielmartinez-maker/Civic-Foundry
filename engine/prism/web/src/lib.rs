@@ -1,6 +1,7 @@
 //! The game on a page: what players see and do there, ported from `src/app/`.
 
 mod app;
+mod bindings;
 mod budget;
 mod choices;
 mod city;

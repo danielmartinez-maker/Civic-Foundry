@@ -344,7 +344,7 @@ const exec = promisify(execFile);
 const electronHarness = `
 import {registerHooks} from 'node:module';
 const mock=\`import {EventEmitter} from 'node:events';
-export const state={shown:0,dialogs:[],exitCode:null,quits:0,switches:[]};
+export const state={shown:0,copies:[],dialogs:[],exitCode:null,quits:0,switches:[]};
 export const app=Object.assign(new EventEmitter(),{
   commandLine:{appendSwitch:name=>state.switches.push(name)},
   isPackaged:true,getVersion:()=> 'test',requestSingleInstanceLock:()=>true,
@@ -364,16 +364,26 @@ export class BrowserWindow extends EventEmitter{
   isDestroyed(){return false}
   async loadFile(){
     const mode=process.env.CF_PLATFORM_DESKTOP_EVENT;
-    if(mode==='asset-failure')throw Error('ERR_FILE_NOT_FOUND');
+    if(mode==='asset-failure')throw Error('ERR_FILE_NOT_FOUND /private/user/city');
     this.emit('ready-to-show');
     this.webContents.emit('did-finish-load');
     if(mode==='renderer-gone'){
-      this.webContents.emit('render-process-gone',{}, {reason:'crashed'});
+      this.webContents.emit('render-process-gone',{}, {reason:process.env.CF_TEST_REASON || 'crashed'});
     }
   }
 }
 export const Menu={setApplicationMenu:()=>{}};
-export const dialog={showErrorBox:(title,content)=>state.dialogs.push({title,content})};
+export const clipboard={writeText:text=>{
+  if(process.env.CF_TEST_COPY==='fail')throw Error('busy');
+  state.copies.push(text);
+}};
+export const dialog={
+  showMessageBox:async options=>{
+    state.dialogs.push(options);
+    if(process.env.CF_TEST_COPY==="dialog-error")throw Error("dialog unavailable");
+    return {response:process.env.CF_TEST_COPY==="close"?0:1};
+  },
+  showErrorBox:(title,content)=>state.dialogs.push({title,content})};
 \`;
 const mockUrl='data:text/javascript,'+encodeURIComponent(mock);
 registerHooks({resolve(spec,context,next){return spec==='electron'?{url:mockUrl,shortCircuit:true}:next(spec,context)}});
@@ -394,6 +404,8 @@ for (const smoke of [false, true]) {
             ...process.env,
             CIVIC_FOUNDRY_SMOKE: smoke ? "1" : "0",
             CF_PLATFORM_DESKTOP_EVENT: mode,
+            CF_TEST_COPY: "copy",
+            CF_TEST_REASON: "crashed",
             CF_PLATFORM_ELECTRON_URL: desktopUrl,
           },
           timeout: 5000,
@@ -407,6 +419,7 @@ for (const smoke of [false, true]) {
         "enable-features",
       ]);
 
+      if (smoke || mode === "success") assert.deepEqual(state.copies, []);
       if (smoke) {
         assert.deepEqual(state.dialogs, []);
         assert.equal(state.exitCode, mode === "success" ? 0 : 1, stdout);
@@ -423,9 +436,54 @@ for (const smoke of [false, true]) {
         assert.equal(state.dialogs.length, 1);
         const [dialog] = state.dialogs;
         assert.ok(dialog);
-        assert.match(dialog.content, /reopen|start Civic Foundry again/i);
+        assert.match(dialog.message, /reopen/i);
+        assert.deepEqual(dialog.buttons, ["Close", "Copy report and close"]);
+        assert.equal(dialog.defaultId, 0);
+        assert.equal(dialog.cancelId, 0);
+        const reason =
+          mode === "renderer-gone"
+            ? "Renderer stopped (crashed)"
+            : "Game files failed to load";
+        const report = [
+          "Civic Foundry test (packaged)",
+          process.platform + " " + process.arch,
+          "Electron " + (process.versions.electron ?? "unknown"),
+          reason,
+        ].join("\n");
+        assert.equal(dialog.detail, report);
+        assert.deepEqual(state.copies, [report]);
         assert.equal(state.quits, 1);
       }
     });
   }
+}
+
+for (const choice of ["close", "fail", "dialog-error"]) {
+  test(`Desktop handles ${choice} with an unknown renderer reason`, async () => {
+    const { stdout } = await exec(
+      process.execPath,
+      ["--input-type=module", "-e", electronHarness],
+      {
+        env: {
+          ...process.env,
+          CIVIC_FOUNDRY_SMOKE: "0",
+          CF_PLATFORM_DESKTOP_EVENT: "renderer-gone",
+          CF_PLATFORM_ELECTRON_URL: desktopUrl,
+          CF_TEST_COPY: choice,
+          CF_TEST_REASON: "/private/user/city",
+        },
+        timeout: 5000,
+      },
+    );
+    const state = JSON.parse(stdout.match(/^CF_PLATFORM_RESULT (.+)$/m)[1]);
+    assert.deepEqual(state.copies, []);
+    assert.equal(state.quits, 1);
+    assert.match(state.dialogs[0].detail, /Renderer stopped \(unknown\)$/);
+    assert.doesNotMatch(JSON.stringify(state.dialogs), /private/);
+    assert.equal(state.dialogs.length, choice === "close" ? 1 : 2);
+    if (choice === "dialog-error")
+      assert.match(state.dialogs[1].content, /Reopen/);
+    if (choice === "fail")
+      assert.match(state.dialogs[1].content, /could not copy/i);
+  });
 }

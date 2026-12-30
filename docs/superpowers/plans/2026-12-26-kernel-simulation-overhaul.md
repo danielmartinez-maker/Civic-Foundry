@@ -105,7 +105,7 @@ What was measured is in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
 
 **Later, in PRF-03 (2026-12-30):** a grown city of 40,000 people takes about 290 ms for a tick instead of 400 or more, and its slowest ticks about 1.6 seconds instead of 2.3 or more. See [Grown cities](../../PRF03_GROWN_CITIES.md). The goal of 150 ms is still not met.
 
-**Later that day:** in the optimized build, the slowest ticks with 10,000 people take 131 to 154 ms, which is about the goal for that size. With 40,000 people the longest takes about 740 ms, at the end of a month in which firms settle; rounds of services take about 350 ms and journeys 150 to 260 ms. The ends of months cannot be spread over other ticks, as saves need their dates to be multiples of 50 ticks.
+**Later that day:** in the optimized build, the slowest ticks with 10,000 people take 131 to 154 ms, which is about the goal for that size. With 40,000 people the longest takes about 740 ms, at the end of a month in which firms settle; rounds of services take about 350 ms and journeys 150 to 260 ms. Only some parts of the end of a month can run in other ticks, see [What can leave the end of a month](../../PRF03_GROWN_CITIES.md#what-can-leave-the-end-of-a-month).
 
 ### Phase 4 — PER-05: Household agents and person records
 

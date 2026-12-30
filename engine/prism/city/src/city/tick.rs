@@ -16,11 +16,16 @@ pub(super) const TICKS_PER_ROUND: u64 = 10;
 /// The tick of a round in which developers look at lots. What they read is in saves, so a city
 /// that was loaded since the round began goes on in the same way.
 const MID_ROUND: u64 = 4;
+/// The tick of a round in which services are measured.
+const LATE_ROUND: u64 = 8;
 /// The tick of a month in which people live their lives. It must be that of a round: only then
 /// is it known how well homes are served, and a city that was just loaded measures that anew.
 const MID_MONTH: u64 = 30;
 /// Taxes, bills, moves, sales and what else happens in a month.
 const TICKS_PER_MONTH: u64 = 50;
+/// The tick of a month for what does not read prices of homes: those are quoted when a month
+/// ends and are not in saves, so what reads them has to run then. Few other systems run here.
+const EARLY_MONTH: u64 = 16;
 const TICKS_PER_LAND_MARKET: u64 = 250;
 /// Land is sold when nothing else that takes long happens, some time before the firms settle
 /// their accounts and a month ends.
@@ -33,9 +38,13 @@ pub enum When {
     Round,
     /// Also in every round, but not in the tick of `Round`, so that no tick takes too long.
     MidRound,
+    /// Also in every round, shortly before the tick of `Round`.
+    LateRound,
     Month,
     /// Also once a month, but not in the tick of `Month`, so that no tick takes too long.
     MidMonth,
+    /// Once a month as well, between two rounds.
+    EarlyMonth,
     LandMarket,
 }
 
@@ -44,9 +53,11 @@ impl When {
         let (every, at) = match self {
             Self::Tick => (1, 0),
             Self::Round => (TICKS_PER_ROUND, 0),
+            Self::LateRound => (TICKS_PER_ROUND, LATE_ROUND),
             Self::MidRound => (TICKS_PER_ROUND, MID_ROUND),
             Self::Month => (TICKS_PER_MONTH, 0),
             Self::MidMonth => (TICKS_PER_MONTH, MID_MONTH),
+            Self::EarlyMonth => (TICKS_PER_MONTH, EARLY_MONTH),
             Self::LandMarket => (TICKS_PER_LAND_MARKET, LAND_MARKET_AT),
         };
         tick % every == at
@@ -115,10 +126,12 @@ impl City {
         Tick "journeys and better ways" => |city, tick| city.step_travel(tick);
         Tick "traffic" => |city, tick| city.step_traffic(tick, &[], &HashSet::new());
         Tick "building sites" => |city, tick| city.advance_projects(tick);
-        Round "needs for services" => |city, tick| {
-            let input = city.round_input();
-            city.run_service_round(tick, &input);
+        Round "power and water" => |city, _| {
+            let consumers = city.consumers();
+            city.rate_utilities(&consumers);
         };
+        Round "needs for services" => |city, tick| city.run_service_round(tick, &city.round_input());
+        LateRound "reach of services" => |city, tick| city.measure_services(tick, &city.round_input());
         MidRound "nearness" => |city, tick| city.measure_nearness(tick);
         MidRound "developers" => |city, tick| city.build(tick, city.person_accessibility());
         MidRound "visitors" => |city, tick| city.host_visitors(tick);
@@ -132,7 +145,7 @@ impl City {
             city.run_city_round(tick, &input);
         };
         MidRound "renovations" => |city, tick| city.advance_renovations(tick);
-        Month "wear of buildings" => |city, tick| city.age_buildings(tick);
+        EarlyMonth "wear of buildings" => |city, tick| city.age_buildings(tick);
         Month "inspections" => |city, tick| city.inspect_buildings(tick);
         LandMarket "land market" => |city, tick| city.run_land_market(tick, city.person_accessibility());
         Month "property" => |city, tick| city.run_property_month(tick);
@@ -149,18 +162,22 @@ impl City {
         Month "counselors" => |city, _| city.charge_for_counselors();
         Month "courts" => |city, _| city.follow_justice();
         Month "review of rules" => |city, tick| city.review_rules(tick);
+        Month "poll" => |city, _| city.take_poll();
         // People read the papers before they vote.
         Month "newspapers" => |city, tick| city.print_newspapers(tick);
         Month "promises" => |city, _| city.review_promise();
         Month "elections" => |city, tick| city.hold_election(tick);
         Month "referendums" => |city, tick| city.hold_referendum(tick);
-        Month "goals" => |city, tick| city.review_goals(tick);
+        EarlyMonth "goals" => |city, tick| city.review_goals(tick);
         Month "grants" => |city, tick| city.review_grants(tick);
         Month "petitions" => |city, tick| city.review_petitions(tick);
         Month "appeals of firms" => |city, tick| city.review_appeals(tick);
         Month "protests" => |city, tick| city.review_protests(tick);
         Month "opponents" => |city, tick| city.review_opponents(tick);
-        Month "city hall" => |city, tick| city.review_city_hall(tick);
+        Month "city hall" => |city, tick| {
+            city.end_poll();
+            city.review_city_hall(tick);
+        };
         Round "water supply" => |city, _| city.supply_water();
         Month "dirty ground" => |city, _| city.wash_soil();
         Round "water charges" => |city, _| city.charge_for_water();
@@ -275,10 +292,8 @@ impl City {
         }
     }
 
-    /// Rates the utilities, and finds out what services have to know.
-    fn round_input(&mut self) -> RoundInput {
-        let consumers = self.consumers();
-        let water = self.rate_utilities(&consumers);
+    /// What services have to know.
+    fn round_input(&self) -> RoundInput {
         let jobs = self.economy.employment();
         RoundInput {
             people: People {
@@ -287,10 +302,8 @@ impl City {
             },
             elementary_pupils: self.households.pupils().into_iter().collect(),
             water: {
-                let water = water.buildings.into_iter();
-                water
-                    .map(|building| (building.cell, building.ratio))
-                    .collect()
+                let supplied = self.supply.buildings.iter();
+                supplied.map(|(&cell, it)| (cell, it.water)).collect()
             },
         }
     }
@@ -309,7 +322,10 @@ mod tests {
             let mut seen = Vec::new();
             city.step_watched(|name| seen.push(name)).unwrap();
             let due = City::SYSTEMS.iter().filter(|it| {
-                it.when == When::Tick || it.when == When::MidRound && city.tick % 10 == MID_ROUND
+                it.when == When::Tick
+                    || it.when == When::MidRound && city.tick % 10 == MID_ROUND
+                    || it.when == When::LateRound && city.tick % 10 == LATE_ROUND
+                    || it.when == When::EarlyMonth && city.tick % 50 == EARLY_MONTH
             });
             assert_eq!(seen, due.map(|it| it.name).collect::<Vec<_>>());
         }
@@ -383,6 +399,46 @@ mod tests {
             }
         }
         assert!(known >= 8, "{known} known, {new} new");
+    }
+
+    #[test]
+    fn land_markets_say_the_same_with_what_the_last_one_knew() {
+        let mut city = City::living().ok().unwrap();
+        let mut other = city.clone();
+        for _ in 0..4 * TICKS_PER_LAND_MARKET {
+            city.step().unwrap();
+            other.rooms = std::sync::Arc::default();
+            other.step().unwrap();
+        }
+        assert!(city.renewal().assembly_candidates == other.renewal().assembly_candidates);
+        assert!(city.renewal().highest_best_use == other.renewal().highest_best_use);
+        assert!(city.save_file() == other.save_file());
+    }
+
+    #[test]
+    fn a_poll_says_the_same_until_it_ends() {
+        let mut city = City::living().ok().unwrap();
+        let mut compared = 0;
+        for _ in 0..14 * TICKS_PER_MONTH {
+            let tick = city.tick + 1;
+            for System { name, when, run } in City::SYSTEMS {
+                if !when.is_at(tick) {
+                    continue;
+                }
+                run(&mut city, tick).unwrap();
+                if city.poll.is_some() {
+                    compared += 1;
+                    let mut other = city.clone();
+                    other.end_poll();
+                    assert!(
+                        city.public_opinion() == other.public_opinion(),
+                        "after {name}"
+                    );
+                }
+            }
+            assert!(city.poll.is_none());
+        }
+        assert!(compared > 14 * 5, "{compared}");
     }
 
     #[test]
