@@ -128,6 +128,10 @@ The end of a month stays where it is: many dates in saves must be multiples of 5
 
 So with 10,000 people the longest tick is about at the goal of 150 ms. With 40,000 it is far from that.
 
+## Firms that close
+
+When firms settle, every 250 ticks, some close, and what they ordered or were to send is cancelled. For each of them, all orders of the city were looked through again. Now that is done once for all firms that closed. The longest tick with 40,000 people takes about 740 ms instead of 1,130 in the optimized build, and nothing else changes: both builds save the same city after 300 ticks.
+
 ## What is left
 
 The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes. Since then they do so in smaller parts, see [Smaller groups](#smaller-groups).
