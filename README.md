@@ -30,6 +30,10 @@ Both guides pause time when opened. End the guide or switch to another panel to 
 
 Open **Economy** for an **Economy advisor** briefing above the detailed figures. It highlights up to three current priorities, explains the evidence, suggests a next step, and tells you what outcome to watch. It distinguishes first businesses, supply shortages, struggling firms, missing skills and commuting limits. [Economy guidance](docs/UX07_ECONOMY_ADVISOR.md) explains its scope and update timing.
 
+### Closing an empty landfill
+
+Inspect the site and look for **Decommission empty landfill**. If the other landfills cannot take over, the inspector compares their combined usable capacity with what this site provides. Check for room, working trucks and a road route there and back. A site with waste or outstanding service obligations must stay open.
+
 ## Geological materials and watersheds
 
 Terrain inspection reports the actual upper soil material, in-place volume, groundwater/bedrock limits on dry excavation, upstream contributing area, basin size and downstream outlet/channel lengths. Surveys follow edits and reloads without adding saved state or inventing mining reserves. See [WLD-02 surveys](docs/WLD02_GEOLOGY_WATERSHEDS.md).

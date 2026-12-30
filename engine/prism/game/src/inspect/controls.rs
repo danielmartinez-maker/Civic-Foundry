@@ -8,7 +8,7 @@ use prism_city::city::streets::ResurfaceRefusal;
 use prism_city::economy::names::StopNumber;
 use prism_city::obstructions::{Detour, WORKS_DELAY, WORKS_OPEN_SHARE, WorksRefusal};
 use prism_city::parking::CurbRefusal;
-use prism_city::service_reports::{ClosingRefusal, Renewal, Renewals};
+use prism_city::service_reports::{ClosingRefusal, Renewal, Renewals, ReplacementCapacity};
 use prism_city::services::ServiceKind;
 use prism_city::upkeep::{Asset, RenewalQuote};
 use prism_domain::transit::StopKind;
@@ -167,15 +167,61 @@ pub fn landfill(city: &City, cell: usize) -> String {
     let Some(site) = site.filter(|it| it.definition == landfill) else {
         return String::new();
     };
-    let refusal = city.closing_refusal(&site.id);
-    let detail = refusal.map_or(
-        "Empty site. Another reachable staffed landfill can replace its throughput.",
-        closing_refusal,
-    );
+    let (disabled, detail) = match city.landfill_replacement(&site.id) {
+        Err(reason) => (true, closing_refusal(reason).to_owned()),
+        Ok(report) if report.check().is_err() => (true, replacement_advice(&report)),
+        Ok(_) => (
+            false,
+            "Empty site. Other landfills can take over.".to_owned(),
+        ),
+    };
     format!(
         r#"<section aria-label="Landfill decommission"><p id="landfill-decommission-status">{detail}</p><button type="button" class="action-btn" data-testid="decommission-landfill"{} aria-describedby="landfill-decommission-status">Decommission empty landfill</button></section>"#,
-        off(refusal.is_some())
+        off(disabled)
     )
+}
+
+fn replacement_advice(report: &ReplacementCapacity) -> String {
+    let amount = |value| {
+        let text = fixed(value, 3);
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    };
+    let sites = |count| if count == 1 { "site" } else { "sites" };
+    let mut advice = format!(
+        "Replacement capacity is {} of {} needed.",
+        amount(report.available),
+        amount(report.needed),
+    );
+    if report.needed == 0.0 {
+        advice.push_str(" At least one other landfill must be operating.");
+    }
+    if report.disconnected > 0 {
+        advice.push_str(&format!(
+            " No round trip to {} {}. Connect the roads both ways.",
+            report.disconnected,
+            sites(report.disconnected)
+        ));
+    }
+    if report.inactive > 0 {
+        advice.push_str(&format!(
+            " Check staffing and fleet condition at {} {} without working trucks or capacity.",
+            report.inactive,
+            sites(report.inactive)
+        ));
+    }
+    if report.full > 0 {
+        advice.push_str(&format!(
+            " No room for waste at {} {}.",
+            report.full,
+            sites(report.full)
+        ));
+    }
+    if report.available > 0.0 {
+        advice.push_str(" Repair worn sites or increase staffing to add capacity.");
+    } else if report.inactive == 0 && report.disconnected == 0 {
+        advice.push_str(" Build another landfill on a connected road.");
+    }
+    advice
 }
 
 pub fn closing_refusal(refusal: ClosingRefusal) -> &'static str {
@@ -546,6 +592,124 @@ pub fn parcel_journey(city: &City, cell: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn landfill_guidance_distinguishes_a_missing_route_from_a_shortfall() {
+        use prism_city::roads::RoadKind;
+        let mut city = City::starter().ok().expect("starter");
+        city.place_service(ServiceKind::Landfill, 58.0, 42.0)
+            .expect("first");
+        let cell = city.services().list()[0].cell;
+        city.build_road(&[(59., 45.), (60., 45.)], RoadKind::Local)
+            .expect("isolated road");
+        city.place_service(ServiceKind::Landfill, 60.0, 44.0)
+            .expect("second");
+        let html = landfill(&city, cell);
+        assert!(html.contains("round trip"), "{html}");
+        assert!(html.contains("disabled"));
+
+        let link: Vec<_> = (41..=45).map(|y| (59., f64::from(y))).collect();
+        city.build_road(&link, RoadKind::Local).expect("connect");
+        let html = landfill(&city, cell);
+        assert!(
+            !html.contains("round trip") && !html.contains("disabled"),
+            "{html}"
+        );
+        let mut saved = city.saved();
+        let second = &city.services().list()[1];
+        let upkeep = saved.city.civic_institutions.as_mut().expect("upkeep");
+        upkeep
+            .facilities
+            .iter_mut()
+            .find(|s| s.facility_id == second.id)
+            .expect("second")
+            .condition = 50.;
+        let worn = City::load(&serde_json::to_vec(&saved).expect("save")).expect("worn");
+        let html = landfill(&worn, cell);
+        assert!(
+            html.contains("Repair") && html.contains("disabled"),
+            "{html}"
+        );
+        assert!(!html.contains("round trip"));
+    }
+
+    #[test]
+    fn landfill_guidance_keeps_waste_and_staffing_separate() {
+        use prism_city::waste_sites::LANDFILL_VOLUME;
+        use prism_domain::compat::city_save::{SavedWaste, SavedWasteSite};
+
+        let mut city = City::starter().ok().expect("starter");
+        for x in [58., 60.] {
+            city.place_service(ServiceKind::Landfill, x, 42.)
+                .expect("site");
+        }
+        let sites = city.services().list();
+        let first = &sites[0];
+        let second = &sites[1];
+        let mut save = city.saved();
+        let upkeep = save.city.civic_institutions.as_mut().expect("upkeep");
+        for site in &mut upkeep.facilities {
+            site.staff = 0;
+        }
+        let idle = City::load(&serde_json::to_vec(&save).expect("save")).expect("idle");
+        let html = landfill(&idle, first.cell);
+        assert!(
+            html.contains("staffing") && html.contains("disabled"),
+            "{html}"
+        );
+        assert_eq!(
+            idle.closing_refusal(&first.id),
+            Some(ClosingRefusal::NoReplacement)
+        );
+
+        let mut save = city.saved();
+        save.city.civic_institutions.as_mut().expect("upkeep").waste = Some(SavedWaste {
+            facilities: vec![SavedWasteSite {
+                facility_id: second.id.clone(),
+                intake: 0.,
+                residue: 0.,
+                landfill_used: LANDFILL_VOLUME,
+            }],
+            recycled: 0.,
+            landfilled: LANDFILL_VOLUME,
+        });
+        let full = City::load(&serde_json::to_vec(&save).expect("save")).expect("full");
+        assert!(landfill(&full, first.cell).contains("No room for waste"));
+        let html = landfill(&full, second.cell);
+        assert!(
+            html.contains("buried waste") && !html.contains("Replacement capacity"),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn landfill_guidance_tracks_replacement_without_editing_the_city() {
+        let mut city = City::starter().ok().expect("starter");
+        city.place_service(ServiceKind::Landfill, 58.0, 42.0)
+            .expect("first landfill");
+        let site = &city.services().list()[0];
+        let cell = site.cell;
+        let name = site.id.clone();
+        let before = serde_json::to_vec(&city.saved()).expect("save");
+        let html = landfill(&city, cell);
+        assert!(html.contains("Build another landfill"), "{html}");
+        assert!(html.contains("Replacement capacity"), "{html}");
+        assert!(html.contains("disabled"));
+        assert_eq!(
+            city.close_landfill(&name),
+            Err(ClosingRefusal::NoReplacement)
+        );
+        assert_eq!(serde_json::to_vec(&city.saved()).expect("save"), before);
+        let loaded = City::load(&before).expect("reload");
+        assert_eq!(landfill(&loaded, cell), html);
+
+        city.place_service(ServiceKind::Landfill, 60.0, 42.0)
+            .expect("second landfill");
+        let html = landfill(&city, cell);
+        assert!(!html.contains("disabled"), "{html}");
+        assert!(!html.contains("Build another landfill"));
+        city.close_landfill(&name).expect("matching capacity");
+    }
 
     #[test]
     fn district_view_binds_the_same_worn_assets_it_displays() {

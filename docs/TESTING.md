@@ -55,6 +55,10 @@ A thousand take about a minute on four cores. A failure names the seed, and `PRI
 
 `cargo test -p prism-city --lib sewage_charges` checks the price limits, who pays for collected sewage, monthly settlement, firm costs, save round trips and refused saves. `cargo test -p prism-game --lib sewage` checks the Budget text and the Inspector bill. The play smoke sets a sewage price, steps the city and reloads it.
 
+## Landfill closure guidance
+
+From `engine/prism`, run `cargo test -p prism-game --lib landfill_guidance`. Check a lone site, disconnected roads, restored access, worn equipment and equal capacity. The button must agree with the city's decision. Inspecting a site and trying a refused closure must leave the same save bytes, and reloading must give the same advice.
+
 ## Browser smokes
 
 The smokes play in Chromium: they press the buttons, use the tools, and compare saves and
