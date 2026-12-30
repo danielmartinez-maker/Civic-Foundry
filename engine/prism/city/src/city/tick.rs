@@ -18,9 +18,8 @@ pub(super) const TICKS_PER_ROUND: u64 = 10;
 const MID_ROUND: u64 = 4;
 /// The tick of a round in which services are measured.
 const LATE_ROUND: u64 = 8;
-/// The tick of a month in which people live their lives. It must be that of a round: only then
-/// is it known how well homes are served, and a city that was just loaded measures that anew.
-const MID_MONTH: u64 = 30;
+/// The tick of a month in which people live their lives, between two rounds.
+const MID_MONTH: u64 = 36;
 /// Taxes, bills, moves, sales and what else happens in a month.
 const TICKS_PER_MONTH: u64 = 50;
 /// The tick of a month for what can happen at any time in it. Few other systems run here.
@@ -407,6 +406,34 @@ mod tests {
         assert!(known >= 8, "{known} known, {new} new");
     }
 
+    /// Births, illness and attendance at schools read much that was measured before.
+    #[test]
+    fn a_city_that_is_loaded_before_people_live_a_month_goes_on_the_same() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..400 {
+            city.step().unwrap();
+        }
+        while city.tick % TICKS_PER_MONTH != MID_MONTH - 6 {
+            city.step().unwrap();
+        }
+        for _ in 0..7 {
+            let mut one = city.clone();
+            let mut again = City::load(&serde_json::to_vec(&city.saved()).unwrap())
+                .ok()
+                .unwrap();
+            for _ in 0..70 {
+                one.step().unwrap();
+                again.step().unwrap();
+            }
+            assert!(
+                one.save_file() == again.save_file(),
+                "from tick {}",
+                city.tick
+            );
+            city.step().unwrap();
+        }
+    }
+
     /// Between its budget and the moves, prices of homes are older than what they come from.
     #[test]
     fn a_city_that_is_loaded_before_people_move_goes_on_the_same() {
@@ -479,7 +506,7 @@ mod tests {
             let when = of(name).when;
             let ticks: Vec<_> = (1..=TICKS_PER_MONTH).filter(|&it| when.is_at(it)).collect();
             assert_eq!(ticks.len(), 1, "{name} is once a month");
-            assert!(!When::Month.is_at(ticks[0]) && When::Round.is_at(ticks[0]));
+            assert!(!When::Month.is_at(ticks[0]) && !When::Round.is_at(ticks[0]));
         }
         let markets = (1..=TICKS_PER_LAND_MARKET).filter(|&it| When::LandMarket.is_at(it));
         let markets: Vec<_> = markets.collect();

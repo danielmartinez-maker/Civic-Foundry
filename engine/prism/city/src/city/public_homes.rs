@@ -243,6 +243,8 @@ mod tests {
         let homeless = city.households().homeless();
         assert!(homeless > 5.0);
         let before = city.population();
+        let deaths = |city: &City| city.households().summary().life_cycle.deaths;
+        let died = deaths(&city);
         let plan = city.public_home_plans(lot).unwrap()[0];
         city.build_public_homes(lot, plan.definition.id).unwrap();
         for month in 0.. {
@@ -258,7 +260,8 @@ mod tests {
             assert!(!came_first, "others came first");
         }
         // They got homes, and did not just leave.
-        assert!(city.population() >= before - 1.0);
+        let died = deaths(&city) - died;
+        assert!(city.population() >= before - died - 1.0);
     }
 
     #[test]
