@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 
 use prism_city::city::City;
+use prism_city::invariants::Checker;
 use prism_domain::compat::city_save::ByZone;
 use prism_game::panels::housing::Sample;
 use prism_world::random::SeededRandom;
@@ -28,6 +29,8 @@ struct Game {
 
 struct Played {
     marks: Vec<String>,
+    /// What must be so in every city and was not, with the first time.
+    broken: BTreeMap<&'static str, String>,
     done: BTreeSet<&'static str>,
     /// What was refused, and why.
     refused: BTreeSet<(&'static str, String)>,
@@ -111,8 +114,10 @@ fn play(game: &Game, texts_in: Option<&Path>) -> Played {
     let mut looks = SeededRandom::new(seed.unwrap_or(1) + 1_000);
     let mut show = readings::show();
     let mut edits = 0;
+    let mut checker = Checker::default();
     let mut played = Played {
         marks: Vec::new(),
+        broken: BTreeMap::new(),
         done: BTreeSet::new(),
         refused: BTreeSet::new(),
     };
@@ -134,6 +139,10 @@ fn play(game: &Game, texts_in: Option<&Path>) -> Played {
             };
         }
         city.step().expect(name);
+        for violation in checker.check(&city) {
+            let first = played.broken.entry(violation.invariant);
+            first.or_insert_with(|| format!("{name}, tick {tick}: {violation}"));
+        }
         // Half-way, the player goes on from a save.
         if tick == ticks / 2 / READING_TICKS * READING_TICKS + 7 {
             city = open(&readings::save(&city));
@@ -203,6 +212,9 @@ fn cities_have_the_futures_that_they_had() {
         done.collect()
     });
     played.sort_by_key(|it| it.0);
+
+    let broken: Vec<_> = played.iter().flat_map(|it| it.1.broken.values()).collect();
+    assert!(broken.is_empty(), "{broken:#?}");
 
     if std::env::var_os("PRISM_RECORD").is_some() {
         let mut text =

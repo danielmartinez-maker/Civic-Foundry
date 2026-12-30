@@ -62,6 +62,7 @@ pub mod hotels;
 pub mod household_books;
 pub mod households;
 pub mod inspections;
+pub mod invariants;
 pub mod journal;
 pub mod junctions;
 pub mod justice;

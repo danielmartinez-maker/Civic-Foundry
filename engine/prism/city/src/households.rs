@@ -675,6 +675,12 @@ impl Households {
         self.all.iter().map(|it| it.savings - it.debt).sum()
     }
 
+    /// Money that comes from nowhere.
+    #[cfg(test)]
+    pub(crate) fn plant_savings(&mut self, cents: i64) {
+        self.money()[0].savings += cents;
+    }
+
     /// Lets nobody owe anything.
     #[cfg(test)]
     pub(crate) fn forgive(&mut self) {

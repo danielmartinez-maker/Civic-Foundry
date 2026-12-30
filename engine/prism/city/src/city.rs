@@ -2463,6 +2463,16 @@ impl City {
         &self.residents
     }
 
+    #[cfg(test)]
+    pub(crate) fn economy_mut(&mut self) -> &mut Economy {
+        &mut self.economy
+    }
+
+    #[cfg(test)]
+    pub(crate) fn households_mut(&mut self) -> &mut Households {
+        &mut self.households
+    }
+
     pub fn households(&self) -> &Households {
         &self.households
     }
