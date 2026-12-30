@@ -113,6 +113,21 @@ To choose schools took a third of what was left, as each group did that anew for
 
 The mean grows, as where all cars go is foreseen five times as often. Times for 40,000 people are from the optimized build, after old cars were taken off the streets; the others are from the build of the tests, as means of four parts of 2,000 ticks.
 
+## Rounds in two parts
+
+A round of ten ticks began with everything at once: services, what is near, developers and water. Developers and what is near have a tick of their own now, four ticks later, and land is sold six ticks later than before, when nothing else that takes long happens. What they read is in saves, so a city that was loaded in between goes on in the same way.
+
+The end of a month stays where it is: many dates in saves must be multiples of 50 ticks. Births and illness stay in a round too, as they read what only that tick knows.
+
+| Optimized build, slowest usual ticks | Before        | After             |
+| ------------------------------------ | ------------- | ----------------- |
+| 40,000 people: a round               | 450 ms        | 340 to 375 ms     |
+| 40,000 people: land market           | 715 to 770 ms | 400 to 440 ms     |
+| 40,000 people: the longest           | not measured  | 1,190 to 1,270 ms |
+| 10,000 people: the longest           | not measured  | 131 to 154 ms     |
+
+So with 10,000 people the longest tick is about at the goal of 150 ms. With 40,000 it is far from that.
+
 ## What is left
 
 The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes. Since then they do so in smaller parts, see [Smaller groups](#smaller-groups).

@@ -159,7 +159,7 @@ mod tests {
         while city.nearness().saved().is_none() {
             city.step().unwrap();
         }
-        assert_eq!(city.tick % TICKS_PER_ROUND, 0);
+        assert!(city.tick <= 110 + TICKS_PER_ROUND, "{}", city.tick);
         let measured = city.nearness().saved().unwrap();
         assert!(measured.people.iter().any(Option::is_some));
         let again = City::load(&city.save_file().unwrap()).ok().unwrap();

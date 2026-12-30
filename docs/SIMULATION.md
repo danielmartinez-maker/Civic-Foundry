@@ -12,7 +12,8 @@ How the parts of a city work on each other. [Architecture](ARCHITECTURE.md) says
 | `Round`      | 10 ticks                               | What buildings need from services, nearness, developers, visitors, renovations, water and sewage, breakdowns, damage and repairs |
 | `Month`      | 50 ticks                               | Budget and moves, wear, property, money of households, courts, elections and all that people ask of the city                     |
 | `MidMonth`   | 50 ticks, 20 before the end of a month | Births and deaths, long illness, attendance at schools. They have a tick of their own so that none takes too long                |
-| `LandMarket` | 250 ticks, first at 220                | Renovation, other uses, replacing and abandoning buildings                                                                       |
+| `MidRound`   | 10 ticks, first at 4                   | What is near each place, developers, visitors and renovations                                                                    |
+| `LandMarket` | 250 ticks, first at 226                | Renovation, other uses, replacing and abandoning buildings                                                                       |
 
 A year has 12 months, or 600 ticks.
 
