@@ -339,6 +339,8 @@ The permanent suite/command/platform ownership map is `docs/TEST_MATRIX.md`.
 
 ### Windows x64 app
 
+If game files fail to load or the game window crashes, the error dialog shows the game and Electron versions, platform, processor architecture and failure category. Choose **Copy report and close** to paste those details into a support request. Close or Escape leaves your clipboard alone. Nothing is sent automatically.
+
 `npm run desktop:dist` (after `npm run build`) packages the game as a 64-bit Windows installer and a portable executable in `release/`; `npm run desktop:dir` produces the unpacked app only. `npm run test:desktop:smoke` launches the desktop host in smoke mode and fails unless the game loads without renderer errors; pass a packaged `CivicFoundry.exe` path to smoke-test a build. The `Desktop Windows x64` workflow builds, smoke-tests and uploads both executables on every pull request and push to `main`. See ADR 0003.
 
 Generated output belongs outside version control. Repository policy and `.gitignore` cover `dist/`, Rust `target/`, coverage, Playwright reports, test artifacts, common caches, and temporary outputs. The existing asset policy remains stricter for source/runtime asset binaries.

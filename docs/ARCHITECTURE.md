@@ -24,6 +24,7 @@ Each crate may use those below it, never one above. `view` and `models` draw the
 
 - **`city` decides everything that happens.** `game` and `web` read a `City` and pass on what players do. They have no rules or prices of their own.
 - **Electron only hosts the page.** It loads local files, without Node in the page, and refuses to open other sites. No state of a city gets to its main process. See [ADR 0002](adr/0002-desktop-gpu-runtime.md).
+- The desktop main process builds the failure dialog from build metadata and known renderer exit categories. It writes the preview to the clipboard only on request. No page bridge, network request or saved state is involved.
 - **Ticks run on a second thread** where the browser shares memory, and on the page otherwise. The thread gets a copy of the city, and the page takes over the result unless an edit came first. Edits always run on the page. `game/src/pace.rs` decides when ticks are due, and `web/src/ticks.rs` knows the thread. See [ADR 0007](adr/0007-background-ticks.md).
 - **The C++ in `cpp/` is not a part of the game.**
 

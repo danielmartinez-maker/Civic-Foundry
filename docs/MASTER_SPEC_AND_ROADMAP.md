@@ -305,7 +305,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | REL-03 | AVAILABLE | - | - | - | - | save backups; localization | - |
 | REL-04 | AVAILABLE | - | - | - | - | accessibility review; release notes | - |
 | REL-05 | AVAILABLE | - | - | - | - | platform compatibility; Steam readiness | - |
-| REL-06 | CLAIMED | 44349 | Codex | 2026-12-30T18:59:25Z | feature/rel-06-44349-desktop-support | Local copyable desktop failure reports in desktop/main.mjs, tests/build_script.test.mjs and related docs. | - |
+| REL-06 | REVIEW | 44349 | Codex | 2026-12-30T19:01:25Z | feature/rel-06-44349-desktop-support | Local copyable desktop failure reports in desktop/main.mjs, tests/build_script.test.mjs and related docs. | Claim #1192. Desktop and build tests 30 passed, verify:fast 76 passed. Full verification pending. |
 | MUL-01 | AVAILABLE | - | - | - | - | Optional cooperative regional governance; command synchronization | - |
 | MUL-02 | AVAILABLE | - | - | - | - | permissions; conflict arbitration | - |
 | MUL-03 | AVAILABLE | - | - | - | - | asynchronous turns; multiplayer saves | - |
