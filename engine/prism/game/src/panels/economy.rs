@@ -44,8 +44,9 @@ pub fn receiving_status(city: &City) -> String {
     if wait == 0 {
         format!("Tick {}: receiving is open.", city.tick)
     } else {
+        let units = if wait == 1 { "tick" } else { "ticks" };
         format!(
-            "Tick {}: receiving is closed. Opens in {wait} ticks (tick {}).",
+            "Tick {}: receiving is closed. Opens in {wait} {units} (tick {}).",
             city.tick,
             city.tick.saturating_add(wait)
         )
