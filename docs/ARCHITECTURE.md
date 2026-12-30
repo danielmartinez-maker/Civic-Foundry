@@ -603,6 +603,10 @@ A building can have homes and a firm. `Definition::has_homes` says whether peopl
 
 `Areas` in `engine/prism/city/src/areas.rs` owns the areas that players draw and their rules. `City::tax_factor`, `Areas::largest_at`, `City::car_deterrents` and `Services::funding_at` bring them to taxes, lots, streets and services. The districts of `field_services` only serve reports. `Goals` also owns which step of its tools a city has reached; only `tools::lock` in `game` asks for that. See [Policy areas](GAM02_POLICY_AREAS.md).
 
+## What a city can have (MOD-07)
+
+`Definitions` in `engine/prism/city/src/definitions.rs` is the only authority on which buildings, goods, trades, sectors and sets of rules there are. It reads those of the game from `city/content/stock.json` and adds the mods of the city, which it checks first. `Economy` has a reference to the same one. `Numbers` in `city/src/numbers.rs` has what services, utilities, streets and transit cost and can do, from `city/content/numbers.json`; mods cannot change it. See [Mods](MOD07_MODS.md).
+
 ## Shelters (SOC-02)
 
 `Shelters` in `engine/prism/city/src/shelters.rs` is the only authority on where shelters are and how many beds each has. `Residents` stays the authority on who has no home. How many of them have a bed is worked out from both and from the share of its bills that the city pays, and never saved. When a month ends, a city can keep as many people as its homes have room for, and those without a home for whom there is a bed. Newcomers still come for homes only. See [Shelters](SOC02_SHELTERS.md).

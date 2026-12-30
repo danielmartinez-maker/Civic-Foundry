@@ -231,11 +231,7 @@
     {
       "kind": "bus_depot",
       "label": "Bus Depot",
-      "modes": [
-        "bus",
-        "brt",
-        "tram"
-      ],
+      "modes": ["bus", "brt", "tram"],
       "storage": 12,
       "bays": 2,
       "cost": 12000
@@ -243,9 +239,7 @@
     {
       "kind": "rail_yard",
       "label": "Rail Yard",
-      "modes": [
-        "metro"
-      ],
+      "modes": ["metro"],
       "storage": 8,
       "bays": 2,
       "cost": 40000

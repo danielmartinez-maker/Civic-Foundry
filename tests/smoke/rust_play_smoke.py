@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import json
 import re
+from pathlib import Path
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import expect
@@ -2052,6 +2053,46 @@ def check_goals() -> None:
         assert game.save()["goals"] == before["goals"]
 
 
+def check_mods() -> None:
+    """A player adds the example mod and uses its rules. Broken files change nothing."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        message = page.locator("#notification")
+        mods = page.get_by_test_id("mods")
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        with page.expect_download() as download:
+            page.locator('[data-action="download-example-mod"]').click()
+        text = Path(download.value.path()).read_text("utf-8")
+        broken = json.loads(text)
+        broken["goods"][0]["price"] = 0
+
+        def add(content: str) -> None:
+            with page.expect_file_chooser() as chooser:
+                page.locator('[data-action="choose-mod-file"]').click()
+            file = {"name": "mod.json", "mimeType": "application/json"}
+            chooser.value.set_files({**file, "buffer": content.encode()})
+
+        add(json.dumps(broken))
+        expect(message).to_contain_text("“price” of “garden_city_flowers” must be: 1 to 1000")
+        assert "mods" not in game.save()
+        add(text)
+        expect(message).to_contain_text("The city has the mod “Garden city”")
+        expect(mods).to_contain_text("1 building, 1 good, 2 trades, 1 set of rules")
+        assert game.save()["mods"] == [json.loads(text)]
+        expect(page.locator('[data-do="undo"]')).to_have_attribute("title", re.compile("Mod"))
+
+        game.use("policy-area", (3, 3), (6, 5))
+        game.call("inspect", 4, 4)
+        page.locator('[data-policy="garden_city_village"]').click()
+        expect(message).to_contain_text("Policy area 1 has new rules.")
+        area = game.save()["areas"][0]
+        assert (area["funding"], area["limit"], area["isCalm"]) == (25, "small", True), area
+        inspector = page.locator("#inspector-content")
+        is_inside = inspector.evaluate("it => it.scrollWidth <= it.clientWidth")
+        assert is_inside, "the form is wider than the Inspector"
+
+
 def check_policy_areas() -> None:
     """A player draws an area, gives it rules, and gets tools step by step."""
     with open_game(start="play-living") as game:
@@ -3486,6 +3527,7 @@ def main() -> None:
     check_muted_news()
     check_goals()
     check_policy_areas()
+    check_mods()
     check_stop()
     print("RUST_PLAY_SMOKE_PASS", {"tick": save["clock"]["tick"]})
 

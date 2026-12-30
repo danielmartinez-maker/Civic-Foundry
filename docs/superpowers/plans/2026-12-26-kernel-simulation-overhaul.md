@@ -254,6 +254,14 @@ The phase comes in slices:
 
 **Acceptance:** A test mod adds a building type, a commodity, and a policy, plays 600 ticks, saves, reloads, continues byte-identically.
 
+**Done in MOD-07 (96738).** See [Mods, and the game's own data](../../MOD07_MODS.md). Changes to this plan:
+
+- A mod is one file, and saves contain it. So nothing can be missing, and there is no `declared_fallback_substitutes_with_warning` test: a stand-in for a building is never needed.
+- Mods bring buildings, goods, trades and sets of rules. Services, utilities, streets and transit are data of the game, but mods cannot change them, as much of the code knows each of their kinds.
+- Of the constants, those that define things moved to files. Algorithm parameters stay next to their code.
+- Entities refer to definitions directly and not by interned ids, which saves a search each time.
+- `BALANCING.md` is deleted.
+
 ### Phase 12 — ANA-07: Diagnostics, invariants, and documentation truth
 
 **Goal:** The overhaul is observable and the docs describe the game that exists.

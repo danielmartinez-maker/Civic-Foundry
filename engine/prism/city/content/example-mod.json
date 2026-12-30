@@ -33,9 +33,7 @@
       "conversionSuitability": 0.7
     }
   ],
-  "goods": [
-    { "id": "garden_city_flowers", "name": "Flowers", "price": 18 }
-  ],
+  "goods": [{ "id": "garden_city_flowers", "name": "Flowers", "price": 18 }],
   "trades": [
     {
       "id": "garden_city_nursery",
