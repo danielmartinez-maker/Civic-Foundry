@@ -2825,10 +2825,10 @@ impl City {
 
     /// What the city does every fifty ticks: collects taxes, pays its bills, finds out
     /// what is missing, and lets people come, leave and move.
+    /// Who has power and water was found out before, for the services of the same tick.
     pub fn run_city_round(&mut self, tick: u64, input: &CityInput) {
         self.tick = tick;
         let consumers = self.consumers();
-        self.rate_utilities(&consumers);
         let sites = self.sites();
         if self.services.of(Department::Garbage).is_empty() {
             let landfills = self.utilities.of_kind(UtilityKind::Landfill);

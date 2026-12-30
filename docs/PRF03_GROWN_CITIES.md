@@ -62,6 +62,8 @@ A grown city of 10,000 people for 300 ticks, two runs each, in turns:
 
 Cities develop differently, as their owners decide at another time, so `futures.txt` was recorded again.
 
+Power and water were also rated twice at the end of a month, for services and for the budget, with the same result. Now they are rated once. That saves 15 ms of a month's end in the same city, and changes no city.
+
 ## What is left
 
 The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes. Several threads could do parts of that, or fewer people could travel one by one.

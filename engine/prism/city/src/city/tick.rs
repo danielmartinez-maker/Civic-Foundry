@@ -314,6 +314,38 @@ mod tests {
     }
 
     #[test]
+    fn a_month_ends_with_what_services_knew_of_power_and_water() {
+        let mut city = City::living().ok().unwrap();
+        let mut compared = 0;
+        for _ in 0..3 * TICKS_PER_MONTH {
+            let tick = city.tick + 1;
+            for System { name, when, run } in City::SYSTEMS {
+                if !when.is_at(tick) {
+                    continue;
+                }
+                if *name == "budget and moves" {
+                    compared += 1;
+                    let mut again = city.clone();
+                    let consumers = again.consumers();
+                    again.rate_utilities(&consumers);
+                    let power = |city: &City| format!("{:?}", city.supply.power);
+                    let water = |city: &City| format!("{:?}", city.supply.water);
+                    assert_eq!(power(&city), power(&again));
+                    assert_eq!(water(&city), water(&again));
+                    for consumer in &consumers {
+                        let of = |city: &City| {
+                            format!("{:?}", city.supply.buildings.get(&consumer.cell))
+                        };
+                        assert_eq!(of(&city), of(&again));
+                    }
+                }
+                run(&mut city, tick).unwrap();
+            }
+        }
+        assert_eq!(compared, 3);
+    }
+
+    #[test]
     fn long_work_of_a_month_is_not_all_in_one_tick() {
         let of = |name| City::SYSTEMS.iter().find(|it| it.name == name).unwrap();
         for name in ["births and deaths", "illness and attendance"] {
