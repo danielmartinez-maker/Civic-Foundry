@@ -2,6 +2,8 @@
 
 [← Wiki Home](Home.md)
 
+**Assessment appeal**: a review of one privately taxable building’s recorded condition. A successful appeal lowers its assessed value for the next bill only.
+
 **Authoritative state** — simulation truth that must be persisted or deterministically reconstructed according to its domain contract.
 
 **Battery** — stores spare power of wind parks and solar parks for calm and dark times.

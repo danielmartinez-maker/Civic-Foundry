@@ -190,6 +190,7 @@ impl App {
             html += &closed("development-auction", "Developer competition");
         }
         html += &controls::stop_journey(&self.city, at);
+        html += &controls::assessment(&self.city, at);
         html += &controls::renewals(&self.city, at);
         html += &fleet::size(&self.city, at);
         html += &festival::festival(&self.city, at);
@@ -353,7 +354,17 @@ impl App {
         };
         let action = button.get_attribute("data-action").unwrap_or_default();
         let name = testid(button);
-        if name.starts_with("service-renewal-") {
+        if name == "review-assessment" {
+            let result = self.city.review_assessment(at).map(|q| format!("Assessment corrected by {}% for the bill at tick {}.",q.discount_percent,q.bill_tick))
+                .map_err(|_| "The property no longer qualifies for this appeal. Check the current assessment.".to_owned());
+            if result.is_ok() {
+                self.after_edit(result, &["#assessment-heading"]);
+            } else {
+                self.tell(result);
+                self.show_inspector();
+                focus_first(&["#assessment-heading"]);
+            }
+        } else if name.starts_with("service-renewal-") {
             self.renew(&name);
         } else if name == "decommission-landfill" {
             self.close_landfill(at);

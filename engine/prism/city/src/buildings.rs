@@ -54,6 +54,9 @@ pub struct InvalidBuilding;
 pub struct Buildings {
     /// By map cell.
     on_lots: BTreeMap<usize, LotBuilding>,
+    /// Only approved, uncollected assessment corrections, keyed by the same lot.
+    /// Removed with the building so a replacement cannot inherit the decision.
+    assessments: BTreeMap<usize, u8>,
     /// The one identity authority (KRN-05): slot -> map cell. A demolished
     /// building's ID is freed here and never resolves again; rebuilding on
     /// the same lot mints a new generation. The cell map below is an index.
@@ -81,6 +84,16 @@ impl Buildings {
         parcels: &CadastralGraph,
     ) -> Result<Self, InvalidBuilding> {
         let ids: Option<Vec<_>> = on_lots.iter().map(|it| it.kernel_id).collect();
+        let mut assessments = BTreeMap::new();
+        for lot in &on_lots {
+            if let Some(discount) = lot.assessment_discount {
+                let cell = grid.cell_at(lot.x, lot.y).ok_or(InvalidBuilding)?;
+                if !(10..=50).contains(&discount) || lot.status != LotBuildingStatus::Occupied {
+                    return Err(InvalidBuilding);
+                }
+                assessments.insert(cell, discount);
+            }
+        }
         let on_lots = on_lots
             .into_iter()
             .map(|saved| load_lot_building(saved, definitions, grid))
@@ -125,6 +138,7 @@ impl Buildings {
         standing.sort_by_cached_key(|building| id_key(&building.id));
         Ok(Self {
             on_lots,
+            assessments,
             identity,
             id_at_cell,
             standing_ids: vec![None; standing.len()],
@@ -219,6 +233,7 @@ impl Buildings {
                 SavedLotBuilding {
                     id: format!("building:{lot_id}"),
                     kernel_id: self.id_at_cell.get(&cell).map(|id| id.packed()),
+                    assessment_discount: self.assessment_discount(cell),
                     lot_id,
                     x: (cell % map_width) as f64,
                     y: (cell / map_width) as f64,
@@ -233,8 +248,32 @@ impl Buildings {
             .collect()
     }
 
+    pub(crate) fn assessment_discount(&self, cell: usize) -> Option<u8> {
+        self.assessments.get(&cell).copied()
+    }
+
+    pub(crate) fn assessments(&self) -> impl Iterator<Item = usize> + '_ {
+        self.assessments.keys().copied()
+    }
+
+    pub(crate) fn grant_assessment(&mut self, cell: usize, percent: u8) {
+        self.assessments.insert(cell, percent);
+    }
+
+    pub(crate) fn close_assessments(&mut self) {
+        self.assessments.clear();
+    }
+
+    /// Match the surveyed structure to its actual identity, not an overlapping footprint.
+    pub(crate) fn surveyed(&self, cell: usize) -> Option<&Building> {
+        let id = self.id_at(cell)?;
+        let at = self.standing_ids.iter().position(|it| *it == Some(id))?;
+        self.standing.get(at)
+    }
+
     /// Removes the building on a lot. It still stands until `settle`.
     pub fn remove(&mut self, cell: usize) -> Option<LotBuilding> {
+        self.assessments.remove(&cell);
         self.is_unsettled = true;
         if let Some(id) = self.id_at_cell.remove(&cell) {
             self.identity.remove(id);
@@ -270,6 +309,7 @@ impl Buildings {
     /// Puts a building on a lot, and returns what was there. What stands changes with
     /// `settle`.
     pub fn put(&mut self, cell: usize, building: LotBuilding) -> Option<LotBuilding> {
+        self.assessments.remove(&cell);
         self.is_unsettled = true;
         // Replacing a building demolishes the old identity first, so the
         // new building can never inherit a stale reference.

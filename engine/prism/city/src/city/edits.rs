@@ -313,6 +313,7 @@ edits! {
     SetMeterRate set_meter_rate do_set_meter_rate(rate: f64) -> Result<(), InvalidMeterRate>;
     SetMinimumWage set_minimum_wage do_set_minimum_wage(wage: Option<MinimumWage>) -> ();
     SetOpeningHours set_opening_hours do_set_opening_hours(hours: OpeningHours) -> ();
+    ReviewAssessment review_assessment do_review_assessment(cell: usize) -> Result<super::assessment::Correction, super::assessment::Refusal>;
     SetProfitTax set_profit_tax do_set_profit_tax(rate: ProfitRate) -> ();
     SetReserveFund set_reserve_fund do_set_reserve_fund(months: u32) -> Result<f64, InvalidReserveFund>;
     SetRoadWorks set_road_works do_set_road_works(cells: [usize; 2], duration: Option<f64>) -> Result<(), WorksRefusal>;

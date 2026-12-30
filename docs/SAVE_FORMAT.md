@@ -1,5 +1,7 @@
 # Save format 2
 
+Property assessments: optional integer `buildings.items[].assessmentDiscount` records an approved correction for the next monthly collection. Missing means full ordinary assessment. See [Property assessment appeals](REA04_ASSESSMENT_APPEALS.md).
+
 New saves carry two markers:
 
 - `saveFormat: 2` tells the game how to read the file.

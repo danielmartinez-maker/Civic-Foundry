@@ -3,6 +3,8 @@
 [The test matrix](TEST_MATRIX.md) lists every command and where CI runs it. This page says what
 kind of test to write.
 
+The [property assessment tests](REA04_ASSESSMENT_APPEALS.md#checking-the-rule) exercise a one-bill correction, ordinary tax collection, refused requests and reload.
+
 ## Where tests go
 
 | What changed | Test |
