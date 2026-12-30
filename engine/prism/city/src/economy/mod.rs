@@ -59,8 +59,9 @@ use crate::zones::ZoneKind;
 
 const TICKS_PER_SHIFT: u64 = 50;
 const TICKS_PER_ORDERS: u64 = 100;
-/// Not when a shift ends, as to find ways for all orders takes long.
-const ORDERS_AT: u64 = 17;
+/// When little else happens, as to find ways for all orders takes long. Homes leave in all ticks
+/// that are odd.
+const ORDERS_AT: u64 = 12;
 const TICKS_PER_SETTLEMENT: u64 = 250;
 
 /// What shops sell to those who pass by, however many there are.
