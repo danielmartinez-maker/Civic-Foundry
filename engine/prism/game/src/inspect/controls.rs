@@ -219,7 +219,7 @@ fn replacement_advice(report: &ReplacementCapacity) -> String {
     if report.available > 0.0 {
         advice.push_str(" Repair worn sites or increase staffing to add capacity.");
     } else if report.inactive == 0 && report.disconnected == 0 {
-        advice.push_str(" Build another landfill on a connected road.");
+        advice.push_str(" Use the Waste depot tool on a connected road.");
     }
     advice
 }
@@ -677,7 +677,8 @@ mod tests {
         assert!(landfill(&full, first.cell).contains("No room for waste"));
         let html = landfill(&full, second.cell);
         assert!(
-            html.contains("buried waste") && !html.contains("Replacement capacity"),
+            html.contains("buried waste")
+                && !html.contains("Replacement capacity is 0 of 45 needed."),
             "{html}"
         );
     }
@@ -692,8 +693,11 @@ mod tests {
         let name = site.id.clone();
         let before = serde_json::to_vec(&city.saved()).expect("save");
         let html = landfill(&city, cell);
-        assert!(html.contains("Build another landfill"), "{html}");
-        assert!(html.contains("Replacement capacity"), "{html}");
+        assert!(html.contains("Waste depot"), "{html}");
+        assert!(
+            html.contains("Replacement capacity is 0 of 45 needed."),
+            "{html}"
+        );
         assert!(html.contains("disabled"));
         assert_eq!(
             city.close_landfill(&name),
@@ -707,7 +711,7 @@ mod tests {
             .expect("second landfill");
         let html = landfill(&city, cell);
         assert!(!html.contains("disabled"), "{html}");
-        assert!(!html.contains("Build another landfill"));
+        assert!(!html.contains("Waste depot"));
         city.close_landfill(&name).expect("matching capacity");
     }
 

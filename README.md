@@ -32,7 +32,7 @@ Open **Economy** for an **Economy advisor** briefing above the detailed figures.
 
 ### Closing an empty landfill
 
-Inspect the site and look for **Decommission empty landfill**. If the other landfills cannot take over, the inspector compares their combined usable capacity with what this site provides. Check for room, working trucks and a road route there and back. A site with waste or outstanding service obligations must stay open.
+Inspect the site and look for **Decommission empty landfill**. If the other landfills cannot take over, the inspector compares their combined usable capacity with what this site provides. Check for room, working trucks and a road route there and back. Use **Waste depot** under **Services** for replacement capacity. The legacy **Landfill** tool provides utility capacity only. A site with waste or outstanding service obligations must stay open.
 
 ## Geological materials and watersheds
 
