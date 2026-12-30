@@ -6,7 +6,7 @@ use web_sys::Element;
 use crate::app::App;
 
 /// Fields that hold a value, by what finds them, and what they are called.
-const FIELDS: [(&str, &str); 68] = [
+const FIELDS: &[(&str, &str)] = &[
     (r#"[data-tax="residential"]"#, "Tax on homes"),
     (r#"[data-tax="commercial"]"#, "Tax on shops and offices"),
     (r#"[data-tax="industrial"]"#, "Tax on industry"),
@@ -186,7 +186,7 @@ fn choice(control: &Element) -> Option<Choice> {
         let found = names.iter().find(|it| control.matches(it.0) == Ok(true));
         found.map(|it| it.1)
     };
-    let field = find(&FIELDS).map(|label| Choice {
+    let field = find(FIELDS).map(|label| Choice {
         label,
         has_value: true,
     });
