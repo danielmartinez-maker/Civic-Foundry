@@ -2,6 +2,7 @@
 
 pub mod advertising;
 pub mod appeals;
+pub mod areas;
 pub mod attendance;
 pub mod buildings;
 pub mod cadastre;

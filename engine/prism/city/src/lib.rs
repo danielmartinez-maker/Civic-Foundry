@@ -3,6 +3,7 @@
 pub mod advertising;
 pub mod air;
 pub mod appeals;
+pub mod areas;
 pub mod attendance;
 pub mod batteries;
 pub mod best_use;

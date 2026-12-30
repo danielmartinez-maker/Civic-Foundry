@@ -42,6 +42,7 @@ use super::{
     BuildRoadRefusal, City, ClearRefusal, Cleared, IsolationRefusal, PlaceRefusal,
     PlaceUtilityRefusal, RenewalRefusal,
 };
+use crate::areas::{AreaRefusal, AreaRules};
 use crate::batteries::BatteryRefusal;
 use crate::bonds::{BondRefusal, Offer, Refinancing, RefinancingRefusal, RepayRefusal};
 use crate::breakdowns::CareRefusal;
@@ -222,6 +223,7 @@ edits! {
     DeleteLine delete_line do_delete_line(line: Number) -> Option<f64>;
     DenyFraud deny_fraud do_deny_fraud() -> Result<(), NothingToSay>;
     DigTunnels dig_tunnels do_dig_tunnels(line: Number) -> Result<f64, TunnelRefusal>;
+    DrawArea draw_area do_draw_area(area: Option<u32>, cells: &[usize] => Vec<usize>) -> Result<u32, AreaRefusal>;
     DrillWells drill_wells do_drill_wells(has_wells: bool) -> ();
     EndProtection end_protection do_end_protection(cell: usize) -> Result<u64, HeritageRefusal>;
     FundCulture fund_culture do_fund_culture(funding: Funding) -> ();
@@ -284,6 +286,7 @@ edits! {
     RequireStrongBuildings require_strong_buildings do_require_strong_buildings(is_strict: bool) -> ();
     Resurface resurface do_resurface(cell: usize) -> Result<u32, ResurfaceRefusal>;
     RuleEvictions rule_evictions do_rule_evictions(rule: Option<Rule>) -> ();
+    RemoveArea remove_area do_remove_area(area: u32) -> Result<(), AreaRefusal>;
     RunLaboratory run_laboratory do_run_laboratory(runs: bool) -> ();
     RunSchoolBuses run_school_buses do_run_school_buses(has_buses: bool) -> ();
     RushRepair rush_repair do_rush_repair(cell: usize) -> Result<f64, CareRefusal>;
@@ -291,6 +294,7 @@ edits! {
     SaveWater save_water do_save_water(saves: bool) -> ();
     Sculpt sculpt do_sculpt(#[serde(with = "WorkOnGround")] work: Earthworks) -> Result<Quote, EarthworksRefusal>;
     SetCleanPower set_clean_power do_set_clean_power(share: f64) -> Result<(), InvalidShare>;
+    SetAreaRules set_area_rules do_set_area_rules(area: u32, rules: AreaRules) -> Result<(), AreaRefusal>;
     SetCurbRule set_curb_rule do_set_curb_rule(cell: usize, rule: Option<CurbRule>) -> Result<(), CurbRefusal>;
     SetDeadlines set_deadlines do_set_deadlines(are_set: bool) -> ();
     SetFleet set_fleet do_set_fleet(cell: usize, vehicles: u32) -> Result<(), FleetRefusal>;
