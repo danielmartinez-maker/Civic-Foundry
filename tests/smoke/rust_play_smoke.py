@@ -2080,7 +2080,7 @@ def check_mods() -> None:
         expect(message).to_contain_text("The city has the mod “Garden city”")
         expect(mods).to_contain_text("1 building, 1 good, 2 trades, 1 set of rules")
         assert game.save()["mods"] == [json.loads(text)]
-        expect(page.locator('[data-do="undo"]')).to_have_attribute("title", re.compile("Mod"))
+        expect(page.locator('[data-do="undo"]')).to_have_attribute("aria-label", re.compile("Mod"))
 
         game.use("policy-area", (3, 3), (6, 5))
         game.call("inspect", 4, 4)
