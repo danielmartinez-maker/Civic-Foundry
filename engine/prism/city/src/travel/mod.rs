@@ -29,6 +29,7 @@ use crate::traffic::{Purpose, Traffic, Trip};
 use crate::transit::Transit;
 use crate::transit::passengers::Cohort;
 use crate::transit::performance::Performance;
+use crate::weather::hash_unit;
 
 use demand::Segment;
 pub(crate) use demand::{Demand, USUAL_MONEY_WEIGHT};
@@ -373,7 +374,8 @@ impl Ways {
             picks = choose(room as f64 / drivers);
             drivers = travelers(&picks, Way::Car);
         }
-        let cars = (drivers.ceil() as u64).min(room.unwrap_or(u64::MAX));
+        let drivers = whole(drivers, trip.number.get());
+        let cars = (drivers as u64).min(room.unwrap_or(u64::MAX));
         if cars > 0 {
             let name = trip.name();
             scene.parking.reserve(trip.destination, width, &name, cars);
@@ -438,6 +440,13 @@ fn quality(decision: &SavedDecision) -> f64 {
 /// Along streets in a grid without gaps.
 fn cells_between(grid: Grid, a: usize, b: usize) -> usize {
     (a % grid.width).abs_diff(b % grid.width) + (a / grid.width).abs_diff(b / grid.width)
+}
+
+/// How many people really get into a car if so many would on average. No car has a part of
+/// somebody in it. The number of the trip decides, so that it is the same every time.
+fn whole(people: f64, trip: u64) -> f64 {
+    let is_one_more = hash_unit(0, trip, "drivers") < people.fract();
+    people.floor() + f64::from(u8::from(is_one_more))
 }
 
 /// Splits people who mind the same things between their choices, the best of which is first.
@@ -1222,6 +1231,16 @@ mod tests {
             .iter()
             .map(|it| (0..50).filter(|&home| it.has(home)).count());
         assert_eq!(most.max(), Some(5));
+    }
+
+    #[test]
+    fn as_many_people_drive_as_would_on_average() {
+        for people in [0.0, 0.1, 0.5, 1.0, 2.3] {
+            let trips = 1..=20_000;
+            let all: f64 = trips.map(|trip| whole(people, trip)).sum();
+            assert!((all / 20_000.0 - people).abs() < 0.02, "{people}: {all}");
+        }
+        assert_eq!(whole(0.4, 7), whole(0.4, 7));
     }
 
     fn choice(way: Way, cost: f64) -> Choice {
