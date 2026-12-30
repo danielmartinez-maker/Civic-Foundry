@@ -23,9 +23,10 @@ const LATE_ROUND: u64 = 8;
 const MID_MONTH: u64 = 30;
 /// Taxes, bills, moves, sales and what else happens in a month.
 const TICKS_PER_MONTH: u64 = 50;
-/// The tick of a month for what does not read prices of homes: those are quoted when a month
-/// ends and are not in saves, so what reads them has to run then. Few other systems run here.
+/// The tick of a month for what can happen at any time in it. Few other systems run here.
 const EARLY_MONTH: u64 = 16;
+/// The tick of a month in which people move, as many as its end found out that want to.
+const AFTER_MONTH: u64 = 6;
 const TICKS_PER_LAND_MARKET: u64 = 250;
 /// Land is sold when nothing else that takes long happens, some time before the firms settle
 /// their accounts and a month ends.
@@ -45,6 +46,8 @@ pub enum When {
     MidMonth,
     /// Once a month as well, between two rounds.
     EarlyMonth,
+    /// Shortly after a month has ended.
+    AfterMonth,
     LandMarket,
 }
 
@@ -58,6 +61,7 @@ impl When {
             Self::Month => (TICKS_PER_MONTH, 0),
             Self::MidMonth => (TICKS_PER_MONTH, MID_MONTH),
             Self::EarlyMonth => (TICKS_PER_MONTH, EARLY_MONTH),
+            Self::AfterMonth => (TICKS_PER_MONTH, AFTER_MONTH),
             Self::LandMarket => (TICKS_PER_LAND_MARKET, LAND_MARKET_AT),
         };
         tick % every == at
@@ -135,7 +139,7 @@ impl City {
         MidRound "nearness" => |city, tick| city.measure_nearness(tick);
         MidRound "developers" => |city, tick| city.build(tick, city.person_accessibility());
         MidRound "visitors" => |city, tick| city.host_visitors(tick);
-        Month "budget and moves" => |city, tick| {
+        Month "budget" => |city, tick| {
             let [transit_cost, transit_fares] = city.settle_transit();
             let input = CityInput {
                 person_accessibility: city.person_accessibility(),
@@ -145,6 +149,7 @@ impl City {
             city.run_city_round(tick, &input);
         };
         MidRound "renovations" => |city, tick| city.advance_renovations(tick);
+        AfterMonth "moves" => |city, tick| city.run_moves(tick, city.person_accessibility());
         EarlyMonth "wear of buildings" => |city, tick| city.age_buildings(tick);
         Month "inspections" => |city, tick| city.inspect_buildings(tick);
         LandMarket "land market" => |city, tick| city.run_land_market(tick, city.person_accessibility());
@@ -326,6 +331,7 @@ mod tests {
                     || it.when == When::MidRound && city.tick % 10 == MID_ROUND
                     || it.when == When::LateRound && city.tick % 10 == LATE_ROUND
                     || it.when == When::EarlyMonth && city.tick % 50 == EARLY_MONTH
+                    || it.when == When::AfterMonth && city.tick % 50 == AFTER_MONTH
             });
             assert_eq!(seen, due.map(|it| it.name).collect::<Vec<_>>());
         }
@@ -347,7 +353,7 @@ mod tests {
                 if !when.is_at(tick) {
                     continue;
                 }
-                if *name == "budget and moves" {
+                if *name == "budget" {
                     compared += 1;
                     let mut again = city.clone();
                     let consumers = again.consumers();
@@ -399,6 +405,31 @@ mod tests {
             }
         }
         assert!(known >= 8, "{known} known, {new} new");
+    }
+
+    /// Between its budget and the moves, prices of homes are older than what they come from.
+    #[test]
+    fn a_city_that_is_loaded_before_people_move_goes_on_the_same() {
+        let mut city = City::living().ok().unwrap();
+        while !(city.tick + 1).is_multiple_of(TICKS_PER_MONTH) {
+            city.step().unwrap();
+        }
+        for _ in 0..AFTER_MONTH + 2 {
+            let mut one = city.clone();
+            let mut again = City::load(&serde_json::to_vec(&city.saved()).unwrap())
+                .ok()
+                .unwrap();
+            for _ in 0..70 {
+                one.step().unwrap();
+                again.step().unwrap();
+            }
+            assert!(
+                one.save_file() == again.save_file(),
+                "from tick {}",
+                city.tick
+            );
+            city.step().unwrap();
+        }
     }
 
     #[test]

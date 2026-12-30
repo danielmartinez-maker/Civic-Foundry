@@ -150,12 +150,13 @@ With 40,000 people, a round takes about 160 ms instead of 310 on the same machin
 
 It was tried for eight of the larger parts of a month what happens if they run in another tick:
 
-| Part                                        | What stands in its way                                                                                                      |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Wear of buildings, goals                    | Nothing. They run in tick 16 of a month now, which takes 10 to 40 ms off its end with 40,000 people                         |
-| Budget and moves, property, household money | Prices of homes are quoted when a month ends and are not in saves. Later parts would read older ones than a loaded city has |
-| Leaving because of stress, newspapers       | Saves are refused if the dates of these are not at the end of a month                                                       |
-| Protests                                    | Streets close and open at the end of a month                                                                                |
+| Part                                  | What stands in its way                                                                                                                 |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Wear of buildings, goals              | Nothing. They run in tick 16 of a month now, which takes 10 to 40 ms off its end with 40,000 people                                    |
+| Prices of homes, moves                | They run 6 ticks later now, see [below](#moves-after-the-end-of-a-month)                                                               |
+| Property, household money             | What owners paid and what they own is checked against the end of the last month when a save is loaded, so older saves would be refused |
+| Leaving because of stress, newspapers | Saves are refused if the dates of these are not at the end of a month                                                                  |
+| Protests                              | Streets close and open at the end of a month                                                                                           |
 
 ## Asked once, and remembered
 
@@ -164,9 +165,23 @@ It was tried for eight of the larger parts of a month what happens if they run i
 
 Both builds save the same city.
 
+## Moves after the end of a month
+
+Homes were priced twice when a month ended, and people moved right after the budget. Now the budget uses the prices that homes had last, usually from when developers looked for places six ticks before. Six ticks after the end of the month, homes get new prices and people move. Money comes in and is paid at the same time as before.
+
+Saves have the prices of homes now, `homePrices`. Before, a city that was loaded worked them out anew, so nothing that reads them could run at another time than they were quoted.
+
+With 40,000 people, in two runs each of 510 ticks by turns:
+
+| Ticks                                | Before         | After          |
+| ------------------------------------ | -------------- | -------------- |
+| Ends of months                       | 423 and 412 ms | 308 and 303 ms |
+| Ends of months in which firms settle | 446 and 437 ms | 374 and 395 ms |
+| The new tick with moves              |                | about 108 ms   |
+
 ## What is left
 
-The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. In the optimized build, ends of months in which firms settle take about 620 to 670 ms and other ends of months about 580, rounds about 160, the land market about 400 and ticks with journeys about 200. Ticks run on [a thread of their own](PRF03_BACKGROUND_TICKS.md) where a browser allows it, so the page goes on drawing meanwhile.
+The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. In the optimized build, ends of months take about 300 ms, and up to 400 if firms settle, rounds about 155, births and illness about 260, the land market about 275 and ticks with journeys about 190. Ticks run on [a thread of their own](PRF03_BACKGROUND_TICKS.md) where a browser allows it, so the page goes on drawing meanwhile.
 
 The rest of this section is from before journeys were spread over more ticks. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes. Since then they do so in smaller parts, see [Smaller groups](#smaller-groups).
 Where the time goes in a tick with journeys, in one run of 100 ticks with about 48,000 cars. Such a tick took about 1,000 ms:
