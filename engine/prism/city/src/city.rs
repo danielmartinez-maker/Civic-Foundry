@@ -1431,7 +1431,7 @@ impl City {
         if let Some(id) = kinds.find(|it| unknown(it)) {
             return Err(CityError::UnknownBuilding(id.clone()));
         }
-        let buildings = Buildings::load(
+        let mut buildings = Buildings::load(
             saved.lot_buildings,
             saved.buildings,
             saved.building_identity,
@@ -1439,6 +1439,7 @@ impl City {
             grid,
             &parcels,
         )?;
+        buildings.identify(&parcels, &plots, grid.width)?;
         let utilities = Utilities::load(saved.utilities, grid, saved.land.tick)?;
         let services = Services::load(saved.services, grid)?;
         let mut parcel_rules = BTreeMap::new();
@@ -3072,7 +3073,7 @@ impl City {
         let is_used = |cell| self.buildings.in_use(cell);
         let (weather, _) = self.weather();
         // Those that are new have no age yet.
-        let standing = self.buildings.by_cell(self.world.terrain().grid.width);
+        let standing = self.buildings.by_cell();
         let age = |cell| {
             let position = standing.get(&cell).copied();
             position.map_or(0.0, |at| {

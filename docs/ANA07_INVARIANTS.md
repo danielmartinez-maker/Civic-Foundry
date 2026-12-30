@@ -23,6 +23,7 @@ The last two are errors that the checks below found.
 
 | Name | What must be so |
 | --- | --- |
+| `BUILDINGS` | What stands on a lot is what was built there last |
 | `PEOPLE` | Everyone is counted once, and ages and groups add up |
 | `HOMES`, `ROOM` | People live in homes that stand, and no home has more people than room |
 | `HOUSEHOLD_MONEY` | What households have and owe is what their books say, and each amount has another side |

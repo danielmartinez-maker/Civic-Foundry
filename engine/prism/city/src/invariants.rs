@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use prism_domain::buildings::LotBuildingStatus;
+use prism_domain::buildings::{BuildingStatus, LotBuildingStatus};
 
 use crate::city::City;
 use crate::economy::Economy;
@@ -31,6 +31,7 @@ impl fmt::Display for Violation {
     }
 }
 
+pub const BUILDINGS: &str = "what stands on a lot is what was built there";
 pub const PEOPLE: &str = "everyone is counted once";
 pub const HOMES: &str = "people live in homes that stand";
 pub const ROOM: &str = "homes have no more people than room";
@@ -93,6 +94,7 @@ pub fn violations(city: &City) -> Vec<Violation> {
             found.push(Violation { invariant, detail });
         }
     };
+    buildings(city, &mut must);
     people(city, &mut must);
     room(city, &mut must);
     workers(city, &mut must);
@@ -103,6 +105,27 @@ pub fn violations(city: &City) -> Vec<Violation> {
 }
 
 type Must<'a> = &'a mut dyn FnMut(&'static str, bool, &dyn Fn() -> String);
+
+fn buildings(city: &City, must: Must) {
+    let buildings = city.buildings();
+    if buildings.is_unsettled() {
+        return;
+    }
+    for (cell, position) in buildings.by_cell() {
+        let (built, standing) = (&buildings.on_lots()[&cell], &buildings.standing()[position]);
+        let is_so = built.construction_started_tick == standing.year_built
+            && (built.status == LotBuildingStatus::Construction)
+                == (standing.status == BuildingStatus::Construction);
+        must(BUILDINGS, is_so, &|| {
+            let (began, year, status) = (
+                built.construction_started_tick,
+                standing.year_built,
+                standing.status,
+            );
+            format!("cell {cell} got one at tick {began}, but {status:?} from {year} stands")
+        });
+    }
+}
 
 fn people(city: &City, must: Must) {
     let households = city.households();

@@ -47,7 +47,25 @@ building. This is Phase 1 of the kernel/simulation overhaul
 - Nothing refers to buildings by `BuildingId` yet. Emergencies, waste and
   journeys still use cells, and are told when a building is gone; insurance,
   reconstruction and inspections still use names. KRN-07 moves them.
-- Parcels have no kernel identity yet. A position in the list of parcels is
-  not one, because it changes when land is surveyed again. KRN-08 gives them a
-  store, and merges the buildings on lots with those that stand on parcels.
+- Parcels have no kernel identity, and keep their names. See the amendment.
 - The order in which systems go through entities does not change here.
+
+## Amendment of 2026-12-30: one building, two records (KRN-08)
+
+- The building on a lot (what was ordered, and when) and the one that stands on a
+  parcel (its floors, wear and state) are one building with one `BuildingId`.
+  `Buildings` finds the second by the identity of the first, and no longer by its
+  name or outline.
+- What takes the place of another building in the same tick is a new building. It
+  gets no floors, no age, no insurance claim, no order of inspectors and no repairs
+  of the old one, although it can have the same name in saves.
+- Saves do not say which records belong together. Opening a city finds out by
+  names and outlines, as before, and also by when the building was begun. So
+  cities of older versions, where a new building kept the old record, are repaired.
+- The two records stay apart. They change at different times, and code that reads
+  one rarely needs the other.
+- There is no `ParcelId` and no new save format. Parcels with a building, an owner
+  or rules keep their names when land is surveyed again, and nothing keeps a
+  position in the list of parcels longer than that. New identities and a format
+  without the old names would change nothing for players, but each opened city
+  would need another migration.

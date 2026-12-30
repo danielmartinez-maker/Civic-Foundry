@@ -170,6 +170,13 @@ impl Reconstruction {
         self.aided &= !self.damage.is_empty();
     }
 
+    /// A building is gone.
+    pub(crate) fn forget(&mut self, building: &str) {
+        self.damage.remove(building);
+        self.strengthened.remove(building);
+        self.aided &= !self.damage.is_empty();
+    }
+
     /// Notes what a building lost in a flood that no insurer repairs.
     pub(crate) fn report(&mut self, building: &str, lost: Damage) {
         let lost = lost.map(|it| f64::max(0.0, it));

@@ -245,6 +245,12 @@ impl City {
                 .settle(&self.parcels, &self.plots, width)
                 .expect("the parcels are the same as before");
         }
+        // Nothing of a building that is gone passes to the one that takes its name.
+        for name in self.buildings.take_gone() {
+            self.flood_insurance.forget(&name);
+            self.reconstruction.forget(&name);
+            self.inspections.close(&name, false);
+        }
     }
 
     /// Everything that could be built on the parcels without a building.
@@ -407,5 +413,112 @@ impl City {
                 elsewhere.fold(0.0, |sum, (_, room)| sum + room)
             },
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use prism_domain::buildings::{BuildingStatus, Lifecycle, ProjectTerms};
+    use prism_domain::inspections::{Strictness, Visits};
+
+    use super::*;
+    use crate::flood_insurance::Cover;
+    use crate::invariants::{BUILDINGS, violations};
+
+    fn again(city: &City) -> City {
+        City::load(&serde_json::to_vec(&city.saved()).unwrap()).unwrap()
+    }
+
+    /// How many buildings are not what was built.
+    fn wrong(city: &City) -> usize {
+        let found = violations(city).into_iter();
+        found.filter(|it| it.invariant == BUILDINGS).count()
+    }
+
+    /// The living town, and the cell of a home in it that is worn out.
+    fn worn() -> (City, usize) {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..3 {
+            city.step().unwrap();
+        }
+        city.settle_buildings();
+        let mut homes = city.buildings.on_lots().iter();
+        let small = homes.find(|(_, it)| it.definition.id == "residential_cottage");
+        let cell = *small.unwrap().0;
+        for building in city.buildings.standing_mut() {
+            building.lifecycle.effective_age = 40.0;
+        }
+        (city, cell)
+    }
+
+    /// As developers do: the new building takes the place of the old one at once.
+    fn replace(city: &mut City, cell: usize) {
+        let building = LotBuilding {
+            definition: city.definitions.building("residential_apartment").unwrap(),
+            status: LotBuildingStatus::Construction,
+            construction_started_tick: city.tick,
+            completion_tick: city.tick + 50,
+            terms: ProjectTerms::default(),
+        };
+        city.residents.displace(&mut city.households, cell);
+        city.buildings.put(cell, building);
+    }
+
+    #[test]
+    fn lot_and_standing_building_are_the_same_entity() {
+        let (city, cell) = worn();
+        // It makes no difference whether the city was opened again just before.
+        for mut city in [again(&city), city] {
+            replace(&mut city, cell);
+            city.settle_buildings();
+            let position = city.buildings.by_cell()[&cell];
+            let standing = &city.buildings.standing()[position];
+            assert_eq!(standing.typology_id, "typology:residential_apartment");
+            assert_eq!(standing.lifecycle, Lifecycle::NEW);
+            assert_eq!(standing.status, BuildingStatus::Construction);
+            assert_eq!(wrong(&city), 0);
+            let others = city.buildings.standing().iter().enumerate();
+            let mut others = others.filter(|&(at, _)| at != position);
+            assert!(others.all(|(_, it)| it.lifecycle.effective_age == 40.0));
+        }
+    }
+
+    #[test]
+    fn a_new_building_gets_no_claims_and_orders_of_the_old_one() {
+        let (mut city, cell) = worn();
+        let position = city.buildings.by_cell()[&cell];
+        let name = city.buildings.standing()[position].id.clone();
+        city.flood_insurance.choose(Cover::Half, 0);
+        city.flood_insurance.start_round(1_000_000, |_| true);
+        city.flood_insurance.report(&name, [9.0; 3]);
+        city.reconstruction.report(&name, [9.0; 3]);
+        city.inspections.plan(Visits::Many, Strictness::default());
+        city.inspections.order(&name, city.tick);
+        assert!(city.flood_insurance.claim(&name).is_some());
+
+        replace(&mut city, cell);
+        city.settle_buildings();
+        let position = city.buildings.by_cell()[&cell];
+        assert_eq!(city.buildings.standing()[position].id, name);
+        assert_eq!(city.flood_insurance.claim(&name), None);
+        assert!(!city.reconstruction.damage().contains_key(&name));
+        assert!(!city.inspections.orders().contains_key(&name));
+    }
+
+    #[test]
+    fn opened_cities_get_the_buildings_that_were_built() {
+        let (mut city, cell) = worn();
+        let old = city.buildings.standing().to_vec();
+        replace(&mut city, cell);
+        city.settle_buildings();
+        // Older versions kept what stood there before.
+        for (building, old) in city.buildings.standing_mut().iter_mut().zip(old) {
+            assert_eq!(building.id, old.id);
+            *building = old;
+        }
+        assert_eq!(wrong(&city), 1);
+        let mut opened = again(&city);
+        opened.settle_buildings();
+        assert_eq!(wrong(&opened), 0);
     }
 }

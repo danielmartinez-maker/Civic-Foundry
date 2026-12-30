@@ -53,7 +53,7 @@ impl City {
         if !self.buildings.standing().iter().any(is_abandoned) {
             return Vec::new();
         }
-        let by_cell = self.buildings.by_cell(self.world.terrain().grid.width);
+        let by_cell = self.buildings.by_cell();
         let abandoned = by_cell.into_iter();
         abandoned
             .filter(|&(_, position)| is_abandoned(&self.buildings.standing()[position]))
@@ -93,7 +93,7 @@ mod tests {
     }
 
     fn position_of(city: &City, cell: usize) -> usize {
-        city.buildings().by_cell(city.world.terrain().grid.width)[&cell]
+        city.buildings().by_cell()[&cell]
     }
 
     fn market(city: &mut City, demand: f64) {

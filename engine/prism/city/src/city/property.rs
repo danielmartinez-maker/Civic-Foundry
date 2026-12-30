@@ -78,7 +78,7 @@ impl City {
 
     fn count_units(&self) -> Vec<Units> {
         let width = self.world.terrain().grid.width;
-        let standing = self.buildings.by_cell(width);
+        let standing = self.buildings.by_cell();
         let residents = &self.residents.report().by_building;
         let residents: HashMap<_, _> = residents
             .iter()
@@ -174,7 +174,7 @@ impl City {
             .map(String::from)
             .collect();
         let units = self.units();
-        let standing = self.buildings.by_cell(self.world.terrain().grid.width);
+        let standing = self.buildings.by_cell();
         let cells = self.cells_of_parcels(&standing);
         let kinds = strangers.iter();
         let kinds: Vec<_> = kinds.map(|id| self.classify(id, &cells, &units)).collect();

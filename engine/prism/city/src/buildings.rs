@@ -4,6 +4,7 @@
 //! floors, wear and permits of its own.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::mem;
 use std::sync::Arc;
 
 use prism_domain::buildings::{
@@ -61,6 +62,11 @@ pub struct Buildings {
     id_at_cell: BTreeMap<usize, BuildingId>,
     /// In order of their identifiers.
     standing: Arc<Vec<Building>>,
+    /// Which building each of `standing` is. `None` until a city that was opened has
+    /// found out.
+    standing_ids: Vec<Option<BuildingId>>,
+    /// Names of what stood before and is gone.
+    gone: Vec<String>,
     /// Whether a building on a lot changed since `settle`.
     is_unsettled: bool,
 }
@@ -121,7 +127,9 @@ impl Buildings {
             on_lots,
             identity,
             id_at_cell,
+            standing_ids: vec![None; standing.len()],
             standing: Arc::new(standing),
+            gone: Vec::new(),
             is_unsettled: true,
         })
     }
@@ -168,19 +176,39 @@ impl Buildings {
         })
     }
 
-    /// Positions in `standing` of the first building on each map cell that has a building
-    /// on its lot.
-    pub fn by_cell(&self, map_width: usize) -> BTreeMap<usize, usize> {
-        let mut by_cell = BTreeMap::new();
-        for (position, building) in self.standing.iter().enumerate() {
-            for cell in cells_near(&building.footprint, map_width) {
-                let is_wanted = self.on_lots.contains_key(&cell) && !by_cell.contains_key(&cell);
-                if is_wanted && is_on(&building.footprint, &ground(cell, map_width)) {
-                    by_cell.insert(cell, position);
-                }
-            }
-        }
-        by_cell
+    /// Positions in `standing` of the buildings on lots, by map cell.
+    pub fn by_cell(&self) -> BTreeMap<usize, usize> {
+        let ids = self.standing_ids.iter().enumerate();
+        let cells = ids.filter_map(|(position, &id)| Some((self.cell_of(id?)?, position)));
+        cells.collect()
+    }
+
+    /// Finds out which building on a lot each standing one is, after a city was opened.
+    pub(crate) fn identify(
+        &mut self,
+        parcels: &CadastralGraph,
+        plots: &Plots,
+        map_width: usize,
+    ) -> Result<(), P2AError> {
+        let mut settled = self.clone();
+        settled.settle(parcels, plots, map_width)?;
+        let named = settled.standing.iter();
+        let named = named.map(|it| (it.id.as_str(), it.year_built));
+        let ids: HashMap<_, _> = named.zip(settled.standing_ids).collect();
+        let standing = self.standing.iter();
+        self.standing_ids = standing
+            .map(|it| {
+                let id = ids.get(&(it.id.as_str(), it.year_built));
+                id.copied().flatten()
+            })
+            .collect();
+        Ok(())
+    }
+
+    /// The names of buildings that are gone since the last time. A new building can have
+    /// the same name.
+    pub(crate) fn take_gone(&mut self) -> Vec<String> {
+        mem::take(&mut self.gone)
     }
 
     pub fn saved_on_lots(&self, map_width: usize) -> Vec<SavedLotBuilding> {
@@ -286,13 +314,21 @@ impl Buildings {
             .map(|(&cell, building)| (cell, lot_id(cell, map_width), building))
             .collect();
         on_lots.sort_by_cached_key(|(_, lot_id, _)| id_key(lot_id));
+        // Another building that took the place of one never gets what belonged to that.
+        let known = |id: &Option<BuildingId>| id.filter(|&id| self.cell_of(id).is_some());
         let mut before: Vec<_> = self.standing.iter().map(Some).collect();
-        let positions: HashMap<_, _> = self
-            .standing
-            .iter()
-            .enumerate()
-            .map(|(position, building)| (building.id.as_str(), position))
-            .collect();
+        let mut by_id = HashMap::new();
+        let mut names = HashSet::new();
+        // Those of a city that was just opened.
+        let mut unknown = HashMap::new();
+        for (position, (building, id)) in self.standing.iter().zip(&self.standing_ids).enumerate() {
+            if let Some(id) = known(id) {
+                by_id.insert(id, position);
+                names.insert(building.id.as_str());
+            } else if id.is_none() {
+                unknown.insert(building.id.as_str(), position);
+            }
+        }
 
         let mut standing = Vec::with_capacity(on_lots.len());
         for (cell, lot_id, building) in on_lots {
@@ -308,39 +344,55 @@ impl Buildings {
                 first.map_or(MainLot::Free, |lot| MainLot::At(lot.cell))
             });
             let is_main = *main == MainLot::Free || *main == MainLot::At(cell);
-            let id = if is_main {
+            if is_main {
                 *main = MainLot::Taken;
-                format!("building:{}", parcel.id)
-            } else {
-                format!("building:{}:legacy:{lot_id}", parcel.id)
-            };
-
-            let named = positions
-                .get(id.as_str())
-                .copied()
-                .filter(|&position| before[position].is_some());
-            let known = match named {
-                Some(position) => Some(position),
-                None => find_alike(&before, parcel, building.definition, cell, map_width)?,
-            };
-            standing.push(match known.and_then(|position| before[position].take()) {
+            }
+            let identity = self.id_at_cell[&cell];
+            let mut known = by_id.get(&identity).copied();
+            let mut name = format!("building:{}", parcel.id);
+            if !is_main || (known.is_none() && names.contains(name.as_str())) {
+                name = format!("{name}:legacy:{lot_id}");
+            }
+            if known.is_none() && !unknown.is_empty() {
+                // In older versions, a building could keep the floors and the age of the one
+                // that it replaced. It began later than that.
+                let started = building.construction_started_tick;
+                let same = |it: &&Building| it.year_built == started;
+                let named = unknown.get(name.as_str()).copied();
+                known = match named.filter(|&at| before[at].is_some_and(|it| same(&it))) {
+                    Some(position) => Some(position),
+                    None => {
+                        let free = before.iter().zip(&self.standing_ids);
+                        let free = free.map(|(it, id)| it.filter(|it| id.is_none() && same(it)));
+                        let free: Vec<_> = free.collect();
+                        find_alike(&free, parcel, building.definition, cell, map_width)?
+                    }
+                };
+            }
+            let building = match known.and_then(|position| before[position].take()) {
                 Some(known) => still_standing(known, building.status),
                 None => {
                     let district = District::of(zoning);
                     let envelope = Envelope::of(parcel, parcels, district)?;
-                    newly_standing(id, building, (cell, map_width), parcel, &envelope)?
+                    newly_standing(name, building, (cell, map_width), parcel, &envelope)?
                 }
-            });
+            };
+            standing.push((building, Some(identity)));
         }
 
-        standing.sort_by_cached_key(|building: &Building| id_key(&building.id));
+        standing.sort_by_cached_key(|(building, _): &(Building, _)| id_key(&building.id));
+        let (standing, ids): (Vec<_>, Vec<_>) = standing.into_iter().unzip();
         if let Some(pair) = standing.windows(2).find(|pair| pair[0].id == pair[1].id) {
             return Err(P2AError::CadastreValidation {
                 code: "duplicate-building",
                 entity_id: Some(pair[0].id.clone()),
             });
         }
+        let gone = before.into_iter().flatten().map(|it| it.id.clone());
+        let gone: Vec<_> = gone.collect();
+        self.gone.extend(gone);
         self.standing = Arc::new(standing);
+        self.standing_ids = ids;
         self.is_unsettled = false;
         Ok(())
     }
