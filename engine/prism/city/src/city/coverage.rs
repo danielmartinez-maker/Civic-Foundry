@@ -2,6 +2,8 @@
 
 use super::City;
 use crate::coverage::{access, schooling};
+use prism_domain::compat::city_save::SavedCallStatus;
+
 use crate::services::{DEPARTMENTS, Department, FleetRefusal, ServiceKind};
 
 fn town() -> City {
@@ -137,6 +139,63 @@ fn more_engines_take_care_of_more_and_cost_more() {
         city.step().unwrap();
     }
     assert_eq!(engines(&city), 1);
+}
+
+/// Lets the second truck of a new landfill finish a call.
+fn city_with_two_trucks() -> (City, usize, String) {
+    let mut city = town();
+    city.do_place_service(ServiceKind::Landfill, 58.0, 42.0)
+        .unwrap();
+    let landfill = city.services.list().last().unwrap();
+    let (cell, truck) = (landfill.cell, format!("service-vehicle:{}:2", landfill.id));
+    let is_done = |city: &City| {
+        let calls = city.field_services.calls().all();
+        let mut done = calls.iter().filter(|it| it.completed.is_some());
+        done.any(|it| it.response.vehicle.as_ref() == Some(&truck))
+    };
+    for _ in 0..1_000 {
+        if is_done(&city) {
+            return (city, cell, truck);
+        }
+        city.step().unwrap();
+    }
+    panic!("the second truck did nothing");
+}
+
+#[test]
+fn a_city_that_sold_a_truck_opens_again() {
+    let (mut city, cell, truck) = city_with_two_trucks();
+    while city.set_fleet(cell, 1).is_err() {
+        city.step().unwrap();
+    }
+    let save = serde_json::to_string(&city.saved()).unwrap();
+    assert!(!save.contains(&truck));
+    let again = City::load(save.as_bytes()).ok().unwrap();
+    assert_eq!(serde_json::to_string(&again.saved()).unwrap(), save);
+}
+
+/// Older versions wrote such saves.
+#[test]
+fn a_save_with_a_finished_call_of_a_sold_truck_opens() {
+    let (mut city, cell, truck) = city_with_two_trucks();
+    let calls = city.field_services.calls.clone();
+    while city.set_fleet(cell, 1).is_err() {
+        city.step().unwrap();
+    }
+    city.field_services.calls = calls;
+    let mut save = city.saved();
+    let open = |save: &_| City::load(&serde_json::to_vec(save).unwrap());
+    let opened = open(&save).ok().unwrap().saved();
+    let opened = serde_json::to_string(&opened).unwrap();
+    assert!(!opened.contains(&truck));
+
+    // Nobody can be on the way without a truck.
+    let mut calls = save.city.services.jobs.iter_mut();
+    let call = calls.find(|it| it.assigned_vehicle_id.as_ref() == Some(&truck));
+    let call = call.unwrap();
+    call.status = SavedCallStatus::Assigned;
+    call.completion_tick = None;
+    assert!(open(&save).is_err());
 }
 
 #[test]
