@@ -103,6 +103,8 @@ Dependency order is strict for Phases 1–4 (identity → journal/scheduler → 
 
 What was measured is in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
 
+**Later, in PRF-03 (2026-12-30):** a grown city of 40,000 people takes about 290 ms for a tick instead of 400 or more, and its slowest ticks about 1.6 seconds instead of 2.3 or more. See [Grown cities](../../PRF03_GROWN_CITIES.md). The goal of 150 ms is still not met.
+
 ### Phase 4 — PER-05: Household agents and person records
 
 **Goal:** Population is households and persons with identity, age, education, job, school, health, and money; cohorts become derived; migration is a flow.
