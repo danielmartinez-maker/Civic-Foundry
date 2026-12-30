@@ -30,10 +30,12 @@ def main() -> None:
                 expect(board.get_by_text(re.compile("^Hospital board: next intake"))).to_be_visible()
                 expect(summary).to_be_focused()
 
+            clock = game.save()["clock"]
             open_board()
             summary.press("Space")
             expect(board.get_by_text(re.compile("^Hospital board: next intake"))).to_be_hidden()
             before = game.save()
+            assert before["clock"] == clock
             hospital, clinic = [entry["id"] for entry in before["services"]["facilities"]]
             capacity_text = inspector.get_by_text(re.compile(r"^Beds:")).inner_text()
             beds = int(re.search(r"of (\d+) staffed beds", capacity_text).group(1))
@@ -73,7 +75,6 @@ def main() -> None:
             game.step(1)
             assert game.save() == after
             print("HOSPITAL_BOARD_PASS", width, height, beds, "staffed beds")
-
 
 
 if __name__ == "__main__":
