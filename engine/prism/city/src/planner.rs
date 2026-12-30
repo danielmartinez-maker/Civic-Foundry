@@ -32,6 +32,7 @@ pub(crate) const STREETS_FORESEEN: usize = (FORESIGHT / FASTEST_CELL) as usize;
 /// People who plan a long way do not weigh every street. After this many looks at a junction,
 /// those that lead on to the end count twice as much as at first, and so on. Of 1,670 ways in
 /// a city of 40,000, that made one in five more than a tenth worse, and none by half.
+/// Of 269 drivers with a better way, 262 still find one.
 const PATIENCE: f64 = 500.0;
 /// Another way must save this much of the time that is left, and this many ticks.
 const WORTHWHILE_SHARE: f64 = 0.8;
@@ -497,10 +498,10 @@ impl<'a> Planner<'a> {
         self.way_with(PATIENCE, f64::INFINITY, start, end, mover)
     }
 
-    /// The best way, if it costs no more than a limit. Knowing that there is none is much
-    /// less work than finding it.
+    /// The same, but only if it costs no more than a limit. Most of those who look for a better
+    /// way find none, and would look at a whole city for that.
     fn way_within(&self, limit: f64, start: Start, end: usize, mover: Mover) -> Option<Vec<usize>> {
-        self.way_with(f64::INFINITY, limit, start, end, mover)
+        self.way_with(PATIENCE, limit, start, end, mover)
     }
 
     /// See `search`.
@@ -930,7 +931,7 @@ mod tests {
             let [start, end] = [from, to].map(|cell| network.junction_at(cell).unwrap());
             let start = Start::Junction(start);
             let cost = |ways: Option<Vec<usize>>| planner.follow(start, &ways.unwrap(), car).cost;
-            let best = cost(planner.way_within(f64::INFINITY, start, end, car));
+            let best = cost(planner.way_with(f64::INFINITY, f64::INFINITY, start, end, car));
             let found = cost(planner.best_way(start, end, car));
             assert!(
                 found < best * 1.25,

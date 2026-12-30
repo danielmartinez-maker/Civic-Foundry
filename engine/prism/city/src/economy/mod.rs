@@ -1349,6 +1349,8 @@ impl Economy {
             })
             .collect();
         let ends = network.ends(doors.iter().flatten().copied());
+        // Nobody takes less time for a cell.
+        let fastest = around.costs.iter().copied().fold(f64::INFINITY, f64::min);
         // From each junction, once someone needs it.
         let mut drives: Vec<Option<Drives>> = Vec::new();
         drives.resize_with(network.junctions().len(), || None);
@@ -1366,20 +1368,50 @@ impl Economy {
             if doors.is_empty() {
                 continue;
             }
+            let offers = self.offers(order, &limits, around.surcharges, suppliers);
+            let goods = self.definitions.goods();
+            // To look how far trucks drive takes long. So those that could be the cheapest come
+            // first, and the others are left out once none of them can be cheaper.
+            let mut offers: Vec<_> = offers
+                .into_iter()
+                .enumerate()
+                .map(|(at, offer)| {
+                    let starts = frontages
+                        .entry(offer.from)
+                        .or_insert_with(|| self.doors_of(offer.from, network));
+                    let cells = starts
+                        .iter()
+                        .flat_map(|&start| doors.iter().map(move |&end| (start, end)))
+                        .map(|(start, end)| {
+                            let [from, to] = [start, end].map(|it| network.position(it));
+                            from.0.abs_diff(to.0) + from.1.abs_diff(to.1)
+                        });
+                    let least = cells.min().unwrap_or(0) as f64 * fastest;
+                    (offer.delivered_cost(order, least, goods), at, offer)
+                })
+                .collect();
+            offers.sort_by(|a, b| a.0.total_cmp(&b.0));
             let mut best: Option<(Offer, Way, f64)> = None;
-            for offer in self.offers(order, &limits, around.surcharges, suppliers) {
-                let starts = frontages
-                    .entry(offer.from)
-                    .or_insert_with(|| self.doors_of(offer.from, network));
+            let mut best_at = 0;
+            for (least, at, offer) in offers {
+                if best.as_ref().is_some_and(|best| least > best.2 + TOLERANCE) {
+                    break;
+                }
+                let starts = &frontages[&offer.from];
                 for &start in starts.iter() {
                     drives[start].get_or_insert_with(|| Drives::from(start, &ends, around));
                 }
                 let Some(way) = self.best_way(starts, doors, &drives, network) else {
                     continue;
                 };
-                let cost = offer.delivered_cost(order, way.time, self.definitions.goods());
-                if best.as_ref().is_none_or(|(_, _, least)| cost < *least) {
+                let cost = offer.delivered_cost(order, way.time, goods);
+                // Among equals, the first of them all.
+                let is_better = best
+                    .as_ref()
+                    .is_none_or(|(_, _, least)| cost < *least || cost == *least && at < best_at);
+                if is_better {
                     best = Some((offer, way, cost));
+                    best_at = at;
                 }
             }
             if let Some((offer, way, _)) = best {

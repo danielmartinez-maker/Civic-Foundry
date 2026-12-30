@@ -1,0 +1,41 @@
+# PRF-03: ticks of grown cities
+
+The benchmarks play a city of 40,000 people for its first months, when all firms open in one tick and few people drive. This looked at such a city after 1,050 ticks, with 48,000 cars on their way.
+
+## What was slow
+
+- Drivers who are held up look for a better way. Of 2,283 who looked in one tick, 269 found one. Those who found none took 92% of the work, because they looked at much of the city before they gave up.
+- For each order that waits, the city looked how far trucks drive from every firm with enough stock, also from those that could never be the cheapest. That took a second every 100 ticks.
+- The search for the most water that pipes can carry began at the source for each building, and so do power, sewage and heating.
+- New firms looked for workers in all homes nearby, also where nobody is without work.
+
+## What it does now
+
+- Drivers lose patience as they do when they plan a trip: `PATIENCE` in `city/src/planner.rs`. Of the 269 with a better way, 262 still find one, with 99.6% of the time that all of them saved.
+- `Economy::send_waiting` begins with the senders that could be the cheapest, if trucks drove straight to the buyer on the fastest street. It stops once no other can be cheaper. The choice is the same.
+- `city/src/flow.rs` looks backwards from the sink, stops at the source, and goes on where a pipe became full. A test compares it with a simple search on 300 random networks.
+- `city/src/economy/labor.rs` lists only homes where somebody has no work at the start.
+
+Only the first of these changes what happens in a city, and only where streets are jammed. The recorded futures are unchanged, as their cities have no such jams.
+
+## Measurements
+
+The city above for 110 ticks, native, on a shared four-core cloud machine. Two runs each, in turns.
+
+|                          | Before             | After              |
+| ------------------------ | ------------------ | ------------------ |
+| Mean tick                | 400 and 456 ms     | 292 and 289 ms     |
+| Slowest tick             | 2,324 and 2,812 ms | 1,736 and 1,616 ms |
+| Journeys, mean           | 192 and 218 ms     | 142 and 140 ms     |
+| Needs for services, mean | 74 and 86 ms       | 49 and 48 ms       |
+| Economy, slowest         | 1,045 and 1,260 ms | 116 and 115 ms     |
+| Water supply, slowest    | 276 and 360 ms     | 88 and 88 ms       |
+
+## What is left
+
+The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes. Several threads could do parts of that, or fewer people could travel one by one.
+
+## Verification
+
+- `cargo test -p prism-city --lib` covers the flow, firms that open one after another, and drivers who go around a jam.
+- With only the change to senders, saves after 110 ticks of the city above were equal byte for byte.

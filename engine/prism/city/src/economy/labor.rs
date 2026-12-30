@@ -674,13 +674,13 @@ mod tests {
         civic: u64,
         place: impl Fn(&Firm) -> Option<Place>,
     ) -> Clearing {
-        let mut workers = Workers::new(people.to_vec(), 1.0, [0.0; 2]);
-        let clearing = clear(firms.iter(), &mut workers, civic, &place, 9);
+        let workers = Workers::new(people.to_vec(), 1.0, [0.0; 2]);
+        let clearing = clear(firms.iter(), &workers, civic, &place, 9);
         let new = || Workers::new(people.to_vec(), 1.0, [0.0; 2]);
         let mut all = Openings::new(firms.iter(), &new(), civic, &place);
         assert_eq!(all.idle(), clearing.idle);
         // Nothing is left over from one time to the next.
-        let again = clear(firms.iter(), &mut workers, civic, &place, 9);
+        let again = clear(firms.iter(), &workers, civic, &place, 9);
         assert_eq!(again, clearing);
         for (worker, &job) in people.iter_mut().zip(&clearing.jobs) {
             worker.job = job;
@@ -762,7 +762,7 @@ mod tests {
         let firms: Vec<_> = (1..).zip(firms).map(|(at, it)| shop(at, it)).collect();
         let mut openings = Openings::new(firms[..1].iter(), &new(), 2, place);
         for open in 1..=firms.len() {
-            let all = clear(firms[..open].iter(), &mut new(), 2, place, 9);
+            let all = clear(firms[..open].iter(), &new(), 2, place, 9);
             assert_eq!(openings.idle(), all.idle, "{open}");
             if let Some(next) = firms.get(open) {
                 openings.add(next, place(next));
