@@ -93,7 +93,7 @@ use crate::lots::{Lot, Plots, lot_cell};
 use crate::massing::Drafts;
 use crate::mobility::{InvalidMobility, Mobility};
 use crate::nearness::{InvalidNearness, Nearness};
-use crate::neighborhoods::{CallOutcomes, Neighborhoods, neighborhoods};
+use crate::neighborhoods::{CallOutcomes, neighborhoods};
 use crate::network::{InvalidTurnBan, Network};
 use crate::nightlife::OpeningHours;
 use crate::obstructions::{InvalidObstructions, Obstructions};
@@ -1127,7 +1127,7 @@ pub enum RenewalRefusal {
     InsufficientFunds,
 }
 
-/// What `City::run_service_round` cannot know.
+/// What services have to know of the rest of the city.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoundInput {
@@ -1207,16 +1207,6 @@ struct WaterBasis {
     soil: Soil,
     dryness: f64,
     groundwater: u64,
-}
-
-/// How services do. The lists belong to the cells.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct ServiceReview {
-    pub cells: Vec<usize>,
-    pub needs: Vec<Needs>,
-    pub access: Vec<Access>,
-    pub schooling: Schooling,
-    pub neighborhoods: Neighborhoods,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2368,7 +2358,7 @@ impl City {
         waste: impl Fn(usize) -> f64,
         open_calls: &[f64],
         outcomes: &CallOutcomes,
-    ) -> ServiceReview {
+    ) {
         let streets = self.streets();
         let to_school = self.school_attendance.way_to_school();
         let pupils: Vec<_> = needs.iter().map(|it| it.pupils).collect();
@@ -2404,20 +2394,34 @@ impl City {
         self.needs = cells.clone().zip(needs.iter().copied()).collect();
         self.access = cells.clone().zip(access.iter().copied()).collect();
         let quality = neighborhoods.buildings.iter().copied();
-        self.quality = cells.clone().zip(quality).collect();
-        ServiceReview {
-            cells: cells.collect(),
-            needs,
-            access,
-            schooling,
-            neighborhoods,
-        }
+        self.quality = cells.zip(quality).collect();
     }
 
-    /// What services do every ten ticks: waste piles up, emergencies happen, vehicles
-    /// are sent, and then the services are measured. Returns also how much waste there
-    /// was.
-    pub fn run_service_round(&mut self, tick: u64, input: &RoundInput) -> (f64, ServiceReview) {
+    fn needs_of_now(&self, sites: &[Site], input: &RoundInput) -> Vec<Needs> {
+        let unresolved = self.field_services.emergencies.unresolved();
+        let unresolved = |cell: usize| unresolved.get(&cell).copied().unwrap_or_default();
+        let share = |of: &HashMap<_, f64>, cell: usize| of.get(&cell).copied().unwrap_or(0.0);
+        let collection = &self.field_services.collection;
+        let heat = self.heat_wave().map(|_| self.heat_risks());
+        let heat = heat.unwrap_or_default();
+        let air = self.air();
+        let residents = self.households.needy();
+        let living = |cell: usize| residents.get(&cell).copied().unwrap_or_default();
+        self.find_needs(sites, &input.people, |cell| Situation {
+            residents: living(cell),
+            elementary_pupils: share(&input.elementary_pupils, cell),
+            water: share(&input.water, cell),
+            waste: collection.at(cell),
+            unresolved: unresolved(cell),
+            heat: heat.get(&cell).map_or(0.0, |it| it.score),
+            sick: self.flu.at(cell).sick,
+            bad_air: self.harm_at(cell, &air),
+        })
+    }
+
+    /// What services do every ten ticks: waste piles up, emergencies happen and vehicles
+    /// are sent.
+    pub fn run_service_round(&mut self, tick: u64, input: &RoundInput) {
         self.tick = tick;
         let sites = self.sites();
         let field = &mut self.field_services;
@@ -2433,26 +2437,12 @@ impl City {
         self.pay_storm_crews();
         self.pay_flood_barriers();
         self.spread_flu(tick);
-        let unresolved = self.field_services.emergencies.unresolved();
-        let unresolved = |cell: usize| unresolved.get(&cell).copied().unwrap_or_default();
-        let share = |of: &HashMap<_, f64>, cell: usize| of.get(&cell).copied().unwrap_or(0.0);
-        let collection = &self.field_services.collection;
-        let heat = self.heat_wave().map(|_| self.heat_risks());
-        let heat = heat.unwrap_or_default();
-        let air = self.air();
-        let residents = self.households.needy();
-        let living = |cell: usize| residents.get(&cell).copied().unwrap_or_default();
-        let needs = self.find_needs(&sites, &input.people, |cell| Situation {
-            residents: living(cell),
-            elementary_pupils: share(&input.elementary_pupils, cell),
-            water: share(&input.water, cell),
-            waste: collection.at(cell),
-            unresolved: unresolved(cell),
-            heat: heat.get(&cell).map_or(0.0, |it| it.score),
-            sick: self.flu.at(cell).sick,
-            bad_air: self.harm_at(cell, &air),
-        });
         if tick.is_multiple_of(TICKS_PER_EMERGENCIES) {
+            let unresolved = self.field_services.emergencies.unresolved();
+            let unresolved = |cell: usize| unresolved.get(&cell).copied().unwrap_or_default();
+            let needs = self.needs_of_now(&sites, input);
+            let residents = self.households.needy();
+            let living = |cell: usize| residents.get(&cell).copied().unwrap_or_default();
             let access = |cell| self.access.get(&cell);
             let risks = fire_risks(
                 &sites,
@@ -2484,6 +2474,18 @@ impl City {
             tick,
         );
 
+        if !self.services.of(Department::Garbage).is_empty() {
+            let collection = &self.field_services.collection;
+            let backlog = collection.backlog(&self.services);
+            self.conditions.waste = old_waste::balance(generated, collection.processed(), backlog);
+        }
+    }
+
+    /// Finds out how well services reach everyone. It takes long, so it has a tick of its own.
+    pub fn measure_services(&mut self, tick: u64, input: &RoundInput) {
+        self.tick = tick;
+        let sites = self.sites();
+        let field = &self.field_services;
         let waste = sites.iter().map(|site| field.collection.at(site.cell));
         let waste: HashMap<_, _> = used_cells(&sites).zip(waste).collect();
         let busy = field.calls.busy(self.services.list().len());
@@ -2493,13 +2495,8 @@ impl City {
             police: outcome(EmergencyKind::Police),
             healthcare: outcome(EmergencyKind::Medical) * self.services.outcome_factor(),
         };
-        let review = self.measure(&sites, needs, |cell| waste[&cell], &busy, &outcomes);
-        if !self.services.of(Department::Garbage).is_empty() {
-            let collection = &self.field_services.collection;
-            let backlog = collection.backlog(&self.services);
-            self.conditions.waste = old_waste::balance(generated, collection.processed(), backlog);
-        }
-        (generated, review)
+        let needs = self.needs_of_now(&sites, input);
+        self.measure(&sites, needs, |cell| waste[&cell], &busy, &outcomes);
     }
 
     /// Moves the clock to a tick, then service vehicles on, with everything that
