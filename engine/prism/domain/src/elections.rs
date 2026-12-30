@@ -15,6 +15,9 @@ pub struct SavedElection {
     pub eligible: u64,
     pub votes_for: u64,
     pub votes_against: u64,
+    /// An ineligible incumbent sits out. Totals compare the continuity candidate and challenger.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub open_seat: bool,
     /// The highest tax rates that the council allows after a defeat. Absent after a win.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tax_limit: Option<ByZone>,

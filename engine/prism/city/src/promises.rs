@@ -18,6 +18,7 @@ pub const RISE: f64 = 0.1;
 /// Why the mayor cannot promise something.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PromiseRefusal {
+    TermLimited,
     /// The city is too small to vote.
     NoVote,
     TooEarly,

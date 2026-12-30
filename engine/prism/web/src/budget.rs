@@ -499,6 +499,18 @@ impl App {
             self.set_tax(&zone, field);
         } else if let Some(name) = field.get_attribute("data-service-budget") {
             self.fund(&name, field);
+        } else if field.has_attribute("data-receiving-window") {
+            use prism_domain::economy::ReceivingWindow;
+            let window = match page::value_of(field).as_str() {
+                "anytime" => ReceivingWindow::Anytime,
+                "early" => ReceivingWindow::Early,
+                "late" => ReceivingWindow::Late,
+                _ => return false,
+            };
+            self.city.set_receiving_window(window);
+            self.edited();
+            self.show_panel();
+            self.say("Freight receiving hours updated.", Mood::Good);
         } else if field.has_attribute("data-parking-rate") {
             self.set_parking(field);
         } else if field.has_attribute("data-toll-rate") {

@@ -1,5 +1,7 @@
 # Save format 2
 
+Property assessments: optional integer `buildings.items[].assessmentDiscount` records an approved correction for the next monthly collection. Missing means full ordinary assessment. See [Property assessment appeals](REA04_ASSESSMENT_APPEALS.md).
+
 New saves carry two markers:
 
 - `saveFormat: 2` tells the game how to read the file.
@@ -19,6 +21,8 @@ The rest is the city data that Save V34 held, with new optional fields, and with
 A refused file changes neither the running city nor the stored save. V1 to V34 are frozen: keep the readers of V9 to V34 working and never add another V number. The game version in `package.json` and `GAME_VERSION` is separate and rises only when the owner makes a release.
 
 <a id="when-the-save-version-may-go-up"></a>
+
+A pre-upgrade [quicksave backup](GAM01_SAVE_FILES.md) preserves the stored bytes without loading or migrating them. It introduces no save fields or format change.
 
 ## When the save format may go up
 
@@ -99,6 +103,8 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 <a id="reconstruction"></a>
 
 **Rebuilding after disasters.** `reconstruction` has whose buildings crews repair `first`, which is `homes` or `firms` and absent if the city repairs nothing, whether repaired buildings get `stronger`, and whether the city is `aided`, which means that the region pays a part. `damage` has what floods and earthquakes took and no insurer covers, by the ID of a building: points of its structure, systems and exterior. `strengthened` lists the IDs of buildings that are stronger already. `prepares` is whether crews also make buildings stronger that nothing damaged. `strictSince` is the tick from which on new buildings have to be stronger, absent if they do not; a tick later than that of the save makes it invalid. Earthquakes themselves are not saved. `owed` is what the city has to pay the crews at the end of the month. All but `owed` are absent if there is nothing to say, and the whole field is absent if all are. A save is invalid if one of the buildings is not there, if damage is below 0, above 100 or nothing at all, if the region pays although nothing is damaged, or if `owed` is below 0 or not a number.
+
+An optional `reconstruction.siteOrders` lists pairs of building identifier and approved dollar ceiling for extra strengthening. Missing or empty means no site orders. The reader rejects duplicate sites, nonpositive or nonfinite ceilings, orders on undamaged or already strengthened buildings, and a redundant order alongside blanket strengthening. See [site change orders](BLD04_SITE_CHANGE_ORDERS.md).
 
 **Profit tax.** `profitTax` has the `rate` as a share of profits, from 0 to 0.3, whether new firms are spared, as `sparesNew`, and what was `collected` and is not in the treasury yet, which is not below 0. Other numbers make a save invalid. Without the field there is no such tax and nothing is collected, as in all cities before, and a city like that leaves it out. A settlement has `profitTaxRevenue` and statements in `firmAccounts` have `profitTax` if they are not 0. See [Profit tax](ECO04_PROFIT_TAX.md).
 
@@ -357,6 +363,8 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 **Elections.** `elections` lists the results of up to 10 past elections, oldest first: `tick`, `eligible` (adults), `votesFor`, `votesAgainst` and, only after a defeat, the `taxLimit` with the highest rate that the council allows for each zone. A save without it never had an election, and a city without one leaves it out. A save is invalid if a tick is not a multiple of 1,200, does not rise or is later than that of the save, if fewer than 100 adults could vote, if there are more votes than adults, if `taxLimit` is there after a win or missing after a defeat, if a limit is not from 0 to 0.25, or if the tax rates are above a limit that is still in force. See [Elections](POL02_ELECTIONS.md).
 
 <a id="opponents"></a>
+
+**Two-term charter.** Optional `charterAdopted` is the adoption tick, never in the future. A ballot has `openSeat: true` only when the incumbent could not run; its vote totals then compare continuity and change. An absent charter means unlimited terms; false flags are omitted. Election loading validates the succession sequence against retained ballots, including old ballots before adoption. See [term limits](POL07_TERM_LIMITS.md).
 
 **Opponents.** `opponent` is who stands against the mayor in the next election: the `tick` when that began, the `topic`, as for campaigns, the `satisfaction` with it then, from 0 to 1, and `isAnswered`, only if it is true, once the city got better at it. `councilLeader` has the same fields for the opponent who won the last election, with the tick of that election and the satisfaction on that day. Cities without them leave them out. The names follow from the seed of the map and the election, and are not saved. A save is invalid if `opponent` began at a tick that is not possible for a campaign, if `councilLeader` is there without a defeat on its tick that still counts, or if a satisfaction is out of range. Once the council is content, tax rates may be above `taxLimit`. See [Opponents](POL02_OPPONENTS.md).
 
@@ -1267,3 +1275,7 @@ Geological-material and watershed surveys add no save fields or version. V31 ter
 ## Municipal operating credit
 
 Municipal operating credit is computed when read from the existing settlement. No grade or reserve estimate is saved, and loading does not change the settlement.
+
+### Freight receiving windows
+
+In format 2, `economyDomain.freightVehicles.receivingWindow` is an optional enum. Missing means unrestricted, exactly the prior rule. `early` allows firm deliveries on ticks 0 through 24 modulo 50; `late` allows 25 through 49. The default (`anytime`) is omitted when writing, and an unknown value is rejected when reading a city. A waiting shipment already has an owner, position, order reference and delay in the fleet; no second copy of its cargo or timer is persisted. No version bump or conversion is required.
