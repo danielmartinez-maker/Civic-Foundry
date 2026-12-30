@@ -46,6 +46,7 @@ use crate::areas::{AreaRefusal, AreaRules};
 use crate::batteries::BatteryRefusal;
 use crate::bonds::{BondRefusal, Offer, Refinancing, RefinancingRefusal, RepayRefusal};
 use crate::breakdowns::CareRefusal;
+use crate::goals::{Goal, Reward, RewardRefusal};
 
 use crate::carbon::{AgreementRefusal, InvalidShare};
 use crate::college::{Course, NoSuchFee, NoSuchPlaces};
@@ -213,6 +214,7 @@ edits! {
     CallReferendum call_referendum do_call_referendum(question: Question) -> Result<f64, ReferendumRefusal>;
     ChangePolicy change_policy do_change_policy(policy: SavedPolicy) -> Result<(), InvalidPolicy>;
     ChangeSource change_source do_change_source(cell: usize, source: Source) -> Result<(), SourceRefusal>;
+    ChooseReward choose_reward do_choose_reward(reward: Reward) -> Result<Goal, RewardRefusal>;
     ChooseSentence choose_sentence do_choose_sentence(sentence: Sentence) -> ();
     ClearProtest clear_protest do_clear_protest() -> Result<March, ProtestRefusal>;
     CloseLandfill close_landfill do_close_landfill(name: &str => String) -> Result<(), ClosingRefusal>;
@@ -229,6 +231,7 @@ edits! {
     FundCulture fund_culture do_fund_culture(funding: Funding) -> ();
     FundResearch fund_research do_fund_research(effort: Effort) -> Result<(), NoCollege>;
     GivePromise give_promise do_give_promise(topic: Concern) -> Result<Promise, PromiseRefusal>;
+    GrowStepByStep grow_step_by_step do_grow_step_by_step(is_wanted: bool) -> ();
     HoldHearings hold_hearings do_hold_hearings(are_held: bool) -> ();
     HoldWinterMarket hold_winter_market do_hold_winter_market(is_held: bool) -> ();
     InsureAgainstFloods insure_against_floods do_insure_against_floods(cover: Cover) -> ();

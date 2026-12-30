@@ -10,6 +10,7 @@ use prism_city::economy::names::Number;
 use prism_city::evictions::Rule;
 use prism_city::family_allowance::ALLOWANCES;
 use prism_city::festivals::{PRICES, days};
+use prism_city::goals::Reward;
 use prism_city::grants::Ask;
 use prism_city::homes::MinimumWage;
 use prism_city::hotels::HOTELS;
@@ -42,7 +43,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 95] = [
+const EDITS: [(&str, Edit); 97] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -94,6 +95,8 @@ const EDITS: [(&str, Edit); 95] = [
     ("reserve fund", set_reserve_fund),
     ("street trees", plant_street_trees),
     ("rules of areas", set_area_rules),
+    ("reward", choose_reward),
+    ("tools step by step", grow_step_by_step),
     ("room limit", limit_rooms),
     ("bargain", bargain),
     ("advertising", advertise),
@@ -570,6 +573,16 @@ fn drill_wells(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
 
 fn build_step_free(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
     city.build_step_free(!city.step_free().is_built());
+    Ok(())
+}
+
+fn choose_reward(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let reward = [Reward::Money, Reward::Tools][random.next_below(2)];
+    city.choose_reward(reward).map(drop).map_err(refusal)
+}
+
+fn grow_step_by_step(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.grow_step_by_step(random.next_below(4) == 0);
     Ok(())
 }
 

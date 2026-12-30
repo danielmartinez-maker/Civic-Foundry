@@ -1,6 +1,6 @@
 # Goals
 
-The City panel has ten goals. They give players something to aim for, but no money, and they unlock nothing.
+The City panel has ten goals. They give players something to aim for. By themselves they change nothing: players choose a reward for those that take a year, and can have their tools come with the size of the city. See [Policy areas, and tools step by step](GAM02_POLICY_AREAS.md).
 
 **Size.** The city reaches these at the end of the month in which it has that many residents: Village (250), Town (1,000), City (5,000) and Metropolis (20,000). The panel shows the next one.
 

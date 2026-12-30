@@ -1,10 +1,10 @@
-//! Goals for players. They measure what the city really does and change nothing in it.
-//! A goal that is reached stays reached.
+//! Goals for players. They measure what the city really does and change nothing in it by
+//! themselves: players choose what they take for a goal. A goal that is reached stays reached.
 
 use std::collections::BTreeMap;
 
-pub use prism_domain::goals::Goal;
-use prism_domain::goals::{SavedGoals, SavedReached, SavedUnderWay};
+pub use prism_domain::goals::{Goal, Reward};
+use prism_domain::goals::{SavedGoals, SavedReached, SavedReward, SavedUnderWay};
 
 pub const GOALS: [Goal; 10] = [
     Goal::Village,
@@ -22,6 +22,20 @@ pub const GOALS: [Goal; 10] = [
 pub const MONTHS: u32 = 12;
 /// Smaller places do too easily what is hard for a city.
 pub const LEAST_RESIDENTS: f64 = 250.0;
+
+/// How many steps there are after the first tools: one for each size of a city.
+pub const STEPS: u32 = 4;
+/// Dollars for each resident, for those who take money for a goal.
+const REWARD: f64 = 20.0;
+
+/// Why there is no reward.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RewardRefusal {
+    /// No goal is reached for which the player took nothing yet.
+    NoGoal,
+    /// The player has all tools already.
+    HasTools,
+}
 
 /// Saved goals that cannot be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,6 +84,15 @@ pub struct Goals {
     reached: BTreeMap<Goal, u64>,
     /// Months in a row.
     under_way: BTreeMap<Goal, u32>,
+    /// Whether players get their tools step by step.
+    step_by_step: bool,
+    /// What they took for goals.
+    rewards: BTreeMap<Goal, Reward>,
+}
+
+/// Dollars that the region gives for a goal.
+pub fn reward_money(residents: f64) -> f64 {
+    (residents * REWARD).round()
 }
 
 impl Goals {
@@ -91,6 +114,13 @@ impl Goals {
                 return Err(InvalidGoals);
             }
         }
+        goals.step_by_step = saved.step_by_step;
+        for SavedReward { goal, reward } in saved.rewards {
+            let is_possible = takes_a_year(goal) && goals.reached.contains_key(&goal);
+            if !is_possible || goals.rewards.insert(goal, reward).is_some() {
+                return Err(InvalidGoals);
+            }
+        }
         Ok(goals)
     }
 
@@ -107,6 +137,13 @@ impl Goals {
             under_way: under_way
                 .map(|(&goal, &months)| SavedUnderWay { goal, months })
                 .collect(),
+            step_by_step: self.step_by_step,
+            rewards: {
+                let rewards = self.rewards.iter();
+                rewards
+                    .map(|(&goal, &reward)| SavedReward { goal, reward })
+                    .collect()
+            },
         })
     }
 
@@ -118,6 +155,47 @@ impl Goals {
     /// How many months in a row the city was good enough.
     pub fn months(&self, goal: Goal) -> u32 {
         self.under_way.get(&goal).copied().unwrap_or(0)
+    }
+
+    /// Whether players get their tools step by step.
+    pub fn is_step_by_step(&self) -> bool {
+        self.step_by_step
+    }
+
+    pub(crate) fn grow_step_by_step(&mut self, is_wanted: bool) {
+        self.step_by_step = is_wanted;
+    }
+
+    /// How many steps the player has made, up to [`STEPS`]. Only tools ask for it: what is in
+    /// the city works in the same way.
+    pub fn step(&self) -> u32 {
+        if !self.step_by_step {
+            return STEPS;
+        }
+        let sizes = self.reached.keys().filter(|it| !takes_a_year(**it));
+        let taken = self.rewards.values().filter(|it| **it == Reward::Tools);
+        STEPS.min((sizes.count() + taken.count()) as u32)
+    }
+
+    /// The first goal for which the player can take something.
+    pub fn unrewarded(&self) -> Option<Goal> {
+        let reached = self.reached.keys().copied();
+        let mut open = reached.filter(|it| takes_a_year(*it) && !self.rewards.contains_key(it));
+        open.next()
+    }
+
+    /// What the player took for a goal.
+    pub fn reward(&self, goal: Goal) -> Option<Reward> {
+        self.rewards.get(&goal).copied()
+    }
+
+    pub(crate) fn take(&mut self, reward: Reward) -> Result<Goal, RewardRefusal> {
+        let goal = self.unrewarded().ok_or(RewardRefusal::NoGoal)?;
+        if reward == Reward::Tools && self.step() >= STEPS {
+            return Err(RewardRefusal::HasTools);
+        }
+        self.rewards.insert(goal, reward);
+        Ok(goal)
     }
 
     /// Each month.
@@ -207,6 +285,35 @@ mod tests {
         }
         assert_eq!(goals.reached(Goal::Budget), Some(1_200));
         assert_eq!(goals.reached(Goal::Work), Some(600));
+    }
+
+    #[test]
+    fn steps_come_with_size_or_as_a_reward() {
+        let mut goals = Goals::default();
+        assert_eq!(goals.step(), STEPS, "all tools from the start");
+        goals.grow_step_by_step(true);
+        assert_eq!(goals.step(), 0);
+        assert_eq!(goals.take(Reward::Money), Err(RewardRefusal::NoGoal));
+        for month in 1..=12 {
+            goals.review(month * 50, &GOOD);
+        }
+        assert_eq!(goals.step(), 1, "a village");
+        for step in 2..=4 {
+            assert!(goals.take(Reward::Tools).is_ok());
+            assert_eq!(goals.step(), step);
+        }
+        assert_eq!(goals.take(Reward::Tools), Err(RewardRefusal::HasTools));
+        for _ in 0..3 {
+            assert!(goals.take(Reward::Money).is_ok());
+        }
+        assert_eq!(goals.take(Reward::Money), Err(RewardRefusal::NoGoal));
+        assert_eq!(Goals::load(goals.saved(), 600), Ok(goals.clone()));
+        let mut wrong = goals.saved().unwrap();
+        wrong.rewards.push(wrong.rewards[0]);
+        assert_eq!(Goals::load(Some(wrong), 600), Err(InvalidGoals), "twice");
+        let mut wrong = goals.saved().unwrap();
+        wrong.reached.retain(|it| it.goal != Goal::Work);
+        assert_eq!(Goals::load(Some(wrong), 600), Err(InvalidGoals));
     }
 
     #[test]

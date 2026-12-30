@@ -23,6 +23,28 @@ pub enum Goal {
 pub struct SavedGoals {
     pub reached: Vec<SavedReached>,
     pub under_way: Vec<SavedUnderWay>,
+    /// Whether players get their tools step by step, as the city grows.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub step_by_step: bool,
+    /// What players took for goals. Absent if nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rewards: Vec<SavedReward>,
+}
+
+/// What a player can take for a goal that took a year.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Reward {
+    /// From the region.
+    Money,
+    /// The tools of the next step before the city has grown to it.
+    Tools,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct SavedReward {
+    pub goal: Goal,
+    pub reward: Reward,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]

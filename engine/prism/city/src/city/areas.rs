@@ -38,10 +38,9 @@ impl City {
         Ok(())
     }
 
-    /// Tells services what they can spend, and drivers which streets to avoid.
+    /// Tells services what they can spend.
     fn follow_areas(&mut self) {
         self.services.set_local_funding(self.areas.funding());
-        self.reprice_streets();
     }
 
     /// What the area of a cell makes of the city's taxes.
@@ -202,25 +201,30 @@ mod tests {
     }
 
     #[test]
-    fn drivers_avoid_the_streets_of_a_calm_area() {
+    fn only_private_cars_avoid_a_calm_area() {
         let mut city = living();
         let way = (0..city.street_costs.len())
             .find(|&way| city.street_costs[way].is_finite())
             .unwrap();
         let ends = city.network.ends_of(way);
-        let before = city.street_costs.clone();
+        let costs = city.street_costs.clone();
+        assert!(city.car_deterrents().iter().all(|it| *it == 0.0));
         let area = city.draw_area(None, &ends).unwrap();
         let calm = AreaRules {
             is_calm: true,
             ..AreaRules::default()
         };
         city.set_area_rules(area, calm).unwrap();
+        let ticks = city.car_deterrents()[way] * crate::travel::USUAL_MONEY_WEIGHT;
         let free = city.network.road_kind(way).free_flow_ticks();
-        assert_eq!(city.street_costs[way], before[way] + 2.0 * free);
-        let changed = city.street_costs.iter().zip(&before);
-        assert_eq!(changed.filter(|(now, was)| now != was).count(), 2);
+        assert!((ticks - 2.0 * free).abs() < 1e-9);
+        let shunned = city.car_deterrents();
+        assert_eq!(shunned.iter().filter(|it| **it > 0.0).count(), 2);
+        // Buses and fire engines go by these, and nobody pays or takes longer.
+        assert_eq!(city.street_costs, costs);
+        assert!(city.tolls.prices(&city.network).is_empty());
         city.remove_area(area).unwrap();
-        assert_eq!(city.street_costs, before);
+        assert!(city.car_deterrents().iter().all(|it| *it == 0.0));
     }
 
     /// Homes that stand in the west and in the east some time after all were torn down, with

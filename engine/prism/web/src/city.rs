@@ -4,6 +4,7 @@
 use prism_city::city::City;
 use prism_city::city::sights::StormTest;
 use prism_city::difficulty::Difficulty;
+use prism_city::goals::Reward;
 use prism_city::grants::Ask;
 use prism_city::maps::{VALLEY_ROAD, VALLEY_ROAD_END};
 use prism_city::opinion::Concern;
@@ -21,6 +22,7 @@ use prism_game::panels::{
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
+use prism_game::tools::{TOOLS, lock};
 use prism_game::undo::Undo;
 use prism_world::climate::Scenario;
 use web_sys::{Element, HtmlButtonElement};
@@ -148,6 +150,7 @@ impl App {
         page::write_html("[data-weather]", &weather::html(&self.city));
         page::write("[data-cooling-status]", &weather::centers(&self.city));
         page::write_html("[data-goals]", &goals::html(&self.city));
+        self.show_locks();
         self.show_carbon();
         page::write("[data-grants]", &grants::status(&self.city));
         page::set_hidden(ACCEPT_GRANT, !grants::is_offered(&self.city));
@@ -320,6 +323,33 @@ impl App {
         self.show_mood();
     }
 
+    fn take_reward(&mut self, reward: Reward) {
+        let result = self.city.choose_reward(reward);
+        self.tell(goals::taken(reward, result));
+        self.edited();
+        self.show_mood();
+        self.show_books();
+    }
+
+    fn grow_step_by_step(&mut self, is_wanted: bool) {
+        self.city.grow_step_by_step(is_wanted);
+        self.edited();
+        self.say(goals::chosen(is_wanted), Mood::Good);
+        self.show_mood();
+    }
+
+    /// Marks the tools that the player does not have yet.
+    fn show_locks(&self) {
+        for spec in &TOOLS {
+            let tile = page::find::<Element>(&format!(r#"[data-tool="{}"]"#, spec.id));
+            if let Some(tile) = tile {
+                let is_locked = lock(&self.city, spec.tool).is_some();
+                page::set_class(&tile, "locked", is_locked);
+                page::set_attribute(&tile, "aria-disabled", &is_locked.to_string());
+            }
+        }
+    }
+
     fn accept_grant(&mut self) {
         let result = self.city.accept_grant();
         let result = result.map(|grant| grants::accepted(&grant));
@@ -468,6 +498,10 @@ impl App {
             "give-promise" => self.give_promise(),
             "call-referendum" => self.call_referendum(),
             "accept-grant" => self.accept_grant(),
+            "reward-money" => self.take_reward(Reward::Money),
+            "reward-tools" => self.take_reward(Reward::Tools),
+            "grow-in-steps" => self.grow_step_by_step(true),
+            "grow-freely" => self.grow_step_by_step(false),
             "ask-money" => self.bargain(Ask::Money),
             "ask-time" => self.bargain(Ask::Time),
             "join-agreement" => self.change_agreement(true),

@@ -81,12 +81,13 @@ impl City {
             },
         };
         let terrain = self.world.terrain();
-        let effects = self.street_effects(self.tick);
+        let effects = self.obstructions.effects(&self.network, self.tick);
         let others = self.other_loads();
         let junctions = &self.junctions;
         let tolls = self.tolls.prices(&self.network);
         let planner = Planner::new(&self.network, junctions, &effects, others, self.tick);
-        let mut planner = planner.with_tolls(&tolls);
+        let deterrents = self.car_deterrents();
+        let mut planner = planner.with_tolls(&deterrents);
         // To foresee where all cars go takes long, so that is done once for those who leave and
         // those who look for a better way. Guests take the streets as they are now, and look
         // again soon.

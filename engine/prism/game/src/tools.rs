@@ -253,6 +253,45 @@ pub const TOOLS: [ToolSpec; 41] = [
     spec(Tool::Bulldoze, "bulldoze", "Bulldoze", 'B'),
 ];
 
+/// The step of a growing city from which on players have a tool, if they get tools step by
+/// step. The sizes in [`prism_city::goals`] are the steps.
+pub fn step_of(tool: Tool) -> u32 {
+    match tool {
+        Tool::Roundabout
+        | Tool::Toll
+        | Tool::Area
+        | Tool::Library
+        | Tool::HeatPlant
+        | Tool::Stop(StopKind::SurfaceStop)
+        | Tool::Depot(DepotKind::BusDepot)
+        | Tool::Cemetery(PlaceOfRest::Cemetery)
+        | Tool::Service(ServiceKind::RecyclingCenter) => 1,
+        Tool::Zone(Zoning::Apartments | Zoning::Mixed)
+        | Tool::Service(ServiceKind::Hospital | ServiceKind::HighSchool)
+        | Tool::Shelter
+        | Tool::Cemetery(PlaceOfRest::Crematorium)
+        | Tool::Hotel(HotelKind::Hotel) => 2,
+        Tool::Stadium
+        | Tool::College
+        | Tool::Stop(StopKind::MetroStation)
+        | Tool::Depot(DepotKind::RailYard)
+        | Tool::Hotel(HotelKind::GrandHotel) => 3,
+        _ => 0,
+    }
+}
+
+/// Why the player does not have a tool yet.
+pub fn lock(city: &City, tool: Tool) -> Option<&'static str> {
+    if step_of(tool) <= city.goals().step() {
+        return None;
+    }
+    Some(match step_of(tool) {
+        1 => "this tool comes with 250 residents",
+        2 => "this tool comes with 1,000 residents",
+        _ => "this tool comes with 5,000 residents",
+    })
+}
+
 /// Uses a tool on a cell. Returns why that did nothing.
 pub fn apply(city: &mut City, tool: Tool, cell: usize) -> Result<(), &'static str> {
     let width = city.world.terrain().grid.width;
@@ -450,6 +489,9 @@ pub fn paint_area(
 /// Uses a tool from one cell to another, or on the last one if it takes only one. Returns
 /// what to tell the player: that it worked, or why not. Nothing if they only look.
 pub fn drag(city: &mut City, spec: &ToolSpec, cells: [usize; 2]) -> Result<String, &'static str> {
+    if let Some(reason) = lock(city, spec.tool) {
+        return Err(reason);
+    }
     match spec.tool {
         Tool::Road(kind) => {
             let width = city.world.terrain().grid.width;
@@ -515,6 +557,28 @@ fn place_refusal(refusal: PlaceRefusal, no_names_left: &'static str) -> &'static
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn milestone_unlocks_tool_without_changing_simulation_truth() {
+        let mut city = City::living().ok().unwrap();
+        let stadium = TOOLS.iter().find(|it| it.tool == Tool::Stadium).unwrap();
+        let area = TOOLS.iter().find(|it| it.tool == Tool::Area).unwrap();
+        assert_eq!(lock(&city, stadium.tool), None, "all tools by default");
+        city.grow_step_by_step(true);
+        let before = city.treasury.balance();
+        for tool in [stadium, area] {
+            assert_eq!(drag(&mut city, tool, [0, 0]).err(), lock(&city, tool.tool));
+            assert!(lock(&city, tool.tool).is_some());
+        }
+        assert_eq!(city.treasury.balance(), before);
+        assert_eq!(lock(&city, Tool::Zone(Zoning::Residential)), None);
+        let mut save = serde_json::to_value(city.saved()).unwrap();
+        save["goals"]["reached"] = serde_json::json!([{ "goal": "village", "tick": 1 }]);
+        let mut village = City::load(save.to_string().as_bytes()).unwrap();
+        assert_eq!(lock(&village, area.tool), None);
+        assert!(lock(&village, stadium.tool).is_some());
+        assert!(drag(&mut village, area, [0, 0]).is_ok());
+    }
 
     #[test]
     fn each_tool_has_its_own_name_and_key() {
