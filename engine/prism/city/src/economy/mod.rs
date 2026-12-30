@@ -746,6 +746,7 @@ impl Economy {
         let was_open = firm.is_open();
         firm.close(tick, Trouble::Removed);
         self.wind_up(number, was_open);
+        self.cancel_orders(&HashSet::from([number]));
     }
 
     fn find_gateways(&mut self, network: &Network, revision: u64) {
@@ -986,6 +987,7 @@ impl Economy {
         around: &Surroundings,
     ) {
         let (profit_rate, support) = (&around.profit_rate, &around.support);
+        let mut closed = HashSet::new();
         for number in due {
             let Some(firm) = self.firms.get_mut(&number) else {
                 continue;
@@ -1026,20 +1028,30 @@ impl Economy {
             }
             if firm.is_closed() {
                 self.wind_up(number, true);
+                closed.insert(number);
             } else {
                 firm.financials = Some(Financials::default());
             }
         }
+        // To look through all orders takes long, so that is done once for all firms.
+        if !closed.is_empty() {
+            self.cancel_orders(&closed);
+        }
     }
 
-    /// Ends the business of a closed firm.
+    /// Cancels what closed firms ordered or were to send.
+    fn cancel_orders(&mut self, closed: &HashSet<FirmNumber>) {
+        let is_closed = |number: Option<FirmNumber>| number.is_some_and(|it| closed.contains(&it));
+        self.orders
+            .cancel_if(|order| is_closed(order.destination.firm()) || is_closed(order.exporter));
+    }
+
+    /// Ends the business of a closed firm, but for its orders.
     fn wind_up(&mut self, number: FirmNumber, was_open: bool) {
         if let Some(account) = self.firms.get_mut(&number).and_then(|it| it.account.take()) {
             self.ledger.close(account);
         }
         let us = Partner::Firm(number);
-        self.orders
-            .cancel_if(|order| order.destination == us || order.exporter == Some(number));
         let ours = self
             .trucks
             .remove_if(|truck| truck.shipment.from == us || truck.shipment.to == us);
@@ -2377,5 +2389,29 @@ mod supplier_index_tests {
             "ECO-06 5000 firms x 500 orders median seven rounds, scan={} us,index={} us",
             baseline[3], indexed[3]
         );
+    }
+
+    #[test]
+    fn nobody_sends_goods_to_or_from_firms_that_closed_together() {
+        use crate::city::City;
+
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..1_000 {
+            city.step().unwrap();
+        }
+        let mut economy = city.economy().clone();
+        let orders = economy.orders.active();
+        let firms: BTreeSet<_> = orders.filter_map(|it| it.destination.firm()).collect();
+        let closed: HashSet<_> = firms.iter().copied().take(2).collect();
+        assert_eq!(closed.len(), 2, "too few firms wait for goods");
+        let is_of = |order: &Order| {
+            let both = [order.destination.firm(), order.exporter];
+            both.into_iter().flatten().any(|it| closed.contains(&it))
+        };
+        let others = economy.orders.active().filter(|it| !is_of(it)).count();
+        economy.cancel_orders(&closed);
+        let left: Vec<_> = economy.orders.active().collect();
+        assert!(!left.iter().any(|it| is_of(it)));
+        assert_eq!(left.len(), others);
     }
 }
