@@ -12,3 +12,7 @@ The outcome is conditional: if all dispatched cargo arrives before any more stoc
 - **Conditional gap:** the positive part of target less on-hand and dispatched units. Changes to today's production, timing and new orders remain outside this snapshot.
 
 This is an on-demand read of the existing active order index in stable order. It does not scan order history, copy the inventory ledger, run a route search, or change a tick or save. Regional price shocks, supplier selection and freight receiving rules retain their existing owners.
+
+## Regression record
+
+The game records five hashes at each of 490 checkpoints across 21 played cities. Only the Inspector hash moved, in 100 checkpoints across 12 cities. The first change in fixture order is Living City at tick 180. Removing the 170 occurrences of the three new outlook lines from the captured cell text reproduces every pre-feature Inspector hash. All save, panel, overlay and picture hashes match without any filtering.
