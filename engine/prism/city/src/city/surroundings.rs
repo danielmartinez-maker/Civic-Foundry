@@ -49,7 +49,13 @@ impl Surroundings {
 
     /// How run-down the neighborhood of a cell is, from 0 to 1.
     pub fn blight(&self, cell: usize) -> f64 {
-        let others = self.abandoned.iter().filter(|&&it| it != cell);
+        // Those in other rows are too far away.
+        let reach = (SEEN as usize + 1) * self.map_width;
+        let from = cell.saturating_sub(reach);
+        let from = self.abandoned.partition_point(|&it| it < from);
+        let rows = self.abandoned[from..].iter();
+        let near = rows.take_while(|&&it| it <= cell + reach);
+        let others = near.filter(|&&it| it != cell);
         let near = others.map(|&it| clamp01(1.0 - (self.distance(cell, it) - 1.0) / SEEN));
         clamp01(near.sum::<f64>() / WORST_BLIGHT)
     }
@@ -58,7 +64,11 @@ impl Surroundings {
     /// there lately.
     pub fn sales(&self, cell: usize) -> f64 {
         let (mut sum, mut weights) = (0.0, 0.0);
+        let row = cell / self.map_width;
         for &(place, ratio) in &self.sales {
+            if row.abs_diff(place / self.map_width) as f64 >= COMPARED {
+                continue;
+            }
             let weight = clamp01(1.0 - self.distance(cell, place) / COMPARED);
             sum += ratio * weight;
             weights += weight;
@@ -121,6 +131,29 @@ mod tests {
         assert_eq!(it.blight(85 + 10 * 40), 0.0);
         // Its own state is no neighbor.
         assert!(it.blight(85) < it.blight(87) + 0.01);
+    }
+
+    #[test]
+    fn far_places_are_left_out_without_a_difference() {
+        let cells: Vec<_> = (0..1_600).filter(|it| it % 7 == 0).collect();
+        let sales: Vec<_> = cells
+            .iter()
+            .map(|&it| (it, 1.0 + (it % 5) as f64))
+            .collect();
+        let it = around(&[], &cells, &sales);
+        for cell in 0..1_600 {
+            let others = cells.iter().filter(|&&other| other != cell);
+            let near = others.map(|&other| clamp01(1.0 - (it.distance(cell, other) - 1.0) / SEEN));
+            assert_eq!(it.blight(cell), clamp01(near.sum::<f64>() / WORST_BLIGHT));
+            let weight = |place| clamp01(1.0 - it.distance(cell, place) / COMPARED);
+            let weights = sales.iter().fold(0.0, |sum, sale| sum + weight(sale.0));
+            let sum = sales
+                .iter()
+                .fold(0.0, |sum, sale| sum + sale.1 * weight(sale.0));
+            let sure = weights / (weights + HALF_SURE);
+            let sales = clamp(1.0 + (sum / weights - 1.0) * sure, LEAST, MOST);
+            assert_eq!(it.sales(cell), sales);
+        }
     }
 
     #[test]

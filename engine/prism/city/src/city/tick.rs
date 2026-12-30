@@ -19,6 +19,9 @@ const MID_MONTH: u64 = 30;
 /// Taxes, bills, moves, sales and what else happens in a month.
 const TICKS_PER_MONTH: u64 = 50;
 const TICKS_PER_LAND_MARKET: u64 = 250;
+/// Land is sold in a round of its own, 30 ticks before the firms settle their accounts and a
+/// month ends.
+const LAND_MARKET_AT: u64 = 220;
 
 /// When a system runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,7 +41,7 @@ impl When {
             Self::Round => (TICKS_PER_ROUND, 0),
             Self::Month => (TICKS_PER_MONTH, 0),
             Self::MidMonth => (TICKS_PER_MONTH, MID_MONTH),
-            Self::LandMarket => (TICKS_PER_LAND_MARKET, 0),
+            Self::LandMarket => (TICKS_PER_LAND_MARKET, LAND_MARKET_AT),
         };
         tick % every == at
     }
@@ -319,6 +322,15 @@ mod tests {
             assert_eq!(ticks.len(), 1, "{name} is once a month");
             assert!(!When::Month.is_at(ticks[0]) && When::Round.is_at(ticks[0]));
         }
+        let markets = (1..=TICKS_PER_LAND_MARKET).filter(|&it| When::LandMarket.is_at(it));
+        let markets: Vec<_> = markets.collect();
+        assert_eq!(markets.len(), 1);
+        assert!(
+            ![When::Month, When::MidMonth]
+                .iter()
+                .any(|it| it.is_at(markets[0]))
+        );
+        assert!(When::Round.is_at(markets[0]));
     }
 
     /// Much is only measured in rounds, and when a city is loaded.

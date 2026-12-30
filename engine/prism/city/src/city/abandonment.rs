@@ -110,9 +110,17 @@ mod tests {
         assert_eq!(city.renewal().given_up, 1);
         // No firm opens there.
         let mut later = city.clone();
-        for _ in 0..200 {
+        let position = position_of(&later, cell);
+        let mut settled = false;
+        while later.tick < 260 {
+            // Somebody could buy it in the land market before the firms look for places.
+            if later.tick == 249 {
+                later.buildings.standing_mut()[position].status = BuildingStatus::Abandoned;
+                settled = true;
+            }
             later.step().unwrap();
         }
+        assert!(settled && later.abandoned() == [cell]);
         let mut firms = later.economy().firms();
         assert!(!firms.any(|it| it.cell == cell && it.is_open()));
         // Nobody buys it as long as there are enough shops.
