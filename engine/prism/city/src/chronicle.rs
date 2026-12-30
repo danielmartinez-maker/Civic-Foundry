@@ -30,14 +30,15 @@ pub struct Chronicle {
 fn is_first(happening: Happening) -> bool {
     use Happening::{
         BondsUnpaid, CityHomes, College, Drought, Earthquake, ElectionLost, ElectionWon, Emergency,
-        Flood, Hotel, Library, Residents, Shelter, Stadium, Storm, Transit, VoteFailed, VotePassed,
+        Flood, Hotel, Library, OpenSeatChange, OpenSeatContinuity, Residents, Shelter, Stadium,
+        Storm, Transit, VoteFailed, VotePassed,
     };
     match happening {
         Residents { .. } | Transit | Library | Hotel | Shelter | CityHomes | College | Stadium => {
             true
         }
-        ElectionWon | ElectionLost | VotePassed | VoteFailed | Storm | Flood | Drought
-        | Earthquake | Emergency | BondsUnpaid => false,
+        ElectionWon | ElectionLost | OpenSeatContinuity | OpenSeatChange | VotePassed
+        | VoteFailed | Storm | Flood | Drought | Earthquake | Emergency | BondsUnpaid => false,
     }
 }
 

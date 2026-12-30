@@ -28,7 +28,7 @@ const CONTRAST: &str = "civic-foundry-contrast";
 const MUTED_NEWS: &str = "civic-foundry-muted-news";
 pub const ALWAYS_DAY: &str = "always-day";
 const VOLUME: &str = "civic-foundry-volume";
-const PREFIX: &str = "civic-gzip:";
+pub(super) const PREFIX: &str = "civic-gzip:";
 /// Shorter saves are kept as they are.
 const LEAST_TO_PACK: usize = 900_000;
 /// How many bytes become text at once.
@@ -122,6 +122,21 @@ pub fn keep_bindings(bindings: &prism_game::keys::bindings::Bindings) -> bool {
     serde_json::to_string(bindings.choices())
         .ok()
         .is_some_and(|text| storage.set_item(BINDINGS, &text).is_ok())
+}
+
+/// Reads at most three persistent keys, stopping at the first present value. A read
+/// error must not make a lower priority copy look like the requested quicksave.
+pub fn quicksave_for_backup(choice: &str) -> Result<Option<(&'static str, String)>, JsValue> {
+    const ORDER: &[(&str, &str)] = &[(PACKED, "compressed"), (PLAIN, "plain"), (OLD, "legacy")];
+    let browser = browser().ok_or("no storage")?;
+    for &(key, label) in ORDER {
+        if (choice == "first" || choice == label)
+            && let Some(raw) = browser.get_item(key)?
+        {
+            return Ok(Some((label, raw)));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether the player wants that it is always day.

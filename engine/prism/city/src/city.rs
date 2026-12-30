@@ -175,6 +175,7 @@ pub mod air;
 mod appeals;
 pub mod apprentices;
 mod areas;
+pub mod assessment;
 mod attendance;
 mod batteries;
 mod breakdowns;
@@ -1634,6 +1635,9 @@ impl City {
             let building = buildings.on_lots().get(&cell);
             building.is_some_and(|it| it.definition.zone == ZoneKind::Residential)
         })?;
+        if buildings.assessments().any(|cell| public_homes.is_at(cell)) {
+            return Err(InvalidBuilding.into());
+        }
         let heritage = Heritage::load(saved.heritage, &world, saved.land.tick, |cell| {
             let building = buildings.on_lots().get(&cell);
             building.is_some_and(|it| it.status == LotBuildingStatus::Occupied)
@@ -1699,6 +1703,17 @@ impl City {
             tick,
             &taxes,
         )?;
+        let elections = elections.with_charter(saved.charter_adopted, tick)?;
+        if elections.open_seat_due()
+            && saved.promise.is_some_and(|p| {
+                elections
+                    .results()
+                    .last()
+                    .is_some_and(|last| p.tick >= last.tick)
+            })
+        {
+            return Err(InvalidPromise.into());
+        }
         let elections = elections.with_campaign(saved.campaign, saved.opponent, tick)?;
         let names = &field_services.districts.names;
         let reputations = Reputations::load(saved.reputations, names)?;
@@ -2563,6 +2578,13 @@ impl City {
         &self.households
     }
 
+    pub(super) fn do_set_receiving_window(
+        &mut self,
+        window: prism_domain::economy::ReceivingWindow,
+    ) {
+        self.economy.set_receiving_window(window);
+    }
+
     pub fn economy(&self) -> &Economy {
         &self.economy
     }
@@ -2913,10 +2935,15 @@ impl City {
         let taxed = consumers.iter();
         let taxed = taxed.filter(|consumer| !self.public_homes.is_at(consumer.cell));
         let buildings = taxed.filter_map(|consumer| match consumer.user {
-            User::Building(definition) => Some((definition, self.tax_factor(consumer.cell))),
+            User::Building(definition) => Some((
+                definition.zone,
+                self.assessed_base(consumer.cell, definition),
+                self.tax_factor(consumer.cell),
+            )),
             User::Service(_) => None,
         });
-        self.conditions.revenue = self.taxes.revenue(buildings);
+        self.conditions.revenue = self.taxes.assessed_revenue(buildings);
+        self.buildings.close_assessments();
 
         self.hear_of_districts();
         self.price_homes(input.person_accessibility);
@@ -3396,8 +3423,14 @@ impl City {
     pub fn compare_taxes(&self, draft: ByZone) -> Option<Comparison> {
         let used = used_lots(&self.buildings);
         let taxed = used.filter(|(cell, _)| !self.public_homes.is_at(*cell));
-        self.taxes.compare(
-            taxed.map(|(cell, it)| (it.definition, self.tax_factor(cell))),
+        self.taxes.compare_assessed(
+            taxed.map(|(cell, it)| {
+                (
+                    it.definition.zone,
+                    self.assessed_base(cell, it.definition),
+                    self.tax_factor(cell),
+                )
+            }),
             draft,
         )
     }

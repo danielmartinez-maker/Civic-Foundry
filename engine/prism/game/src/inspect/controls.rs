@@ -41,6 +41,51 @@ fn position(city: &City, cell: usize) -> (usize, usize) {
     (cell % width, cell / width)
 }
 
+/// The decision on this individual bill; citywide business tax petitions are separate.
+pub fn assessment(city: &City, cell: usize) -> String {
+    use prism_city::city::assessment::Refusal;
+    if !city.buildings().on_lots().contains_key(&cell) {
+        return String::new();
+    }
+    let granted = city.granted_assessment(cell);
+    let terms = granted.map_or_else(|| city.assessment_quote(cell), Ok);
+    let detail = match terms {
+        Ok(offer) => {
+            let label = if granted.is_some() {
+                "Approved"
+            } else {
+                "Eligible"
+            };
+            let button = if granted.is_none() {
+                r#" <button type="button" data-testid="review-assessment" aria-describedby="assessment-bill">Approve assessment appeal</button>"#
+            } else {
+                ""
+            };
+            format!(
+                r#"<p id="assessment-bill">{label}: {}% off the assessed value for the bill at tick {}. Base {} → {}; estimated tax relief {} at current rates. The following bill returns to the ordinary assessment.</p>{button}"#,
+                offer.discount_percent,
+                offer.bill_tick,
+                short_dollars(offer.assessed_before),
+                short_dollars(offer.assessed_after),
+                short_dollars(offer.tax_relief)
+            )
+        }
+        Err(Refusal::NoGrounds) => paragraph(
+            "No grounds for a reduction. A surveyed condition of 80% or less qualifies for a review.",
+        ),
+        Err(Refusal::NoSurvey) => paragraph("Assessment review awaits a survey of this building."),
+        Err(Refusal::NotTaxable) => {
+            paragraph("Only occupied, privately taxable buildings have a property bill to appeal.")
+        }
+        Err(Refusal::AlreadyGranted | Refusal::CalendarEnded) => {
+            paragraph("No new decision is available for this bill.")
+        }
+    };
+    format!(
+        r#"<section aria-labelledby="assessment-heading" data-testid="assessment-appeal"><h4 id="assessment-heading" tabindex="-1">Property assessment appeal</h4>{detail}</section>"#
+    )
+}
+
 /// Making a service building or its vehicles as good as new.
 pub fn renewals(city: &City, cell: usize) -> String {
     let services = city.services();

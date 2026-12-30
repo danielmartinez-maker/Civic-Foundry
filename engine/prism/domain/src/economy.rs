@@ -294,9 +294,45 @@ pub struct SavedOrder {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedTrucks {
+    #[serde(default, skip_serializing_if = "ReceivingWindow::is_unrestricted")]
+    pub receiving_window: ReceivingWindow,
     pub next_vehicle_id: u64,
     pub dispatch_capacity: u64,
     pub vehicles: Vec<SavedTruck>,
+}
+
+/// The part of each 50-tick economic month when firms take delivery.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReceivingWindow {
+    #[default]
+    Anytime,
+    Early,
+    Late,
+}
+
+impl ReceivingWindow {
+    fn is_unrestricted(&self) -> bool {
+        *self == Self::Anytime
+    }
+
+    /// Zero when the receiving door is open, otherwise ticks until it opens.
+    pub fn wait(self, tick: u64) -> u64 {
+        let phase = tick % 50;
+        match self {
+            Self::Early if phase >= 25 => 50 - phase,
+            Self::Late if phase < 25 => 25 - phase,
+            _ => 0,
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Anytime => "anytime",
+            Self::Early => "early",
+            Self::Late => "late",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

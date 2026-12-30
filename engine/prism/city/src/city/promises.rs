@@ -12,6 +12,9 @@ impl City {
 
     /// What the mayor would promise about something now, or why that cannot be.
     pub fn possible_promise(&self, topic: Concern) -> Result<Promise, PromiseRefusal> {
+        if self.elections().open_seat_due() {
+            return Err(PromiseRefusal::TermLimited);
+        }
         if self.promise.is_some() {
             return Err(PromiseRefusal::Underway);
         }

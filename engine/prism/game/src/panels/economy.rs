@@ -38,6 +38,21 @@ pub fn sector_name(sector: Sector) -> &'static str {
     named.expect("every sector has a name").1
 }
 
+/// Reads the current rule without changing any shipment or booking a bay.
+pub fn receiving_status(city: &City) -> String {
+    let wait = city.economy().receiving_window().wait(city.tick);
+    if wait == 0 {
+        format!("Tick {}: receiving is open.", city.tick)
+    } else {
+        let units = if wait == 1 { "tick" } else { "ticks" };
+        format!(
+            "Tick {}: receiving is closed. Opens in {wait} {units} (tick {}).",
+            city.tick,
+            city.tick.saturating_add(wait)
+        )
+    }
+}
+
 fn percent(share: f64) -> String {
     whole(clamp01(share) * 100.0) + "%"
 }

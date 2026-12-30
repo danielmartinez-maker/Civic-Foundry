@@ -528,6 +528,9 @@ pub struct SavedCity {
     /// Absent if there never was one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub elections: Option<Vec<SavedElection>>,
+    /// Adoption tick of the prospective two-term charter. Absent under the original rules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charter_adopted: Option<u64>,
     /// Absent unless the mayor campaigns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub campaign: Option<SavedCampaign>,
@@ -1748,6 +1751,7 @@ pub struct ImportedCity {
     pub hotels: Option<SavedHotels>,
     pub bonds: Vec<SavedBond>,
     pub elections: Vec<SavedElection>,
+    pub charter_adopted: Option<u64>,
     pub campaign: Option<SavedCampaign>,
     pub opponent: Option<SavedOpponent>,
     pub council_leader: Option<SavedOpponent>,
@@ -2105,6 +2109,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         hotels: save.hotels,
         bonds: save.bonds.unwrap_or_default(),
         elections: save.elections.unwrap_or_default(),
+        charter_adopted: save.charter_adopted,
         campaign: save.campaign,
         opponent: save.opponent,
         council_leader: save.council_leader,
