@@ -57,6 +57,7 @@ impl City {
             (&self.roads, &self.road_groups),
             &sources,
             &consumers,
+            &mut self.last_water.clone(),
         );
         WaterOutlook {
             makes: pass.production_units,

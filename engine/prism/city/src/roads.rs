@@ -137,6 +137,12 @@ impl Roads {
         Self { cells, revision: 0 }
     }
 
+    #[cfg(test)]
+    pub(crate) fn changed_to(&self, cells: Vec<Option<RoadKind>>) -> Self {
+        let revision = self.revision + 1;
+        Self { cells, revision }
+    }
+
     /// Pays for and builds the cells of a path that have no road yet. Roads
     /// already on it keep their kind. Returns the cost.
     pub fn place(
