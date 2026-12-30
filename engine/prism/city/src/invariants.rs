@@ -60,6 +60,15 @@ impl Checker {
         let mut found = violations(city);
         let goods = city.economy().goods_accounted();
         let last = self.goods.replace((city.tick, goods));
+        // Who loses a job because of an edit hears of it in the next tick.
+        if last.is_some_and(|(tick, _)| tick != city.tick) {
+            workers(city, &mut |invariant, is_so, detail| {
+                if !is_so {
+                    let detail = detail();
+                    found.push(Violation { invariant, detail });
+                }
+            });
+        }
         if let Some((tick, before)) = last
             && city.tick == tick + 1
             && !Economy::changes_goods(city.tick)
@@ -97,7 +106,6 @@ pub fn violations(city: &City) -> Vec<Violation> {
     room(city, &mut must);
     money(city, &mut must);
     firms(city, &mut must);
-    workers(city, &mut must);
     riders(city, &mut must);
     found
 }

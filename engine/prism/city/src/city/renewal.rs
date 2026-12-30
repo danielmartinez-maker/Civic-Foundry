@@ -23,7 +23,7 @@ use crate::building_types::Typology;
 use crate::economy::names;
 use crate::evictions::NEGLECT;
 use crate::heritage::CITY_PART;
-use crate::land_prices::LandPrices;
+use crate::land_prices::{Influence, LandPart, LandPrices};
 use crate::lots::{CELL_METERS, Lot, lot_id};
 use crate::projects::{Project, usual_land_value};
 use crate::renovation::{self, GUT, LIGHT, MAJOR, Quote};
@@ -97,6 +97,25 @@ impl Change {
         let is_better = best.is_none_or(|best| other.prospect.net_value > best.prospect.net_value);
         Some(if is_better { other } else { best? })
     }
+}
+
+/// Why land is worth what it is: `usual`, times `market`, times one and all `parts`, times
+/// `sales`. Very high and very low values are cut off.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LandWorth {
+    pub zone: ZoneKind,
+    /// What so much land for this use costs in an average city.
+    pub usual: f64,
+    /// How much the city wants such land, as a factor.
+    pub market: f64,
+    pub parts: [(LandPart, f64); 5],
+    /// What makes up the neighborhood, besides services and access, and how much of it
+    /// there is.
+    pub influences: [(Influence, f64); 7],
+    /// How many times as much as usual people paid for homes nearby.
+    pub sales: f64,
+    /// Without buildings.
+    pub value: f64,
 }
 
 impl City {
@@ -355,17 +374,35 @@ impl City {
 
     /// What a parcel would be worth without buildings.
     fn land_value(&self, parcel: &str, land_use: &LandUse) -> f64 {
-        let parcel = self.parcels.get_parcel(parcel);
-        let zoned =
-            parcel.and_then(|it| Some((it, Zoning::of_parcels(&it.zoning_district_id)?.kind())));
-        let lot = parcel.and_then(|it| land_use.lots.get(&it.id));
-        let (Some((parcel, zone)), Some(lot)) = (zoned, lot) else {
-            return 0.0;
-        };
+        self.land_worth(parcel, land_use).map_or(0.0, |it| it.value)
+    }
+
+    /// Why the land of a parcel is worth what it is. `None` where nobody can build.
+    pub fn explain_land(&self, parcel: &str) -> Option<LandWorth> {
+        let land_use = self.land_use(self.person_accessibility()).ok()?;
+        self.land_worth(parcel, &land_use)
+    }
+
+    fn land_worth(&self, parcel: &str, land_use: &LandUse) -> Option<LandWorth> {
+        let parcel = self.parcels.get_parcel(parcel)?;
+        let zone = Zoning::of_parcels(&parcel.zoning_district_id)?.kind();
+        let lot = land_use.lots.get(&parcel.id)?;
         let conditions = self.lot_conditions(lot, land_use.person_accessibility, &land_use.leisure);
-        let prices = land_use.prices.at(lot.zone, &conditions);
-        usual_land_value(zone) * clamp(prices.land_value_multiplier, 0.4, 2.0) * parcel.area_m2
-            / (CELL_METERS * CELL_METERS)
+        let multiplier = land_use
+            .prices
+            .at(lot.zone, &conditions)
+            .land_value_multiplier;
+        let usual = usual_land_value(zone);
+        let cell_area = CELL_METERS * CELL_METERS;
+        Some(LandWorth {
+            zone,
+            usual: usual * parcel.area_m2 / cell_area,
+            market: land_use.prices.in_zone(lot.zone).land_value_index,
+            parts: conditions.parts_of_land_value(lot.zone),
+            influences: self.influences(lot, &land_use.leisure),
+            sales: conditions.paid_nearby,
+            value: usual * clamp(multiplier, 0.4, 2.0) * parcel.area_m2 / cell_area,
+        })
     }
 
     fn land_use(&self, person_accessibility: f64) -> Result<LandUse, P2AError> {

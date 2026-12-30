@@ -40,6 +40,13 @@ impl City {
         households.flat_map(|(_, it)| self.known(it)).collect()
     }
 
+    /// The households in a building, with those who belong to them.
+    pub fn households_in(&self, building: usize) -> Vec<(&Household, Vec<Person>)> {
+        let households = self.households.living_at(building);
+        let with_people = |(_, it)| (it, self.known(it).collect());
+        households.map(with_people).collect()
+    }
+
     fn known<'a>(&self, household: &'a Household) -> impl Iterator<Item = Person> + use<'a> {
         let (seed, today) = (self.households.seed, self.households.today());
         household.members.iter().map(move |it| {

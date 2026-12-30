@@ -9,8 +9,8 @@ use prism_domain::parking::CurbRule;
 use prism_domain::transit::StopKind;
 use prism_game::inspect::editors::{self, EarthworksDraft, SIGNAL_FIELDS};
 use prism_game::inspect::{
-    self, Inspection, area, college, controls, festival, fleet, heritage, journey, library, parcel,
-    property, public_homes, shelter, source, stadium,
+    self, Inspection, area, college, controls, festival, fleet, heritage, household, journey, land,
+    library, parcel, property, public_homes, shelter, source, stadium,
 };
 use prism_game::panels::escape;
 use prism_game::panels::transit::transfers;
@@ -178,6 +178,8 @@ impl App {
             self.offers.passersby = Some(Vec::new());
         }
         html += &html_of(&inspection);
+        html += &household::html(&self.city, at);
+        html += &land::html(&self.city, at);
         let own = self.city.parcel_at(at).map(|it| it.id.clone());
         html += &controls::parcel_journey(&self.city, at);
         if let Some(own) = &own {
