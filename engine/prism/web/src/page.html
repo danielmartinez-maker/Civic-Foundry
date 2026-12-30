@@ -1598,6 +1598,18 @@
       <button type="button" data-action="choose-city-file">Open a city file</button>
       <input id="city-file" type="file" accept=".json,.gz,application/json,application/gzip" aria-label="City file" hidden>
     </div>
+    <fieldset>
+      <legend>Before loading or upgrading</legend>
+      <p>Download what the Save button kept in this browser, without opening the city. Manual slots and the five-minute autosave have their own download buttons below.</p>
+      <label for="quicksave-copy">Quicksave copy</label>
+      <select id="quicksave-copy">
+        <option value="first">First stored copy in load order</option>
+        <option value="compressed">Compressed slot</option>
+        <option value="plain">Plain slot</option>
+        <option value="legacy">Legacy slot</option>
+      </select>
+      <button type="button" data-action="backup-quicksave">Back up stored quicksave</button>
+    </fieldset>
     <div data-file-question></div>
     <p data-slots-note role="status"></p>
     <ul data-slots></ul>

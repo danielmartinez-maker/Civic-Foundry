@@ -9,6 +9,8 @@ Civic Foundry is one deterministic simulation of a city, and a page that shows i
 
 Paths below start in `engine/prism/`. How the old TypeScript game was built is in `git show 446e7270:docs/ARCHITECTURE.md`.
 
+Quicksave backups read persistent browser slots through `web/src/storage.rs` and use the existing file handoff. They never call the simulation or a storage write; see [Saves as files](GAM01_SAVE_FILES.md).
+
 ## What runs
 
 ```text

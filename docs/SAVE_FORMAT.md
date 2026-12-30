@@ -20,6 +20,8 @@ A refused file changes neither the running city nor the stored save. V1 to V34 a
 
 <a id="when-the-save-version-may-go-up"></a>
 
+A pre-upgrade [quicksave backup](GAM01_SAVE_FILES.md) preserves the stored bytes without loading or migrating them. It introduces no save fields or format change.
+
 ## When the save format may go up
 
 The save format tells the game how to read a file. It is not a feature counter or a release number. **Leave it alone unless at least one of these is true:**

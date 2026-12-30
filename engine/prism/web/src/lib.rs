@@ -17,6 +17,7 @@ mod memory;
 mod menu;
 mod page;
 mod preview;
+mod quicksave_backup;
 mod reading;
 mod save_files;
 mod search;

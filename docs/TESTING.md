@@ -3,6 +3,8 @@
 [The test matrix](TEST_MATRIX.md) lists every command and where CI runs it. This page says what
 kind of test to write.
 
+Original quicksave regression: build the Rust web game, then run `python tests/smoke/rust_quicksave_backup_smoke.py`. The test downloads real bytes at two viewport sizes, exercises damaged and empty stores, and reopens a V9 backup through the file picker without rewriting the original.
+
 ## Where tests go
 
 | What changed | Test |
