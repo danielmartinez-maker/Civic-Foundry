@@ -76,6 +76,8 @@ In some autumns and winters, a storm breaks worn power stations and water plants
 
 In some springs, rivers and lakes rise and low ground beside them goes under water. That closes streets, stops power stations and water plants, and wears down buildings. Players hear of it before, see on the map what is at risk, and can build higher up, raise the ground or pay for barriers. See [Floods](docs/RSK01_FLOODS.md).
 
+While the city repairs disaster damage, inspect one building to approve or withdraw a [site change order](docs/BLD04_SITE_CHANGE_ORDERS.md) without strengthening the whole city.
+
 ## Flu
 
 In some winters, the flu spreads between homes, workplaces and schools. The sick need care and cannot work. Clinics and hospitals can vaccinate people, and the city can close schools or have people work at home. See [Flu](docs/HLT03_FLU.md).

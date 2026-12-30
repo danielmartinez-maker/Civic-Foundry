@@ -146,7 +146,7 @@ Whether and when they come is worked out by `Fate` in `city/src/weather.rs` from
 | Which emergencies belong to a disaster | `Casualties` in `city/src/casualties.rs` | [People hurt](RSK01_PEOPLE_HURT.md) |
 | Crews in storms, barriers, cooling centers | `StormCrews`, `FloodBarriers`, `CoolingCenters` | [Cooling centers](RSK02_COOLING_CENTERS.md) |
 | What insurers repair | `FloodInsurance` in `city/src/flood_insurance.rs` | [Insurance](RSK03_FLOOD_INSURANCE.md) |
-| What the city repairs, and stronger buildings | `Reconstruction` in `city/src/reconstruction.rs` | [Rebuilding](RSK04_RECONSTRUCTION.md), [building code](RSK03_BUILDING_CODE.md) |
+| What the city repairs, and stronger buildings | `Reconstruction` in `city/src/reconstruction.rs` | [Rebuilding](RSK04_RECONSTRUCTION.md), [site change orders](BLD04_SITE_CHANGE_ORDERS.md), [building code](RSK03_BUILDING_CODE.md) |
 
 ### Money of the city
 

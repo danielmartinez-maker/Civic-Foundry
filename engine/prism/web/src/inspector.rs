@@ -4,6 +4,7 @@ use prism_city::city::streets::ResurfaceRefusal;
 use prism_city::economy::names::StopNumber;
 use prism_city::obstructions::WorkSite;
 use prism_city::property::mortgages::LoanOffer;
+use prism_city::reconstruction::SiteOrder;
 use prism_city::services::ServiceKind;
 use prism_city::upkeep::{Asset, RenewalQuote};
 use prism_domain::parking::CurbRule;
@@ -56,6 +57,7 @@ pub struct Offers {
     /// What overhauling a power station or water plant costs.
     overhaul: Option<f64>,
     resurfacing: Option<u32>,
+    site_order: Option<SiteOrder>,
     works: Vec<WorkSite>,
     /// When the next road works end that it shows.
     works_end: Option<u64>,
@@ -178,6 +180,10 @@ impl App {
             self.offers.passersby = Some(Vec::new());
         }
         html += &html_of(&inspection);
+        self.offers.site_order = self.city.site_order_at(at);
+        if let Some(order) = self.offers.site_order {
+            html += &prism_game::panels::reconstruction::site_order_form(order);
+        }
         html += &household::html(&self.city, at);
         html += &land::html(&self.city, at);
         let own = self.city.parcel_at(at).map(|it| it.id.clone());
@@ -355,6 +361,32 @@ impl App {
         let name = testid(button);
         if name.starts_with("service-renewal-") {
             self.renew(&name);
+        } else if name == "rebuild-site-order" {
+            if let Some(offer) = self.offers.site_order {
+                let added = !offer.approved;
+                if self
+                    .city
+                    .set_site_order(at, offer.identity, offer.price, added)
+                    .is_some()
+                {
+                    self.edited();
+                    self.tell(Ok::<_, String>(
+                        if added {
+                            "Change order approved. No charge until the extra work is performed."
+                        } else {
+                            "Change order withdrawn. No extra work will be billed for this order."
+                        }
+                        .to_owned(),
+                    ));
+                } else {
+                    self.tell(Err(
+                        "The work or its price changed. Review the latest site quote.",
+                    ));
+                }
+                self.show_inspector();
+                self.show_panel();
+                focus_first(&[r#"[data-testid="rebuild-site-order"]"#, INSPECTOR]);
+            }
         } else if name == "decommission-landfill" {
             self.close_landfill(at);
         } else if name == "resurface-road" {

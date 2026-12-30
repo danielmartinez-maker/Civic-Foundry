@@ -67,3 +67,5 @@ saw. Do not say that something passed that was not run.
 
 The contracts of the TypeScript game, version by version, are in
 `git show 0926cf72:docs/TESTING.md`.
+
+**Construction change orders (BLD-04).** From `engine/prism/`, run `cargo test -p prism-city reconstruction`. After building, run `python tests/smoke/rust_site_change_order_smoke.py` from the repository root for keyboard approval, withdrawal, and save reload in the real Inspector at two viewport sizes.

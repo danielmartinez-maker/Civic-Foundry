@@ -168,9 +168,24 @@ impl Buildings {
 
     /// The first building that stands in a cell.
     pub fn standing_at(&self, cell: usize, map_width: usize) -> Option<&Building> {
+        self.standing.get(self.standing_index_at(cell, map_width)?)
+    }
+
+    /// The standing building under inspection and its unambiguous, live kernel identity.
+    pub(crate) fn identified_at(
+        &self,
+        cell: usize,
+        map_width: usize,
+    ) -> Option<(&Building, BuildingId)> {
+        let pos = self.standing_index_at(cell, map_width)?;
+        let id = self.standing_ids[pos]?;
+        self.cell_of(id)?;
+        Some((&self.standing[pos], id))
+    }
+
+    fn standing_index_at(&self, cell: usize, map_width: usize) -> Option<usize> {
         let ground = ground(cell, map_width);
-        let mut standing = self.standing.iter();
-        standing.find(|it| {
+        self.standing.iter().position(|it| {
             cells_near(&it.footprint, map_width).any(|near| near == cell)
                 && is_on(&it.footprint, &ground)
         })

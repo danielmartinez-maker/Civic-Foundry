@@ -411,3 +411,5 @@
 **Grant** — money from the region for something the city lacks. Half comes when the mayor accepts, half when the city has done it. If it is late, it pays the first half back.
 
 **Marked cell** — the cell that players without a mouse chose with Shift and the arrow keys. Enter uses the tool there.
+
+**Site change order:** local approval to strengthen one damaged building as its municipal repairs finish. The city pays for the completed addition up to the approved ceiling. [Rules](../BLD04_SITE_CHANGE_ORDERS.md).

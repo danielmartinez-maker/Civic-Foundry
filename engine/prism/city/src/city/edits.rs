@@ -272,6 +272,7 @@ edits! {
     PlanCourses plan_courses do_plan_courses(course: Course, places: u32) -> Result<(), NoSuchPlaces>;
     PlanFestival plan_festival do_plan_festival(park: usize, tick: u64, price: u32) -> Result<f64, FestivalRefusal>;
     PlanInspections plan_inspections do_plan_inspections(visits: Visits, strictness: Strictness) -> ();
+    SetSiteOrder set_site_order do_set_site_order(cell: usize, identity: u64, price: f64, add: bool) -> Option<()>;
     PlanReconstruction plan_reconstruction do_plan_reconstruction(first: Option<First>, stronger: bool) -> ();
     PlantStreetTrees plant_street_trees do_plant_street_trees(are_planted: bool) -> ();
     PrepareBuildings prepare_buildings do_prepare_buildings(prepares: bool) -> ();
