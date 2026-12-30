@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use prism_world::js_math::round;
 use serde::Serialize;
 
-use crate::lines::{Feed, Lines, Load, carry};
+use crate::lines::{Feed, LastFlow, Load};
 use crate::road_groups::{RoadGroups, largest};
 use crate::roads::Roads;
 use crate::utilities::{
@@ -60,6 +60,7 @@ pub fn plan(
     consumers: &[Consumer],
     water: &WaterPass,
     map_width: usize,
+    last: &mut LastFlow,
 ) -> SewagePass {
     let plants: Vec<_> = utilities
         .of_kind(UtilityKind::Water)
@@ -131,7 +132,7 @@ pub fn plan(
             rank: 0,
         })
         .collect();
-    let arrives = carry(Lines::pipes((roads, groups)), &feeds, &loads).shares;
+    let arrives = last.carry((roads, groups), feeds, &loads).shares;
     let arrives: HashMap<_, _> = (loads.iter().zip(arrives))
         .map(|(load, share)| (load.cell, round(load.units * share) as u64))
         .collect();

@@ -203,13 +203,19 @@ fn distance(from: Option<Place>, to: Option<Place>) -> u64 {
     }
 }
 
+/// Homes and how far they are.
+type Nearest = Vec<(u32, u64)>;
+
 /// Where firms find people without work. Firms only ever hire them, so homes where nobody
 /// looked for work at first never matter.
+#[derive(Default)]
 struct Near {
     /// Homes with somebody of each skill who looks for work, and where they are.
     homes: [Vec<(u32, Option<Place>)>; SKILLS],
     /// Those from which people come to work at a place, and how far they are. Nearest first.
-    known: HashMap<Option<Place>, [Vec<(u32, u64)>; SKILLS]>,
+    known: [HashMap<Option<Place>, Nearest>; SKILLS],
+    /// Homes by how far they are, only while they are put in order.
+    rings: Vec<Vec<u32>>,
 }
 
 impl Near {
@@ -221,20 +227,24 @@ impl Near {
         };
         Self {
             homes: [0, 1, 2].map(of),
-            known: HashMap::new(),
+            ..Self::default()
         }
     }
 
     fn to(&mut self, place: Option<Place>, skill: usize) -> &[(u32, u64)] {
-        let near = self.known.entry(place).or_insert_with(|| {
-            self.homes.each_ref().map(|homes| {
-                let near = homes.iter().map(|&(at, home)| (at, distance(place, home)));
-                let mut near: Vec<_> = near.filter(|it| it.1 <= LONGEST_COMMUTE).collect();
-                near.sort_by_key(|&(_, distance)| distance);
-                near
-            })
-        });
-        &near[skill]
+        let (homes, rings) = (&self.homes[skill], &mut self.rings);
+        self.known[skill].entry(place).or_insert_with(|| {
+            rings.resize_with(LONGEST_COMMUTE as usize + 1, Vec::new);
+            for &(at, home) in homes {
+                if let Some(ring) = rings.get_mut(distance(place, home) as usize) {
+                    ring.push(at);
+                }
+            }
+            let rings = (0..).zip(rings);
+            rings
+                .flat_map(|(distance, ring)| ring.drain(..).map(move |at| (at, distance)))
+                .collect()
+        })
     }
 }
 

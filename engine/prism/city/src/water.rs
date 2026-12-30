@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::droughts::yield_left;
 use crate::flow::Flow;
-use crate::lines::{Feed, Lines, Load, carry};
+use crate::lines::{Feed, LastFlow, Load};
 use crate::road_groups::{RoadGroups, largest};
 use crate::roads::Roads;
 use crate::soil::Soil;
@@ -233,6 +233,7 @@ pub fn plan(
     (roads, groups): (&Roads, &RoadGroups),
     sources: &Sources,
     consumers: &[Consumer],
+    last: &mut LastFlow,
 ) -> WaterPass {
     let consumers = by_name(consumers, sources.world.terrain().grid.width);
     let plants = utilities.of_kind(UtilityKind::Water);
@@ -330,7 +331,7 @@ pub fn plan(
             rank: 0,
         })
         .collect();
-    let carried = carry(Lines::pipes((roads, groups)), &feeds, &loads);
+    let carried = last.carry((roads, groups), feeds, &loads);
     for (customer, share) in customers.iter_mut().zip(carried.shares) {
         let Some(customer) = customer else { continue };
         let arrived = round(customer.delivered as f64 * share) as u64;
@@ -545,8 +546,10 @@ mod tests {
             })
             .collect();
         let streets = (&roads, &groups);
-        let water = plan(&utilities, streets, &Sources::of(&world, 0.0), &consumers);
-        let sewage = crate::sewage::plan(&utilities, streets, &consumers, &water, width);
+        let last = &mut LastFlow::default();
+        let sources = Sources::of(&world, 0.0);
+        let water = plan(&utilities, streets, &sources, &consumers, last);
+        let sewage = crate::sewage::plan(&utilities, streets, &consumers, &water, width, last);
         (water, sewage)
     }
 
@@ -616,7 +619,14 @@ mod tests {
         let groups = RoadGroups::build(city.roads(), city.world.terrain().grid);
         let made = |soil: &Soil| {
             let sources = Sources::of(&city.world, 0.0).with_soil(soil);
-            plan(city.utilities(), (city.roads(), &groups), &sources, &[]).production_units
+            plan(
+                city.utilities(),
+                (city.roads(), &groups),
+                &sources,
+                &[],
+                &mut LastFlow::default(),
+            )
+            .production_units
         };
         assert!(made(&soil) < made(&Soil::default()) / 2);
     }
