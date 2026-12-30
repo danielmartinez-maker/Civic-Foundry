@@ -89,6 +89,7 @@ use crate::land_prices::{Influence, LandPrices, LotConditions, MarketInput};
 use crate::leaving::{InvalidLeaving, Leaving};
 use crate::libraries::{InvalidLibraries, Libraries, LibraryAccess};
 use crate::life;
+use crate::lines::LastFlow;
 use crate::long_illness::{InvalidLongIllness, LongIllness};
 use crate::lots::{Lot, Plots, lot_cell};
 use crate::massing::Drafts;
@@ -1368,6 +1369,9 @@ pub struct City {
     poll: Option<opinion::Poll>,
     /// What was planned when utilities were rated, until water flows.
     water_plan: Option<WaterPlan>,
+    /// So that the way of water and sewage is only looked for when something changed.
+    last_water: LastFlow,
+    last_sewage: LastFlow,
     /// Zoning rules that parcels have of their own, by parcel.
     parcel_rules: BTreeMap<String, SavedParcelRules>,
     /// Always built from `roads`, as are the groups.
@@ -1860,6 +1864,8 @@ impl City {
             heat_pass: HeatPass::default(),
             poll: None,
             water_plan: None,
+            last_water: LastFlow::default(),
+            last_sewage: LastFlow::default(),
             parcel_rules,
             junctions,
             traffic,
@@ -2125,14 +2131,18 @@ impl City {
     }
 
     /// How much water plants would send to the buildings in use.
-    fn plan_water(&self, consumers: &[Consumer]) -> WaterPass {
+    fn plan_water(&mut self, consumers: &[Consumer]) -> WaterPass {
+        let mut last = std::mem::take(&mut self.last_water);
         let sources = self.sources(self.dryness());
-        water::plan(
+        let pass = water::plan(
             &self.utilities,
             (&self.roads, &self.road_groups),
             &sources,
             consumers,
-        )
+            &mut last,
+        );
+        self.last_water = last;
+        pass
     }
 
     /// Lets water flow, and what comes back.
@@ -2145,6 +2155,7 @@ impl City {
             consumers,
             &water,
             self.world.terrain().grid.width,
+            &mut self.last_sewage,
         );
         let plants = self.utilities.of_kind_mut(UtilityKind::Water);
         for ((plant, water), sewage) in plants
@@ -3205,7 +3216,12 @@ impl City {
     /// were built. Hot weather adds to the power that buildings need.
     fn consumers(&self) -> Vec<Consumer> {
         let on_lots = self.buildings.on_lots();
-        let is_used = |cell| self.buildings.in_use(cell);
+        // Each is asked for by all of its neighbors.
+        let mut are_used = vec![false; self.world.terrain().grid.len()];
+        for &cell in on_lots.keys() {
+            are_used[cell] = self.buildings.in_use(cell);
+        }
+        let is_used = |cell: usize| are_used[cell];
         let (weather, _) = self.weather();
         // Those that are new have no age yet.
         let standing = self.buildings.by_cell();

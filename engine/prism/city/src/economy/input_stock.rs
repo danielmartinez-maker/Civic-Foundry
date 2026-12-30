@@ -74,11 +74,11 @@ mod tests {
 
     #[test]
     fn countdown_refers_to_the_next_review_not_the_one_just_finished() {
-        assert_eq!(ticks_to_review(0), 17);
-        assert_eq!(ticks_to_review(16), 1);
-        assert_eq!(ticks_to_review(17), 100);
-        assert_eq!(ticks_to_review(18), 99);
-        assert_eq!(ticks_to_review(116), 1);
-        assert_eq!(ticks_to_review(117), 100);
+        assert_eq!(ticks_to_review(0), 12);
+        assert_eq!(ticks_to_review(11), 1);
+        assert_eq!(ticks_to_review(12), 100);
+        assert_eq!(ticks_to_review(13), 99);
+        assert_eq!(ticks_to_review(111), 1);
+        assert_eq!(ticks_to_review(112), 100);
     }
 }

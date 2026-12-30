@@ -317,6 +317,7 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lines::LastFlow;
 
     #[test]
     fn systems_have_names_of_their_own_and_run_when_they_are_due() {
@@ -357,6 +358,7 @@ mod tests {
                     compared += 1;
                     let mut again = city.clone();
                     let consumers = again.consumers();
+                    again.last_water = LastFlow::default();
                     again.rate_utilities(&consumers);
                     let power = |city: &City| format!("{:?}", city.supply.power);
                     let water = |city: &City| format!("{:?}", city.supply.water);
@@ -389,6 +391,7 @@ mod tests {
                     let consumers = city.consumers();
                     let mut copy = city.clone();
                     if let Some(plan) = copy.known_water_plan(&consumers) {
+                        copy.last_water = LastFlow::default();
                         assert_eq!(plan, copy.plan_water(&consumers));
                         known += 1;
                     } else {

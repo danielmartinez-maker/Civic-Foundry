@@ -29,6 +29,12 @@ pub struct Ends {
     count: usize,
 }
 
+impl Ends {
+    pub fn count(&self) -> usize {
+        self.count
+    }
+}
+
 /// How far some junctions are from a start. See `Network::reach`.
 #[derive(Clone, Debug)]
 pub struct Reach {
