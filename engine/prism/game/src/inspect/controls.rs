@@ -172,7 +172,7 @@ pub fn landfill(city: &City, cell: usize) -> String {
         Ok(report) if report.check().is_err() => (true, replacement_advice(&report)),
         Ok(_) => (
             false,
-            "Empty site. Other landfills can take over.".to_owned(),
+            "Empty site. Another reachable staffed landfill can replace its throughput.".to_owned(),
         ),
     };
     format!(
