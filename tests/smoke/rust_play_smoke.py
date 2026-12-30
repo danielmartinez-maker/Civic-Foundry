@@ -801,7 +801,7 @@ def check_term_charter() -> None:
         # stays at its actual date, without relying on city balance to win reelection.
         game.step(1200 - saved["clock"]["tick"])
         saved = game.save()
-        saved["elections"][-1].update(votesFor=80, votesAgainst=60)
+        saved["elections"][-1].update(votesFor=60, votesAgainst=30)
         saved["elections"][-1].pop("taxLimit", None)
         saved.pop("councilLeader", None)
         game.load(saved)

@@ -647,7 +647,10 @@ mod tests {
 #[cfg(test)]
 mod charter_tests {
     use super::*;
-    use crate::{city::City, opinion::Judgment};
+    use crate::{
+        city::City,
+        opinion::{Concern, Judgment},
+    };
 
     fn voters(adults: f64, win: bool) -> Opinion {
         Opinion {

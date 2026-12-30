@@ -195,7 +195,14 @@ pub fn effects(city: &City) -> String {
         })
         .collect();
     let votes = [
-        Row::new("Votes for you today", support(&city.public_opinion())),
+        Row::new(
+            if city.elections().open_seat_due() {
+                "Votes for continuity today"
+            } else {
+                "Votes for you today"
+            },
+            support(&city.public_opinion()),
+        ),
         Row::new("Without newspapers", support(&city.opinion_without_press())),
     ];
     format!(
