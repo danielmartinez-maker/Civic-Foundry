@@ -142,7 +142,11 @@ Opinions and protests of a month ask many times which cars are on which street. 
 
 ## What is left
 
-The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes. Since then they do so in smaller parts, see [Smaller groups](#smaller-groups).
+The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. In the optimized build, ends of months in which firms settle take about 720 ms, rounds about 290 and ticks with journeys 150 to 260. Ticks run on [a thread of their own](PRF03_BACKGROUND_TICKS.md) where a browser allows it, so the page goes on drawing meanwhile.
+
+What would help most is to measure services, about 230 ms, some ticks before the round ends. That was tried at tick 8 of each round: 15 tests failed. Some only expect other dates, but a city that was saved between that tick and the end of the round went on in another way after loading. How well each building is served is not in saves; a loaded city measures it anew. So it would have to be saved first, for every building. The ends of months would then still take about 440 ms by these numbers. The rest of them is many parts of 10 to 140 ms, and saves need the dates of months to be multiples of 50 ticks.
+
+The rest of this section is from before journeys were spread over more ticks. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes. Since then they do so in smaller parts, see [Smaller groups](#smaller-groups).
 Where the time goes in a tick with journeys, in one run of 100 ticks with about 48,000 cars. Such a tick took about 1,000 ms:
 
 | Part                             | Time   | Several threads                      |
