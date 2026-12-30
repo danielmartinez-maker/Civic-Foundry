@@ -10,7 +10,8 @@ How the parts of a city work on each other. [Architecture](ARCHITECTURE.md) says
 | ------------ | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `Tick`       | tick                                   | Streets, services, calls and crews, firms, journeys, traffic, building sites                                      |
 | `Round`      | 10 ticks                               | Power, water and sewage, waste, emergencies and crews, breakdowns, damage and repairs                             |
-| `Month`      | 50 ticks                               | Budget and moves, wear, property, money of households, courts, elections and all that people ask of the city      |
+| `Month`      | 50 ticks                               | Budget and moves, property, money of households, courts, elections and all that people ask of the city            |
+| `EarlyMonth` | 50 ticks, first at 16                  | Wear of buildings, goals                                                                                          |
 | `MidMonth`   | 50 ticks, 20 before the end of a month | Births and deaths, long illness, attendance at schools. They have a tick of their own so that none takes too long |
 | `MidRound`   | 10 ticks, first at 4                   | What is near each place, developers, visitors and renovations                                                     |
 | `LateRound`  | 10 ticks, first at 8                   | How well services reach each building                                                                             |

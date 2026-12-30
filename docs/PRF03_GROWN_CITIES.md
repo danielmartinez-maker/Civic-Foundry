@@ -146,6 +146,17 @@ How well services reach each building was found out at the end of each round, to
 
 With 40,000 people, a round takes about 160 ms instead of 310 on the same machine, an end of a month about 580 instead of 770, and the eighth tick about 140. Services are measured with the water of the round before, and whoever builds or tears down waits as long as before until that counts.
 
+## What can leave the end of a month
+
+It was tried for eight of the larger parts of a month what happens if they run in another tick:
+
+| Part                                        | What stands in its way                                                                                                      |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Wear of buildings, goals                    | Nothing. They run in tick 16 of a month now, which takes 10 to 40 ms off its end with 40,000 people                         |
+| Budget and moves, property, household money | Prices of homes are quoted when a month ends and are not in saves. Later parts would read older ones than a loaded city has |
+| Leaving because of stress, newspapers       | Saves are refused if the dates of these are not at the end of a month                                                       |
+| Protests                                    | Streets close and open at the end of a month                                                                                |
+
 ## What is left
 
 The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. In the optimized build, ends of months in which firms settle take about 620 to 670 ms and other ends of months about 580, rounds about 160, the land market about 400 and ticks with journeys about 200. Ticks run on [a thread of their own](PRF03_BACKGROUND_TICKS.md) where a browser allows it, so the page goes on drawing meanwhile.

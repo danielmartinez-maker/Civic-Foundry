@@ -23,6 +23,9 @@ const LATE_ROUND: u64 = 8;
 const MID_MONTH: u64 = 30;
 /// Taxes, bills, moves, sales and what else happens in a month.
 const TICKS_PER_MONTH: u64 = 50;
+/// The tick of a month for what does not read prices of homes: those are quoted when a month
+/// ends and are not in saves, so what reads them has to run then. Few other systems run here.
+const EARLY_MONTH: u64 = 16;
 const TICKS_PER_LAND_MARKET: u64 = 250;
 /// Land is sold when nothing else that takes long happens, some time before the firms settle
 /// their accounts and a month ends.
@@ -40,6 +43,8 @@ pub enum When {
     Month,
     /// Also once a month, but not in the tick of `Month`, so that no tick takes too long.
     MidMonth,
+    /// Once a month as well, between two rounds.
+    EarlyMonth,
     LandMarket,
 }
 
@@ -52,6 +57,7 @@ impl When {
             Self::MidRound => (TICKS_PER_ROUND, MID_ROUND),
             Self::Month => (TICKS_PER_MONTH, 0),
             Self::MidMonth => (TICKS_PER_MONTH, MID_MONTH),
+            Self::EarlyMonth => (TICKS_PER_MONTH, EARLY_MONTH),
             Self::LandMarket => (TICKS_PER_LAND_MARKET, LAND_MARKET_AT),
         };
         tick % every == at
@@ -139,7 +145,7 @@ impl City {
             city.run_city_round(tick, &input);
         };
         MidRound "renovations" => |city, tick| city.advance_renovations(tick);
-        Month "wear of buildings" => |city, tick| city.age_buildings(tick);
+        EarlyMonth "wear of buildings" => |city, tick| city.age_buildings(tick);
         Month "inspections" => |city, tick| city.inspect_buildings(tick);
         LandMarket "land market" => |city, tick| city.run_land_market(tick, city.person_accessibility());
         Month "property" => |city, tick| city.run_property_month(tick);
@@ -161,7 +167,7 @@ impl City {
         Month "promises" => |city, _| city.review_promise();
         Month "elections" => |city, tick| city.hold_election(tick);
         Month "referendums" => |city, tick| city.hold_referendum(tick);
-        Month "goals" => |city, tick| city.review_goals(tick);
+        EarlyMonth "goals" => |city, tick| city.review_goals(tick);
         Month "grants" => |city, tick| city.review_grants(tick);
         Month "petitions" => |city, tick| city.review_petitions(tick);
         Month "appeals of firms" => |city, tick| city.review_appeals(tick);
@@ -315,6 +321,7 @@ mod tests {
                 it.when == When::Tick
                     || it.when == When::MidRound && city.tick % 10 == MID_ROUND
                     || it.when == When::LateRound && city.tick % 10 == LATE_ROUND
+                    || it.when == When::EarlyMonth && city.tick % 50 == EARLY_MONTH
             });
             assert_eq!(seen, due.map(|it| it.name).collect::<Vec<_>>());
         }
