@@ -32,6 +32,7 @@ const STREET_DETAIL: &str = "#inspector-content > [data-street-detail]";
 const WORKS: &str = r#"[data-testid="road-work-zones"]"#;
 const DISTRICTS: &str = r#"[data-testid="service-districts"]"#;
 const LOANS: &str = r#"[data-testid="mortgage-refinance"]"#;
+const SUBDIVISION: &str = r#"[data-testid="subdivision-survey"]"#;
 const AUCTION: &str = r#"[data-testid="development-auction"]"#;
 const CARE: &str = "#utility-care-heading";
 const FESTIVAL: &str = "#festival-heading";
@@ -183,6 +184,7 @@ impl App {
         let own = self.city.parcel_at(at).map(|it| it.id.clone());
         html += &controls::parcel_journey(&self.city, at);
         if let Some(own) = &own {
+            html += &closed("subdivision-survey", "Subdivision survey");
             let own = escape(own);
             html += &format!(r#"<section data-parcel-inspection="{own}" hidden></section>"#);
         }
@@ -599,6 +601,8 @@ impl App {
         if details.matches(AUCTION) == Ok(true) {
             let own = self.city.parcel_at(at).map(|it| it.id.as_str());
             refill(details, &property::auction(&self.city, at, own));
+        } else if details.matches(SUBDIVISION) == Ok(true) {
+            refill(details, &parcel::subdivision(&self.city, at));
         } else if details.matches(LOANS) == Ok(true) {
             self.show_loans(at, details, self.offers.loan_page);
         } else if details.matches(DISTRICTS) == Ok(true) {

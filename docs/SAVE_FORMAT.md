@@ -18,6 +18,8 @@ The rest is the city data that Save V34 held, with new optional fields, and with
 
 A refused file changes neither the running city nor the stored save. V1 to V34 are frozen: keep the readers of V9 to V34 working and never add another V number. The game version in `package.json` and `GAME_VERSION` is separate and rises only when the owner makes a release.
 
+The subdivision survey reads current parcels, occupancy, titles and streets. Its temporary cut and measurements are never saved and never allocate parcel identifiers.
+
 <a id="when-the-save-version-may-go-up"></a>
 
 ## When the save format may go up

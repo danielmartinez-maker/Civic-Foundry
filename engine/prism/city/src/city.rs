@@ -273,6 +273,7 @@ mod storms;
 mod street_trees;
 pub mod streets;
 mod stress;
+pub mod subdivision;
 mod subsidies;
 mod surroundings;
 mod tariffs;
