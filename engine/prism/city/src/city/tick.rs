@@ -16,6 +16,8 @@ pub(super) const TICKS_PER_ROUND: u64 = 10;
 /// The tick of a round in which developers look at lots. What they read is in saves, so a city
 /// that was loaded since the round began goes on in the same way.
 const MID_ROUND: u64 = 4;
+/// The tick of a round in which services are measured.
+const LATE_ROUND: u64 = 8;
 /// The tick of a month in which people live their lives. It must be that of a round: only then
 /// is it known how well homes are served, and a city that was just loaded measures that anew.
 const MID_MONTH: u64 = 30;
@@ -33,6 +35,8 @@ pub enum When {
     Round,
     /// Also in every round, but not in the tick of `Round`, so that no tick takes too long.
     MidRound,
+    /// Also in every round, shortly before the tick of `Round`.
+    LateRound,
     Month,
     /// Also once a month, but not in the tick of `Month`, so that no tick takes too long.
     MidMonth,
@@ -44,6 +48,7 @@ impl When {
         let (every, at) = match self {
             Self::Tick => (1, 0),
             Self::Round => (TICKS_PER_ROUND, 0),
+            Self::LateRound => (TICKS_PER_ROUND, LATE_ROUND),
             Self::MidRound => (TICKS_PER_ROUND, MID_ROUND),
             Self::Month => (TICKS_PER_MONTH, 0),
             Self::MidMonth => (TICKS_PER_MONTH, MID_MONTH),
@@ -115,10 +120,12 @@ impl City {
         Tick "journeys and better ways" => |city, tick| city.step_travel(tick);
         Tick "traffic" => |city, tick| city.step_traffic(tick, &[], &HashSet::new());
         Tick "building sites" => |city, tick| city.advance_projects(tick);
-        Round "needs for services" => |city, tick| {
-            let input = city.round_input();
-            city.run_service_round(tick, &input);
+        Round "power and water" => |city, _| {
+            let consumers = city.consumers();
+            city.rate_utilities(&consumers);
         };
+        Round "needs for services" => |city, tick| city.run_service_round(tick, &city.round_input());
+        LateRound "reach of services" => |city, tick| city.measure_services(tick, &city.round_input());
         MidRound "nearness" => |city, tick| city.measure_nearness(tick);
         MidRound "developers" => |city, tick| city.build(tick, city.person_accessibility());
         MidRound "visitors" => |city, tick| city.host_visitors(tick);
@@ -275,10 +282,8 @@ impl City {
         }
     }
 
-    /// Rates the utilities, and finds out what services have to know.
-    fn round_input(&mut self) -> RoundInput {
-        let consumers = self.consumers();
-        let water = self.rate_utilities(&consumers);
+    /// What services have to know.
+    fn round_input(&self) -> RoundInput {
         let jobs = self.economy.employment();
         RoundInput {
             people: People {
@@ -287,10 +292,8 @@ impl City {
             },
             elementary_pupils: self.households.pupils().into_iter().collect(),
             water: {
-                let water = water.buildings.into_iter();
-                water
-                    .map(|building| (building.cell, building.ratio))
-                    .collect()
+                let supplied = self.supply.buildings.iter();
+                supplied.map(|(&cell, it)| (cell, it.water)).collect()
             },
         }
     }
@@ -309,7 +312,9 @@ mod tests {
             let mut seen = Vec::new();
             city.step_watched(|name| seen.push(name)).unwrap();
             let due = City::SYSTEMS.iter().filter(|it| {
-                it.when == When::Tick || it.when == When::MidRound && city.tick % 10 == MID_ROUND
+                it.when == When::Tick
+                    || it.when == When::MidRound && city.tick % 10 == MID_ROUND
+                    || it.when == When::LateRound && city.tick % 10 == LATE_ROUND
             });
             assert_eq!(seen, due.map(|it| it.name).collect::<Vec<_>>());
         }
