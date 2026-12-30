@@ -51,7 +51,7 @@ impl City {
 
     /// Areas cannot get around the limits that the region or the council set for the whole
     /// city.
-    pub(super) fn tax_bounds(&self) -> TaxBounds {
+    pub fn tax_bounds(&self) -> TaxBounds {
         TaxBounds {
             can_be_lower: self.region_tax_floor().is_none(),
             can_be_higher: self.elections.tax_limit(self.tick).is_none(),

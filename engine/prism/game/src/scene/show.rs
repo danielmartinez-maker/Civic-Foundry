@@ -8,6 +8,7 @@ mod lively;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
+use prism_city::areas::Area;
 use prism_city::city::City;
 use prism_city::obstructions::CrashMarker;
 use prism_city::roads::RoadKind;
@@ -160,6 +161,8 @@ struct Basis {
     buildable: Vec<u8>,
     roads: Vec<Option<RoadKind>>,
     zones: Vec<Option<Zoning>>,
+    /// The cells of each policy area.
+    areas: Vec<(u32, Vec<usize>)>,
     /// With what is built there and how far it is.
     buildings: Vec<(usize, &'static str, Option<Stage>)>,
     /// The names and cells of services, utilities, depots, parks and hotels.
@@ -584,7 +587,7 @@ impl Show {
                 && a.buildable == b.buildable
         });
         let same_roads = same_land && has_same(|a, b| a.roads == b.roads);
-        let same_zones = same_land && has_same(|a, b| a.zones == b.zones);
+        let same_zones = same_land && has_same(|a, b| a.zones == b.zones && a.areas == b.areas);
         let same_but_crashes = same_roads
             && same_zones
             && has_same(|a, b| {
@@ -794,6 +797,13 @@ impl Show {
                 let (x, y) = (cell % self.lay.width, cell / self.lay.width);
                 let at = Point::new(x as f64, y as f64);
                 drawing.polygon(&self.lay.diamond(at), marks::zone_paint(zone));
+            }
+        }
+        for (number, area) in city.areas().list() {
+            for cell in &area.cells {
+                let (x, y) = (cell % self.lay.width, cell / self.lay.width);
+                let at = Point::new(x as f64, y as f64);
+                drawing.polygon(&self.lay.diamond(at), marks::area_paint(*number));
             }
         }
         drawing
@@ -1308,6 +1318,11 @@ impl Basis {
             buildable: terrain.buildable.clone(),
             roads: city.roads().cells().to_vec(),
             zones: city.zones().cells().to_vec(),
+            areas: {
+                let areas = city.areas().list().iter();
+                let cells = |it: &Area| it.cells.iter().copied().collect();
+                areas.map(|(number, it)| (*number, cells(it))).collect()
+            },
             buildings: buildings.collect(),
             facilities: services
                 .chain(utilities)

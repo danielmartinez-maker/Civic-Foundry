@@ -225,7 +225,9 @@ impl App {
     }
 
     fn preview_zone(&mut self, pointer: Option<i32>, start: Cell, end: Cell) {
-        let Tool::Zone(kind) = self.tool.tool else {
+        let corners = [self.index(start), self.index(end)];
+        let dragged = tools::dragged(&self.city, self.tool.tool, corners);
+        let Some((cells, skipped)) = dragged else {
             return;
         };
         self.gesture = Some(Gesture::Zone {
@@ -233,8 +235,6 @@ impl App {
             start,
             end,
         });
-        let corners = [self.index(start), self.index(end)];
-        let (cells, skipped) = tools::zone_area(&self.city, kind, corners);
         let width = self.city.world.terrain().grid.width;
         let count = cells.len();
         let place = |cell| (cell % width, cell / width);
@@ -252,7 +252,14 @@ impl App {
         };
         page::write(
             "[data-tool-hint]",
-            &format!("{count} to zone, {skipped} skipped. {how} to apply, Esc to cancel."),
+            &format!(
+                "{count} to {}, {skipped} skipped. {how} to apply, Esc to cancel.",
+                if self.tool.tool == Tool::Area {
+                    "add"
+                } else {
+                    "zone"
+                }
+            ),
         );
     }
 
@@ -315,7 +322,7 @@ impl App {
         self.pick_parcel(cell);
         let Some(cell) = cell else { return };
         match self.tool.tool {
-            Tool::Zone(_) => {
+            Tool::Zone(_) | Tool::Area => {
                 self.preview_zone(Some(pointer), cell, cell);
                 let _ = self.canvas.set_pointer_capture(pointer);
             }
@@ -602,7 +609,7 @@ impl App {
         let grid = &self.city.world.terrain().grid;
         let next = next.filter(|&(x, y)| x < grid.width && y < grid.height);
         let Some(next) = next else { return true };
-        if let Tool::Zone(_) = self.tool.tool {
+        if let Tool::Zone(_) | Tool::Area = self.tool.tool {
             let start = match self.gesture {
                 Some(Gesture::Zone { start, .. }) => start,
                 _ => (x, y),
@@ -628,7 +635,7 @@ impl App {
                 self.leave_map();
             }
             // An area starts with the first arrow.
-            (Tool::Zone(_), _) => {}
+            (Tool::Zone(_) | Tool::Area, _) => {}
             (Tool::Road(_), None) => {
                 self.gesture = Some(Gesture::Road {
                     pointer: None,

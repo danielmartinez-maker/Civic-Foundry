@@ -77,7 +77,7 @@ fn attempt(
 
 /// Names what is there after the edit and was not before, or the other way round.
 fn what(before: &City, after: &City, spec: &ToolSpec, cells: [usize; 2]) -> String {
-    let [_, at] = cells;
+    let [cells_start, at] = cells;
     let label = spec.label;
     let control = |city: &City| city.junction(at).map(|it| it.control);
     match spec.tool {
@@ -95,6 +95,13 @@ fn what(before: &City, after: &City, spec: &ToolSpec, cells: [usize; 2]) -> Stri
             match skipped {
                 0 => format!("{label}, {}", counted(new.len())),
                 _ => format!("{label}, {}, {skipped} skipped", counted(new.len())),
+            }
+        }
+        Tool::Area => {
+            let cells = tools::dragged(before, spec.tool, cells).map_or(0, |it| it.0.len());
+            match before.areas().at(cells_start) {
+                Some(number) => format!("{} more for policy area {number}", counted(cells)),
+                None => format!("New policy area, {}", counted(cells)),
             }
         }
         Tool::Toll if !after.tolls().is_at(at) => "Remove toll point".to_owned(),

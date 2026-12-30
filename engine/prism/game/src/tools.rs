@@ -18,6 +18,7 @@ use prism_city::zones::Zoning;
 use prism_domain::cadastre::resurvey::SurveyRefusal;
 use prism_domain::transit::{DepotKind, StopKind};
 
+use crate::inspect::area;
 use crate::inspect::editors::signal_refusal;
 
 const PROTECTED: &str = "legacy land edit would change protected canonical parcel topology";
@@ -33,6 +34,7 @@ pub enum Tool {
     Roundabout,
     Toll,
     Zone(Zoning),
+    Area,
     Utility(UtilityKind),
     Service(ServiceKind),
     Park(ParkKind),
@@ -67,7 +69,7 @@ const fn spec(tool: Tool, id: &'static str, label: &'static str, key: char) -> T
 }
 
 /// In the order of the toolbar.
-pub const TOOLS: [ToolSpec; 40] = [
+pub const TOOLS: [ToolSpec; 41] = [
     spec(Tool::Inspect, "inspect", "Inspect", 'I'),
     spec(Tool::Road(RoadKind::Local), "road-local", "Local road", 'R'),
     spec(
@@ -115,6 +117,7 @@ pub const TOOLS: [ToolSpec; 40] = [
         "Industrial zone",
         '3',
     ),
+    spec(Tool::Area, "policy-area", "Policy area", ':'),
     spec(
         Tool::Utility(UtilityKind::Power),
         "power",
@@ -265,6 +268,7 @@ pub fn apply(city: &mut City, tool: Tool, cell: usize) -> Result<(), &'static st
             Ok(_) => Ok(()),
             Err(refusal) => Err(survey_refusal(&refusal)),
         },
+        Tool::Area => draw_area(city, [cell, cell]).map(|_| ()),
         Tool::Utility(kind) => city.place_utility(kind, x, y).map_err(utility_refusal),
         Tool::Service(kind) => city
             .place_service(kind, x, y)
@@ -388,17 +392,39 @@ pub fn build_road(city: &mut City, kind: RoadKind, cells: &[usize]) -> Result<()
     }
 }
 
-/// The cells between two corners that a zone would go on, and how many others there are.
-pub fn zone_area(city: &City, kind: Zoning, corners: [usize; 2]) -> (Vec<usize>, usize) {
+/// The cells between two corners that a tool for areas changes, and how many others there
+/// are. `None` for other tools.
+pub fn dragged(city: &City, tool: Tool, corners: [usize; 2]) -> Option<(Vec<usize>, usize)> {
+    let is_new: Box<dyn Fn(&usize) -> bool> = match tool {
+        Tool::Zone(kind) => Box::new(move |&cell| {
+            city.zones().cells()[cell] != Some(kind) && city.can_be_zoned(cell, kind)
+        }),
+        Tool::Area => {
+            let own = city.areas().at(corners[0]);
+            Box::new(move |&cell| own.is_none() || city.areas().at(cell) != own)
+        }
+        _ => return None,
+    };
     let width = city.world.terrain().grid.width;
     let [a, b] = corners.map(|cell| (cell % width, cell / width));
     let between = |a: usize, b: usize| -> RangeInclusive<usize> { a.min(b)..=a.max(b) };
     let rows = between(a.1, b.1);
     let cells = rows.flat_map(|y| between(a.0, b.0).map(move |x| y * width + x));
-    let is_new =
-        |cell: &usize| city.zones().cells()[*cell] != Some(kind) && city.can_be_zoned(*cell, kind);
     let (cells, others): (Vec<_>, Vec<_>) = cells.partition(is_new);
-    (cells, others.len())
+    Some((cells, others.len()))
+}
+
+/// The cells between two corners that a zone would go on, and how many others there are.
+pub fn zone_area(city: &City, kind: Zoning, corners: [usize; 2]) -> (Vec<usize>, usize) {
+    dragged(city, Tool::Zone(kind), corners).unwrap_or_default()
+}
+
+/// Adds land to the area where the player starts, or makes a new one.
+fn draw_area(city: &mut City, corners: [usize; 2]) -> Result<String, &'static str> {
+    let own = city.areas().at(corners[0]);
+    let (cells, _) = dragged(city, Tool::Area, corners).unwrap_or_default();
+    let number = city.draw_area(own, &cells).map_err(area::refusal)?;
+    Ok(area::drawn(city, number))
 }
 
 /// Zones what it can between two corners. Returns how many cells it did, and how many not.
@@ -438,6 +464,7 @@ pub fn drag(city: &mut City, spec: &ToolSpec, cells: [usize; 2]) -> Result<Strin
             }
             Ok(format!("Zoned {painted} cells. Skipped {skipped}."))
         }
+        Tool::Area => draw_area(city, cells),
         Tool::Inspect => Ok(String::new()),
         Tool::Toll => switch_toll(city, cells[1]).map(|it| switched(spec, it)),
         Tool::Roundabout => switch_roundabout(city, cells[1]).map(|it| switched(spec, it)),

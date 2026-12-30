@@ -329,6 +329,15 @@ fn road_color(kind: RoadKind) -> u32 {
     }
 }
 
+/// The color of a policy area, over the zones.
+pub fn area_paint(number: u32) -> Paint {
+    const COLORS: [u32; 8] = [
+        0xe0_4f8b, 0x2f_b7c4, 0xf0_a53a, 0x7a_5fd0, 0x9c_c23c, 0xd9_5b3f, 0x3f_74d9, 0xc9_4fc0,
+    ];
+    let at = number.saturating_sub(1) as usize % COLORS.len();
+    see_through(COLORS[at], 0.22)
+}
+
 /// The color of zoned land.
 pub fn zone_paint(zone: Zoning) -> Paint {
     let color = match zone {
