@@ -90,6 +90,14 @@ People choose between a car and other ways by how long the streets take, without
 
 With both put right, 40,000 people had 4,333 cars instead of 25,742, and slightly more trips ended. But jobs, prices and firms are tuned to the times that people expect now. In the city of 10,000 people, 1,225 had a job instead of 2,454. So this is not in the game yet. It needs those numbers to be tuned again.
 
+## Who serves whom
+
+Every ten ticks each building looks for the nearest fire station, police station, clinic and school with room left. Whenever one was full, the building asked all others again, with the way to each. With 40,000 people most are full, so many asked again and again. Now each way is looked up once, and full ones are not asked, as they have nothing to give later either. The results are the same: a test compares them with the old rule in 300 random towns.
+
+Needs for services take about 225 ms instead of 410 with 40,000 people.
+
+These two times, unlike all others above, are from the optimized build that players use. The tests' build, in which the others were measured, takes 10 to 30% longer for slow ticks.
+
 ## What is left
 
 The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes.
