@@ -157,3 +157,22 @@ fn saved_title_easement_and_nonrectangular_domain_geometry_are_respected() {
     let triangular = City::load(&serde_json::to_vec(&saved).unwrap()).unwrap();
     assert!(subdivision(&triangular, cell).contains("Only rectangular"));
 }
+
+#[test]
+fn vertical_street_gives_each_half_its_real_frontage() {
+    let mut city = City::starter().ok().unwrap();
+    assert_eq!(
+        city.paint_zone(&[(49.0, 33.0), (49.0, 34.0)], Zoning::Residential)
+            .unwrap(),
+        2
+    );
+    let at = 33 * city.world.terrain().grid.width + 49;
+    let text = subdivision(&city, at);
+    assert!(
+        text.contains("east–west")
+            && text.contains("Meets the area")
+            && text.contains("20.0 m live street frontage"),
+        "{text}"
+    );
+    assert!(text.contains("North lot") && text.contains("South lot"));
+}
