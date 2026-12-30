@@ -132,6 +132,10 @@ So with 10,000 people the longest tick is about at the goal of 150 ms. With 40,0
 
 When firms settle, every 250 ticks, some close, and what they ordered or were to send is cancelled. For each of them, all orders of the city were looked through again. Now that is done once for all firms that closed. The longest tick with 40,000 people takes about 740 ms instead of 1,130 in the optimized build, and nothing else changes: both builds save the same city after 300 ticks.
 
+## One plan for the water
+
+Utilities are rated with a plan of where water flows, and later in the same tick water flows by a plan of its own. Both are the same unless something changed in between. So the first one is kept until water flows, with all that it depends on: buildings, plants, roads, dirty ground, drought and groundwater. If any of that is different then, there is a new plan. Water supply takes 18 ms instead of 70 with 40,000 people, and a round about 290 instead of 340. Both builds save the same city.
+
 ## What is left
 
 The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes. Since then they do so in smaller parts, see [Smaller groups](#smaller-groups).

@@ -354,6 +354,38 @@ mod tests {
     }
 
     #[test]
+    fn water_flows_as_planned_or_as_a_new_plan_says() {
+        let mut city = City::living().ok().unwrap();
+        let (mut known, mut new) = (0, 0);
+        for _ in 0..12 * TICKS_PER_ROUND {
+            let tick = city.tick + 1;
+            for System { name, when, run } in City::SYSTEMS {
+                if !when.is_at(tick) {
+                    continue;
+                }
+                if *name == "water supply" {
+                    let consumers = city.consumers();
+                    let mut copy = city.clone();
+                    if let Some(plan) = copy.known_water_plan(&consumers) {
+                        assert_eq!(plan, copy.plan_water(&consumers));
+                        known += 1;
+                    } else {
+                        new += 1;
+                    }
+                    // Whatever plants have now, an old plan does not count.
+                    assert!(copy.water_plan.is_none());
+                    let mut other = city.clone();
+                    let mut fewer = consumers.clone();
+                    fewer.pop();
+                    assert_eq!(other.known_water_plan(&fewer), None);
+                }
+                run(&mut city, tick).unwrap();
+            }
+        }
+        assert!(known >= 8, "{known} known, {new} new");
+    }
+
+    #[test]
     fn long_work_of_a_month_is_not_all_in_one_tick() {
         let of = |name| City::SYSTEMS.iter().find(|it| it.name == name).unwrap();
         for name in ["births and deaths", "illness and attendance"] {
