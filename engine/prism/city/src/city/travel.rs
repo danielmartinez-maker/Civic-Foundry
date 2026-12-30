@@ -3,7 +3,6 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use prism_domain::travel::SavedTravel;
-use prism_world::js_math::clamp01;
 
 use super::{City, Streets, sites};
 use crate::coverage::schooling;
@@ -180,25 +179,41 @@ impl City {
             }
         }
         // Nobody is in two places: those who are still in a car from last time stay out.
+        // Workers leave as whole people, so that no car has a part of somebody in it. How many
+        // pupils go to school is a share.
         let width = self.world.terrain().grid.width;
-        let mut on_road: HashMap<&str, f64> = HashMap::new();
+        let mut on_road: HashMap<&str, HashMap<&str, f64>> = HashMap::new();
         for trip in self.traffic.trips() {
-            *on_road.entry(&trip.origin).or_default() += trip.weight;
+            let to = on_road.entry(&trip.origin).or_default();
+            *to.entry(&trip.destination).or_default() += trip.weight;
         }
-        let mut there = BTreeMap::new();
+        let mut away: HashMap<&str, f64> = HashMap::new();
+        for trip in self.traffic.trips() {
+            *away.entry(&trip.origin).or_default() += trip.weight;
+        }
+        // How many of each home could still go to work or school.
+        let mut there = HashMap::new();
         for home in homes.values_mut() {
             let name = Address::new(home.cell, width).building_id();
-            let away = on_road.get(name.as_str()).copied().unwrap_or(0.0);
-            let share = if home.people > 0.0 {
-                clamp01(1.0 - away / home.people)
-            } else {
-                0.0
-            };
-            home.people *= share;
-            there.insert(home.cell, share);
+            let away = away.get(name.as_str()).copied().unwrap_or(0.0);
+            home.people = f64::max(0.0, home.people - away);
+            there.insert(home.cell, (on_road.get(name.as_str()), home.people));
         }
+        // Takes those who go somewhere now, of all who go there.
+        let mut take = |home: usize, at: usize, all: f64, are_whole: bool| {
+            let Some((on_road, there)) = there.get_mut(&home) else {
+                return 0.0;
+            };
+            let name = Address::new(at, width).building_id();
+            let on_way = on_road.and_then(|to| to.get(name.as_str()));
+            let people = all - on_way.copied().unwrap_or(0.0);
+            let people = people.min(*there).max(0.0);
+            let people = if are_whole { people.round() } else { people };
+            *there = f64::max(0.0, *there - people);
+            people
+        };
         for ((cell, at), people) in work {
-            let people = people * there[&cell];
+            let people = take(cell, at, people, true);
             if let Some(home) = homes.get_mut(&cell)
                 && people > 0.0
             {
@@ -206,7 +221,7 @@ impl City {
             }
         }
         for (cell, school, pupils) in self.school_runs(sites) {
-            let pupils = pupils * there.get(&cell).copied().unwrap_or(0.0);
+            let pupils = take(cell, school, pupils, false);
             if let Some(home) = homes.get_mut(&cell)
                 && pupils > 0.0
             {
@@ -349,6 +364,33 @@ mod tests {
         let on_road: f64 = city.traffic().trips().map(|it| it.weight).sum();
         assert!(on_road > 0.0);
         assert!(on_road <= city.population(), "{on_road} are on the road");
+    }
+
+    #[test]
+    fn whole_people_leave_and_not_those_who_are_on_their_way_there() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..500 {
+            city.step().unwrap();
+        }
+        let width = city.world.terrain().grid.width;
+        let name = |cell| Address::new(cell, width).building_id();
+        let mut on_way: BTreeMap<(String, String), f64> = BTreeMap::new();
+        for trip in city.traffic.trips() {
+            let ends = (trip.origin.clone(), trip.destination.clone());
+            *on_way.entry(ends).or_default() += trip.weight;
+        }
+        assert!(!on_way.is_empty());
+        let all: BTreeMap<_, _> = homes(&city).into_iter().map(|it| (it.cell, it)).collect();
+        let sites = sites(&city.buildings, width);
+        for home in (0..10).flat_map(|group| city.leaving_homes(Leaving::Homes(group), &sites)) {
+            for &(at, people) in &home.work {
+                assert_eq!(people, people.round(), "a part of somebody leaves");
+                let work = all[&home.cell].work.iter().find(|it| it.0 == at).unwrap().1;
+                let ends = (name(home.cell), name(at));
+                let on_way = on_way.get(&ends).copied().unwrap_or(0.0);
+                assert!(people + on_way <= work + 0.5, "{people} {on_way} {work}");
+            }
+        }
     }
 
     #[test]

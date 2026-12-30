@@ -16,7 +16,7 @@ The benchmarks play a city of 40,000 people for its first months, when all firms
 - `city/src/flow.rs` looks backwards from the sink, stops at the source, and goes on where a pipe became full. A test compares it with a simple search on 300 random networks.
 - `city/src/economy/labor.rs` lists only homes where somebody has no work at the start.
 
-Only the first of these changes what happens in a city, and only where streets are jammed. The recorded futures are unchanged, as their cities have no such jams.
+Only the first of these changes what happens in a city, and only where streets are jammed. It leaves the recorded futures as they were, as their cities have no such jams.
 
 ## Measurements
 
@@ -30,6 +30,23 @@ The city above for 110 ticks, native, on a shared four-core cloud machine. Two r
 | Needs for services, mean | 74 and 86 ms       | 49 and 48 ms       |
 | Economy, slowest         | 1,045 and 1,260 ms | 116 and 115 ms     |
 | Water supply, slowest    | 276 and 360 ms     | 88 and 88 ms       |
+
+## Whole people
+
+Those who are still in a car do not leave home again. Until now everyone in their building stayed out in part for that: where three of four workers were on the road, a quarter of each of the four set off, in cars of their own. So 48,000 cars had only 29,000 people in them.
+
+Now those who are on the way to a workplace are taken off those who work there, and the others leave as whole people (`City::leaving_homes` in `city/src/city/travel.rs`). Pupils stay shares, as attendance is one.
+
+|                                                  | Before | After  |
+| ------------------------------------------------ | ------ | ------ |
+| 40,000 people, 400 ticks later: cars             | 56,202 | 45,308 |
+| The same: people in them                         | 31,308 | 29,468 |
+| The same: mean time for journeys                 | 200 ms | 144 ms |
+| 10,000 people, 2,500 ticks later: cars           | 16,889 | 11,924 |
+| The same: people with work at a firm or the city | 1,691  | 1,934  |
+| The same: average quality of journeys            | 0.233  | 0.249  |
+
+One run each, both versions at the same time. This changes how cities develop, so `futures.txt` was recorded again.
 
 ## What is left
 
