@@ -1,6 +1,7 @@
 //! Cars on their way.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Arc, OnceLock};
 
 use prism_domain::cadastre::id_order::compare_ids;
 use prism_domain::compat::city_save::{
@@ -226,6 +227,17 @@ impl Surroundings<'_> {
     }
 }
 
+/// The carriageway and the weight of each vehicle, in their order. Many ask for them in the
+/// same tick. Every change of vehicles forgets them, and copies need not be alike in having them.
+#[derive(Clone, Debug, Default)]
+struct Ways(OnceLock<Arc<[(usize, f64)]>>);
+
+impl PartialEq for Ways {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
 /// Positions in the network are those of the one that `repair` saw last.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Traffic {
@@ -240,6 +252,7 @@ pub struct Traffic {
     epoch: u64,
     /// One per carriageway.
     streets: Vec<Congestion>,
+    ways: Ways,
 }
 
 impl Traffic {
@@ -256,6 +269,7 @@ impl Traffic {
             failed: whole(saved.failed_trips),
             epoch: whole(saved.congestion_epoch),
             streets: Vec::new(),
+            ways: Ways::default(),
         };
         let mut names = HashSet::new();
         for saved in saved.vehicles {
@@ -297,6 +311,7 @@ impl Traffic {
         route: &[usize],
         tick: u64,
     ) -> Result<(), TripRefusal> {
+        self.ways = Ways::default();
         // Also if it is not a number, unlike the game.
         if trip.weight.is_nan() || trip.weight <= 0.0 {
             return Ok(());
@@ -355,6 +370,7 @@ impl Traffic {
         tick: u64,
         around: &Surroundings,
     ) -> f64 {
+        self.ways = Ways::default();
         self.fail_lost(junctions, tick);
         for vehicle in &mut self.vehicles {
             if vehicle.is_queued {
@@ -485,6 +501,7 @@ impl Traffic {
 
     /// Works out how full streets are. `loads` is as in `Surroundings`, or empty.
     pub fn refresh(&mut self, network: &Network, loads: &[f64]) {
+        self.ways = Ways::default();
         let mut weights = vec![0.0; network.carriageways().len()];
         for vehicle in &self.vehicles {
             weights[vehicle.way(network)] += vehicle.trip.weight;
@@ -556,6 +573,7 @@ impl Traffic {
     /// tick, and all would choose the same streets. `look` counts the times that some did.
     /// Afterwards the planner knows where all cars go.
     pub(crate) fn divert(&mut self, planner: &mut Planner, network: &Network, look: u64) {
+        self.ways = Ways::default();
         let looks = |vehicle: &Vehicle| {
             !vehicle.is_queued && (vehicle.number() + look).is_multiple_of(LOOKS_PER_TURN)
         };
@@ -587,6 +605,7 @@ impl Traffic {
         others: Vec<f64>,
         tick: u64,
     ) {
+        self.ways = Ways::default();
         let is_gone = |&cell: &usize| network.junction_at(cell).is_none();
         let mut stranded = Vec::new();
         for (index, vehicle) in self.vehicles.iter_mut().enumerate() {
@@ -687,6 +706,7 @@ impl Traffic {
     /// Keeps what was measured on streets when their numbers change. `before` has the ends
     /// of each until now. New streets are empty.
     pub(crate) fn follow_streets(&mut self, before: &[[usize; 2]], network: &Network) {
+        self.ways = Ways::default();
         let known: HashMap<_, _> = before.iter().zip(&self.streets).collect();
         let ways = 0..network.carriageways().len();
         let streets = ways.map(|way| {
@@ -702,17 +722,20 @@ impl Traffic {
     }
 
     /// Which carriageway each car and truck is on, and for how many it stands.
-    pub(crate) fn on_the_road<'a>(
-        &'a self,
-        network: &'a Network,
-    ) -> impl Iterator<Item = (usize, f64)> + 'a {
-        let vehicles = self.vehicles.iter();
-        vehicles.map(|it| (it.way(network), it.trip.weight))
+    pub(crate) fn on_the_road(&self, network: &Network) -> impl Iterator<Item = (usize, f64)> {
+        let find = || {
+            let vehicles = self.vehicles.iter();
+            vehicles
+                .map(|it| (it.way(network), it.trip.weight))
+                .collect()
+        };
+        self.ways.0.get_or_init(find).iter().copied()
     }
 
     /// Makes each vehicle stand for so many times more.
     #[cfg(test)]
     pub(crate) fn jam(&mut self, times: f64) {
+        self.ways = Ways::default();
         for vehicle in &mut self.vehicles {
             vehicle.trip.weight *= times;
         }

@@ -385,6 +385,42 @@ mod tests {
     }
 
     #[test]
+    fn the_known_cars_on_the_road_are_those_of_now() {
+        let mut city = City::living().ok().unwrap();
+        // Copies share what is known, but whoever is loaded has to look.
+        let check = |city: &City| {
+            let on_road = |city: &City| {
+                let traffic = &city.traffic;
+                traffic.on_the_road(&city.network).collect::<Vec<_>>()
+            };
+            let known = on_road(city);
+            let saved = city.traffic.saved(&city.network);
+            let fresh = Traffic::load(saved, &city.network).unwrap();
+            assert!(known == fresh.on_the_road(&city.network).collect::<Vec<_>>());
+            known.len()
+        };
+        let mut most = 0;
+        for _ in 0..300 {
+            most = most.max(check(&city));
+            city.step().unwrap();
+        }
+        assert!(most > 20, "{most}");
+        // Without a street, others have other numbers.
+        let streets = city.roads.cells().iter().enumerate();
+        let streets: Vec<_> = streets.filter(|it| it.1.is_some()).map(|it| it.0).collect();
+        let before = city.network.clone();
+        let gone = streets
+            .iter()
+            .take(40)
+            .filter(|&&it| city.clear(it).is_ok());
+        assert!(gone.count() > 0);
+        assert!(check(&city) > 0);
+        city.step().unwrap();
+        assert!(city.network != before);
+        check(&city);
+    }
+
+    #[test]
     fn nobody_leaves_home_who_is_still_on_the_road() {
         let mut city = City::living().ok().unwrap();
         for _ in 0..3_000 {

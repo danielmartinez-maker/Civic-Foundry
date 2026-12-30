@@ -136,6 +136,10 @@ When firms settle, every 250 ticks, some close, and what they ordered or were to
 
 Utilities are rated with a plan of where water flows, and later in the same tick water flows by a plan of its own. Both are the same unless something changed in between. So the first one is kept until water flows, with all that it depends on: buildings, plants, roads, dirty ground, drought and groundwater. If any of that is different then, there is a new plan. Water supply takes 18 ms instead of 70 with 40,000 people, and a round about 290 instead of 340. Both builds save the same city.
 
+## Cars and pipes are read faster
+
+Opinions and protests of a month ask many times which cars are on which street. That list is now kept until a vehicle changes, so an end of a month takes about 20 to 30 ms less with 40,000 people. The search for ways through pipes and lines reads what it needs from one place in memory, about 15 ms less in a round. Both builds save the same city.
+
 ## What is left
 
 The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes. Since then they do so in smaller parts, see [Smaller groups](#smaller-groups).
