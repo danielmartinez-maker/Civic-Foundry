@@ -41,6 +41,7 @@ use crate::groundwater::SavedGroundwater;
 use crate::hearings::SavedHearings;
 use crate::heating::SavedHeating;
 use crate::heritage::SavedHeritage;
+use crate::home_prices::SavedHomePrices;
 use crate::hotels::SavedHotels;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
 use crate::inspections::SavedInspections;
@@ -522,6 +523,9 @@ pub struct SavedCity {
     /// Absent until schools are measured for the first time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub school_runs: Option<Vec<SavedSchoolRun>>,
+    /// Absent in saves from before homes kept their prices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_prices: Option<SavedHomePrices>,
     /// Absent if all power stations and water plants are as good as new.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub utility_condition: Option<Vec<SavedUtilityCondition>>,
@@ -1826,6 +1830,7 @@ pub struct ImportedCity {
     pub mods: Vec<ModFile>,
     pub funerals: Option<SavedFunerals>,
     pub school_runs: Option<Vec<SavedSchoolRun>>,
+    pub home_prices: Option<SavedHomePrices>,
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
     /// Both by building, from when they were last measured.
@@ -2183,6 +2188,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         mods: save.mods,
         funerals: save.funerals,
         school_runs: save.school_runs,
+        home_prices: save.home_prices,
         services,
         needs: save.service_cached.demand.per_building,
         access: save.service_cached.access_by_building,

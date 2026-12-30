@@ -114,10 +114,10 @@ mod tests {
         }
     }
 
-    /// Goes to just after the end of the month.
+    /// Goes to when people have moved after the end of the month.
     fn end_month(city: &mut City) {
         let month = city.tick - city.tick % 50 + 50;
-        step_to(city, month);
+        step_to(city, month + 6);
     }
 
     #[test]
@@ -150,7 +150,8 @@ mod tests {
         assert_eq!(city.sheltered(), 20.0);
         end_month(&mut city);
         let homeless = city.households().homeless();
-        assert!((homeless - 20.0).abs() < 1.5, "{homeless}");
+        // Households stay together, and have up to six people.
+        assert!(homeless <= 20.0 && homeless > 14.0, "{homeless}");
         // They leave when the shelter goes away.
         city.tear_down(cell).unwrap();
         end_month(&mut city);

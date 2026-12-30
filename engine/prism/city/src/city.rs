@@ -76,7 +76,7 @@ use crate::groundwater::{Groundwater, InvalidGroundwater};
 use crate::hearings::{Hearings, InvalidHearings};
 use crate::heating::{HeatPass, Heating, InvalidHeating};
 use crate::heritage::{Heritage, HeritageAccess, InvalidHeritage};
-use crate::homes::{Address, Band, LivingQuality, Market, MinimumWage, Quote, Room};
+use crate::homes::{Address, Band, InvalidMarket, LivingQuality, Market, MinimumWage, Quote, Room};
 use crate::hotels::{HotelKind, Hotels, InvalidHotels, spending};
 use crate::households::{HouseholdMonth, Households, InvalidHouseholds};
 use crate::inspections::{Inspections, InvalidInspections};
@@ -492,6 +492,8 @@ pub enum CityError {
     UnknownBuilding(String) = 94,
     /// Pupils from where nobody lives, or to where no school is.
     SchoolRuns = 95,
+    /// Prices of homes that are not there, or that are no prices.
+    HomePrices = 96,
 }
 
 impl From<P2AError> for CityError {
@@ -767,6 +769,12 @@ impl From<InvalidCarbon> for CityError {
 impl From<InvalidHeating> for CityError {
     fn from(_: InvalidHeating) -> Self {
         Self::Heating
+    }
+}
+
+impl From<InvalidMarket> for CityError {
+    fn from(_: InvalidMarket) -> Self {
+        Self::HomePrices
     }
 }
 
@@ -1856,7 +1864,21 @@ impl City {
         if !city.has_known_owners() {
             return Err(CityError::Property);
         }
-        city.look_around();
+        let prices = saved.home_prices.as_ref();
+        let market = prices.map(|it| {
+            let home_at = |cell| {
+                let building = city.buildings.on_lots().get(&cell);
+                let definition = building.map(|it| it.definition);
+                definition.filter(|it| it.has_homes())
+            };
+            Market::load(it, city.world.terrain().grid, home_at, |cell| {
+                city.public_homes.is_at(cell)
+            })
+        });
+        match market.transpose()? {
+            Some(market) => city.recall_prices(market),
+            None => city.look_around(),
+        }
         if !has_ledger {
             // Everyone gets an account.
             city.run_property_month(tick);
@@ -2898,7 +2920,8 @@ impl City {
     }
 
     /// What the city does every fifty ticks: collects taxes, pays its bills, finds out
-    /// what is missing, and lets people come, leave and move.
+    /// what is missing, and how many people want to come or leave. Homes cost what they did
+    /// when they were priced last.
     /// Who has power and water was found out before, for the services of the same tick.
     pub fn run_city_round(&mut self, tick: u64, input: &CityInput) {
         self.tick = tick;
@@ -2918,9 +2941,6 @@ impl City {
         });
         self.conditions.revenue = self.taxes.revenue(buildings);
 
-        self.hear_of_districts();
-        self.price_homes(input.person_accessibility);
-        self.settle_residents(Moves::IfNeeded);
         let affordability = self.residents.affordability(&self.households, &self.market);
         let employment = *self.economy.employment();
         self.conditions.demand = demand(&DemandInput {
@@ -3027,9 +3047,15 @@ impl City {
             water_price: self.price_appeal(),
         };
         self.grow(appeal.attractiveness());
-        self.price_homes(input.person_accessibility);
+    }
+
+    /// Works out what homes cost, and lets people come and move who want to.
+    fn run_moves(&mut self, tick: u64, person_accessibility: f64) {
+        self.tick = tick;
+        self.hear_of_districts();
+        self.price_homes(person_accessibility);
         self.settle_residents(Moves::Free);
-        self.review_homes(input.person_accessibility);
+        self.review_homes(person_accessibility);
     }
 
     /// Lets people come, go and move, as many as `grow` and `moves` say.

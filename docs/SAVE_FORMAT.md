@@ -206,6 +206,8 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 
 **Who goes to which school.** The optional `schoolRuns` has the pupils of each home who go to the same school, as they were when services were measured: `x` and `y` of the home, `schoolX` and `schoolY`, and `pupils`. Without it, that is found anew. Homes without a building, schools that are not there, a pair that is there twice, and a number of pupils that is not positive make a save invalid. See [Smaller groups](PRF03_GROWN_CITIES.md#smaller-groups).
 
+**What homes cost.** The optional `homePrices` has the prices of homes from when they were worked out last: the `interestRate`, the `help` with rents (`none`, `half` or `full`), what the minimum wage adds (`raise`), what families get `forChild`, three `wages` compared to usual, and `buildings` with `x`, `y`, the `rent` that the landlord asks for, `mostRent` if the city has a limit, and `access`, `services`, `neighborhood` and `utilities`. Without it, homes get new prices after loading, as before. Buildings without homes or that are there twice, and wrong numbers make a save invalid. See [Moves after the end of a month](PRF03_GROWN_CITIES.md#moves-after-the-end-of-a-month).
+
 **Funerals.** The optional `funerals` has cemeteries and crematoriums, and those who wait for a funeral. See [Cemeteries and hearses](CIV06_FUNERALS.md).
 
 **Prices and household books.** The optional `economy.markets` has prices and wages compared to usual, and the optional `residents.books` the accounts of households and those they deal with. See [Prices, wages and the money of households](ECO08_PRICES.md).
