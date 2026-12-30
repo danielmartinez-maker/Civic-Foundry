@@ -47,17 +47,19 @@ New packages use collision-free IDs from the current register maxima (KRN→05, 
 
 Dependency order is strict for Phases 1–4 (identity → journal/scheduler → performance → agents); Phases 5–11 depend on 4 and may reorder among themselves if claims and file overlap allow, except 6 before 10 (fields before district policies that read them) and 9 after 4 (ledger needs household agents).
 
+**State (2026-12-30): all twelve phases are built and merged.** A ticked step does not mean that it was built as written: each phase says below what changed and why. One goal is not met, no tick over 150 ms in a city of 40,000 people.
+
 ### Phase 1 — KRN-05: Typed identity and single authorities
 
 **Goal:** Every entity has one typed, generational ID and one store; buildings and land each have one authority; no string identity remains in authoritative state.
 
 **Files:** `city/src/kernel/` (new: `id.rs`, `store.rs`), `city/src/buildings.rs`, `city/src/lots.rs`, `domain/src/cadastre/`, `domain/src/compat/city_save.rs`, `docs/adr/0008-kernel-authority.md` (new), `docs/ARCHITECTURE.md` (rewrite TS sections), roadmap register.
 
-- [ ] **Step 1: Failing tests** — `demolished_and_rebuilt_building_gets_a_new_identity`, `stale_building_id_resolves_to_none`, `lot_and_standing_building_are_the_same_entity`, `parcel_is_the_only_land_identity`, `save_round_trip_preserves_ids_and_generations`, `format_1_save_loads_with_identical_city` (aggregate conservation: population, money, placements).
-- [ ] **Step 2:** Run; expect compile failures on missing kernel types.
-- [ ] **Step 3: Implement** stores + IDs; migrate buildings, parcels, firms, transit, services, utilities, vehicles, trips; delete string IDs, `lot_id` text, `localeCompare` ordering, `Number` wrapper; single `Building` and parcel entities; save sections per store behind format-1-compatible optional fields where possible, else name the bump rule and reserve.
-- [ ] **Step 4:** Full gate; `futures.txt` unchanged or re-recorded with `PRISM_TEXTS` diff proving only identity representation changed.
-- [ ] **Step 5:** Docs + ADR 0008 + roadmap reconciliation (ENG superseded, KRN-02 scope, V1–V8 claim resolved). Commit.
+- [x] **Step 1: Failing tests** — `demolished_and_rebuilt_building_gets_a_new_identity`, `stale_building_id_resolves_to_none`, `lot_and_standing_building_are_the_same_entity`, `parcel_is_the_only_land_identity`, `save_round_trip_preserves_ids_and_generations`, `format_1_save_loads_with_identical_city` (aggregate conservation: population, money, placements).
+- [x] **Step 2:** Run; expect compile failures on missing kernel types.
+- [x] **Step 3: Implement** stores + IDs; migrate buildings, parcels, firms, transit, services, utilities, vehicles, trips; delete string IDs, `lot_id` text, `localeCompare` ordering, `Number` wrapper; single `Building` and parcel entities; save sections per store behind format-1-compatible optional fields where possible, else name the bump rule and reserve.
+- [x] **Step 4:** Full gate; `futures.txt` unchanged or re-recorded with `PRISM_TEXTS` diff proving only identity representation changed.
+- [x] **Step 5:** Docs + ADR 0008 + roadmap reconciliation (ENG superseded, KRN-02 scope, V1–V8 claim resolved). Commit.
 
 **Acceptance:** Review Focus 1 and 7; zero `id: String` in authoritative city/domain state (grep-proven in PR); benchmark fixture not regressed.
 
@@ -69,11 +71,11 @@ Dependency order is strict for Phases 1–4 (identity → journal/scheduler → 
 
 **Goal:** `step()` becomes a declared-access phase scheduler; every player edit is a journaled command; sessions replay byte-identically; undo is journal truncation.
 
-- [ ] **Step 1: Failing tests** — `scheduler_orders_systems_by_declared_dependencies`, `dependency_cycle_is_refused_at_startup`, `replayed_session_matches_played_session_byte_for_byte`, `flipped_command_is_detected_at_first_differing_tick`, `undo_truncates_journal_and_restores_prior_state`, `phase_error_aborts_to_last_committed_boundary`.
-- [ ] **Step 2:** Run; expect failures (no scheduler/journal types).
-- [ ] **Step 3: Implement** system registry (name, cadence, read/write sets, phase), explicit snapshot reads replacing stale-report folklore, transactional phase commit, `Command` enum covering every player edit, journal in save with checkpoint compaction, replay tool extending `game/examples/replay_audit.rs`.
-- [ ] **Step 4:** Gate; futures unchanged (scheduling must be semantics-preserving; any change is a bug or a deliberate, documented reorder with re-record).
-- [ ] **Step 5:** Docs (`SIMULATION.md` rewrite), MOD-03 remainder closed. Commit.
+- [x] **Step 1: Failing tests** — `scheduler_orders_systems_by_declared_dependencies`, `dependency_cycle_is_refused_at_startup`, `replayed_session_matches_played_session_byte_for_byte`, `flipped_command_is_detected_at_first_differing_tick`, `undo_truncates_journal_and_restores_prior_state`, `phase_error_aborts_to_last_committed_boundary`.
+- [x] **Step 2:** Run; expect failures (no scheduler/journal types).
+- [x] **Step 3: Implement** system registry (name, cadence, read/write sets, phase), explicit snapshot reads replacing stale-report folklore, transactional phase commit, `Command` enum covering every player edit, journal in save with checkpoint compaction, replay tool extending `game/examples/replay_audit.rs`.
+- [x] **Step 4:** Gate; futures unchanged (scheduling must be semantics-preserving; any change is a bug or a deliberate, documented reorder with re-record).
+- [x] **Step 5:** Docs (`SIMULATION.md` rewrite), MOD-03 remainder closed. Commit.
 
 **Acceptance:** Review Focus 2 and 7; every `step()` call site is a registered system; no system reads undeclared state (enforced by view types, not convention).
 
@@ -83,11 +85,11 @@ Dependency order is strict for Phases 1–4 (identity → journal/scheduler → 
 
 **Goal:** No tick spikes: month/round work amortizes across ticks; pathfinding is cached and budgeted; disjoint systems run in parallel with worker-count-independent results; CI enforces budgets.
 
-- [ ] **Step 1: Failing tests** — `month_work_completes_before_month_end_without_spike_ticks`, `amortized_and_atomic_months_produce_identical_saves`, `path_cache_hit_matches_fresh_search`, `network_edit_invalidates_only_affected_paths`, `one_worker_and_many_workers_produce_identical_saves`, `benchmark_fixture_within_budget` (CI).
-- [ ] **Step 2:** Run; expect failures.
-- [ ] **Step 3: Implement** amortized cadence in scheduler (budget + deadline + persisted cursor), pathfinding service with cache/invalidation/request budget, deterministic partitioned reductions, parallel execution of disjoint-write systems, benchmark fixtures at 10k/40k/100k with CI thresholds, `PERFORMANCE_BUDGETS.md` rewritten to describe the real gate.
-- [ ] **Step 4:** Gate; futures unchanged.
-- [ ] **Step 5:** Docs; PRF-03/PRF-04 remainders closed or reconciled. Commit.
+- [x] **Step 1: Failing tests** — `month_work_completes_before_month_end_without_spike_ticks`, `amortized_and_atomic_months_produce_identical_saves`, `path_cache_hit_matches_fresh_search`, `network_edit_invalidates_only_affected_paths`, `one_worker_and_many_workers_produce_identical_saves`, `benchmark_fixture_within_budget` (CI).
+- [x] **Step 2:** Run; expect failures.
+- [x] **Step 3: Implement** amortized cadence in scheduler (budget + deadline + persisted cursor), pathfinding service with cache/invalidation/request budget, deterministic partitioned reductions, parallel execution of disjoint-write systems, benchmark fixtures at 10k/40k/100k with CI thresholds, `PERFORMANCE_BUDGETS.md` rewritten to describe the real gate.
+- [x] **Step 4:** Gate; futures unchanged.
+- [x] **Step 5:** Docs; PRF-03/PRF-04 remainders closed or reconciled. Commit.
 
 **Acceptance:** Review Focus 3 (40k month, no tick >150 ms native; speed 4 achieved); 10k fixture month spike <150 ms; perf gate red on deliberate regression (proven in PR).
 
@@ -270,11 +272,11 @@ The phase comes in slices:
 
 **Goal:** The overhaul is observable and the docs describe the game that exists.
 
-- [ ] **Step 1: Failing tests** — `invariant_checker_catches_planted_conservation_violation`, `field_inspector_explains_land_value_at_a_parcel`, `agent_inspector_traces_a_household_month`, `docs_name_no_retired_typescript_systems` (policy check).
-- [ ] **Step 2:** Run; expect failures.
-- [ ] **Step 3: Implement** invariant checker (people/money/goods/capacity conservation) runnable in tests and debug builds, field/agent inspectors, property-test harness decision executed, `ARCHITECTURE.md`/`SIMULATION.md` final rewrite, roadmap §4 boilerplate replaced for touched prefixes.
-- [ ] **Step 4:** Gate (`npm run verify:full`).
-- [ ] **Step 5:** Docs; closeout evidence. Commit.
+- [x] **Step 1: Failing tests** — `invariant_checker_catches_planted_conservation_violation`, `field_inspector_explains_land_value_at_a_parcel`, `agent_inspector_traces_a_household_month`, `docs_name_no_retired_typescript_systems` (policy check).
+- [x] **Step 2:** Run; expect failures.
+- [x] **Step 3: Implement** invariant checker (people/money/goods/capacity conservation) runnable in tests and debug builds, field/agent inspectors, property-test harness decision executed, `ARCHITECTURE.md`/`SIMULATION.md` final rewrite, roadmap §4 boilerplate replaced for touched prefixes.
+- [x] **Step 4:** Gate (`npm run verify:full`).
+- [x] **Step 5:** Docs; closeout evidence. Commit.
 
 **Acceptance:** A new agent can read `ARCHITECTURE.md` and correctly predict where a rule lives; planted invariant violations are caught by name.
 
