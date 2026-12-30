@@ -12,7 +12,10 @@ fn restoring_the_bus_carries_real_people_and_preserves_the_result_on_reload() {
     let mut city = start();
     assert_eq!(city.tick, 0);
     assert_eq!(city.market_street_status(), Some(CharterStatus::Open));
-    assert_eq!(city.save_file().unwrap(), start().save_file().unwrap());
+    assert!(
+        city.save_file().unwrap() == start().save_file().unwrap(),
+        "the opening state must be reproducible"
+    );
     let line = *city.transit().lines().keys().next().unwrap();
     assert!(!city.transit().lines()[&line].is_enabled);
     assert_eq!(
@@ -48,7 +51,10 @@ fn restoring_the_bus_carries_real_people_and_preserves_the_result_on_reload() {
         city.market_street_status(),
         Some(CharterStatus::Won(city.tick))
     );
-    assert_eq!(city.save_file().unwrap(), resumed.save_file().unwrap());
+    assert!(
+        city.save_file().unwrap() == resumed.save_file().unwrap(),
+        "reloading mid-trip changed the future save"
+    );
     let won = city.market_street_status();
     city.set_line_service(
         line,
