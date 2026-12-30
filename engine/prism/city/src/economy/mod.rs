@@ -458,6 +458,35 @@ impl Economy {
         (firm.trade, firm.stocks) = (trade, Default::default());
     }
 
+    /// All goods in stock and on trucks of firms, less what came from the region and plus what
+    /// went there, in units. Only the work of firms and decay change it.
+    pub(crate) fn goods_accounted(&self) -> f64 {
+        let stocks = self.firms.values().flat_map(|it| &it.stocks.0).flatten();
+        let stocks = stocks.fold(0.0, |sum, it| sum + it.on_hand);
+        let sent = self.trucks.list().iter().map(|it| &it.shipment);
+        let sent = sent.filter(|it| it.from.firm().is_some());
+        let sent = sent.fold(0.0, |sum, it| sum + it.quantity);
+        stocks + sent - self.totals.imports + self.totals.exports
+    }
+
+    /// What all accounts add up to, in cents.
+    pub(crate) fn money(&self) -> i64 {
+        let accounts = self.firms.values().filter_map(|it| it.account.as_ref());
+        accounts::sum(&self.ledger.balances) + accounts.map(|it| it.cash).sum::<i64>()
+    }
+
+    pub(crate) fn are_shipments_right(&self) -> bool {
+        self.are_shipments_consistent(&self.saved_cargo())
+    }
+
+    /// Goods that come from nowhere.
+    #[cfg(test)]
+    pub(crate) fn plant_goods(&mut self, units: f64) {
+        let mut stocks = self.firms.values_mut().flat_map(|it| &mut it.stocks.0);
+        let stock = stocks.find_map(Option::as_mut).unwrap();
+        stock.on_hand += units;
+    }
+
     /// What firms deal in here.
     pub fn goods(&self) -> &Goods {
         self.definitions.goods()
@@ -599,6 +628,11 @@ impl Economy {
         junctions: &Junctions,
     ) {
         self.trucks.divert(planner, network, junctions);
+    }
+
+    /// Whether goods are made, sold and spoiled in this tick, and not only moved.
+    pub(crate) fn changes_goods(tick: u64) -> bool {
+        tick.is_multiple_of(TICKS_PER_SHIFT)
     }
 
     /// Whether it matters in this tick what single firms find where they are.
@@ -1019,6 +1053,12 @@ impl Economy {
         let width = self.grid.width;
         let is_there = around.buildings.on_lots().contains_key(&firm.cell);
         is_there.then_some((firm.cell % width, firm.cell / width))
+    }
+
+    /// Whether the firm with this number has workers.
+    pub(crate) fn is_open(&self, number: u64) -> bool {
+        let firm = self.firms.get(&Number(number));
+        firm.is_some_and(Firm::is_open)
     }
 
     /// Whether a firm with this number is or was there.

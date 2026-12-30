@@ -17,6 +17,7 @@ Start with **[Civic Foundry Wiki Home](wiki/Home.md)** for a structured overview
 - [Save Format](SAVE_FORMAT.md) — persistence and migration authority, including [when the save format may go up](SAVE_FORMAT.md#when-the-save-format-may-go-up).
 - [Simulation](SIMULATION.md) — simulation-system behavior and contracts.
 - [Testing](TESTING.md) — verification strategy and test gates.
+- [Invariants and explanations](ANA07_INVARIANTS.md) — what must hold in every city, and how the Inspector explains prices and households.
 - [Test Matrix](TEST_MATRIX.md) — local commands and CI ownership.
 - [Engineering Standards](ENGINEERING_STANDARDS.md) — repository engineering rules.
 - [Prism in Rust](PRISM_RUST.md) — the game that players run, where each system is, and how it is tested.

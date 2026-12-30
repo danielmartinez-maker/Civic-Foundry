@@ -113,6 +113,21 @@ def check_businesses(game, save: dict) -> None:
     inspector = page.locator("#inspector-content")
     for text in (firm["id"], "Firm jobs:", "Cash health:", "Inventory"):
         expect(inspector).to_contain_text(text)
+    worth = page.get_by_test_id("land-worth")
+    worth.locator("summary").click()
+    for text in ("usually costs $", "Getting there:", "Worth now: $"):
+        expect(worth).to_contain_text(text)
+
+    households = save["residents"]["households"]
+    home = next(it["buildingId"] for it in households if "buildingId" in it)
+    x, y = (int(it) for it in home.removeprefix("building:lot:").split(","))
+    game.call("inspect", x, y)
+    months = page.get_by_test_id("household-months")
+    months.locator("summary").first.click()
+    household = months.locator("[data-household]").first
+    household.locator("summary").click()
+    for text in ("Food, clothes and the like: ", "Savings $"):
+        expect(household).to_contain_text(text)
 
     page.get_by_test_id("tab-economy").click()
     panel = page.get_by_test_id("economy-panel")

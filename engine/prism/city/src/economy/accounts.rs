@@ -78,6 +78,19 @@ pub enum Verdict {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidAccounts;
 
+/// What everyone but firms has.
+pub(crate) fn sum(balances: &Balances) -> i64 {
+    let Balances {
+        households,
+        landlords,
+        utilities,
+        lenders,
+        municipal,
+        region,
+    } = *balances;
+    households + landlords + utilities + lenders + municipal + region
+}
+
 impl Ledger {
     /// Gives the saved accounts to their firms, which must be all that are open.
     pub fn load<'a>(

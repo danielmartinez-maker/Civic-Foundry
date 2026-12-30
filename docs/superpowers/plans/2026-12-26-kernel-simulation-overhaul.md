@@ -274,4 +274,11 @@ The phase comes in slices:
 
 **Acceptance:** A new agent can read `ARCHITECTURE.md` and correctly predict where a rule lives; planted invariant violations are caught by name.
 
+**Done in ANA-07 (34361) and KRN-09 (91513).** See [Invariants and explanations](../../ANA07_INVARIANTS.md). Changes to this plan:
+
+- The checker runs in tests and not in debug builds of the game: the page is only ever built for release. Every played city is checked after each tick.
+- The property tests need no new library. A seeded random player does what players can do, and a failure names its seed.
+- The policy check reads the documents about the game as it is now, and also fails on files that do not exist and types that were renamed. Documents about older saves keep the old names.
+- KRN-09 asked for the same rewrite of `ARCHITECTURE.md`, so both land together.
+
 ---

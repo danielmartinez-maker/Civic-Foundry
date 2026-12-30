@@ -7,5 +7,6 @@
 
 mod futures;
 mod player;
+mod properties;
 mod readings;
 mod saves;

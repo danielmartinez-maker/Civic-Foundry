@@ -77,14 +77,14 @@ use crate::heating::{HeatPass, Heating, InvalidHeating};
 use crate::heritage::{Heritage, HeritageAccess, InvalidHeritage};
 use crate::homes::{Address, Band, LivingQuality, Market, MinimumWage, Quote, Room};
 use crate::hotels::{HotelKind, Hotels, InvalidHotels, spending};
-use crate::households::{Households, InvalidHouseholds};
+use crate::households::{HouseholdMonth, Households, InvalidHouseholds};
 use crate::inspections::{Inspections, InvalidInspections};
 use crate::journal::Journal;
 use crate::junctions::{
     ControlRefusal, InvalidJunctions, Junctions, ROUNDABOUT_COST, controllable,
 };
 use crate::justice::{InvalidJustice, Justice};
-use crate::land_prices::{LandPrices, LotConditions, MarketInput};
+use crate::land_prices::{Influence, LandPrices, LotConditions, MarketInput};
 use crate::leaving::{InvalidLeaving, Leaving};
 use crate::libraries::{InvalidLibraries, Libraries, LibraryAccess};
 use crate::life;
@@ -249,7 +249,7 @@ mod reconstruction;
 pub mod recruiting;
 pub mod refinancing;
 mod renewables;
-mod renewal;
+pub mod renewal;
 mod rent_assistance;
 pub mod rent_limit;
 mod reputation;
@@ -1609,7 +1609,10 @@ impl City {
             SavedPeople::Persons(people) => {
                 let is_firm = |number| economy.knows_firm(number);
                 let residents = Residents::load(people.relocations).ok_or(CityError::People)?;
-                let households = Households::load(&people, seed, grid, last_tick, room, is_firm)?;
+                let mut households =
+                    Households::load(&people, seed, grid, last_tick, room, is_firm)?;
+                // Older versions of the game let people work in buildings that were gone.
+                households.dismiss(last_tick, |firm| !economy.is_open(firm));
                 (residents, households)
             }
             SavedPeople::Counts(counts) => {
@@ -1909,6 +1912,14 @@ impl City {
         })
     }
 
+    /// Closes the firm of a building that is gone. Its workers look for other work.
+    fn close_firm(&mut self, cell: usize) {
+        self.economy.forget_building(cell, self.tick);
+        let economy = &self.economy;
+        self.households
+            .dismiss(self.tick, |firm| !economy.is_open(firm));
+    }
+
     /// The parcels stay as they are.
     fn clear_building(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
         if self.heritage.at(cell).is_some() {
@@ -1929,7 +1940,7 @@ impl City {
         self.field_services
             .forget_building(cell, &mut self.junctions);
         self.residents.displace(&mut self.households, cell);
-        self.economy.forget_building(cell, self.tick);
+        self.close_firm(cell);
         let ended = self.developers.abandon(cell);
         let was_unfinished = removed.status == LotBuildingStatus::Construction;
         self.property.end_projects(
@@ -2463,6 +2474,16 @@ impl City {
         &self.residents
     }
 
+    #[cfg(test)]
+    pub(crate) fn economy_mut(&mut self) -> &mut Economy {
+        &mut self.economy
+    }
+
+    #[cfg(test)]
+    pub(crate) fn households_mut(&mut self) -> &mut Households {
+        &mut self.households
+    }
+
     pub fn households(&self) -> &Households {
         &self.households
     }
@@ -2699,20 +2720,39 @@ impl City {
         }
     }
 
+    /// What is around a lot, and how much of it.
+    pub(crate) fn influences(&self, lot: &Lot, leisure: &Leisure) -> [(Influence, f64); 7] {
+        let around = &leisure.surroundings;
+        // It disturbs people at home.
+        let noise = if lot.has_homes() {
+            around.noise(lot.cell)
+        } else {
+            0.0
+        };
+        [
+            (Influence::Parks, self.park_worth(lot, &leisure.parks)),
+            (
+                Influence::Library,
+                self.library_worth(lot, &leisure.libraries),
+            ),
+            (
+                Influence::Heritage,
+                self.heritage_worth(lot, &leisure.heritage),
+            ),
+            (Influence::Air, self.harm_at(lot.cell, &leisure.air)),
+            (Influence::Name, self.reputation_at(lot.cell)),
+            (Influence::Noise, noise),
+            (Influence::Blight, around.blight(lot.cell)),
+        ]
+    }
+
     pub fn lot_conditions(
         &self,
         lot: &Lot,
         person_accessibility: f64,
         leisure: &Leisure,
     ) -> LotConditions {
-        let around = &leisure.surroundings;
-        // Noise disturbs people at home, and homes are all that was sold.
-        let (noise, paid) = if lot.has_homes() {
-            (around.noise(lot.cell), around.sales(lot.cell))
-        } else {
-            (0.0, 1.0)
-        };
-        LotConditions::of(
+        let conditions = LotConditions::of(
             lot,
             self.roads.cells()[lot.road],
             self.way_there(lot, person_accessibility, &leisure.nearness),
@@ -2722,15 +2762,17 @@ impl City {
             &self.policy,
         )
         .within(self.areas.largest_at(lot.cell))
-        .with_parks(self.park_worth(lot, &leisure.parks))
-        .with_library(self.library_worth(lot, &leisure.libraries))
-        .with_heritage(self.heritage_worth(lot, &leisure.heritage))
-        .with_air(self.harm_at(lot.cell, &leisure.air))
-        .with_name(self.reputation_at(lot.cell))
-        .with_noise(noise)
-        .with_blight(around.blight(lot.cell))
-        .with_sales(paid)
-        .with_code(self.code_cost())
+        .with_code(self.code_cost());
+        let influences = self.influences(lot, leisure).into_iter();
+        let conditions = influences.fold(conditions, |lot, (influence, amount)| {
+            lot.with_influence(influence.change(amount))
+        });
+        // Homes are all that was sold.
+        if lot.has_homes() {
+            conditions.with_sales(leisure.surroundings.sales(lot.cell))
+        } else {
+            conditions
+        }
     }
 
     /// Works out what land and homes cost now.
@@ -2919,6 +2961,14 @@ impl City {
     pub fn settle_residents(&mut self, moves: Moves) {
         self.residents
             .settle(&mut self.households, &self.market, moves, self.tick);
+    }
+
+    /// What a household gets and pays in a month as things are now. The next month brings just
+    /// that if nothing changes. `None` without a home.
+    pub fn household_month(&self, number: u32) -> Option<HouseholdMonth> {
+        let household = self.households.find(number)?;
+        let cost = |home| self.market.cost_of(home);
+        self.households.month_of(household, self.incomes(), cost)
     }
 
     /// Income, the costs of living and those of homes, for the month up to a tick.

@@ -195,6 +195,8 @@ pub fn cells(city: &mut City, random: &mut SeededRandom) -> String {
         let city = &*city;
         add(inspect::parcel::html(city, cell).unwrap_or_default());
         for control in [
+            inspect::household::html,
+            inspect::land::html,
             controls::renewals,
             controls::landfill,
             controls::resurfacing,

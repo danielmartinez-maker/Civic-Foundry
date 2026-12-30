@@ -675,6 +675,12 @@ impl Households {
         self.all.iter().map(|it| it.savings - it.debt).sum()
     }
 
+    /// Money that comes from nowhere.
+    #[cfg(test)]
+    pub(crate) fn plant_savings(&mut self, cents: i64) {
+        self.money()[0].savings += cents;
+    }
+
     /// Lets nobody owe anything.
     #[cfg(test)]
     pub(crate) fn forgive(&mut self) {
@@ -731,6 +737,21 @@ impl Households {
         }
     }
 
+    /// Takes the jobs at these firms from those who have them.
+    pub(crate) fn dismiss(&mut self, tick: u64, is_gone: impl Fn(u64) -> bool) {
+        let works_there =
+            |it: &Person| matches!(it.job, Some(Job::Firm(number)) if is_gone(number));
+        let mut people = self.all.iter().flat_map(|it| it.members.iter());
+        if !people.any(works_there) {
+            return;
+        }
+        let people = self.money().iter_mut().flat_map(|it| it.members.iter_mut());
+        for person in people.filter(|it| works_there(it)) {
+            person.job = None;
+            person.since = tick;
+        }
+    }
+
     /// For how many ticks people have been without work, and how many people. The longest
     /// is first.
     pub fn unemployment(&self, tick: u64) -> Vec<(u64, u64)> {
@@ -777,6 +798,16 @@ impl Households {
         })
     }
 
+    /// What a household gets and pays in a month. `None` without a home.
+    pub(crate) fn month_of(
+        &self,
+        household: &Household,
+        incomes: Incomes,
+        home_cost: impl Fn(Home) -> f64,
+    ) -> Option<HouseholdMonth> {
+        HouseholdMonth::of(household, self.today(), incomes, home_cost)
+    }
+
     /// Income pays for a home and other things. What is left pays off debts and is
     /// then saved, and what lacks comes from savings and is then borrowed.
     /// `home_cost` is for a month.
@@ -792,34 +823,19 @@ impl Households {
         let mut month = Month::default();
         let mut lost = 0;
         for household in self.money() {
-            let Some(home) = household.home() else {
+            let Some(own) = HouseholdMonth::of(household, today, incomes, &home_cost) else {
                 continue;
             };
-            let (workers, employed) = household.workers(today);
-            let usual = BandProfile::of(home.band).monthly_income;
-            let share = income_share((workers, employed), household, incomes.factor(home.band));
-            let earned = cents(usual * share);
-            // Those without work get something, and those with some get the rest for it.
-            let support = if workers == 0 {
-                earned
-            } else {
-                let idle = f64::from(workers - employed) / f64::from(workers);
-                earned.min(cents(usual * JOBLESS_INCOME * idle))
-            };
-            let allowance = cents(incomes.for_children(household.ages.children));
-            let income = earned + allowance;
-            let living = cents(income as f64 / 100.0 * habits(home.band).living_costs);
-            let cost = home_cost_in_cents(&home_cost, home);
-            month.wages += earned - support;
-            month.support += support;
-            month.allowance += allowance;
-            month.living += living;
-            *match home.tenure {
+            month.wages += own.wages;
+            month.support += own.support;
+            month.allowance += own.allowance;
+            month.living += own.living;
+            *match own.home.tenure {
                 Tenure::Owner => &mut month.homes,
-                Tenure::Renter if are_public(home) => &mut month.public_rent,
+                Tenure::Renter if are_public(own.home) => &mut month.public_rent,
                 Tenure::Renter => &mut month.rent,
-            } += cost;
-            let left = income - living - cost;
+            } += own.home_cost;
+            let left = own.left();
             let before = household.savings - household.debt;
             if left >= 0 {
                 let repaid = household.debt.min(left);
@@ -1119,6 +1135,61 @@ pub(crate) fn months_until(tick: i64) -> Option<f64> {
 }
 
 /// Pays from the savings, and borrows what they lack.
+/// What one household gets and pays in a month, in cents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HouseholdMonth {
+    pub home: Home,
+    /// From work.
+    pub wages: i64,
+    /// Pensions, grants, and what those without work get.
+    pub support: i64,
+    /// For children.
+    pub allowance: i64,
+    pub living: i64,
+    pub home_cost: i64,
+}
+
+impl HouseholdMonth {
+    fn of(
+        household: &Household,
+        today: i64,
+        incomes: Incomes,
+        home_cost: impl Fn(Home) -> f64,
+    ) -> Option<Self> {
+        let home = household.home()?;
+        let (workers, employed) = household.workers(today);
+        let usual = BandProfile::of(home.band).monthly_income;
+        let share = income_share((workers, employed), household, incomes.factor(home.band));
+        let earned = cents(usual * share);
+        // Those without work get something, and those with some get the rest for it.
+        let support = if workers == 0 {
+            earned
+        } else {
+            let idle = f64::from(workers - employed) / f64::from(workers);
+            earned.min(cents(usual * JOBLESS_INCOME * idle))
+        };
+        let allowance = cents(incomes.for_children(household.ages.children));
+        let income = earned + allowance;
+        Some(Self {
+            home,
+            wages: earned - support,
+            support,
+            allowance,
+            living: cents(income as f64 / 100.0 * habits(home.band).living_costs),
+            home_cost: home_cost_in_cents(home_cost, home),
+        })
+    }
+
+    pub fn income(&self) -> i64 {
+        self.wages + self.support + self.allowance
+    }
+
+    /// What is left at the end. Below zero if savings or banks must pay.
+    pub fn left(&self) -> i64 {
+        self.income() - self.living - self.home_cost
+    }
+}
+
 fn home_cost_in_cents(home_cost: impl Fn(Home) -> f64, home: Home) -> i64 {
     cents(f64::max(0.0, home_cost(home)))
 }

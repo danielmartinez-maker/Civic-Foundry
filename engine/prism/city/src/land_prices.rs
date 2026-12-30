@@ -119,33 +119,9 @@ impl LotConditions {
         }
     }
 
-    /// The same lot with a library that people there use. `worth` is from 0 to 1.
-    pub fn with_library(mut self, worth: f64) -> Self {
-        self.neighborhood_quality = clamp01(self.neighborhood_quality + worth * LIBRARY_GAIN);
-        self
-    }
-
-    /// The same lot with protected buildings nearby. `worth` is from 0 to 1.
-    pub fn with_heritage(mut self, worth: f64) -> Self {
-        self.neighborhood_quality = clamp01(self.neighborhood_quality + worth * HERITAGE_GAIN);
-        self
-    }
-
-    /// The same lot in a district that people say this about, from -1 to 1.
-    pub fn with_name(mut self, reputation: f64) -> Self {
-        self.neighborhood_quality = clamp01(self.neighborhood_quality + reputation * NAME_GAIN);
-        self
-    }
-
-    /// The same lot beside streets that are so loud, from 0 to 1.
-    pub fn with_noise(mut self, noise: f64) -> Self {
-        self.neighborhood_quality = clamp01(self.neighborhood_quality - noise * NOISE_LOSS);
-        self
-    }
-
-    /// The same lot among abandoned buildings. `blight` is from 0 to 1.
-    pub fn with_blight(mut self, blight: f64) -> Self {
-        self.neighborhood_quality = clamp01(self.neighborhood_quality - blight * BLIGHT_LOSS);
+    /// The same lot with something around it that people like or do not. See `Influence`.
+    pub fn with_influence(mut self, change: f64) -> Self {
+        self.neighborhood_quality = clamp01(self.neighborhood_quality + change);
         self
     }
 
@@ -166,17 +142,83 @@ impl LotConditions {
         self.construction_cost_index *= factor;
         self
     }
+}
 
-    /// The same lot in air that does people so much harm, from 0 to 1.
-    pub fn with_air(mut self, harm: f64) -> Self {
-        self.neighborhood_quality = clamp01(self.neighborhood_quality - harm * LOSS);
-        self
+/// Something around a lot that people like or do not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Influence {
+    Parks,
+    Library,
+    Heritage,
+    /// Harmful air.
+    Air,
+    /// What people say about the district.
+    Name,
+    Noise,
+    Blight,
+}
+
+impl Influence {
+    /// What it changes about the quality of the neighborhood. `amount` is how much of it there
+    /// is, from 0 to 1, and for names from -1.
+    pub fn change(self, amount: f64) -> f64 {
+        match self {
+            Self::Parks => amount * PARKS_GAIN,
+            Self::Library => amount * LIBRARY_GAIN,
+            Self::Heritage => amount * HERITAGE_GAIN,
+            Self::Air => -(amount * LOSS),
+            Self::Name => amount * NAME_GAIN,
+            Self::Noise => -(amount * NOISE_LOSS),
+            Self::Blight => -(amount * BLIGHT_LOSS),
+        }
     }
+}
 
-    /// The same lot with parks nearby. `worth` is what those are worth, from 0 to 1.
-    pub fn with_parks(mut self, worth: f64) -> Self {
-        self.neighborhood_quality = clamp01(self.neighborhood_quality + worth * PARKS_GAIN);
-        self
+/// What makes the land of one lot worth more or less than usual.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LandPart {
+    /// How easily people and goods come there.
+    Access,
+    Services,
+    Neighborhood,
+    /// Power and water.
+    Utilities,
+    /// How large the street is.
+    Street,
+}
+
+/// What the quality of the neighborhood is worth in a zone.
+fn neighborhood_weight(zone: ZoneKind) -> f64 {
+    if zone == ZoneKind::Industrial {
+        0.05
+    } else {
+        0.16
+    }
+}
+
+impl LotConditions {
+    /// What each part adds to the value of the land, as a share of the usual value.
+    pub fn parts_of_land_value(&self, zone: ZoneKind) -> [(LandPart, f64); 5] {
+        let persons = clamp01(self.person_accessibility);
+        let freight = clamp01(self.freight_accessibility);
+        let access = if zone == ZoneKind::Industrial {
+            0.75 * freight + 0.25 * persons
+        } else {
+            0.8 * persons + 0.2 * freight
+        };
+        let services = clamp01(self.service_quality);
+        let neighborhood = clamp01(self.neighborhood_quality);
+        let utilities = clamp01(self.utility_ratio);
+        [
+            (LandPart::Access, (access - 0.5) * 0.38),
+            (LandPart::Services, (services - 0.5) * 0.14),
+            (
+                LandPart::Neighborhood,
+                (neighborhood - 0.5) * neighborhood_weight(zone),
+            ),
+            (LandPart::Utilities, (utilities - 0.5) * 0.12),
+            (LandPart::Street, clamp(self.road_bonus, -0.15, 0.15) * 1.15),
+        ]
     }
 }
 
@@ -266,12 +308,8 @@ impl LandPrices {
             + (neighborhood - 0.5) * by_zone(0.04, 0.12)
             + (utilities - 0.5) * 0.14
             + road;
-        let land = 1.0
-            + (access - 0.5) * 0.38
-            + (services - 0.5) * 0.14
-            + (neighborhood - 0.5) * by_zone(0.05, 0.16)
-            + (utilities - 0.5) * 0.12
-            + road * 1.15;
+        let parts = lot.parts_of_land_value(zone);
+        let land = parts.iter().fold(1.0, |sum, (_, part)| sum + part);
         let above_zero = |value| f64::max(0.0, value);
         let drawbacks = above_zero(0.65 - access) * 0.1
             + above_zero(0.65 - services) * 0.08
