@@ -14,6 +14,10 @@ Choose **Play starter city** to explore on your own. **Menu** pauses play and le
 
 Choose **Play Mountain Valley** at launch for an empty valley below a ridge that rises about 800 m above it. One road leads in from the south and crosses the river on a bridge. Build more with the road tools: where a road crosses water it is a bridge, at ten times the price of a road on easy ground. See [Road bridges](docs/BLD06_ROAD_BRIDGES.md). The flat land lies along both banks. You start paused with the same funds as in the starter city.
 
+### Restore Market Street, 1954
+
+Optional playable scenario: [Market Street, 1954](docs/MOD02_MARKET_STREET.md). Restart a suspended bus and show the council four real passenger completions before its deadline.
+
 ### Explore a populated city
 
 Choose **Play populated city** at launch to take over Market Street with homes, shops, industry, utilities, public services and a four-stop bus line. The city is already running and has ongoing costs. Starting it leaves your previous save in place until you choose **Save**.

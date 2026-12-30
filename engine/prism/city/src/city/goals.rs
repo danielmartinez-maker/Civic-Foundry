@@ -53,6 +53,48 @@ impl City {
         }
     }
 
+    /// The charter is specific to its map origin. The city remains playable after either outcome.
+    pub fn market_street_status(&self) -> Option<crate::goals::CharterStatus> {
+        use crate::goals::{CharterStatus, MARKET_STREET_DEADLINE, MARKET_STREET_ID};
+        (self.papers.map.scenario_id.as_deref() == Some(MARKET_STREET_ID)).then(|| {
+            if let Some(at) = self.goals.market_street_won_at {
+                CharterStatus::Won(at)
+            } else if self.tick >= MARKET_STREET_DEADLINE {
+                CharterStatus::Missed
+            } else {
+                CharterStatus::Open
+            }
+        })
+    }
+
+    /// Completed riders on the best single active bus line with at least three stops;
+    /// None if no line qualifies. Never sum overlapping lines or count boardings.
+    pub fn market_street_riders(&self) -> Option<f64> {
+        self.transit
+            .lines()
+            .values()
+            .filter(|line| {
+                line.is_enabled
+                    && line.stops.len() >= 3
+                    && line.mode == prism_domain::transit::TransitMode::Bus
+            })
+            .map(|line| line.ledger.completed_passenger_weight)
+            .reduce(f64::max)
+    }
+
+    pub(super) fn review_market_street(&mut self, tick: u64) {
+        use crate::goals::{MARKET_STREET_DEADLINE, MARKET_STREET_ID, MARKET_STREET_RIDERS};
+        if tick <= MARKET_STREET_DEADLINE
+            && self.papers.map.scenario_id.as_deref() == Some(MARKET_STREET_ID)
+            && self.goals.market_street_won_at.is_none()
+            && self
+                .market_street_riders()
+                .is_some_and(|n| n >= f64::from(MARKET_STREET_RIDERS))
+        {
+            self.goals.market_street_won_at = Some(tick);
+        }
+    }
+
     pub(super) fn review_goals(&mut self, tick: u64) {
         // Nothing else counts in small places, and asking everyone takes time.
         let measures = if self.population() < LEAST_RESIDENTS {

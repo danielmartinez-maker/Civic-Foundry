@@ -411,3 +411,5 @@
 **Grant** — money from the region for something the city lacks. Half comes when the mayor accepts, half when the city has done it. If it is late, it pays the first half back.
 
 **Marked cell** — the cell that players without a mouse chose with Shift and the arrow keys. Enter uses the tool there.
+
+**Market Street charter:** A fictional bus restoration challenge. A qualifying line must finish passenger trips, not simply board people. See [Market Street, 1954](../MOD02_MARKET_STREET.md).

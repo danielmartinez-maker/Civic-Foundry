@@ -176,6 +176,7 @@ Whether the city is a good borrower is worked out in the Budget panel from the l
 | Promises, and rules that changed | `Promise`, `Reversals` | [Promises](POL08_PROMISES.md), [reversals](POL08_REVERSALS.md) |
 | Fraud, and newspapers | `Oversight`, `Press` | [Oversight](POL06_OVERSIGHT.md), [newspapers](MED01_NEWSPAPERS.md) |
 | Goals, and which tools a city has | `Goals` in `city/src/goals.rs` | [Goals](GAM01_GOALS.md) |
+| Market Street 1954 charter | World origin selects start; city goals record the first qualifying month end from actual transit line ledgers. | [Market Street](MOD02_MARKET_STREET.md) |
 
 ### Free time and visitors
 
