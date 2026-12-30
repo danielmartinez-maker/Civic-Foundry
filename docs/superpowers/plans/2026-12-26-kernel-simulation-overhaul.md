@@ -208,17 +208,19 @@ This phase began before Phase 4 was finished. It needs buildings and streets, bu
 
 **Goal:** Household money is ledger money; prices and wages move within bounds; production chains are data-driven; gateways have moving prices.
 
-- [ ] **Step 1: Failing tests** — `rent_paid_equals_rent_received`, `all_ledgers_sum_to_zero_at_month_end`, `scarce_commodity_price_rises_and_glut_falls`, `tight_labor_market_raises_wages`, `import_price_moves_with_regional_supply`, `household_bankruptcy_has_consequences_without_money_creation`.
-- [ ] **Step 2:** Run; expect failures.
-- [ ] **Step 3: Implement** household accounts in double-entry ledger, bounded price/wage adjustment, chain definitions from data files (Phase 11 format, minimal version here if 11 hasn't landed), gateway price dynamics, professional/care occupations with education gates.
-- [ ] **Step 4:** Gate; futures re-recorded deliberately.
-- [ ] **Step 5:** Docs; ECO/FIN rows reconciled. Commit.
+- [x] **Step 1: Failing tests** — `rent_paid_equals_rent_received`, `all_ledgers_sum_to_zero_at_month_end`, `scarce_commodity_price_rises_and_glut_falls`, `tight_labor_market_raises_wages`, `import_price_moves_with_regional_supply`, `household_bankruptcy_has_consequences_without_money_creation`.
+- [x] **Step 2:** Run; expect failures.
+- [x] **Step 3: Implement** household accounts in double-entry ledger, bounded price/wage adjustment, chain definitions from data files (Phase 11 format, minimal version here if 11 hasn't landed), gateway price dynamics, professional/care occupations with education gates.
+- [x] **Step 4:** Gate; futures re-recorded deliberately.
+- [x] **Step 5:** Docs; ECO/FIN rows reconciled. Commit.
 
 The phase comes in slices:
 
 - **First slice:** prices of goods, prices of the region and wages move within limits. Every payment of households has two sides, landlords get what renters pay, and owners can go bankrupt. See [Prices, wages and the money of households](../../ECO08_PRICES.md). Households have books of their own instead of accounts in the ledger of firms, because both count in units of a different size.
 - **Second slice:** offices with professional jobs, shops that share their customers, and demand by the jobs that a city lacks. See [Offices, customers and jobs that are missing](../../ECO08_OFFICES.md). Production chains as data move to Phase 11, which brings the files for them.
 - **Third slice:** a mixed-use zone (`MU4`) with homes above shops and offices, which Phase 6 left for later. `MU8` stays unused. See [Homes above shops](../../ECO08_MIXED_USE.md).
+
+**Done (2026-12-30)** with the differences above. Only owners can go bankrupt, and jobs in care stay with the city's services.
 
 **Acceptance:** Review Focus 6.
 
