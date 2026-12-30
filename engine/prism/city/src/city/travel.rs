@@ -352,17 +352,23 @@ mod tests {
 
     #[test]
     fn fewer_drive_where_parking_is_dear() {
-        let share = |rate: f64| {
-            let mut city = City::living().ok().unwrap();
-            city.set_meter_rate(rate).unwrap();
-            let mut drivers = 0.0;
-            for _ in 0..600 {
+        // Copies of the same city, so that nothing else differs when people next set out.
+        let mut city = City::living().ok().unwrap();
+        let mut shares = [0.0; 3];
+        for _ in 0..10 {
+            for _ in 0..100 {
                 city.step().unwrap();
-                drivers += city.travel_report().car_mode_share;
             }
-            drivers / 600.0
-        };
-        let [free, usual, dear] = [0.0, 1.0, 4.0].map(share);
+            for (sum, rate) in shares.iter_mut().zip([0.0, 1.0, 4.0]) {
+                let mut other = city.clone();
+                other.set_meter_rate(rate).unwrap();
+                for _ in 0..100 {
+                    other.step().unwrap();
+                }
+                *sum += other.travel_report().car_mode_share / 10.0;
+            }
+        }
+        let [free, usual, dear] = shares;
         assert!(free > usual && usual > dear, "{free} {usual} {dear}");
         assert!(dear > 0.0, "some need their cars");
     }

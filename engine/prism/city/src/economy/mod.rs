@@ -4,6 +4,7 @@ pub mod accounts;
 pub mod clusters;
 pub mod firms;
 pub mod labor;
+pub mod markets;
 pub mod names;
 pub mod orders;
 pub mod sectors;
@@ -31,8 +32,9 @@ use crate::economy::firms::{
     opening_score, opportunity, zone_of,
 };
 use crate::economy::labor::{
-    Clearing, Hiring, LaborReport, Openings, Worker, Workers, clear, fill,
+    BySkill, Clearing, Hiring, LaborReport, Openings, Worker, Workers, clear, fill,
 };
+use crate::economy::markets::{Markets, Search};
 use crate::economy::names::{Number, Partner, Place};
 use crate::economy::orders::{Offer, Order, Orders, Supplier, save_partner};
 use crate::economy::sectors::Profile;
@@ -191,6 +193,7 @@ pub struct Economy {
     totals: Totals,
     employment: Employment,
     ledger: Ledger,
+    markets: Markets,
     /// Buildings in use when firms were last settled.
     premises: HashMap<usize, Premises>,
     /// The city's staff when jobs were last filled.
@@ -266,6 +269,7 @@ impl Economy {
             totals,
             employment: economy.employment,
             ledger,
+            markets: Markets::load(economy.markets).map_err(|_| InvalidEconomy)?,
             premises: premises(sites),
             civic_staff,
             clearing: None,
@@ -381,7 +385,13 @@ impl Economy {
             logistics_cost_total: totals.logistics_cost,
             logistics_shipments: totals.shipments,
             employment: self.employment,
+            markets: self.markets.saved(),
         }
+    }
+
+    /// What goods and work cost now.
+    pub fn markets(&self) -> &Markets {
+        &self.markets
     }
 
     pub fn saved_accounts(&self) -> SavedAccounts {
@@ -584,6 +594,7 @@ impl Economy {
         if is_shift {
             self.fill_jobs(tick, input, around);
             self.work(input, around);
+            self.move_prices();
         } else if self.civic_staff != around.civic_staff {
             self.fill_jobs(tick, input, around);
         }
@@ -720,8 +731,18 @@ impl Economy {
                 ..
             } = shipment;
             let mut value = quantity * price(commodity);
-            if let Partner::Gateway(_) = shipment.from {
+            let (from, to) = (shipment.from.gateway(), shipment.to.gateway());
+            value *= if from.or(to).is_some() {
+                self.markets.region[commodity as usize]
+            } else {
+                self.markets.goods[commodity as usize]
+            };
+            if from.is_some() {
                 value *= 1.0 + surcharges[commodity as usize];
+                self.markets.bought[commodity as usize] += quantity;
+            }
+            if to.is_some() {
+                self.markets.bought[commodity as usize] -= quantity;
             }
             match shipment.from {
                 Partner::Firm(number) => {
@@ -807,7 +828,7 @@ impl Economy {
                 _ => f64::max(0.0, 1.0 - self.employment.unemployment_rate),
             },
             accessibility: input.person_accessibility,
-            local_demand: local_demand(around.population) * around.visitor_spending * around.sales,
+            local_demand: self.shoppers(around),
             tax_rate: around.neighbors.felt_by_firms(input.tax_rate),
             profit_tax: around.profit_rate.deterrence(),
             subsidy: 0.0,
@@ -1000,16 +1021,25 @@ impl Economy {
         self.clearing = Some(clearing);
     }
 
+    /// How much shops can sell, compared to a small town. People buy less if it is dear.
+    fn shoppers(&self, around: &Surroundings) -> f64 {
+        local_demand(around.population)
+            * around.visitor_spending
+            * around.sales
+            * self.markets.appetite()
+    }
+
     fn work(&mut self, input: &EconomyInput, around: &Surroundings) {
         let conditions = Conditions {
             utility_ratio: input.utility_ratio,
             service_ratio: input.service_ratio,
             attendance: input.attendance,
-            local_demand: local_demand(around.population) * around.visitor_spending * around.sales,
+            local_demand: self.shoppers(around),
             know_how: self.know_how(),
             cluster: 1.0,
         };
         let clusters = clusters::strengths(&self.places());
+        let goods = self.markets.goods;
         let totals = &mut self.totals;
         for firm in self.firms.values_mut().filter(|firm| firm.is_open()) {
             let strength = clusters.get(&firm.number).copied().unwrap_or(0.0);
@@ -1027,7 +1057,10 @@ impl Economy {
             });
             let jobs = f64::from(firm.filled_jobs);
             let sales = match firm.trade().produces {
-                None => output.units * shop_price(firm.trade().consumes.commodity),
+                None => {
+                    let commodity = firm.trade().consumes.commodity;
+                    output.units * shop_price(commodity) * goods[commodity as usize]
+                }
                 Some(_) => 0.0,
             };
             if is_manufacturer(firm.kind) {
@@ -1053,6 +1086,36 @@ impl Economy {
             book.shortage_penalty += output.missed * PENALTY_PER_MISSED_UNIT;
             book.revenue += sales;
         }
+    }
+
+    /// What firms hold of each good, and what they would like to.
+    pub fn stock_levels(&self) -> [[f64; 2]; 3] {
+        let mut stocks = [[0.0; 2]; 3];
+        for firm in self.firms.values().filter(|firm| firm.is_open()) {
+            for (commodity, sums) in COMMODITIES.into_iter().zip(&mut stocks) {
+                let stock = firm.stocks.get(commodity);
+                sums[0] += f64::max(0.0, stock.on_hand);
+                sums[1] += stock.target_stock;
+            }
+        }
+        stocks
+    }
+
+    /// Lets prices and wages follow what firms had and looked for this month.
+    fn move_prices(&mut self) {
+        let stocks = self.stock_levels();
+        let work = self.clearing.as_ref().map_or_else(Default::default, |it| {
+            let report = &it.report;
+            let list = |it: BySkill| [it.low, it.mid, it.high];
+            let [supply, jobs, filled] = [report.supply, report.jobs, report.filled].map(list);
+            std::array::from_fn(|skill| Search {
+                open: jobs[skill].saturating_sub(filled[skill]),
+                idle: it.idle[skill],
+                jobs: jobs[skill],
+                people: supply[skill],
+            })
+        });
+        self.markets.pass_month(stocks, work);
     }
 
     fn order_supplies(&mut self, tick: u64) {
@@ -1253,6 +1316,14 @@ impl Economy {
                     surcharges[order.commodity as usize],
                 )
             }));
+        }
+        let good = order.commodity as usize;
+        for offer in &mut offers {
+            offer.price_multiplier *= if offer.from.gateway().is_some() {
+                self.markets.region[good]
+            } else {
+                self.markets.goods[good]
+            };
         }
         offers.retain(|offer| offer.has(order.quantity));
         offers
@@ -2047,6 +2118,7 @@ mod supplier_index_tests {
             next_shipment: 1,
             totals: Totals::default(),
             employment: Employment::default(),
+            markets: Markets::default(),
             ledger: Ledger::default(),
             premises: [14, 20, 38]
                 .into_iter()

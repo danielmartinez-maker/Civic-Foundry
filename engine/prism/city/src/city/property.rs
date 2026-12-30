@@ -182,6 +182,10 @@ impl City {
         for (id, kind) in strangers.iter().zip(kinds) {
             self.property.ledger.register(id, kind);
         }
+        // Landlords get what renters pay for the month, and what the city adds.
+        let paid = self.households.rents(|home| self.market.cost_of(home));
+        let aid = self.households.rents(|home| self.market.aid_of(home));
+        let rent = |address| [&paid, &aid].map(|it| it.get(&address).copied().unwrap_or(0));
         let Self {
             property,
             developers,
@@ -211,12 +215,12 @@ impl City {
         let private = units.iter();
         let private = private.filter(|it| !self.public_homes.is_at(it.address.cell));
         let in_use = private.filter_map(|&units| {
-            let (asking_rent, worth) = market.prices_at(units.address)?;
+            let (_, worth) = market.prices_at(units.address)?;
             let position = standing.get(&units.address.cell);
             let parcels = position.map(|&position| &buildings.standing()[position].parcel_ids);
             Some(Building {
                 units,
-                asking_rent,
+                rent: rent(units.address).iter().sum(),
                 worth,
                 owner: parcels.and_then(|parcels| land.owner_of(parcels.first()?)),
             })

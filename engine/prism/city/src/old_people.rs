@@ -14,6 +14,7 @@ use prism_domain::js_math::{is_safe_integer, round};
 use prism_world::drainage::Grid;
 
 use crate::homes::{Address, BANDS, Band, Home, Room, Tenure};
+use crate::household_books::Books;
 use crate::households::{
     HouseholdKind, Households, KINDS, MOST_MONEY, arriving_shares, can_have_happened,
     first_savings, months_until, usual_members,
@@ -475,6 +476,7 @@ impl Settlers {
             last.savings += savings;
             last.debt += debt;
         }
+        self.people.books = Books::open(self.people.wealth());
         self.people
     }
 }

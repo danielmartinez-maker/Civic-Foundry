@@ -509,6 +509,32 @@ fn labor_rows(labor: &LaborReport) -> Vec<Row> {
     rows
 }
 
+/// What goods and work cost, compared to usual.
+fn price_rows(economy: &Economy) -> [Row; 3] {
+    let markets = economy.markets();
+    let goods = |[inputs, made, sold]: [f64; 3]| {
+        let share = |price: f64| whole(price * 100.0) + "%";
+        format!(
+            "raw materials {} · factory goods {} · consumer goods {}",
+            share(inputs),
+            share(made),
+            share(sold)
+        )
+    };
+    let wages = markets.wages.map(|wage| whole(wage * 100.0) + "%");
+    [
+        ("Prices in the city", goods(markets.goods)),
+        ("Prices in the region", goods(markets.region)),
+        (
+            "Wages",
+            format!(
+                "low skills {} · mid skills {} · high skills {} of usual",
+                wages[0], wages[1], wages[2]
+            ),
+        ),
+    ]
+}
+
 fn capacity_row(economy: &Economy) -> Row {
     let open = || economy.firms().filter(|firm| firm.is_open());
     let usual = |firm: &Firm| firm.trade().jobs;
@@ -535,6 +561,7 @@ pub fn html(city: &City) -> String {
     rows.push(unemployment_row(&city.households().unemployment(city.tick)));
     rows.extend(labor.map(labor_rows).unwrap_or_default());
     rows.push(capacity_row(economy));
+    rows.extend(price_rows(economy));
     let rows: String = rows
         .iter()
         .map(|(label, value)| {

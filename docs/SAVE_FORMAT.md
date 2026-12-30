@@ -206,6 +206,8 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 
 **Funerals.** The optional `funerals` has cemeteries and crematoriums, and those who wait for a funeral. See [Cemeteries and hearses](CIV06_FUNERALS.md).
 
+**Prices and household books.** The optional `economy.markets` has prices and wages compared to usual, and the optional `residents.books` the accounts of households and those they deal with. See [Prices, wages and the money of households](ECO08_PRICES.md).
+
 <a id="soil"></a>
 
 **Dirty ground.** `soil` has the `cells` that sewage made dirty, row by row, each with `x`, `y` and `dirt`, which is above 0 and at most 1. It is absent if all ground is clean, as in saves from before. An empty list, cells off the map, out of order or named twice, or other numbers make a save invalid. See [Pipes, sewers and dirty ground](UTL11_PIPES.md).
@@ -842,7 +844,7 @@ propertyMarkets: {
   priceIndex: number                            // integer, x10000; 6000..16000
   leasesSigned: number
   homesSold: number
-  rentCollected: number                         // cents
+  rentCollected: number                         // cents, of all landlords since ECO-08
   saleVolume: number                            // cents
 }
 ```

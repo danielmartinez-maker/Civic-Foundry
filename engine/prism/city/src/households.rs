@@ -20,6 +20,9 @@ use serde::Serialize;
 
 use crate::economy::labor::Worker;
 use crate::homes::{Address, BANDS, Band, BandProfile, Home, Incomes, Room, TENURES, Tenure};
+use prism_domain::people::Month;
+
+use crate::household_books::{Books, Party};
 use crate::life::OLDEST;
 use crate::mobility::{Chances, above, below};
 use crate::people::{
@@ -113,6 +116,8 @@ const MOST_EVENTS: f64 = 1e12;
 const PENSION: f64 = 0.6;
 
 pub(crate) const MONTH: f64 = 1.0 / 12.0;
+/// How much banks lend to owners of homes, in months of usual income.
+const MONTHS_OF_CREDIT: f64 = 12.0;
 /// Nobody owns or owes more, in cents.
 pub(crate) const MOST_MONEY: i64 = 1_000_000_000_000;
 /// Numbers in saves are not higher, so that they never run out.
@@ -255,6 +260,8 @@ pub struct Households {
     /// Whether all just came and still look for their first home. That is over before the
     /// city is saved.
     pub(crate) are_new: bool,
+    /// Where the money of everyone comes from and goes to.
+    pub(crate) books: Books,
     index: OnceLock<Arc<Index>>,
 }
 
@@ -271,6 +278,7 @@ impl Households {
             last_settled_tick: -1,
             seed,
             are_new: false,
+            books: Books::default(),
             index: OnceLock::new(),
         }
     }
@@ -375,6 +383,8 @@ impl Households {
             return Err(InvalidHouseholds);
         }
         loaded.all = Arc::new(all);
+        loaded.books =
+            Books::load(saved.books.as_ref(), loaded.wealth()).map_err(|_| InvalidHouseholds)?;
         for home in loaded.housed().keys() {
             let room = room_at(home.address.cell).ok_or(InvalidHouseholds)?;
             if loaded.residents_of(home.address, home.tenure) > room.of_tenure(home.tenure) {
@@ -434,6 +444,7 @@ impl Households {
             events: self.events,
             last_month_tick: self.last_month_tick,
             last_settled_tick: self.last_settled_tick,
+            books: self.books.saved(),
         }
     }
 
@@ -660,7 +671,6 @@ impl Households {
     }
 
     /// What everyone has less what they owe, in cents.
-    #[cfg(test)]
     pub(crate) fn wealth(&self) -> i64 {
         self.all.iter().map(|it| it.savings - it.debt).sum()
     }
@@ -770,21 +780,47 @@ impl Households {
     /// Income pays for a home and other things. What is left pays off debts and is
     /// then saved, and what lacks comes from savings and is then borrowed.
     /// `home_cost` is for a month.
-    pub fn settle_month(&mut self, tick: u64, incomes: Incomes, home_cost: impl Fn(Home) -> f64) {
+    /// Those for homes that `are_public` go to the city.
+    pub fn settle_month(
+        &mut self,
+        tick: u64,
+        incomes: Incomes,
+        home_cost: impl Fn(Home) -> f64,
+        are_public: impl Fn(Home) -> bool,
+    ) {
         let today = self.today();
+        let mut month = Month::default();
+        let mut lost = 0;
         for household in self.money() {
             let Some(home) = household.home() else {
                 continue;
             };
-            let share = income_share(
-                household.workers(today),
-                household,
-                incomes.factor(home.band),
-            );
-            let income = BandProfile::of(home.band).monthly_income * share
-                + incomes.for_children(household.ages.children);
-            let spare = income * (1.0 - habits(home.band).living_costs);
-            let left = cents(spare - f64::max(0.0, home_cost(home)));
+            let (workers, employed) = household.workers(today);
+            let usual = BandProfile::of(home.band).monthly_income;
+            let share = income_share((workers, employed), household, incomes.factor(home.band));
+            let earned = cents(usual * share);
+            // Those without work get something, and those with some get the rest for it.
+            let support = if workers == 0 {
+                earned
+            } else {
+                let idle = f64::from(workers - employed) / f64::from(workers);
+                earned.min(cents(usual * JOBLESS_INCOME * idle))
+            };
+            let allowance = cents(incomes.for_children(household.ages.children));
+            let income = earned + allowance;
+            let living = cents(income as f64 / 100.0 * habits(home.band).living_costs);
+            let cost = home_cost_in_cents(&home_cost, home);
+            month.wages += earned - support;
+            month.support += support;
+            month.allowance += allowance;
+            month.living += living;
+            *match home.tenure {
+                Tenure::Owner => &mut month.homes,
+                Tenure::Renter if are_public(home) => &mut month.public_rent,
+                Tenure::Renter => &mut month.rent,
+            } += cost;
+            let left = income - living - cost;
+            let before = household.savings - household.debt;
             if left >= 0 {
                 let repaid = household.debt.min(left);
                 household.debt -= repaid;
@@ -792,8 +828,59 @@ impl Households {
             } else {
                 pay(household, -left);
             }
+            lost += before + left - (household.savings - household.debt);
         }
+        self.books.close_month(month);
+        self.books.post(Party::Households, Party::Elsewhere, lost);
         self.last_settled_tick = tick as i64;
+    }
+
+    /// Lets owners go bankrupt who owe more than they usually earn in a year. The bank takes
+    /// their home and never gets back what they owe. They look for one to rent. Returns how
+    /// many people lost which homes.
+    pub(crate) fn fail_owners(&mut self) -> BTreeMap<Home, f64> {
+        let mut lost = BTreeMap::new();
+        let owes_too_much = |household: &Household| {
+            let home = household.home().filter(|it| it.tenure == Tenure::Owner)?;
+            let year = BandProfile::of(home.band).monthly_income * MONTHS_OF_CREDIT;
+            (household.debt > cents(year)).then_some(home)
+        };
+        if self.all.iter().all(|it| owes_too_much(it).is_none()) {
+            return lost;
+        }
+        let (mut written_off, mut count) = (0, 0);
+        for household in self.change() {
+            let Some(home) = owes_too_much(household) else {
+                continue;
+            };
+            *lost.entry(home).or_default() += household.size();
+            written_off += household.debt;
+            count += 1;
+            household.debt = 0;
+            household.tenure = Tenure::Renter;
+            household.place = Place::Searching {
+                lost: Some((home.address, false)),
+            };
+        }
+        self.books.write_off(written_off, count);
+        lost
+    }
+
+    /// What renters pay for a month, by the address, in cents.
+    pub(crate) fn rents(&self, home_cost: impl Fn(Home) -> f64) -> BTreeMap<Address, i64> {
+        let mut rents = BTreeMap::new();
+        for (home, _) in self
+            .at_home()
+            .filter(|(home, _)| home.tenure == Tenure::Renter)
+        {
+            *rents.entry(home.address).or_insert(0) += home_cost_in_cents(&home_cost, home);
+        }
+        rents
+    }
+
+    /// Where the money of households comes from and goes to.
+    pub fn books(&self) -> &Books {
+        &self.books
     }
 
     /// Takes a share of the households out of homes for rent if they owe so much, in
@@ -842,15 +929,18 @@ impl Households {
     pub(crate) fn send_away(&mut self, people: f64, order: impl Iterator<Item = u32>) -> f64 {
         let mut gone = Vec::new();
         let mut left = 0.0;
+        let mut taken = 0;
         for number in order {
             if left >= people {
                 break;
             }
             if let Some(household) = self.find(number) {
                 left += household.size();
+                taken += household.savings - household.debt;
                 gone.push(number);
             }
         }
+        self.books.post(Party::Households, Party::Elsewhere, taken);
         if !gone.is_empty() {
             gone.sort_unstable();
             self.change()
@@ -918,14 +1008,18 @@ impl Households {
     /// Lets households pay for water or sewage from their savings, at a price for each
     /// person in a cell, and borrow what they lack. Returns what all paid.
     pub(crate) fn pay_for_each(&mut self, price: impl Fn(usize) -> f64) -> f64 {
-        let mut paid = 0;
+        let (mut paid, mut lost) = (0, 0);
         for household in self.money() {
             if let Some(home) = household.home() {
                 let due = cents(price(home.address.cell) * household.size());
+                let before = household.savings - household.debt;
                 pay(household, due);
                 paid += due;
+                lost += before - due - (household.savings - household.debt);
             }
         }
+        self.books.post(Party::Households, Party::City, paid);
+        self.books.post(Party::Households, Party::Elsewhere, lost);
         paid as f64 / 100.0
     }
 
@@ -1025,6 +1119,10 @@ pub(crate) fn months_until(tick: i64) -> Option<f64> {
 }
 
 /// Pays from the savings, and borrows what they lack.
+fn home_cost_in_cents(home_cost: impl Fn(Home) -> f64, home: Home) -> i64 {
+    cents(f64::max(0.0, home_cost(home)))
+}
+
 fn pay(household: &mut Household, due: i64) {
     let drawn = household.savings.min(due);
     household.savings -= drawn;
@@ -1232,11 +1330,11 @@ mod tests {
         households.hire(&[Some(Job::City)], 50);
         let working = income(&households);
         assert_eq!(jobless, 0.35 * working);
-        households.settle_month(50, Incomes::default(), |_| 100.0);
+        households.settle_month(50, Incomes::default(), |_| 100.0, |_| false);
         let spare = working * 0.5 - 100.0;
         assert_eq!(households.find(number).unwrap().savings, cents(spare));
         // What they lack comes from what they saved, and then they borrow.
-        households.settle_month(100, Incomes::default(), |_| 1e4);
+        households.settle_month(100, Incomes::default(), |_| 1e4, |_| false);
         let it = *households.find(number).unwrap();
         assert_eq!(it.savings, 0);
         assert_eq!(it.debt, cents(1e4 - working * 0.5) - cents(spare));

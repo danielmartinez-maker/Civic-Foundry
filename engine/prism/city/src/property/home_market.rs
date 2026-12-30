@@ -83,8 +83,9 @@ pub struct Asking {
 #[derive(Clone, Debug)]
 pub struct Building<'a> {
     pub units: Units,
-    pub asking_rent: f64,
-    /// What a home should cost at that rent.
+    /// What the landlord gets for this month, in cents.
+    pub rent: i64,
+    /// What a home should cost at the rent that is asked.
     pub worth: f64,
     /// Registered in the ledger.
     pub owner: Option<&'a str>,
@@ -180,6 +181,11 @@ impl HomeMarket {
         }
     }
 
+    /// What landlords ever got for homes, in cents.
+    pub fn rent_collected(&self) -> i64 {
+        self.rent_collected
+    }
+
     /// What a landlord asks, as a share of the usual rent.
     pub fn rent_premium(&self, address: Address) -> f64 {
         let listing = self.listings.get(&address);
@@ -233,6 +239,13 @@ impl HomeMarket {
 
     fn trade(&mut self, building: &Building, tick: i64, ledger: &mut Ledger) -> Option<Sale> {
         let units = &building.units;
+        if let Some(owner) = building.owner
+            && building.rent > 0
+        {
+            ledger.collect_from_households(owner, building.rent);
+        }
+        // Landlords who are not in the ledger get theirs as well.
+        self.rent_collected += building.rent;
         let Some(listing) = self.listings.get_mut(&units.address) else {
             // Whoever lives there already did not just move in.
             let listing = Listing {
@@ -251,13 +264,6 @@ impl HomeMarket {
         let leases = i64::max(0, units.rented - listing.rented);
         listing.leases += leases;
         self.leases_signed += leases;
-        let rent = cents(units.rented as f64 * building.asking_rent);
-        if let Some(owner) = building.owner
-            && rent > 0
-        {
-            ledger.collect_from_households(owner, rent);
-            self.rent_collected += rent;
-        }
         listing.rent_premium =
             next_rent_premium(units, rent_premium).unwrap_or(listing.rent_premium);
 

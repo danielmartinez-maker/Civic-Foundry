@@ -21,7 +21,7 @@ fn advice(commodity: Commodity) -> &'static str {
             "No firm in the city makes them. Subsidies can keep factories open."
         }
         Commodity::ManufacturedGoods | Commodity::ConsumerGoods => {
-            "Firms in the city that sell them keep their prices."
+            "This does not count for firms in the city that sell them."
         }
     }
 }

@@ -36,7 +36,9 @@ impl City {
 
     /// What people would earn and get with these rules.
     pub fn incomes_with(&self, wage: Option<MinimumWage>, allowance: Allowance) -> Incomes {
-        Incomes::with(wage).and_for_each_child(each(allowance))
+        Incomes::with(wage)
+            .and_for_each_child(each(allowance))
+            .at_wages(self.economy.markets().wages)
     }
 }
 

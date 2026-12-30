@@ -214,6 +214,10 @@ This phase began before Phase 4 was finished. It needs buildings and streets, bu
 - [ ] **Step 4:** Gate; futures re-recorded deliberately.
 - [ ] **Step 5:** Docs; ECO/FIN rows reconciled. Commit.
 
+The phase comes in slices:
+
+- **First slice:** prices of goods, prices of the region and wages move within limits. Every payment of households has two sides, landlords get what renters pay, and owners can go bankrupt. See [Prices, wages and the money of households](../../ECO08_PRICES.md). Households have books of their own instead of accounts in the ledger of firms, because both count in units of a different size.
+
 **Acceptance:** Review Focus 6.
 
 ### Phase 10 — GAM-02: Painted districts, policies, milestones
