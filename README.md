@@ -135,7 +135,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Saves: **cities as files** — download a city or a save slot, and open the file in this browser or on another computer.
 - Environment: **carbon footprint** — see what power stations and driving emit, buy clean power, and join a climate agreement that pays or charges the city. See [Carbon policies](docs/ENV06_CARBON_POLICIES.md).
 - Environment: **wind and solar parks** — rebuild power stations for wind or sun, which emit nothing but depend on the weather, and add batteries for calm and dark times. See [Wind and solar parks](docs/ENV06_WIND_SUN.md).
-- Controls: **playing with the keyboard** — every tool works without a mouse, and `?` lists all keys. See [Playing with the keyboard](docs/UX03_KEYBOARD.md).
+- Controls: **playing with the keyboard** — every tool works without a mouse. Press `?` to see or change shortcuts; your choices stay with this browser. See [Playing with the keyboard](docs/UX03_KEYBOARD.md).
 - Risks: **floods** — rivers and lakes rise in some springs, a map layer shows what goes under water, and barriers hold some of it back. See [Floods](docs/RSK01_FLOODS.md).
 - Environment: **air pollution** — factories, gas stations, traffic and waste make the air dirty, the wind carries it, and trees clean it. Dirty air makes people ill and land cheaper, and factories can be made to use filters. See [Air pollution](docs/ENV02_AIR.md).
 - Risks: **earthquakes** — now and then the ground shakes without a warning, damages buildings, breaks stations and leaves rubble on streets. Crews can make old buildings safer before. See [Earthquakes](docs/RSK01_EARTHQUAKES.md).
@@ -338,6 +338,8 @@ The permanent suite/command/platform ownership map is `docs/TEST_MATRIX.md`.
 `npm run build` compiles the Rust game to WebAssembly in `dist/` and generates deterministic atlases. `npm run dev` serves the compiled browser build on port 5173, with the two headers that let ticks run on a thread of their own. Other servers must send them too, or big cities hold up the picture: see [ADR 0007](docs/adr/0007-background-ticks.md). `npm run desktop` performs a production build and launches the local build inside the hardened Electron desktop host.
 
 ### Windows x64 app
+
+If game files fail to load or the game window crashes, the error dialog shows the game and Electron versions, platform, processor architecture and failure category. Choose **Copy report and close** to paste those details into a support request. Close or Escape leaves your clipboard alone. Nothing is sent automatically.
 
 `npm run desktop:dist` (after `npm run build`) packages the game as a 64-bit Windows installer and a portable executable in `release/`; `npm run desktop:dir` produces the unpacked app only. `npm run test:desktop:smoke` launches the desktop host in smoke mode and fails unless the game loads without renderer errors; pass a packaged `CivicFoundry.exe` path to smoke-test a build. The `Desktop Windows x64` workflow builds, smoke-tests and uploads both executables on every pull request and push to `main`. See ADR 0003.
 
