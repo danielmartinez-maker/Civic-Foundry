@@ -56,14 +56,15 @@ impl City {
     /// The charter is specific to its map origin. The city remains playable after either outcome.
     pub fn market_street_status(&self) -> Option<crate::goals::CharterStatus> {
         use crate::goals::{CharterStatus, MARKET_STREET_DEADLINE, MARKET_STREET_ID};
-        (self.papers.map.scenario_id.as_deref() == Some(MARKET_STREET_ID)).then(|| {
-            if let Some(at) = self.goals.market_street_won_at {
-                CharterStatus::Won(at)
-            } else if self.tick >= MARKET_STREET_DEADLINE {
-                CharterStatus::Missed
-            } else {
-                CharterStatus::Open
-            }
+        if self.papers.map.scenario_id.as_deref() != Some(MARKET_STREET_ID) {
+            return None;
+        }
+        Some(if let Some(at) = self.goals.market_street_won_at {
+            CharterStatus::Won(at)
+        } else if self.tick >= MARKET_STREET_DEADLINE {
+            CharterStatus::Missed
+        } else {
+            CharterStatus::Open
         })
     }
 
