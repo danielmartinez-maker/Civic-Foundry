@@ -402,6 +402,20 @@ mod tests {
     }
 
     #[test]
+    fn land_markets_say_the_same_with_what_the_last_one_knew() {
+        let mut city = City::living().ok().unwrap();
+        let mut other = city.clone();
+        for _ in 0..4 * TICKS_PER_LAND_MARKET {
+            city.step().unwrap();
+            other.rooms = std::sync::Arc::default();
+            other.step().unwrap();
+        }
+        assert!(city.renewal().assembly_candidates == other.renewal().assembly_candidates);
+        assert!(city.renewal().highest_best_use == other.renewal().highest_best_use);
+        assert!(city.save_file() == other.save_file());
+    }
+
+    #[test]
     fn a_poll_says_the_same_until_it_ends() {
         let mut city = City::living().ok().unwrap();
         let mut compared = 0;

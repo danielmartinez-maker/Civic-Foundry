@@ -3,7 +3,7 @@
 
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use prism_domain::buildings::{Building, Use};
 use prism_domain::cadastre::graph::CadastralGraph;
@@ -197,22 +197,49 @@ pub struct Assembly {
     pub expected_return: f64,
 }
 
+/// What was found out about joining parcels. It only depends on the survey, so it counts until
+/// there is another one.
+#[derive(Clone, Debug, Default)]
+pub struct Rooms {
+    survey: Option<Arc<CadastralGraph>>,
+    /// Each block alone. Only parcels of the same block can be joined, and to try that in
+    /// the whole city takes seconds.
+    blocks: HashMap<String, Arc<CadastralGraph>>,
+    /// The most floor area for parcels, alone or joined.
+    room: HashMap<Vec<String>, f64>,
+}
+
+impl Rooms {
+    /// Forgets everything if this is another survey.
+    pub fn follow(&mut self, survey: &Arc<CadastralGraph>) {
+        // As it is kept here, no other survey can be in its place in memory.
+        if !self
+            .survey
+            .as_ref()
+            .is_some_and(|it| Arc::ptr_eq(it, survey))
+        {
+            *self = Self {
+                survey: Some(Arc::clone(survey)),
+                ..Self::default()
+            };
+        }
+    }
+}
+
 /// Looks for parcels to join. The parcels, owners and buildings must not change.
 pub struct Assembler<'a> {
     parcels: &'a CadastralGraph,
     land: &'a LandMarket,
     /// What tearing down the buildings of each parcel costs, by position.
     demolitions: HashMap<&'a str, Vec<(usize, f64)>>,
-    /// Each block alone. Only parcels of the same block can be joined, and to try that in
-    /// the whole city takes seconds.
-    blocks: HashMap<String, CadastralGraph>,
     neighbors: HashMap<String, Vec<String>>,
-    /// The most floor area for parcels, alone or joined.
-    room: HashMap<Vec<String>, f64>,
+    /// Of the same parcels.
+    known: &'a mut Rooms,
 }
 
 impl<'a> Assembler<'a> {
     pub fn new(
+        known: &'a mut Rooms,
         parcels: &'a CadastralGraph,
         land: &'a LandMarket,
         standing: &'a [Building],
@@ -231,9 +258,8 @@ impl<'a> Assembler<'a> {
             parcels,
             land,
             demolitions,
-            blocks: HashMap::new(),
             neighbors: HashMap::new(),
-            room: HashMap::new(),
+            known,
         }
     }
 
@@ -263,9 +289,11 @@ impl<'a> Assembler<'a> {
         }
         let district = District::of(zoning);
 
-        if !self.blocks.contains_key(&parcel.block_id) {
+        if !self.known.blocks.contains_key(&parcel.block_id) {
             let block = parcels.block(&parcel.block_id)?;
-            self.blocks.insert(parcel.block_id.clone(), block);
+            self.known
+                .blocks
+                .insert(parcel.block_id.clone(), block.into());
         }
         let mut best: Option<(f64, Vec<String>)> = None;
         for ids in self.connected(&parcel.block_id, seed) {
@@ -354,12 +382,12 @@ impl<'a> Assembler<'a> {
 
     fn neighbors_of(&mut self, block: &str, id: &str) -> &[String] {
         let Self {
-            blocks,
             land,
             neighbors,
+            known,
             ..
         } = self;
-        let parcels = &blocks[block];
+        let parcels = &known.blocks[block];
         neighbors.entry(id.to_owned()).or_insert_with(|| {
             let here = parcels.get_parcel(id);
             let mut others = parcels.adjacent_parcel_ids(id);
@@ -383,20 +411,20 @@ impl<'a> Assembler<'a> {
         ids: &[String],
         district: &'static District,
     ) -> Result<f64, P2AError> {
-        if let Some(&room) = self.room.get(ids) {
+        if let Some(&room) = self.known.room.get(ids) {
             return Ok(room);
         }
         let room = if let [id] = ids {
             most_floor_area(self.parcels, id, district)?
         } else {
-            let mut joined = self.blocks[block].clone();
+            let mut joined = CadastralGraph::clone(&self.known.blocks[block]);
             let result = joined.assemble_parcels(ids);
             match result.resulting_parcel_ids.first() {
                 Some(id) => most_floor_area(&joined, id, district)?,
                 None => 0.0,
             }
         };
-        self.room.insert(ids.to_vec(), room);
+        self.known.room.insert(ids.to_vec(), room);
         Ok(room)
     }
 }
@@ -464,7 +492,14 @@ mod tests {
         }
 
         let whole = city.parcels();
-        let mut assembler = Assembler::new(whole, &city.property().land, &[], Definitions::stock());
+        let mut known = Rooms::default();
+        let mut assembler = Assembler::new(
+            &mut known,
+            whole,
+            &city.property().land,
+            &[],
+            Definitions::stock(),
+        );
         let (mut joined, mut refused) = (0, 0);
         for parcel in whole.list_parcels() {
             let zoning = Zoning::of_parcels(&parcel.zoning_district_id).unwrap();
@@ -474,7 +509,10 @@ mod tests {
                 block.adjacent_parcel_ids(&parcel.id),
                 whole.adjacent_parcel_ids(&parcel.id)
             );
-            assembler.blocks.insert(parcel.block_id.clone(), block);
+            assembler
+                .known
+                .blocks
+                .insert(parcel.block_id.clone(), block.into());
             for ids in assembler.connected(&parcel.block_id, &parcel.id) {
                 let mut city = whole.clone();
                 let result = city.assemble_parcels(&ids);
@@ -494,5 +532,22 @@ mod tests {
             joined > 5 && refused > 0,
             "{joined} joined, {refused} refused"
         );
+    }
+
+    #[test]
+    fn what_is_known_of_joined_parcels_counts_until_there_is_another_survey() {
+        let survey = |city: &City| Arc::new(city.parcels().clone());
+        let mut city = City::living().ok().unwrap();
+        let first = survey(&city);
+        let mut known = Rooms::default();
+        known.follow(&first);
+        known.room.insert(vec!["parcel".to_owned()], 1.0);
+        known.follow(&first);
+        assert_eq!(known.room.len(), 1);
+        city.build_road(&[(2.0, 2.0), (2.0, 6.0)], RoadKind::Local)
+            .ok()
+            .unwrap();
+        known.follow(&survey(&city));
+        assert!(known.room.is_empty());
     }
 }
