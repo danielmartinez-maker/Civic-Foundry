@@ -1,7 +1,12 @@
-//! What players can aim for, and what they have reached.
+//! What players can aim for, what they have reached, and what they get for it.
 
 use prism_city::city::City;
-use prism_city::goals::{GOALS, Goal, LEAST_RESIDENTS, MONTHS, Measures, standing, takes_a_year};
+use prism_city::goals::{
+    GOALS, Goal, LEAST_RESIDENTS, MONTHS, Measures, Reward, RewardRefusal, STEPS, reward_money,
+    standing, takes_a_year,
+};
+
+use crate::tools::{TOOLS, step_of};
 
 use super::rows::{Row, percent, rows_html};
 use crate::numbers::grouped;
@@ -103,7 +108,71 @@ pub fn html(city: &City) -> String {
         html += "<h4>Reached</h4>";
         html += &rows_html(&reached);
     }
+    html += &rewards(city);
+    html += &steps(city);
     html
+}
+
+fn button(action: &str, label: &str) -> String {
+    format!(r#"<button type="button" class="plate-btn" data-action="{action}">{label}</button> "#)
+}
+
+/// What the player can take for a goal now.
+fn rewards(city: &City) -> String {
+    let Some(goal) = city.goals().unrewarded() else {
+        return String::new();
+    };
+    let money = grouped(reward_money(city.population()), 0, 0);
+    let mut buttons = button("reward-money", &format!("Take ${money}"));
+    if city.goals().step() < STEPS {
+        buttons += &button("reward-tools", "Take the next tools");
+    }
+    format!(
+        r#"<h4>Reward</h4><p class="legend">The region thanks you for “{}”. Choose one:</p>{buttons}"#,
+        title(goal)
+    )
+}
+
+/// Whether tools come step by step, and which are next.
+fn steps(city: &City) -> String {
+    let step = city.goals().step();
+    if !city.goals().is_step_by_step() {
+        let text = "You have all tools. You can also get them step by step, as the city grows. What is built stays and works.";
+        let button = button("grow-in-steps", "Get tools step by step");
+        return format!(r#"<h4>Tools</h4><p class="legend">{text}</p>{button}"#);
+    }
+    let next: Vec<_> = tools_of(step + 1).collect();
+    let text = if next.is_empty() {
+        "You have all tools.".to_owned()
+    } else {
+        format!("Next tools: {}.", next.join(", "))
+    };
+    let button = button("grow-freely", "Get all tools now");
+    format!(r#"<h4>Tools</h4><p class="legend">{text}</p>{button}"#)
+}
+
+fn tools_of(step: u32) -> impl Iterator<Item = &'static str> {
+    let tools = TOOLS.iter().filter(move |it| step_of(it.tool) == step);
+    tools.map(|it| it.label)
+}
+
+/// What the player reads after taking something for a goal.
+pub fn taken(reward: Reward, result: Result<Goal, RewardRefusal>) -> Result<String, String> {
+    match (result, reward) {
+        (Ok(goal), Reward::Money) => Ok(format!("The region paid for “{}”.", title(goal))),
+        (Ok(goal), Reward::Tools) => Ok(format!("New tools for “{}”.", title(goal))),
+        (Err(RewardRefusal::NoGoal), _) => Err("There is no goal to thank you for.".to_owned()),
+        (Err(RewardRefusal::HasTools), _) => Err("You have all tools already.".to_owned()),
+    }
+}
+
+/// What the player reads after choosing how tools come.
+pub fn chosen(is_step_by_step: bool) -> &'static str {
+    if is_step_by_step {
+        "Tools come step by step now."
+    } else {
+        "You have all tools now."
+    }
 }
 
 /// What to tell players about goals that were reached after a tick.
@@ -111,12 +180,21 @@ pub fn reached_after(city: &City, tick: u64) -> Option<String> {
     let new = GOALS
         .into_iter()
         .filter(|&it| city.goals().reached(it).is_some_and(|at| at > tick));
-    let new: Vec<_> = new.map(title).collect();
-    match new.as_slice() {
-        [] => None,
-        [one] => Some(format!("Goal reached: {one}!")),
-        all => Some(format!("Goals reached: {}!", all.join(", "))),
+    let new: Vec<_> = new.collect();
+    let has_grown = new.iter().any(|it| !takes_a_year(*it));
+    let titles: Vec<_> = new.into_iter().map(title).collect();
+    let mut text = match titles.as_slice() {
+        [] => return None,
+        [one] => format!("Goal reached: {one}!"),
+        all => format!("Goals reached: {}!", all.join(", ")),
+    };
+    if has_grown && city.goals().is_step_by_step() {
+        let tools: Vec<_> = tools_of(city.goals().step()).collect();
+        if !tools.is_empty() {
+            text += &format!(" New tools: {}.", tools.join(", "));
+        }
     }
+    Some(text)
 }
 
 #[cfg(test)]
@@ -149,7 +227,8 @@ mod tests {
             "{html}"
         );
         assert!(html.contains("Reached") && html.contains("tick 50"));
-        assert_eq!(html.matches("Green city").count(), 1);
+        let next = html.split("Reached").next().unwrap();
+        assert!(!next.contains("Green city") && html.contains("Green city"));
     }
 
     #[test]
@@ -165,6 +244,29 @@ mod tests {
             told(0).as_deref(),
             Some("Goals reached: Village, Green city!")
         );
+        let mut growing = city.clone();
+        growing.grow_step_by_step(true);
+        let text = reached_after(&growing, 0).unwrap();
+        assert!(text.contains(" New tools: Roundabout, "), "{text}");
+        assert!(!reached_after(&growing, 50).unwrap().contains("New tools"));
+    }
+
+    #[test]
+    fn players_choose_rewards_and_how_tools_come() {
+        let mut city = with(serde_json::json!({
+            "reached": [{ "goal": "work", "tick": 1 }], "underWay": [],
+        }));
+        let text = html(&city);
+        assert!(text.contains("reward-money") && !text.contains("reward-tools"));
+        assert!(text.contains("Work for everyone”") && text.contains("grow-in-steps"));
+        city.grow_step_by_step(true);
+        let text = html(&city);
+        assert!(text.contains("reward-tools") && text.contains("grow-freely"));
+        assert!(text.contains("Next tools: Roundabout"), "{text}");
+        city.choose_reward(Reward::Tools).unwrap();
+        let text = html(&city);
+        assert!(!text.contains("reward-money"), "{text}");
+        assert!(text.contains("Next tools: Apartment zone"), "{text}");
     }
 
     #[test]

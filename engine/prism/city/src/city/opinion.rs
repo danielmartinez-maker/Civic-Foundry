@@ -167,7 +167,7 @@ impl City {
         );
         set(Concern::Travel, Some(self.person_accessibility()));
         set(Concern::Parks, Some(parks.worth_at(self.streets(), cell)));
-        let taxes = with_taxes(self.taxes.rates().residential);
+        let taxes = with_taxes(self.taxes.rates().residential * self.tax_factor(cell));
         let [water, sewage] = self.price_appeals();
         set(Concern::Taxes, Some(taxes * water * sewage));
         known

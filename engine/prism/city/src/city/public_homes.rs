@@ -305,7 +305,7 @@ mod tests {
         assert!((settlement.service_operating_cost - services).abs() < 1.0);
         let homes = city.buildings().on_lots().iter();
         let homes = homes.filter(|(at, _)| !city.public_homes().is_at(**at));
-        let homes = homes.map(|(_, it)| it.definition);
+        let homes = homes.map(|(_, it)| (it.definition, 1.0));
         assert_eq!(settlement.tax_revenue, city.taxes().revenue(homes).total);
         let all = settlement.tax_revenue
             + settlement.public_rent_revenue

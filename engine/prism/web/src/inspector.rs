@@ -9,7 +9,7 @@ use prism_domain::parking::CurbRule;
 use prism_domain::transit::StopKind;
 use prism_game::inspect::editors::{self, EarthworksDraft, SIGNAL_FIELDS};
 use prism_game::inspect::{
-    self, Inspection, college, controls, festival, fleet, heritage, journey, library, parcel,
+    self, Inspection, area, college, controls, festival, fleet, heritage, journey, library, parcel,
     property, public_homes, shelter, source, stadium,
 };
 use prism_game::panels::escape;
@@ -41,6 +41,7 @@ const COURSES: &str = "#college-heading";
 const TUITION: &str = "#tuition-heading";
 const RESEARCH: &str = "#research-heading";
 const HERITAGE: &str = "#heritage-heading";
+const AREA: &str = "#area-heading";
 const OPENING: &str = "#library-heading";
 const SOURCE: &str = "#power-source-heading";
 const BATTERY: &str = "#battery-heading";
@@ -200,6 +201,7 @@ impl App {
         html += &source::battery_form(&self.city, at);
         html += &public_homes::form(&self.city, at);
         html += &heritage::form(&self.city, at);
+        html += &area::rules(&self.city, at);
         let services = self.city.services();
         if let Some(service) = services.at(at).map(|it| &services.list()[it]) {
             let quotes = [Asset::Building, Asset::Fleet].map(|asset| service.renewal(asset));
@@ -396,6 +398,22 @@ impl App {
             let Some(effort) = effort else { return };
             let result = self.city.fund_research(effort);
             self.after_edit(college::funded(effort, result), &[RESEARCH]);
+        } else if name == "area-set-rules" {
+            let fields = ["area-taxes", "area-funding", "area-limit", "area-traffic"];
+            let [taxes, funding, limit, traffic] =
+                fields.map(|it| page::value(&format!(r#"[data-testid="{it}"]"#)));
+            let rules = area::choice(&taxes, &funding, &limit, &traffic);
+            let (Some(rules), Some(number)) = (rules, self.city.areas().at(at)) else {
+                return;
+            };
+            let result = self.city.set_area_rules(number, rules);
+            self.after_edit(area::changed(number, result), &[AREA]);
+        } else if name == "area-remove" {
+            let Some(number) = self.city.areas().at(at) else {
+                return;
+            };
+            let result = self.city.remove_area(number);
+            self.after_edit(area::removed(number, result), &[AREA]);
         } else if name == "library-set-hours" {
             let hours = library::choice(&page::value(r#"[data-testid="library-hours"]"#));
             let Some(hours) = hours else { return };

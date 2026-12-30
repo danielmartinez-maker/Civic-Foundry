@@ -180,10 +180,10 @@ impl City {
         let width = self.world.terrain().grid.width;
         let effects = self.obstructions.effects(&self.network, tick);
         let others = self.other_loads();
-        let tolls = self.tolls.prices(&self.network);
+        let deterrents = self.car_deterrents();
         let network = &self.network;
         let planner = Planner::new(network, &self.junctions, &effects, others, tick);
-        let mut planner = planner.with_tolls(&tolls);
+        let mut planner = planner.with_tolls(&deterrents);
         self.traffic.forecast(&mut planner, network);
         for &(hotel, [from, to], people, is_coming) in drives {
             if from == to {

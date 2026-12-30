@@ -155,6 +155,12 @@ impl LotConditions {
         self
     }
 
+    /// The same lot where buildings can be no larger than this.
+    pub fn within(mut self, largest: Intensity) -> Self {
+        self.max_intensity = self.max_intensity.min(largest);
+        self
+    }
+
     /// The same lot under a building code that makes it so many times as dear to build.
     pub fn with_code(mut self, factor: f64) -> Self {
         self.construction_cost_index *= factor;

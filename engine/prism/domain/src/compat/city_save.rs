@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use crate::advertising::SavedAdvertising;
 use crate::appeals::SavedAppeals;
+use crate::areas::SavedArea;
 use crate::attendance::SavedAttendance;
 use crate::buildings::{Building, SavedBuildingIdentity, SavedLotBuilding};
 use crate::cadastre::types::CadastralSnapshot;
@@ -507,6 +508,9 @@ pub struct SavedCity {
     /// Absent if there are no shelters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shelters: Option<Vec<SavedShelter>>,
+    /// Absent if players drew no areas with rules of their own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub areas: Vec<SavedArea>,
     /// Absent if there are no cemeteries and nobody died in the last month.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub funerals: Option<SavedFunerals>,
@@ -1810,6 +1814,7 @@ pub struct ImportedCity {
     pub libraries: Vec<SavedLibrary>,
     pub heating: Option<SavedHeating>,
     pub shelters: Vec<SavedShelter>,
+    pub areas: Vec<SavedArea>,
     pub funerals: Option<SavedFunerals>,
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
@@ -2164,6 +2169,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         libraries: save.libraries.unwrap_or_default(),
         heating: save.heating,
         shelters: save.shelters.unwrap_or_default(),
+        areas: save.areas,
         funerals: save.funerals,
         services,
         needs: save.service_cached.demand.per_building,

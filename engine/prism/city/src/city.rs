@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use crate::advertising::{Advertising, InvalidAdvertising};
 use crate::air::Air;
 use crate::appeals::{Appeals, InvalidAppeals};
+use crate::areas::{Areas, InvalidAreas};
 use crate::attendance::{Attendance, InvalidAttendance};
 use crate::bonds::{
     BOND_ISSUE, BondRefusal, Bonds, EARLY_REPAYMENT, InvalidBonds, Offer, RepayRefusal,
@@ -170,6 +171,7 @@ mod advertising;
 pub mod air;
 mod appeals;
 pub mod apprentices;
+mod areas;
 mod attendance;
 mod batteries;
 mod breakdowns;
@@ -478,6 +480,8 @@ pub enum CityError {
     Reached = 90,
     /// A cemetery where none can be, or funerals that cannot have been.
     Funerals = 91,
+    /// Areas with rules of their own that cannot be.
+    Areas = 92,
 }
 
 impl From<P2AError> for CityError {
@@ -948,6 +952,12 @@ impl From<InvalidSoil> for CityError {
     }
 }
 
+impl From<InvalidAreas> for CityError {
+    fn from(_: InvalidAreas) -> Self {
+        Self::Areas
+    }
+}
+
 impl From<InvalidStreetTrees> for CityError {
     fn from(_: InvalidStreetTrees) -> Self {
         Self::StreetTrees
@@ -1282,6 +1292,7 @@ pub struct City {
     opening_hours: OpeningHours,
     reserve_fund: ReserveFund,
     soil: Soil,
+    areas: Areas,
     street_trees: StreetTrees,
     promise: Option<Promise>,
     family_doctors: FamilyDoctors,
@@ -1727,6 +1738,7 @@ impl City {
             opening_hours: saved.opening_hours,
             reserve_fund: ReserveFund::load(saved.reserve_fund)?,
             soil: Soil::load(saved.soil, *grid)?,
+            areas: Areas::load(saved.areas, grid.len())?,
             street_trees: StreetTrees::load(saved.street_trees)?,
             promise: crate::promises::load(saved.promise, tick)?,
             family_doctors: FamilyDoctors::load(saved.family_doctors)?,
@@ -1777,6 +1789,7 @@ impl City {
         };
         city.tell_services_their_power();
         city.reversals = Reversals::load(saved.reversals, tick, &city.rules_of_now())?;
+        city.services.set_local_funding(city.areas.funding());
         city.measure_streets(&city.obstructions.effects(&city.network, tick));
         if !city.has_known_owners() {
             return Err(CityError::Property);
@@ -2454,8 +2467,10 @@ impl City {
         };
         let population = self.population();
         let households = &self.households;
+        let (areas, bounds) = (&self.areas, self.tax_bounds());
         let around = economy::Surroundings {
             localities: &localities,
+            tax_factor: &|cell| areas.tax_factor(cell, bounds),
             network: &self.network,
             groups: &self.road_groups,
             road_revision: self.roads.revision(),
@@ -2688,6 +2703,7 @@ impl City {
             self.supplies_at(lot.cell, &leisure.around),
             &self.policy,
         )
+        .within(self.areas.largest_at(lot.cell))
         .with_parks(self.park_worth(lot, &leisure.parks))
         .with_library(self.library_worth(lot, &leisure.libraries))
         .with_heritage(self.heritage_worth(lot, &leisure.heritage))
@@ -2762,7 +2778,7 @@ impl City {
         let taxed = consumers.iter();
         let taxed = taxed.filter(|consumer| !self.public_homes.is_at(consumer.cell));
         let buildings = taxed.filter_map(|consumer| match consumer.user {
-            User::Building(definition) => Some(definition),
+            User::Building(definition) => Some((definition, self.tax_factor(consumer.cell))),
             User::Service(_) => None,
         });
         self.conditions.revenue = self.taxes.revenue(buildings);
@@ -3092,7 +3108,7 @@ impl City {
             // It counts as part of the next tick.
             let others = self.other_loads();
             let effects = self.obstructions.effects(&self.network, self.tick);
-            let tolls = self.tolls.prices(&self.network);
+            let tolls = self.car_deterrents();
             self.traffic.repair(
                 &self.network,
                 &mut self.junctions,
@@ -3237,8 +3253,10 @@ impl City {
     pub fn compare_taxes(&self, draft: ByZone) -> Option<Comparison> {
         let used = used_lots(&self.buildings);
         let taxed = used.filter(|(cell, _)| !self.public_homes.is_at(*cell));
-        self.taxes
-            .compare(taxed.map(|(_, it)| it.definition), draft)
+        self.taxes.compare(
+            taxed.map(|(cell, it)| (it.definition, self.tax_factor(cell))),
+            draft,
+        )
     }
 
     /// Where the market can build, by map cell.
@@ -3299,7 +3317,7 @@ impl City {
         let on_foot = on_foot.filter_map(|cell| network.junction_at(cell));
         let around = Surroundings {
             loads: &loads,
-            effects: &self.obstructions.effects(network, tick),
+            effects: &self.obstructions.effects(&self.network, tick),
             crossings: &on_foot.chain(crossings.iter().copied()).collect(),
             tolls: &self.tolls.prices(network),
         };

@@ -1,5 +1,6 @@
 //! What the Inspector says about something the player clicked.
 
+pub mod area;
 mod building;
 mod business;
 pub mod cemetery;

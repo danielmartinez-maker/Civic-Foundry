@@ -115,6 +115,8 @@ pub struct Locality {
 pub struct Surroundings<'a> {
     /// By cell, when `Economy::asks_about_places`. Other places are like the whole city.
     pub localities: &'a HashMap<usize, Locality>,
+    /// What the area of a cell makes of taxes.
+    pub tax_factor: &'a dyn Fn(usize) -> f64,
     pub network: &'a Network,
     pub groups: &'a RoadGroups,
     pub road_revision: u64,
@@ -874,6 +876,7 @@ impl Economy {
             let climate = Climate {
                 utility_ratio: locality.utility_ratio,
                 accessibility: locality.accessibility,
+                tax_rate: climate.tax_rate * (around.tax_factor)(firm.cell),
                 cluster: cluster(sector),
                 subsidy: around.support.attraction(firm.kind),
                 ..climate
@@ -908,6 +911,7 @@ impl Economy {
             let Some(firm) = self.firms.get_mut(&number) else {
                 continue;
             };
+            let tax_rate = tax_rate * (around.tax_factor)(firm.cell);
             let mut values = firm.financials.unwrap_or_default();
             let bought = values;
             // Only goods that are gone are a cost.
@@ -2060,6 +2064,7 @@ mod supplier_index_tests {
         let costs = vec![1.0; network.carriageways().len()];
         let around = Surroundings {
             localities: &HashMap::new(),
+            tax_factor: &|_| 1.0,
             specialties: &Specialties::default(),
             research: 1.0,
             trust: 0.0,

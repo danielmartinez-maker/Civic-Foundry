@@ -682,7 +682,7 @@ def check_keys() -> None:
                 assert not low_contrast(page, *limits)
                 listed = page.get_by_test_id("key-list")
                 assert listed.evaluate("it => it.scrollWidth <= it.clientWidth"), percent
-                expect(listed.locator("dt")).to_have_count(65)
+                expect(listed.locator("dt")).to_have_count(66)
                 expect(page.get_by_test_id("close-keys")).to_be_in_viewport()
                 page.keyboard.press("r")
                 assert game.state()["tool"] == "inspect", "keys for the map work in the list"
@@ -2050,6 +2050,47 @@ def check_goals() -> None:
         before = game.save()
         game.load(before)
         assert game.save()["goals"] == before["goals"]
+
+
+def check_policy_areas() -> None:
+    """A player draws an area, gives it rules, and gets tools step by step."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        inspector = page.locator("#inspector-content")
+        message = page.locator("#notification")
+        game.call("setSpeed", 0)
+        width = game.state()["width"]
+        game.use("policy-area", (3, 3), (6, 5))
+        game.use("policy-area", (6, 5), (8, 5))
+        cells = [y * width + x for y in (3, 4) for x in range(3, 7)]
+        cells += [5 * width + x for x in range(3, 9)]
+        assert game.save()["areas"] == [{"number": 1, "cells": cells}], game.save()["areas"]
+        game.call("inspect", 4, 4)
+        expect(inspector).to_contain_text("Policy area 1")
+        is_inside = inspector.evaluate("it => it.scrollWidth <= it.clientWidth")
+        assert is_inside, "the form is wider than the Inspector"
+        page.get_by_test_id("area-taxes").select_option("-25")
+        page.get_by_test_id("area-limit").select_option("small")
+        page.get_by_test_id("area-traffic").select_option("calm")
+        page.get_by_test_id("area-set-rules").click()
+        expect(message).to_contain_text("Policy area 1 has new rules.")
+        area = game.save()["areas"][0]
+        assert (area["taxes"], area["limit"], area["isCalm"]) == (-25, "small", True), area
+        expect(page.get_by_test_id("area-taxes")).to_have_value("-25")
+        page.get_by_test_id("area-remove").click()
+        expect(message).to_contain_text("Policy area 1 is gone.")
+        assert "areas" not in game.save()
+
+        page.get_by_test_id("tab-city").click()
+        stadium = page.get_by_test_id("tool-stadium")
+        expect(stadium).to_have_attribute("aria-disabled", "false")
+        page.locator('[data-action="grow-in-steps"]').click()
+        expect(page.get_by_test_id("goals")).to_contain_text("Next tools: Roundabout")
+        expect(stadium).to_have_attribute("aria-disabled", "true")
+        assert game.save()["goals"]["stepByStep"]
+        page.locator('[data-action="grow-freely"]').click()
+        expect(stadium).to_have_attribute("aria-disabled", "false")
+        assert "goals" not in game.save()
 
 
 def check_search() -> None:
@@ -3444,6 +3485,7 @@ def main() -> None:
     check_search()
     check_muted_news()
     check_goals()
+    check_policy_areas()
     check_stop()
     print("RUST_PLAY_SMOKE_PASS", {"tick": save["clock"]["tick"]})
 

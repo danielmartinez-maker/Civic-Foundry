@@ -323,7 +323,7 @@ impl City {
             zone: lot.zone,
             conditions,
             prices: prices.at(lot.zone, &conditions),
-            tax_rate: lot.zone.pick(self.taxes.rates()),
+            tax_rate: lot.zone.pick(self.taxes.rates()) * self.tax_factor(lot.cell),
             interest_rate: interest_rate(&self.conditions.settlement),
             policy: &self.policy,
             ground: self.world.preparation_multiplier_at(lot.cell),

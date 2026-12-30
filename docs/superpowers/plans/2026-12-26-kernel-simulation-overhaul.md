@@ -228,13 +228,19 @@ The phase comes in slices:
 
 **Goal:** Players paint districts and set per-district policies; milestones unlock capabilities and tiles.
 
-- [ ] **Step 1: Failing tests** — `district_policy_applies_only_inside_the_district`, `milestone_unlocks_tool_without_changing_simulation_truth`, `locked_system_still_simulates`, `district_tax_modifier_moves_development_across_the_boundary`.
-- [ ] **Step 2:** Run; expect failures.
-- [ ] **Step 3: Implement** district painting + policy sets (tax, funding, density/height, traffic), milestone progression and unlocks, goals tied to chosen rewards.
-- [ ] **Step 4:** Gate; futures re-recorded only if default policies change development.
-- [ ] **Step 5:** Docs; POL/GAM rows reconciled. Commit.
+- [x] **Step 1: Failing tests** — `district_policy_applies_only_inside_the_district`, `milestone_unlocks_tool_without_changing_simulation_truth`, `locked_system_still_simulates`, `district_tax_modifier_moves_development_across_the_boundary`.
+- [x] **Step 2:** Run; expect failures.
+- [x] **Step 3: Implement** district painting + policy sets (tax, funding, density/height, traffic), milestone progression and unlocks, goals tied to chosen rewards.
+- [x] **Step 4:** Gate; futures re-recorded only if default policies change development.
+- [x] **Step 5:** Docs; POL/GAM rows reconciled. Commit.
 
 **Acceptance:** A policy district visibly diverges from its neighbor in a played-city test.
+
+**Done in GAM-02 (66022).** See [Policy areas, and tools step by step](../../GAM02_POLICY_AREAS.md). Changes to this plan:
+
+- Tools come step by step only if the player wants that. The spec left open whether that suits the sandbox, so all tools stay the default.
+- Land is not unlocked. The map has no tiles.
+- Traffic rules keep through traffic away. Bans for trucks or parking do not exist yet.
 
 ### Phase 11 — MOD-07: Data-driven definitions and mod manifest
 

@@ -196,7 +196,7 @@ pub(crate) struct Planner<'a> {
     timings: Vec<SignalTiming>,
     effects: &'a [Effect],
     now: u64,
-    /// What a traveler in a private car pays at the end of each carriageway, or nothing.
+    /// What keeps private cars from each carriageway, in dollars, or nothing.
     tolls: &'a [f64],
     /// What is on each carriageway besides cars.
     others: Vec<f64>,
@@ -293,7 +293,7 @@ impl<'a> Planner<'a> {
         }
     }
 
-    /// See `Tolls::prices`.
+    /// See `City::car_deterrents`.
     pub(crate) fn with_tolls(mut self, tolls: &'a [f64]) -> Self {
         self.tolls = tolls;
         self

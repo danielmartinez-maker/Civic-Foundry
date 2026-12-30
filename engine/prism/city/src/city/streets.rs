@@ -12,6 +12,11 @@ use crate::obstructions::{
 use crate::pavement::Resurfacing;
 use crate::routing::StreetTime;
 use crate::storms::Storm;
+use crate::travel::USUAL_MONEY_WEIGHT;
+
+/// How much longer a street of a calm area seems to those who choose a way for a private car,
+/// of what it takes when it is empty.
+const CALM_DISLIKE: f64 = 2.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResurfaceRefusal {
@@ -101,6 +106,24 @@ impl City {
     pub(super) fn reprice_streets(&mut self) {
         let effects = self.obstructions.effects(&self.network, self.tick);
         self.price_streets(&effects);
+    }
+
+    /// What keeps private cars from each carriageway, in dollars: tolls, and areas that do not
+    /// want through traffic. Nobody pays the latter, and it takes no time. For planners only.
+    pub(super) fn car_deterrents(&self) -> Vec<f64> {
+        let network = &self.network;
+        let mut deterrents = self.tolls.prices(network);
+        if self.areas.list().values().any(|it| it.rules.is_calm) {
+            deterrents.resize(network.carriageways().len(), 0.0);
+            let is_calm = |cell: usize| self.areas.rules_at(cell).is_calm;
+            for (way, deterrent) in deterrents.iter_mut().enumerate() {
+                if network.ends_of(way).into_iter().all(is_calm) {
+                    let ticks = CALM_DISLIKE * network.road_kind(way).free_flow_ticks();
+                    *deterrent += ticks / USUAL_MONEY_WEIGHT;
+                }
+            }
+        }
+        deterrents
     }
 
     fn price_streets(&mut self, effects: &[Effect]) {
@@ -208,7 +231,7 @@ impl City {
             Some(ticks) => self.obstructions.start_works(network, way, tick, ticks)?,
             None => self.obstructions.stop_works(network, way, tick)?,
         }
-        let effects = self.obstructions.effects(network, tick);
+        let effects = self.obstructions.effects(&self.network, tick);
         self.price_streets(&effects);
         self.look_at_streets(&effects);
         Ok(())

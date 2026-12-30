@@ -340,7 +340,9 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 
 **Difficulty.** `difficulty` is `sandbox`, `easy`, `usual` or `hard`. Another value makes a save invalid. Without the field a city is at the usual level, as all cities before, and a city like that leaves it out. See [Difficulty and sandbox](GAM01_DIFFICULTY.md).
 
-**Goals.** `goals` has `reached`, with each `goal` and the `tick` at which the city reached it, and `underWay`, with each `goal` that takes a year and the `months` in a row for which the city was good enough. A save is invalid if a goal is unknown or named twice, a tick is in the future, months are not from 1 to 11, or a goal that is reached at once has months. Without the field no goal is reached or under way, as in all cities before, and a city like that leaves it out. See [Goals](GAM01_GOALS.md).
+**Goals.** `goals` has `reached`, with each `goal` and the `tick` at which the city reached it, and `underWay`, with each `goal` that takes a year and the `months` in a row for which the city was good enough. A save is invalid if a goal is unknown or named twice, a tick is in the future, months are not from 1 to 11, or a goal that is reached at once has months. Without the field no goal is reached or under way, as in all cities before, and a city like that leaves it out. See [Goals](GAM01_GOALS.md). `stepByStep` is `true` if tools come step by step, and `rewards` has what the player took (`money` or `tools`) for a `goal`. Both are absent by default.
+
+**Policy areas.** `areas` has a `number` from 1 to 8, `cells` in order, and the rules that differ from the city: `taxes` and `funding` in percent (-50, -25, 25 or 50), `isCalm`, and `limit` (`small` or `medium`). It is absent without areas. See [Policy areas](GAM02_POLICY_AREAS.md).
 
 <a id="utility-condition"></a>
 

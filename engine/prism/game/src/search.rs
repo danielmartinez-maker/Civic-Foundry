@@ -41,7 +41,7 @@ pub struct Results {
 }
 
 /// Other words for tools, by the name of the tool in the page.
-const TOOL_WORDS: [(&str, &str); 40] = [
+const TOOL_WORDS: [(&str, &str); 41] = [
     ("inspect", "look select click"),
     ("road-local", "street"),
     ("road-collector", "street"),
@@ -60,6 +60,10 @@ const TOOL_WORDS: [(&str, &str); 40] = [
         "mixed use homes above shops offices housing downtown",
     ),
     ("zone-industrial", "factories industry jobs"),
+    (
+        "policy-area",
+        "district rules taxes traffic height limit services",
+    ),
     ("power", "electricity energy station"),
     ("water", "plant pump sewage"),
     ("landfill", "garbage waste trash"),
