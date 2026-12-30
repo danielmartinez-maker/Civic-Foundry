@@ -66,7 +66,20 @@ Power and water were also rated twice at the end of a month, for services and fo
 
 ## What is left
 
-The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes. Several threads could do parts of that, or fewer people could travel one by one.
+The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes.
+Where the time goes in a tick with journeys, in one run of 100 ticks with about 48,000 cars. Such a tick took about 1,000 ms:
+
+| Part                             | Time   | Several threads                      |
+| -------------------------------- | ------ | ------------------------------------ |
+| Foresee where all cars go        | 255 ms | No: each car waits for others        |
+| Look for better ways             | 250 ms | No: each choice changes the next one |
+| Ways by car for new trips        | 100 ms | No: each choice changes the next one |
+| Costs of streets before all that | 95 ms  | Partly                               |
+| The rest of the trips            | 240 ms | Partly                               |
+
+So several threads alone would leave about 600 ms, as long as cars do the same as now. To get below 150 ms with 40,000 people, traffic would have to be flows on streets instead of single cars. That is another model of traffic and the owner's decision. The slowest ticks in that run, at the end of a month, took about 1,400 ms.
+
+With 10,000 people, usual ticks take up to about 170 ms, and those at the end of a month about 180 to 220 ms.
 
 ## Verification
 
