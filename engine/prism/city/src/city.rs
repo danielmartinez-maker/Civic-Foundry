@@ -1190,6 +1190,25 @@ pub struct Supply {
     buildings: HashMap<usize, Supplied>,
 }
 
+/// A plan of the water, with everything that it depends on.
+#[derive(Clone, Debug)]
+struct WaterPlan {
+    basis: WaterBasis,
+    pass: WaterPass,
+}
+
+/// The ground and the map do not change within a tick.
+#[derive(Clone, Debug, PartialEq)]
+struct WaterBasis {
+    tick: u64,
+    roads: u64,
+    consumers: Vec<Consumer>,
+    utilities: Utilities,
+    soil: Soil,
+    dryness: f64,
+    groundwater: u64,
+}
+
 /// How services do. The lists belong to the cells.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ServiceReview {
@@ -1341,6 +1360,8 @@ pub struct City {
     funerals: Funerals,
     heating: Heating,
     heat_pass: HeatPass,
+    /// What was planned when utilities were rated, until water flows.
+    water_plan: Option<WaterPlan>,
     /// Zoning rules that parcels have of their own, by parcel.
     parcel_rules: BTreeMap<String, SavedParcelRules>,
     /// Always built from `roads`, as are the groups.
@@ -1811,6 +1832,7 @@ impl City {
             funerals,
             heating,
             heat_pass: HeatPass::default(),
+            water_plan: None,
             parcel_rules,
             junctions,
             traffic,
@@ -2041,6 +2063,25 @@ impl City {
         Ok(())
     }
 
+    /// The plan of this tick, if there was one and everything that it depends on is as it was.
+    fn known_water_plan(&mut self, consumers: &[Consumer]) -> Option<WaterPass> {
+        let known = self.water_plan.take()?;
+        let is_same = known.basis == self.water_basis(consumers);
+        is_same.then_some(known.pass)
+    }
+
+    fn water_basis(&self, consumers: &[Consumer]) -> WaterBasis {
+        WaterBasis {
+            tick: self.tick,
+            roads: self.roads.revision(),
+            consumers: consumers.to_vec(),
+            utilities: self.utilities.clone(),
+            soil: self.soil.clone(),
+            dryness: self.dryness(),
+            groundwater: self.groundwater().units(),
+        }
+    }
+
     /// How much water plants would send to the buildings in use.
     fn plan_water(&self, consumers: &[Consumer]) -> WaterPass {
         let sources = self.sources(self.dryness());
@@ -2054,7 +2095,8 @@ impl City {
 
     /// Lets water flow, and what comes back.
     fn pump(&mut self, consumers: &[Consumer]) -> (WaterPass, SewagePass) {
-        let water = self.plan_water(consumers);
+        let known = self.known_water_plan(consumers);
+        let water = known.unwrap_or_else(|| self.plan_water(consumers));
         let sewage = sewage::plan(
             &self.utilities,
             (&self.roads, &self.road_groups),
@@ -2138,6 +2180,10 @@ impl City {
         self.remember_stations(rating.stations, rating.lines);
         let water = self.plan_water(consumers);
         self.apply_water_rating(&water);
+        self.water_plan = Some(WaterPlan {
+            basis: self.water_basis(consumers),
+            pass: water.clone(),
+        });
         water
     }
 
