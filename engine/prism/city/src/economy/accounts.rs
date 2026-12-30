@@ -228,7 +228,8 @@ impl Ledger {
         account.revenue += lines.revenue;
         account.profit += profit(&lines);
 
-        let limit = payroll(firm.job_capacity, CREDIT_LIMIT) + cents(firm.stocks.value());
+        let limit =
+            payroll(firm.job_capacity, CREDIT_LIMIT) + cents(firm.stocks.value(firm.trade()));
         let verdict = if account.debt > limit {
             self.insolvencies += 1;
             Verdict::Insolvent
@@ -552,7 +553,7 @@ mod tests {
     /// With all workers, enough goods and usual taxes, over one settlement.
     #[test]
     fn every_kind_of_firm_can_live_from_its_work() {
-        use crate::economy::stocks::{Conditions, price, shop_price};
+        use crate::economy::stocks::Conditions;
 
         let ideal = Conditions {
             cluster: 1.0,
@@ -577,7 +578,7 @@ mod tests {
             firm.stocks.put(trade.consumes.commodity, bought);
             let jobs = f64::from(firm.filled_jobs);
             let mut values = Financials {
-                input_cost: bought * price(trade.consumes.commodity),
+                input_cost: bought * trade.goods.price(trade.consumes.commodity),
                 wage_cost: jobs * WAGE_PER_JOB * CYCLES_PER_SETTLEMENT,
                 utility_cost: jobs * 0.08 * CYCLES_PER_SETTLEMENT,
                 ..Financials::default()
@@ -585,10 +586,10 @@ mod tests {
             for _ in 0..CYCLES_PER_SETTLEMENT as usize {
                 let units = firm.work(&ideal).units;
                 values.revenue += match trade.produces {
-                    None => units * shop_price(trade.consumes.commodity),
+                    None => units * trade.goods.shop_price(trade.consumes.commodity),
                     Some(output) => {
                         firm.stocks.take(output.commodity, units);
-                        units * price(output.commodity)
+                        units * trade.goods.price(output.commodity)
                     }
                 };
             }

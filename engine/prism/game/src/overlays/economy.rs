@@ -5,8 +5,6 @@ use std::collections::HashMap;
 use prism_city::city::City;
 use prism_city::economy::clusters::can_cluster;
 use prism_city::economy::firms::Firm;
-use prism_city::zones::ZoneKind;
-use prism_domain::economy::Commodity;
 use prism_world::js_math::max;
 
 use super::{Mark, Overlay, Place, known_share, nearby, percent};
@@ -76,7 +74,7 @@ pub fn overlay(city: &City, view: EconomyView) -> Overlay {
 }
 
 fn firm(city: &City, view: EconomyView, firm: &Firm) -> Option<Mark> {
-    let building = city.buildings().on_lots().get(&firm.cell)?;
+    city.buildings().on_lots().get(&firm.cell)?;
     let (value, label) = match view {
         EconomyView::Health => {
             let share = known_share(firm.health);
@@ -92,12 +90,7 @@ fn firm(city: &City, view: EconomyView, firm: &Firm) -> Option<Mark> {
             (share, format!("{filled}/{all} jobs"))
         }
         EconomyView::Production => {
-            let made = if building.definition.zone == ZoneKind::Industrial {
-                Commodity::ManufacturedGoods
-            } else {
-                Commodity::ConsumerGoods
-            };
-            let stock = firm.stocks.get(made);
+            let stock = firm.stocks.get(firm.trade().sells());
             let share = if stock.storage_capacity <= 0.0 {
                 0.0
             } else {

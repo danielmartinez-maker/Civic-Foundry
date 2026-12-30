@@ -5,7 +5,7 @@
 use prism_domain::economy::Commodity;
 use prism_world::js_math::round;
 
-use crate::economy::stocks::COMMODITIES;
+use crate::economy::stocks::{ByGood, COMMODITIES};
 use crate::weather::{Fate, hash_unit};
 
 const TICKS_PER_YEAR: u64 = 600;
@@ -22,9 +22,9 @@ const WORST: f64 = 0.4;
 /// How long before it starts people know.
 pub const NOTICE: u64 = 50;
 
-/// How much more goods from the region cost now, in the order of `COMMODITIES`, as a share
-/// of what they usually cost.
-pub type Surcharges = [f64; 3];
+/// How much more goods from the region cost now, as a share of what they usually cost.
+/// Those of mods never get scarce there.
+pub type Surcharges = ByGood;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shortage {
@@ -87,7 +87,7 @@ impl Shortage {
     }
 
     pub(crate) fn surcharges(&self, tick: u64) -> Surcharges {
-        COMMODITIES.map(|it| {
+        Commodity::ALL.map(|it| {
             if it == self.commodity {
                 self.surcharge_at(tick)
             } else {
@@ -145,6 +145,6 @@ mod tests {
         assert_eq!(it.surcharge_at(200), 0.4);
         assert_eq!(it.surcharge_at(250), 0.2);
         assert_eq!(it.surcharge_at(300), 0.0);
-        assert_eq!(it.surcharges(100), [0.0, 0.4, 0.0]);
+        assert_eq!(it.surcharges(100), [0.0, 0.4, 0.0, 0.0, 0.0, 0.0, 0.0]);
     }
 }

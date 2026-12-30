@@ -4,6 +4,7 @@ use js_sys::futures::{JsFuture, spawn_local};
 use js_sys::{Array, Function, JsString, Reflect, Uint8Array};
 use prism_city::city::{City, CityError};
 use prism_game::news::Muted;
+use prism_game::panels::mods;
 use prism_game::reading::{Contrast, Size};
 use prism_game::scene::palette::Colors;
 use prism_game::sound::{GROUPS, Group, Levels, Volume};
@@ -331,7 +332,8 @@ pub fn load_error(error: &CityError) -> String {
     match error {
         CityError::Newer => "This city was saved by a newer version of Civic Foundry.".to_owned(),
         CityError::Save => "This save cannot be opened.".to_owned(),
-        _ => format!("This save is damaged: {error:?}."),
+        _ => mods::why_save_fails(error)
+            .unwrap_or_else(|| format!("This save is damaged: {error:?}.")),
     }
 }
 

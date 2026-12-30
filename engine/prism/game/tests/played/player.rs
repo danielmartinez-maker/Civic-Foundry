@@ -6,6 +6,7 @@ use prism_city::bonds::TERMS;
 use prism_city::city::City;
 use prism_city::college::{COURSES, PLACES, TUITIONS};
 use prism_city::culture::FUNDINGS;
+use prism_city::definitions::{EXAMPLE, read};
 use prism_city::economy::names::Number;
 use prism_city::evictions::Rule;
 use prism_city::family_allowance::ALLOWANCES;
@@ -43,7 +44,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 97] = [
+const EDITS: [(&str, Edit); 99] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -95,8 +96,11 @@ const EDITS: [(&str, Edit); 97] = [
     ("reserve fund", set_reserve_fund),
     ("street trees", plant_street_trees),
     ("rules of areas", set_area_rules),
+    // Goals are seldom reached.
+    ("reward", choose_reward),
     ("reward", choose_reward),
     ("tools step by step", grow_step_by_step),
+    ("mod", add_mod),
     ("room limit", limit_rooms),
     ("bargain", bargain),
     ("advertising", advertise),
@@ -584,6 +588,11 @@ fn choose_reward(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcom
 fn grow_step_by_step(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     city.grow_step_by_step(random.next_below(4) == 0);
     Ok(())
+}
+
+fn add_mod(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
+    let file = read(EXAMPLE.as_bytes()).map_err(refusal)?;
+    city.add_mod(&file).map_err(refusal)
 }
 
 fn set_area_rules(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {

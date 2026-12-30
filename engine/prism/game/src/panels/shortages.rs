@@ -11,6 +11,8 @@ fn name(commodity: Commodity) -> &'static str {
         Commodity::IndustrialInputs => "Raw materials",
         Commodity::ManufacturedGoods => "Factory goods",
         Commodity::ConsumerGoods => "Goods for shops",
+        // Those of mods never are.
+        _ => "Goods",
     }
 }
 
@@ -20,9 +22,7 @@ fn advice(commodity: Commodity) -> &'static str {
         Commodity::IndustrialInputs => {
             "No firm in the city makes them. Subsidies can keep factories open."
         }
-        Commodity::ManufacturedGoods | Commodity::ConsumerGoods => {
-            "This does not count for firms in the city that sell them."
-        }
+        _ => "This does not count for firms in the city that sell them.",
     }
 }
 

@@ -16,7 +16,7 @@ impl City {
 
     pub(super) fn surcharges(&self) -> Surcharges {
         self.shortage()
-            .map_or([0.0; 3], |it| it.surcharges(self.tick))
+            .map_or(Surcharges::default(), |it| it.surcharges(self.tick))
     }
 }
 
@@ -39,14 +39,14 @@ mod tests {
             city.tick += 1;
         }
         let shortage = city.coming_shortage().unwrap();
-        assert_eq!(city.surcharges(), [0.0; 3]);
+        assert_eq!(city.surcharges(), Surcharges::default());
         city.tick = shortage.start;
         assert_eq!(city.shortage(), Some(shortage));
         assert!(city.surcharges().contains(&shortage.surcharge));
         // The same city on a map where nothing goes wrong.
         let mut calm = city.clone();
         calm.difficulty = Difficulty::Sandbox;
-        assert_eq!(calm.surcharges(), [0.0; 3]);
+        assert_eq!(calm.surcharges(), Surcharges::default());
         let prices = [&mut city, &mut calm].map(|city| {
             let before = city.economy.report(city.tick);
             let input = city.economy_input();
@@ -66,6 +66,6 @@ mod tests {
         let most = usual_price * (1.0 + shortage.surcharge);
         assert!(usual_price < price && price <= most + 1e-9, "{prices:?}");
         city.tick = shortage.end;
-        assert_eq!(city.surcharges(), [0.0; 3]);
+        assert_eq!(city.surcharges(), Surcharges::default());
     }
 }

@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::economy::firms::{FIRM, Firm};
 use crate::economy::names::{Number, Partner, Place};
-use crate::economy::stocks::price;
+use crate::economy::stocks::Goods;
 
 const ORDER: &str = "order:";
 pub const SHIPMENT: &str = "shipment:";
@@ -294,10 +294,10 @@ impl Offer {
     }
 
     /// What a unit costs at the door, in parts.
-    pub fn quote(&self, order: &Order, route_cost: f64) -> Quote {
+    pub fn quote(&self, order: &Order, route_cost: f64, goods: &Goods) -> Quote {
         let quantity = f64::max(SMALLEST_QUANTITY, order.quantity);
         let spare = f64::max(0.0, self.available - quantity) / quantity;
-        let basis = price(order.commodity);
+        let basis = goods.price(order.commodity);
         let handling = match self.from {
             Partner::Firm(_) => 0.0,
             Partner::Gateway(_) => HANDLING_PER_UNIT,
@@ -316,12 +316,12 @@ impl Offer {
     }
 
     /// What the order costs at the door. Exporters only pay for the way.
-    pub fn delivered_cost(&self, order: &Order, route_cost: f64) -> f64 {
+    pub fn delivered_cost(&self, order: &Order, route_cost: f64, goods: &Goods) -> f64 {
         match order.destination {
             Partner::Gateway(_) => route_cost,
             Partner::Firm(_) => {
                 let quantity = f64::max(SMALLEST_QUANTITY, order.quantity);
-                self.quote(order, route_cost).per_unit() * quantity
+                self.quote(order, route_cost, goods).per_unit() * quantity
             }
         }
     }
@@ -356,13 +356,13 @@ pub struct Supplier {
 }
 
 impl Supplier {
-    pub fn of(order: &Order, offer: &Offer, route_cost: f64, tick: u64) -> Self {
+    pub fn of(order: &Order, offer: &Offer, route_cost: f64, goods: &Goods, tick: u64) -> Self {
         let quantity = f64::max(SMALLEST_QUANTITY, order.quantity);
         Self {
             from: offer.from,
-            unit_cost: offer.delivered_cost(order, route_cost) / quantity,
+            unit_cost: offer.delivered_cost(order, route_cost, goods) / quantity,
             tick,
-            quote: offer.quote(order, route_cost),
+            quote: offer.quote(order, route_cost, goods),
         }
     }
 }
@@ -370,6 +370,7 @@ impl Supplier {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::definitions::Definitions;
 
     #[test]
     fn low_stock_and_long_ways_cost_more() {
@@ -382,18 +383,20 @@ mod tests {
         orders.add(Commodity::ConsumerGoods, 10.0, buyer, None, 5);
         orders.add(Commodity::ConsumerGoods, 10.0, buyer, None, 5);
         let order = *orders.get(Number(9)).unwrap();
+        let goods = Definitions::stock().goods();
         let offer = |available| Offer {
             from: Partner::Firm(Number(2)),
             available,
             price_multiplier: 1.0,
         };
-        assert_eq!(offer(30.0).delivered_cost(&order, 0.0), 240.0);
-        assert_eq!(offer(10.0).delivered_cost(&order, 0.0), 255.0);
-        assert_eq!(offer(30.0).delivered_cost(&order, 50.0), 250.0);
+        assert_eq!(offer(30.0).delivered_cost(&order, 0.0, goods), 240.0);
+        assert_eq!(offer(10.0).delivered_cost(&order, 0.0, goods), 255.0);
+        assert_eq!(offer(30.0).delivered_cost(&order, 50.0, goods), 250.0);
         let import = Offer::by_gateway(Place::of(0, 4), f64::INFINITY, 0.0);
-        assert_eq!(import.quote(&order, 0.0).stock_risk_per_unit, 0.0);
+        assert_eq!(import.quote(&order, 0.0, goods).stock_risk_per_unit, 0.0);
         let scarce = Offer::by_gateway(Place::of(0, 4), f64::INFINITY, 0.25);
-        let more = scarce.delivered_cost(&order, 0.0) - import.delivered_cost(&order, 0.0);
+        let more =
+            scarce.delivered_cost(&order, 0.0, goods) - import.delivered_cost(&order, 0.0, goods);
         assert!((more - 60.0).abs() < 1e-9);
 
         // 10 comes before 9.

@@ -8,9 +8,8 @@
 use prism_domain::economy::SavedMarkets;
 
 use crate::economy::sectors::SKILLS;
-use crate::economy::stocks::COMMODITIES;
+use crate::economy::stocks::{ByGood, COMMODITIES, GOODS};
 
-type ByGood = [f64; COMMODITIES.len()];
 type BySkill = [f64; SKILLS];
 
 /// The dearest and cheapest that goods get, compared to usual.
@@ -46,10 +45,10 @@ pub struct Markets {
 impl Default for Markets {
     fn default() -> Self {
         Self {
-            goods: [1.0; 3],
-            region: [1.0; 3],
+            goods: [1.0; GOODS],
+            region: [1.0; GOODS],
             wages: [1.0; SKILLS],
-            bought: [0.0; 3],
+            bought: [0.0; GOODS],
         }
     }
 }
@@ -82,6 +81,15 @@ impl Markets {
             wages,
             bought,
         } = saved;
+        // Older cities and those without mods only have the goods of the game.
+        let padded = |values: Vec<f64>, usual: f64| {
+            let is_possible = (COMMODITIES.len()..=GOODS).contains(&values.len());
+            let mut all = [usual; GOODS];
+            all.iter_mut().zip(values).for_each(|(to, it)| *to = it);
+            is_possible.then_some(all).ok_or(InvalidMarkets)
+        };
+        let (goods, region) = (padded(goods, 1.0)?, padded(region, 1.0)?);
+        let bought = padded(bought, 0.0)?;
         let are_within = |values: &[f64], [low, high]: [f64; 2]| {
             values.iter().all(|it| (low..=high).contains(it))
         };
@@ -101,17 +109,22 @@ impl Markets {
 
     /// `None` if everything costs what it usually does.
     pub(crate) fn saved(&self) -> Option<SavedMarkets> {
+        let list = |values: ByGood, usual: f64| {
+            let last = values.iter().rposition(|it| *it != usual);
+            let count = last.map_or(0, |at| at + 1).max(COMMODITIES.len());
+            values[..count].to_vec()
+        };
         (*self != Self::default()).then_some(SavedMarkets {
-            goods: self.goods,
-            region: self.region,
+            goods: list(self.goods, 1.0),
+            region: list(self.region, 1.0),
             wages: self.wages,
-            bought: self.bought,
+            bought: list(self.bought, 0.0),
         })
     }
 
     /// Ends a month. `stocks` has what firms hold of each good and what they would like to,
     /// and `work` what they looked for.
-    pub(crate) fn pass_month(&mut self, stocks: [[f64; 2]; 3], work: [Search; SKILLS]) {
+    pub(crate) fn pass_month(&mut self, stocks: [[f64; 2]; GOODS], work: [Search; SKILLS]) {
         for (price, [have, want]) in self.goods.iter_mut().zip(stocks) {
             let missing = if want > 0.0 {
                 1.0 - have / (want * USUAL_STOCK)
@@ -168,8 +181,8 @@ mod tests {
     fn after(months: usize, stocks: [f64; 2], bought: f64, work: Search) -> Markets {
         let mut markets = Markets::default();
         for _ in 0..months {
-            markets.bought = [bought; 3];
-            markets.pass_month([stocks; 3], [work; 3]);
+            markets.bought = [bought; GOODS];
+            markets.pass_month([stocks; GOODS], [work; 3]);
         }
         markets
     }
@@ -191,7 +204,7 @@ mod tests {
         assert_eq!(price(0.0), 1.0);
         assert!(price(400.0) > 1.15 && price(400.0) <= REGION[1]);
         assert!(price(-400.0) < 0.85 && price(-400.0) >= REGION[0]);
-        assert_eq!(after(1, [6.0, 10.0], 400.0, CALM[0]).bought, [0.0; 3]);
+        assert_eq!(after(1, [6.0, 10.0], 400.0, CALM[0]).bought, [0.0; GOODS]);
     }
 
     #[test]
@@ -214,30 +227,34 @@ mod tests {
     #[test]
     fn impossible_prices_are_refused() {
         let good = SavedMarkets {
-            goods: [1.1; 3],
-            region: [0.9; 3],
+            goods: vec![1.1; 3],
+            region: vec![0.9; 3],
             wages: [1.2; 3],
-            bought: [5.0, -3.0, 0.0],
+            bought: vec![5.0, -3.0, 0.0],
         };
-        let markets = Markets::load(Some(good)).unwrap();
-        assert_eq!(markets.saved(), Some(good));
+        let markets = Markets::load(Some(good.clone())).unwrap();
+        assert_eq!(markets.saved(), Some(good.clone()));
         assert_eq!(Markets::load(None).unwrap().saved(), None);
         for wrong in [
             SavedMarkets {
-                goods: [1.0, 1.0, 2.0],
-                ..good
+                goods: vec![1.0, 1.0, 2.0],
+                ..good.clone()
             },
             SavedMarkets {
-                region: [0.5, 1.0, 1.0],
-                ..good
+                region: vec![0.5, 1.0, 1.0],
+                ..good.clone()
             },
             SavedMarkets {
                 wages: [1.0, f64::NAN, 1.0],
-                ..good
+                ..good.clone()
             },
             SavedMarkets {
-                bought: [f64::INFINITY, 0.0, 0.0],
-                ..good
+                region: vec![1.0; 8],
+                ..good.clone()
+            },
+            SavedMarkets {
+                bought: vec![f64::INFINITY, 0.0, 0.0],
+                ..good.clone()
             },
         ] {
             assert_eq!(Markets::load(Some(wrong)), Err(InvalidMarkets));

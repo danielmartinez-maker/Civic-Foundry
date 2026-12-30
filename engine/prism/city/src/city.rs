@@ -1584,6 +1584,7 @@ impl City {
             &buildings,
             &sites(&buildings, grid.width),
             services.resident_staff() + libraries.staff() + shelters.staff() + funerals.staff(),
+            definitions,
         )?;
         let mut traffic = traffic;
         let mut loads = field_services.responders().loads(&network);

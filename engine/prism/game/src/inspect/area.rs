@@ -5,6 +5,7 @@ use prism_city::city::City;
 
 use super::controls::option;
 use crate::panels::budget::plural;
+use crate::panels::escape;
 
 /// A share more or less than elsewhere, in percent.
 fn change(percent: i32) -> String {
@@ -56,6 +57,15 @@ pub fn rules(city: &City, cell: usize) -> String {
             r#"<label class="field-row"><span>{label}</span><select data-testid="{name}">{options}</select></label>"#
         )
     });
+    let sets = city.definitions().policies().iter().map(|it| {
+        format!(
+            r#"<button type="button" class="plate-btn" data-testid="area-policy" data-policy="{}" title="{}">{}</button> "#,
+            escape(&it.id),
+            escape(&it.about),
+            escape(&it.name)
+        )
+    });
+    let sets: String = sets.collect();
     let bounds = city.tax_bounds();
     let held = match (bounds.can_be_lower, bounds.can_be_higher) {
         (true, true) => "",
@@ -63,7 +73,7 @@ pub fn rules(city: &City, cell: usize) -> String {
         (_, false) => " Higher taxes have no effect while the council limits them.",
     };
     format!(
-        r#"<section class="facility-renewal-editor festival-editor" data-testid="area-rules" aria-labelledby="area-heading"><h4 id="area-heading" tabindex="-1">Policy area {number}</h4><p id="area-detail">{}. Rules that differ from the rest of the city. Drag the tool from inside the area to add land.{held}</p>{}<button type="button" class="plate-btn" data-testid="area-set-rules" aria-describedby="area-detail">Set rules</button> <button type="button" class="plate-btn" data-testid="area-remove">Remove area</button></section>"#,
+        r#"<section class="facility-renewal-editor festival-editor" data-testid="area-rules" aria-labelledby="area-heading"><h4 id="area-heading" tabindex="-1">Policy area {number}</h4><p id="area-detail">{}. Rules that differ from the rest of the city. Drag the tool from inside the area to add land.{held}</p>{}<button type="button" class="plate-btn" data-testid="area-set-rules" aria-describedby="area-detail">Set rules</button> <button type="button" class="plate-btn" data-testid="area-remove">Remove area</button><p class="legend">Or take rules that go well together:</p>{sets}</section>"#,
         plural(size, "cell", "cells"),
         selects.concat()
     )
@@ -78,6 +88,12 @@ pub fn choice(taxes: &str, funding: &str, limit: &str, traffic: &str) -> Option<
         limit,
         is_calm: traffic == "calm",
     })
+}
+
+/// The rules of a set that the city knows.
+pub fn policy(city: &City, id: &str) -> Option<AreaRules> {
+    let mut all = city.definitions().policies().iter();
+    Some(all.find(|it| it.id == id)?.rules)
 }
 
 pub fn refusal(refusal: AreaRefusal) -> &'static str {
@@ -136,5 +152,8 @@ mod tests {
             assert!(form.contains(&selected), "{name}: {form}");
         }
         assert_eq!(choice("-25", "50", "huge", "calm"), None);
+        assert!(form.contains(r#"data-policy="old_town""#), "{form}");
+        let old_town = policy(&city, "old_town").unwrap();
+        assert!(old_town.is_calm && old_town.limit == Some(Limit::Small));
     }
 }

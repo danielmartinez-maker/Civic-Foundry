@@ -132,9 +132,7 @@ mod tests {
         let zones = ["residential", "commercial", "industrial"];
         let buildings: Vec<_> = crate::definitions::Definitions::stock()
             .buildings()
-            .iter()
-            .copied()
-            .collect();
+            .to_vec();
         let first = |zone: &str| {
             let is_in = |it: &&&Definition| it.zone.name() == zone;
             **buildings.iter().find(is_in).unwrap()

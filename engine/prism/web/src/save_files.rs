@@ -3,7 +3,10 @@
 use js_sys::futures::{JsFuture, spawn_local};
 use js_sys::{Array, Uint8Array};
 use prism_city::city::City;
+use prism_city::definitions::read as read_file;
 use prism_city::recording::Recording;
+use prism_domain::mods::ModFile;
+use prism_game::panels::mods::{self, LARGEST_MOD};
 use prism_game::save_files::{
     LARGEST_CITY, LARGEST_FILE, Source, TOO_LARGE, is_packed, name, question,
 };
@@ -20,7 +23,8 @@ use crate::slots::NOTE;
 use crate::storage::{load_error, through, unpack_at_most};
 
 pub const QUESTION: &str = "[data-file-question]";
-const FIELD: &str = "#city-file";
+pub const CITY_FIELD: &str = "#city-file";
+pub const MOD_FIELD: &str = "#mod-file";
 const NOT_READ: &str = "This file could not be read.";
 /// Until then the browser has begun to write the file.
 const KEEP_ADDRESS_MS: i32 = 60_000;
@@ -131,8 +135,8 @@ pub fn download_recording(app: &Shared) {
 }
 
 /// Lets the player choose a file.
-pub fn choose() {
-    if let Some(field) = page::find::<HtmlElement>(FIELD) {
+pub fn choose(field: &str) {
+    if let Some(field) = page::find::<HtmlElement>(field) {
         field.click();
     }
 }
@@ -150,6 +154,40 @@ async fn city_in(file: &File) -> Result<City, String> {
         bytes
     };
     City::load(&json).map_err(|it| load_error(&it))
+}
+
+async fn mod_in(file: &File) -> Result<ModFile, String> {
+    if file.size() > LARGEST_MOD {
+        return Err(mods::TOO_LARGE.to_owned());
+    }
+    let bytes = JsFuture::from(file.array_buffer()).await;
+    let bytes = Uint8Array::new(&bytes.map_err(|_| NOT_READ)?).to_vec();
+    read_file(&bytes).map_err(|it| mods::why_not(&it))
+}
+
+/// Adds the mod in the file that the player chose to the city.
+pub fn read_mod(app: &Shared, control: Element) {
+    let Some(field) = control.dyn_ref::<HtmlInputElement>() else {
+        return;
+    };
+    let file = field.files().and_then(|it| it.item(0));
+    // So that the same file can be chosen again.
+    field.set_value("");
+    let Some(file) = file else { return };
+    let Ok(state) = app.try_borrow() else { return };
+    let imports = state.imports;
+    drop(state);
+    let app = app.clone();
+    spawn_local(async move {
+        let file = mod_in(&file).await;
+        let Ok(mut state) = app.try_borrow_mut() else {
+            return;
+        };
+        // It was meant for the city from before.
+        if state.imports == imports {
+            state.choose(&control, |app| app.add_mod(file));
+        }
+    });
 }
 
 /// Opens the file that the player chose, or asks first if progress would be lost.

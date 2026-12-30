@@ -4,6 +4,7 @@ use prism_city::city::City;
 use prism_city::economy::accounts::{Ledger, profit};
 use prism_city::economy::firms::{FailureReason, Firm};
 use prism_city::economy::labor::LaborReport;
+use prism_city::economy::stocks::{ByGood, COMMODITIES};
 use prism_city::economy::{Economy, EconomyReport};
 use prism_domain::economy::Sector;
 use prism_world::js_math::clamp01;
@@ -513,13 +514,23 @@ fn labor_rows(labor: &LaborReport) -> Vec<Row> {
 /// What goods and work cost, compared to usual.
 fn price_rows(economy: &Economy) -> [Row; 3] {
     let markets = economy.markets();
-    let goods = |[inputs, made, sold]: [f64; 3]| {
+    let extras = |prices: &ByGood| {
+        let all = economy.goods().list().skip(COMMODITIES.len());
+        let texts = all.map(|(commodity, good)| {
+            let price = whole(prices[commodity as usize] * 100.0);
+            format!(" · {} {price}%", good.name)
+        });
+        texts.collect::<String>()
+    };
+    let goods = |prices: ByGood| {
+        let [inputs, made, sold] = COMMODITIES.map(|it| prices[it as usize]);
         let share = |price: f64| whole(price * 100.0) + "%";
         format!(
-            "raw materials {} · factory goods {} · consumer goods {}",
+            "raw materials {} · factory goods {} · consumer goods {}{}",
             share(inputs),
             share(made),
-            share(sold)
+            share(sold),
+            extras(&prices)
         )
     };
     let wages = markets.wages.map(|wage| whole(wage * 100.0) + "%");

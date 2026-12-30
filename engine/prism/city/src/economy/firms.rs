@@ -3,15 +3,17 @@
 use prism_domain::economy::{
     Commodity, Financials, FirmKind, FirmStatus, FirmZone, Sector, Trouble,
 };
+use prism_domain::mods::{FlowFile, TradeFile};
 use prism_world::js_math::clamp01;
 
 use crate::building_types::{Definition, Intensity};
+use crate::definitions::Definitions;
 use crate::economy::accounts::Account;
 use crate::economy::clusters::PULL;
 use crate::economy::names::Number;
 use crate::economy::orders::Supplier;
 use crate::economy::sectors::{Profile, SKILLS};
-use crate::economy::stocks::Stocks;
+use crate::economy::stocks::{ByGood, GOODS, Goods, Stocks};
 use crate::zones::ZoneKind;
 
 pub const FIRM: &str = "firm:";
@@ -34,8 +36,6 @@ const LARGEST_SCALE: f64 = 2.0;
 
 const RETAIL_JOBS_PER_RESIDENT: f64 = 0.06;
 const OFFICE_JOBS_PER_RESIDENT: f64 = 0.1;
-/// Enough for high wages, rent and taxes in offices that lack some workers.
-const OFFICE_FEES: f64 = 1.6;
 const INDUSTRIAL_JOBS_PER_WORKER: f64 = 0.5;
 /// Jobs that even an empty city needs in shops, and in factories.
 const FIRST_JOBS: f64 = 8.0;
@@ -46,19 +46,26 @@ const MARKET_GAP_WEIGHT: f64 = 0.5;
 const LABOR_FIT_WEIGHT: f64 = 0.5;
 
 /// Goods that are used or made in a cycle.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Flow {
     pub commodity: Commodity,
     pub units: f64,
 }
 
-#[derive(Debug)]
+/// A line of business.
+#[derive(Debug, PartialEq)]
 pub struct Trade {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub kind: FirmKind,
+    /// Whether it comes from a mod.
+    pub is_extra: bool,
+    /// The goods that it can deal in.
+    pub goods: Goods,
     pub jobs: u32,
     pub productivity: f64,
     pub storage: f64,
-    /// By commodity.
-    pub target_stock: [f64; 3],
+    pub target_stock: ByGood,
     pub consumes: Flow,
     /// Shops only sell.
     pub produces: Option<Flow>,
@@ -67,78 +74,57 @@ pub struct Trade {
 }
 
 impl Trade {
+    /// The usual one for firms of a kind.
     pub fn of(kind: FirmKind) -> &'static Self {
-        use Commodity::{ConsumerGoods, IndustrialInputs, ManufacturedGoods};
-        const fn flow(commodity: Commodity, units: f64) -> Flow {
-            Flow { commodity, units }
+        let mut all = Definitions::stock().trades().iter();
+        all.find(|it| it.kind == kind)
+            .expect("every kind has a trade")
+    }
+
+    /// `None` if it mentions goods that there are not.
+    pub(crate) fn of_file(file: &TradeFile, goods: Goods, is_extra: bool) -> Option<Self> {
+        let flow = |it: &FlowFile| {
+            Some(Flow {
+                commodity: goods.find(&it.good)?,
+                units: it.units,
+            })
+        };
+        let mut target_stock = [0.0; GOODS];
+        for (id, units) in &file.stock {
+            target_stock[goods.find(id)? as usize] = *units;
         }
-        match kind {
-            FirmKind::RetailLocal => {
-                &const {
-                    Self {
-                        jobs: 8,
-                        productivity: 1.0,
-                        storage: 40.0,
-                        target_stock: [0.0, 0.0, 20.0],
-                        consumes: flow(ConsumerGoods, 2.0),
-                        produces: None,
-                        fees: 0.0,
-                    }
-                }
-            }
-            FirmKind::WholesaleLogistics => {
-                &const {
-                    Self {
-                        jobs: 8,
-                        productivity: 1.0,
-                        storage: 80.0,
-                        target_stock: [0.0, 30.0, 20.0],
-                        consumes: flow(ManufacturedGoods, 2.0),
-                        produces: Some(flow(ConsumerGoods, 2.0)),
-                        fees: 0.0,
-                    }
-                }
-            }
-            FirmKind::LightManufacturing => {
-                &const {
-                    Self {
-                        jobs: 14,
-                        productivity: 1.0,
-                        storage: 90.0,
-                        target_stock: [30.0, 15.0, 0.0],
-                        consumes: flow(IndustrialInputs, 2.0),
-                        produces: Some(flow(ManufacturedGoods, 2.0)),
-                        fees: 0.0,
-                    }
-                }
-            }
-            FirmKind::AssemblyManufacturing => {
-                &const {
-                    Self {
-                        jobs: 14,
-                        productivity: 1.2,
-                        storage: 120.0,
-                        target_stock: [40.0, 20.0, 0.0],
-                        consumes: flow(IndustrialInputs, 3.0),
-                        produces: Some(flow(ManufacturedGoods, 3.0)),
-                        fees: 0.0,
-                    }
-                }
-            }
-            FirmKind::Office => {
-                &const {
-                    Self {
-                        jobs: 20,
-                        productivity: 1.0,
-                        storage: 1.0,
-                        target_stock: [0.0; 3],
-                        consumes: flow(ConsumerGoods, 0.0),
-                        produces: None,
-                        fees: OFFICE_FEES,
-                    }
-                }
-            }
-        }
+        let nothing = Flow {
+            commodity: Commodity::ConsumerGoods,
+            units: 0.0,
+        };
+        Some(Self {
+            id: file.id.clone().leak(),
+            name: file.name.clone().leak(),
+            kind: file.kind,
+            is_extra,
+            goods,
+            jobs: file.jobs,
+            productivity: file.productivity,
+            storage: file.storage,
+            target_stock,
+            consumes: file.uses.as_ref().map_or(Some(nothing), flow)?,
+            produces: match &file.makes {
+                Some(it) => Some(flow(it)?),
+                None => None,
+            },
+            fees: file.fees,
+        })
+    }
+
+    pub fn deals_in(&self, commodity: Commodity) -> bool {
+        self.consumes.commodity == commodity
+            || self.produces.is_some_and(|it| it.commodity == commodity)
+            || self.target_stock[commodity as usize] > 0.0
+    }
+
+    /// What it sells: what it makes, or what a shop has on its shelves.
+    pub fn sells(&self) -> Commodity {
+        self.produces.unwrap_or(self.consumes).commodity
     }
 
     /// The fewest and most jobs that such a firm can have.
@@ -174,6 +160,7 @@ pub struct Firm {
     /// Where its building is.
     pub cell: usize,
     pub kind: FirmKind,
+    pub(crate) trade: &'static Trade,
     pub status: FirmStatus,
     pub job_capacity: u32,
     pub filled_jobs: u32,
@@ -199,11 +186,16 @@ pub struct Firm {
 impl Firm {
     /// A founder who waits for a chance to open.
     pub fn forming(number: Number, cell: usize, kind: FirmKind, tick: u64) -> Self {
-        let trade = Trade::of(kind);
+        Self::forming_in(number, cell, Trade::of(kind), tick)
+    }
+
+    /// The same in a certain line of business.
+    pub fn forming_in(number: Number, cell: usize, trade: &'static Trade, tick: u64) -> Self {
         Self {
             number,
             cell,
-            kind,
+            kind: trade.kind,
+            trade,
             status: FirmStatus::Forming,
             job_capacity: trade.jobs,
             filled_jobs: 0,
@@ -232,7 +224,7 @@ impl Firm {
     }
 
     pub fn trade(&self) -> &'static Trade {
-        Trade::of(self.kind)
+        self.trade
     }
 
     pub fn sector(&self) -> Sector {
@@ -365,6 +357,20 @@ pub fn kind_for(building_id: &str, building: &Definition, seed: u32) -> FirmKind
         _ => &[LightManufacturing, AssemblyManufacturing],
     };
     choices[hash(building_id, HASH_START ^ seed) as usize % choices.len()]
+}
+
+/// The line of business of a firm of this kind that starts in a building.
+pub(crate) fn trade_for(
+    building_id: &str,
+    kind: FirmKind,
+    definitions: &Definitions,
+    seed: u32,
+) -> &'static Trade {
+    let all = definitions.trades().iter().copied();
+    let choices: Vec<_> = all.filter(|it| it.kind == kind).collect();
+    // The lowest bits decide the kind already, so each kind would always get the same trade.
+    let hash = hash(building_id, HASH_START ^ seed) >> 16;
+    choices[hash as usize % choices.len()]
 }
 
 /// Jobs that a city lacks in shops, warehouses and offices, and in factories, as shares of
