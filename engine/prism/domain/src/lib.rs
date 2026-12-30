@@ -38,6 +38,7 @@ pub mod groundwater;
 pub mod hearings;
 pub mod heating;
 pub mod heritage;
+pub mod home_prices;
 pub mod hotels;
 pub mod households;
 pub mod inspections;

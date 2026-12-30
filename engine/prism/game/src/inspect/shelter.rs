@@ -26,7 +26,7 @@ pub fn shelter(city: &City, cell: usize, beds: u32) -> Inspection {
         who,
         format!("Cost: {} each month", short_dollars(monthly_cost(beds))),
         "Those with a bed stay in the city and move into the next home that they can have. \
-         Those without a bed leave when the month ends."
+         Those without a bed leave soon after the month ends."
             .to_owned(),
     ];
     if city.services().payment_ratio() < 1.0 {
@@ -74,7 +74,7 @@ pub fn nights(city: &City) -> Option<String> {
     if city.shelters().list().next().is_none() {
         let is_needed = city.households().homeless() > 0.0;
         return is_needed.then(|| {
-            "No beds. Those without a home leave the city when the month ends.".to_owned()
+            "No beds. Those without a home leave the city soon after the month ends.".to_owned()
         });
     }
     Some(format!(
@@ -176,7 +176,7 @@ mod tests {
 
         city.tear_down(cell).unwrap();
         let panel = people::html(&city);
-        let line = "No beds. Those without a home leave the city when the month ends.";
+        let line = "No beds. Those without a home leave the city soon after the month ends.";
         assert!(panel.contains(line), "{panel}");
         assert!(!people::html(&City::living().ok().unwrap()).contains("In shelters"));
     }
