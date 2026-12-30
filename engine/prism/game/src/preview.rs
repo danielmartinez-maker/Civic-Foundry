@@ -159,14 +159,17 @@ fn removed(before: &City, after: &City, cell: usize) -> String {
     };
     let building = |city: &City| {
         let building = city.buildings().on_lots().get(&cell);
-        building.map(|it| it.definition.zone)
+        building.map(|it| it.definition)
     };
     let [road, still_road] = [before, after].map(|it| it.roads().cells()[cell].is_some());
     if road && !still_road {
         return "road".to_owned();
     }
     if let (Some(kind), None) = (building(before), building(after)) {
-        return format!("{} building", use_of(kind));
+        return match kind.is_mixed() {
+            true => "building with homes and shops".to_owned(),
+            false => format!("{} building", use_of(kind.zone)),
+        };
     }
     if before.transit().stop_at(cell) != after.transit().stop_at(cell) {
         return "transit stop".to_owned();
@@ -197,6 +200,7 @@ fn removed(before: &City, after: &City, cell: usize) -> String {
     }
     match before.zones().cells()[cell] {
         Some(Zoning::Apartments) => "apartment zone".to_owned(),
+        Some(Zoning::Mixed) => "mixed-use zone".to_owned(),
         Some(zoning) => format!("{} zone", use_of(zoning.kind())),
         None => "what is here".to_owned(),
     }

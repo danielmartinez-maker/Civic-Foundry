@@ -100,6 +100,7 @@ impl LotConditions {
         };
         // Only zones and policies let homes be larger than a row of houses.
         let base = match (lot.zone, lot.is_dense) {
+            (ZoneKind::Commercial, true) => base.max(Intensity::Medium),
             (_, true) => Intensity::High,
             (ZoneKind::Residential, false) => base.min(Intensity::Medium),
             _ => base,

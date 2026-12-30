@@ -217,6 +217,8 @@ This phase began before Phase 4 was finished. It needs buildings and streets, bu
 The phase comes in slices:
 
 - **First slice:** prices of goods, prices of the region and wages move within limits. Every payment of households has two sides, landlords get what renters pay, and owners can go bankrupt. See [Prices, wages and the money of households](../../ECO08_PRICES.md). Households have books of their own instead of accounts in the ledger of firms, because both count in units of a different size.
+- **Second slice:** offices with professional jobs, shops that share their customers, and demand by the jobs that a city lacks. See [Offices, customers and jobs that are missing](../../ECO08_OFFICES.md). Production chains as data move to Phase 11, which brings the files for them.
+- **Third slice:** a mixed-use zone (`MU4`) with homes above shops and offices, which Phase 6 left for later. `MU8` stays unused. See [Homes above shops](../../ECO08_MIXED_USE.md).
 
 **Acceptance:** Review Focus 6.
 

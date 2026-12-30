@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use prism_domain::compat::city_save::SavedBusinesses;
 use prism_domain::economy::{
-    CargoStatus, Commodity, Employment, Financials, FirmStatus, FirmZone, OrderStatus,
+    CargoStatus, Commodity, Employment, Financials, FirmKind, FirmStatus, FirmZone, OrderStatus,
     SavedAccounts, SavedCargo, SavedCargoToken, SavedEconomy, SavedFinancials, SavedFirm,
     SavedFirms, SavedGateway, SavedInventories, SavedStock, SavedTrade, Stock, Trouble,
 };
@@ -28,8 +28,8 @@ use crate::college::know_how;
 use crate::economy::accounts::{Account, Ledger, Verdict, WAGE_PER_JOB, profit, stocked};
 use crate::economy::clusters::Cluster;
 use crate::economy::firms::{
-    Climate, FIRM, FailureReason, Firm, OPENING_SCORE, Premises, is_manufacturer, kind_for,
-    opening_score, opportunity, zone_of,
+    Climate, FIRM, FailureReason, Firm, JobGaps, OPENING_SCORE, Premises, is_manufacturer,
+    kind_for, opening_score, opportunity, zone_of,
 };
 use crate::economy::labor::{
     BySkill, Clearing, Hiring, LaborReport, Openings, Worker, Workers, clear, fill,
@@ -62,6 +62,8 @@ const TICKS_PER_ORDERS: u64 = 100;
 const ORDERS_AT: u64 = 17;
 const TICKS_PER_SETTLEMENT: u64 = 250;
 
+/// What shops sell to those who pass by, however many there are.
+const LEAST_DEMAND: f64 = 0.1;
 const UTILITIES_PER_JOB: f64 = 0.08;
 const PENALTY_PER_MISSED_UNIT: f64 = 2.0;
 /// Share of the cost of a way that firms book.
@@ -136,6 +138,8 @@ pub struct Surroundings<'a> {
     pub workforce: u64,
     /// Residents who work for the city.
     pub civic_staff: u64,
+    /// Those of them who work in healthcare and at schools.
+    pub care_staff: u64,
     /// Workers who learned a trade at a college, and those who have a degree.
     pub graduates: [f64; 2],
     /// What firms pay of their profits.
@@ -799,14 +803,10 @@ impl Economy {
             if taken.contains(&site.cell) {
                 continue;
             }
-            let zone = match site.definition.zone {
-                ZoneKind::Industrial => FirmZone::Industrial,
-                _ => FirmZone::Commercial,
-            };
             let name = Address::new(site.cell, self.grid.width).building_id();
             let number = Number(self.next_firm);
             self.next_firm += 1;
-            let kind = kind_for(&name, zone, self.seed as i64 as u32);
+            let kind = kind_for(&name, site.definition, self.seed as i64 as u32);
             let firm = Firm::forming(number, site.cell, kind, tick);
             self.firms.insert(number, firm);
         }
@@ -1008,6 +1008,7 @@ impl Economy {
             |firm| self.place_of(firm, around),
             tick,
         );
+        clearing.report.by_occupation.care_education = around.care_staff.min(civic(around));
         for (number, hiring) in &clearing.firms {
             if let Some(firm) = self.firms.get_mut(number) {
                 let filled = hiring.filled;
@@ -1021,9 +1022,24 @@ impl Economy {
         self.clearing = Some(clearing);
     }
 
-    /// How much shops can sell, compared to a small town. People buy less if it is dear.
+    /// The shops that are open, counted in those of the usual size with all their staff.
+    /// Nobody can buy much from the others.
+    fn shops(&self) -> f64 {
+        let shops = self.firms.values();
+        let shops = shops.filter(|it| it.is_open() && it.kind == FirmKind::RetailLocal);
+        shops
+            .map(|it| f64::from(it.filled_jobs) / f64::from(it.trade().jobs))
+            .sum()
+    }
+
+    /// How many jobs firms offer, compared to what the city needs.
+    pub fn job_gaps(&self, population: f64) -> JobGaps {
+        firms::job_gaps(self.firms.values(), population)
+    }
+
+    /// How much each shop can sell, compared to a small town. People buy less if it is dear.
     fn shoppers(&self, around: &Surroundings) -> f64 {
-        local_demand(around.population)
+        local_demand(around.population, self.shops())
             * around.visitor_spending
             * around.sales
             * self.markets.appetite()
@@ -1069,6 +1085,7 @@ impl Economy {
                 totals.wholesale_throughput += output.units;
             }
             totals.retail_sales += sales;
+            let sales = sales + output.fees;
             let (filters, emission_tax) = if is_manufacturer(firm.kind) {
                 let rules = &input.emissions;
                 let places = firm.job_capacity;
@@ -1534,9 +1551,9 @@ fn civic(around: &Surroundings) -> u64 {
     around.civic_staff.min(around.workforce)
 }
 
-/// How much shops can sell, compared to a small town.
-fn local_demand(population: f64) -> f64 {
-    (population / 100.0).clamp(0.25, 2.0)
+/// How much each of these shops can sell, compared to the only one of a small town.
+fn local_demand(population: f64, shops: f64) -> f64 {
+    (population / 100.0 / f64::max(1.0, shops)).clamp(LEAST_DEMAND, 2.0)
 }
 
 fn premises(sites: &[Site]) -> HashMap<usize, Premises> {
@@ -2063,6 +2080,7 @@ mod supplier_index_tests {
             workforce: 0,
             graduates: [0.0; 2],
             civic_staff: 0,
+            care_staff: 0,
             import_limits: &|_, _| None,
         };
         let mut firms: BTreeMap<_, _> = (1..=40)

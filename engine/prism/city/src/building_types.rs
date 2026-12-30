@@ -42,6 +42,16 @@ pub struct Definition {
 }
 
 impl Definition {
+    /// Whether people live there.
+    pub const fn has_homes(&self) -> bool {
+        self.resident_capacity > 0
+    }
+
+    /// Whether it has homes above shops or offices.
+    pub const fn is_mixed(&self) -> bool {
+        self.has_homes() && self.job_capacity > 0
+    }
+
     /// Floor area that these residents and jobs need, in square meters.
     pub const fn reference_area(&self) -> f64 {
         let area = self.resident_capacity * 32 + self.job_capacity * 28;
@@ -58,7 +68,6 @@ impl Definition {
 #[serde(rename_all = "camelCase")]
 pub struct Typology {
     pub id: &'static str,
-    /// Mixed-use buildings have none.
     pub definition: Option<&'static Definition>,
     pub primary_use: Use,
     pub allowed_uses: &'static [Use],
@@ -129,7 +138,7 @@ impl Typology {
             (Use::Logistics, 9.0),
             (Use::Civic, 25.0),
         ]);
-        if definition.job_capacity > 0 {
+        if definition.job_capacity > 0 && !matches!(primary_use, Use::Residential) {
             let jobs = definition.job_capacity as f64 / area * 1_000.0;
             jobs_per_1000_m2.set(primary_use, jobs);
         }
@@ -171,20 +180,19 @@ impl Typology {
         }
     }
 
-    /// Homes above shops and offices. Costs are those of a commercial building.
+    /// Homes above shops and offices.
     const fn mixed(
         id: &'static str,
-        like: &'static Definition,
+        definition: &'static Definition,
         [preferred_stories, max_stories]: [u32; 2],
         efficiency_ratio: f64,
         conversion_suitability: f64,
     ) -> Self {
         Self {
-            definition: None,
             conversion_suitability,
             ..Self::from_definition(
                 id,
-                like,
+                definition,
                 Use::Residential,
                 &[Use::Residential, Use::Retail, Use::Office],
                 ByUse::new(&[
@@ -199,8 +207,8 @@ impl Typology {
     }
 }
 
-/// By zone, and then by intensity.
-pub static DEFINITIONS: [Definition; 9] = [
+/// By zone, and then by intensity. Mixed ones come last.
+pub static DEFINITIONS: [Definition; 11] = [
     RESIDENTIAL_COTTAGE,
     RESIDENTIAL_ROWHOUSE,
     RESIDENTIAL_APARTMENT,
@@ -210,6 +218,8 @@ pub static DEFINITIONS: [Definition; 9] = [
     INDUSTRIAL_WORKSHOP,
     INDUSTRIAL_WAREHOUSE,
     INDUSTRIAL_PLANT,
+    MAIN_STREET_MIXED_USE,
+    PODIUM_MIXED_USE,
 ];
 
 pub static TYPOLOGIES: [Typology; 11] = [
@@ -294,8 +304,8 @@ pub static TYPOLOGIES: [Typology; 11] = [
         [2, 1, 4],
         0.88,
     ),
-    Typology::mixed("main_street_mixed_use", &DEFINITIONS[4], [5, 8], 0.8, 0.82),
-    Typology::mixed("podium_mixed_use", &DEFINITIONS[5], [12, 24], 0.76, 0.68),
+    Typology::mixed("main_street_mixed_use", &DEFINITIONS[9], [5, 8], 0.8, 0.82),
+    Typology::mixed("podium_mixed_use", &DEFINITIONS[10], [12, 24], 0.76, 0.68),
 ];
 
 const RESIDENTIAL_COTTAGE: Definition = Definition {
@@ -435,6 +445,52 @@ const COMMERCIAL_OFFICE: Definition = Definition {
     minimum_service_quality: 0.68,
     complexity_factor: 1.18,
     risk_weight: 0.58,
+};
+const MAIN_STREET_MIXED_USE: Definition = Definition {
+    id: "main_street_mixed_use",
+    zone: ZoneKind::Commercial,
+    intensity: Intensity::Medium,
+    construction_ticks: 85,
+    resident_capacity: 32,
+    job_capacity: 10,
+    power_demand: 30.0,
+    water_demand: 22.0,
+    garbage_generation: 9.0,
+    tax_base: 480.0,
+    base_construction_cost: 125_000.0,
+    soft_cost_ratio: 0.15,
+    base_rent: 520.0,
+    operating_expense_ratio: 0.32,
+    base_vacancy: 0.09,
+    base_cap_rate: 0.061,
+    minimum_access: 0.5,
+    minimum_utility_ratio: 0.7,
+    minimum_service_quality: 0.45,
+    complexity_factor: 1.1,
+    risk_weight: 0.38,
+};
+const PODIUM_MIXED_USE: Definition = Definition {
+    id: "podium_mixed_use",
+    zone: ZoneKind::Commercial,
+    intensity: Intensity::High,
+    construction_ticks: 115,
+    resident_capacity: 80,
+    job_capacity: 24,
+    power_demand: 60.0,
+    water_demand: 50.0,
+    garbage_generation: 20.0,
+    tax_base: 950.0,
+    base_construction_cost: 255_000.0,
+    soft_cost_ratio: 0.17,
+    base_rent: 450.0,
+    operating_expense_ratio: 0.35,
+    base_vacancy: 0.1,
+    base_cap_rate: 0.059,
+    minimum_access: 0.7,
+    minimum_utility_ratio: 0.85,
+    minimum_service_quality: 0.65,
+    complexity_factor: 1.15,
+    risk_weight: 0.52,
 };
 const INDUSTRIAL_WORKSHOP: Definition = Definition {
     id: "industrial_workshop",

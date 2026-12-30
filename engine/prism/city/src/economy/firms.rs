@@ -5,6 +5,7 @@ use prism_domain::economy::{
 };
 use prism_world::js_math::clamp01;
 
+use crate::building_types::{Definition, Intensity};
 use crate::economy::accounts::Account;
 use crate::economy::clusters::PULL;
 use crate::economy::names::Number;
@@ -32,7 +33,12 @@ const SMALLEST_SCALE: f64 = 0.5;
 const LARGEST_SCALE: f64 = 2.0;
 
 const RETAIL_JOBS_PER_RESIDENT: f64 = 0.06;
+const OFFICE_JOBS_PER_RESIDENT: f64 = 0.1;
+/// Enough for high wages, rent and taxes in offices that lack some workers.
+const OFFICE_FEES: f64 = 1.6;
 const INDUSTRIAL_JOBS_PER_WORKER: f64 = 0.5;
+/// Jobs that even an empty city needs in shops, and in factories.
+const FIRST_JOBS: f64 = 8.0;
 /// The gap in a market that does not exist yet.
 const UNKNOWN_GAP: f64 = 0.3;
 const RETAILERS_PER_WHOLESALER: usize = 2;
@@ -56,6 +62,8 @@ pub struct Trade {
     pub consumes: Flow,
     /// Shops only sell.
     pub produces: Option<Flow>,
+    /// What customers pay in a cycle for the work of each job, besides goods.
+    pub fees: f64,
 }
 
 impl Trade {
@@ -74,6 +82,7 @@ impl Trade {
                         target_stock: [0.0, 0.0, 20.0],
                         consumes: flow(ConsumerGoods, 2.0),
                         produces: None,
+                        fees: 0.0,
                     }
                 }
             }
@@ -86,6 +95,7 @@ impl Trade {
                         target_stock: [0.0, 30.0, 20.0],
                         consumes: flow(ManufacturedGoods, 2.0),
                         produces: Some(flow(ConsumerGoods, 2.0)),
+                        fees: 0.0,
                     }
                 }
             }
@@ -98,6 +108,7 @@ impl Trade {
                         target_stock: [30.0, 15.0, 0.0],
                         consumes: flow(IndustrialInputs, 2.0),
                         produces: Some(flow(ManufacturedGoods, 2.0)),
+                        fees: 0.0,
                     }
                 }
             }
@@ -110,6 +121,20 @@ impl Trade {
                         target_stock: [40.0, 20.0, 0.0],
                         consumes: flow(IndustrialInputs, 3.0),
                         produces: Some(flow(ManufacturedGoods, 3.0)),
+                        fees: 0.0,
+                    }
+                }
+            }
+            FirmKind::Office => {
+                &const {
+                    Self {
+                        jobs: 20,
+                        productivity: 1.0,
+                        storage: 1.0,
+                        target_stock: [0.0; 3],
+                        consumes: flow(ConsumerGoods, 0.0),
+                        produces: None,
+                        fees: OFFICE_FEES,
                     }
                 }
             }
@@ -125,7 +150,9 @@ impl Trade {
 
 pub fn zone_of(kind: FirmKind) -> FirmZone {
     match kind {
-        FirmKind::RetailLocal | FirmKind::WholesaleLogistics => FirmZone::Commercial,
+        FirmKind::RetailLocal | FirmKind::WholesaleLogistics | FirmKind::Office => {
+            FirmZone::Commercial
+        }
         FirmKind::LightManufacturing | FirmKind::AssemblyManufacturing => FirmZone::Industrial,
     }
 }
@@ -324,16 +351,52 @@ fn hash(text: &str, start: u32) -> u32 {
 
 const HASH_START: u32 = 2_166_136_261;
 
-/// The kind of firm that starts in a building.
-pub fn kind_for(building_id: &str, zone: FirmZone, seed: u32) -> FirmKind {
-    let choices = match zone {
-        FirmZone::Commercial => [FirmKind::RetailLocal, FirmKind::WholesaleLogistics],
-        FirmZone::Industrial => [
-            FirmKind::LightManufacturing,
-            FirmKind::AssemblyManufacturing,
-        ],
+/// The kind of firm that starts in a building. Large ones for shops are offices, and some of
+/// the others have one, too. Below homes there are no warehouses.
+pub fn kind_for(building_id: &str, building: &Definition, seed: u32) -> FirmKind {
+    use FirmKind::{
+        AssemblyManufacturing, LightManufacturing, Office, RetailLocal, WholesaleLogistics,
     };
-    choices[hash(building_id, HASH_START ^ seed) as usize % 2]
+    let choices: &[FirmKind] = match (building.zone, building.intensity) {
+        _ if building.is_mixed() => &[RetailLocal, Office],
+        (ZoneKind::Commercial, Intensity::Low) => &[RetailLocal, WholesaleLogistics],
+        (ZoneKind::Commercial, Intensity::Medium) => &[RetailLocal, WholesaleLogistics, Office],
+        (ZoneKind::Commercial, Intensity::High) => &[Office],
+        _ => &[LightManufacturing, AssemblyManufacturing],
+    };
+    choices[hash(building_id, HASH_START ^ seed) as usize % choices.len()]
+}
+
+/// Jobs that a city lacks in shops, warehouses and offices, and in factories, as shares of
+/// what it needs. Below zero if there are too many.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct JobGaps {
+    pub commercial: f64,
+    pub industrial: f64,
+}
+
+/// Counts firms that look for a chance to open, too, as their buildings are there already.
+pub fn job_gaps<'a>(firms: impl Iterator<Item = &'a Firm>, population: f64) -> JobGaps {
+    let (mut commercial, mut industrial) = (0, 0);
+    for firm in firms.filter(|firm| !firm.is_closed()) {
+        *match zone_of(firm.kind) {
+            FirmZone::Commercial => &mut commercial,
+            FirmZone::Industrial => &mut industrial,
+        } += firm.job_capacity;
+    }
+    let retail = RETAIL_JOBS_PER_RESIDENT * population;
+    let warehouses = retail / RETAILERS_PER_WHOLESALER as f64;
+    let shops = retail + warehouses + OFFICE_JOBS_PER_RESIDENT * population;
+    let factories = population * 0.5 * INDUSTRIAL_JOBS_PER_WORKER;
+    let gap = |needed: f64, there: u32| {
+        // A new city needs its first shops and factories before anyone comes.
+        let needed = f64::max(needed, FIRST_JOBS);
+        ((needed - f64::from(there)) / needed).clamp(-1.0, 1.0)
+    };
+    JobGaps {
+        commercial: gap(shops, commercial),
+        industrial: gap(factories, industrial),
+    }
 }
 
 /// The sector of a firm that has not chosen any.
@@ -431,6 +494,15 @@ fn market_gap<'a>(kind: FirmKind, firms: impl Iterator<Item = &'a Firm>, populat
                 clamp01(1.0 - jobs / demand)
             }
         }
+        FirmKind::Office => {
+            let demand = population * OFFICE_JOBS_PER_RESIDENT;
+            let jobs = jobs(&mut open.filter(|firm| firm.kind == kind));
+            if demand <= 0.0 {
+                0.0
+            } else {
+                clamp01(1.0 - jobs / demand)
+            }
+        }
         FirmKind::WholesaleLogistics => {
             let (mut retailers, mut wholesalers) = (0_usize, 0_u32);
             for firm in open {
@@ -472,6 +544,40 @@ mod tests {
             wage_cost: 2.0,
             ..Financials::default()
         }
+    }
+
+    #[test]
+    fn a_city_lacks_the_jobs_that_nobody_offers() {
+        let shop =
+            |number| Firm::forming(Number(number), number as usize, FirmKind::RetailLocal, 0);
+        let gaps = |shops: u64, people| {
+            let firms: Vec<_> = (1..=shops).map(shop).collect();
+            job_gaps(firms.iter(), people)
+        };
+        assert_eq!(gaps(0, 0.0).commercial, 1.0);
+        assert_eq!(gaps(0, 1_000.0).industrial, 1.0);
+        let (few, many) = (gaps(5, 1_000.0), gaps(100, 1_000.0));
+        assert!(few.commercial > 0.5 && few.commercial < 1.0, "{few:?}");
+        assert_eq!(many.commercial, -1.0);
+        assert_eq!(many.industrial, 1.0);
+    }
+
+    #[test]
+    fn large_buildings_have_offices() {
+        let kinds = |id| {
+            let building = Definition::by_id(id).unwrap();
+            let names = (0..60).map(|it| format!("building:{it}"));
+            let kinds = names.map(|name| kind_for(&name, building, 7));
+            kinds.collect::<Vec<_>>()
+        };
+        assert!(
+            kinds("commercial_office")
+                .iter()
+                .all(|it| *it == FirmKind::Office)
+        );
+        let some = kinds("commercial_block");
+        assert!(some.contains(&FirmKind::Office) && some.contains(&FirmKind::RetailLocal));
+        assert!(!kinds("commercial_shop").contains(&FirmKind::Office));
     }
 
     #[test]

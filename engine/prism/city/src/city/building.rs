@@ -24,7 +24,7 @@ use crate::property::displacement::{Block, Eviction};
 use crate::property::permits::{Procedure, Stage};
 use crate::redevelopment::{self, Home, HousingStock, Redevelopment};
 use crate::residents::{Affordability, Moves};
-use crate::zones::{ZoneKind, Zoning};
+use crate::zones::Zoning;
 
 /// Nobody builds in a zone that is less wanted than this.
 const LEAST_DEMAND: f64 = 0.05;
@@ -266,12 +266,14 @@ impl City {
             let Some(lot) = lots.first().filter(|lot| lot.zone == zone) else {
                 continue;
             };
-            let is_wanted = zone.pick(&self.conditions.demand) > LEAST_DEMAND;
+            let demand = &self.conditions.demand;
+            let is_wanted = zone.pick(demand) > LEAST_DEMAND
+                || lot.has_homes() && demand.residential > LEAST_DEMAND;
             if !is_wanted || lots.iter().any(|lot| self.is_taken(lot.cell)) {
                 continue;
             }
             let plot = self.plot(lot, &prices, person_accessibility, &leisure);
-            let kinds = DEFINITIONS.iter().filter(|kind| kind.zone == zone);
+            let kinds = DEFINITIONS.iter().filter(|kind| lot.takes(kind));
             let projects: Vec<_> = kinds.map(|kind| plot.on_lot(kind)).collect();
             let projects: Vec<_> = projects.iter().filter(|project| project.legal).collect();
             let typologies: Vec<_> = projects
@@ -351,9 +353,7 @@ impl City {
             let lot = self.plots.lot_at(state.cell)?;
             let plot = self.plot(lot, prices, person_accessibility, &leisure);
             let now = building.definition;
-            let is_larger = |kind: &&Definition| {
-                kind.zone == ZoneKind::Residential && kind.intensity > now.intensity
-            };
+            let is_larger = |kind: &&Definition| lot.takes(kind) && kind.intensity > now.intensity;
             let options: Vec<Project> = DEFINITIONS
                 .iter()
                 .filter(is_larger)

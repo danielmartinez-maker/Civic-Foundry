@@ -70,7 +70,7 @@ impl City {
         let plot = self.plot(lot, &self.land_prices(access), access, &self.leisure());
         let larger = DEFINITIONS
             .iter()
-            .filter(|kind| kind.zone == now.zone && kind.intensity > now.intensity);
+            .filter(|kind| lot.takes(kind) && kind.intensity > now.intensity);
         let allowed = larger.filter(|kind| plot.on_lot(kind).legal);
         allowed.max_by_key(|kind| kind.intensity)
     }

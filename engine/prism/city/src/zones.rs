@@ -73,14 +73,17 @@ pub enum Zoning {
     /// Homes of up to eight.
     Apartments,
     Commercial,
+    /// Homes above shops and offices.
+    Mixed,
     Industrial,
 }
 
 impl Zoning {
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 5] = [
         Self::Residential,
         Self::Apartments,
         Self::Commercial,
+        Self::Mixed,
         Self::Industrial,
     ];
 
@@ -88,20 +91,21 @@ impl Zoning {
     pub fn kind(self) -> ZoneKind {
         match self {
             Self::Residential | Self::Apartments => ZoneKind::Residential,
-            Self::Commercial => ZoneKind::Commercial,
+            Self::Commercial | Self::Mixed => ZoneKind::Commercial,
             Self::Industrial => ZoneKind::Industrial,
         }
     }
 
-    /// Whether the city wants large buildings there, wherever it is.
+    /// Whether the city wants more homes there than usual: apartments, or homes above shops.
     pub fn is_dense(self) -> bool {
-        self == Self::Apartments
+        matches!(self, Self::Apartments | Self::Mixed)
     }
 
     /// The zoning district of parcels made from such cells.
     pub fn name(self) -> &'static str {
         match self {
             Self::Apartments => "R5",
+            Self::Mixed => "MU4",
             _ => self.kind().name(),
         }
     }
@@ -149,8 +153,9 @@ impl Zones {
                 .ok_or(MisplacedZone)?;
             zones.cells[cell] = Some(match (zone.zone, zone.is_dense) {
                 (SavedZoneKind::Residential, true) => Zoning::Apartments,
+                (SavedZoneKind::Commercial, true) => Zoning::Mixed,
                 (kind, false) => ZoneKind::from(kind).into(),
-                (_, true) => return Err(MisplacedZone),
+                (SavedZoneKind::Industrial, true) => return Err(MisplacedZone),
             });
         }
         Ok(zones)

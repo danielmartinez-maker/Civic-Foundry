@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use prism_domain::compat::city_save::{ByZone, Quality, Supplied};
 
 use super::City;
+use crate::building_types::Definition;
 use crate::economy::Locality;
 use crate::nearness::BLOCK;
 use crate::utilities::UtilityKind;
@@ -99,9 +100,9 @@ impl City {
 
     /// The shares of power and water that buildings of some kinds get on average. As
     /// everywhere if there are none.
-    pub(super) fn supplied_to(&self, counts: impl Fn(ZoneKind) -> bool) -> Supplied {
+    pub(super) fn supplied_to(&self, counts: impl Fn(&Definition) -> bool) -> Supplied {
         let on_lots = self.buildings.on_lots().iter();
-        let counted = on_lots.filter(|it| counts(it.1.definition.zone));
+        let counted = on_lots.filter(|it| counts(it.1.definition));
         let known = counted.filter_map(|(cell, _)| self.supply.buildings.get(cell));
         let (mut power, mut water, mut count) = (0.0, 0.0, 0.0);
         for supplied in known {
@@ -125,7 +126,7 @@ impl City {
     pub(super) fn supplies_by_zone(&self) -> ByZone {
         let waste = self.conditions.waste.service_ratio;
         let supplies = |zone| {
-            let it = self.supplied_to(|other| other == zone);
+            let it = self.supplied_to(|kind| kind.zone == zone);
             (it.power + it.water + waste) / 3.0
         };
         ByZone {

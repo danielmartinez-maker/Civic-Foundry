@@ -67,7 +67,7 @@ const fn spec(tool: Tool, id: &'static str, label: &'static str, key: char) -> T
 }
 
 /// In the order of the toolbar.
-pub const TOOLS: [ToolSpec; 39] = [
+pub const TOOLS: [ToolSpec; 40] = [
     spec(Tool::Inspect, "inspect", "Inspect", 'I'),
     spec(Tool::Road(RoadKind::Local), "road-local", "Local road", 'R'),
     spec(
@@ -102,6 +102,12 @@ pub const TOOLS: [ToolSpec; 39] = [
         "zone-commercial",
         "Commercial zone",
         '2',
+    ),
+    spec(
+        Tool::Zone(Zoning::Mixed),
+        "zone-mixed",
+        "Mixed-use zone",
+        '`',
     ),
     spec(
         Tool::Zone(Zoning::Industrial),

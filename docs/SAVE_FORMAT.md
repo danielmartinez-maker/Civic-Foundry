@@ -208,6 +208,8 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 
 **Prices and household books.** The optional `economy.markets` has prices and wages compared to usual, and the optional `residents.books` the accounts of households and those they deal with. See [Prices, wages and the money of households](ECO08_PRICES.md).
 
+**Offices.** Firms can have the kind `office` and the trade `professional_services`. See [Offices, customers and jobs that are missing](ECO08_OFFICES.md).
+
 <a id="soil"></a>
 
 **Dirty ground.** `soil` has the `cells` that sewage made dirty, row by row, each with `x`, `y` and `dirt`, which is above 0 and at most 1. It is absent if all ground is clean, as in saves from before. An empty list, cells off the map, out of order or named twice, or other numbers make a save invalid. See [Pipes, sewers and dirty ground](UTL11_PIPES.md).
@@ -222,7 +224,7 @@ A save is invalid if numbers are used twice, do not rise or are not below the ne
 
 <a id="apartments"></a>
 
-**Apartments.** A zoned cell has `isDense: true` if apartments can be built there, and its parcel the district `R5`. It is absent otherwise. With a `zone` other than `residential`, it makes a save invalid. See [Apartments](URB06_APARTMENTS.md).
+**Apartments.** A zoned cell has `isDense: true` if apartments can be built there, and its parcel the district `R5`. It is absent otherwise. With the `zone` `commercial`, it stands for [homes above shops](ECO08_MIXED_USE.md) and the district `MU4`. With `industrial`, it makes a save invalid. See [Apartments](URB06_APARTMENTS.md).
 
 <a id="laboratory"></a>
 

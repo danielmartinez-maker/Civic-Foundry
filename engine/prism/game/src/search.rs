@@ -3,7 +3,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prism_city::city::City;
-use prism_city::zones::ZoneKind;
 use prism_domain::buildings::LotBuildingStatus;
 
 use crate::alerts::Remedy;
@@ -42,7 +41,7 @@ pub struct Results {
 }
 
 /// Other words for tools, by the name of the tool in the page.
-const TOOL_WORDS: [(&str, &str); 39] = [
+const TOOL_WORDS: [(&str, &str); 40] = [
     ("inspect", "look select click"),
     ("road-local", "street"),
     ("road-collector", "street"),
@@ -56,6 +55,10 @@ const TOOL_WORDS: [(&str, &str); 39] = [
         "homes housing people dense density towers upzone",
     ),
     ("zone-commercial", "shops offices stores jobs"),
+    (
+        "zone-mixed",
+        "mixed use homes above shops offices housing downtown",
+    ),
     ("zone-industrial", "factories industry jobs"),
     ("power", "electricity energy station"),
     ("water", "plant pump sewage"),
@@ -978,7 +981,7 @@ pub fn search(city: &City, news: &News, typed: &str) -> Results {
         offer("District", &title, &name, target);
     }
     for (&cell, building) in city.buildings().on_lots() {
-        let is_home = building.definition.zone == ZoneKind::Residential;
+        let is_home = building.definition.has_homes();
         let is_open = building.status == LotBuildingStatus::Occupied;
         if is_home && is_open {
             let title = format!("Home {}", position(city, cell));

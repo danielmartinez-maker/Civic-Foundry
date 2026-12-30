@@ -27,7 +27,7 @@ pub fn lines(city: &City, cell: usize) -> Vec<String> {
     }
     lines.extend(clusters::at(city, firm));
     lines.push(capacity(firm));
-    if firm.is_open() {
+    if firm.is_open() && firm.kind != FirmKind::Office {
         let activity = match firm.kind {
             FirmKind::RetailLocal => "sales",
             _ => "output",
@@ -53,6 +53,7 @@ fn overview(firm: &Firm, id: &str, (arriving, leaving): (usize, usize)) -> Vec<S
         FirmKind::WholesaleLogistics => "wholesale_logistics",
         FirmKind::LightManufacturing => "light_manufacturing",
         FirmKind::AssemblyManufacturing => "assembly_manufacturing",
+        FirmKind::Office => "office",
     };
     let status = match firm.status {
         FirmStatus::Forming => "forming",
@@ -175,6 +176,7 @@ fn staff(hiring: &Hiring, occupation: Occupation) -> [String; 2] {
         Occupation::Sales => "Sales & service",
         Occupation::Production => "Production",
         Occupation::Logistics => "Logistics",
+        Occupation::Professional => "Professional",
     };
     [
         format!(

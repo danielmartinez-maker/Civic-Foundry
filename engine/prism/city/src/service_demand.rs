@@ -126,8 +126,7 @@ fn occupancy(site: &Site, residents: f64) -> f64 {
 }
 
 pub(crate) fn homes(sites: &[Site]) -> impl Iterator<Item = &Site> {
-    let is_home = |site: &&Site| site.definition.zone == ZoneKind::Residential;
-    sites.iter().filter(is_home)
+    sites.iter().filter(|site| site.definition.has_homes())
 }
 
 /// How far a building is out of reach of a department, as last measured. New ones
@@ -195,7 +194,7 @@ pub fn needs<'a>(
                 + f64::max(0.0, waste) * 0.015
                 + f64::max(0.0, unresolved.healthcare) * 0.05
                 + gap(access, Department::Healthcare) * 0.05,
-            pupils: if site.definition.zone == ZoneKind::Residential {
+            pupils: if site.definition.has_homes() {
                 elementary_pupils
             } else {
                 0.0

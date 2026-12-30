@@ -13,7 +13,6 @@ use crate::property::Property;
 use crate::property::displacement::Situation;
 use crate::property::home_market::Building;
 use crate::property::units::{Dwellings, Units, homes_for};
-use crate::zones::ZoneKind;
 
 /// Whoever rents out this many homes in a building is not just a landlord.
 const INSTITUTIONAL_HOMES: i64 = 40;
@@ -86,7 +85,7 @@ impl City {
             .map(|state| (state.cell, (state.owner_residents, state.renter_residents)))
             .collect();
         let buildings = self.buildings.on_lots().iter();
-        let homes = buildings.filter(|(_, it)| it.definition.zone == ZoneKind::Residential);
+        let homes = buildings.filter(|(_, it)| it.definition.has_homes());
         let units = homes.map(|(cell, building)| {
             let address = Address::new(*cell, width);
             let room = if self.public_homes.is_at(*cell) {
@@ -151,7 +150,7 @@ impl City {
         let Some(&cell) = cells.get(parcel) else {
             return OwnerKind::Household;
         };
-        if self.buildings.on_lots()[&cell].definition.zone != ZoneKind::Residential {
+        if !self.buildings.on_lots()[&cell].definition.has_homes() {
             return OwnerKind::Firm;
         }
         let Some(units) = units.iter().find(|it| it.address.cell == cell) else {
@@ -240,8 +239,8 @@ impl City {
     /// Who would have to leave their home for an award. None if nobody lives there.
     pub(super) fn leaving(&mut self, award: &Award) -> Option<Situation> {
         let existing = self.buildings.on_lots().get(&award.cell)?;
-        let is_home = existing.status == LotBuildingStatus::Occupied
-            && existing.definition.zone == ZoneKind::Residential;
+        let is_home =
+            existing.status == LotBuildingStatus::Occupied && existing.definition.has_homes();
         if !is_home {
             return None;
         }
@@ -276,6 +275,7 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::zones::ZoneKind;
 
     #[test]
     fn homes_are_the_same_whether_the_city_remembers_them() {

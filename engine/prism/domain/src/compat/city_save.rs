@@ -726,7 +726,8 @@ pub struct SavedZonedCell {
     pub x: f64,
     pub y: f64,
     pub zone: SavedZoneKind,
-    /// Whether apartments can be built there. Only for homes.
+    /// Whether apartments can be built in a zone for homes, or homes above shops in a zone
+    /// for those. Never for factories.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_dense: bool,
 }

@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 
 use prism_city::city::City;
-use prism_city::zones::ZoneKind;
 use prism_world::js_math::max;
 
 use super::{Mark, Overlay, Place, known_share, nearby};
@@ -76,9 +75,7 @@ fn homes(city: &City, view: HousingView) -> Vec<Mark> {
     let people = city.residents().report().by_building.iter();
     let people: HashMap<_, _> = people.map(|it| (it.cell, it)).collect();
     let sites = city.sites();
-    let homes = sites
-        .iter()
-        .filter(|site| site.definition.zone == ZoneKind::Residential);
+    let homes = sites.iter().filter(|site| site.definition.has_homes());
     let marks = homes.filter_map(|site| {
         let (offer, people) = (offers.get(&site.cell)?, people.get(&site.cell)?);
         let residents = people.assigned_residents;
@@ -163,7 +160,7 @@ fn redevelopment(city: &City) -> Vec<Mark> {
     let on_lots = city.buildings().on_lots();
     let is_home = |cell: &usize| {
         let building = on_lots.get(cell);
-        building.is_some_and(|it| it.definition.zone == ZoneKind::Residential)
+        building.is_some_and(|it| it.definition.has_homes())
     };
     let pressures = city.pressures();
     let homes = pressures.into_iter().filter(|(cell, _)| is_home(cell));

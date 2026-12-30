@@ -2474,6 +2474,7 @@ impl City {
                 + self.libraries.staff()
                 + self.shelters.staff()
                 + self.funerals.staff(),
+            care_staff: self.services.care_staff(),
             graduates: self.training.graduates(),
             profit_rate: self.profit_tax.rate(),
             support: self.subsidies.support(),
@@ -2621,7 +2622,7 @@ impl City {
     /// Residents for whom there are homes.
     fn homes_room(&self) -> f64 {
         let used = used_lots(&self.buildings).map(|(_, building)| building.definition);
-        let homes = used.filter(|definition| definition.zone == ZoneKind::Residential);
+        let homes = used.filter(|definition| definition.has_homes());
         let rooms = homes.map(|definition| definition.resident_capacity);
         f64::from(rooms.sum::<u32>())
     }
@@ -2640,7 +2641,7 @@ impl City {
 
     /// What parks nearby are worth to people who live in a cell, from 0 to 1.
     fn park_worth(&self, lot: &Lot, parks: &ParkAccess) -> f64 {
-        if lot.zone == ZoneKind::Residential {
+        if lot.has_homes() {
             parks.worth_at(self.streets(), lot.cell)
         } else {
             0.0
@@ -2649,7 +2650,7 @@ impl City {
 
     /// What the library that they use is worth to people who live in a cell, from 0 to 1.
     fn library_worth(&self, lot: &Lot, libraries: &LibraryAccess) -> f64 {
-        if lot.zone == ZoneKind::Residential {
+        if lot.has_homes() {
             libraries.worth_at(self.streets(), lot.cell)
         } else {
             0.0
@@ -2658,7 +2659,7 @@ impl City {
 
     /// What protected buildings are worth to people who live near them, from 0 to 1.
     fn heritage_worth(&self, lot: &Lot, heritage: &HeritageAccess) -> f64 {
-        if lot.zone == ZoneKind::Residential {
+        if lot.has_homes() {
             heritage.worth_at(self.streets(), lot.cell)
         } else {
             0.0
@@ -2673,9 +2674,10 @@ impl City {
     ) -> LotConditions {
         let around = &leisure.surroundings;
         // Noise disturbs people at home, and homes are all that was sold.
-        let (noise, paid) = match lot.zone {
-            ZoneKind::Residential => (around.noise(lot.cell), around.sales(lot.cell)),
-            ZoneKind::Commercial | ZoneKind::Industrial => (0.0, 1.0),
+        let (noise, paid) = if lot.has_homes() {
+            (around.noise(lot.cell), around.sales(lot.cell))
+        } else {
+            (0.0, 1.0)
         };
         LotConditions::of(
             lot,
@@ -2774,6 +2776,7 @@ impl City {
             population: self.population(),
             affordable_room: affordability.effective_affordable_capacity,
             employment: &employment,
+            gaps: self.economy.job_gaps(self.population()),
             supplies: self.supplies_by_zone(),
             tax_rates: &self.neighbors().felt(self.taxes.rates()),
             person_accessibility: input.person_accessibility,
@@ -2857,7 +2860,7 @@ impl City {
         self.set_payment_ratio(paid_share);
         self.pensions.pass(&pensions, paid_share);
 
-        let at_home = self.supplied_to(|zone| zone == ZoneKind::Residential);
+        let at_home = self.supplied_to(Definition::has_homes);
         let appeal = Appeal {
             power: at_home.power,
             water: at_home.water * comfort(self.is_saving_water),
@@ -3609,8 +3612,7 @@ fn by_cell<S, T: From<S>>(saved: BTreeMap<String, S>, grid: &Grid) -> HashMap<us
 }
 
 fn is_home(building: &LotBuilding) -> bool {
-    building.status == LotBuildingStatus::Occupied
-        && building.definition.zone == ZoneKind::Residential
+    building.status == LotBuildingStatus::Occupied && building.definition.has_homes()
 }
 
 /// How many residents a building in use has room for, if it is residential.

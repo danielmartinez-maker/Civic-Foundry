@@ -597,6 +597,10 @@ Tolls are saved as an optional field; see [the save format](SAVE_FORMAT.md#road-
 
 `Markets` in `engine/prism/city/src/economy/markets.rs` is the only authority on what goods and work cost compared to usual. `Economy` moves it once a month, and `City::incomes` hands the wages to firms and households. `Books` in `engine/prism/city/src/household_books.rs` belongs to `Households`, and every change of what they have or owe is posted there with its other side. `property::Ledger` gets the rent that `Households::rents` says renters pay. See [Prices, wages and the money of households](ECO08_PRICES.md).
 
+Offices are firms like others. How many jobs a city lacks is worked out from the firms by `Economy::job_gaps` and never saved. See [Offices, customers and jobs that are missing](ECO08_OFFICES.md).
+
+A building can have homes and a firm. `Definition::has_homes` says whether people live there; the zone only says which zone it belongs to. See [Homes above shops](ECO08_MIXED_USE.md).
+
 ## Shelters (SOC-02)
 
 `Shelters` in `engine/prism/city/src/shelters.rs` is the only authority on where shelters are and how many beds each has. `Residents` stays the authority on who has no home. How many of them have a bed is worked out from both and from the share of its bills that the city pays, and never saved. When a month ends, a city can keep as many people as its homes have room for, and those without a home for whom there is a bed. Newcomers still come for homes only. See [Shelters](SOC02_SHELTERS.md).
