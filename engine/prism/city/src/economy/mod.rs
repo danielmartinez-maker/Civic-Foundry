@@ -931,7 +931,7 @@ impl Economy {
                 let openings = openings.get_or_insert_with(|| {
                     let workers = workers_of(input, around);
                     let place = |firm: &Firm| self.place_of(firm, around);
-                    Openings::new(self.firms.values(), workers, civic(around), place)
+                    Openings::new(self.firms.values(), &workers, civic(around), place)
                 });
                 openings.idle()
             });
@@ -1092,7 +1092,7 @@ impl Economy {
     fn fill_jobs(&mut self, tick: u64, input: &EconomyInput, around: &Surroundings) {
         let mut clearing = clear(
             self.firms.values(),
-            &mut workers_of(input, around),
+            &workers_of(input, around),
             civic(around),
             |firm| self.place_of(firm, around),
             tick,
