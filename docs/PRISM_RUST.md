@@ -124,7 +124,6 @@ The old game opened some damaged saves that Rust refuses. These are saves with:
 
 ## Known gaps
 
-- No tool deletes a stop. Lines can leave stops out.
 - The game works out which parcels are worth more together, but nothing joins them yet.
 - Zoning rules of single parcels are kept from old saves, but no tool changes them.
 - Polygons that fold back along their own outline can be too tangled to combine
@@ -225,6 +224,8 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Heritage (only this game has that) | `city/src/heritage.rs`, `city/src/city/heritage.rs`, `city/src/redevelopment.rs`, `city/src/city/renewal.rs`, `domain/src/heritage.rs`, `game/src/inspect/heritage.rs` | none |
 | Cities without money (only this game has that) | `city/src/rescue.rs`, `city/src/city/rescue.rs`, `city/src/bonds.rs`, `domain/src/rescue.rs`, `game/src/panels/rescue.rs` | none |
 | Newspapers (only this game has that) | `city/src/press.rs`, `city/src/city/press.rs`, `city/src/opinion.rs`, `domain/src/press.rs`, `game/src/panels/press.rs` | none |
+| What must be so in every city (only this game has that) | `city/src/invariants.rs`, `game/tests/played/properties.rs` | none |
+| Why land is worth what it is, and the month of a household (only this game has that) | `city/src/city/renewal.rs`, `city/src/households.rs`, `game/src/inspect/land.rs`, `game/src/inspect/household.rs` | none |
 | Household stress (only this game has that) | `city/src/stress.rs`, `city/src/city/stress.rs`, `game/src/panels/stress.rs` | none |
 | Compensation for private buildings (only this game has that) | `city/src/compensation.rs`, `city/src/city/compensation.rs`, `game/src/preview.rs` | none |
 | Evictions (only this game has that) | `city/src/evictions.rs`, `city/src/city/evictions.rs`, `city/src/households.rs`, `city/src/residents.rs`, `domain/src/evictions.rs`, `game/src/panels/evictions.rs` | none |

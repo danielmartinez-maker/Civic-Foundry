@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import {
+  inspectDocumentPolicy,
   inspectSourcePolicy,
   inspectSaveAllocationPolicy,
   readSaveEnvelope,
@@ -540,4 +541,22 @@ test("markdown formatting normalizes line endings without table reflow", async (
 
   const source = "| A | B |  \r\n| --- | --- |\r\n| 1 | 2 |\r\n\r\n";
   assert.equal(normalize(source), "| A | B |  \n| --- | --- |\n| 1 | 2 |\n");
+});
+
+test("docs name no retired typescript systems", () => {
+  const words = new Set(["Households", "TransitFleet"]);
+  const paths = ["engine/prism/city/src/households.rs", "docs/TESTING.md"];
+  const inspect = (text) =>
+    inspectDocumentPolicy("docs/A.md", text, words, paths);
+
+  assert.deepEqual(
+    inspect(
+      "`TransitFleet::ready` and `city/src/households.rs`, see `docs/TESTING.md`.",
+    ),
+    [],
+  );
+  assert.deepEqual(inspect("`PlaneSystem` in `src/simulation/Plane.ts`."), [
+    "docs/A.md names PlaneSystem, which no source has",
+    "docs/A.md names src/simulation/Plane.ts, which does not exist",
+  ]);
 });

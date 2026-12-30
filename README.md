@@ -94,33 +94,23 @@ A mod is a file with new buildings, goods, trades and rules for policy areas. Ad
 
 ## Crossing priority
 
-Private cars now yield at junctions reserved by walking and cycling trips. Inspect an intersection to see when priority is active. Save V30 keeps scheduled crossings through reloads. Older cities start with an empty schedule.
+Private cars now yield at junctions reserved by walking and cycling trips. Inspect an intersection to see when priority is active. Saves keep them.
 
 ## Current runtime
 
-The current accepted runtime is progressive rather than a clean-slate rewrite:
+The game is written in Rust, in `engine/prism/`, and runs as WebAssembly in a browser or in the Electron app for Windows:
 
 ```text
-Electron desktop host
-  → GameApp
-    → SimulationCore facade
-      → SimulationKernel
-      → WorldFoundation
-      → CadastralGraph
-      → Urban Fabric systems
-      → transitional gameplay domains
-    → GpuWorldRenderer
-      → WebGL 2
+Browser or Electron
+  → web      the page, its panels, WebGL 2, and WebGPU for the 3D view
+    → game   tools, texts and what the map shows
+      → city     the simulation: ticks, and the edits of players
+        → world      ground, water and climate
+          → domain   saves, parcels and mathematics
 ```
 
-Current milestone status:
+What is there now, besides land, zones, streets, transit, services, utilities and freight:
 
-- Phase 0A — deterministic kernel foundation: **Implemented**
-- 1R — World Foundation 2.0: **Implemented**
-- 2R — Urban Fabric 2.0: **Implemented**
-- Desktop GPU runtime: **Implemented**
-- 3R — Transportation Engine 2.0: **Implemented; acceptance review pending** (lanes, turn movements, intersection control, per-junction signal timing, per-segment curb regulation, dynamic routing, generalized cost, explicit priced parking inventory, crashes, Save V10)
-- 4R — Civic Institutions: **Facility operations implemented** (staffing drawn from the labor pool, building and fleet condition, maintenance budgets, crewed vehicles, an emergency dispatch chain with triage, scene time and unit recovery, hospitals with bed intake and wait times, school classrooms and class sizes, linked waste logistics with finite landfills and recycling residue, Save V11); acceptance review pending. [Capital renewal](docs/CIV02_CAPITAL_RENEWAL.md) lets you inspect a worn civic facility, compare the price and operating impact, and fund a building overhaul or fleet replacement.
 - Municipal finance: **bonds** — the city borrows for 2, 5 or 10 years at a rate that follows its finances, and pays back each month or early. See [Municipal bonds](docs/GOV02_BONDS.md).
 - Municipal finance: **lower rates for old bonds** — a city that lenders trust more can lower the rate of a bond for a fee. See [Lower rates for old bonds](docs/GOV02_REFINANCING.md).
 - Municipal finance: **cities without money** — a city that cannot pay its bills for months gets help from the region, which then sets the lowest taxes, or refuses to pay its bonds. See [Cities without money](docs/GOV06_RESCUE.md).
@@ -223,12 +213,9 @@ Current milestone status:
 - People: **social mobility** — work, good schools and a college let households rise to higher incomes; missing work and debts let them fall. See [Social mobility](docs/SOC04_MOBILITY.md).
 - Housing: **incomes and poverty** — see who is poor and where, how unequal incomes and savings are, and what would help. See [Incomes, savings and poverty](docs/SOC01_POVERTY.md).
 - Housing: **shelters** — people who lost their home stay in the city while they have a bed, and move into the next home that they can have. See [Shelters](docs/SOC02_SHELTERS.md).
+- People: **households** — everyone is a person with an age, schooling, health and a job at one firm, in a household with its own money and home. See [People and households](docs/PER05_PEOPLE.md).
+- Insight: **why** — the Inspector says step by step what makes land worth what it is, and where the money of each household goes. See [Invariants and explanations](docs/ANA07_INVARIANTS.md).
 - Housing: **city homes** — the city builds homes on free lots for people with low incomes, at a rent that they can afford. Those without a home come first. See [City homes](docs/SOC05_PUBLIC_HOMES.md).
-- 5R — Mobility & Transit: **in progress**. Depots and an owned vehicle fleet are implemented, with bus depots, rail yards, maintenance bays and a contract operator. Timetabled runs are implemented too: they depart late when no unit is free, lateness carries between runs, and headway holding counters bunching. Save V12 is in place. Each trip is split by the income bands housed at its origin, by car access and into a reduced-mobility share, and each slice picks the cheapest of car, transit, walking and cycling, so trip weight is conserved. Full vehicles leave riders on the platform without losing them. Fleet vehicles accept FIFO transfers until their existing dwell ends, including same-tick connections regardless of vehicle ID. Inspect a stop to see which doors are still open, or choose another stop to estimate the route, wait, fare and transfers. Line and depot inspections show booked slots, the overdue queue and why a run cannot dispatch right now. The Transit dock's read-only Operations board reports each line's fleet (in service, ready, maintenance and condition), dispatched/missed/failed runs, on-time share, bunching, boardings, fare revenue against operating cost, waiting passengers at its busiest stops and a plain-language health hint, plus a network net and worst-line summary; it only reads authoritative state. Taxi, trolleybus, tram, rail and ferry services remain to be built.
-- 6R — Economy 2.0: **in progress**. The 16-sector catalog with input-output recipes is in place, and city firms map onto the sectors their goods flows support. Firms keep cash, debt and a profit-and-loss statement, posted as double-entry transfers to a ledger that always balances. Insolvent firms close. Save V13 is in place. Workers are matched to jobs by skill, occupation and commuting range. Founders pick sectors that match the local market and workforce, firms expand and contract, and buyers choose suppliers by delivered cost over congested roads. The Economy drawer [projects spoilage](docs/ECO03_STOCK_SPOILAGE.md) on consumer goods still on retail and wholesale shelves.
-- 7R — Real Estate Capitalism: **implemented, awaiting acceptance review**. Every parcel holder is a registered owner of one of six kinds. Property sales post to a balanced ledger with transfer tax and lender financing. Residential buildings hold weighted units, each in exactly one occupancy state. Landlords post rents that respond to vacancy, households pay rent into the ledger, and homes sell at negotiated prices that feed a price index built from comparable sales. Home buyers take mortgages underwritten on income, savings, debt service and loan-to-value, and repay them monthly. Every development award needs a contractor with free crews and a lender whose loan-to-cost, coverage and exposure limits it meets, and carries a full pro forma; construction booms raise costs and add the same delay to the finance and occupancy schedules for new awards. The finance dashboard shows both dates and the later equity release; [existing in-flight dates stay fixed](docs/REA01_CONSTRUCTION_SCHEDULE.md). Every project is permitted first, through concept, a zoning check or variance hearing, planning review and permit. Replacing an occupied home needs room elsewhere for every displaced household, affordable rentals for protected lower-income renters and no net loss of homes; developers pay relocation aid and buy owners out. The Housing dock's Real estate & construction finance dashboard shows projects by build stage, lender exposure against limits, contractor crew use against the 60% boom threshold, delay ticks and construction debt, the mortgage book, the price index and comparables, the permit pipeline and developer cash and debt from the property ledger. The head envelope written by `serializeCore` (see the block below) carries its save layers, and 7R awaits its acceptance review.
-- 8 — Households & People: **in progress**. Everyone is a person with an age, schooling, health and a job at one firm, and lives in a household with its own savings, debts and home. Children go to school, some study, people work, retire and die, couples form and separate, and whole households come to the city, move and leave. The Housing drawer's Households & People panel shows who lives in the city, and the Inspector lists the residents of a building by name. Saves of all older formats open as people, with every resident and every cent. See [People and households](docs/PER05_PEOPLE.md).
-- 9 — Metropolitan Infrastructure Networks: **in progress**. 9.1 water supply is implemented (Save V26): each water facility produces its catalogue capacity into bounded storage every 10 ticks, road-component zones receive pro-rata delivery apportioned in exact integer units, and storage levels persist in the save. 9.2 wastewater is implemented (Save V27): 80% of delivered water returns as wastewater, collected treatment-first into each water facility's bounded pending queue, treated at catalogue capacity and discharged, conserving integer units exactly; untreated excess is reported for Phase 10 and affects no ratio in 9.2. Power and landfill keep the legacy lumped model; stormwater, electricity and telecommunications slices remain design only.
 
 New cities are saved in format 2 (`SAVE_FORMAT` in `engine/prism/domain/src/compat/city_save.rs`). Format 1 and V9 to V34 saves still load; V1 to V8 do not. The number rises only under [these rules](docs/SAVE_FORMAT.md#when-the-save-format-may-go-up).
 
@@ -238,49 +225,13 @@ Inspect a parcel to estimate a walking and transit journey to another parcel's r
 
 Inspect a transit stop to see its low-gradient street connections or estimate a journey using only those approaches, the same street-to-stop restriction applied to reduced-mobility travelers. See [Low-gradient transit approaches](docs/MOB05_ACCESSIBLE_APPROACHES.md).
 
-Stack-specific designs, plans, and feature branches do not become current authority until their acceptance and migration gates pass.
+A design or a plan says what is intended. Only the code and its tests say what is there.
 
-## Authority map
+## Architecture
 
-Civic Foundry uses one authoritative owner per fact.
+Each piece of state has one owner, and only two things change a city: the systems of a tick, in a fixed order, and the edits of players. The same city with the same edits has the same future on every machine. [Architecture](docs/ARCHITECTURE.md) has the owner and the document of everything in the game, and [Simulation](docs/SIMULATION.md) tells how the parts work on each other. The C++ in `cpp/` is not a part of the game.
 
-- `WorldFoundation` is the sole physical/geographic authority for terrain, geography, hydrology, and related physical-world state.
-- `CadastralGraph` is the canonical legal-land authority for parcels, topology, frontage/access, easements, ownership identity, and lineage.
-- `LotSystem` is a derived compatibility facade for inherited cell-based consumers; it is not a second land authority.
-- Canonical Urban Fabric building state is represented by `BuildingV2`; inherited building records remain only where compatibility still requires them.
-- Save V11 is a carried layer in the current save format: Save V10 state (Urban Fabric plus the `transportation3R` authority) plus the `civicInstitutions` authority (staff, building condition and fleet condition per facility).
-- `CivicInstitutionSystem` owns facility staffing, condition and fleet readiness for the live core; service capacity, vehicles in service and dispatch turnaround derive from it. The frozen V7 oracle keeps funding-only services.
-- `Transportation3RRuntime` owns routing, intersection control, parking and road incidents for the live core; the frozen V7 oracle keeps legacy transportation.
-- `WaterSupplySystem` owns per-facility water storage and the conserved integer supply pass for the live core (Phase 9.1, Save V26); `UtilitySystem` still owns facility placement, and the frozen V7 oracle keeps the legacy lumped utility model.
-- `WastewaterSystem` owns per-facility wastewater pending queues and the conserved integer collection/treatment pass for the live core (Phase 9.2, Save V27), consuming only 9.1 delivered volumes after the `water-supply` pass in the same tick; it writes nothing into `utilitySnapshot`, and untreated discharge is a Phase 10 input with no 9.2 effect on any ratio.
-- Current transportation, transit, economy, housing, services, utilities, tax, and treasury systems remain playable through compatibility seams where their deeper 2.0 replacements have not yet earned authority.
-- `GpuWorldRenderer` is presentation-only. It reads authoritative state and cannot manufacture simulation outcomes or save facts.
-- Electron owns window/application hosting, not simulation state.
-- The game is written in Rust, in `engine/prism/`. See [Prism in Rust](docs/PRISM_RUST.md). The C++ mirror in `cpp/` re-encodes and hashes snapshots; the game does not load it.
-
-See `docs/ARCHITECTURE.md`, `docs/SAVE_FORMAT.md`, and the current roadmap/contributor documentation for the complete ownership model.
-
-## Implemented foundations
-
-### World Foundation 2.0
-
-The accepted 1R foundation includes deterministic physical geography, irregular administrative geometry, engineering terrain/soils, namespaced RNG streams, hydrology/drainage, flood simulation, spatial indexing, terrain-aware costs, compatibility projection, and Save V8 migration support.
-
-### Urban Fabric 2.0
-
-The accepted 2R foundation includes canonical cadastral parcels/topology, dimensional parcel zoning, buildable envelopes, mixed-use `BuildingV2`, lifecycle/condition, development economics and property state, parcel split/assembly/right-of-way/easement mutation, cross-domain cadastral transactions, diagnostics, and Save V9.
-
-### Desktop GPU runtime
-
-The production `GameApp` world path uses WebGL 2 and the existing isometric camera contract. Electron hosts the same local `dist/` application used by browser development. Node integration is disabled in the renderer context, context isolation and sandboxing are enabled, and unexpected navigation/window creation is denied.
-
-Legacy Canvas2D presentation sources can remain as migration references where active stacks still depend on their semantics, but they are not the production world-rendering authority.
-
-## Transitional gameplay baseline
-
-The preserved playable layer currently includes treasury/taxation, roads and pathfinding, traffic, transit, firms/freight, housing/relocation, utilities, public services, incidents, municipal budgets, and related compatibility systems.
-
-These systems must remain playable until their replacements pass parity, determinism, persistence, performance, and player-facing acceptance gates. Repository cleanup must not remove a compatibility seam merely because a future replacement exists.
+## Playing
 
 ### Zoning a block
 

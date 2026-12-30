@@ -37,6 +37,16 @@ says how to record them and how to see what differs.
 A fingerprint does not say which rule changed, and it cannot notice a rule that no played city
 reaches. It does not replace a test of the rule.
 
+## What must be so
+
+`city/src/invariants.rs` lists what holds in every city between two ticks: people, homes, money, goods, jobs and riders. The played cities are checked after each tick, and `game/tests/played/properties.rs` lets random players do all that players can do, with saves in between. Play more of them after a change of a rule:
+
+```bash
+cd engine/prism && PRISM_SEEDS=0..1000 cargo test -p prism-game --test played no_player
+```
+
+A thousand take about a minute on four cores. A failure names the seed, and `PRISM_SEEDS=<seed>..<seed + 1>` plays it again. If your rule has something that must add up, add it there. See [Invariants](ANA07_INVARIANTS.md).
+
 ## People and households
 
 `cargo test -p prism-city --lib -- life:: households:: residents:: old_people::` checks a life from school to pension, births, deaths, moving together and apart, that money and people add up, that all counts equal the people behind them, and saves that are refused. `cargo test -p prism-game --test played saves` opens older cities and compares their residents and money before and after. The time that many people take is measured with `cargo test --release -p prism-city --lib people_benchmark -- --ignored --nocapture`.
