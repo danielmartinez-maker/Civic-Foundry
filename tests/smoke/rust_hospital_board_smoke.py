@@ -19,7 +19,20 @@ def main() -> None:
             game.click_cell(9, 6)
             inspector = game.page.locator("#inspector-content")
             expect(inspector).to_contain_text("Beds:")
-            expect(inspector).to_contain_text("Hospital board: next intake", timeout=2000)
+            board = game.page.get_by_test_id("hospital-board")
+            summary = board.locator("summary")
+
+            def open_board() -> None:
+                expect(summary).to_be_visible()
+                expect(board.locator("p")).to_have_count(0)
+                summary.focus()
+                summary.press("Enter")
+                expect(board.get_by_text(re.compile("^Hospital board: next intake"))).to_be_visible()
+                expect(summary).to_be_focused()
+
+            open_board()
+            summary.press("Space")
+            expect(board.get_by_text(re.compile("^Hospital board: next intake"))).to_be_hidden()
             before = game.save()
             hospital, clinic = [entry["id"] for entry in before["services"]["facilities"]]
             capacity_text = inspector.get_by_text(re.compile(r"^Beds:")).inner_text()
@@ -39,11 +52,13 @@ def main() -> None:
             game.load(before)
             snapshot = game.save()
             game.click_cell(9, 6)
+            open_board()
             expected = "1 can enter, 1 would leave without a bed, 3 would keep waiting."
             expect(inspector).to_contain_text(expected)
             expect(inspector).to_contain_text("Next scheduled discharge: 1 at tick 249.")
             expect(inspector).to_contain_text("First waiting deadline: tick 249.")
             game.click_cell(12, 6)
+            open_board()
             expect(inspector).to_contain_text("4 can enter, 0 would leave without a bed")
             assert game.save() == snapshot
             game.step(1)
@@ -53,6 +68,7 @@ def main() -> None:
             assert sum(row["patients"] for row in result["waiting"]) == 3
             game.load(snapshot)
             game.click_cell(9, 6)
+            open_board()
             expect(inspector).to_contain_text(expected)
             game.step(1)
             assert game.save() == after

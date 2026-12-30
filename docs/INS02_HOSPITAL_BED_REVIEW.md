@@ -1,6 +1,6 @@
 # Hospital board: next intake
 
-Click a hospital or clinic. Below its staffing and beds, the Inspector projects what will happen to **its current queue on the next simulation tick** if staffing stays constant and no one else arrives. The review is dated; click the facility again after advancing time for a fresh reading. The nearby clinic's beds cannot take a patient out of this hospital's queue. No transfer, expenditure or change to admissions happens when the Inspector opens.
+Click a hospital or clinic and open **Hospital bed review** in the Inspector. The review projects what will happen to **its current queue on the next simulation tick** if staffing stays constant and no one else arrives. The review is dated; reopen the review after advancing time for a fresh reading. The nearby clinic's beds cannot take a patient out of this hospital's queue. No transfer, expenditure or change to admissions happens when the Inspector opens.
 
 The queue follows the existing admission rule. Stays ending on or before the next tick release their beds first. Staffed beds are counted after those discharges, even if staffing has fallen below the number of patients still in bed. The oldest waiting groups get first choice. Patients at their 240-tick deadline can still take a bed that tick; only the remainder leave without one. The panel separates projected admissions, departures without a bed and people still waiting. The three counts add up to today's waiting queue.
 

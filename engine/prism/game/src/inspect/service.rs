@@ -126,41 +126,17 @@ fn work(city: &City, service: &Service) -> String {
 
 fn patients(city: &City, at: usize) -> Vec<String> {
     let patients = city.services().patients();
-    let staffed = city.services().beds(at);
-    let review = patients.intake_review(at, city.tick, staffed);
-    let in_bed = review.occupied;
-    let waiting = review.waiting;
+    let (in_bed, waiting) = patients.at(at);
     let mut lines = vec![
-        format!("Beds: {in_bed} of {staffed} staffed beds in use"),
         format!(
-            "Intake: {waiting} waiting · citywide typical wait {} ticks",
+            "Beds: {in_bed} of {} staffed beds in use",
+            city.services().beds(at)
+        ),
+        format!(
+            "Intake: {waiting} waiting · typical wait {} ticks",
             whole(patients.recent_wait())
         ),
     ];
-    lines.push(format!(
-        "Hospital board: next intake at tick {} · {} staffed beds free now.",
-        city.tick.saturating_add(1),
-        review.free_now
-    ));
-    if waiting != 0 {
-        lines.push(format!(
-            "At current staffing, from this queue: {} can enter, {} would leave without a bed, {} would keep waiting.",
-            review.admissions, review.expirations, review.still_waiting
-        ));
-        if let Some(tick) = review.oldest_deadline {
-            lines.push(format!("First waiting deadline: tick {tick}."));
-        }
-    } else {
-        lines.push("Nobody is waiting here.".to_owned());
-    }
-    if let Some((tick, count)) = review.next_discharge {
-        lines.push(format!("Next scheduled discharge: {count} at tick {tick}."));
-    } else {
-        lines.push("No inpatient discharges scheduled.".to_owned());
-    }
-    if review.expirations != 0 {
-        lines.push("Check this facility’s staffing, power and condition. More ambulances alone do not add staffed beds.".to_owned());
-    }
     if let Some(call) = city.field_services().calls().next_patient(city.tick) {
         lines.push(format!(
             "Ambulance triage citywide: {}/100 priority after {} ticks waiting.",
@@ -238,4 +214,48 @@ fn school(city: &City, school: &Service, operation: &Operation) -> Vec<String> {
     }
     lines.push(attendance::at_school(city));
     lines
+}
+
+/// Details for a hospital or clinic, calculated only when its board is opened.
+pub fn hospital_board(city: &City, cell: usize) -> Option<String> {
+    let services = city.services();
+    let at = services.at(cell)?;
+    if services.list()[at].definition.department != Department::Healthcare {
+        return None;
+    }
+    let review = services
+        .patients()
+        .intake_review(at, city.tick, services.beds(at));
+    let mut lines = Vec::new();
+    lines.push(format!(
+        "Hospital board: next intake at tick {} · {} staffed beds free now.",
+        city.tick.saturating_add(1),
+        review.free_now
+    ));
+    if review.waiting != 0 {
+        lines.push(format!(
+            "At current staffing, from this queue: {} can enter, {} would leave without a bed, {} would keep waiting.",
+            review.admissions, review.expirations, review.still_waiting
+        ));
+        if let Some(tick) = review.oldest_deadline {
+            lines.push(format!("First waiting deadline: tick {tick}."));
+        }
+    } else {
+        lines.push("Nobody is waiting here.".to_owned());
+    }
+    if let Some((tick, count)) = review.next_discharge {
+        lines.push(format!("Next scheduled discharge: {count} at tick {tick}."));
+    } else {
+        lines.push("No inpatient discharges scheduled.".to_owned());
+    }
+    if review.expirations != 0 {
+        lines.push("Check this facility’s staffing, power and condition. More ambulances alone do not add staffed beds.".to_owned());
+    }
+
+    let mut html = String::from("<details><summary>Hospital bed review</summary>");
+    for line in lines {
+        html.push_str(&super::controls::paragraph(line));
+    }
+    html.push_str("</details>");
+    Some(html)
 }
