@@ -104,11 +104,16 @@ impl Department {
     }
 }
 
+/// What the save calls a vehicle of a facility. The first one is number one.
+pub(crate) fn vehicle_name(facility: &str, number: u32) -> String {
+    format!("service-vehicle:{facility}:{number}")
+}
+
 impl Responder {
     fn new(services: &Services, facility: usize, number: u32) -> Self {
         let service = &services.list()[facility];
         Self {
-            name: format!("service-vehicle:{}:{number}", service.id),
+            name: vehicle_name(&service.id, number),
             facility,
             number,
             department: service.definition.department,
