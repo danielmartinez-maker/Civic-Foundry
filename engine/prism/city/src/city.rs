@@ -31,6 +31,7 @@ use crate::air::Air;
 use crate::appeals::{Appeals, InvalidAppeals};
 use crate::areas::{Areas, InvalidAreas};
 use crate::attendance::{Attendance, InvalidAttendance};
+use crate::best_use::Rooms;
 use crate::bonds::{
     BOND_ISSUE, BondRefusal, Bonds, EARLY_REPAYMENT, InvalidBonds, Offer, RepayRefusal,
 };
@@ -1260,6 +1261,8 @@ pub struct City {
     // survey replaces both parts together, leaving any previous copy intact.
     parcels: Arc<CadastralGraph>,
     plots: Arc<Plots>,
+    /// Not saved.
+    rooms: Arc<Rooms>,
     drafts: Drafts,
     roads: Roads,
     zones: Zones,
@@ -1350,6 +1353,8 @@ pub struct City {
     funerals: Funerals,
     heating: Heating,
     heat_pass: HeatPass,
+    /// What everyone thinks, while a month ends and many ask.
+    poll: Option<opinion::Poll>,
     /// What was planned when utilities were rated, until water flows.
     water_plan: Option<WaterPlan>,
     /// Zoning rules that parcels have of their own, by parcel.
@@ -1822,6 +1827,7 @@ impl City {
             funerals,
             heating,
             heat_pass: HeatPass::default(),
+            poll: None,
             water_plan: None,
             parcel_rules,
             junctions,
@@ -1839,6 +1845,7 @@ impl City {
             world,
             parcels: Arc::new(parcels),
             plots: Arc::new(plots),
+            rooms: Arc::default(),
             drafts: Drafts::default(),
             treasury: saved.treasury.into(),
         };
