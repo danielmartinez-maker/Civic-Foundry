@@ -166,11 +166,11 @@ The phase comes in slices:
 
 **Goal:** Coverage is assignment with decremented capacity; deathcare and high schools exist; fleet size is a player lever.
 
-- [ ] **Step 1: Failing tests** — `doubling_population_against_fixed_capacity_worsens_access`, `adding_a_station_restores_access`, `assigned_need_never_exceeds_facility_capacity`, `deaths_create_deathcare_demand_and_unmet_demand_harms_health`, `secondary_seats_constrain_education_progression`.
-- [ ] **Step 2:** Run; expect failures.
-- [ ] **Step 3: Implement** assignment-based access for all departments (schooling pattern generalized), deathcare (cemetery/crematorium, hearse dispatch), secondary schools, per-facility fleet sizing, incident rates from agent/building state.
-- [ ] **Step 4:** Gate; futures re-recorded deliberately. Coordinate with CIV-04 (80938) file overlap in waste.
-- [ ] **Step 5:** Docs. Commit.
+- [x] **Step 1: Failing tests** — `doubling_population_against_fixed_capacity_worsens_access`, `adding_a_station_restores_access`, `assigned_need_never_exceeds_facility_capacity`, `deaths_create_deathcare_demand_and_unmet_demand_harms_health`, `secondary_seats_constrain_education_progression`.
+- [x] **Step 2:** Run; expect failures.
+- [x] **Step 3: Implement** assignment-based access for all departments (schooling pattern generalized), deathcare (cemetery/crematorium, hearse dispatch), secondary schools, per-facility fleet sizing, incident rates from agent/building state.
+- [x] **Step 4:** Gate; futures re-recorded deliberately. Coordinate with CIV-04 (80938) file overlap in waste.
+- [x] **Step 5:** Docs. Commit.
 
 The phase comes in slices:
 
@@ -178,6 +178,8 @@ The phase comes in slices:
 - **Second slice:** children go to elementary school from 6 and to a high school from 14 years, and finish school more often with a seat nearby. See [High schools](../../CIV06_HIGH_SCHOOLS.md).
 - **Third slice:** cemeteries and crematoriums with hearses, and people fall ill where the dead wait. Hearses do not drive on the map; the length of their ways counts. See [Cemeteries and hearses](../../CIV06_FUNERALS.md).
 - **Fourth slice:** how often buildings call for help follows the people who live there: their health, whether they have work and how full the building is. Before, each home counted as average.
+
+**Done (2026-12-29)** with the differences above. The tests have other names than in step 1.
 
 **Acceptance:** Review Focus 5.
 
