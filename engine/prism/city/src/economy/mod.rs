@@ -1055,6 +1055,12 @@ impl Economy {
         is_there.then_some((firm.cell % width, firm.cell / width))
     }
 
+    /// Whether the firm with this number has workers.
+    pub(crate) fn is_open(&self, number: u64) -> bool {
+        let firm = self.firms.get(&Number(number));
+        firm.is_some_and(Firm::is_open)
+    }
+
     /// Whether a firm with this number is or was there.
     pub(crate) fn knows_firm(&self, number: u64) -> bool {
         number < self.next_firm

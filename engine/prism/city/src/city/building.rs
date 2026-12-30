@@ -215,7 +215,7 @@ impl City {
         if before.is_some() {
             self.field_services
                 .forget_building(cell, &mut self.junctions);
-            self.economy.forget_building(cell, self.tick);
+            self.close_firm(cell);
             self.rehome(person_accessibility);
         }
     }

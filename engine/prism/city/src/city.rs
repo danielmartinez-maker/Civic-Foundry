@@ -1609,7 +1609,10 @@ impl City {
             SavedPeople::Persons(people) => {
                 let is_firm = |number| economy.knows_firm(number);
                 let residents = Residents::load(people.relocations).ok_or(CityError::People)?;
-                let households = Households::load(&people, seed, grid, last_tick, room, is_firm)?;
+                let mut households =
+                    Households::load(&people, seed, grid, last_tick, room, is_firm)?;
+                // Older versions of the game let people work in buildings that were gone.
+                households.dismiss(last_tick, |firm| !economy.is_open(firm));
                 (residents, households)
             }
             SavedPeople::Counts(counts) => {
@@ -1909,6 +1912,14 @@ impl City {
         })
     }
 
+    /// Closes the firm of a building that is gone. Its workers look for other work.
+    fn close_firm(&mut self, cell: usize) {
+        self.economy.forget_building(cell, self.tick);
+        let economy = &self.economy;
+        self.households
+            .dismiss(self.tick, |firm| !economy.is_open(firm));
+    }
+
     /// The parcels stay as they are.
     fn clear_building(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
         if self.heritage.at(cell).is_some() {
@@ -1929,7 +1940,7 @@ impl City {
         self.field_services
             .forget_building(cell, &mut self.junctions);
         self.residents.displace(&mut self.households, cell);
-        self.economy.forget_building(cell, self.tick);
+        self.close_firm(cell);
         let ended = self.developers.abandon(cell);
         let was_unfinished = removed.status == LotBuildingStatus::Construction;
         self.property.end_projects(

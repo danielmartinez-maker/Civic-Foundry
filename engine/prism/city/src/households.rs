@@ -737,6 +737,21 @@ impl Households {
         }
     }
 
+    /// Takes the jobs at these firms from those who have them.
+    pub(crate) fn dismiss(&mut self, tick: u64, is_gone: impl Fn(u64) -> bool) {
+        let works_there =
+            |it: &Person| matches!(it.job, Some(Job::Firm(number)) if is_gone(number));
+        let mut people = self.all.iter().flat_map(|it| it.members.iter());
+        if !people.any(works_there) {
+            return;
+        }
+        let people = self.money().iter_mut().flat_map(|it| it.members.iter_mut());
+        for person in people.filter(|it| works_there(it)) {
+            person.job = None;
+            person.since = tick;
+        }
+    }
+
     /// For how many ticks people have been without work, and how many people. The longest
     /// is first.
     pub fn unemployment(&self, tick: u64) -> Vec<(u64, u64)> {

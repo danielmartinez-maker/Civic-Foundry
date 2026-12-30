@@ -60,15 +60,6 @@ impl Checker {
         let mut found = violations(city);
         let goods = city.economy().goods_accounted();
         let last = self.goods.replace((city.tick, goods));
-        // Who loses a job because of an edit hears of it in the next tick.
-        if last.is_some_and(|(tick, _)| tick != city.tick) {
-            workers(city, &mut |invariant, is_so, detail| {
-                if !is_so {
-                    let detail = detail();
-                    found.push(Violation { invariant, detail });
-                }
-            });
-        }
         if let Some((tick, before)) = last
             && city.tick == tick + 1
             && !Economy::changes_goods(city.tick)
@@ -104,6 +95,7 @@ pub fn violations(city: &City) -> Vec<Violation> {
     };
     people(city, &mut must);
     room(city, &mut must);
+    workers(city, &mut must);
     money(city, &mut must);
     firms(city, &mut must);
     riders(city, &mut must);
@@ -280,5 +272,27 @@ mod tests {
         assert_eq!(named(checker.check(&city)), Vec::<&str>::new());
         city.households_mut().plant_savings(1);
         assert_eq!(named(checker.check(&city)), [HOUSEHOLD_MONEY]);
+    }
+
+    #[test]
+    fn who_works_in_a_building_that_is_torn_down_has_no_job() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..601 {
+            city.step().unwrap();
+        }
+        let firms = city.economy().firms();
+        let staffed = firms.filter(|it| it.is_open() && it.filled_jobs > 0);
+        let (firm, cell) = staffed.map(|it| (it.number.0, it.cell)).next().unwrap();
+        let staff = |city: &City| {
+            let households = city.households().all().iter();
+            let people = households.flat_map(|it| it.members.iter());
+            let staff = people.filter(|it| it.job == Some(Job::Firm(firm)));
+            staff.count()
+        };
+        assert!(staff(&city) > 0);
+
+        city.tear_down(cell).unwrap();
+        assert_eq!(staff(&city), 0);
+        assert_eq!(violations(&city), []);
     }
 }
