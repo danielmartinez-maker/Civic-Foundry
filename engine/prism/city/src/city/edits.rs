@@ -12,6 +12,7 @@ use prism_domain::community::Support;
 use prism_domain::compat::city_save::{ByZone, SavedPolicy};
 use prism_domain::culture::Funding;
 use prism_domain::difficulty::Difficulty;
+use prism_domain::economy::ReceivingWindow;
 use prism_domain::economy::Sector;
 use prism_domain::elections::Concern;
 use prism_domain::emission_tax::EmissionRate;
@@ -316,6 +317,7 @@ edits! {
     SetProfitTax set_profit_tax do_set_profit_tax(rate: ProfitRate) -> ();
     SetReserveFund set_reserve_fund do_set_reserve_fund(months: u32) -> Result<f64, InvalidReserveFund>;
     SetRoadWorks set_road_works do_set_road_works(cells: [usize; 2], duration: Option<f64>) -> Result<(), WorksRefusal>;
+    SetReceivingWindow set_receiving_window do_set_receiving_window(window: ReceivingWindow) -> ();
     SetRoomTax set_room_tax do_set_room_tax(dollars: u32) -> Result<(), NoSuchTax>;
     SetSewagePrice set_sewage_price do_set_sewage_price(price: f64) -> Result<(), PriceRefusal>;
     SetSewageShare set_sewage_share do_set_sewage_share(share: f64) -> Result<(), NoSuchShare>;

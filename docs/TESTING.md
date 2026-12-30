@@ -67,3 +67,5 @@ saw. Do not say that something passed that was not run.
 
 The contracts of the TypeScript game, version by version, are in
 `git show 0926cf72:docs/TESTING.md`.
+
+Freight receiving windows (LOG-03): the freight-window tests exercise the interval boundary, closed-door waiting without settlement, retained cargo and fleet capacity, cancellation, a reload while waiting, unrestricted legacy saves, invalid policies and unaffected exports. After building, run `python tests/smoke/rust_receiving_windows_smoke.py` for the Economy control and save/reopen at two viewport sizes.

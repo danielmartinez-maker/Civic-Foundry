@@ -411,3 +411,5 @@
 **Grant** — money from the region for something the city lacks. Half comes when the mayor accepts, half when the city has done it. If it is late, it pays the first half back.
 
 **Marked cell** — the cell that players without a mouse chose with Shift and the arrow keys. Enter uses the tool there.
+
+**Receiving window:** The part of a 50-tick cycle when firms accept freight. Early is ticks 0–24, late is 25–49, and unrestricted is the default. This controls unloading at firms, not dispatch or gateway exports.

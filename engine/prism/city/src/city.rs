@@ -2559,6 +2559,13 @@ impl City {
         &self.households
     }
 
+    pub(super) fn do_set_receiving_window(
+        &mut self,
+        window: prism_domain::economy::ReceivingWindow,
+    ) {
+        self.economy.set_receiving_window(window);
+    }
+
     pub fn economy(&self) -> &Economy {
         &self.economy
     }

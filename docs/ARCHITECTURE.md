@@ -248,3 +248,7 @@ Planned times decide which streets people take. Whether and how they travel depe
 ## Emissions
 
 `Carbon` owns the count of traffic since the last settlement, the footprint of the last month, the share of clean power and the climate agreement. It has no power or traffic of its own: `city/src/city/carbon.rs` reads how full `Traffic` says that streets are, and what `Supply` served when a month ends. `Utilities` owns what each station runs on, and `Skies` in `city/src/renewables.rs` says what wind and sun give in the weather of a tick.
+
+### Freight receiving windows (LOG-03)
+
+The freight fleet owns the citywide receiving rule. A journaled city edit changes it; orders, stocks, settlement and the loading bays keep their existing owners. At a firm's door a closed window makes the truck spend one tick waiting, without allocating a bay, booking income, delivering inventory, or acquiring another truck. On reopening, normal bay competition and settlement resume. Earlier road legs and export gateways are unaffected. Closing a road or a firm continues through the normal cancellation/return path. Waiting runs on the city's integer tick and uses a constant-time phase check; it does not advance a second clock.
