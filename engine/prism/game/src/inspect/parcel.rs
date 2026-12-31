@@ -332,3 +332,88 @@ fn history(city: &City, parcel: &str) -> String {
         events.join("; ")
     }
 }
+
+/// A planning estimate when the player opens the disclosure. No title or map changes.
+pub fn subdivision(city: &City, cell: usize) -> String {
+    use prism_city::city::subdivision::Unsurveyed;
+    let result = match city.subdivision_at(cell) {
+        Err(reason) => {
+            let text = match reason {
+                Unsurveyed::NoParcel => "No parcel at this location.",
+                Unsurveyed::Built => {
+                    "A standing building occupies this parcel. The survey covers vacant lots only."
+                }
+                Unsurveyed::Occupied => "An existing use occupies part of this parcel.",
+                Unsurveyed::Title => {
+                    "This parcel has a recorded owner. Title division needs separate review."
+                }
+                Unsurveyed::Rules => {
+                    "This parcel has individual zoning rules. Review them separately."
+                }
+                Unsurveyed::Easement => {
+                    "This parcel has an easement. Its rights cannot be divided by this survey."
+                }
+                Unsurveyed::Shape => {
+                    "Only rectangular parcels aligned to the map can be surveyed this way."
+                }
+                Unsurveyed::Extent => {
+                    "This site is outside the map or exceeds the survey limit of 1,024 occupied-cell checks."
+                }
+                Unsurveyed::District => "No district lot-size and frontage minimums are available.",
+                Unsurveyed::NoStreet => {
+                    "No verified street frontage. No proposed lot can be credited with a street edge."
+                }
+            };
+            format!("<p>{text}</p>")
+        }
+        Ok(s) => {
+            let status = if s.meets_minimums() {
+                "Meets the area and street-frontage minimums"
+            } else {
+                "Below the district minimum for area or live frontage"
+            };
+            let vertical = s.cut[0].x == s.cut[1].x;
+            let (direction, a, b) = if vertical {
+                ("north–south", "West lot", "East lot")
+            } else {
+                ("east–west", "North lot", "South lot")
+            };
+            let point = |p: prism_domain::cadastre::types::WorldPoint| {
+                format!("({}, {})", fixed(p.x, 2), fixed(p.y, 2))
+            };
+            let lot = |i: usize| {
+                format!(
+                    "{} m² · {} m live street frontage",
+                    fixed(s.areas[i], 1),
+                    fixed(s.frontages[i], 1)
+                )
+            };
+            format!(
+                "<p>{status}.</p><dl>{}{}{}{}{}</dl>",
+                row(
+                    "District minimums",
+                    format!(
+                        "{}: {} m² and {} m street frontage per lot",
+                        s.district,
+                        fixed(s.min_area, 1),
+                        fixed(s.min_frontage, 1)
+                    )
+                ),
+                row(
+                    "Proposed boundary",
+                    format!(
+                        "{direction}, {} to {} m (cadastral coordinates)",
+                        point(s.cut[0]),
+                        point(s.cut[1])
+                    )
+                ),
+                row(a, lot(0)),
+                row(b, lot(1)),
+                row("Surveyed at", format!("Tick {}", s.tick))
+            )
+        }
+    };
+    format!(
+        r#"<details data-testid="subdivision-survey"><summary>Subdivision survey</summary>{result}<p>Planning estimate only. Compares two centerline cuts; it does not issue permits, check building envelopes, or change parcel boundaries or ownership.</p></details>"#
+    )
+}

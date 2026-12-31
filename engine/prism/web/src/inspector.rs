@@ -5,7 +5,7 @@ use prism_city::economy::names::StopNumber;
 use prism_city::obstructions::WorkSite;
 use prism_city::property::mortgages::LoanOffer;
 use prism_city::reconstruction::SiteOrder;
-use prism_city::services::ServiceKind;
+use prism_city::services::{Department, ServiceKind};
 use prism_city::upkeep::{Asset, RenewalQuote};
 use prism_domain::parking::CurbRule;
 use prism_domain::transit::StopKind;
@@ -32,7 +32,9 @@ const STREET: &str = "#inspector-content > [data-street]";
 const STREET_DETAIL: &str = "#inspector-content > [data-street-detail]";
 const WORKS: &str = r#"[data-testid="road-work-zones"]"#;
 const DISTRICTS: &str = r#"[data-testid="service-districts"]"#;
+const HOSPITAL_BOARD: &str = r#"[data-testid="hospital-board"]"#;
 const LOANS: &str = r#"[data-testid="mortgage-refinance"]"#;
+const SUBDIVISION: &str = r#"[data-testid="subdivision-survey"]"#;
 const AUCTION: &str = r#"[data-testid="development-auction"]"#;
 const CARE: &str = "#utility-care-heading";
 const FESTIVAL: &str = "#festival-heading";
@@ -190,6 +192,7 @@ impl App {
         let own = self.city.parcel_at(at).map(|it| it.id.clone());
         html += &controls::parcel_journey(&self.city, at);
         if let Some(own) = &own {
+            html += &closed("subdivision-survey", "Subdivision survey");
             let own = escape(own);
             html += &format!(r#"<section data-parcel-inspection="{own}" hidden></section>"#);
         }
@@ -215,6 +218,9 @@ impl App {
         html += &area::rules(&self.city, at);
         let services = self.city.services();
         if let Some(service) = services.at(at).map(|it| &services.list()[it]) {
+            if service.definition.department == Department::Healthcare {
+                html += &closed("hospital-board", "Hospital bed review");
+            }
             let quotes = [Asset::Building, Asset::Fleet].map(|asset| service.renewal(asset));
             self.offers.renewals = quotes.into_iter().flatten().collect();
         }
@@ -649,8 +655,14 @@ impl App {
         if details.matches(AUCTION) == Ok(true) {
             let own = self.city.parcel_at(at).map(|it| it.id.as_str());
             refill(details, &property::auction(&self.city, at, own));
+        } else if details.matches(SUBDIVISION) == Ok(true) {
+            refill(details, &parcel::subdivision(&self.city, at));
         } else if details.matches(LOANS) == Ok(true) {
             self.show_loans(at, details, self.offers.loan_page);
+        } else if details.matches(HOSPITAL_BOARD) == Ok(true) {
+            if let Some(html) = inspect::hospital_board(&self.city, at) {
+                refill(details, &html);
+            }
         } else if details.matches(DISTRICTS) == Ok(true) {
             self.show_districts(details);
         }

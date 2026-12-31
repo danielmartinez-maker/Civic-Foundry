@@ -58,7 +58,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | What | Owner | More |
 | --- | --- | --- |
 | Ground, rivers, drainage, design storms | `World` in `world/src/world.rs` | [Terrain](WLD01_TERRAIN_SCULPTING.md), [geology](WLD02_GEOLOGY_WATERSHEDS.md) |
-| Parcels, easements and their history | `CadastralGraph` in `domain/src/cadastre/graph.rs` | [Surveys](URB01_LINEAR_RESURVEY.md) |
+| Parcels, easements and their history | `CadastralGraph` in `domain/src/cadastre/graph.rs` | [Surveys](URB01_LINEAR_RESURVEY.md); the read-only [two-lot survey](URB03_SUBDIVISION_SURVEY.md) uses land, district and road records on demand. |
 | Which cell belongs to which parcel | `Plots`, worked out from the parcels | |
 | What cells are zoned for | `Zones` in `city/src/zones.rs`; what that allows is in `city/src/zoning_rules.rs` | [Apartments](URB06_APARTMENTS.md) |
 | Areas that players draw, and their rules | `Areas` in `city/src/areas.rs` | [Policy areas](GAM02_POLICY_AREAS.md) |
@@ -85,7 +85,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Limits on rents, help with rents, evictions | `RentLimit`, `RentAssistance`, `Evictions` | [Limit](SOC05_RENT_LIMIT.md), [evictions](REA02_EVICTIONS.md) |
 | Homes of the city, and shelters | `PublicHomes`, `Shelters` | [City homes](SOC05_PUBLIC_HOMES.md), [shelters](SOC02_SHELTERS.md) |
 | Childcare centers and their places | `Childcare` in `city/src/childcare.rs` | [Childcare](HOU04_CHILDCARE.md) |
-| Firms, their goods, trucks and accounts, and who works where | `Economy` in `city/src/economy/mod.rs` | [Offices](ECO08_OFFICES.md), [supplier choice](ECO06_SUPPLIER_PRICE_FORMATION.md) |
+| Firms, their goods, trucks and accounts, and who works where | `Economy` in `city/src/economy/mod.rs` | [Offices](ECO08_OFFICES.md), [supplier choice](ECO06_SUPPLIER_PRICE_FORMATION.md), [input stock outlook](LOG05_INPUT_STOCK.md) |
 | What goods and work cost | `Markets` in `city/src/economy/markets.rs` | [Prices and wages](ECO08_PRICES.md) |
 | Homes above shops | `Definition::has_homes`; the zone does not say it | [Mixed use](ECO08_MIXED_USE.md) |
 | Clusters of firms | nobody: `city/src/economy/clusters.rs` | [Clusters](IDN01_CLUSTERS.md) |
@@ -119,6 +119,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Stations, clinics, schools, waste sites, their staff, condition and fleets | `Services` in `city/src/services.rs` | [Staff](CIV01_CIVIC_EMPLOYMENT.md), [renewal](CIV02_CAPITAL_RENEWAL.md) |
 | How well services reach buildings | nobody: `city/src/coverage.rs` shares out what facilities can do | [Shared capacity](CIV06_SHARED_CAPACITY.md) |
 | Fires, crimes, patients, calls, vehicles and waste on its way | `FieldServices` in `city/src/field_services.rs` | [Triage](CIV04_AMBULANCE_TRIAGE.md), [fire aid](CIV03_DISTRICT_FIRE_AID.md) |
+| Hospital stays, waiting groups and admission deadlines | `Services::patients` in `city/src/patients.rs`; the hospital Inspector reads its next-intake review. | [Hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) |
 | Graves, and who waits for a funeral | `Funerals` in `city/src/funerals.rs` | [Funerals](CIV06_FUNERALS.md) |
 | The college, graduates, apprentices, skilled newcomers | `Training` in `city/src/college.rs` | [College](EDU02_COLLEGE.md), [apprentices](ECO05_APPRENTICES.md), [newcomers](EDU04_RECRUITING.md) |
 | Who is at school, meals and buses | `Attendance` in `city/src/attendance.rs` | [Attendance](EDU01_ATTENDANCE.md), [buses](EDU06_SCHOOL_BUSES.md), [high schools](CIV06_HIGH_SCHOOLS.md) |
@@ -181,6 +182,7 @@ Whether the city is a good borrower is worked out in the Budget panel from the l
 | Promises, and rules that changed | `Promise`, `Reversals` | [Promises](POL08_PROMISES.md), [reversals](POL08_REVERSALS.md) |
 | Fraud, and newspapers | `Oversight`, `Press` | [Oversight](POL06_OVERSIGHT.md), [newspapers](MED01_NEWSPAPERS.md) |
 | Goals, and which tools a city has | `Goals` in `city/src/goals.rs` | [Goals](GAM01_GOALS.md) |
+| Market Street 1954 charter | World origin selects start; city goals record the first qualifying month end from actual transit line ledgers. | [Market Street](MOD02_MARKET_STREET.md) |
 
 ### Free time and visitors
 

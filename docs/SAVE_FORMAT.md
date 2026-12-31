@@ -20,9 +20,13 @@ The rest is the city data that Save V34 held, with new optional fields, and with
 
 A refused file changes neither the running city nor the stored save. V1 to V34 are frozen: keep the readers of V9 to V34 working and never add another V number. The game version in `package.json` and `GAME_VERSION` is separate and rises only when the owner makes a release.
 
+The subdivision survey reads current parcels, occupancy, titles and streets. Its temporary cut and measurements are never saved and never allocate parcel identifiers.
+
 <a id="when-the-save-version-may-go-up"></a>
 
 A pre-upgrade [quicksave backup](GAM01_SAVE_FILES.md) preserves the stored bytes without loading or migrating them. It introduces no save fields or format change.
+
+The [hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) is derived from staffed capacity and the existing `civicInstitutions.healthcare` stays and queues; no predictions are stored.
 
 ## When the save format may go up
 
@@ -352,6 +356,8 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Goals.** `goals` has `reached`, with each `goal` and the `tick` at which the city reached it, and `underWay`, with each `goal` that takes a year and the `months` in a row for which the city was good enough. A save is invalid if a goal is unknown or named twice, a tick is in the future, months are not from 1 to 11, or a goal that is reached at once has months. Without the field no goal is reached or under way, as in all cities before, and a city like that leaves it out. See [Goals](GAM01_GOALS.md). `stepByStep` is `true` if tools come step by step, and `rewards` has what the player took (`money` or `tools`) for a `goal`. Both are absent by default.
 
+Market Street charter: format 2, no migration. The world origin `market-street-1954` selects the scenario. Optional `goals.marketStreetWonAt` records the first successful hearing (50, 100, 150 or 200), no later than the saved tick. A result on another map or outside those hearings is refused. Without the field, the scenario clock distinguishes open and missed charters; other cities have no charter.
+
 **Policy areas.** `areas` has a `number` from 1 to 8, `cells` in order, and the rules that differ from the city: `taxes` and `funding` in percent (-50, -25, 25 or 50), `isCalm`, and `limit` (`small` or `medium`). It is absent without areas. See [Policy areas](GAM02_POLICY_AREAS.md).
 
 **Mods.** `mods` has the whole file of each mod, in the order in which the city got them. A firm in a trade of a mod has its id as `trade`, goods of mods are `extra1` to `extra4`, and the lists of `markets` go on after three goods if one of a mod does not cost what it usually does. All are absent without mods. A save is invalid if a mod breaks [the rules](MOD07_MODS.md), or if a building, a trade or goods are unknown.
@@ -463,6 +469,8 @@ Save V30 adds `crossings`, the mobility scheduler's pending and active right-of-
 Save V29 extends V28 with `civicResidentStaff`, an array of `{ facilityId, residents }` sorted by facility ID. It contains one row per civic facility, with a nonnegative safe integer resident count no greater than that facility's staff. Hydration rejects missing, duplicate, unknown or invalid rows before returning the candidate core. Older saves ignore a forged field and attribute existing staff to regional recruitment; this preserves their staffing levels. Civic institutions own this attribution and the transaction checkpoint restores it on rollback. Save V27 remains the Phase 9.2 wastewater format, and Save V26 the Phase 9.1 water-supply format (below).
 
 Utility, service facility, dispatch job, incident, traffic vehicle, trip, transit (stop, line, vehicle, split, depot, unit), freight vehicle/order, shipment, firm and property transaction counters must be positive safe integers above every issued canonical numeric ID retained in their respective collections. Duplicate IDs and stale or invalid counters are rejected before the owner restores state. This validates existing fields without changing the save schema; a maximum-safe-integer counter denotes an exhausted namespace. See [Entity ID counter integrity](KRN01_ENTITY_COUNTERS.md).
+
+The firm Inspector's input stock outlook is derived on request from the firm's current stock record and active orders. It persists nothing and makes no reservations.
 
 Freight requires a bijection between dispatched orders and vehicles carrying shipments: the order assignment, destination, commodity and quantity must agree; exports must use their named exporter. Each live shipment must have exactly one matching cargo token. Historical delivered or cancelled orders need no truck. A contradictory import is refused instead of silently reconstructing or orphaning cargo. No new fields or save format are required.
 

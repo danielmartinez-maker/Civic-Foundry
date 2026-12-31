@@ -108,6 +108,27 @@ pub fn html(city: &City) -> String {
         html += "<h4>Reached</h4>";
         html += &rows_html(&reached);
     }
+    if let Some(status) = city.market_street_status() {
+        use prism_city::goals::{CharterStatus, MARKET_STREET_DEADLINE, MARKET_STREET_RIDERS};
+        let report = match status {
+            CharterStatus::Open => {
+                let riders = city.market_street_riders().map_or_else(
+                    || "No qualifying bus line is running.".to_owned(),
+                    |n| format!("Best qualifying line: {} of {MARKET_STREET_RIDERS} completed passenger trips.", grouped(n.floor(), 0, 0)),
+                );
+                format!(
+                    "In Transit, select Market Street, enable service and apply the settings. Keep a bus line with at least three stops running and carry four passengers to their destination. The council checks at each month end through tick {MARKET_STREET_DEADLINE}. {riders}"
+                )
+            }
+            CharterStatus::Won(at) => format!(
+                "Charter renewed at tick {at}. Your bus service delivered its passengers. Keep building your city."
+            ),
+            CharterStatus::Missed => format!(
+                "Charter deadline missed at tick {MARKET_STREET_DEADLINE}. The city remains yours to play."
+            ),
+        };
+        html.insert_str(0, &format!(r#"<section data-testid="market-street-charter" aria-label="Market Street charter"><h4>Market Street, 1954</h4><p>{report}</p></section>"#));
+    }
     html += &rewards(city);
     html += &steps(city);
     html
