@@ -328,7 +328,9 @@ impl City {
                 workforce: jobs.workforce as f64,
                 unemployed: jobs.workforce.saturating_sub(jobs.employed) as f64,
             },
-            elementary_pupils: self.households.pupils().into_iter().collect(),
+            elementary_pupils: (self.households.pupils().iter())
+                .map(|(&cell, &pupils)| (cell, pupils))
+                .collect(),
             water: {
                 let supplied = self.supply.buildings.iter();
                 supplied.map(|(&cell, it)| (cell, it.water)).collect()

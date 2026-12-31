@@ -27,8 +27,10 @@ impl City {
 
     /// How many residents counselors reach, with the people and clinics of now.
     pub fn reached_by_counselors(&self) -> f64 {
-        let people = self.households.people_by_cell().into_iter();
-        people.fold(0.0, |sum, (cell, people)| sum + people * self.care_at(cell))
+        let people = self.households.people_by_cell().iter();
+        people.fold(0.0, |sum, (&cell, people)| {
+            sum + people * self.care_at(cell)
+        })
     }
 
     /// What they cost in a month.
