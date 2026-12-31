@@ -58,7 +58,7 @@ After merging, refresh main and verify the intended result, merge SHA and claim 
 Each row is independently editable. Scope is a short description or actual owned file list once claimed. Dates are UTC ISO-8601. Dash = unassigned. Claim rows are not simulation state. Use the repository merge queue where available; otherwise claimants must perform pre-merge and post-merge conflict checks. Markdown alone is not an atomic lock, and simultaneous independent merges can still conflict; stop and reconcile before implementation. A branch or local edit is not a valid claim.
 
 | Task ID | State | PIN | Agent | UTC claim/heartbeat | Branch | Scope | Evidence |
-| --- | --- | --- | --- | --- | --- | --- | --- |
+| ------- | ----- | --- | ----- | ------------------- | ------ | ----- | -------- |
 
 | KRN-01 | DONE | 71746 | Codex | 2026-12-18T14:34:39.172Z | feature/krn-01-71746-save-allocation | Complete remaining cross-domain identifier policy and checked save-version allocation. Own scripts/repository-policy.mjs, tests/repository_policy.test.ts, docs/SAVE_VERSION_RESERVATIONS.json, docs/KRN01_ENTITY_COUNTERS.md, docs/ARCHITECTURE.md, docs/SAVE_FORMAT.md, docs/TESTING.md, roadmap and scoped design/plan docs. Extend existing policy gate only; no persisted state, save version, dependencies or new TS files. | Claim [#490](https://github.com/danielmartinez-maker/Civic-Foundry/pull/490); implementation [#492](https://github.com/danielmartinez-maker/Civic-Foundry/pull/492), merged `326150e5bd4a8e571f9823962265f2182e19ae0a` on 2026-12-18. Verified implementation blobs on main and reran focused suite: 43 passed, 0 failed. Final verify:fast: 1487 passed, 0 failed, 5 configured skips. Acceptance/native [50315255169](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/50315255169) and Windows package [50315255184](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/50315255184) passed on exact head 88dcb1b52dea5579b0a49456d415a42ff8202c05. Remaining KRN-01 policy/allocation scope complete; prior counter work #369/#396 retained. Save V30 unchanged. |
 | KRN-02 | CLAIMED | 86548 | ChatGPT-GPT-6 | 2026-12-16T16:45:03.436Z | feature/krn-02-86548-bounded-journal-rng-audit | Bounded deterministic event retention and RNG continuity audit; src/simulation/kernel/DomainEventJournal.ts, src/simulation/kernel/RandomStreamRegistry.ts, tests/kernel-command-event.test.ts, tests/kernel-core-integration.test.ts, docs/KRN02_RNG_JOURNAL.md, docs/MASTER_SPEC_AND_ROADMAP.md; no persisted state, save migration, dependencies or new TS files | - |
@@ -69,11 +69,11 @@ Each row is independently editable. Scope is a short description or actual owned
 | KRN-07 | DONE | 11860 | Claude | 2026-12-30T07:40:15Z | feature/krn-07-11860-typed-numbers | Firms, orders, shipments, trucks, stops, lines, vehicles and trips have numbers of types of their own, which read and write their names. No generations, as no number is used twice; the names of units and depots stay as they were. | See [ADR 0008](adr/0008-kernel-authority.md). |
 | KRN-08 | DONE | 73496 | Claude | 2026-12-30T07:40:15Z | feature/krn-08-73496-one-building | A building on a lot and what stands there share one identity, so one that replaces another starts with floors, age and claims of its own. The two records stay apart, and there is no `ParcelId` and no save format 3. | See [ADR 0008](adr/0008-kernel-authority.md). |
 | KRN-09 | DONE | 91513 | Claude | 2026-12-30T07:40:15Z | feature/ana-07-34361-invariants | `ARCHITECTURE.md` describes the Rust game: where it runs, who owns what, the order of systems and what saves contain. | See [Architecture](ARCHITECTURE.md). |
-| KRN-10 | IN_PROGRESS | 24552 | Claude | 2026-12-31T07:01:45Z | feature/krn-10-24552-ecs-core | ECS phase 1: columns in shared blocks, changes, tables, maintained lists, and a test city of up to 400,000 people. No game system moves. | See [plan](superpowers/plans/2026-12-31-entity-component-system.md). |
-| KRN-11 | IN_PROGRESS | 22301 | Claude | 2026-12-31T07:43:56Z | feature/krn-11-22301-shared-records | ECS phase 2, after KRN-10: what costs most to copy moves into shared blocks: calls and crews, land market, traffic outcomes, treasury. | See [plan](superpowers/plans/2026-12-31-entity-component-system.md). |
-| KRN-12 | IN_PROGRESS | 37224 | Claude | 2026-12-31T09:29:38Z | feature/krn-12-37224-households | ECS phase 3, after KRN-10: households, and people as entities, with maintained lists by building, band and employer. | See [plan](superpowers/plans/2026-12-31-entity-component-system.md). |
-| KRN-13 | IN_PROGRESS | 40576 | Claude | 2026-12-31T10:22:28Z | feature/krn-13-40576-buildings-firms | ECS phase 4, after KRN-12: buildings and firms. | See [plan](superpowers/plans/2026-12-31-entity-component-system.md). |
-| KRN-14 | IN_PROGRESS | 31732 | Claude | 2026-12-31T11:46:35Z | feature/krn-14-31732-vehicles-calls | ECS phase 5, after KRN-10: vehicles, trips, trucks and calls. | See [plan](superpowers/plans/2026-12-31-entity-component-system.md). |
+| KRN-10 | DONE | 24552 | Claude | 2026-12-31T09:43:49Z | feature/krn-10-24552-ecs-core | ECS phase 1: columns in shared blocks, changes, tables, maintained lists, and a test city of up to 400,000 people. No game system moves. | See [plan](superpowers/plans/2026-12-31-entity-component-system.md). |
+| KRN-11 | DONE | 22301 | Claude | 2026-12-31T12:55:45Z | feature/krn-11-22301-shared-records | ECS phase 2, after KRN-10: what costs most to copy moves into shared blocks: calls and crews, land market, traffic outcomes, treasury. | See [plan](superpowers/plans/2026-12-31-entity-component-system.md). |
+| KRN-12 | DONE | 37224 | Claude | 2026-12-31T12:55:45Z | feature/krn-12-37224-households | ECS phase 3, after KRN-10: households, and people as entities, with maintained lists by building, band and employer. | See [plan](superpowers/plans/2026-12-31-entity-component-system.md). |
+| KRN-13 | DONE | 40576 | Claude | 2026-12-31T12:55:45Z | feature/krn-13-40576-buildings-firms | ECS phase 4, after KRN-12: buildings and firms. | See [plan](superpowers/plans/2026-12-31-entity-component-system.md). |
+| KRN-14 | DONE | 31732 | Claude | 2026-12-31T12:55:45Z | feature/krn-14-31732-vehicles-calls | ECS phase 5, after KRN-10: vehicles, trips, trucks and calls. | See [plan](superpowers/plans/2026-12-31-entity-component-system.md). |
 | KRN-15 | CLAIMED | 23354 | Claude | 2026-12-31T12:01:14Z | feature/krn-15-23354-several-cores | ECS phase 6, after KRN-12: work on several cores, with the same result for any number of them. Takes over the part of PRF-03 about one tick on several threads. | See [plan](superpowers/plans/2026-12-31-entity-component-system.md). |
 | KRN-16 | AVAILABLE | - | - | - | - | ECS phase 7, after KRN-13: a system is declared in one place; guide and skill for new systems. | See [plan](superpowers/plans/2026-12-31-entity-component-system.md). |
 | WLD-01 | DONE | 52993 | Codex | 2026-12-18T16:51:24Z | feature/wld-01-52993-terrain-sculpting | Complete terrain sculpting on accepted regional maps: bounded raise/lower/level quotes and typed paid commands, infrastructure/parcel safeguards, WorldFoundation-owned atomic terrain/drainage updates preserving shared facades, lightweight rollback, inspector controls and terrain-cache invalidation. Own WorldFoundation/TerrainField/TerrainGrid/LegacyTerrainAdapter/HydrologyModel, UtilitySystem water-intake cache only, SimulationCore/Base/checkpoint, save.ts/saveV9.ts, GameApp terrain-inspector wiring, Inspector terrain branch, GpuWorldRenderer terrain-revision cache only, existing world/save/presentation tests, dedicated non-TS smoke, version manifests and canonical docs. Preserve CIV-04 waste, GFX-03 culling/LOD, UX-05 preferences and all other claimed hunks. Reserve Save V31 through docs/SAVE_VERSION_RESERVATIONS.json for this exact task/PIN/implementation branch; no other save version allocated. No new dependencies/tooling/TS files or native changes. | Claim [#498](https://github.com/danielmartinez-maker/Civic-Foundry/pull/498); reservation #509; implementation [#516](https://github.com/danielmartinez-maker/Civic-Foundry/pull/516), merged e8e9dd2239c9ebccdff2610568c6ba340855315a on2026-12-18. Eleven implementation blobs verified on main; post-merge18 passed0 failed. Local verify:fast1533 passed0 failed5 configured skips using two-CPU process affinity; initial default-concurrency fleet timing failure and passing rerun documented. Build, atlas source validation, portable browser suite, generated120x72 terrain controls and adjacent-domain smokes passed. Independent review finding fixed. Exact head8f6d77d1 acceptance/native50341557855 and Windows package50341557864 all passed. Save V31 allocation landed. Evidence: docs/WLD01_TERRAIN_SCULPTING.md. |
@@ -312,7 +312,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | GAM-02 | DONE | 66022 | Claude | 2026-12-30T02:51:21Z | feature/gam-02-66022-districts | Overhaul Phase 10: policy areas that players draw, tools that come step by step if players want that, and rewards for goals. | [#1163](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1163); see completed claims. |
 | PRF-01 | DONE | 56873 | ChatGPT-GPT-6 | 2026-12-16T16:59:13.690Z | feature/prf-01-56873-benchmark-fixtures | CPU seeded scenario benchmark, camera replay GPU/frame diagnostics; scripts/benchmark-simulation.mjs, tests/kernel-simulation.test.ts, tests/perf/camera_replay.py, tests/perf/README.md, docs/PERFORMANCE_BENCHMARKS.md, roadmap; no save/state changes | [PR #251](https://github.com/danielmartinez-maker/Civic-Foundry/pull/251), merged `82c984ffdcdfb45f8ba18e1dc60d30589ef9ab3a` on 2026-12-16T17:42:20Z; `npm run verify:fast` (1,218 passed, 0 failed, 1 skipped), focused kernel test 12 passed; [CI](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/49861282520) acceptance/native-msvc/native-clang-sanitized passed and [Windows package](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/49861282604) passed on verified implementation head `48ceb625e571`; GPU hardware camera replay not run
 | PRF-02 | DONE | 81873 | ChatGPT-GPT-6 | 2026-12-16T16:41:42.531Z | feature/prf-02-81873-memory-spatial-budgets | Read-only reproducible memory/save-size and spatial index workload budgets; scripts/perf/memory-save-budgets.mjs, tests/perf-budget.test.mjs, docs/PERFORMANCE_BUDGETS.md, docs/MASTER_SPEC_AND_ROADMAP.md; no state/save changes or TS files | [PR #264](https://github.com/danielmartinez-maker/Civic-Foundry/pull/264), merged `43f1877afaa3c010a8f2fb2721ee91c420a7b7a5` on 2026-12-16T17:00:26Z; `npm run verify:fast` (1215 passed, 0 failed, 1 skipped); focused PRF-02 tests (3 passed, 0 failed); CI acceptance, native-msvc, native-clang-sanitized, package all passed |
-| PRF-03 | IN_PROGRESS | 20151 | Claude | 2026-12-30T21:53:54Z | feature/prf-03-20151-service-rounds | Remaining: one tick on several threads, and faster drawing of what moves. Ticks run on a background thread; see [Background ticks](PRF03_BACKGROUND_TICKS.md), [City readings](PRF03_CITY_READINGS.md), [Less repeated work](PRF03_REPEATED_WORK.md), [Faster frames](PRF03_FASTER_FRAMES.md) and [Grown cities](PRF03_GROWN_CITIES.md). One-tick-on-several-threads remainder is absorbed into PRF-07 (Overhaul Phase 3, [kernel/simulation overhaul plan](superpowers/plans/2026-12-26-kernel-simulation-overhaul.md)); faster drawing remains here. | Claims [#865](https://github.com/danielmartinez-maker/Civic-Foundry/pull/865), [#895](https://github.com/danielmartinez-maker/Civic-Foundry/pull/895), [#940](https://github.com/danielmartinez-maker/Civic-Foundry/pull/940) and [#1133](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1133); implementations [#867](https://github.com/danielmartinez-maker/Civic-Foundry/pull/867), [#909](https://github.com/danielmartinez-maker/Civic-Foundry/pull/909), [#978](https://github.com/danielmartinez-maker/Civic-Foundry/pull/978) and [#1136](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1136); see completed claims. |
+| PRF-03 | AVAILABLE | - | - | - | - | Remaining: faster drawing of what moves, and every tick of a grown city of 40,000 people in less than 150 ms. Ticks run on a background thread; see [Background ticks](PRF03_BACKGROUND_TICKS.md), [City readings](PRF03_CITY_READINGS.md), [Less repeated work](PRF03_REPEATED_WORK.md), [Faster frames](PRF03_FASTER_FRAMES.md) and [Grown cities](PRF03_GROWN_CITIES.md). One-tick-on-several-threads remainder is taken over by KRN-15. | Claims [#865](https://github.com/danielmartinez-maker/Civic-Foundry/pull/865), [#895](https://github.com/danielmartinez-maker/Civic-Foundry/pull/895), [#940](https://github.com/danielmartinez-maker/Civic-Foundry/pull/940), [#1133](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1133), [#1172](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1172) and [#1182](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1182); implementations [#867](https://github.com/danielmartinez-maker/Civic-Foundry/pull/867), [#909](https://github.com/danielmartinez-maker/Civic-Foundry/pull/909), [#978](https://github.com/danielmartinez-maker/Civic-Foundry/pull/978), [#1136](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1136) and those of 20151; see completed claims. |
 | PRF-04 | CLAIMED | 89587 | ChatGPT-GPT-6 | 2026-12-16T16:30:57.189Z | feature/prf-04-89587-deterministic-soak | Deterministic reduction invariants and long-horizon replay/soak harness; scripts/repository/deterministic-soak.mjs, tests/kernel-random-invariant-snapshot.test.ts, docs/PRF04_SOAK.md, roadmap; no save or simulation ownership changes | - |
 | PRF-05 | AVAILABLE | - | - | - | - | Explicit recovery of another stored browser copy after failed Load shipped. Remaining: broader crash recovery and regression dashboards. | See completed claim 96459. |
 | PRF-06 | DONE | 36786 | ChatGPT-GPT-6 | 2026-12-16T16:39:53.110Z | feature/prf-06-36786-hardware-tiers | Desktop-only minimum hardware/profile advisory; desktop/hardware-tiers.mjs, desktop/main.mjs, tests/build_script.test.ts, docs/PRF06_HARDWARE_TIERS.md, docs/TEST_MATRIX.md, docs/MASTER_SPEC_AND_ROADMAP.md; no gameplay/save authority or dependencies | Completed 2026-12-16T17:39:59Z; merge fd531d2aff74a7754ec84f03580c147aed56695f; [PR #268](https://github.com/danielmartinez-maker/Civic-Foundry/pull/268); focused 9 passed / 0 failed; npm run verify:fast 1227 passed / 1 skipped; CI acceptance, native MSVC, Clang sanitizer, Windows package all passed |
@@ -407,7 +407,6 @@ Domain acceptance: Terrain edits preserve parcel and infrastructure integrity; d
 - Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Terrain edits preserve parcel and infrastructure integrity; drainage conserves water; generated maps reproducible.
-
 
 ### URB — Cadastre, zoning and urban fabric (P0; 2R)
 
@@ -520,7 +519,6 @@ Domain acceptance: No passenger disappearance on transfers or line removal; sche
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: No passenger disappearance on transfers or line removal; schedules feasible with fleet and crew; fare and cost postings reconcile.
 
-
 #### MOB-09 — Station interior accessibility
 
 - Model actual vertical access and connections inside station assets. Preserve MOB-05's street approach rule and explain limitations on boarding, transfers and interrupted service. Connect to reduced-mobility route choice and verify previously queued cohorts remain represented. Reserve a save version if lifts, availability or other persisted state are introduced.
@@ -595,7 +593,6 @@ Domain acceptance: No double title or occupancy; ledgers reconcile; underwriting
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: No double title or occupancy; ledgers reconcile; underwriting and permits constrain projects; displacement accounted for.
 
-
 ### HOU — Households and demographics (P0; 8)
 
 Baseline: Household cohorts, life cycle, demographics-driven travel. Verify against current code and live PRs before implementation.
@@ -638,7 +635,6 @@ Domain acceptance: Population mass and household membership reconcile; household
 - Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Population mass and household membership reconcile; household financial flows match counterparties; lifecycle events deterministic.
-
 
 ### PER — Persistent personhood (P0; 8/P1–P5)
 
@@ -739,7 +735,6 @@ Domain acceptance: Physical stocks and emissions have traceable sources/sinks; w
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Physical stocks and emissions have traceable sources/sinks; weather and infrastructure affect exposure and costs; climate scenarios reproducible.
 
-
 #### ENV-07 — Long-horizon climate forcing scenarios
 
 - Dependency: ENV-01. Extend the existing world climate read model with explicit, reproducible scenario forcing over a longer horizon. Account for scenario inputs and assign one authority for any new state; do not introduce competing weather, terrain, power, or emissions stock authorities.
@@ -795,7 +790,6 @@ Domain acceptance: Every public transaction balances; budgets authorize spending
 - Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Every public transaction balances; budgets authorize spending; no unexplained cash creation; debt commitments survive saves.
-
 
 ### POL — Politics, opinion and civic power (P1; 12)
 
@@ -861,7 +855,6 @@ Domain acceptance: Votes derive from eligible fictional population and preferenc
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Votes derive from eligible fictional population and preferences; institutional rules constrain enactment; consequences feed future opinion.
 
-
 ### LAW — Planning law and justice (P1; 13)
 
 Baseline: Development permits and variances present. Verify against current code and live PRs before implementation.
@@ -911,7 +904,6 @@ Domain acceptance: Decisions have authority, jurisdiction and audit trails; due 
 - Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Decisions have authority, jurisdiction and audit trails; due process and appeals are modeled; legal outcomes constrain development.
-
 
 ### BLD — Construction and megaprojects (P1; 14)
 
@@ -970,7 +962,6 @@ Domain acceptance: Materials and labor constraints affect actual completion; mil
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Materials and labor constraints affect actual completion; milestones unlock assets only after commissioning; cancellation settles finance.
 
-
 ### REG — Regional and metropolitan simulation (P1; 15)
 
 Baseline: Regional boundary allowances and flows in transitional systems. Verify against current code and live PRs before implementation.
@@ -1021,7 +1012,6 @@ Domain acceptance: Boundary flows reconcile; jurisdictions retain separate budge
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Boundary flows reconcile; jurisdictions retain separate budgets and laws; regional aggregation preserves totals.
 
-
 ### IDN — Agglomeration and city identity (P2; 16)
 
 Baseline: Future phase. Verify against current code and live PRs before implementation.
@@ -1064,7 +1054,6 @@ Domain acceptance: Identity is derived from measurable history and activity, not
 - Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Identity is derived from measurable history and activity, not arbitrary bonuses; clusters influence firm and household decisions.
-
 
 ### SOC — Social outcomes and equity (P1; 17)
 
@@ -1116,7 +1105,6 @@ Domain acceptance: Metrics aggregate actual household/person state; policies hav
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Metrics aggregate actual household/person state; policies have budget and distributional effects; no identity-based deterministic stereotypes.
 
-
 ### INS — Institutional decision systems (P2; 18)
 
 Baseline: Future phase. Verify against current code and live PRs before implementation.
@@ -1166,7 +1154,6 @@ Domain acceptance: Decisions use bounded information and budgets; actors cannot 
 - Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Decisions use bounded information and budgets; actors cannot bypass state owners; incentives create explainable outcomes.
-
 
 ### ANA — Analytics and explainability (P0; 19)
 
@@ -1220,7 +1207,6 @@ Domain acceptance: Venues consume labor and resources, generate scheduled visits
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Venues consume labor and resources, generate scheduled visits and revenue; attendance bounded by capacity and accessibility.
 
-
 ### ARC — Architectural content and evolution (P1; Expansion)
 
 Baseline: Isometric renderer and asset catalog expansion documented. Verify against current code and live PRs before implementation.
@@ -1271,7 +1257,6 @@ Domain acceptance: Visual variants reflect legal envelope and actual use; determ
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Visual variants reflect legal envelope and actual use; deterministic asset selection; no visual-only invented occupancy; asset performance budgets.
 
-
 ### INT — International transport and trade (P1; Expansion / 15)
 
 Baseline: Transitional freight and regional connections. Verify against current code and live PRs before implementation.
@@ -1286,7 +1271,6 @@ Domain acceptance: Passenger and cargo manifests reconcile; terminal capacity an
 - Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Passenger and cargo manifests reconcile; terminal capacity and customs delay affect trade; external balances explicit.
-
 
 ### RSK — Disasters, resilience and recovery (P1; Expansion / 10)
 
@@ -1323,7 +1307,6 @@ Domain acceptance: Hazards have geographically and temporally grounded exposure;
 - Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Hazards have geographically and temporally grounded exposure; evacuation and recovery conserve people/resources; reproducible scenarios.
-
 
 ### EDU — Education, research and innovation (P1; Expansion / 4R/6R)
 
@@ -1375,7 +1358,6 @@ Domain acceptance: Graduations change skills, employment and future productivity
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Graduations change skills, employment and future productivity; research costs and benefits traceable over time.
 
-
 ### RES — Agriculture and natural resources (P2; Expansion / 1R/15)
 
 Baseline: World geography foundation. Verify against current code and live PRs before implementation.
@@ -1425,7 +1407,6 @@ Domain acceptance: Resource stocks deplete/regenerate correctly; production obey
 - Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Resource stocks deplete/regenerate correctly; production obeys land, water, labor and transport constraints.
-
 
 ### FIN — Banking, capital markets and insurance (P1; Expansion / 6R/7R/11)
 
@@ -1477,7 +1458,6 @@ Domain acceptance: Double-entry balance sheets reconcile; loans and deposits hav
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Double-entry balance sheets reconcile; loans and deposits have counterparties; defaults allocate losses exactly; interest assumptions visible.
 
-
 ### LOG — Advanced logistics (P1; Expansion / 6R/15)
 
 Baseline: Freight and supplier selection present. Verify against current code and live PRs before implementation.
@@ -1520,7 +1500,6 @@ Domain acceptance: Cargo conserved from production to consumption; deliveries co
 - Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Cargo conserved from production to consumption; deliveries constrained by capacity, time and cost.
-
 
 ### HLT — Healthcare and public health (P1; Expansion / 4R/P5)
 
@@ -1572,7 +1551,6 @@ Domain acceptance: Patient states and treatment transitions reconcile; outcomes 
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Patient states and treatment transitions reconcile; outcomes depend on capacity/access/exposure; ethical fictional modeling.
 
-
 ### TOU — Tourism, sports and events (P2; Expansion)
 
 Baseline: No dedicated roadmap track. Verify against current code and live PRs before implementation.
@@ -1616,7 +1594,6 @@ Domain acceptance: Visitors remain separate from permanent residents; events cre
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Visitors remain separate from permanent residents; events create bounded travel and spending; congestion and hotel demand respond.
 
-
 ### HIS — Historical evolution and technology (P2; Expansion)
 
 Baseline: Long-run path dependence stated. Verify against current code and live PRs before implementation.
@@ -1653,7 +1630,6 @@ Domain acceptance: Era rules constrain available assets and technology; transiti
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Era rules constrain available assets and technology; transitions migrate existing infrastructure without retroactive changes.
 
-
 ### PUB — Public realm and streetscape (P1; Expansion)
 
 Baseline: Roads and zoning foundations. Verify against current code and live PRs before implementation.
@@ -1669,7 +1645,6 @@ Domain acceptance: Public space has area, upkeep, access and capacity; amenities
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Public space has area, upkeep, access and capacity; amenities influence actual trip choices and neighborhood outcomes.
 
-
 ### MED — Media and civic information (P2; Expansion / 12)
 
 Baseline: Future public opinion phase. Verify against current code and live PRs before implementation.
@@ -1684,7 +1659,6 @@ Domain acceptance: Reports reference actual simulation events; information diffu
 - Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Reports reference actual simulation events; information diffusion influences opinion with uncertainty; no fabricated authoritative events.
-
 
 ### SUB — Underground infrastructure (P1; Expansion / 9/14)
 
@@ -1729,7 +1703,6 @@ Domain acceptance: Vertical clearance and ownership constraints validated; excav
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Vertical clearance and ownership constraints validated; excavation costs and risks derive from geology; networks connect correctly.
 
-
 ### ENG — Prism native engine (P0; Cross-cutting)
 
 Baseline: The game is written in Rust, in `engine/prism`. TypeScript was removed ([ADR 0005](adr/0005-retire-typescript.md)), so paths under `src/` in older entries are history. Verify against current code and live PRs before implementation.
@@ -1772,7 +1745,6 @@ Domain acceptance: Zero unexplained parity differences over seeded replays; expl
 - Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Zero unexplained parity differences over seeded replays; explicit reviewed cutover; no dual authoritative writes; rollback path documented.
-
 
 ### GFX — Rendering and visual technology (P0; Production)
 
@@ -1838,7 +1810,6 @@ Domain acceptance: Rendering never mutates simulation; measured frame time and V
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Rendering never mutates simulation; measured frame time and VRAM at representative scales; overlays preserve spatial detail.
 
-
 ### ART — Asset production and animation (P1; Production)
 
 Baseline: Asset catalog and deterministic atlas pipeline present. Verify against current code and live PRs before implementation.
@@ -1889,7 +1860,6 @@ Domain acceptance: Every asset has source/license and bounds; variants fit footp
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Every asset has source/license and bounds; variants fit footprints; readable at zoom; no oversized tracked binaries.
 
-
 ### AUD — Audio and music (P2; Production)
 
 Baseline: No dedicated production roadmap. Verify against current code and live PRs before implementation.
@@ -1925,7 +1895,6 @@ Domain acceptance: Audio reacts to actual events and location; bounded voices; n
 - Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Audio reacts to actual events and location; bounded voices; no gameplay state mutation; licensed/original assets.
-
 
 ### UX — Interface, controls and accessibility (P0; Production)
 
@@ -1983,7 +1952,6 @@ Domain acceptance: Critical tasks keyboard-accessible; no color-only meaning; re
 - Implement: model the causal inputs, bounded state transitions, observable outputs and failure/recovery paths for this slice; connect only through typed owner APIs. If persisted, allocate the next save version through the integrator and add migration, validation and rollback coverage. If presentation-only, prove no mutation.
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Critical tasks keyboard-accessible; no color-only meaning; rejected commands explain reasons; UI reads immutable views.
-
 
 ### GAM — Game modes and progression (P1; Production)
 
@@ -2060,7 +2028,6 @@ Domain acceptance: Clean install and upgrade preserve saves; offline play works;
 - Player surface: expose actionable controls or a read-only view appropriate to the slice, with cost/capacity/status, reasons for rejection and downstream consequences; no placeholder controls or fabricated data.
 - Acceptance: exact fixture for normal operation, boundary/capacity case, failure/removal case, seeded repeatability and integration with adjacent domains; applicable save continuation and performance evidence. Demonstrate domain acceptance: Clean install and upgrade preserve saves; offline play works; no telemetry without consent; reproducible packaged builds.
 
-
 ### MUL — Multiplayer and shared regions (P3; Expansion)
 
 Baseline: Not established as current scope. Verify against current code and live PRs before implementation.
@@ -2113,36 +2080,42 @@ Target behavior: A hierarchical multi-resolution simulation framework that dynam
 Domain acceptance: Mass, money and population conserved across resolution transitions (within documented rounding). Same seed + commands produce identical canonical hashes at every resolution level. Inspector and overlays show which entities/areas are at which resolution and why. Performance targets: 1M full micro agents or equivalent packet throughput on high-end hardware at 1–4× real-time for a 2M-population region; adaptive LOD based on camera, importance and player focus.
 
 #### SIM-01 — Multi-resolution framework core and resolution manager
+
 - Design: Define resolution levels (Micro / Meso / Macro), transition criteria (camera distance, population density, player focus, computational budget), and conservation contracts. Owner: new ResolutionManager coordinating with existing Households, Traffic, Economy, World. No renderer authority. Explicit rounding and boundary-flow rules. Depends on current entity identity and journal.
 - Implement: Spatial partitioning (hierarchical grids or dynamic regions), entity promotion/demotion with state aggregation/disaggregation, and tick-order integration. Persist resolution policy and any long-lived aggregate state as optional save fields. Migration path that keeps existing cities fully micro until player or budget triggers.
 - Player surface: Resolution overlays, focus tools (“watch this neighborhood at full fidelity”), and performance/budget indicators. Causal traces for any aggregate change.
 - Acceptance: Conservation fixtures across transitions; seeded determinism; failure modes (budget exhaustion forces demotion); save/reload parity.
 
 #### SIM-02 — Hybrid traffic: macroscopic CTM + mesoscopic packets + microscopic agents
+
 - Design: Extend TRN / Traffic owner. Macro layer uses Cell Transmission Model (CTM) or LWR continuum on link graph with Godunov finite-volume scheme, fundamental diagram calibrated to micro data. Meso layer uses vehicle packets or queues with capacity constraints. Micro layer uses existing (or improved) car-following (IDM/Gipps) and lane-changing for camera-focus and critical facilities. Dynamic traffic assignment with en-route rerouting. Hierarchical pathfinding (HPA* on contracted graph + flow fields for local). Multi-modal (private, transit, freight, walk, bike).
 - Implement: Bidirectional coupling: micro departure rates feed meso/macro; congestion feedback updates costs for routing and land value. Deterministic ordering. Optional GPU for continuum updates on large graphs.
 - Player surface: Traffic heatmaps at multiple scales, bottleneck diagnosis with causal chain (which OD pairs, which resolution contributed), traffic management tools that affect the active resolution.
 - Acceptance: Mass conservation of vehicles/people; calibration against pure-micro baseline; capacity and shockwave tests; multi-scale routing consistency; performance scaling to 100k+ vehicles equivalent.
 
 #### SIM-03 — Stock-and-flow economic aggregates coupled to micro agents
+
 - Design: System-dynamics style stocks and flows for sectors (labor, capital, intermediate goods, money) at meso/macro levels, tightly coupled to existing firm/household micro agents via feedback. Production functions, inventory dynamics, wage/price formation, capital accumulation. Extends ECO / Markets / Households. Boundary flows with regional model.
 - Implement: Aggregate stocks updated from micro outcomes; macro signals (prices, wages, availability) modulate micro decisions. Conservation of money and goods. Optional long-horizon capital and technology stocks.
 - Player surface: Sector dashboards showing stock/flow diagrams, causal traces from policy to micro response to aggregate outcome. Scenario comparison.
 - Acceptance: Money and goods conservation; micro-macro consistency fixtures; response to shocks (supply disruption, tax change); determinism.
 
 #### SIM-04 — Spatial diffusion and cellular automata for land, pollution, desirability
+
 - Design: Grid- or parcel-based cellular automata or discretized diffusion PDEs for land value, pollution, noise, desirability, and service influence. Coupled to micro agents and buildings. Extends World, Nearness, Air, land prices. Influence maps for coverage that can be queried at any resolution.
 - Implement: Parallel or GPU-friendly update for continuum fields. Feedback into household/firm location choices and developer decisions. Explicit units and boundary conditions.
 - Player surface: Multi-scale overlays for land value, pollution plumes, service coverage. Causal explanation of a parcel’s value or a building’s exposure.
 - Acceptance: Mass conservation for pollutants; steady-state and diffusion tests; coupling to existing land-price and environmental systems; determinism.
 
 #### SIM-05 — Advanced matching, assignment and market clearing
+
 - Design: Replace or augment sequential/greedy matching (TransferManager-style) with capacity-constrained assignment, auction or flow-based clearing for jobs, housing, services, freight and transit seats. Works at the resolution appropriate to the entities. Extends Economy, Residents, Services, FieldServices.
 - Implement: Efficient algorithms (min-cost flow, auction, or approximate matching) that remain deterministic. Fairness and priority rules. Integration with multi-resolution (macro demand → micro assignment in focus areas).
 - Player surface: Matching diagnostics (unfilled demand, queues, price formation), policy levers that change clearing rules.
 - Acceptance: Capacity respect; conservation of assignments; comparison to baseline matching; failure and overload cases; performance.
 
 #### SIM-06 — Data-oriented core and hierarchical pathfinding
+
 - Design: Component-array / job-system representation for high-volume entities (vehicles, focused citizens, packets). Hierarchical pathfinding (HPA* or contraction hierarchies) + flow fields. Extends Traffic, Transit, Network. Optional SIMD and future GPU paths.
 - Implement: Maintain determinism and existing owner APIs. Migration path that does not break current traffic. Caching and invalidation rules.
 - Player surface: Pathfinding cost and bottleneck visualization; performance budget indicators.
@@ -2187,7 +2160,7 @@ This file replaces the duplicate wiki roadmap as product scope/claim authority. 
 ## 8. Claim history (append-only)
 
 | Task ID | PIN | Agent | Claimed UTC | Released/completed UTC | Outcome | Evidence |
-| --- | --- | --- | --- | --- | --- | --- |
+| ------- | --- | ----- | ----------- | ---------------------- | ------- | -------- |
 
 No claims initialized by this specification. Existing PRs require explicit reconciliation before any overlapping claim.
 
@@ -2433,4 +2406,10 @@ No claims initialized by this specification. Existing PRs require explicit recon
 | MOD-02 | 87873 | Zonko-Astra-Market | 2026-12-30T20:07:00Z | 2026-12-31T00:34:53Z | COMPLETED bounded slice: Market Street, 1954 authored transit charter with completed riders, deadline, result/load validation and ordinary city continuation shipped. Remaining: general scripted-objective authoring and additional historical start scenarios. | Claim [#1212](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1212); implementation [#1214](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1214); 4 native tests for actual trip delivery, inclusive/deadline and losing branches, normal starts, reload and invalid results; playable packaged smoke at both viewports. Optional format-2 scenario result, no format bump. [Combined #1224](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1224), merged `b28cfa5d265be3c84d2562ccd9dc5bc84d656b7c`; exact head `9fc5f3e09ad6936f79b41ad535b155e4ed4474fb`, [CI 52864345867](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/52864345867) and [Windows 52864345846](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/52864345846) passed. 1,583 hosted Rust, 77 local Node, 0 failures, 8 ignored Rust; 26 focused local Rust, strict fmt/Clippy, 8 atlas contracts, hosted production and portable browser acceptance. All four targeted Chromium checks passed with exact [Windows artifact 18288649035](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/52864345846/artifacts/18288649035). |
 | LOG-05 | 90790 | Zonko-Astra-Inventory | 2026-12-30T20:39:05Z | 2026-12-31T00:34:53Z | COMPLETED bounded slice: Read-only firm input stock outlook shipped: on-hand, actual dispatched orders, unassigned demand, remaining target gap and next routine order review. Remaining: predictive arrival/consumption forecasts, disruption models and alternate suppliers. | Claim [#1215](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1215); implementation [#1216](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1216); Native real-freight outlook and updated phase-12 countdown boundary, packaged 30-unit cargo observation at both viewports. All 490 checkpoint keys and four non-cell marks unchanged; removing 170 added three-line groups restores all old cell hashes (100 affected). [Combined #1224](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1224), merged `b28cfa5d265be3c84d2562ccd9dc5bc84d656b7c`; exact head `9fc5f3e09ad6936f79b41ad535b155e4ed4474fb`, [CI 52864345867](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/52864345867) and [Windows 52864345846](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/52864345846) passed. 1,583 hosted Rust, 77 local Node, 0 failures, 8 ignored Rust; 26 focused local Rust, strict fmt/Clippy, 8 atlas contracts, hosted production and portable browser acceptance. All four targeted Chromium checks passed with exact [Windows artifact 18288649035](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/52864345846/artifacts/18288649035). |
 | INS-02 | 60496 | Zonko Astra, hospital operations | 2026-12-30T20:53:00Z | 2026-12-31T00:34:53Z | COMPLETED bounded slice: Read-only per-facility hospital board for staffed beds, next intake, waiting deadlines, admissions, expirations and discharges shipped. Remaining: school boards, delegated hospital governance and broader budget/policy decisions. | Claim [#1217](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1217); implementation [#1218](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1218); 3 native board tests include 48 mixed-cohort comparisons; packaged full 40-bed hospital, real admissions/expiration, reload equality and Enter/Space without clock mutation at both viewports. [Combined #1224](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1224), merged `b28cfa5d265be3c84d2562ccd9dc5bc84d656b7c`; exact head `9fc5f3e09ad6936f79b41ad535b155e4ed4474fb`, [CI 52864345867](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/52864345867) and [Windows 52864345846](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/52864345846) passed. 1,583 hosted Rust, 77 local Node, 0 failures, 8 ignored Rust; 26 focused local Rust, strict fmt/Clippy, 8 atlas contracts, hosted production and portable browser acceptance. All four targeted Chromium checks passed with exact [Windows artifact 18288649035](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/52864345846/artifacts/18288649035). |
+| KRN-10 | 24552 | Claude | 2026-12-31T05:01:07Z | 2026-12-31T09:43:49Z | COMPLETED: columns in shared blocks that note what changed, tables of entities, and lists that read only what changed; `pace -- grow` builds and times a city of up to 400,000 people. No game system uses the core with this slice; KRN-11 and later do. | [#1252](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1252) claim; [#1256](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1256), merged `03770c2c`. On `cbefb574` hosted [CI](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/52921205403) (acceptance, rust) and [Windows](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/52921205353) are green; 1,609 Rust and 77 Node tests passed locally. The main tests failed first with deliberate errors. Saves and futures unchanged. |
+| PRF-03 | 20151 | Claude | 2026-12-30T05:36:00Z | 2026-12-31T09:43:49Z | COMPLETED bounded slice: grown cities do less at once, find suppliers, vehicles, homes and parcels faster, and jams of cars end. Where a change was meant to alter how cities develop, its pull request says so and records futures again. The goal of less than 150 ms for each tick with 40,000 people is **not** met: 3 to 6 of 110 ticks take longer, the slowest about 240 ms. That and faster drawing remain AVAILABLE; one tick on several threads is KRN-15. | [#1172](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1172) claim, which was lost in a merge of main and restored by [#1182](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1182); implementations [#1176](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1176), [#1177](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1177), [#1178](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1178), [#1179](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1179), [#1180](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1180), [#1181](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1181), [#1183](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1183), [#1184](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1184), [#1185](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1185), [#1186](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1186), [#1187](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1187), [#1188](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1188), [#1189](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1189), [#1190](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1190), [#1191](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1191), [#1208](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1208), [#1220](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1220), [#1221](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1221), [#1223](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1223), [#1225](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1225), [#1227](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1227), [#1228](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1228), [#1249](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1249), [#1251](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1251), [#1254](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1254) and [#1255](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1255), the last merged `b553cd81`. On its head `d56778ab` hosted [CI](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/52926607695) (acceptance, rust) and [Windows](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/52926607704) are green. Numbers of each step are in [Grown cities](PRF03_GROWN_CITIES.md). |
+| KRN-11 | 22301 | Claude | 2026-12-31T07:09:07Z | 2026-12-31T12:55:45Z | COMPLETED: calls, emergencies, payments and lists of the land market are shared by copies of a city, which copy only what changes. The outcomes of trips stay as they were, as there are never more than 128. With 40,000 people a copy takes 10 ms instead of 24, and a tick with its copy 15% less. | [#1257](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1257) claim; [#1259](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1259), merged `3955c088`. On `35f84208` hosted [CI](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/52936624259) (acceptance, rust) and [Windows](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/52936624260) are green; 1,623 Rust and 77 Node tests passed locally. Saves of grown cities of 10,000 and 40,000 people are equal byte for byte. Futures unchanged. |
+| KRN-12 | 37224 | Claude | 2026-12-31T07:51:42Z | 2026-12-31T12:55:45Z | COMPLETED: households are kept in the order of their numbers, and who lives, learns and works where is counted again only for buildings that changed. There are no lists by band or employer, as nothing would use them. The counts take 70 ms instead of 300 in 110 ticks with 40,000 people. | [#1258](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1258) claim; [#1260](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1260), merged `d6888853`. On `32d7560c` hosted [CI](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/52947391919) (acceptance, rust) and [Windows](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/52947391890) are green; 1,627 Rust and 77 Node tests passed locally. Saves of grown cities of 10,000 and 40,000 people are equal byte for byte. Futures unchanged. |
+| KRN-13 | 40576 | Claude | 2026-12-31T09:43:15Z | 2026-12-31T12:55:45Z | COMPLETED: buildings and firms in a cell are found without a search. With 40,000 people the map of earthquakes takes 29 ms instead of 1,672, and that of the condition of buildings 6 instead of 1,621. Buildings keep their own identities and order instead of a table. | [#1261](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1261) claim; [#1263](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1263), merged `9bc0ad69`. On `92208607` hosted [CI](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/52947438543) (acceptance, rust) and [Windows](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/52947438525) are green; 1,629 Rust and 77 Node tests passed locally. Saves of grown cities of 10,000 and 40,000 people are equal byte for byte. Futures unchanged. |
+| KRN-14 | 31732 | Claude | 2026-12-31T10:22:38Z | 2026-12-31T12:55:45Z | COMPLETED: copies share what stays the same in most ticks, and large maps are copied in small parts. Vehicles, trips and calls got no tables, as only the copy cost time. With 40,000 people the copy takes 2.3 ms instead of 11.2, and a tick with its copy 9% less. | [#1262](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1262) claim; [#1264](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1264), merged `adb6c7bc`. On `0c3ea4ac` hosted [CI](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/52960904423) (acceptance, rust) and [Windows](https://github.com/danielmartinez-maker/Civic-Foundry/actions/runs/52960904485) are green; 1,635 Rust and 77 Node tests passed locally. Saves of grown cities of 10,000 and 40,000 people are equal byte for byte. Futures unchanged. |
 | UX-07 | 14416 | Codex | 2026-12-30T19:29:42Z | 2026-12-31T03:23:39Z | COMPLETED empty landfill closure guidance. The inspector explains replacement capacity, routes, staffing, trucks and space and directs players to Waste depot. No save or simulation changes. | Claim #1204 and implementation [#1207](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1207) merged at `0d18d42c07cb3896ac8b3f0fe7c82f78f663f24f`. Verified merge tree. `npm run verify` on d2a4bcb3 passed with 77 Node and 1,588 Rust tests, 0 failures and 8 ignored. Focused Chromium check passed. CI 52885139260 and Windows package 52885139309 passed. |
