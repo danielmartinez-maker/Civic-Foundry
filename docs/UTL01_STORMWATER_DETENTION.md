@@ -14,3 +14,5 @@ The volume at the mapped outlet is measured as it reaches the endpoint, after st
 
 - `cargo test --locked -p prism-world detention`: hand-checked inlet and outlet volumes, downstream overbank effects, zero storage/zero rain, and a generated catchment with invalid-input refusals.
 - `python tests/smoke/rust_detention_smoke.py` on a packaged build: keyboard access, inspection coordinates, captured volume, stale inputs and reload, two viewport sizes, and unchanged save.
+
+- The first hosted Rust and Windows build passed. Portable acceptance reproduced stale comparison results when opening a city through the direct load API. The common city-opening path now invalidates storm and warming results, including when starting a different map. The regression retains the exact prior numeric and save assertions and additionally verifies the existing surface report and new-city opening.

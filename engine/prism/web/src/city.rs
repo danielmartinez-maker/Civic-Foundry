@@ -788,6 +788,7 @@ impl App {
         self.storage.forget_loads();
         self.reset_slots();
         self.replace_city(city);
+        self.forget_weather();
         self.undo = Undo::default();
         self.show_undo();
         self.has_done("city-changed");

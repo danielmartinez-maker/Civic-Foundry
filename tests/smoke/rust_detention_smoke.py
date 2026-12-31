@@ -39,10 +39,26 @@ def check(width: int, height: int) -> None:
         form.get_by_label("Tile X").fill("999999")
         go.press("Enter")
         expect(result).to_contain_text("outside the current map")
+        # Both read-only storm reports belong to the current city. Directly loading
+        # a save and starting another city must clear them, just as opening a file does.
+        page.get_by_text("Storm surface impact", exact=True).press("Enter")
+        surface = page.get_by_role("form", name="Storm impact comparison")
+        surface_result = page.get_by_test_id("storm-surface-result")
+        surface.get_by_role("button", name="Compare surfaces").press("Enter")
+        expect(surface_result).to_contain_text("Modeled flood depth")
         assert game.save() == saved
 
         game.load(saved)
         expect(result).to_contain_text("Run a new comparison after loading")
+        expect(surface_result).to_contain_text("Run a new comparison after loading")
+        form.get_by_label("Tile X").fill("0")
+        go.press("Enter")
+        expect(result).to_contain_text("Captured: 0.0 m³")
+        surface.get_by_role("button", name="Compare surfaces").press("Enter")
+        expect(surface_result).to_contain_text("Modeled flood depth")
+        game.open_plain(40, 24, seed=6060, funds=2_000_000)
+        expect(result).to_contain_text("Run a new comparison after loading")
+        expect(surface_result).to_contain_text("Run a new comparison after loading")
     print(f"UTL01_DETENTION_PASS {width}x{height}")
 
 
