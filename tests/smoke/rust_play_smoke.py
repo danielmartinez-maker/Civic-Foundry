@@ -2810,7 +2810,8 @@ def check_seasons() -> None:
         rates = page.get_by_test_id("hotel-pricing")
         quotes = page.get_by_test_id("seasons")
         expect(rates).to_have_value("fixed")
-        expect(quotes).to_contain_text("$100")
+        expect(page.locator("#hotel-pricing-help")).to_contain_text("$100")
+        before = quotes.inner_text()
         rates.select_option("seasonal")
         expect(quotes).to_contain_text("$80")
         expect(quotes).to_contain_text("$120")
@@ -2820,7 +2821,7 @@ def check_seasons() -> None:
         expect(rates).to_have_value("seasonal")
         rates.select_option("fixed")
         assert "seasonalPricing" not in game.save().get("hotels", {})
-
+        expect(quotes).to_have_text(before)
 
 
 def check_culture() -> None:
