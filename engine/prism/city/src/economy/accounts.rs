@@ -39,11 +39,13 @@ pub struct Account {
     pub settlements: u64,
     /// What the goods in stock cost at the last settlement, if anyone counted.
     pub stock: Option<i64>,
+    /// What machines, vehicles and shelves are worth, see `full_equipment`.
+    pub equipment: i64,
 }
 
 impl Account {
-    /// Without any history.
-    pub fn open(sector: Sector) -> Self {
+    /// Without any history or money. Founders bring all the equipment that so many jobs need.
+    pub fn open(sector: Sector, jobs: u32) -> Self {
         Self {
             sector,
             cash: 0,
@@ -53,6 +55,7 @@ impl Account {
             profit: 0,
             settlements: 0,
             stock: Some(0),
+            equipment: full_equipment(jobs, Profile::of(sector)),
         }
     }
 }
@@ -113,11 +116,13 @@ impl Ledger {
                 && is_safe(saved.cumulative_profit)
                 && is_safe(saved.last.stocked)
                 && saved.stock.is_none_or(is_amount)
+                && saved.equipment.is_none_or(is_amount)
                 && saved.cycles <= MAX_SAFE_INTEGER as u64;
             if !is_valid {
                 return Err(InvalidAccounts);
             }
             total += i128::from(saved.cash);
+            let full = full_equipment(firm.job_capacity, Profile::of(saved.sector));
             firm.account = Some(Account {
                 sector: saved.sector,
                 cash: saved.cash,
@@ -127,6 +132,7 @@ impl Ledger {
                 profit: saved.cumulative_profit,
                 settlements: saved.cycles,
                 stock: saved.stock,
+                equipment: saved.equipment.unwrap_or(full),
             });
         }
         let Balances {
@@ -159,6 +165,7 @@ impl Ledger {
     pub fn saved<'a>(&self, firms: impl Iterator<Item = &'a Firm>) -> SavedAccounts {
         let accounts = firms.filter_map(|firm| {
             let account = firm.account?;
+            let full = full_equipment(firm.job_capacity, Profile::of(account.sector));
             Some(SavedAccount {
                 firm_id: firm.number.to_string(),
                 sector: account.sector,
@@ -169,6 +176,7 @@ impl Ledger {
                 cumulative_profit: account.profit,
                 cycles: account.settlements,
                 stock: account.stock,
+                equipment: (account.equipment != full).then_some(account.equipment),
             })
         });
         SavedAccounts {
@@ -190,7 +198,9 @@ impl Ledger {
         support: &Support,
     ) -> Verdict {
         let sector = firm.sector();
-        let mut account = firm.account.unwrap_or_else(|| Account::open(sector));
+        let mut account = firm
+            .account
+            .unwrap_or_else(|| Account::open(sector, firm.job_capacity));
         let profile = Profile::of(account.sector);
         let jobs = f64::from(firm.job_capacity);
         let revenue = cents(values.revenue * profile.price_multiplier);
@@ -209,10 +219,16 @@ impl Ledger {
             subsidy: 0,
             emission_tax: cents(values.emission_cost),
             interest: round(account.debt as f64 * INTEREST) as i64,
-            capex: cents(jobs * profile.capex_per_job * CYCLES_PER_SETTLEMENT),
+            capex: 0,
         };
         lines.subsidy = support.due(&lines, firm.kind);
         lines.profit_tax = profit_rate.due(&lines, account.settlements);
+        // Water and sewage are paid already, and goods in stock are no money.
+        account.cash += profit(&lines) + lines.water + lines.sewage - lines.stocked;
+        account.equipment -= wear(account.equipment);
+        lines.capex = investment(&account, full_equipment(firm.job_capacity, profile));
+        account.cash -= lines.capex;
+        account.equipment += lines.capex;
         let balances = &mut self.balances;
         *match firm.kind {
             FirmKind::RetailLocal => &mut balances.households,
@@ -224,8 +240,6 @@ impl Ledger {
         balances.utilities += lines.utilities;
         balances.municipal += lines.taxes + lines.profit_tax + lines.emission_tax - lines.subsidy;
         balances.lenders += lines.interest;
-        // Water and sewage are paid already, and goods in stock are no money.
-        account.cash += profit(&lines) + lines.water + lines.sewage - lines.stocked - lines.capex;
         account.stock = Some(cost_of_stock(firm));
         add(&mut self.flows, &lines);
 
@@ -317,6 +331,7 @@ impl Ledger {
             return jobs;
         }
         account.cash -= cost;
+        account.equipment += cost;
         account.last.capex += cost;
         self.balances.region += cost;
         self.flows.capex += cost;
@@ -331,6 +346,23 @@ impl Ledger {
         self.written_off += account.debt;
         self.balances.households += account.cash;
     }
+}
+
+/// What all the equipment for so many jobs is worth, in cents.
+pub fn full_equipment(jobs: u32, profile: &Profile) -> i64 {
+    cents(f64::from(jobs) * profile.capex_per_job * GROWTH_COST)
+}
+
+/// What is worn out between two settlements. Upkeep of full equipment costs the same.
+pub(crate) fn wear(equipment: i64) -> i64 {
+    round(equipment as f64 * CYCLES_PER_SETTLEMENT / GROWTH_COST) as i64
+}
+
+/// What a firm spends on equipment after it paid all else. It borrows nothing for that, and makes
+/// up for what it missed at the pace of its usual upkeep.
+fn investment(account: &Account, full: i64) -> i64 {
+    let missing = i64::max(0, full - account.equipment);
+    missing.min(2 * wear(full)).min(i64::max(0, account.cash))
 }
 
 fn cents(amount: f64) -> i64 {
@@ -624,7 +656,7 @@ mod tests {
         firm.stocks.put(Commodity::ConsumerGoods, 20.0);
         firm.account = Some(Account {
             stock: None,
-            ..Account::open(firm.sector())
+            ..Account::open(firm.sector(), firm.job_capacity)
         });
         assert_eq!(stocked(&firm), 0);
         Ledger::default().settle(
@@ -635,6 +667,74 @@ mod tests {
             &Support::default(),
         );
         assert_eq!(firm.account.unwrap().stock, Some(48_000));
+    }
+
+    /// Settles accounts a few times, with so much revenue each time.
+    fn settled(mut firm: Firm, revenue: f64, times: usize) -> Firm {
+        let values = Financials {
+            revenue,
+            ..Financials::default()
+        };
+        for _ in 0..times {
+            let none = (ProfitRate::default(), Support::default());
+            Ledger::default().settle(&mut firm, &values, 0.0, &none.0, &none.1);
+        }
+        firm
+    }
+
+    #[test]
+    fn equipment_wears_out_if_a_firm_cannot_pay_for_it() {
+        let mut firm = shop();
+        // Nobody can grow or shrink.
+        (firm.filled_jobs, firm.vacancies) = (7, 1);
+        let full = full_equipment(firm.job_capacity, firm.profile());
+        let has = |firm: &Firm| firm.account.unwrap().equipment;
+        assert_eq!(firm.equipped(), 1.0);
+
+        let rich = settled(firm.clone(), 900.0, 4);
+        assert_eq!((has(&rich), rich.equipped()), (full, 1.0));
+        assert_eq!(rich.account.unwrap().last.capex, wear(full));
+
+        let poor = settled(firm, 0.0, 4);
+        assert!(has(&poor) < full * 2 / 3, "{} of {full}", has(&poor));
+        assert!(
+            (0.8..0.95).contains(&poor.equipped()),
+            "{}",
+            poor.equipped()
+        );
+        assert_eq!(poor.account.unwrap().last.capex, 0);
+
+        let again = settled(poor, 900.0, 8);
+        assert_eq!((has(&again), again.equipped()), (full, 1.0));
+    }
+
+    #[test]
+    fn worn_out_equipment_slows_work_down() {
+        use crate::economy::stocks::Conditions;
+        use prism_domain::sectors::Limit;
+
+        let work = |share: i64| {
+            let mut firm = shop();
+            firm.stocks.prepare(firm.trade());
+            firm.stocks.put(Commodity::ConsumerGoods, 50.0);
+            let mut account = Account::open(firm.sector(), firm.job_capacity);
+            account.equipment = account.equipment * share / 100;
+            firm.account = Some(account);
+            firm.work(&Conditions {
+                cluster: 1.0,
+                utility_ratio: 1.0,
+                service_ratio: 1.0,
+                attendance: 1.0,
+                local_demand: 1.0,
+                know_how: 1.0,
+            })
+        };
+        let (new, half) = (work(100), work(50));
+        let left = half.units / new.units;
+        assert!((left - 0.812).abs() < 0.001, "{left}");
+        let worn = half.limits.iter().find(|it| it.0 == Limit::Equipment);
+        assert!((worn.unwrap().1 - (1.0 - left)).abs() < 1e-9);
+        assert_eq!(work(0).units, 0.0);
     }
 
     #[test]
@@ -674,7 +774,7 @@ mod tests {
         // Two jobs for fifty cycles of upkeep each, and ten jobs for ten cycles.
         let needed = 100.0 * profile.capex_per_job + 35.0 * profile.wage_multiplier;
         let jobs_with = |cash| {
-            let mut account = Account::open(profile.sector);
+            let mut account = Account::open(profile.sector, 8);
             account.cash = cash;
             account.last.revenue = 1;
             Ledger::default().resize(&firm, &mut account, profile)
