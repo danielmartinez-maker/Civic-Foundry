@@ -52,6 +52,7 @@ use crate::definitions::ModError;
 use crate::goals::{Goal, Reward, RewardRefusal};
 
 use crate::carbon::{AgreementRefusal, InvalidShare};
+use crate::childcare::PlacesRefusal;
 use crate::college::{Course, NoSuchFee, NoSuchPlaces};
 use crate::economy::names::{LineNumber, StopNumber};
 use crate::elections::CampaignRefusal;
@@ -267,6 +268,7 @@ edits! {
     PlacePark place_park do_place_park(kind: ParkKind, x: f64, y: f64) -> Result<(), PlaceRefusal>;
     PlaceService place_service do_place_service(kind: ServiceKind, x: f64, y: f64) -> Result<(), PlaceRefusal>;
     PlaceHeatPlant place_heat_plant do_place_heat_plant(x: f64, y: f64) -> Result<(), PlaceRefusal>;
+    PlaceChildcare place_childcare do_place_childcare(x: f64, y: f64) -> Result<(), PlaceRefusal>;
     PlaceShelter place_shelter do_place_shelter(x: f64, y: f64) -> Result<(), PlaceRefusal>;
     PlaceStadium place_stadium do_place_stadium(x: f64, y: f64) -> Result<(), PlaceRefusal>;
     PlaceStop place_stop do_place_stop(kind: StopKind, x: f64, y: f64) -> Result<(), PlaceRefusal>;
@@ -325,6 +327,7 @@ edits! {
     SetRoomTax set_room_tax do_set_room_tax(dollars: u32) -> Result<(), NoSuchTax>;
     SetSewagePrice set_sewage_price do_set_sewage_price(price: f64) -> Result<(), PriceRefusal>;
     SetSewageShare set_sewage_share do_set_sewage_share(share: f64) -> Result<(), NoSuchShare>;
+    SetChildcarePlaces set_childcare_places do_set_childcare_places(cell: usize, places: u32) -> Result<(), PlacesRefusal>;
     SetShelterBeds set_shelter_beds do_set_shelter_beds(cell: usize, beds: u32) -> Result<(), BedsRefusal>;
     SetSignalTiming set_signal_timing do_set_signal_timing(cell: usize, timing: Option<SignalTiming>) -> Result<(), ControlRefusal>;
     SetTaxes set_taxes do_set_taxes(rates: ByZone) -> Result<(), TaxRefusal>;

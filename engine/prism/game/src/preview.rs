@@ -130,6 +130,10 @@ fn what(before: &City, after: &City, spec: &ToolSpec, cells: [usize; 2]) -> Stri
             let beds = after.shelters().at(at).unwrap_or(0);
             format!("{label}, {beds} beds")
         }
+        Tool::Childcare => {
+            let places = after.childcare().at(at).unwrap_or(20);
+            format!("{label}, {places} places")
+        }
         Tool::Cemetery(kind) => match kind.definition().graves {
             Some(graves) => format!("{label}, {graves} graves"),
             None => label.to_owned(),
@@ -198,6 +202,9 @@ fn removed(before: &City, after: &City, cell: usize) -> String {
     }
     if after.shelters().at(cell).is_none() && before.shelters().at(cell).is_some() {
         return "shelter".to_owned();
+    }
+    if after.childcare().at(cell).is_none() && before.childcare().at(cell).is_some() {
+        return "childcare".to_owned();
     }
     if let (Some(it), None) = (before.funerals().at(cell), after.funerals().at(cell)) {
         return it.kind.definition().label.to_lowercase();

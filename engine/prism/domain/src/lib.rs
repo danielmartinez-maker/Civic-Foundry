@@ -9,6 +9,7 @@ pub mod cadastre;
 pub mod canonical;
 pub mod carbon;
 pub mod casualties;
+pub mod childcare;
 pub mod chronicle;
 pub mod chrono;
 mod clipper;

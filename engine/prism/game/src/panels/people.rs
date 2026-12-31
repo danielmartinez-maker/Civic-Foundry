@@ -5,7 +5,7 @@ use prism_city::homes::Band;
 use prism_city::households::{ByKind, PeopleSummary};
 use prism_domain::households::HouseholdKind;
 
-use crate::inspect::{cemetery, public_homes, shelter};
+use crate::inspect::{cemetery, childcare, public_homes, shelter};
 
 use super::rows::{Row, capitalized, household_name, index, integer, money, percent};
 use super::rows::{joined, rows_html};
@@ -37,7 +37,7 @@ fn month(city: &City) -> String {
 }
 
 pub fn html(city: &City) -> String {
-    let people = city.households().summary();
+    let people = city.people();
     let (bands, saved) = count_households(city);
     let homeless = city.outlook().affordability.unplaced_residents;
     let mut rows = vec![
@@ -53,6 +53,7 @@ pub fn html(city: &City) -> String {
         Row::new("Unplaced residents", integer(homeless)),
     ];
     rows.extend(shelter::nights(city).map(|it| Row::new("In shelters", it)));
+    rows.extend(childcare::days(city).map(|it| Row::new("Childcare", it)));
     rows.extend(public_homes::tenants(city).map(|it| Row::new("City homes", it)));
     rows.extend(kind_rows(&people, &bands));
     rows.extend(breakdown_rows(&people));

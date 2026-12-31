@@ -240,6 +240,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - People: **social mobility** — work, good schools and a college let households rise to higher incomes; missing work and debts let them fall. See [Social mobility](docs/SOC04_MOBILITY.md).
 - Housing: **incomes and poverty** — see who is poor and where, how unequal incomes and savings are, and what would help. See [Incomes, savings and poverty](docs/SOC01_POVERTY.md).
 - Housing: **shelters** — people who lost their home stay in the city while they have a bed, and move into the next home that they can have. See [Shelters](docs/SOC02_SHELTERS.md).
+- Housing: **childcare** — children have a place, or a parent stays home and does not look for work. See [Childcare](docs/HOU04_CHILDCARE.md).
 - People: **households** — everyone is a person with an age, schooling, health and a job at one firm, in a household with its own money and home. See [People and households](docs/PER05_PEOPLE.md).
 - Insight: **why** — the Inspector says step by step what makes land worth what it is, and where the money of each household goes. See [Invariants and explanations](docs/ANA07_INVARIANTS.md).
 - Housing: **city homes** — the city builds homes on free lots for people with low incomes, at a rent that they can afford. Those without a home come first. See [City homes](docs/SOC05_PUBLIC_HOMES.md).

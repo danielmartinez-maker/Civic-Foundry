@@ -15,6 +15,7 @@ pub mod buildings;
 pub mod calls;
 pub mod carbon;
 pub mod casualties;
+pub mod childcare;
 pub mod chronicle;
 pub mod city;
 pub mod collection;

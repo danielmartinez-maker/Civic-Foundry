@@ -172,6 +172,8 @@ mod tests {
     fn help_counts_as_it_does_for_what_homes_cost() {
         let mut city = town();
         pass(&mut city, 1_200);
+        city.cover_children();
+        pass(&mut city, 50);
         let expected = city.wealth_if(false, Help::Full, city.incomes());
         assert_ne!(expected, city.wealth());
         city.assist_renters(Help::Full);

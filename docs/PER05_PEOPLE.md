@@ -60,4 +60,4 @@ After that, the city develops differently than it would have before, as whole ho
 - Trips to work do not go to the firm where a person works (TRN-08).
 - The college trains numbers of workers, and does not note who learned what (EDU-02).
 - Nobody inherits, so savings of the last person in a household leave the city (HOU-05).
-- Parents without childcare look for work like others (HOU-04).
+- Parents without a childcare place stay home; see [Childcare](HOU04_CHILDCARE.md) (HOU-04).

@@ -65,7 +65,7 @@ Developer finance may include acquisition, demolition, hard/soft cost, fees, fin
 
 **Status: in progress (8).** Everyone is a person in a household, with an age, education, health, a job at one firm, savings and debts. Births, deaths, school, study, work, retirement, moving together and apart, and coming to and leaving the city are live. See [People and households](../PER05_PEOPLE.md).
 
-Still to come are occupations, inheritance, childcare, trips to the place where someone really works, and a history of each person.
+Still to come are occupations, inheritance, trips to the place where someone really works, and a history of each person. Childcare is in [Childcare](../HOU04_CHILDCARE.md).
 
 Lifecycle processes can include schooling, graduation, household formation, employment changes, migration, retirement, birth, and death.
 

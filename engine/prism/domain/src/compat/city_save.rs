@@ -14,6 +14,7 @@ use crate::cadastre::types::CadastralSnapshot;
 use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::carbon::SavedCarbon;
 use crate::casualties::SavedCasualties;
+use crate::childcare::SavedChildcare;
 use crate::chronicle::SavedChronicle;
 use crate::community::SavedCommunity;
 use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
@@ -514,6 +515,9 @@ pub struct SavedCity {
     /// Absent if there are no shelters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shelters: Option<Vec<SavedShelter>>,
+    /// Absent if there are no childcare centers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub childcare: Option<Vec<SavedChildcare>>,
     /// Absent if players drew no areas with rules of their own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub areas: Vec<SavedArea>,
@@ -1834,6 +1838,7 @@ pub struct ImportedCity {
     pub libraries: Vec<SavedLibrary>,
     pub heating: Option<SavedHeating>,
     pub shelters: Vec<SavedShelter>,
+    pub childcare: Vec<SavedChildcare>,
     pub areas: Vec<SavedArea>,
     pub mods: Vec<ModFile>,
     pub funerals: Option<SavedFunerals>,
@@ -2194,6 +2199,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         libraries: save.libraries.unwrap_or_default(),
         heating: save.heating,
         shelters: save.shelters.unwrap_or_default(),
+        childcare: save.childcare.unwrap_or_default(),
         areas: save.areas,
         mods: save.mods,
         funerals: save.funerals,

@@ -4,7 +4,7 @@
 //! them, `life` lets them grow older, and the labor market gives them jobs. How many people
 //! there are, and of what kind, is counted from them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub use prism_domain::households::HouseholdKind;
 use prism_domain::households::{LifeEvents, Relocations};
@@ -660,12 +660,23 @@ impl Households {
 
     /// Everyone who works or looks for work, in the order of the households. `hire` tells
     /// them what they found. `place` gives the column and row of a building.
+    #[cfg(test)]
     pub(crate) fn workers(&self, place: impl Fn(usize) -> (usize, usize)) -> Vec<Worker> {
+        self.workers_except(place, &BTreeSet::new())
+    }
+
+    /// The same, without those who stay home for a child.
+    pub(crate) fn workers_except(
+        &self,
+        place: impl Fn(usize) -> (usize, usize),
+        staying: &BTreeSet<u32>,
+    ) -> Vec<Worker> {
         let today = self.today();
         let mut workers = Vec::with_capacity(self.residences().workers as usize);
         for household in self.all.iter() {
             let home = household.home().map(|it| place(it.address.cell));
-            for person in household.members.iter().filter(|it| it.is_worker(today)) {
+            let looking = household.members.iter().filter(|it| it.is_worker(today));
+            for person in looking.filter(|it| !staying.contains(&it.number)) {
                 workers.push(Worker {
                     home,
                     skill: person.education,
@@ -694,7 +705,13 @@ impl Households {
     }
 
     /// Gives the workers these jobs, in the order of `workers`.
+    #[cfg(test)]
     pub(crate) fn hire(&mut self, jobs: &[Option<Job>], tick: u64) {
+        self.hire_except(jobs, tick, &BTreeSet::new());
+    }
+
+    /// The same, and those who stay home for a child have no job.
+    pub(crate) fn hire_except(&mut self, jobs: &[Option<Job>], tick: u64, staying: &BTreeSet<u32>) {
         let today = self.today();
         let mut jobs = jobs.iter();
         for entry in 0..self.all.entries() {
@@ -703,7 +720,14 @@ impl Households {
             };
             let mut members = household.members;
             let workers = members.iter_mut().filter(|it| it.is_worker(today));
-            for (person, &job) in workers.zip(&mut jobs) {
+            for person in workers {
+                let job = if staying.contains(&person.number) {
+                    None
+                } else if let Some(&job) = jobs.next() {
+                    job
+                } else {
+                    continue;
+                };
                 if person.job != job {
                     person.job = job;
                     person.since = tick;
@@ -1023,6 +1047,11 @@ impl Households {
 
     /// Everyone with a home.
     pub fn summary(&self) -> PeopleSummary {
+        self.summary_staying(&BTreeSet::new())
+    }
+
+    /// The same, with those who stay home for a child counted as at home.
+    pub fn summary_staying(&self, staying: &BTreeSet<u32>) -> PeopleSummary {
         let mut summary = PeopleSummary {
             life_cycle: self.events,
             ..PeopleSummary::default()
@@ -1044,7 +1073,9 @@ impl Households {
                     (Age::Child, _) => &mut summary.by_status.student,
                     (Age::Senior, _) => &mut summary.by_status.retired,
                     _ if person.studies => &mut summary.by_status.student,
-                    _ if person.is_at_home(today) => &mut summary.by_status.at_home,
+                    _ if person.is_at_home(today) || staying.contains(&person.number) => {
+                        &mut summary.by_status.at_home
+                    }
                     (_, Some(_)) => &mut summary.by_status.employed,
                     (_, None) => &mut summary.by_status.unemployed,
                 } += 1.0;

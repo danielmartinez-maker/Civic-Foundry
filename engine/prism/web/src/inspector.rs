@@ -11,8 +11,8 @@ use prism_domain::parking::CurbRule;
 use prism_domain::transit::StopKind;
 use prism_game::inspect::editors::{self, EarthworksDraft, SIGNAL_FIELDS};
 use prism_game::inspect::{
-    self, Inspection, area, college, controls, festival, fleet, heritage, household, journey, land,
-    library, parcel, property, public_homes, shelter, source, stadium,
+    self, Inspection, area, childcare, college, controls, festival, fleet, heritage, household,
+    journey, land, library, parcel, property, public_homes, shelter, source, stadium,
 };
 use prism_game::panels::escape;
 use prism_game::panels::transit::transfers;
@@ -49,6 +49,7 @@ const OPENING: &str = "#library-heading";
 const SOURCE: &str = "#power-source-heading";
 const BATTERY: &str = "#battery-heading";
 const BEDS: &str = "#shelter-heading";
+const PLACES: &str = "#childcare-heading";
 const FEEDER: &str = r#"[data-testid="alternate-feeder-toggle"]"#;
 
 /// What the Inspector offered. If the city has changed since, the player reads the new
@@ -209,6 +210,7 @@ impl App {
         html += &college::research(&self.city, at);
         html += &library::hours(&self.city, at);
         html += &shelter::beds(&self.city, at);
+        html += &childcare::places(&self.city, at);
         html += &source::form(&self.city, at);
         html += &source::battery_form(&self.city, at);
         html += &public_homes::form(&self.city, at);
@@ -488,6 +490,11 @@ impl App {
             let Ok(beds) = beds else { return };
             let result = self.city.set_shelter_beds(at, beds);
             self.after_edit(shelter::changed(beds, result), &[BEDS]);
+        } else if name == "childcare-set-places" {
+            let places = page::value(r#"[data-testid="childcare-places"]"#).parse();
+            let Ok(places) = places else { return };
+            let result = self.city.set_childcare_places(at, places);
+            self.after_edit(childcare::changed(places, result), &[PLACES]);
         } else if name == "power-source-build" {
             let source = source::choice(&page::value(r#"[data-testid="power-source-select"]"#));
             let Some(source) = source else { return };

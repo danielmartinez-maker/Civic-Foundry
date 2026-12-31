@@ -1386,6 +1386,10 @@ kbd {
   --tile: #ffab91;
 }
 
+.tool-tile[data-tool="childcare"] {
+  --tile: #ffd27a;
+}
+
 .tool-tile[data-tool="college"] {
   --tile: #c9b2ff;
 }

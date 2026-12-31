@@ -33,7 +33,7 @@ pub fn html(city: &City) -> String {
 }
 
 fn people_rows(city: &City) -> Vec<Row> {
-    let people = city.households().summary();
+    let people = city.people();
     let share = |value: f64, total: f64| {
         let share = if total > 0.0 { value / total } else { 0.0 };
         whole(share * 100.0) + "%"

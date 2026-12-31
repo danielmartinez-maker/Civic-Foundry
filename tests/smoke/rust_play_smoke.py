@@ -699,7 +699,7 @@ def check_keys() -> None:
                 assert not low_contrast(page, *limits)
                 listed = page.get_by_test_id("key-list")
                 assert listed.evaluate("it => it.scrollWidth <= it.clientWidth"), percent
-                expect(listed.locator("dt")).to_have_count(66)
+                expect(listed.locator("dt")).to_have_count(67)
                 expect(page.get_by_test_id("close-keys")).to_be_in_viewport()
                 page.keyboard.press("r")
                 assert game.state()["tool"] == "inspect", "keys for the map work in the list"
@@ -1181,6 +1181,31 @@ def check_shelters() -> None:
         assert save["shelters"] == [{"x": 50, "y": 40, "beds": 40}], save["shelters"]
         game.call("inspect", 50, 40)
         expect(page.get_by_test_id("shelter-beds")).to_have_value("40")
+
+
+def check_childcare() -> None:
+    """A player builds a childcare center, chooses its places, and parents can look for work."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        inspector = page.locator("#inspector-content")
+        message = page.locator("#notification")
+        game.call("setSpeed", 0)
+        page.evaluate("() => document.activeElement.blur()")
+        page.keyboard.press("}")
+        game.call("lookAt", 50, 40)
+        game.click_cell(50, 40)
+        expect(message).to_contain_text("Childcare placed.")
+        game.call("inspect", 50, 40)
+        expect(inspector).to_contain_text("20 places and 2 staff")
+        is_inside = inspector.evaluate("it => it.scrollWidth <= it.clientWidth")
+        assert is_inside, "the form is wider than the Inspector"
+        page.get_by_test_id("childcare-places").select_option("40")
+        page.get_by_test_id("childcare-set-places").click()
+        expect(message).to_contain_text("The childcare center has 40 places now.")
+        save = game.save()
+        assert save["childcare"] == [{"x": 50, "y": 40, "places": 40}], save["childcare"]
+        game.call("inspect", 50, 40)
+        expect(page.get_by_test_id("childcare-places")).to_have_value("40")
 
 
 def check_city_homes() -> None:
@@ -3606,6 +3631,7 @@ def main() -> None:
     check_fleets_and_high_schools()
     check_cemetery()
     check_shelters()
+    check_childcare()
     check_city_homes()
     check_scandal()
     check_inspections()

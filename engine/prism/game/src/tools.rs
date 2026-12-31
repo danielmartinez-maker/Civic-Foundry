@@ -43,6 +43,7 @@ pub enum Tool {
     College,
     Library,
     Shelter,
+    Childcare,
     Cemetery(PlaceOfRest),
     HeatPlant,
     Stop(StopKind),
@@ -69,7 +70,7 @@ const fn spec(tool: Tool, id: &'static str, label: &'static str, key: char) -> T
 }
 
 /// In the order of the toolbar.
-pub const TOOLS: [ToolSpec; 41] = [
+pub const TOOLS: [ToolSpec; 42] = [
     spec(Tool::Inspect, "inspect", "Inspect", 'I'),
     spec(Tool::Road(RoadKind::Local), "road-local", "Local road", 'R'),
     spec(
@@ -188,6 +189,7 @@ pub const TOOLS: [ToolSpec; 41] = [
     spec(Tool::College, "college", "College", 'X'),
     spec(Tool::Library, "library", "Library", 'V'),
     spec(Tool::Shelter, "shelter", "Shelter", 'Z'),
+    spec(Tool::Childcare, "childcare", "Childcare", '}'),
     spec(
         Tool::Cemetery(PlaceOfRest::Cemetery),
         "cemetery",
@@ -269,6 +271,7 @@ pub fn step_of(tool: Tool) -> u32 {
         Tool::Zone(Zoning::Apartments | Zoning::Mixed)
         | Tool::Service(ServiceKind::Hospital | ServiceKind::HighSchool)
         | Tool::Shelter
+        | Tool::Childcare
         | Tool::Cemetery(PlaceOfRest::Crematorium)
         | Tool::Hotel(HotelKind::Hotel) => 2,
         Tool::Stadium
@@ -330,6 +333,9 @@ pub fn apply(city: &mut City, tool: Tool, cell: usize) -> Result<(), &'static st
         Tool::Shelter => city
             .place_shelter(x, y)
             .map_err(|refusal| place_refusal(refusal, "no more shelters")),
+        Tool::Childcare => city
+            .place_childcare(x, y)
+            .map_err(|refusal| place_refusal(refusal, "no more childcare centers")),
         Tool::Cemetery(kind) => city
             .place_cemetery(kind, x, y)
             .map_err(|refusal| place_refusal(refusal, "no more cemeteries")),

@@ -144,6 +144,7 @@ mod tests {
 
     fn played(ticks: usize) -> City {
         let mut city = City::living().ok().unwrap();
+        city.cover_children();
         for _ in 0..ticks {
             city.step().unwrap();
         }

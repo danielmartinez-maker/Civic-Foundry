@@ -4,6 +4,7 @@ pub mod area;
 mod building;
 mod business;
 pub mod cemetery;
+pub mod childcare;
 pub mod college;
 pub mod controls;
 pub mod district;
@@ -105,6 +106,9 @@ fn describe(city: &City, cell: usize) -> Inspection {
     }
     if let Some(beds) = city.shelters().at(cell) {
         return shelter::shelter(city, cell, beds);
+    }
+    if let Some(places) = city.childcare().at(cell) {
+        return childcare::childcare(city, cell, places);
     }
     if let Some(it) = city.libraries().at(cell).copied() {
         return library::library(city, cell, &it);

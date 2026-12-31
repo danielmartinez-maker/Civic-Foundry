@@ -55,6 +55,10 @@ cd engine/prism && PRISM_SEEDS=0..1000 cargo test -p prism-game --test played no
 
 A thousand take about a minute on four cores. A failure names the seed, and `PRISM_SEEDS=<seed>..<seed + 1>` plays it again. If your rule has something that must add up, add it there. See [Invariants](ANA07_INVARIANTS.md).
 
+## Childcare
+
+`cargo test -p prism-city --lib -- childcare` checks places, who stays home, costs, refusals and saves. `cargo test -p prism-game --lib -- childcare` checks the Inspector, the City panel and the Budget.
+
 ## People and households
 
 `cargo test -p prism-city --lib -- life:: households:: residents:: old_people::` checks a life from school to pension, births, deaths, moving together and apart, that money and people add up, that all counts equal the people behind them, and saves that are refused. `cargo test -p prism-game --test played saves` opens older cities and compares their residents and money before and after. The time that many people take is measured with `cargo test --release -p prism-city --lib people_benchmark -- --ignored --nocapture`.

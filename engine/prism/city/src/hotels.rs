@@ -507,6 +507,7 @@ mod tests {
     #[test]
     fn visitors_fill_hotels_spend_money_and_are_no_residents() {
         let mut with = living();
+        with.cover_children();
         // In a town this small, a few firms decide whether shops ever have something to sell.
         // With a hotel from the first day they do not.
         run(&mut with, 84);

@@ -70,6 +70,7 @@ mod tests {
 
     fn town(ticks: u64) -> City {
         let mut city = City::living().ok().unwrap();
+        city.cover_children();
         pass(&mut city, ticks);
         city
     }

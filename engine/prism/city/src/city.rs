@@ -40,6 +40,7 @@ use crate::building_types::Definition;
 use crate::buildings::{Buildings, InvalidBuilding, LotBuilding};
 use crate::carbon::{Carbon, InvalidCarbon};
 use crate::casualties::{Casualties, InvalidCasualties};
+use crate::childcare::{Childcare, InvalidChildcare, care};
 use crate::chronicle::{Chronicle, InvalidChronicle};
 use crate::college::{InvalidTraining, Training};
 use crate::community::{Community, InvalidCommunity};
@@ -185,6 +186,7 @@ pub mod building;
 mod building_code;
 mod carbon;
 mod casualties;
+mod childcare;
 mod chronicle;
 mod college;
 mod community;
@@ -501,6 +503,8 @@ pub enum CityError {
     SchoolRuns = 95,
     /// Prices of homes that are not there, or that are no prices.
     HomePrices = 96,
+    /// A childcare center where none can be, or places that cannot be.
+    Childcare = 97,
 }
 
 impl From<P2AError> for CityError {
@@ -800,6 +804,12 @@ impl From<InvalidFunerals> for CityError {
 impl From<InvalidShelters> for CityError {
     fn from(_: InvalidShelters) -> Self {
         Self::Shelters
+    }
+}
+
+impl From<InvalidChildcare> for CityError {
+    fn from(_: InvalidChildcare) -> Self {
+        Self::Childcare
     }
 }
 
@@ -1239,6 +1249,7 @@ pub enum Cleared {
     College,
     Library,
     Shelter,
+    Childcare,
     Cemetery,
     Crematorium,
     HeatPlant,
@@ -1368,6 +1379,7 @@ pub struct City {
     pub(crate) training: Training,
     libraries: Libraries,
     shelters: Shelters,
+    childcare: Childcare,
     funerals: Shared<Funerals>,
     heating: Heating,
     heat_pass: HeatPass,
@@ -1562,6 +1574,8 @@ impl City {
         let is_taken = |cell| is_taken(cell) || libraries.at(cell).is_some();
         let shelters = Shelters::load(&saved.shelters, &world, &roads, &zones, is_taken)?;
         let is_taken = |cell| is_taken(cell) || shelters.at(cell).is_some();
+        let childcare = Childcare::load(&saved.childcare, &world, &roads, &zones, is_taken)?;
+        let is_taken = |cell| is_taken(cell) || childcare.at(cell).is_some();
         let funerals = Funerals::load(saved.funerals, &world, &roads, &zones, is_taken, tick)?;
         let is_taken = |cell| is_taken(cell) || funerals.at(cell).is_some();
         let heating = Heating::load(saved.heating, &world, &roads, &zones, is_taken)?;
@@ -1648,7 +1662,11 @@ impl City {
             &network,
             &buildings,
             &sites(&buildings, grid.width),
-            services.resident_staff() + libraries.staff() + shelters.staff() + funerals.staff(),
+            services.resident_staff()
+                + libraries.staff()
+                + shelters.staff()
+                + funerals.staff()
+                + childcare.staff(),
             definitions,
         )?;
         let mut traffic = traffic;
@@ -1688,11 +1706,13 @@ impl City {
                 let residents = Residents::load(totals.unwrap_or_default());
                 let residents = residents.ok_or(CityError::People)?;
                 let mut households = old_people::settle(&counts, seed, grid, last_tick, room)?;
+                let staying =
+                    care(&households, childcare.open_places(services.payment_ratio())).staying;
                 let jobs = {
-                    let workers = households.workers(place_in(grid.width));
+                    let workers = households.workers_except(place_in(grid.width), &staying);
                     economy.staff(workers, place_in(grid.width))
                 };
-                households.hire(&jobs, last_tick);
+                households.hire_except(&jobs, last_tick, &staying);
                 if let Some(saved) = &counts.unemployment {
                     old_people::remember_unemployment(&mut households, saved, last_tick)?;
                 }
@@ -1867,6 +1887,7 @@ impl City {
             training,
             libraries,
             shelters,
+            childcare,
             funerals: funerals.into(),
             heating,
             heat_pass: HeatPass::default(),
@@ -1956,7 +1977,7 @@ impl City {
     }
 
     /// Bulldozes the road, building, transit stop, park, hotel, stadium, college, library,
-    /// shelter, heating plant or zone at a cell of the map, whichever it has first.
+    /// shelter, childcare, heating plant or zone at a cell of the map, whichever it has first.
     pub fn clear(&mut self, cell: usize) -> Result<Cleared, ClearRefusal> {
         if self.roads.cells()[cell].is_some() && self.is_required_frontage(cell) {
             return Err(ClearRefusal::RequiredFrontage);
@@ -1991,6 +2012,9 @@ impl City {
         }
         if self.shelters.close(cell).is_some() {
             return Ok(Cleared::Shelter);
+        }
+        if self.childcare.close(cell).is_some() {
+            return Ok(Cleared::Childcare);
         }
         if let Some(kind) = self.funerals.close(cell) {
             return Ok(match kind {
@@ -2072,6 +2096,7 @@ impl City {
                 || self.has_college_at(cell)
                 || self.libraries.at(cell).is_some()
                 || self.shelters.at(cell).is_some()
+                || self.childcare.at(cell).is_some()
                 || self.funerals.at(cell).is_some()
                 || self.heating.is_at(cell)
                 || self.buildings.on_lots().contains_key(&cell)
@@ -2665,47 +2690,56 @@ impl City {
             HashMap::new()
         };
         let population = self.population();
-        let households = &self.households;
+        let staying = self.care().staying;
+        let looking = self
+            .households
+            .workforce()
+            .saturating_sub(staying.len() as u64);
         let (areas, bounds) = (&self.areas, self.tax_bounds());
-        let around = economy::Surroundings {
-            localities: &localities,
-            tax_factor: &|cell| areas.tax_factor(cell, bounds),
-            network: &self.network,
-            groups: &self.road_groups,
-            road_revision: self.roads.revision(),
-            costs: &self.street_costs,
-            sites: &|| sites(&self.buildings, width),
-            buildings: &self.buildings,
-            population,
-            visitor_spending: spending(f64::from(self.hotels.guests()), population)
-                * (1.0 + self.nights().sales),
-            sales: self.sales(),
-            surcharges: self.surcharges(),
-            neighbors: self.neighbors(),
-            workers: &|| households.workers(place_in(width)),
-            workforce: households.workforce(),
-            civic_staff: self.services.resident_staff()
-                + self.libraries.staff()
-                + self.shelters.staff()
-                + self.funerals.staff(),
-            care_staff: self.services.care_staff(),
-            graduates: self.training.graduates(),
-            profit_rate: self.profit_tax.rate(),
-            support: self.subsidies.support(),
-            specialties: &self.specialties,
-            research: boost(self.research.knowledge()),
-            trust: self.appeals.trust(tick),
-            import_limits: &|cell, capacity| {
-                obstructions.import_limit(network, grid, cell, capacity, tick)
-            },
+        let (before, paid) = {
+            let households = &self.households;
+            let around = economy::Surroundings {
+                localities: &localities,
+                tax_factor: &|cell| areas.tax_factor(cell, bounds),
+                network: &self.network,
+                groups: &self.road_groups,
+                road_revision: self.roads.revision(),
+                costs: &self.street_costs,
+                sites: &|| sites(&self.buildings, width),
+                buildings: &self.buildings,
+                population,
+                visitor_spending: spending(f64::from(self.hotels.guests()), population)
+                    * (1.0 + self.nights().sales),
+                sales: self.sales(),
+                surcharges: self.surcharges(),
+                neighbors: self.neighbors(),
+                workers: &|| households.workers_except(place_in(width), &staying),
+                workforce: looking,
+                civic_staff: self.services.resident_staff()
+                    + self.libraries.staff()
+                    + self.shelters.staff()
+                    + self.funerals.staff()
+                    + self.childcare.staff(),
+                care_staff: self.services.care_staff(),
+                graduates: self.training.graduates(),
+                profit_rate: self.profit_tax.rate(),
+                support: self.subsidies.support(),
+                specialties: &self.specialties,
+                research: boost(self.research.knowledge()),
+                trust: self.appeals.trust(tick),
+                import_limits: &|cell, capacity| {
+                    obstructions.import_limit(network, grid, cell, capacity, tick)
+                },
+            };
+            let before = self.economy.ledger().flows;
+            let junctions = &mut self.junctions;
+            let paid = (self.economy).run(tick, input, &around, junctions, |firm, truck| {
+                self.parking.unload(firm, width, truck, tick)
+            });
+            (before, paid)
         };
-        let before = self.economy.ledger().flows;
-        let junctions = &mut self.junctions;
-        let paid = (self.economy).run(tick, input, &around, junctions, |firm, truck| {
-            self.parking.unload(firm, width, truck, tick)
-        });
         if let Some(jobs) = self.economy.take_hired() {
-            self.households.hire(&jobs, tick);
+            self.households.hire_except(&jobs, tick, &staying);
         }
         self.profit_tax.collect(paid as f64 / 100.0);
         let after = self.economy.ledger().flows;
@@ -3073,6 +3107,7 @@ impl City {
                 + self.college_upkeep()
                 + self.libraries.operating_cost()
                 + self.shelters.operating_cost()
+                + self.childcare.operating_cost()
                 + self.funerals.operating_cost()
                 + self.heating_cost()
                 + self.public_homes_upkeep()
@@ -3304,6 +3339,7 @@ impl City {
             || self.has_college_at(cell)
             || self.libraries.at(cell).is_some()
             || self.shelters.at(cell).is_some()
+            || self.childcare.at(cell).is_some()
             || self.funerals.at(cell).is_some()
             || self.heating.is_at(cell)
     }

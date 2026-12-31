@@ -698,7 +698,9 @@ impl Economy {
             self.fill_jobs(tick, input, around);
             self.work(input, around);
             self.move_prices();
-        } else if self.civic_staff != around.civic_staff {
+        } else if self.civic_staff != around.civic_staff
+            || self.employment.workforce != around.workforce
+        {
             self.fill_jobs(tick, input, around);
         }
         if tick % TICKS_PER_ORDERS == ORDERS_AT {

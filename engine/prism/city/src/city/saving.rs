@@ -283,6 +283,7 @@ impl City {
             libraries: self.libraries.saved(self.world.terrain().grid.width),
             heating: self.heating.saved(self.world.terrain().grid),
             shelters: self.shelters.saved(self.world.terrain().grid.width),
+            childcare: self.childcare.saved(self.world.terrain().grid.width),
             areas: self.areas.saved(),
             mods: self.definitions.mods().to_vec(),
             funerals: self.funerals.saved(self.world.terrain().grid.width),

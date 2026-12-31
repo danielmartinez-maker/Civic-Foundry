@@ -529,6 +529,16 @@ impl Stand<'_> {
             let place = self.place(cell);
             add("shelter", &place, kind, cell, Block::Civic, 24.0);
         }
+        for (cell, _) in self.city.childcare().list() {
+            // It looks like a school.
+            let kind = if self.art.is_rich() {
+                Kind::Hotel(HotelKind::Hotel)
+            } else {
+                Kind::Civic(Civic::Service(ServiceKind::ElementarySchool))
+            };
+            let place = self.place(cell);
+            add("childcare", &place, kind, cell, Block::Civic, 24.0);
+        }
         for (cell, _) in self.city.funerals().list() {
             // They have no pictures of their own yet.
             let kind = if self.art.is_rich() {
@@ -641,6 +651,7 @@ impl Stand<'_> {
         taken.extend(city.training().college().map(|it| it.cell));
         taken.extend(city.libraries().list().map(|it| it.0));
         taken.extend(city.shelters().list().map(|it| it.0));
+        taken.extend(city.childcare().list().map(|it| it.0));
         taken.extend(city.funerals().list().map(|it| it.0));
         taken.extend(city.heating().plants());
         let forest = self.art.of(Kind::Plant(Plant::Large));

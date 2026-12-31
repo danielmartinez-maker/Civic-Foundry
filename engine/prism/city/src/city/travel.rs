@@ -247,9 +247,15 @@ impl City {
         let libraries = libraries.map(|(cell, it)| (cell, it.hours.opening().staff));
         let shelters = self.shelters.list();
         let shelters = shelters.map(|(cell, beds)| (cell, crate::shelters::staff(beds)));
+        let childcare = self.childcare.list();
+        let childcare = childcare.map(|(cell, places)| (cell, crate::childcare::staff(places)));
         let funerals = self.funerals.list();
         let funerals = funerals.map(|(cell, it)| (cell, it.kind.definition().staff));
-        let all = services.chain(libraries).chain(shelters).chain(funerals);
+        let all = services
+            .chain(libraries)
+            .chain(shelters)
+            .chain(childcare)
+            .chain(funerals);
         all.flat_map(|(cell, staff)| std::iter::repeat_n(cell, staff as usize))
             .collect()
     }
