@@ -78,6 +78,7 @@ pub mod long_illness;
 pub mod lots;
 pub mod maps;
 pub mod massing;
+mod matching;
 pub mod mobility;
 pub mod nearness;
 pub mod neighborhoods;

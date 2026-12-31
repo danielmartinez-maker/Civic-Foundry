@@ -3071,6 +3071,20 @@ def check_family_doctors() -> None:
         expect(doctors).to_have_value("paid")
 
 
+def check_unmatched() -> None:
+    """Players read who finds no work, home, seat or help, and why."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        game.step(100)
+        reasons = page.get_by_test_id("unmatched")
+        for label in ("Work", "Homes", "Elementary schools", "Fire", "Police"):
+            expect(reasons).to_contain_text(label)
+        # This town has no police station.
+        expect(reasons).to_contain_text("100% too far")
+
+
 def check_street_trees() -> None:
     """The city plants trees along streets, and the save keeps them."""
     with open_game(start="play-living") as game:
@@ -3581,6 +3595,7 @@ def main() -> None:
     check_reserve_fund()
     check_street_trees()
     check_family_doctors()
+    check_unmatched()
     check_community()
     check_step_free()
     check_wells()
