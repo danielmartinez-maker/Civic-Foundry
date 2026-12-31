@@ -1160,6 +1160,15 @@
             <option value="2">Twice the price of homes</option>
           </select>
         </label>
+        <label class="field-row">
+          <span>Treated wastewater</span>
+          <select data-water-reuse data-testid="water-reuse" aria-describedby="water-reuse-help">
+            <option value="discharge" selected>Discharge all</option>
+            <option value="reclaim">Reclaim for plant tanks</option>
+          </select>
+        </label>
+        <p class="legend" id="water-reuse-help">Advanced treatment returns up to half of treated water to each plant’s tank for its next delivery. Full tanks take none.</p>
+        <p data-reuse-reading data-testid="reuse-reading" role="status"></p>
         <p data-sewage-tariffs data-testid="sewage-tariffs" role="status"></p>
         <p data-sewage-status data-testid="sewage-status" role="status"></p>
       </section> <section class="panel-section" aria-labelledby="reserve-fund-heading">

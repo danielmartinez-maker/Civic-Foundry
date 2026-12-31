@@ -20,6 +20,7 @@ const FIELDS: &[(&str, &str)] = &[
     ("[data-water-price]", "Water price"),
     ("[data-utility-board]", "Who sets water prices"),
     ("[data-water-share]", "Water price for firms"),
+    ("[data-water-reuse]", "Treated wastewater"),
     ("[data-sewage-price]", "Sewage price"),
     ("[data-sewage-share]", "Sewage price for firms"),
     ("[data-profit-tax]", "Tax on profits"),

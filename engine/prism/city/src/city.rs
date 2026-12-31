@@ -280,6 +280,8 @@ mod subsidies;
 mod surroundings;
 mod tariffs;
 mod tick;
+#[cfg(test)]
+mod water_reuse_tests;
 pub(crate) use tick::TICKS_PER_MONTH;
 pub mod transit;
 mod travel;
@@ -1296,6 +1298,7 @@ pub struct City {
     cooling_centers: CoolingCenters,
     difficulty: Difficulty,
     is_saving_water: bool,
+    water_reuse: bool,
     /// Whether factories have to filter what they emit.
     has_factory_filters: bool,
     minimum_wage: Option<MinimumWage>,
@@ -1797,6 +1800,7 @@ impl City {
             cooling_centers,
             difficulty: saved.difficulty,
             is_saving_water: saved.is_saving_water,
+            water_reuse: saved.water_reuse,
             has_factory_filters: saved.has_factory_filters,
             minimum_wage: saved.minimum_wage,
             storm_crews,
@@ -2147,11 +2151,20 @@ impl City {
         pass
     }
 
+    /// Whether plants return advanced-treated effluent to their own tanks.
+    pub fn reuses_water(&self) -> bool {
+        self.water_reuse
+    }
+
+    fn do_set_water_reuse(&mut self, reuse: bool) {
+        self.water_reuse = reuse;
+    }
+
     /// Lets water flow, and what comes back.
     fn pump(&mut self, consumers: &[Consumer]) -> (WaterPass, SewagePass) {
         let known = self.known_water_plan(consumers);
-        let water = known.unwrap_or_else(|| self.plan_water(consumers));
-        let sewage = sewage::plan(
+        let mut water = known.unwrap_or_else(|| self.plan_water(consumers));
+        let mut sewage = sewage::plan(
             &self.utilities,
             (&self.roads, &self.road_groups),
             consumers,
@@ -2162,9 +2175,14 @@ impl City {
         let plants = self.utilities.of_kind_mut(UtilityKind::Water);
         for ((plant, water), sewage) in plants
             .into_iter()
-            .zip(&water.facilities)
-            .zip(&sewage.facilities)
+            .zip(&mut water.facilities)
+            .zip(&mut sewage.facilities)
         {
+            if self.water_reuse {
+                // Only treated effluent can enter the tank, after this pass supplied customers.
+                sewage.reclaimed_units = sewage::reclaim(sewage.treated_units, water.storage_units);
+                water.storage_units += sewage.reclaimed_units;
+            }
             plant.stored_water = water.storage_units;
             plant.queued_sewage = sewage.pending_units;
         }
