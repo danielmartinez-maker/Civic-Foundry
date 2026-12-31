@@ -134,23 +134,33 @@ fn already_covers(
         return Ok(false);
     }
     // Last, because it takes by far the longest.
-    let current_districts = district_parcels(current);
-    let made_districts = district_parcels(made);
+    is_same_land(current, current_outlines, made, made_outlines)
+}
+
+/// Whether each zoning district has the same land in both.
+fn is_same_land(
+    current: &CadastralGraph,
+    current_outlines: &HashMap<&str, Outline>,
+    made: &CadastralGraph,
+    made_outlines: &HashMap<&str, Outline>,
+) -> Result<bool, P2AError> {
+    let mut current_districts = district_parcels(current);
+    let mut made_districts = district_parcels(made);
     let districts: BTreeSet<_> = current_districts
         .keys()
         .chain(made_districts.keys())
         .copied()
         .collect();
     for district in districts {
-        let before = current_districts
-            .get(district)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        let after = made_districts
-            .get(district)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        if district_outlines(current, before)? != district_outlines(made, after)? {
+        let mut before = current_districts.remove(district).unwrap_or_default();
+        let mut after = made_districts.remove(district).unwrap_or_default();
+        // Parcels never overlap. So what both have in common makes no difference, and most
+        // often that is all.
+        let known: HashSet<_> = before.iter().map(|it| &current_outlines[&*it.id]).collect();
+        let wanted: HashSet<_> = after.iter().map(|it| &made_outlines[&*it.id]).collect();
+        before.retain(|it| !wanted.contains(&current_outlines[&*it.id]));
+        after.retain(|it| !known.contains(&made_outlines[&*it.id]));
+        if district_outlines(current, &before)? != district_outlines(made, &after)? {
             return Ok(false);
         }
     }
@@ -178,7 +188,7 @@ fn district_parcels(graph: &CadastralGraph) -> BTreeMap<&str, Vec<&Parcel>> {
     districts
 }
 
-/// The outlines of all land in a zoning district.
+/// The outlines of all land in these parcels.
 fn district_outlines(
     graph: &CadastralGraph,
     parcels: &[&Parcel],
@@ -607,5 +617,66 @@ mod tests {
         assert_ne!(ids(&next), ids(&before));
         assert!(next.list_lineage()[1].source_parcel_ids.is_empty());
         assert_eq!(next.list_lineage()[1].resulting_parcel_ids, ids(&next));
+    }
+
+    /// As `is_same_land`, but with all parcels.
+    fn has_same_outlines(a: &CadastralGraph, b: &CadastralGraph) -> bool {
+        let [a, b] = [a, b].map(|graph| {
+            let districts = district_parcels(graph).into_iter();
+            let outlines = |parcels: Vec<_>| district_outlines(graph, &parcels).unwrap();
+            let districts = districts.map(|(name, it)| (name.to_owned(), outlines(it)));
+            districts.collect::<BTreeMap<_, _>>()
+        });
+        a == b
+    }
+
+    #[test]
+    fn only_parcels_that_differ_decide_whether_the_land_is_the_same() {
+        // Homes and shops in blocks of 3 cells, with a street around each.
+        let survey = |number: u64, side: i32| {
+            let is_street = |at: i32| at % 4 == 0;
+            let cells = (0..side * side).map(|cell| (cell % side, cell / side));
+            let (streets, land): (Vec<_>, Vec<_>) =
+                cells.partition(|&(x, y)| is_street(x) || is_street(y));
+            let zoned = land.into_iter().enumerate().filter_map(|(index, (x, y))| {
+                let kind = number.wrapping_mul(index as u64 * 2 + 7) >> 9 & 7;
+                let zone = match kind {
+                    0 => return None,
+                    1..=3 => "commercial",
+                    _ => "residential",
+                };
+                let zone = zone.into();
+                Some(ZonedCell { x, y, zone })
+            });
+            let zoned: Vec<_> = zoned.collect();
+            generate_parcels(&zoned, &streets.into_iter().collect(), |_| true).unwrap()
+        };
+        let load = |it| CadastralGraph::try_from_snapshot(it).unwrap();
+        let compare = |a: &CadastralGraph, b: &CadastralGraph| {
+            let [first, second] = [a, b].map(|it| outlines(it).unwrap());
+            let is_same = is_same_land(a, &first, b, &second).unwrap();
+            assert_eq!(is_same, has_same_outlines(a, b));
+            is_same
+        };
+        let mut splits = 0;
+        for number in 1..25 {
+            let made = load(survey(number * 2_654_435_761, 13));
+            assert!(compare(&made, &made));
+            let other = load(survey(number * 2_654_435_761 + 512, 13));
+            assert!(!compare(&made, &other));
+            // Somebody divides some of the parcels.
+            let mut divided = load(made.snapshot());
+            for parcel in made.list_parcels().iter().step_by(3) {
+                let ring = made.parcel_polygon(&parcel.id).unwrap();
+                let corners = 0..ring.len();
+                let mut cuts =
+                    corners.map(|at| [ring[at], ring[(at + ring.len() / 2) % ring.len()]]);
+                let is_split = cuts.any(|cut| divided.split_parcel(&parcel.id, &cut).committed);
+                splits += u32::from(is_split);
+            }
+            assert!(compare(&divided, &made));
+            assert!(!compare(&divided, &other));
+        }
+        assert!(splits > 100, "{splits}");
     }
 }
