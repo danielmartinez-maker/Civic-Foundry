@@ -59,6 +59,7 @@ const FIELDS: &[(&str, &str)] = &[
     ("[data-culture]", "Money for culture"),
     ("[data-room-limit]", "Rooms of hotels"),
     ("[data-advertising]", "Advertising"),
+    ("[data-hotel-pricing]", "Hotel room prices"),
     ("[data-winter-market]", "Winter market"),
     ("[data-hearings]", "Public hearings"),
     ("[data-opening-hours]", "Opening hours"),

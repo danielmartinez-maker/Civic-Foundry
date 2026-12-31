@@ -2807,6 +2807,20 @@ def check_seasons() -> None:
         expect(market).to_have_value("held")
         market.select_option("none")
         assert "winterMarket" not in game.save()
+        rates = page.get_by_test_id("hotel-pricing")
+        quotes = page.get_by_test_id("seasons")
+        expect(rates).to_have_value("fixed")
+        expect(quotes).to_contain_text("$100")
+        rates.select_option("seasonal")
+        expect(quotes).to_contain_text("$80")
+        expect(quotes).to_contain_text("$120")
+        snap = game.save()
+        assert snap["hotels"]["seasonalPricing"] is True
+        game.load(snap)
+        expect(rates).to_have_value("seasonal")
+        rates.select_option("fixed")
+        assert "seasonalPricing" not in game.save().get("hotels", {})
+
 
 
 def check_culture() -> None:

@@ -22,7 +22,11 @@ pub fn html(city: &City) -> String {
             name
         };
         let count = city.visitors_in(season, city.has_winter_market());
-        Row::new(name, visitors(count))
+        let price = money(f64::from(city.hotels().room_price(season)));
+        Row::new(
+            name,
+            format!("{}, {price} per guest per week", visitors(count)),
+        )
     });
     rows_html(&rows)
 }

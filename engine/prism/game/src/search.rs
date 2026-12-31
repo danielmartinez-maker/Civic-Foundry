@@ -381,6 +381,12 @@ const PANELS: [(&str, &str, Option<&str>, &str); 89] = [
         "visitors tourists summer hotels season",
     ),
     (
+        "Hotel room prices",
+        "budget",
+        Some("hotel-pricing"),
+        "visitors tourists winter summer hotels season room prices rates discount premium",
+    ),
+    (
         "Culture and traditions",
         "city",
         Some("culture"),

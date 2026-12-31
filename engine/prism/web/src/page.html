@@ -1085,6 +1085,14 @@
           </select>
         </label>
         <p data-crowds data-testid="crowds" role="status"></p>
+        <label class="field-row">
+          <span>Hotel room prices</span>
+          <select data-hotel-pricing data-testid="hotel-pricing" aria-describedby="hotel-pricing-help">
+            <option value="fixed" selected>Same price all year</option>
+            <option value="seasonal">Winter discount, summer premium</option>
+          </select>
+        </label>
+        <p id="hotel-pricing-help">Prices are per guest per week, before city room tax. Only the tax on occupied rooms goes to the city.</p>
         <h4>Who wants to come</h4>
         <div data-seasons data-testid="seasons"></div>
         <label class="field-row">

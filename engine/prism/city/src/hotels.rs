@@ -127,6 +127,7 @@ pub struct Hotels {
     collected: f64,
     room_tax: u32,
     room_limit: u32,
+    seasonal_pricing: bool,
 }
 
 impl Default for Hotels {
@@ -136,6 +137,7 @@ impl Default for Hotels {
             collected: 0.0,
             room_tax: USUAL_TAX,
             room_limit: ALL_ROOMS,
+            seasonal_pricing: false,
         }
     }
 }
@@ -185,6 +187,7 @@ impl Hotels {
             collected,
             room_tax,
             room_limit,
+            seasonal_pricing,
         } = saved.unwrap_or_default();
         let room_limit = room_limit.unwrap_or(ALL_ROOMS);
         if !LIMITS.contains(&room_limit) {
@@ -219,6 +222,7 @@ impl Hotels {
             collected,
             room_tax,
             room_limit,
+            seasonal_pricing,
         })
     }
 
@@ -235,7 +239,21 @@ impl Hotels {
             collected: self.collected,
             room_tax: (self.room_tax != USUAL_TAX).then_some(self.room_tax),
             room_limit: (self.room_limit != ALL_ROOMS).then_some(self.room_limit),
+            seasonal_pricing: self.seasonal_pricing,
         })
+    }
+
+    pub fn seasonal_pricing(&self) -> bool {
+        self.seasonal_pricing
+    }
+
+    pub(crate) fn set_seasonal_pricing(&mut self, enabled: bool) {
+        self.seasonal_pricing = enabled;
+    }
+
+    /// Private pretax weekly room quote. The city keeps only the separately set room tax.
+    pub fn room_price(&self, season: prism_world::climate::Season) -> u32 {
+        crate::seasons::room_price(season, self.seasonal_pricing)
     }
 
     /// How many percent of their rooms hotels rent out at most.
@@ -415,6 +433,30 @@ mod tests {
         for _ in 0..ticks {
             city.step().unwrap();
         }
+    }
+
+    #[test]
+    fn seasonal_bookings_flow_through_real_hotels_and_survive_reload() {
+        let mut fixed = living();
+        hotel(&mut fixed, HotelKind::Hotel);
+        let mut priced = fixed.clone();
+        priced.set_seasonal_pricing(true);
+        let mut restored = City::load(&save(&priced)).unwrap();
+        for city in [&mut fixed, &mut priced, &mut restored] {
+            run(city, 10);
+        }
+        assert!(priced.hotels().guests() > fixed.hotels().guests());
+        assert_eq!(save(&restored), save(&priced));
+        let first = priced.hotels().guests();
+        run(&mut priced, 10);
+        // Last week's occupants, not today's quote or forecast, pay the tax.
+        let pending = priced.saved().city.hotels.unwrap().collected;
+        assert_eq!(pending, f64::from(first * USUAL_TAX));
+        run(&mut restored, 10);
+        assert_eq!(save(&restored), save(&priced));
+        let mut bad = serde_json::to_value(priced.saved()).unwrap();
+        bad["hotels"]["seasonalPricing"] = "summer".into();
+        assert!(City::load(&serde_json::to_vec(&bad).unwrap()).is_err());
     }
 
     #[test]

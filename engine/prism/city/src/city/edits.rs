@@ -237,6 +237,7 @@ edits! {
     GivePromise give_promise do_give_promise(topic: Concern) -> Result<Promise, PromiseRefusal>;
     GrowStepByStep grow_step_by_step do_grow_step_by_step(is_wanted: bool) -> ();
     HoldHearings hold_hearings do_hold_hearings(are_held: bool) -> ();
+    SetSeasonalPricing set_seasonal_pricing do_set_seasonal_pricing(enabled: bool) -> ();
     HoldWinterMarket hold_winter_market do_hold_winter_market(is_held: bool) -> ();
     InsureAgainstFloods insure_against_floods do_insure_against_floods(cover: Cover) -> ();
     IsolateStation isolate_station do_isolate_station(cell: usize, isolated: bool) -> Result<(), IsolationRefusal>;
