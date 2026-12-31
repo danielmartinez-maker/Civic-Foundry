@@ -310,3 +310,16 @@ With 10,000 people, usual ticks take up to about 170 ms, and those at the end of
 
 - `cargo test -p prism-city --lib` covers the flow, firms that open one after another, and drivers who go around a jam.
 - With only the change to senders, saves after 110 ticks of the city above were equal byte for byte.
+
+## The nearest vehicle
+
+When a call had to be answered, the city searched the streets from every facility that had a free vehicle, and then took the one that is there first. A larger city has more calls, more facilities and more streets, so this grew with all three. Most calls came at once when many vehicles were free, for example soon after a large city was made.
+
+`dispatch.rs` now searches from the call outwards, and stops as soon as nobody farther away can be there first. It looks closely only at vehicles that arrive within 0.001 ticks of the first. If none of them can come back, it asks everyone, as before. A test compares both ways in 400 random street networks. Futures and saves do not change.
+
+The slowest round of vehicles in new cities of `pace`, in ms, one run each on the same machine:
+
+| Residents | Before | After |
+| --------- | ------ | ----- |
+| 40,933    | 2,104  | 49    |
+| 102,497   | 52,791 | 286   |
