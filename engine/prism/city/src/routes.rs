@@ -1,6 +1,6 @@
 //! Finding ways through the street network.
 
-use std::cmp::Ordering;
+use std::cmp::{Ordering, Reverse};
 use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use crate::network::{ALL_TRAFFIC, Network, TurnKind};
@@ -27,6 +27,8 @@ pub struct Route {
 pub(crate) struct Board {
     notes: Vec<Note>,
     pub queue: BinaryHeap<Candidate>,
+    /// For searches in all directions. See `near_first`.
+    around: BinaryHeap<Reverse<u128>>,
     /// The number of searches.
     search: u32,
 }
@@ -46,6 +48,7 @@ impl Board {
     /// Forgets everything. Places have numbers below `places`.
     pub fn begin(&mut self, places: usize) {
         self.queue.clear();
+        self.around.clear();
         self.search = self.search.wrapping_add(1);
         if self.search == 0 {
             self.notes.clear();
@@ -316,7 +319,7 @@ impl Network {
             left == 0
         };
         let count = self.junctions().len();
-        explore(board, count, starts, limit, |_| 0.0, steps, arrive)
+        explore_around(board, count, starts, limit, steps, arrive)
     }
 
     /// The cost to each end. The board then has the junction before each.
@@ -342,7 +345,7 @@ impl Network {
             }
             left == 0
         };
-        explore(board, count, starts, limit, |_| 0.0, steps, arrive);
+        explore_around(board, count, starts, limit, steps, arrive);
         costs
     }
 
@@ -595,6 +598,57 @@ fn explore(
     false
 }
 
+/// The same as `explore` for those who look for no place in particular, which is faster. Returns
+/// whether there is more beyond the limit.
+fn explore_around(
+    board: &mut Board,
+    places: usize,
+    starts: &[usize],
+    limit: f64,
+    steps: impl Fn(usize, &mut dyn FnMut(usize, f64)),
+    mut reach: impl FnMut(usize, f64, &Board) -> bool,
+) -> bool {
+    board.begin(places);
+    for &start in starts {
+        board.set(start, 0.0, None);
+        board.around.push(near_first(0.0, start));
+    }
+    let mut is_cut = false;
+    while let Some(Reverse(nearest)) = board.around.pop() {
+        let (cost, place) = (f64::from_bits((nearest >> 64) as u64), nearest as usize);
+        let known = board.cost(place);
+        if cost > known + TOLERANCE {
+            continue;
+        }
+        if reach(place, known, board) {
+            return false;
+        }
+        steps(place, &mut |next, step| {
+            if !is_open(step) {
+                return;
+            }
+            let total = cost + step;
+            let known = board.cost(next);
+            let is_better = total < known - TOLERANCE
+                || (total - known).abs() <= TOLERANCE
+                    && board.from(next).is_none_or(|before| place < before);
+            if is_better && total > limit {
+                is_cut = true;
+            } else if is_better {
+                board.set(next, total, Some(place));
+                board.around.push(near_first(total, next));
+            }
+        });
+    }
+    is_cut
+}
+
+/// A number that is lowest for the nearest place, and of those as near for the first. Costs are
+/// kept as bits, as in `Candidate`.
+fn near_first(cost: f64, place: usize) -> Reverse<u128> {
+    Reverse(u128::from(cost.to_bits()) << 64 | place as u128)
+}
+
 fn is_open(cost: f64) -> bool {
     cost.is_finite() && cost >= 0.0
 }
@@ -661,6 +715,8 @@ impl PartialOrd for Candidate {
 
 #[cfg(test)]
 mod tests {
+    use prism_world::random::SeededRandom;
+
     use super::*;
     use crate::network::PRIVATE_CAR;
     use crate::roads::Roads;
@@ -681,6 +737,51 @@ mod tests {
 
     fn at(network: &Network, cell: usize) -> usize {
         network.junction_at(cell).unwrap()
+    }
+
+    #[test]
+    fn those_who_look_around_find_the_same_as_others() {
+        let mut random = SeededRandom::new(11);
+        let mut cut = 0;
+        for _ in 0..300 {
+            let places = 40;
+            // Many cost the same, and some lead nowhere.
+            let mut ways = vec![Vec::new(); places];
+            for _ in 0..100 {
+                let [from, to] = [0; 2].map(|_| random.next_below(40) as usize);
+                let cost = match random.next_below(8) {
+                    0 => f64::INFINITY,
+                    cost => cost as f64 / 3.0,
+                };
+                ways[from].push((to, cost));
+            }
+            let steps = |at: usize, step: &mut dyn FnMut(usize, f64)| {
+                for &(to, cost) in &ways[at] {
+                    step(to, cost);
+                }
+            };
+            let starts = [random.next_below(40) as usize, 7];
+            let limit = [2.5, 6.0, f64::INFINITY][random.next_below(3) as usize];
+            let last = random.next_below(60) as usize;
+            let look = |is_around: bool| {
+                let mut found = Vec::new();
+                let mut board = Board::default();
+                let arrive = |place: usize, cost: f64, board: &Board| {
+                    found.push((place, cost, board.from(place)));
+                    place == last
+                };
+                let is_cut = if is_around {
+                    explore_around(&mut board, places, &starts, limit, steps, arrive)
+                } else {
+                    explore(&mut board, places, &starts, limit, |_| 0.0, steps, arrive)
+                };
+                (found, is_cut)
+            };
+            let found = look(true);
+            assert_eq!(found, look(false));
+            cut += usize::from(found.1);
+        }
+        assert!((20..280).contains(&cut), "{cut}");
     }
 
     #[test]
