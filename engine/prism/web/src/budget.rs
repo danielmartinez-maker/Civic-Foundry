@@ -252,6 +252,14 @@ impl App {
             "[data-family-doctors]",
             if are_paid { "paid" } else { "none" },
         );
+        page::set_value(
+            "[data-specialist-referrals]",
+            if self.city.family_doctors().specialist_referrals() {
+                "offered"
+            } else {
+                "none"
+            },
+        );
         let is_built = self.city.step_free().is_built();
         page::set_value("[data-step-free]", if is_built { "built" } else { "none" });
         let are_planted = self.city.street_trees().are_planted();
@@ -704,6 +712,8 @@ impl App {
             self.support_groups(field);
         } else if field.has_attribute("data-family-doctors") {
             self.pay_family_doctors(field);
+        } else if field.has_attribute("data-specialist-referrals") {
+            self.choose_specialist_referrals(field);
         } else if field.has_attribute("data-counselors") {
             self.pay_counselors(field);
         } else if field.has_attribute("data-auditors") {
@@ -1067,6 +1077,14 @@ impl App {
         self.edited();
         self.show_mood();
         self.say(family_doctors::chosen(are_paid), Mood::Good);
+    }
+
+    fn choose_specialist_referrals(&mut self, field: &Element) {
+        let offered = page::value_of(field) == OFFERED;
+        self.city.choose_specialist_referrals(offered);
+        self.edited();
+        self.show_mood();
+        self.say(family_doctors::referrals_chosen(offered), Mood::Good);
     }
 
     fn pay_counselors(&mut self, field: &Element) {

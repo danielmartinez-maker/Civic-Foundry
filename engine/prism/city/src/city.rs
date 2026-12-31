@@ -2358,7 +2358,9 @@ impl City {
         let is_shift = self.services.advance_shift(tick, unemployed, residents);
         if Services::brings_walk_ins(tick) {
             let patients = self.future_patients();
-            self.services.receive_walk_ins(tick, patients);
+            let specialist_fraction = self.family_doctors().referral_fraction();
+            self.services
+                .receive_walk_ins(tick, patients, specialist_fraction);
         }
         self.services.advance_patients(tick);
         is_shift

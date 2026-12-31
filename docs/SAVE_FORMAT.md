@@ -166,7 +166,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="family-doctors"></a>
 
-**Family doctors.** `familyDoctors` has whether the city pays them, `arePaid`, and the `share` of residents who have one, from 0 to 0.9. It is absent if nobody has one and the city pays none. Another share, or a field that says nothing, makes a save invalid. See [Family doctors](HLT01_FAMILY_DOCTORS.md).
+**Family doctors.** `familyDoctors` has whether the city pays them, `arePaid`, and the `share` of residents who have one, from 0 to 0.9. Its optional boolean `specialistReferrals` is written only when on; older saves and absent fields are off. The object is absent if nobody has one, the city pays none and referrals are off. Another share, a non-boolean referral setting, or an object that says nothing makes a save invalid. See [Family doctors](HLT01_FAMILY_DOCTORS.md).
 
 <a id="community"></a>
 

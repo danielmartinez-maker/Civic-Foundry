@@ -8,10 +8,12 @@ Family doctors treat many patients themselves, so that clinics and hospitals hav
 
 **What it costs.** $1.80 a month for each resident who has one. Another clinic also brings room for patients, but only near it.
 
-**What players see.** How many residents have a family doctor now and in the end, how many fewer patients that means, and the price.
+**Specialist referrals.** In the same panel, turn on **Use free hospital beds**. A quarter of the expected walk-ins from people who have a family doctor and still need care after primary treatment are considered for direct hospital referral, rounded down per intake. At 90% coverage, up to about 21% of all remaining walk-ins can qualify. Only a staffed bed that will be free after discharges and existing queues can be used. Hospitals are tried in service-ID order. Anyone without an available referral bed stays in the normal capacity-weighted allocation. Total walk-in demand, stay lengths, regular treatment, ambulance rules, and what the city pays for doctors do not change. A hospital gets one walk-in cohort per intake even if some were referred. There is no separate referral charge. Turning off payment lets existing coverage wind down; those residents can still use referrals until their coverage ends.
 
-**Who owns it.** `FamilyDoctors` in `engine/prism/city/src/city/family_doctors.rs` owns whether the city pays and how many residents have one. Clinics and hospitals get fewer patients from `City::future_patients`.
+**What players see.** Coverage now and at its limit, how much it reduces walk-in demand, the price, and whether any remaining walk-ins can be referred. Check a hospital in the Inspector to see actual stays and waiting.
 
-**Saves.** The optional field [`familyDoctors`](SAVE_FORMAT.md#family-doctors), absent if nobody has one and the city pays none.
+**Who owns it.** `FamilyDoctors` owns payment, coverage, and the referral switch. `City::future_patients` still sets total demand. `Services` allocates the same patients to its existing queues; it owns beds and admissions. No other state tracks referrals.
 
-**Not there yet.** Practices on the map, doctors who send patients to specialists, and doctors who have to learn their trade in the city. The numbers are first guesses.
+**Saves.** The optional field [`familyDoctors`](SAVE_FORMAT.md#family-doctors) includes `specialistReferrals` only when on. Old saves stay off. Format 2 is unchanged.
+
+**Not there yet.** Practices on the map and doctors who learn their trade in the city. The numbers are first guesses.

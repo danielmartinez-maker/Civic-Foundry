@@ -4,7 +4,7 @@ use prism_domain::compat::city_save::{SavedPatients, SavedStay, SavedWaiting};
 use prism_domain::js_math::{MAX_SAFE_INTEGER, round};
 use prism_world::js_math::clamp01;
 
-use crate::services::{Department, InvalidServices, Services, moved_up};
+use crate::services::{Department, InvalidServices, ServiceKind, Services, moved_up};
 use crate::upkeep::round3;
 
 /// Each time.
@@ -231,12 +231,19 @@ impl Services {
         WALK_INS_AT.contains(&(tick % TICKS_PER_MONTH))
     }
 
-    pub(crate) fn receive_walk_ins(&mut self, tick: u64, residents: u64) {
+    pub(crate) fn receive_walk_ins(&mut self, tick: u64, residents: u64, specialist_fraction: f64) {
         let total = (residents as f64 * WALK_INS_PER_RESIDENT).floor();
         let facilities = self.of(Department::Healthcare);
         if total <= 0.0 || facilities.is_empty() {
             return;
         }
+        let wanted = (total * clamp01(specialist_fraction)).floor() as u64;
+        let referrals = if wanted > 0 {
+            self.referral_slots(tick, &facilities, wanted)
+        } else {
+            Vec::new()
+        };
+        let total = total - referrals.iter().sum::<u64>() as f64;
         let capacity = |at: usize| self.list[at].definition.capacity;
         let together: f64 = facilities.iter().map(|&at| capacity(at)).sum();
         let exact: Vec<_> = facilities
@@ -250,19 +257,51 @@ impl Services {
         for &at in order.iter().take(left as usize) {
             shares[at] += 1;
         }
-        let groups = facilities.iter().zip(shares);
+        let groups = facilities.iter().zip(shares).enumerate();
         self.patients
             .waiting
-            .extend(
-                groups
-                    .filter(|&(_, share)| share > 0)
-                    .map(|(&facility, patients)| Waiting {
-                        facility,
-                        patients,
-                        arrived_tick: tick,
-                        stay_ticks: WALK_IN_STAY_TICKS,
-                    }),
-            );
+            .extend(groups.filter_map(|(index, (&facility, ordinary))| {
+                // Keep the usual single arrival cohort at each facility.
+                let patients = ordinary + referrals.get(index).copied().unwrap_or(0);
+                (patients > 0).then_some(Waiting {
+                    facility,
+                    patients,
+                    arrived_tick: tick,
+                    stay_ticks: WALK_IN_STAY_TICKS,
+                })
+            }));
+    }
+
+    /// Referral slots are staffed beds free after this tick's releases and after the
+    /// entire existing queue. Hold no slots or patients for a later tick.
+    fn referral_slots(&self, tick: u64, facilities: &[usize], wanted: u64) -> Vec<u64> {
+        let mut free = vec![0_u64; self.list.len()];
+        for &at in facilities {
+            if self.list[at].definition.kind == ServiceKind::Hospital {
+                free[at] = self.beds(at);
+            }
+        }
+        if free.iter().all(|&beds| beds == 0) {
+            return Vec::new();
+        }
+        for stay in &self.patients.stays {
+            if stay.release_tick > tick {
+                free[stay.facility] = free[stay.facility].saturating_sub(stay.patients);
+            }
+        }
+        for group in &self.patients.waiting {
+            free[group.facility] = free[group.facility].saturating_sub(group.patients);
+        }
+        let mut remaining = wanted;
+        // The ordinary facility order is stable by service ID across saves.
+        facilities
+            .iter()
+            .map(|&facility| {
+                let patients = free[facility].min(remaining);
+                remaining -= patients;
+                patients
+            })
+            .collect()
     }
 
     /// Sends home those whose stay is over, and gives free beds to the ones who
@@ -324,7 +363,6 @@ impl Services {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::ServiceKind;
     use prism_domain::compat::city_save::{ByDepartment, SavedServices};
     use prism_world::drainage::Grid;
 
@@ -355,9 +393,9 @@ mod tests {
     #[test]
     fn three_of_a_thousand_residents_walk_in() {
         let mut services = clinic();
-        services.receive_walk_ins(0, 999);
+        services.receive_walk_ins(0, 999, 0.0);
         assert_eq!(services.patients().waiting(), 2);
-        services.receive_walk_ins(0, 1000);
+        services.receive_walk_ins(0, 1000, 0.0);
         assert_eq!(services.patients().waiting(), 5);
     }
 
@@ -366,11 +404,102 @@ mod tests {
         let mut services = clinic();
         services.add(ServiceKind::Hospital.definition(), 0);
         assert!(services.beds(1) >= 25);
-        services.receive_walk_ins(22, 10_000);
+        services.receive_walk_ins(22, 10_000, 0.20);
         assert_eq!(services.patients().waiting(), 30);
         services.advance_patients(22);
         assert_eq!(services.patients().at(0), (5, 0));
         assert_eq!(services.patients().at(1), (25, 0));
+    }
+
+    #[test]
+    fn hlt01_no_available_referral_beds_preserves_the_whole_ordinary_queue() {
+        let mut no_hospital = clinic();
+        let mut unstaffed = clinic();
+        unstaffed.add(ServiceKind::Hospital.definition(), 0);
+        unstaffed.list[1].upkeep.staff = 0;
+        assert_eq!(unstaffed.beds(1), 0);
+        for services in [&mut no_hospital, &mut unstaffed] {
+            let mut ordinary = services.clone();
+            ordinary.receive_walk_ins(22, 10_000, 0.0);
+            services.receive_walk_ins(22, 10_000, 0.20);
+            assert_eq!(&*services, &ordinary);
+            assert_eq!(services.patients().waiting(), 30);
+        }
+    }
+
+    #[test]
+    fn hlt01_referrals_use_releases_but_do_not_take_an_earlier_cohorts_beds() {
+        let mut services = clinic();
+        services.add(ServiceKind::Hospital.definition(), 0);
+        let beds = services.beds(1);
+        assert!(beds > 4);
+        services.patients.stays.extend([
+            Stay {
+                facility: 1,
+                patients: beds - 4,
+                release_tick: 100,
+            },
+            Stay {
+                facility: 1,
+                patients: 4,
+                release_tick: 22,
+            },
+        ]);
+        services.patients.waiting.push(Waiting {
+            facility: 1,
+            patients: 2,
+            arrived_tick: 21,
+            stay_ticks: WALK_IN_STAY_TICKS,
+        });
+        services.receive_walk_ins(22, 10_000, 0.20);
+        let cohorts = &services.patients.waiting;
+        assert_eq!(cohorts[0].arrived_tick, 21);
+        assert_eq!((cohorts[1].facility, cohorts[1].patients), (0, 6));
+        assert_eq!((cohorts[2].facility, cohorts[2].patients), (1, 24));
+        assert_eq!(services.patients().waiting(), 32);
+        services.advance_patients(22);
+        assert_eq!(services.patients().at(1).0, beds);
+        assert_eq!(services.patients().admitted, 10);
+        assert_eq!(services.patients().waiting(), 22);
+    }
+
+    #[test]
+    fn hlt01_multiple_hospitals_fill_in_service_id_order() {
+        let mut services = clinic();
+        services.add(ServiceKind::Hospital.definition(), 0);
+        services.add(ServiceKind::Hospital.definition(), 0);
+        // Storage order is not necessarily the same as ID order in a loaded city.
+        services.list.swap(1, 2);
+        let beds = services.beds(2);
+        services.patients.stays.push(Stay {
+            facility: 2,
+            patients: beds - 2,
+            release_tick: 100,
+        });
+        let facilities = services.of(Department::Healthcare);
+        assert_eq!(facilities, [0, 2, 1]);
+        assert_eq!(services.referral_slots(22, &facilities, 6), [0, 2, 4]);
+        services.receive_walk_ins(22, 10_000, 0.20);
+        let groups = &services.patients.waiting;
+        assert_eq!(groups.len(), 3);
+        assert_eq!(groups[1].facility, 2);
+        assert_eq!(groups[2].facility, 1);
+        assert_eq!(services.patients().waiting(), 30);
+    }
+
+    #[test]
+    fn hlt01_single_hospital_does_not_split_a_cohort_or_count_it_twice() {
+        let mut services = clinic();
+        services.remove(0);
+        services.add(ServiceKind::Hospital.definition(), 0);
+        services.patients.recent_wait = 20.0;
+        let mut ordinary = services.clone();
+        ordinary.receive_walk_ins(22, 10_000, 0.0);
+        services.receive_walk_ins(22, 10_000, 0.20);
+        assert_eq!(services, ordinary);
+        services.advance_patients(22);
+        ordinary.advance_patients(22);
+        assert_eq!(services, ordinary);
     }
 
     #[test]

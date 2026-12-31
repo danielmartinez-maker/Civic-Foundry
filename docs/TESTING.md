@@ -22,6 +22,8 @@ Original quicksave regression: build the Rust web game, then run `python tests/s
 
 The [hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) has native admission-boundary tests and a two-viewport Chromium smoke comparing the forecast with an actual intake tick after save/load.
 
+For [specialist referrals](HLT01_FAMILY_DOCTORS.md), run `cargo test -p prism-city hlt01` in `engine/prism`. The tests check that the same people arrive, only staffed slots are used, earlier queues keep their place, ordinary routing is the fallback, and old/new saves continue correctly. After building, run `python tests/smoke/rust_specialist_referrals_smoke.py` for the two-viewport policy and reload test.
+
 ## What to test
 
 - **The rule**, with numbers that a reader can check by hand.

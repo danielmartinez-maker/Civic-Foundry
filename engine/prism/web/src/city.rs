@@ -230,6 +230,10 @@ impl App {
         page::write_html("[data-traditions]", &culture::html(&self.city));
         page::write("[data-counselors-status]", &counselors::status(&self.city));
         page::write("[data-doctors-status]", &family_doctors::status(&self.city));
+        page::write(
+            "[data-referrals-status]",
+            &family_doctors::referral_status(&self.city),
+        );
         page::write("[data-community-status]", &community::status(&self.city));
         page::write_html("[data-long-illness]", &long_illness::html(&self.city));
         page::write("[data-medicines-status]", &medicines::status(&self.city));
