@@ -68,7 +68,9 @@ fn write_site(out: &mut String, city: &City, cell: usize, b: &LotBuilding) {
     if open <= city.tick {
         out.push_str("Opening due");
     } else {
-        let _ = write!(out, "{} ticks until opening", open - city.tick);
+        let left = open - city.tick;
+        let unit = if left == 1 { "tick" } else { "ticks" };
+        let _ = write!(out, "{left} {unit} until opening");
     }
     let _ = write!(
         out,

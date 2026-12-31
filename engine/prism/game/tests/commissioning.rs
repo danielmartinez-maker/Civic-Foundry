@@ -61,6 +61,7 @@ fn opening_removes_the_site_at_the_actual_physical_milestone() {
         city.step().unwrap();
     }
     assert!(html(&city, 0).contains(&label));
+    assert!(html(&city, 0).contains("1 tick until opening"));
     city.step().unwrap();
     assert_eq!(
         city.buildings().on_lots()[&cell].status,
