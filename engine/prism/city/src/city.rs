@@ -58,6 +58,7 @@ use crate::dispatch::send_waiting;
 use crate::droughts::{comfort, thrifty};
 use crate::economy::names::Place;
 use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
+use crate::ecs::Shared;
 use crate::elections::{Elections, InvalidElections, is_within};
 use crate::emergencies::EmergencyKind;
 use crate::emission_tax::{EmissionTax, InvalidEmissionTax};
@@ -1220,7 +1221,7 @@ struct WaterBasis {
     tick: u64,
     roads: u64,
     consumers: Vec<Consumer>,
-    utilities: Utilities,
+    utilities: Shared<Utilities>,
     soil: Soil,
     dryness: f64,
     groundwater: u64,
@@ -1272,7 +1273,7 @@ pub struct City {
     pub world: World,
     pub treasury: Treasury,
     renewal: RenewalReport,
-    papers: Papers,
+    papers: Shared<Papers>,
     // A background tick can share the survey with the displayed city. A new
     // survey replaces both parts together, leaving any previous copy intact.
     parcels: Arc<CadastralGraph>,
@@ -1280,11 +1281,11 @@ pub struct City {
     /// Not saved.
     rooms: Arc<Rooms>,
     drafts: Drafts,
-    roads: Roads,
-    zones: Zones,
+    roads: Shared<Roads>,
+    zones: Shared<Zones>,
     buildings: Buildings,
-    utilities: Utilities,
-    services: Services,
+    utilities: Shared<Utilities>,
+    services: Shared<Services>,
     parks: Parks,
     hotels: Hotels,
     transit: Transit,
@@ -1316,14 +1317,14 @@ pub struct City {
     rescue: Rescue,
     press: Press,
     public_homes: PublicHomes,
-    flu: Flu,
+    flu: Shared<Flu>,
     justice: Justice,
     school_attendance: Attendance,
     subsidies: Subsidies,
     emission_tax: EmissionTax,
     reversals: Reversals,
     appeals: Appeals,
-    leaving: Leaving,
+    leaving: Shared<Leaving>,
     counselors: Counselors,
     chronicle: Chronicle,
     hearings: Hearings,
@@ -1354,7 +1355,7 @@ pub struct City {
     specialties: Specialties,
     pensions: Pensions,
     reputations: Reputations,
-    long_illness: LongIllness,
+    long_illness: Shared<LongIllness>,
     goals: Goals,
     grants: Grants,
     petitions: Petitions,
@@ -1367,7 +1368,7 @@ pub struct City {
     pub(crate) training: Training,
     libraries: Libraries,
     shelters: Shelters,
-    funerals: Funerals,
+    funerals: Shared<Funerals>,
     heating: Heating,
     heat_pass: HeatPass,
     /// What everyone thinks, while a month ends and many ask.
@@ -1381,28 +1382,28 @@ pub struct City {
     parcel_rules: BTreeMap<String, SavedParcelRules>,
     /// Always built from `roads`, as are the groups.
     network: Arc<Network>,
-    road_groups: RoadGroups,
+    road_groups: Shared<RoadGroups>,
     junctions: Junctions,
     traffic: Traffic,
     field_services: FieldServices,
     obstructions: Obstructions,
-    pavement: Pavement,
+    pavement: Shared<Pavement>,
     /// How long each carriageway takes with its traffic, in ticks.
-    street_ticks: Vec<f64>,
+    street_ticks: Shared<Vec<f64>>,
     /// The same with obstructions. Infinite if it is closed.
-    street_costs: Vec<f64>,
-    routing: Routing,
+    street_costs: Shared<Vec<f64>>,
+    routing: Shared<Routing>,
     /// From the last tick, so its carriageways may be gone.
     traffic_report: TrafficReport,
     travel: Travel,
     /// From the last tick.
     travel_report: TravelReport,
     /// What buildings needed from services when that was last measured, by cell.
-    needs: HashMap<usize, Needs>,
+    needs: Shared<HashMap<usize, Needs>>,
     /// How well services reached them then.
-    access: HashMap<usize, Access>,
+    access: Shared<HashMap<usize, Access>>,
     /// What that made of their neighborhoods.
-    quality: HashMap<usize, Quality>,
+    quality: Shared<HashMap<usize, Quality>>,
     schooling: Schooling,
     /// `None` until services are measured for the first time after a load.
     classes: Option<Classes>,
@@ -1414,23 +1415,24 @@ pub struct City {
     work: HashMap<usize, Work>,
     /// How much waste there was in the last service round.
     generated_waste: f64,
-    supply: Supply,
+    supply: Shared<Supply>,
     /// Not saved.
-    passes: Passes,
-    residents: Residents,
+    passes: Shared<Passes>,
+    residents: Shared<Residents>,
     households: Households,
     economy: Economy,
     /// Empty until someone quotes prices.
-    market: Market,
-    outlook: HousingOutlook,
+    /// Shared by copies, as it is made anew when prices change.
+    market: Shared<Market>,
+    outlook: Shared<HousingOutlook>,
     taxes: Taxes,
     policy: Policy,
-    old_waste: OldWaste,
+    old_waste: Shared<OldWaste>,
     conditions: Conditions,
     developers: Developers,
     /// Not saved.
     auction: Auction,
-    property: Property,
+    property: Shared<Property>,
     /// The homes in all buildings, and the tick when they were counted.
     units: Option<(u64, Vec<Units>)>,
 }
@@ -1744,49 +1746,49 @@ impl City {
         let reputations = Reputations::load(saved.reputations, names)?;
         let mut city = Self {
             renewal: RenewalReport::default(),
-            papers: Papers {
+            papers: Shared::from(Papers {
                 seed: saved.seed,
                 rng_state: saved.rng_state,
                 speed: saved.speed,
                 last_settlement: finances.last_settlement,
                 map: MapOrigin::of(mirror.snapshot()),
-            },
-            property,
+            }),
+            property: property.into(),
             units: None,
-            needs,
-            access,
-            quality: by_cell(quality.collect(), grid),
+            needs: needs.into(),
+            access: access.into(),
+            quality: by_cell(quality.collect(), grid).into(),
             schooling: saved.schooling,
             classes: None,
             school_runs,
             high_schooling: None,
             work: HashMap::new(),
             generated_waste: saved.generated_waste,
-            passes: Passes::default(),
-            supply: Supply {
+            passes: Passes::default().into(),
+            supply: Shared::from(Supply {
                 power: saved.supply.power,
                 water: saved.supply.water,
                 buildings: by_cell(saved.supply.per_building, grid),
-            },
-            residents,
+            }),
+            residents: residents.into(),
             households,
             economy,
-            market: Market::default(),
-            outlook: HousingOutlook::default(),
+            market: Shared::default(),
+            outlook: HousingOutlook::default().into(),
             taxes,
             policy: policy?,
-            old_waste: OldWaste::load(&finances.waiting_waste, grid)?,
+            old_waste: OldWaste::load(&finances.waiting_waste, grid)?.into(),
             conditions,
             developers,
             auction: Auction::default(),
             tick: saved.land.tick,
             journal: Journal::default(),
-            road_groups: RoadGroups::build(&roads, *grid),
-            roads,
-            zones,
+            road_groups: RoadGroups::build(&roads, *grid).into(),
+            roads: roads.into(),
+            zones: zones.into(),
             buildings,
-            utilities,
-            services,
+            utilities: utilities.into(),
+            services: services.into(),
             parks,
             hotels,
             transit,
@@ -1817,14 +1819,14 @@ impl City {
             rescue,
             press,
             public_homes,
-            flu,
+            flu: flu.into(),
             justice,
             school_attendance,
             subsidies,
             emission_tax,
             reversals: Reversals::default(),
             appeals,
-            leaving,
+            leaving: leaving.into(),
             counselors,
             chronicle,
             hearings,
@@ -1852,7 +1854,7 @@ impl City {
             specialties,
             pensions,
             reputations,
-            long_illness,
+            long_illness: long_illness.into(),
             goals,
             grants,
             petitions,
@@ -1865,7 +1867,7 @@ impl City {
             training,
             libraries,
             shelters,
-            funerals,
+            funerals: funerals.into(),
             heating,
             heat_pass: HeatPass::default(),
             poll: None,
@@ -1876,11 +1878,11 @@ impl City {
             junctions,
             traffic,
             field_services,
-            street_ticks: Vec::new(),
-            street_costs: Vec::new(),
-            routing: Routing::load(saved.routing),
+            street_ticks: Shared::default(),
+            street_costs: Shared::default(),
+            routing: Routing::load(saved.routing).into(),
             obstructions,
-            pavement,
+            pavement: pavement.into(),
             traffic_report,
             travel_report,
             travel,
@@ -2243,11 +2245,11 @@ impl City {
             let &BuildingRating { cell, power, water } = building;
             (cell, Supplied { power, water })
         });
-        self.supply = Supply {
+        self.supply = Shared::from(Supply {
             power: rating.power,
             water: rating.water,
             buildings: buildings.collect(),
-        };
+        });
         self.feel_cold(consumers);
         self.tell_services_their_power();
         self.remember_stations(rating.stations, rating.lines);
@@ -2975,10 +2977,11 @@ impl City {
         });
         let rate = interest_rate(&self.conditions.settlement);
         let help = self.rent_help();
-        self.market = Market::with_aid(rate, quotes.collect(), help, self.incomes(), |cell| {
+        let market = Market::with_aid(rate, quotes.collect(), help, self.incomes(), |cell| {
             self.public_homes.is_at(cell)
         })
         .expect("all prices are numbers");
+        self.market = market.into();
     }
 
     /// What the city does every fifty ticks: collects taxes, pays its bills, finds out
@@ -3363,7 +3366,7 @@ impl City {
             let width = self.world.terrain().grid.width;
             self.parking.follow_roads(self.roads.cells(), width);
             self.tolls.follow_roads(self.roads.cells());
-            self.road_groups = RoadGroups::build(&self.roads, self.world.terrain().grid);
+            self.road_groups = RoadGroups::build(&self.roads, self.world.terrain().grid).into();
             self.economy
                 .follow_roads(&self.network, self.roads.revision());
             let now = self.roads.cells();

@@ -14,6 +14,7 @@ pub mod stocks;
 pub mod trucks;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use prism_domain::compat::city_save::SavedBusinesses;
 use prism_domain::economy::{
@@ -44,6 +45,7 @@ use crate::economy::orders::{Offer, Order, Orders, Supplier, save_partner};
 use crate::economy::sectors::Profile;
 use crate::economy::stocks::{COMMODITIES, Conditions, GOODS, Goods};
 use crate::economy::trucks::{Bay, Ending, Shipment, Truck, Trucks, shipment_id, truck_id};
+use crate::ecs::Shared;
 use crate::emission_tax::EmissionRules;
 use crate::homes::{Address, Incomes};
 use crate::junctions::Junctions;
@@ -211,12 +213,12 @@ pub struct Economy {
     ledger: Ledger,
     markets: Markets,
     /// Buildings in use when firms were last settled.
-    premises: HashMap<usize, Premises>,
+    premises: Shared<HashMap<usize, Premises>>,
     definitions: &'static Definitions,
     /// The city's staff when jobs were last filled.
     civic_staff: u64,
     /// `None` until jobs are filled after loading.
-    clearing: Option<Clearing>,
+    clearing: Option<Arc<Clearing>>,
     /// Jobs that the people do not know of yet.
     hired: Option<Vec<Option<Job>>>,
 }
@@ -301,7 +303,7 @@ impl Economy {
             employment: economy.employment,
             ledger,
             markets: Markets::load(economy.markets).map_err(|_| InvalidEconomy)?,
-            premises: premises(sites),
+            premises: premises(sites).into(),
             definitions,
             civic_staff,
             clearing: None,
@@ -683,7 +685,7 @@ impl Economy {
         self.move_trucks(tick, around, junctions, unload);
         if Self::settles_books(tick) {
             let sites = (around.sites)();
-            self.premises = premises(&sites);
+            self.premises = premises(&sites).into();
             self.follow_buildings(&sites, tick);
             // Those that open now are settled next time.
             let due = self.firms.iter();
@@ -1141,7 +1143,7 @@ impl Economy {
         self.civic_staff = around.civic_staff;
         self.employment = clearing.employment;
         self.hired = Some(std::mem::take(&mut clearing.jobs));
-        self.clearing = Some(clearing);
+        self.clearing = Some(clearing.into());
     }
 
     /// The shops that are open, counted in those of the usual size with all their staff.

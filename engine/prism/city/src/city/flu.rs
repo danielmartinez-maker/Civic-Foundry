@@ -70,7 +70,8 @@ impl City {
         } else {
             Vec::new()
         };
-        self.flu.advance(self.fate(), tick, &homes);
+        let fate = self.fate();
+        self.flu.advance(fate, tick, &homes);
     }
 
     /// In the order of their cells.

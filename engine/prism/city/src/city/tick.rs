@@ -614,6 +614,16 @@ mod tests {
         let blocks = standing[0].blocks().len();
         assert!(blocks > 0);
         assert_eq!(standing[0].shared_blocks(standing[1]), blocks);
+        // Who asks to change these in each tick, whether or not something changes, has all of
+        // it copied in each tick.
+        assert!(std::ptr::eq(shown.world.terrain(), worker.world.terrain()));
+        assert!(std::ptr::eq(&*shown.roads, &*worker.roads));
+        assert!(std::ptr::eq(&*shown.zones, &*worker.zones));
+        assert!(std::ptr::eq(&*shown.market, &*worker.market));
+        assert!(std::ptr::eq(&*shown.property, &*worker.property));
+        assert!(std::ptr::eq(&*shown.pavement, &*worker.pavement));
+        assert!(std::ptr::eq(&*shown.utilities, &*worker.utilities));
+        assert!(std::ptr::eq(&*shown.supply, &*worker.supply));
 
         let turn = shown
             .network()

@@ -182,6 +182,7 @@ impl City {
                 rent,
                 price: asking.unwrap_or(worth),
             };
+            let property = &mut **property;
             property.displacements.settle(
                 &eviction,
                 tick,
@@ -234,8 +235,10 @@ impl City {
         self.buildings.open(tick);
         let mut ended = self.developers.collect(tick);
         ended.sort_by_cached_key(|award| id_key(award));
-        self.property
-            .end_projects(&ended, false, &self.developers, tick as i64);
+        if !ended.is_empty() {
+            let (property, developers) = (&mut self.property, &self.developers);
+            property.end_projects(&ended, false, developers, tick as i64);
+        }
     }
 
     /// Makes what stands on parcels match the buildings on lots. Has to come at the end of

@@ -10,6 +10,7 @@ use prism_domain::compat::city_save::{
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 
 use crate::congestion::{Congestion, TrafficReport};
+use crate::ecs::Shared;
 use crate::junctions::{Junctions, Queued};
 use crate::network::Network;
 use crate::obstructions::Effect;
@@ -98,10 +99,11 @@ pub(crate) struct CarView<'a> {
 
 #[derive(Clone, Debug, PartialEq)]
 struct Vehicle {
-    id: String,
-    trip: Trip,
+    // Copies of the city share what stays the same on the way.
+    id: Arc<str>,
+    trip: Shared<Trip>,
     /// Next to each other. Vehicles are always on their way from one to the next.
-    cells: Vec<usize>,
+    cells: Shared<Vec<usize>>,
     /// The position in `cells` that it left last.
     at: usize,
     /// Ticks since then.
@@ -172,7 +174,7 @@ impl Vehicle {
 
     fn end(self, success: bool, actual_ticks: f64) -> Outcome {
         Outcome {
-            trip: self.trip.id,
+            trip: self.trip.id.clone(),
             purpose: self.trip.purpose,
             weight: self.trip.weight,
             success,
@@ -352,9 +354,9 @@ impl Traffic {
         let number = self.next_number;
         self.next_number += 1;
         let vehicle = Vehicle {
-            id: format!("vehicle:{number}"),
-            trip,
-            cells,
+            id: format!("vehicle:{number}").into(),
+            trip: trip.into(),
+            cells: cells.into(),
             at: 0,
             progress: 0.0,
             departed: tick,
@@ -449,7 +451,7 @@ impl Traffic {
             junctions.enqueue(
                 [from, through, next],
                 Queued {
-                    vehicle: vehicle.id.clone(),
+                    vehicle: vehicle.id.to_string(),
                     weight: vehicle.trip.weight,
                     since: tick,
                     is_emergency: false,
@@ -700,7 +702,7 @@ impl Traffic {
 
     /// The trips under way.
     pub fn trips(&self) -> impl Iterator<Item = &Trip> {
-        self.vehicles.iter().map(|vehicle| &vehicle.trip)
+        self.vehicles.iter().map(|vehicle| &*vehicle.trip)
     }
 
     pub(crate) fn cars<'a>(&'a self, network: &'a Network) -> impl Iterator<Item = CarView<'a>> {
@@ -776,15 +778,15 @@ fn load_vehicle(saved: SavedVehicle, network: &Network) -> Result<Vehicle, Inval
         return Err(InvalidTraffic);
     }
     Ok(Vehicle {
-        id: saved.id,
-        trip: Trip {
+        id: saved.id.into(),
+        trip: Shared::from(Trip {
             id: saved.trip_id,
             purpose: saved.purpose.into(),
             weight: saved.traveler_weight,
             origin: saved.origin_building_id,
             destination: saved.destination_building_id,
-        },
-        cells,
+        }),
+        cells: cells.into(),
         at,
         progress: saved.edge_progress_ticks,
         departed: saved.departure_tick,
@@ -796,7 +798,7 @@ fn load_vehicle(saved: SavedVehicle, network: &Network) -> Result<Vehicle, Inval
 
 fn save_vehicle(vehicle: &Vehicle, network: &Network) -> SavedVehicle {
     SavedVehicle {
-        id: vehicle.id.clone(),
+        id: vehicle.id.to_string(),
         trip_id: vehicle.trip.id.clone(),
         purpose: vehicle.trip.purpose.into(),
         traveler_weight: vehicle.trip.weight,
@@ -999,7 +1001,7 @@ mod tests {
         let mut traffic = empty(&network);
         traffic.next_number = MAX_SAFE_INTEGER as u64 - 1;
         send(&mut traffic, &network, &[0, 1]);
-        let trip = traffic.vehicles[0].trip.clone();
+        let trip = Trip::clone(&traffic.vehicles[0].trip);
         let refusal = traffic.submit(&network, trip, &[0], 0);
         assert_eq!(refusal, Err(TripRefusal::NoNamesLeft));
         assert_eq!(traffic.vehicles.len(), 1);

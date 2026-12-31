@@ -197,3 +197,16 @@ On 2026-12-31, before and after KRN-13. Drawing a map of the city in the page, o
 | Condition | 79 | 1.4 | 1,621 | 6 |
 
 100 ticks with 40,000 people, with a copy of the city for each, took 9,122 ms before and 8,977 after; 200 ticks with 10,000 took 2,745 and 2,617. That is the fastest of six runs for each system and tick.
+
+### What a tick pays for its copy
+
+On 2026-12-31, before and after KRN-14, in ms:
+
+| | 10,000 before | 10,000 after | 40,000 before | 40,000 after |
+| --- | --- | --- | --- | --- |
+| Copy and drop, nothing changed | 0.88 | 0.10 | 4.8 to 8.3 | 0.61 |
+| Copy in a tick | 2.2 | 0.4 | 11.2 | 2.3 |
+| Drop of the old city in a tick | 1.1 | 0.5 | 5.3 | 2.2 |
+| A tick with both | 15.3 | 13.1 | 98.8 | 90.3 |
+
+The last three are the means of 60 ticks (200 with 10,000 people), of which each is the fastest of five runs.
