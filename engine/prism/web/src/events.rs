@@ -206,6 +206,8 @@ pub fn wire(app: &Shared) -> Result<(), JsValue> {
             if !std::mem::take(&mut app.has_opened_taxes) {
                 app.taxes_opened();
             }
+        } else if details.has_attribute("data-crew-dispatch") {
+            app.show_crew_dispatch();
         } else {
             app.inspector_opened(&details);
         }
