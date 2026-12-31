@@ -271,6 +271,39 @@ mod tests {
     }
 
     #[test]
+    fn equipment_lifecycle_tracks_productive_shifts_and_preserves_stock_bounds() {
+        let mut factory = firm(FirmKind::LightManufacturing);
+        let trade = factory.trade();
+        let input = trade.consumes;
+        let output = trade.produces.unwrap();
+        let ordinary = factory.rated_units();
+        factory.equipment_shifts = Some(20);
+        assert_eq!(factory.rated_units(), ordinary * 1.25);
+        factory.stocks.prepare(trade);
+        assert_eq!(factory.work(&GOOD).units, 0.0, "no inputs");
+        assert_eq!(factory.equipment_shifts, Some(20));
+        factory.stocks.at(input.commodity).on_hand = f64::MAX;
+        let capacity = factory.stocks.get(output.commodity).storage_capacity;
+        factory.stocks.at(output.commodity).on_hand = capacity;
+        assert_eq!(factory.work(&GOOD).units, 0.0, "full warehouse");
+        factory.stocks.at(output.commodity).on_hand = 0.0;
+        assert_eq!(factory.work(&Conditions { utility_ratio: 0.0, ..GOOD }).units, 0.0);
+        assert_eq!(factory.equipment_shifts, Some(20));
+        for remaining in (0..20).rev() {
+            factory.stocks.at(input.commodity).on_hand = 1000.0;
+            factory.stocks.at(output.commodity).on_hand = 0.0;
+            let rated = factory.rated_units();
+            let made = factory.work(&GOOD).units;
+            assert_eq!(made, rated);
+            assert!(factory.stocks.get(output.commodity).on_hand <= capacity);
+            assert!((factory.stocks.get(input.commodity).on_hand
+                - (1000.0 - made / output.units * input.units)).abs() < 1e-10);
+            assert_eq!(factory.equipment_shifts, (remaining > 0).then_some(remaining));
+        }
+        assert_eq!(factory.rated_units(), ordinary);
+    }
+
+    #[test]
     fn those_who_learned_make_up_for_missing_colleagues() {
         let sold = |filled_jobs, know_how| {
             let mut shop = Firm {

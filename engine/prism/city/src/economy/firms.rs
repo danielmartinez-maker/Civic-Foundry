@@ -174,6 +174,7 @@ pub struct Firm {
     pub margin: f64,
     pub trouble: Option<Trouble>,
     pub stocks: Stocks,
+    pub(super) equipment_shifts: Option<u8>,
     /// Since the last settlement.
     pub financials: Option<Financials>,
     /// Those that are open have one.
@@ -208,6 +209,7 @@ impl Firm {
             margin: 0.0,
             trouble: None,
             stocks: Stocks::default(),
+            equipment_shifts: None,
             financials: None,
             account: None,
             supplier: None,

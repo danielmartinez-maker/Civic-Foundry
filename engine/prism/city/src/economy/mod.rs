@@ -1858,6 +1858,7 @@ fn load_firm(saved: &SavedFirm, grid: &Grid, definitions: &Definitions) -> Optio
         margin: saved.last_operating_margin,
         trouble: saved.distress_reason,
         stocks: Default::default(),
+        equipment_shifts: None,
         financials: None,
         account: None,
         supplier: None,
