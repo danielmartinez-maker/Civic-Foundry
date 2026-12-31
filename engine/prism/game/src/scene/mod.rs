@@ -6,6 +6,7 @@ pub mod charts;
 pub mod daylight;
 pub mod drawing;
 pub mod extras;
+pub mod garage;
 pub mod ground;
 pub mod look;
 pub mod marks;
@@ -59,7 +60,7 @@ pub fn text(city: &City, art: &Catalog, walks: &mut Walks, turn: usize, ms: f64)
             seed,
         ));
     }
-    for (party, traveler) in walks.now(city, &vehicles, turn) {
+    for (party, traveler) in walks.now(city, vehicles.iter(), turn) {
         let more = format!("{}\t{}", traveler.step, traveler.doing.name());
         lines.push(pose("journey", party.trip.to_string(), traveler.pose, more));
     }
@@ -131,6 +132,10 @@ pub fn frame_text(show: &Show, is_new: bool) -> String {
             Part::Drawing(drawing, at, scale) | Part::Bright(drawing, at, scale) => {
                 let place = format!("map {} {} {scale}", plain(at.x), plain(at.y));
                 lines.extend(drawing.0.iter().flat_map(|it| shape_text(&place, it)));
+            }
+            Part::Kept(kept) => {
+                let shapes = kept.drawing.0.iter();
+                lines.extend(shapes.flat_map(|it| shape_text("map 0 0 1", it)));
             }
             Part::Glows(glows) => lines.extend(glows.iter().map(|it| {
                 let (x, y) = (plain(it.at.x), plain(it.at.y));

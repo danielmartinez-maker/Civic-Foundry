@@ -1,7 +1,7 @@
 //! What a city says of its goals.
 
 use super::City;
-use crate::goals::{Goals, LEAST_RESIDENTS, Measures};
+use crate::goals::{Goal, Goals, LEAST_RESIDENTS, Measures, Reward, RewardRefusal, reward_money};
 use crate::zones::ZoneKind;
 
 impl City {
@@ -9,11 +9,26 @@ impl City {
         &self.goals
     }
 
+    /// Whether players get their tools step by step from now on. The city does not change.
+    pub(super) fn do_grow_step_by_step(&mut self, is_wanted: bool) {
+        self.goals.grow_step_by_step(is_wanted);
+    }
+
+    /// Takes something for the first goal for which the player took nothing yet.
+    pub(super) fn do_choose_reward(&mut self, reward: Reward) -> Result<Goal, RewardRefusal> {
+        let goal = self.goals.take(reward)?;
+        if reward == Reward::Money {
+            let amount = reward_money(self.population());
+            self.treasury.credit(amount, "Reward of the region".into());
+        }
+        Ok(goal)
+    }
+
     /// How the city does now.
     pub fn goal_measures(&self) -> Measures {
         let opinion = self.public_opinion().city;
         Measures {
-            residents: self.population,
+            residents: self.population(),
             balance: self.conditions.settlement.net_recurring_balance,
             employment: self.employment_rate(),
             services: self.service_quality(ZoneKind::Residential),
@@ -26,7 +41,7 @@ impl City {
     /// How well healthcare reaches residents on average.
     pub(super) fn healthcare_reach(&self) -> f64 {
         let (mut reached, mut residents) = (0.0, 0.0);
-        for (home, count) in self.residents.housed() {
+        for (home, count) in self.households.housed() {
             let access = self.access.get(&home.address.cell);
             reached += count * access.map_or(0.0, |it| it.healthcare);
             residents += count;
@@ -40,14 +55,60 @@ impl City {
 
     pub(super) fn review_goals(&mut self, tick: u64) {
         // Nothing else counts in small places, and asking everyone takes time.
-        let measures = if self.population < LEAST_RESIDENTS {
+        let measures = if self.population() < LEAST_RESIDENTS {
             Measures {
-                residents: self.population,
+                residents: self.population(),
                 ..Measures::default()
             }
         } else {
             self.goal_measures()
         };
         self.goals.review(tick, &measures);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn good_town() -> City {
+        let mut save = serde_json::to_value(City::living().ok().unwrap().saved()).unwrap();
+        save["goals"] = serde_json::json!({
+            "reached": [{ "goal": "work", "tick": 1 }, { "goal": "parks", "tick": 1 }],
+            "underWay": [],
+        });
+        City::load(save.to_string().as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn players_choose_what_they_get_for_a_goal() {
+        let mut city = good_town();
+        let before = city.treasury.balance();
+        assert_eq!(
+            city.choose_reward(Reward::Tools),
+            Err(RewardRefusal::HasTools)
+        );
+        assert_eq!(city.choose_reward(Reward::Money), Ok(Goal::Work));
+        let gain = city.treasury.balance() - before;
+        assert_eq!(gain, reward_money(city.population()));
+        city.grow_step_by_step(true);
+        assert_eq!(city.choose_reward(Reward::Tools), Ok(Goal::Parks));
+        assert_eq!(city.treasury.balance(), before + gain);
+        let loaded = City::load(&city.save_file().unwrap()).ok().unwrap();
+        assert_eq!(loaded.goals(), city.goals());
+    }
+
+    #[test]
+    fn locked_system_still_simulates() {
+        let mut free = City::living().ok().unwrap();
+        let mut in_steps = free.clone();
+        in_steps.grow_step_by_step(true);
+        for _ in 0..300 {
+            free.step().unwrap();
+            in_steps.step().unwrap();
+        }
+        in_steps.grow_step_by_step(false);
+        let texts = [&free, &in_steps].map(|it| serde_json::to_string(&it.saved()).unwrap());
+        assert!(texts[0] == texts[1]);
     }
 }

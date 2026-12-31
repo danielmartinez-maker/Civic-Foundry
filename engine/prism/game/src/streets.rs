@@ -2,7 +2,7 @@
 
 use prism_city::city::City;
 use prism_city::city::on_street::{Fleet, OnStreet};
-use prism_city::economy::names::Number;
+use prism_city::economy::names::{LineNumber, VehicleNumber};
 use prism_city::traffic::Purpose;
 use prism_city::transit::Duty;
 use prism_city::travel::StreetJourney;
@@ -128,8 +128,8 @@ fn journeys<'a>(
 }
 
 fn transit_state(city: &City, name: &str) -> &'static str {
-    let number = name.rsplit(':').next().and_then(|it| it.parse().ok());
-    let vehicle = number.and_then(|it| city.transit().vehicles().get(&Number(it)));
+    let number = VehicleNumber::read(name);
+    let vehicle = number.and_then(|it| city.transit().vehicles().get(&it));
     match vehicle.map(|it| &it.duty) {
         Some(Duty::Stopped { .. }) => "dwell",
         _ => "moving",
@@ -137,8 +137,8 @@ fn transit_state(city: &City, name: &str) -> &'static str {
 }
 
 fn transit_line<'a>(city: &'a City, name: &str) -> &'a str {
-    let number = name.rsplit(':').next().and_then(|it| it.parse().ok());
-    let line = number.and_then(|it| city.transit().lines().get(&Number(it)));
+    let number = LineNumber::read(name);
+    let line = number.and_then(|it| city.transit().lines().get(&it));
     line.map_or("", |it| it.name.as_str())
 }
 

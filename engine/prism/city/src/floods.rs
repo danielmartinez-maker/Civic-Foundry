@@ -55,7 +55,7 @@ impl Flood {
     pub(crate) fn of_year(fate: impl Into<Fate>, year: u64) -> Option<Self> {
         let fate = fate.into();
         let roll = |what| hash_unit(fate.seed, year, what);
-        if year == 0 || !fate.brings("flood", year, FREQUENCY) {
+        if year == 0 || !fate.brings_weather("flood", year, FREQUENCY) {
             return None;
         }
         let pick = |what, range: u64| (roll(what) * (range + 1) as f64) as u64;

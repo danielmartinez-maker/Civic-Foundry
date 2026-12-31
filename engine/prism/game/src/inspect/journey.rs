@@ -3,7 +3,7 @@
 
 use prism_city::city::City;
 use prism_city::city::insight::Cycling;
-use prism_city::economy::names::Number;
+use prism_city::economy::names::StopNumber;
 use prism_city::travel::journeys::Journey;
 
 use crate::numbers::{fixed, plain};
@@ -24,7 +24,7 @@ fn fare(journey: &Journey) -> String {
 fn rides(city: &City, journey: &Journey) -> Vec<String> {
     let transit = city.transit();
     let width = city.world.terrain().grid.width;
-    let place = |stop: Number| {
+    let place = |stop: StopNumber| {
         let cell = transit.stops()[&stop].cell;
         format!("({}, {})", cell % width, cell / width)
     };
@@ -40,7 +40,7 @@ fn rides(city: &City, journey: &Journey) -> Vec<String> {
 
 /// What a journey between two stops would take now. `is_gentle` is for people who cannot
 /// use steep ways.
-pub fn between_stops(city: &City, stops: [Number; 2], is_gentle: bool) -> Vec<String> {
+pub fn between_stops(city: &City, stops: [StopNumber; 2], is_gentle: bool) -> Vec<String> {
     let [from, to] = stops.map(|stop| city.transit().stops().get(&stop));
     let (Some(from), Some(to)) = (from, to) else {
         return vec!["Choose a different existing stop.".to_owned()];

@@ -7,12 +7,9 @@ use prism_domain::js_math::MAX_SAFE_INTEGER;
 use prism_world::drainage::Grid;
 use serde::Serialize;
 
-use crate::economy::firms::{FIRM, Firm};
-use crate::economy::names::{Number, Partner, Place};
-use crate::economy::stocks::price;
-
-const ORDER: &str = "order:";
-pub const SHIPMENT: &str = "shipment:";
+use crate::economy::firms::Firm;
+use crate::economy::names::{FirmNumber, OrderNumber, Partner, Place, ShipmentNumber};
+use crate::economy::stocks::Goods;
 
 const HANDLING_PER_UNIT: f64 = 0.4;
 const IMPORT_MULTIPLIER: f64 = 1.15;
@@ -29,7 +26,7 @@ pub const EXPORT_PRIORITY: f64 = 0.5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Order {
-    pub number: Number,
+    pub number: OrderNumber,
     pub commodity: Commodity,
     pub quantity: f64,
     pub destination: Partner,
@@ -37,9 +34,9 @@ pub struct Order {
     /// The highest goes first.
     pub priority: f64,
     pub status: OrderStatus,
-    pub shipment: Option<Number>,
+    pub shipment: Option<ShipmentNumber>,
     /// Who exports the goods.
-    pub exporter: Option<Number>,
+    pub exporter: Option<FirmNumber>,
 }
 
 impl Order {
@@ -55,8 +52,8 @@ pub struct InvalidOrders;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Orders {
-    all: BTreeMap<Number, Order>,
-    active: BTreeSet<Number>,
+    all: BTreeMap<OrderNumber, Order>,
+    active: BTreeSet<OrderNumber>,
     next: u64,
 }
 
@@ -74,7 +71,7 @@ impl Orders {
         for saved in saved.orders {
             let order = load_order(&saved, grid).ok_or(InvalidOrders)?;
             let is_new = orders.all.insert(order.number, order).is_none();
-            if !is_new || order.number.0 >= next {
+            if !is_new || order.number.get() >= next {
                 return Err(InvalidOrders);
             }
             if order.is_active() {
@@ -95,7 +92,7 @@ impl Orders {
         self.all.values()
     }
 
-    pub fn get(&self, number: Number) -> Option<&Order> {
+    pub fn get(&self, number: OrderNumber) -> Option<&Order> {
         self.all.get(&number)
     }
 
@@ -110,7 +107,7 @@ impl Orders {
     }
 
     /// How much is ordered for each firm already.
-    pub fn inbound(&self) -> HashMap<(Number, Commodity), f64> {
+    pub fn inbound(&self) -> HashMap<(FirmNumber, Commodity), f64> {
         let mut inbound = HashMap::new();
         for order in self.active() {
             if let Partner::Firm(firm) = order.destination {
@@ -125,10 +122,10 @@ impl Orders {
         commodity: Commodity,
         quantity: f64,
         destination: Partner,
-        exporter: Option<Number>,
+        exporter: Option<FirmNumber>,
         tick: u64,
     ) {
-        let number = Number(self.next);
+        let number = OrderNumber::new(self.next);
         self.next += 1;
         let order = Order {
             number,
@@ -148,7 +145,7 @@ impl Orders {
         self.active.insert(number);
     }
 
-    pub fn send(&mut self, number: Number, shipment: Number) {
+    pub fn send(&mut self, number: OrderNumber, shipment: ShipmentNumber) {
         self.change(number, OrderStatus::Dispatched);
         if let Some(order) = self.all.get_mut(&number) {
             order.shipment = Some(shipment);
@@ -156,18 +153,18 @@ impl Orders {
     }
 
     /// Lets an order wait for another truck.
-    pub fn retry(&mut self, number: Number) {
+    pub fn retry(&mut self, number: OrderNumber) {
         self.change(number, OrderStatus::Waiting);
         if let Some(order) = self.all.get_mut(&number) {
             order.shipment = None;
         }
     }
 
-    pub fn deliver(&mut self, number: Number) {
+    pub fn deliver(&mut self, number: OrderNumber) {
         self.change(number, OrderStatus::Delivered);
     }
 
-    pub fn cancel(&mut self, number: Number) {
+    pub fn cancel(&mut self, number: OrderNumber) {
         self.change(number, OrderStatus::Cancelled);
     }
 
@@ -180,7 +177,7 @@ impl Orders {
         }
     }
 
-    fn change(&mut self, number: Number, status: OrderStatus) {
+    fn change(&mut self, number: OrderNumber, status: OrderStatus) {
         let Some(order) = self.all.get_mut(&number) else {
             return;
         };
@@ -195,25 +192,25 @@ impl Orders {
 
 pub fn load_partner(kind: PartnerKind, id: &str, grid: &Grid) -> Option<Partner> {
     match kind {
-        PartnerKind::Firm => Number::read(FIRM, id).map(Partner::Firm),
+        PartnerKind::Firm => FirmNumber::read(id).map(Partner::Firm),
         PartnerKind::Gateway => Place::read_gateway(id, grid).map(Partner::Gateway),
     }
 }
 
 pub fn save_partner(partner: Partner) -> (PartnerKind, String) {
     match partner {
-        Partner::Firm(number) => (PartnerKind::Firm, format!("{FIRM}{}", number.0)),
+        Partner::Firm(number) => (PartnerKind::Firm, number.to_string()),
         Partner::Gateway(place) => (PartnerKind::Gateway, place.gateway_id()),
     }
 }
 
 fn load_order(saved: &SavedOrder, grid: &Grid) -> Option<Order> {
     let shipment = match &saved.assigned_shipment_id {
-        Some(id) => Some(Number::read(SHIPMENT, id)?),
+        Some(id) => Some(ShipmentNumber::read(id)?),
         None => None,
     };
     let exporter = match &saved.origin_firm_id {
-        Some(id) => Some(Number::read(FIRM, id)?),
+        Some(id) => Some(FirmNumber::read(id)?),
         None => None,
     };
     let destination = load_partner(saved.destination_kind, &saved.destination_id, grid)?;
@@ -222,7 +219,7 @@ fn load_order(saved: &SavedOrder, grid: &Grid) -> Option<Order> {
         && saved.priority.is_finite()
         && exporter.is_some() == destination.gateway().is_some();
     is_valid.then_some(Order {
-        number: Number::read(ORDER, &saved.id)?,
+        number: OrderNumber::read(&saved.id)?,
         commodity: saved.commodity,
         quantity: saved.quantity,
         destination,
@@ -236,9 +233,6 @@ fn load_order(saved: &SavedOrder, grid: &Grid) -> Option<Order> {
 
 fn save_order(order: &Order) -> SavedOrder {
     let (destination_kind, destination_id) = save_partner(order.destination);
-    let name = |prefix, number: Option<Number>| {
-        number.map(|number: Number| format!("{prefix}{}", number.0))
-    };
     SavedOrder {
         id: order_id(order.number),
         commodity: order.commodity,
@@ -248,17 +242,17 @@ fn save_order(order: &Order) -> SavedOrder {
         created_tick: order.created_tick,
         priority: order.priority,
         status: order.status,
-        assigned_shipment_id: name(SHIPMENT, order.shipment),
-        origin_firm_id: name(FIRM, order.exporter),
+        assigned_shipment_id: order.shipment.map(|it| it.to_string()),
+        origin_firm_id: order.exporter.map(|it| it.to_string()),
     }
 }
 
-pub fn order_id(number: Number) -> String {
-    format!("{ORDER}{}", number.0)
+pub fn order_id(number: OrderNumber) -> String {
+    number.to_string()
 }
 
-pub fn read_order(id: &str) -> Option<Number> {
-    Number::read(ORDER, id)
+pub fn read_order(id: &str) -> Option<OrderNumber> {
+    OrderNumber::read(id)
 }
 
 /// Someone who could send the goods.
@@ -280,11 +274,12 @@ impl Offer {
         }
     }
 
-    pub fn by_gateway(gateway: Place, available: f64) -> Self {
+    /// `surcharge` is how much more the goods cost now, as a share.
+    pub fn by_gateway(gateway: Place, available: f64, surcharge: f64) -> Self {
         Self {
             from: Partner::Gateway(gateway),
             available,
-            price_multiplier: IMPORT_MULTIPLIER,
+            price_multiplier: IMPORT_MULTIPLIER + surcharge,
         }
     }
 
@@ -293,10 +288,10 @@ impl Offer {
     }
 
     /// What a unit costs at the door, in parts.
-    pub fn quote(&self, order: &Order, route_cost: f64) -> Quote {
+    pub fn quote(&self, order: &Order, route_cost: f64, goods: &Goods) -> Quote {
         let quantity = f64::max(SMALLEST_QUANTITY, order.quantity);
         let spare = f64::max(0.0, self.available - quantity) / quantity;
-        let basis = price(order.commodity);
+        let basis = goods.price(order.commodity);
         let handling = match self.from {
             Partner::Firm(_) => 0.0,
             Partner::Gateway(_) => HANDLING_PER_UNIT,
@@ -315,12 +310,12 @@ impl Offer {
     }
 
     /// What the order costs at the door. Exporters only pay for the way.
-    pub fn delivered_cost(&self, order: &Order, route_cost: f64) -> f64 {
+    pub fn delivered_cost(&self, order: &Order, route_cost: f64, goods: &Goods) -> f64 {
         match order.destination {
             Partner::Gateway(_) => route_cost,
             Partner::Firm(_) => {
                 let quantity = f64::max(SMALLEST_QUANTITY, order.quantity);
-                self.quote(order, route_cost).per_unit() * quantity
+                self.quote(order, route_cost, goods).per_unit() * quantity
             }
         }
     }
@@ -355,13 +350,13 @@ pub struct Supplier {
 }
 
 impl Supplier {
-    pub fn of(order: &Order, offer: &Offer, route_cost: f64, tick: u64) -> Self {
+    pub fn of(order: &Order, offer: &Offer, route_cost: f64, goods: &Goods, tick: u64) -> Self {
         let quantity = f64::max(SMALLEST_QUANTITY, order.quantity);
         Self {
             from: offer.from,
-            unit_cost: offer.delivered_cost(order, route_cost) / quantity,
+            unit_cost: offer.delivered_cost(order, route_cost, goods) / quantity,
             tick,
-            quote: offer.quote(order, route_cost),
+            quote: offer.quote(order, route_cost, goods),
         }
     }
 }
@@ -369,6 +364,7 @@ impl Supplier {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::definitions::Definitions;
 
     #[test]
     fn low_stock_and_long_ways_cost_more() {
@@ -377,31 +373,36 @@ mod tests {
             active: BTreeSet::new(),
             next: 9,
         };
-        let buyer = Partner::Firm(Number(1));
+        let buyer = Partner::Firm(FirmNumber::new(1));
         orders.add(Commodity::ConsumerGoods, 10.0, buyer, None, 5);
         orders.add(Commodity::ConsumerGoods, 10.0, buyer, None, 5);
-        let order = *orders.get(Number(9)).unwrap();
+        let order = *orders.get(OrderNumber::new(9)).unwrap();
+        let goods = Definitions::stock().goods();
         let offer = |available| Offer {
-            from: Partner::Firm(Number(2)),
+            from: Partner::Firm(FirmNumber::new(2)),
             available,
             price_multiplier: 1.0,
         };
-        assert_eq!(offer(30.0).delivered_cost(&order, 0.0), 240.0);
-        assert_eq!(offer(10.0).delivered_cost(&order, 0.0), 255.0);
-        assert_eq!(offer(30.0).delivered_cost(&order, 50.0), 250.0);
-        let import = Offer::by_gateway(Place::of(0, 4), f64::INFINITY);
-        assert_eq!(import.quote(&order, 0.0).stock_risk_per_unit, 0.0);
+        assert_eq!(offer(30.0).delivered_cost(&order, 0.0, goods), 240.0);
+        assert_eq!(offer(10.0).delivered_cost(&order, 0.0, goods), 255.0);
+        assert_eq!(offer(30.0).delivered_cost(&order, 50.0, goods), 250.0);
+        let import = Offer::by_gateway(Place::of(0, 4), f64::INFINITY, 0.0);
+        assert_eq!(import.quote(&order, 0.0, goods).stock_risk_per_unit, 0.0);
+        let scarce = Offer::by_gateway(Place::of(0, 4), f64::INFINITY, 0.25);
+        let more =
+            scarce.delivered_cost(&order, 0.0, goods) - import.delivered_cost(&order, 0.0, goods);
+        assert!((more - 60.0).abs() < 1e-9);
 
         // 10 comes before 9.
-        let numbers: Vec<_> = orders.active().map(|order| order.number.0).collect();
+        let numbers: Vec<_> = orders.active().map(|order| order.number.get()).collect();
         assert_eq!(numbers, [10, 9]);
         assert_eq!(
-            orders.inbound()[&(Number(1), Commodity::ConsumerGoods)],
+            orders.inbound()[&(FirmNumber::new(1), Commodity::ConsumerGoods)],
             20.0
         );
-        orders.send(Number(9), Number(3));
+        orders.send(OrderNumber::new(9), ShipmentNumber::new(3));
         assert_eq!(orders.waiting().count(), 1);
-        orders.deliver(Number(9));
+        orders.deliver(OrderNumber::new(9));
         assert_eq!(orders.active().count(), 1);
     }
 }

@@ -2,12 +2,13 @@
 
 use std::collections::BTreeMap;
 
+use prism_city::casualties::Disaster;
 use prism_city::city::City;
 use prism_city::floods::{DEEP, Flood, HELD_BACK};
 
-use super::escape;
 use super::rows::{Row, money, rows_html};
 use super::weather::ticks;
+use super::{casualties, escape};
 use crate::numbers::{fixed, plain};
 
 /// How many meters above its bed the water of a severe flood gets at least.
@@ -77,6 +78,7 @@ pub fn html(city: &City) -> String {
             buildings(city, &now).to_string(),
         ));
     }
+    rows.extend(casualties::rows(city, Disaster::Flood));
     let risks = city.flood_risks();
     rows.push(Row::new(
         "Street tiles in the worst flood",
@@ -204,14 +206,14 @@ mod tests {
 
     #[test]
     fn players_see_where_the_water_is_and_where_it_could_get() {
-        let mut city = flooded();
+        let city = flooded();
         assert!(html(&city).contains("Street tiles in deep water"));
         let depths = city.flooded();
         let wet = |it: &(&usize, &f64)| *it.1 > DEEP;
         let road = |it: &(&usize, &f64)| city.roads().cells()[*it.0].is_some();
         let street = depths.iter().filter(wet).find(road).unwrap();
         let (cell, depth) = (*street.0, *street.1);
-        let lines = inspect::cell(&mut city, cell).lines.join("\n");
+        let lines = inspect::cell(&city, cell).lines.join("\n");
         let now = format!(
             "Under {} m of water now. The street is closed.",
             fixed(depth, 1)
@@ -252,7 +254,7 @@ mod tests {
         city.step().unwrap();
         assert!(city.is_flooded(cell));
         let text = "Crews begin once the water is gone.";
-        let lines = inspect::cell(&mut city, cell).lines.join("\n");
+        let lines = inspect::cell(&city, cell).lines.join("\n");
         assert!(lines.contains(text), "{lines}");
         assert!(inspect::controls::utility_care(&city, cell).contains(text));
         let alerts = alerts(&city);

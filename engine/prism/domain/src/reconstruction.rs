@@ -1,4 +1,4 @@
-//! Rebuilding after floods, as saves have it: `reconstruction`, absent if nothing is
+//! Rebuilding after disasters, as saves have it: `reconstruction`, absent if nothing is
 //! damaged, planned or stronger than usual.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,9 +30,18 @@ pub struct SavedReconstruction {
     /// structure, the systems and the exterior. By building.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub damage: BTreeMap<String, [f64; 3]>,
+    /// Site-specific approvals to strengthen on repair completion, by building and quoted cap in dollars.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub site_orders: Vec<(String, f64)>,
     /// Buildings that are stronger already.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub strengthened: BTreeSet<String>,
     /// What the city owes the crews, in dollars.
     pub owed: f64,
+    /// Whether crews also make buildings stronger that nothing damaged.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub prepares: bool,
+    /// The tick from which on new buildings have to be stronger. Absent if they do not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strict_since: Option<u64>,
 }

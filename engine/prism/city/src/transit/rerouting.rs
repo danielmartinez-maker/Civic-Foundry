@@ -3,28 +3,42 @@
 use prism_domain::transit::Direction;
 
 use super::passengers::{Cohort, Leg};
-use crate::economy::names::Number;
+use crate::economy::names::{LineNumber, StopNumber};
 
 /// A line whose stops have changed. There are always some left.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct StopChange<'a> {
-    pub line: Number,
-    pub before: &'a [Number],
-    pub after: &'a [Number],
+    pub line: LineNumber,
+    pub before: &'a [StopNumber],
+    pub after: &'a [StopNumber],
 }
 
 impl StopChange<'_> {
     /// The position that a stop had, if it has none now.
-    fn lost(&self, line: Number, stop: Number) -> Option<usize> {
+    fn lost(&self, line: LineNumber, stop: StopNumber) -> Option<usize> {
         if line != self.line || self.after.contains(&stop) {
             return None;
         }
         self.before.iter().position(|&other| other == stop)
     }
 
+    fn reorient(&self, leg: &mut Leg) {
+        if leg.line != self.line || leg.boarding == leg.alighting {
+            return;
+        }
+        let position = |stop| self.after.iter().position(|&other| other == stop);
+        if let (Some(board), Some(alight)) = (position(leg.boarding), position(leg.alighting)) {
+            leg.direction = if board < alight {
+                Direction::Forward
+            } else {
+                Direction::Reverse
+            };
+        }
+    }
+
     /// Where to go instead of a stop: to the next stop that is still there,
     /// or to the end of the line.
-    pub fn exit(&self, line: Number, stop: Number, direction: Direction) -> Number {
+    pub fn exit(&self, line: LineNumber, stop: StopNumber, direction: Direction) -> StopNumber {
         match self.lost(line, stop) {
             Some(at) => self.next_left(at, direction),
             None => stop,
@@ -32,8 +46,8 @@ impl StopChange<'_> {
     }
 
     /// The next stop that is still there, or the end of the line.
-    fn next_left(&self, at: usize, direction: Direction) -> Number {
-        let is_left = |stop: &&Number| self.after.contains(stop);
+    fn next_left(&self, at: usize, direction: Direction) -> StopNumber {
+        let is_left = |stop: &&StopNumber| self.after.contains(stop);
         let next = match direction {
             Direction::Forward => self.before[at + 1..].iter().find(is_left),
             Direction::Reverse => self.before[..at].iter().rfind(is_left),
@@ -47,11 +61,11 @@ impl StopChange<'_> {
 
     /// The stop closest to where another one was. New stops count as halfway after
     /// the one before them.
-    fn closest(&self, at: usize, direction: Direction) -> Number {
+    fn closest(&self, at: usize, direction: Direction) -> StopNumber {
         let position = |stop| self.before.iter().position(|other| other == stop);
         let first = self.after.iter().find_map(position);
         let mut previous = None;
-        let mut best: Option<(Number, f64, bool)> = None;
+        let mut best: Option<(StopNumber, f64, bool)> = None;
         for stop in self.after {
             let place = if let Some(place) = position(stop) {
                 previous = Some(place);
@@ -75,12 +89,13 @@ impl StopChange<'_> {
 
     /// Changes the rides after this one, and drops those that no longer make sense.
     /// `start` is where people get off now, if that has changed.
-    fn replan_transfers(&self, transfers: &mut Vec<Leg>, start: Option<Number>) {
+    fn replan_transfers(&self, transfers: &mut Vec<Leg>, start: Option<StopNumber>) {
         for at in 0..transfers.len() {
             let leg = &mut transfers[at];
             let boarding = self.lost(leg.line, leg.boarding);
             let alighting = self.lost(leg.line, leg.alighting);
             if boarding.is_none() && alighting.is_none() {
+                self.reorient(leg);
                 continue;
             }
             if let Some(lost) = boarding {
@@ -94,6 +109,7 @@ impl StopChange<'_> {
                 transfers.truncate(at);
                 return;
             }
+            self.reorient(leg);
         }
     }
 
@@ -123,6 +139,7 @@ impl StopChange<'_> {
         if let Some(exit) = exit {
             leg.alighting = exit;
         }
+        self.reorient(leg);
         self.replan_transfers(&mut cohort.transfers, exit);
         true
     }

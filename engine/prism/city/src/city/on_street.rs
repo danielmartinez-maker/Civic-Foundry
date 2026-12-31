@@ -1,5 +1,7 @@
 //! Where vehicles are on the map.
 
+use std::borrow::Cow;
+
 use prism_domain::compat::city_save::{SavedDuty, SavedResponderKind};
 use prism_domain::transit::TransitMode;
 
@@ -39,8 +41,8 @@ pub struct Ahead {
 
 /// A vehicle on the map.
 #[derive(Clone, Debug, PartialEq)]
-pub struct OnStreet {
-    pub name: String,
+pub struct OnStreet<'a> {
+    pub name: Cow<'a, str>,
     pub fleet: Fleet,
     /// In cells from the corner of the map.
     pub x: f64,
@@ -58,7 +60,7 @@ const EAST: (f64, f64) = (1.0, 0.0);
 
 impl City {
     /// All that move or work on the streets now.
-    pub fn on_street(&self) -> Vec<OnStreet> {
+    pub fn on_street(&self) -> Vec<OnStreet<'_>> {
         let mut all = self.cars();
         all.extend(self.service_vehicles());
         all.extend(self.transit_vehicles());
@@ -66,8 +68,8 @@ impl City {
         all
     }
 
-    fn cars(&self) -> Vec<OnStreet> {
-        let car = |car: CarView| {
+    fn cars<'a>(&'a self) -> Vec<OnStreet<'a>> {
+        let car = |car: CarView<'a>| {
             let share = if car.is_queued {
                 1.0
             } else {
@@ -75,7 +77,7 @@ impl City {
             };
             let (x, y) = self.along(car.way, share);
             OnStreet {
-                name: car.id.to_owned(),
+                name: car.id.into(),
                 fleet: Fleet::Private,
                 x,
                 y,
@@ -88,9 +90,9 @@ impl City {
     }
 
     /// Those that drive or work at a scene.
-    fn service_vehicles(&self) -> Vec<OnStreet> {
+    fn service_vehicles<'a>(&'a self) -> Vec<OnStreet<'a>> {
         let responders = self.field_services.responders().list().iter();
-        let view = |responder: &Responder| {
+        let view = |responder: &'a Responder| {
             let way = responder.street();
             let way = way.and_then(|cells| self.network.way_through(cells));
             let driven = way.filter(|_| responder.is_driving());
@@ -99,7 +101,7 @@ impl City {
                 None => self.place(responder.place()?)?,
             };
             Some(OnStreet {
-                name: responder.name.clone(),
+                name: (&*responder.name).into(),
                 fleet: Fleet::Service(responder.kind()?, responder.duty),
                 x,
                 y,
@@ -113,7 +115,7 @@ impl City {
     }
 
     /// Without the metro, which is under the ground.
-    fn transit_vehicles(&self) -> Vec<OnStreet> {
+    fn transit_vehicles(&self) -> Vec<OnStreet<'_>> {
         let mut all = Vec::new();
         for (&number, vehicle) in self.transit.vehicles() {
             let line = &self.transit.lines()[&vehicle.line];
@@ -148,7 +150,7 @@ impl City {
                 None => toward_next().unwrap_or(EAST),
             };
             all.push(OnStreet {
-                name: vehicle_id(number),
+                name: vehicle_id(number).into(),
                 fleet: Fleet::Transit {
                     mode: line.mode,
                     line: line_id(vehicle.line),
@@ -163,13 +165,15 @@ impl City {
         all
     }
 
-    fn freight(&self) -> Vec<OnStreet> {
+    fn freight(&self) -> Vec<OnStreet<'_>> {
         let view = |truck: &Truck| {
             let way = truck.way(&self.network)?;
             let progress = truck.progress as f64;
             let (x, y) = self.along(way, self.share(way, progress));
+            let name = truck_id(truck.number);
             Some(OnStreet {
-                name: truck_id(truck.number),
+                is_queued: self.junctions.holds(&name),
+                name: name.into(),
                 fleet: Fleet::Freight {
                     weight: truck.shipment.weight,
                     sender: save_partner(truck.shipment.from).1,
@@ -177,7 +181,6 @@ impl City {
                 x,
                 y,
                 heading: self.facing(way),
-                is_queued: false,
                 ahead: self.ahead(way, progress),
             })
         };

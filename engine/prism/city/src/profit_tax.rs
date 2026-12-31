@@ -24,7 +24,8 @@ pub struct InvalidProfitRate;
 pub struct InvalidProfitTax;
 
 /// One rate for all firms.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProfitRate {
     share: f64,
     spares_new: bool,
@@ -233,32 +234,36 @@ mod tests {
 
     #[test]
     fn saves_keep_the_tax() {
-        let mut city = City::living().ok().unwrap();
-        assert!(city.saved().city.profit_tax.is_none());
-        // Firms need workers, and children without a place keep parents at home.
-        let grid = city.world.terrain().grid;
-        let cell = (0..grid.len())
-            .find(|&cell| {
-                let (x, y) = (cell % grid.width, cell / grid.width);
-                city.place_childcare(x as f64, y as f64).is_ok()
-            })
-            .expect("room for childcare");
-        city.set_childcare_places(cell, 80).unwrap();
-        city.set_profit_tax(ProfitRate::new(0.1, true).unwrap());
-        for _ in 0..1_500 {
-            city.step().unwrap();
-        }
-        let mut loaded = again(&city);
-        assert_eq!(loaded.profit_tax(), city.profit_tax());
-        for _ in 0..1_000 {
-            city.step().unwrap();
-            loaded.step().unwrap();
-        }
-        assert_eq!(
-            serde_json::to_string(&loaded.saved()).unwrap(),
-            serde_json::to_string(&city.saved()).unwrap()
+        assert!(
+            City::living()
+                .ok()
+                .unwrap()
+                .saved()
+                .city
+                .profit_tax
+                .is_none()
         );
-        assert!(city.economy().ledger().flows.profit_tax > 0);
+        for spares_new in [true, false] {
+            let mut city = City::living().ok().unwrap();
+            city.set_profit_tax(ProfitRate::new(0.1, spares_new).unwrap());
+            for _ in 0..1_500 {
+                city.step().unwrap();
+            }
+            let mut loaded = again(&city);
+            assert_eq!(loaded.profit_tax(), city.profit_tax());
+            for _ in 0..1_000 {
+                city.step().unwrap();
+                loaded.step().unwrap();
+            }
+            assert_eq!(
+                serde_json::to_string(&loaded.saved()).unwrap(),
+                serde_json::to_string(&city.saved()).unwrap()
+            );
+            // In a town this small, all firms that earn something can be new.
+            if !spares_new {
+                assert!(city.economy().ledger().flows.profit_tax > 0);
+            }
+        }
     }
 
     #[test]

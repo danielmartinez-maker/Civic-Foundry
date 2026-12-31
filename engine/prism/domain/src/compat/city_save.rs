@@ -5,43 +5,92 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::buildings::{Building, SavedLotBuilding};
+use crate::advertising::SavedAdvertising;
+use crate::appeals::SavedAppeals;
+use crate::areas::SavedArea;
+use crate::attendance::SavedAttendance;
+use crate::buildings::{Building, SavedBuildingIdentity, SavedLotBuilding};
 use crate::cadastre::types::CadastralSnapshot;
 use crate::canonical::hash::JS_MAX_SAFE_INTEGER_U64;
 use crate::carbon::SavedCarbon;
+use crate::casualties::SavedCasualties;
 use crate::childcare::SavedChildcare;
+use crate::chronicle::SavedChronicle;
+use crate::community::SavedCommunity;
 use crate::compat::envelope::{DecodedP2AEnvelope, P2AMirror, decode_error};
 use crate::cooling_centers::SavedCoolingCenters;
+use crate::counselors::SavedCounselors;
+use crate::credit_history::SavedCreditHistory;
+use crate::culture::SavedCulture;
+use crate::deadlines::SavedDeadlines;
 use crate::difficulty::Difficulty;
 use crate::economy::{Employment, SavedAccounts, SavedEconomy, SavedUnemployment};
-use crate::elections::{SavedCampaign, SavedElection};
+use crate::elections::{SavedCampaign, SavedElection, SavedOpponent};
+use crate::emission_tax::SavedEmissionTax;
 use crate::error::P2AError;
+use crate::evictions::SavedEvictions;
+use crate::family_allowance::SavedFamilyAllowance;
+use crate::family_doctors::SavedFamilyDoctors;
 use crate::festivals::SavedFestivals;
 use crate::flood_barriers::SavedFloodBarriers;
 use crate::flood_insurance::SavedFloodInsurance;
 use crate::flu::SavedFlu;
+use crate::funerals::SavedFunerals;
 use crate::goals::SavedGoals;
 use crate::grants::SavedGrants;
+use crate::groundwater::SavedGroundwater;
+use crate::hearings::SavedHearings;
+use crate::heating::SavedHeating;
+use crate::heritage::SavedHeritage;
+use crate::home_prices::SavedHomePrices;
 use crate::hotels::SavedHotels;
 use crate::households::{SavedHouseholds, SavedHousing, SavedLifeCycle};
+use crate::inspections::SavedInspections;
 use crate::js_math::MAX_SAFE_INTEGER;
+use crate::justice::SavedJustice;
+use crate::leaving::SavedLeaving;
 use crate::libraries::SavedLibrary;
+use crate::long_illness::SavedLongIllness;
+use crate::minimum_wage::MinimumWage;
+use crate::mobility::SavedMobility;
+use crate::mods::ModFile;
+use crate::nearness::SavedNearness;
+use crate::nightlife::OpeningHours;
 use crate::obstructions::{SavedObstructions, SavedWear};
+use crate::oversight::SavedOversight;
 use crate::parking::SavedParking;
+use crate::pensions::SavedPensions;
+use crate::people::SavedResidents;
 use crate::petitions::SavedPetitions;
+use crate::press::SavedPress;
 use crate::profit_tax::SavedProfitTax;
+use crate::promises::SavedPromise;
 use crate::property::{
     SavedConstructionFinance, SavedDisplacements, SavedHomeMarket, SavedLandMarket, SavedMortgages,
     SavedPlanning, SavedProperty, SavedPropertyLedger,
 };
+use crate::protests::SavedProtests;
 use crate::public_homes::SavedPublicHomes;
+use crate::reached::SavedReached;
 use crate::reconstruction::SavedReconstruction;
 use crate::referendums::SavedReferendum;
 use crate::rent_assistance::SavedRentAssistance;
+use crate::rent_limit::SavedRentLimit;
+use crate::reputation::SavedReputations;
+use crate::rescue::SavedRescue;
+use crate::research::SavedResearch;
+use crate::reserve_fund::SavedReserveFund;
+use crate::reversals::SavedReversals;
+use crate::school_runs::SavedSchoolRun;
 use crate::sewage_charges::SavedSewageCharges;
 use crate::shelters::SavedShelter;
+use crate::soil::SavedSoil;
+use crate::specialties::SavedSpecialties;
 use crate::stadium::SavedStadium;
+use crate::step_free::SavedStepFree;
 use crate::storm_crews::SavedStormCrews;
+use crate::street_trees::SavedStreetTrees;
+use crate::subsidies::SavedSubsidies;
 use crate::tolls::SavedTolls;
 use crate::training::SavedTraining;
 use crate::transit::{
@@ -50,6 +99,7 @@ use crate::transit::{
 use crate::travel::{SavedChoices, SavedCrossing, SavedTravel, SavedTripGeneration};
 use crate::utility_condition::SavedUtilityCondition;
 use crate::water_charges::SavedWaterCharges;
+use crate::wealth::SavedWealthYear;
 use crate::world::types::{LegacyTerrainSnapshot, WorldFoundationSnapshot};
 
 /// Game version that each numbered save must carry, starting at V9.
@@ -85,7 +135,9 @@ const OLDEST_NUMBERED_VERSION: usize = 9;
 /// The game that writes `SAVE_FORMAT`.
 pub const GAME_VERSION: &str = "0.35.0";
 /// The format of saves. `docs/SAVE_FORMAT.md` says when it may go up.
-pub const SAVE_FORMAT: u32 = 1;
+pub const SAVE_FORMAT: u32 = 2;
+/// The first format that saves `residents` as persons, and not how many there are.
+const FIRST_WITH_PERSONS: u32 = 2;
 /// First numbered version that saves `transportation3R`.
 const FIRST_WITH_JUNCTIONS: u32 = 10;
 /// First numbered version that saves `curbRegulationOverrides`.
@@ -146,6 +198,11 @@ impl SaveMarker {
     fn is_before(self, version: u32) -> bool {
         matches!(self, Self::SaveVersion(own) if own < version)
     }
+
+    /// Whether everyone has a name. Before, saves only counted people.
+    fn has_persons(self) -> bool {
+        matches!(self, Self::SaveFormat(own) if own >= FIRST_WITH_PERSONS)
+    }
 }
 
 /// Keeps "absent" apart from `null`, which is an invalid marker.
@@ -192,12 +249,17 @@ pub struct SavedCity {
     pub development_policy: Option<SavedPolicy>,
     #[serde(default)]
     pub development_market: Option<SavedDevelopmentMarket>,
-    pub population: f64,
-    #[serde(default)]
+    /// Everyone who lives in the city, since format 2. Before, there were only the four
+    /// fields that follow, and `unemployment_duration`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub residents: Option<SavedResidents>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub population: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub housing_state: Option<SavedHousing>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub households: Option<SavedHouseholds>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub household_life_cycle: Option<SavedLifeCycle>,
     pub world: WorldFoundationSnapshot,
     pub urban_fabric: CadastralSnapshot,
@@ -217,6 +279,9 @@ pub struct SavedCity {
     pub transportation_3r: Option<Transportation>,
     pub zoning: Cells<SavedZonedCell>,
     pub buildings: Items<SavedLotBuilding>,
+    /// Absent in saves from before buildings had identities, and if there never was one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub building_identity: Option<SavedBuildingIdentity>,
     pub utilities: SavedFacilities,
     /// Absent if there are no parks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -246,9 +311,122 @@ pub struct SavedCity {
         skip_serializing_if = "std::ops::Not::not"
     )]
     pub is_saving_water: bool,
+    /// Whether factories have to filter what they emit. Absent if not.
+    #[serde(
+        default,
+        rename = "factoryFilters",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub has_factory_filters: bool,
+    /// Absent if firms can pay what they want.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_wage: Option<MinimumWage>,
     /// Absent if crews never stood by in storms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storm_crews: Option<SavedStormCrews>,
+    /// Absent as long as nobody says anything about any district.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reputations: Option<SavedReputations>,
+    /// Absent if the city never promised pensions to its staff.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pensions: Option<SavedPensions>,
+    /// Absent if the city is known for no trade and promotes none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub specialties: Option<SavedSpecialties>,
+    /// Absent if firms ask for nothing and remember no answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appeals: Option<SavedAppeals>,
+    /// Absent if nobody left because of stress in the last year, and nobody is about to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaving: Option<SavedLeaving>,
+    /// Absent if the city pays no counselors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counselors: Option<SavedCounselors>,
+    /// Absent if nothing worth telling has happened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chronicle: Option<SavedChronicle>,
+    /// Absent if the city holds no hearings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hearings: Option<SavedHearings>,
+    /// Absent if the college never did any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub research: Option<SavedResearch>,
+    /// Whether the city holds a market each winter. Absent if not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub winter_market: bool,
+    /// Whether parks have light at night. Absent if not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub park_lights: bool,
+    /// Absent if the city pays for none and has no traditions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub culture: Option<SavedCulture>,
+    /// Absent as long as the city had no bills.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit_history: Option<SavedCreditHistory>,
+    /// Absent if nobody has heard of the city through advertising, and there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub advertising: Option<SavedAdvertising>,
+    /// Absent if nobody measured yet how near everything is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nearness: Option<SavedNearness>,
+    /// Absent if nobody has traveled since this is kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reached: Option<SavedReached>,
+    /// Absent if the city has no deadlines for permits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadlines: Option<SavedDeadlines>,
+    /// Absent if families get nothing for their children.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family_allowance: Option<SavedFamilyAllowance>,
+    /// Absent if the ground water is full and nobody pumps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub groundwater: Option<SavedGroundwater>,
+    /// Absent if the city has no ramps and lifts and builds none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_free: Option<SavedStepFree>,
+    /// Absent if there are no groups of neighbors and the city helps none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub community: Option<SavedCommunity>,
+    /// Absent if nobody has a family doctor and the city pays none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family_doctors: Option<SavedFamilyDoctors>,
+    /// Absent if voters wait for nothing that the mayor promised.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub promise: Option<SavedPromise>,
+    /// Where sewage made the ground dirty. Absent if all of it is clean.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub soil: Option<SavedSoil>,
+    /// Absent if there are no trees along streets and the city plants none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub street_trees: Option<SavedStreetTrees>,
+    /// Absent if the city sets no money aside.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reserve_fund: Option<SavedReserveFund>,
+    /// Until when shops and bars may be open. Absent if it is as usual.
+    #[serde(default, skip_serializing_if = "OpeningHours::is_usual")]
+    pub opening_hours: OpeningHours,
+    /// The tick in which the mayor let a board set the prices of water and sewage. Absent
+    /// if the mayor sets them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub utility_board: Option<u64>,
+    /// Absent as long as all rules are as in a new city.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reversals: Option<SavedReversals>,
+    /// Absent as long as factories pay nothing for dirty air.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emission_tax: Option<SavedEmissionTax>,
+    /// Absent as long as the city pays nothing to firms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subsidies: Option<SavedSubsidies>,
+    /// Absent before the first month with pupils ends, and without free meals.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attendance: Option<SavedAttendance>,
+    /// Absent as long as everyone who is caught gets away with a warning.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub justice: Option<SavedJustice>,
+    /// Absent before the first month ends, and without check-ups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub long_illness: Option<SavedLongIllness>,
     /// Absent if nobody is ill or immune, and nobody is vaccinated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flu: Option<SavedFlu>,
@@ -261,6 +439,18 @@ pub struct SavedCity {
     /// Absent if nobody asks for anything or remembers a petition.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub petitions: Option<SavedPetitions>,
+    /// Absent if nobody is angry, marches or remembers a march.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protests: Option<SavedProtests>,
+    /// Absent if no disaster hurt anybody or started a fire yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub casualties: Option<SavedCasualties>,
+    /// Absent if there never was fraud or anybody who looked for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oversight: Option<SavedOversight>,
+    /// Absent if there never were inspectors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inspections: Option<SavedInspections>,
     /// Absent if there never was one and none is planned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub festivals: Option<SavedFestivals>,
@@ -282,33 +472,82 @@ pub struct SavedCity {
     /// Absent if no flood left anything and the city plans nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reconstruction: Option<SavedReconstruction>,
+    /// Absent if owners cannot evict anyone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evictions: Option<SavedEvictions>,
+    /// The last years, the oldest first. Absent before the first ended.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wealth: Vec<SavedWealthYear>,
+    /// Absent before the first household moved to another income group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mobility: Option<SavedMobility>,
     /// Absent if firms pay no tax on profits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profit_tax: Option<SavedProfitTax>,
     /// Absent if the city does not help with rents.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rent_assistance: Option<SavedRentAssistance>,
+    /// Absent if owners can ask for what the market pays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rent_limit: Option<SavedRentLimit>,
+    /// Absent if no building is protected and the city owes nothing for that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heritage: Option<SavedHeritage>,
+    /// Absent if the city paid all of its last bills, owes the region nothing and always paid
+    /// its bonds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rescue: Option<SavedRescue>,
+    /// Absent if there was no newspaper yet and the city does not publish its books.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub press: Option<SavedPress>,
     /// Absent if the city has no homes and no rent is on its way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_homes: Option<SavedPublicHomes>,
     /// Absent if there are no libraries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub libraries: Option<Vec<SavedLibrary>>,
+    /// Absent if there are no heating plants and no cold buildings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heating: Option<SavedHeating>,
     /// Absent if there are no shelters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shelters: Option<Vec<SavedShelter>>,
     /// Absent if there are no childcare centers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub childcare: Option<Vec<SavedChildcare>>,
+    /// Absent if players drew no areas with rules of their own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub areas: Vec<SavedArea>,
+    /// Absent if the city has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mods: Vec<ModFile>,
+    /// Absent if there are no cemeteries and nobody died in the last month.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub funerals: Option<SavedFunerals>,
+    /// Absent until schools are measured for the first time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub school_runs: Option<Vec<SavedSchoolRun>>,
+    /// Absent in saves from before homes kept their prices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_prices: Option<SavedHomePrices>,
     /// Absent if all power stations and water plants are as good as new.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub utility_condition: Option<Vec<SavedUtilityCondition>>,
     /// Absent if there never was one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub elections: Option<Vec<SavedElection>>,
+    /// Adoption tick of the prospective two-term charter. Absent under the original rules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charter_adopted: Option<u64>,
     /// Absent unless the mayor campaigns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub campaign: Option<SavedCampaign>,
+    /// Absent unless somebody stands against the mayor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opponent: Option<SavedOpponent>,
+    /// Absent unless an opponent won the last election.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub council_leader: Option<SavedOpponent>,
     /// Absent unless the mayor asked voters since the last election.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub referendums: Option<Vec<SavedReferendum>>,
@@ -327,7 +566,7 @@ pub struct SavedCity {
     pub economy_domain: SavedEconomy,
     #[serde(default)]
     pub firm_accounts: Option<SavedAccounts>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unemployment_duration: Option<SavedUnemployment>,
     pub trip_generation: SavedTripGeneration,
     #[serde(default)]
@@ -505,10 +744,15 @@ pub struct SavedBudget {
 
 /// Coordinates are not checked against the map here.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SavedZonedCell {
     pub x: f64,
     pub y: f64,
     pub zone: SavedZoneKind,
+    /// Whether apartments can be built in a zone for homes, or homes above shops in a zone
+    /// for those. Never for factories.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_dense: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -527,6 +771,22 @@ pub struct SavedUtility {
     pub kind: SavedUtilityKind,
     pub x: f64,
     pub y: f64,
+    /// Absent for gas, and for what is no power station.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<SavedSource>,
+    /// How much power a battery at a wind park or solar park has stored. Absent without
+    /// one. The number is not checked here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub battery: Option<f64>,
+}
+
+/// What a power station runs on.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SavedSource {
+    Gas,
+    Wind,
+    Sun,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -570,6 +830,9 @@ pub struct SavedService {
     pub department: SavedDepartment,
     pub x: f64,
     pub y: f64,
+    /// How many vehicles it has, if that is not the usual number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vehicles: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -580,6 +843,7 @@ pub enum SavedServiceKind {
     Clinic,
     Hospital,
     ElementarySchool,
+    HighSchool,
     Landfill,
     RecyclingCenter,
 }
@@ -756,6 +1020,13 @@ pub struct Supplied {
     pub water: f64,
 }
 
+impl Supplied {
+    /// The share of what it lacks more.
+    pub fn least(&self) -> f64 {
+        f64::min(self.power, self.water)
+    }
+}
+
 /// One value for the buildings of each zone.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct ByZone {
@@ -835,6 +1106,23 @@ pub struct Settlement {
     /// What the region paid for low emissions. Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub climate_revenue: f64,
+    /// Fines of owners who did not repair their buildings. Absent if there were none.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub fine_revenue: f64,
+    /// What factories paid for dirty air. Absent if it was nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub emission_revenue: f64,
+    /// Pensions that the budget paid and what it set aside for them, a part of the
+    /// operating cost. Absent if it was nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub pension_cost: f64,
+    /// By how much a promise of pensions made the operating cost lower. Absent if it was
+    /// nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub saved_wages: f64,
+    /// What an official took, a part of the operating cost. Absent if it was nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub unexplained_cost: f64,
     /// What the city paid the region for high emissions, a part of the operating cost.
     /// Absent if it was nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
@@ -1464,24 +1752,68 @@ pub struct ImportedCity {
     pub private_car_left_turn_bans: Vec<String>,
     pub zones: Vec<SavedZonedCell>,
     pub lot_buildings: Vec<SavedLotBuilding>,
+    pub building_identity: Option<SavedBuildingIdentity>,
     pub buildings: Vec<Building>,
     pub utilities: SavedUtilities,
     pub parks: Vec<SavedPark>,
     pub hotels: Option<SavedHotels>,
     pub bonds: Vec<SavedBond>,
     pub elections: Vec<SavedElection>,
+    pub charter_adopted: Option<u64>,
     pub campaign: Option<SavedCampaign>,
+    pub opponent: Option<SavedOpponent>,
+    pub council_leader: Option<SavedOpponent>,
     pub referendums: Vec<SavedReferendum>,
     pub water_charges: Option<SavedWaterCharges>,
     pub sewage_charges: Option<SavedSewageCharges>,
     pub cooling_centers: Option<SavedCoolingCenters>,
     pub difficulty: Difficulty,
     pub is_saving_water: bool,
+    pub has_factory_filters: bool,
+    pub minimum_wage: Option<MinimumWage>,
     pub storm_crews: Option<SavedStormCrews>,
     pub flu: Option<SavedFlu>,
+    pub reputations: Option<SavedReputations>,
+    pub pensions: Option<SavedPensions>,
+    pub specialties: Option<SavedSpecialties>,
+    pub appeals: Option<SavedAppeals>,
+    pub leaving: Option<SavedLeaving>,
+    pub counselors: Option<SavedCounselors>,
+    pub chronicle: Option<SavedChronicle>,
+    pub hearings: Option<SavedHearings>,
+    pub research: Option<SavedResearch>,
+    pub winter_market: bool,
+    pub park_lights: bool,
+    pub culture: Option<SavedCulture>,
+    pub credit_history: Option<SavedCreditHistory>,
+    pub advertising: Option<SavedAdvertising>,
+    pub nearness: Option<SavedNearness>,
+    pub reached: Option<SavedReached>,
+    pub deadlines: Option<SavedDeadlines>,
+    pub family_allowance: Option<SavedFamilyAllowance>,
+    pub groundwater: Option<SavedGroundwater>,
+    pub step_free: Option<SavedStepFree>,
+    pub community: Option<SavedCommunity>,
+    pub family_doctors: Option<SavedFamilyDoctors>,
+    pub promise: Option<SavedPromise>,
+    pub soil: Option<SavedSoil>,
+    pub street_trees: Option<SavedStreetTrees>,
+    pub reserve_fund: Option<SavedReserveFund>,
+    pub opening_hours: OpeningHours,
+    pub utility_board: Option<u64>,
+    pub reversals: Option<SavedReversals>,
+    pub emission_tax: Option<SavedEmissionTax>,
+    pub subsidies: Option<SavedSubsidies>,
+    pub attendance: Option<SavedAttendance>,
+    pub justice: Option<SavedJustice>,
+    pub long_illness: Option<SavedLongIllness>,
     pub goals: Option<SavedGoals>,
     pub grants: Option<SavedGrants>,
     pub petitions: Option<SavedPetitions>,
+    pub protests: Option<SavedProtests>,
+    pub casualties: Option<SavedCasualties>,
+    pub inspections: Option<SavedInspections>,
+    pub oversight: Option<SavedOversight>,
     pub festivals: Option<SavedFestivals>,
     pub stadium: Option<SavedStadium>,
     pub training: Option<SavedTraining>,
@@ -1489,12 +1821,25 @@ pub struct ImportedCity {
     pub flood_barriers: Option<SavedFloodBarriers>,
     pub flood_insurance: Option<SavedFloodInsurance>,
     pub reconstruction: Option<SavedReconstruction>,
+    pub evictions: Option<SavedEvictions>,
+    pub wealth: Vec<SavedWealthYear>,
+    pub mobility: Option<SavedMobility>,
     pub profit_tax: Option<SavedProfitTax>,
     pub rent_assistance: Option<SavedRentAssistance>,
+    pub rent_limit: Option<SavedRentLimit>,
+    pub heritage: Option<SavedHeritage>,
+    pub rescue: Option<SavedRescue>,
+    pub press: Option<SavedPress>,
     pub public_homes: Option<SavedPublicHomes>,
     pub libraries: Vec<SavedLibrary>,
+    pub heating: Option<SavedHeating>,
     pub shelters: Vec<SavedShelter>,
     pub childcare: Vec<SavedChildcare>,
+    pub areas: Vec<SavedArea>,
+    pub mods: Vec<ModFile>,
+    pub funerals: Option<SavedFunerals>,
+    pub school_runs: Option<Vec<SavedSchoolRun>>,
+    pub home_prices: Option<SavedHomePrices>,
     pub services: SavedServices,
     /// How well services reached buildings, by name, when that was last measured.
     /// Both by building, from when they were last measured.
@@ -1541,16 +1886,24 @@ pub struct ImportedCity {
 pub struct SavedBusinesses {
     pub economy: SavedEconomy,
     pub accounts: Option<SavedAccounts>,
-    pub unemployment: Option<SavedUnemployment>,
 }
 
-/// Residents, and where and how they live. Older saves lack some of it.
+/// Residents, and where and how they live.
 #[derive(Clone, Debug, PartialEq)]
-pub struct SavedPeople {
+pub enum SavedPeople {
+    Persons(SavedResidents),
+    /// Saves from before format 2 only know how many there are.
+    Counts(SavedCounts),
+}
+
+/// How many residents there are, and where and how they live. Older saves lack some of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SavedCounts {
     pub population: f64,
     pub housing: Option<SavedHousing>,
     pub households: Option<SavedHouseholds>,
     pub life_cycle: Option<SavedLifeCycle>,
+    pub unemployment: Option<SavedUnemployment>,
 }
 
 /// The ground and who owns it.
@@ -1713,17 +2066,14 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         )?,
         has_construction_debts: !marker.is_before(FIRST_WITH_CONSTRUCTION_DEBTS),
     };
-    let people = SavedPeople {
+    let counts = OldCounts {
         population: save.population,
         housing: save.housing_state,
-        households: since(marker, FIRST_WITH_HOUSEHOLDS, "households", save.households)?,
-        life_cycle: since(
-            marker,
-            FIRST_WITH_LIFE_CYCLE,
-            "householdLifeCycle",
-            save.household_life_cycle,
-        )?,
+        households: save.households,
+        life_cycle: save.household_life_cycle,
+        unemployment: save.unemployment_duration,
     };
+    let people = read_people(marker, save.residents, counts)?;
     let businesses = SavedBusinesses {
         economy: save.economy_domain,
         accounts: since(
@@ -1731,12 +2081,6 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
             FIRST_WITH_ACCOUNTS,
             "firmAccounts",
             save.firm_accounts,
-        )?,
-        unemployment: since(
-            marker,
-            FIRST_WITH_UNEMPLOYMENT,
-            "unemploymentDuration",
-            save.unemployment_duration,
         )?,
     };
     let finances = SavedFinances {
@@ -1768,37 +2112,94 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         private_car_left_turn_bans,
         zones: save.zoning.cells,
         lot_buildings: save.buildings.items,
+        building_identity: save.building_identity,
         buildings: save.buildings_v2,
         utilities,
         parks: save.parks.unwrap_or_default(),
         hotels: save.hotels,
         bonds: save.bonds.unwrap_or_default(),
         elections: save.elections.unwrap_or_default(),
+        charter_adopted: save.charter_adopted,
         campaign: save.campaign,
+        opponent: save.opponent,
+        council_leader: save.council_leader,
         referendums: save.referendums.unwrap_or_default(),
         carbon: save.carbon,
         flood_barriers: save.flood_barriers,
         flood_insurance: save.flood_insurance,
         reconstruction: save.reconstruction,
+        evictions: save.evictions,
+        wealth: save.wealth,
+        mobility: save.mobility,
         profit_tax: save.profit_tax,
         rent_assistance: save.rent_assistance,
+        rent_limit: save.rent_limit,
+        heritage: save.heritage,
+        rescue: save.rescue,
+        press: save.press,
         public_homes: save.public_homes,
         water_charges: save.water_charges,
         sewage_charges: save.sewage_charges,
         cooling_centers: save.cooling_centers,
         difficulty: save.difficulty,
         is_saving_water: save.is_saving_water,
+        has_factory_filters: save.has_factory_filters,
+        minimum_wage: save.minimum_wage,
         storm_crews: save.storm_crews,
         flu: save.flu,
+        reputations: save.reputations,
+        pensions: save.pensions,
+        specialties: save.specialties,
+        appeals: save.appeals,
+        leaving: save.leaving,
+        counselors: save.counselors,
+        chronicle: save.chronicle,
+        hearings: save.hearings,
+        research: save.research,
+        winter_market: save.winter_market,
+        park_lights: save.park_lights,
+        culture: save.culture,
+        credit_history: save.credit_history,
+        advertising: save.advertising,
+        nearness: save.nearness,
+        reached: save.reached,
+        deadlines: save.deadlines,
+        family_allowance: save.family_allowance,
+        groundwater: save.groundwater,
+        step_free: save.step_free,
+        community: save.community,
+        family_doctors: save.family_doctors,
+        promise: save.promise,
+        soil: save.soil,
+        street_trees: save.street_trees,
+        reserve_fund: save.reserve_fund,
+        opening_hours: save.opening_hours,
+        utility_board: save.utility_board,
+        reversals: save.reversals,
+        emission_tax: save.emission_tax,
+        subsidies: save.subsidies,
+        attendance: save.attendance,
+        justice: save.justice,
+        long_illness: save.long_illness,
         goals: save.goals,
         grants: save.grants,
         petitions: save.petitions,
+        protests: save.protests,
+        casualties: save.casualties,
+        inspections: save.inspections,
+        oversight: save.oversight,
         festivals: save.festivals,
         stadium: save.stadium,
         training: save.training,
         libraries: save.libraries.unwrap_or_default(),
+        heating: save.heating,
         shelters: save.shelters.unwrap_or_default(),
         childcare: save.childcare.unwrap_or_default(),
+        areas: save.areas,
+        mods: save.mods,
+        funerals: save.funerals,
+        school_runs: save.school_runs,
+        home_prices: save.home_prices,
         services,
         needs: save.service_cached.demand.per_building,
         access: save.service_cached.access_by_building,
@@ -1846,6 +2247,68 @@ fn since<T>(
     })
 }
 
+/// The fields that count people, which saves have until format 1.
+struct OldCounts {
+    population: Option<f64>,
+    housing: Option<SavedHousing>,
+    households: Option<SavedHouseholds>,
+    life_cycle: Option<SavedLifeCycle>,
+    unemployment: Option<SavedUnemployment>,
+}
+
+/// No save says twice who lives in the city.
+fn read_people(
+    marker: SaveMarker,
+    residents: Option<SavedResidents>,
+    counts: OldCounts,
+) -> Result<SavedPeople, P2AError> {
+    let error = |message: &str| {
+        Err(P2AError::Decode {
+            message: message.into(),
+        })
+    };
+    if marker.has_persons() {
+        let has_counts = counts.population.is_some()
+            || counts.housing.is_some()
+            || counts.households.is_some()
+            || counts.life_cycle.is_some()
+            || counts.unemployment.is_some();
+        return match residents {
+            _ if has_counts => error("both residents and how many there are"),
+            Some(residents) => Ok(SavedPeople::Persons(residents)),
+            None => error("missing residents"),
+        };
+    }
+    if residents.is_some() {
+        return error("residents in a save from before format 2");
+    }
+    let Some(population) = counts.population else {
+        return error("missing population");
+    };
+    Ok(SavedPeople::Counts(SavedCounts {
+        population,
+        housing: counts.housing,
+        households: since(
+            marker,
+            FIRST_WITH_HOUSEHOLDS,
+            "households",
+            counts.households,
+        )?,
+        life_cycle: since(
+            marker,
+            FIRST_WITH_LIFE_CYCLE,
+            "householdLifeCycle",
+            counts.life_cycle,
+        )?,
+        unemployment: since(
+            marker,
+            FIRST_WITH_UNEMPLOYMENT,
+            "unemploymentDuration",
+            counts.unemployment,
+        )?,
+    }))
+}
+
 fn read_transportation(
     marker: SaveMarker,
     saved: Option<Transportation>,
@@ -1889,7 +2352,7 @@ fn read_earthworks(
     })
 }
 
-/// Accepts the current format, and the versions that came before formats.
+/// Accepts the current format and the one before, and the versions that came before formats.
 fn read_marker(header: SaveHeader) -> Result<SaveMarker, P2AError> {
     let Some(format) = header.save_format else {
         return read_numbered_marker(header.save_version, header.game_version);
@@ -1900,6 +2363,7 @@ fn read_marker(header: SaveHeader) -> Result<SaveMarker, P2AError> {
         });
     }
     match format.as_u64() {
+        Some(1) => Ok(SaveMarker::SaveFormat(1)),
         Some(found) if found == u64::from(SAVE_FORMAT) => Ok(SaveMarker::SaveFormat(SAVE_FORMAT)),
         Some(found @ 1..=JS_MAX_SAFE_INTEGER_U64) => Err(P2AError::UnsupportedSaveFormat { found }),
         _ => Err(P2AError::InvalidSaveMarkers {

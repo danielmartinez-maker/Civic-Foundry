@@ -1,5 +1,7 @@
 //! Residents, their homes and their households, as the game saves them.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// How much people earn, in the order the game goes through them.
@@ -60,6 +62,9 @@ pub struct SavedUnplaced {
     pub displaced: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub displaced_from_building_id: Option<String>,
+    /// Whether they did not pay their rent there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub evicted: bool,
 }
 
 /// Residents who ever did this, each time they did.
@@ -83,6 +88,17 @@ pub struct SavedHouseholds {
     pub formed_households: f64,
     /// -1 before the first time.
     pub last_settled_tick: i64,
+    /// What those have who lost their home because of their rent, by how much they earn.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub evicted: BTreeMap<Band, SavedEvicted>,
+}
+
+/// People who lost their home because of their rent. Money is in cents for each of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SavedEvicted {
+    pub people: f64,
+    pub savings: f64,
+    pub debt: f64,
 }
 
 /// Households of one kind in a building. Money is in cents for each household.

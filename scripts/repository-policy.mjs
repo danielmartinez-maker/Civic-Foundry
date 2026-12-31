@@ -24,6 +24,19 @@ const forbiddenTrackedPrefixes = [
 ];
 
 const forbiddenTrackedSegments = ["/__pycache__/", "/.pytest_cache/"];
+// Documents about the game as it is now. Others tell of older versions, too.
+const currentDocuments = new Set([
+  "AGENTS.md",
+  "CLAUDE.md",
+  "CONTRIBUTING.md",
+  "README.md",
+  "docs/ARCHITECTURE.md",
+  "docs/ENGINEERING_STANDARDS.md",
+  "docs/PERFORMANCE_BUDGETS.md",
+  "docs/SIMULATION.md",
+  "docs/TESTING.md",
+  "docs/TEST_MATRIX.md",
+]);
 const allowedTrackedPaths = new Set(["test-artifacts/cpp-parity/.gitkeep"]);
 const binaryExtensions = new Set([
   ".bin",
@@ -144,7 +157,7 @@ export function inspectSaveAllocationPolicy(
       typeof entry.pin !== "string" ||
       !/^[1-9]\d{4}$/u.test(entry.pin) ||
       typeof entry.branch !== "string" ||
-      !/^(?:feature|fix|docs|chore)\/\S+$/u.test(entry.branch) ||
+      !/^(?:feature|fix|docs|chore|claude|cursor)\/\S+$/u.test(entry.branch) ||
       !["reserved", "landed", "released"].includes(entry.state) ||
       typeof entry.reason !== "string" ||
       entry.reason.trim().length === 0
@@ -271,6 +284,27 @@ export function inspectSourcePolicy(display, source) {
 }
 
 /** What saves say about themselves, from the constants of the Rust game. */
+/**
+ * What a document says about code that is not there: names of types that no source has, and
+ * files that do not exist. `words` are all words of the sources, and `paths` all tracked files.
+ */
+export function inspectDocumentPolicy(display, document, words, paths) {
+  const failures = [];
+  for (const [, code] of document.matchAll(/`([^`\n]+)`/gu)) {
+    const [name] = code.split("::");
+    if (/^[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+$/u.test(name) && !words.has(name)) {
+      failures.push(`${display} names ${name}, which no source has`);
+    }
+    const isFile = /^[\w./-]+\/[\w.-]+\.(?:rs|ts|mjs|js|py|json|md)$/u.test(
+      code,
+    );
+    if (isFile && !paths.some((it) => it === code || it.endsWith(`/${code}`))) {
+      failures.push(`${display} names ${code}, which does not exist`);
+    }
+  }
+  return failures;
+}
+
 export function readSaveEnvelope(source) {
   const [, format] =
     /^pub const SAVE_FORMAT: u32 = (\d+);$/mu.exec(source) ?? [];
@@ -312,16 +346,25 @@ export async function runRepositoryPolicy() {
     ),
   );
 
-  for (const display of await collectTrackedFiles()) {
+  const paths = await collectTrackedFiles();
+  const words = new Set();
+  for (const display of paths) {
     failures.push(...inspectRepositoryPathPolicy(display));
 
     const metadata = await stat(join(root, display));
     if (!metadata.isFile()) continue;
     failures.push(...inspectRepositoryFilePolicy(display, metadata.size));
-    if (/\.m?js$/u.test(display)) {
+    if (/\.(?:rs|m?js|cjs|py)$/u.test(display)) {
       const source = await readFile(join(root, display), "utf8");
-      failures.push(...inspectSourcePolicy(display, source));
+      for (const word of source.match(/\w+/gu) ?? []) words.add(word);
+      if (/\.m?js$/u.test(display)) {
+        failures.push(...inspectSourcePolicy(display, source));
+      }
     }
+  }
+  for (const display of paths.filter((it) => currentDocuments.has(it))) {
+    const document = await readFile(join(root, display), "utf8");
+    failures.push(...inspectDocumentPolicy(display, document, words, paths));
   }
 
   if (failures.length > 0) {

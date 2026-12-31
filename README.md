@@ -10,6 +10,10 @@ Choose **Start tutorial** to explore the starter roads with time paused. Each le
 
 Choose **Play starter city** to explore on your own. **Menu** pauses play and lets you restart the tutorial in your current city. Changes made in the tutorial are real. **Save** replaces the previous local save, and **Load saved city** restores it in place of unsaved work.
 
+Inspect an occupied private building to review its property assessment. Worn buildings can qualify for a one-bill reduction. See [Property assessment appeals](docs/REA04_ASSESSMENT_APPEALS.md).
+
+Before opening an older city, go to **Menu → Saved cities → Back up stored quicksave** to keep the original file. See [Saves as files](docs/GAM01_SAVE_FILES.md).
+
 ### Settle Mountain Valley
 
 Choose **Play Mountain Valley** at launch for an empty valley below a ridge that rises about 800 m above it. One road leads in from the south and crosses the river on a bridge. Build more with the road tools: where a road crosses water it is a bridge, at ten times the price of a road on easy ground. See [Road bridges](docs/BLD06_ROAD_BRIDGES.md). The flat land lies along both banks. You start paused with the same funds as in the starter city.
@@ -22,7 +26,7 @@ In any city, open **City** and look under **On the streets**. Choose cars, walki
 
 ### After your first neighborhood
 
-From **Menu** or the **Transit** panel, choose **Plan a bus route**. The guide counts existing surface stops and follows the selected bus line. Place two stops beside roads, connect them, then set a fleet limit and enable service. Stop construction spends city funds. Resume time to see vehicles and ridership.
+From **Menu** or the **Transit** panel, choose **Plan a bus route**. The guide counts existing surface stops and follows the selected bus line. Place two stops beside roads, connect them, then set a fleet limit and enable service. Metro lines also need tunnels, which **Dig tunnels** in the same panel builds. Stop construction spends city funds. Resume time to see vehicles and ridership.
 
 From **Menu** or **Budget**, choose **Try a tax comparison**. Edit a draft rate and select **Compare rates** to see the effect on currently occupied properties. **Reset draft** discards the proposal. Only **Apply all rates** commits the draft. The separate **Tax rates** fields change policy directly.
 
@@ -48,7 +52,7 @@ Click an intersection with the Roundabout tool (U) to build one for $2,500. All 
 
 ## Water charges
 
-Set a price for water in the Budget panel. Residents and businesses pay for what their meter shows, and the city gets the money each month. See [Water charges](docs/UTL09_WATER_CHARGES.md). The same panel can charge for the sewage that plants collect; see [Sewage charges](docs/UTL09_SEWAGE_CHARGES.md).
+Set a price for water in the Budget panel. Residents and businesses pay for what their meter shows, and the city gets the money each month. See [Water charges](docs/UTL09_WATER_CHARGES.md). The same panel can charge for the sewage that plants collect; see [Sewage charges](docs/UTL09_SEWAGE_CHARGES.md). For both, firms can pay half or twice the price of homes.
 
 ## Breakdowns
 
@@ -58,7 +62,9 @@ Power stations and water plants wear down and can break down. Click one to see i
 
 The City panel shows how many residents approve of the city, in each district and overall, and what bothers them most. The map has a layer for it under Housing. See [Public opinion](docs/POL01_PUBLIC_OPINION.md).
 
-Every 24 months, adults vote for or against the mayor. After a defeat, the council allows no higher taxes and no new bonds until the next election. See [Elections](docs/POL02_ELECTIONS.md). You can ask voters to allow one or the other. See [Referendums](docs/POL05_REFERENDUMS.md). In the six months before, you can pay for a campaign about one topic, which then counts twice when people vote. See [Election campaigns](docs/POL03_CAMPAIGNS.md).
+Every 24 months, adults vote for or against the mayor. After a defeat, the council allows no higher taxes and no new bonds until the next election. See [Elections](docs/POL02_ELECTIONS.md). You can ask voters to allow one or the other. See [Referendums](docs/POL05_REFERENDUMS.md). In the six months before, you can pay for a campaign about one topic, which then counts twice when people vote. See [Election campaigns](docs/POL03_CAMPAIGNS.md). Somebody stands against you with what residents find worst, and leads the council if you lose. See [Opponents](docs/POL02_OPPONENTS.md).
+
+In the City panel, you can adopt a permanent [two-term mayoral charter](docs/POL07_TERM_LIMITS.md). A second-term mayor cannot spend city funds on a personal campaign. Residents choose a successor, and the city remains playable.
 
 ## Heat waves
 
@@ -76,9 +82,11 @@ In some autumns and winters, a storm breaks worn power stations and water plants
 
 In some springs, rivers and lakes rise and low ground beside them goes under water. That closes streets, stops power stations and water plants, and wears down buildings. Players hear of it before, see on the map what is at risk, and can build higher up, raise the ground or pay for barriers. See [Floods](docs/RSK01_FLOODS.md).
 
+While the city repairs disaster damage, inspect one building to approve or withdraw a [site change order](docs/BLD04_SITE_CHANGE_ORDERS.md) without strengthening the whole city.
+
 ## Flu
 
-In some winters, the flu spreads between homes, workplaces and schools. The sick need care and cannot work. Clinics and hospitals can vaccinate people. See [Flu](docs/HLT03_FLU.md).
+In some winters, the flu spreads between homes, workplaces and schools. The sick need care and cannot work. Clinics and hospitals can vaccinate people, and the city can close schools or have people work at home. See [Flu](docs/HLT03_FLU.md).
 
 ## City news
 
@@ -86,67 +94,139 @@ The News panel lists all problems there are now, since when, and takes players t
 
 ## Goals
 
-The City panel has ten goals, from a village of 250 residents to a popular mayor. They measure what the city really does, and give no money. See [Goals](docs/GAM01_GOALS.md).
+The City panel has ten goals, from a village of 250 residents to a popular mayor. They measure what the city really does. For goals that take a year you can choose a reward, and you can get your tools step by step instead of all at once. See [Goals](docs/GAM01_GOALS.md) and [Policy areas, and tools step by step](docs/GAM02_POLICY_AREAS.md).
+
+## Mods
+
+A mod is a file with new buildings, goods, trades and rules for policy areas. Add one in the City panel, where you can also download an example. Saves contain their mods. See [Mods](docs/MOD07_MODS.md).
 
 ## Crossing priority
 
-Private cars now yield at junctions reserved by walking and cycling trips. Inspect an intersection to see when priority is active. Save V30 keeps scheduled crossings through reloads. Older cities start with an empty schedule.
+Private cars now yield at junctions reserved by walking and cycling trips. Inspect an intersection to see when priority is active. Saves keep them.
 
 ## Current runtime
 
-The current accepted runtime is progressive rather than a clean-slate rewrite:
+The game is written in Rust, in `engine/prism/`, and runs as WebAssembly in a browser or in the Electron app for Windows:
 
 ```text
-Electron desktop host
-  → GameApp
-    → SimulationCore facade
-      → SimulationKernel
-      → WorldFoundation
-      → CadastralGraph
-      → Urban Fabric systems
-      → transitional gameplay domains
-    → GpuWorldRenderer
-      → WebGL 2
+Browser or Electron
+  → web      the page, its panels, WebGL 2, and WebGPU for the 3D view
+    → game   tools, texts and what the map shows
+      → city     the simulation: ticks, and the edits of players
+        → world      ground, water and climate
+          → domain   saves, parcels and mathematics
 ```
 
-Current milestone status:
+What is there now, besides land, zones, streets, transit, services, utilities and freight:
 
-- Phase 0A — deterministic kernel foundation: **Implemented**
-- 1R — World Foundation 2.0: **Implemented**
-- 2R — Urban Fabric 2.0: **Implemented**
-- Desktop GPU runtime: **Implemented**
-- 3R — Transportation Engine 2.0: **Implemented; acceptance review pending** (lanes, turn movements, intersection control, per-junction signal timing, per-segment curb regulation, dynamic routing, generalized cost, explicit priced parking inventory, crashes, Save V10)
-- 4R — Civic Institutions: **Facility operations implemented** (staffing drawn from the labor pool, building and fleet condition, maintenance budgets, crewed vehicles, an emergency dispatch chain with triage, scene time and unit recovery, hospitals with bed intake and wait times, school classrooms and class sizes, linked waste logistics with finite landfills and recycling residue, Save V11); acceptance review pending. [Capital renewal](docs/CIV02_CAPITAL_RENEWAL.md) lets you inspect a worn civic facility, compare the price and operating impact, and fund a building overhaul or fleet replacement.
 - Municipal finance: **bonds** — the city borrows for 2, 5 or 10 years at a rate that follows its finances, and pays back each month or early. See [Municipal bonds](docs/GOV02_BONDS.md).
+- Municipal finance: **lower rates for old bonds** — a city that lenders trust more can lower the rate of a bond for a fee. See [Lower rates for old bonds](docs/GOV02_REFINANCING.md).
+- Municipal finance: **cities without money** — a city that cannot pay its bills for months gets help from the region, which then sets the lowest taxes, or refuses to pay its bonds. See [Cities without money](docs/GOV06_RESCUE.md).
 - Regional money: **grants** — the region offers money for what the city lacks. Half comes at once and half when it is done, or the city pays the first half back. See [Grants](docs/GOV03_GRANTS.md).
 - Public space: **first parks** — pocket parks, playgrounds and sports courts with upkeep, a walking distance and limited room, which make homes nearby worth more. See [Parks](docs/PUB01_PARKS.md).
-- Tourism: **first hotels** — visitors drive in from outside the city if there is enough to see and streets and utilities work, stay in hotels, spend money in shops and pay room tax. See [Hotels and visitors](docs/TOU01_HOTELS.md).
+- Tourism: **first hotels** — visitors drive in from outside the city if there is enough to see and streets and utilities work, stay in hotels, spend money in shops and pay a room tax that players set. See [Hotels and visitors](docs/TOU01_HOTELS.md).
 - Events: **festivals** — hold a festival in a park for a date and a ticket price that you choose. Residents and guests of hotels travel there and buy tickets, and hotels fill up before it. See [Festivals in parks](docs/TOU03_FESTIVALS.md).
 - Sports: **a stadium** — build one, set the ticket price and see its club play every four months. More fans come if it wins, they fill the streets on their way, and a crowd helps the club. See [The stadium](docs/TOU02_STADIUM.md).
 - Education: **a college** — build one and choose what it teaches and for how many. Workers travel there every two months, graduates can do better jobs, and firms that lack staff get more done with them. See [The college](docs/EDU02_COLLEGE.md).
 - Politics: **petitions** — residents of a district ask for what they miss, such as parks or safety. Promise it in time or decline: they remember it in the next election. See [Petitions](docs/POL04_PETITIONS.md).
 - Reading: **text size and contrast** — make texts and panels up to 150% as large, or make them stand out more. See [Text size and contrast](docs/UX05_READABLE_PANELS.md).
 - Leisure: **public libraries** — build them near homes and choose how long each is open. Residents travel to the nearest one, and homes are better to live in the more of them find a way and a place. See [Public libraries](docs/LIF01_LIBRARIES.md).
+- Politics: **protests** — a district that is against you for months, or to which you broke a promise, marches and closes a street. Talk, wait or send the police: they remember it in the next election. See [Protests](docs/POL05_PROTESTS.md).
+- Politics: **city hall** — officials can take money of the city. Auditors or newspapers find out, and the mayor admits or denies it. See [Fraud, scandals and oversight](docs/POL06_OVERSIGHT.md).
+- Health: **long-term illness** — dirty air, stress and age make people ill for long. Doctors nearby and check-ups help. See [Long-term illness](docs/HLT02_LONG_ILLNESS.md).
+- Law: **justice** — choose between a warning, prison, and work and training for those whom the police catch. See [Justice](docs/LAW05_JUSTICE.md).
+- Schools: **attendance** — poverty, stress and flu keep pupils at home, and free meals bring them back. See [Going to school](docs/EDU01_ATTENDANCE.md).
 - Politics: **referendums** — after a lost election, ask voters to allow higher taxes or new bonds. They look at the city, at the services they miss and at how much you ask for.
+- Politics: **newspapers** — two papers write about the city each month. Voters care more about what they read, and reporters look for what you kept secret. See [Newspapers](docs/MED01_NEWSPAPERS.md).
+- People: **stress** — expensive homes, debts, missing work and loud streets weigh on households; parks and libraries help. See [Household stress](docs/SOC04_STRESS.md).
+- Land: **compensation** — tearing down a private building costs what it is worth, and help with moving. See [Compensation](docs/LAW03_COMPENSATION.md).
 - Saves: **cities as files** — download a city or a save slot, and open the file in this browser or on another computer.
 - Environment: **carbon footprint** — see what power stations and driving emit, buy clean power, and join a climate agreement that pays or charges the city. See [Carbon policies](docs/ENV06_CARBON_POLICIES.md).
-- Controls: **playing with the keyboard** — every tool works without a mouse, and `?` lists all keys. See [Playing with the keyboard](docs/UX03_KEYBOARD.md).
+- Environment: **wind and solar parks** — rebuild power stations for wind or sun, which emit nothing but depend on the weather, and add batteries for calm and dark times. See [Wind and solar parks](docs/ENV06_WIND_SUN.md).
+- Controls: **playing with the keyboard** — every tool works without a mouse. Press `?` to see or change shortcuts; your choices stay with this browser. See [Playing with the keyboard](docs/UX03_KEYBOARD.md).
 - Risks: **floods** — rivers and lakes rise in some springs, a map layer shows what goes under water, and barriers hold some of it back. See [Floods](docs/RSK01_FLOODS.md).
+- Environment: **air pollution** — factories, gas stations, traffic and waste make the air dirty, the wind carries it, and trees clean it. Dirty air makes people ill and land cheaper, and factories can be made to use filters. See [Air pollution](docs/ENV02_AIR.md).
+- Risks: **earthquakes** — now and then the ground shakes without a warning, damages buildings, breaks stations and leaves rubble on streets. Crews can make old buildings safer before. See [Earthquakes](docs/RSK01_EARTHQUAKES.md).
+- Risks: **people who are hurt** — earthquakes, storms and floods hurt people, and earthquakes start fires, all at once and while streets are blocked. Safer buildings protect the people in them. See [People hurt by disasters](docs/RSK01_PEOPLE_HURT.md).
 - Risks: **flood insurance** — pay a monthly premium, and insurers repair what floods damage. Barriers make it cheaper. See [Flood insurance](docs/RSK03_FLOOD_INSURANCE.md).
-- Risks: **rebuilding** — crews of the city repair what a flood damaged and nobody insured, homes or firms first, and can make it stronger. The region helps after a bad flood. See [Rebuilding after floods](docs/RSK04_RECONSTRUCTION.md).
+- Risks: **building code** — new buildings can be required to withstand floods and earthquakes better, but they cost more to build. See [Building code](docs/RSK03_BUILDING_CODE.md).
+- Risks: **rebuilding** — crews of the city repair what a flood or an earthquake damaged and nobody insured, homes or firms first, and can make it stronger. The region helps after a bad disaster. See [Rebuilding after disasters](docs/RSK04_RECONSTRUCTION.md).
 - Economy: **shops that can live from their sales** — shops ask more than they pay for goods, and goods in stock no longer count as a loss, so more firms last. See [Profits of firms](docs/SIMULATION.md#profits-of-firms).
 - Economy: **profit tax** — take a share of what firms earn, and spare new ones if you like. Firms that pay are weaker, and fewer start. See [Profit tax](docs/ECO04_PROFIT_TAX.md).
+- Economy: **subsidies for firms** — pay a part of the wages of shops, warehouses, factories or all firms, so that fewer close and more open. See [Subsidies](docs/ECO04_SUBSIDIES.md).
+- Environment: **a tax on emissions** — factories pay for dirty air, or buy filters by themselves if that is cheaper. See [A tax on emissions](docs/ENV02_EMISSION_TAX.md).
+- Politics: **mayors who change their mind** — who brings in a rule and takes it back within a year loses votes. See [Mayors who change their mind](docs/POL08_REVERSALS.md).
+- Budget: **pensions of city staff** — a promise makes running the city cheaper now, and it costs money for many years. See [Pensions of city staff](docs/GOV04_PENSIONS.md).
+- Districts: **their names** — good schools, parks and safe streets give a district a good name over the years, and homes there cost more. See [The name of a district](docs/IDN02_REPUTATION.md).
+- Economy: **clusters** — factories and warehouses of one trade that are near each other make more, and draw others of their trade. See [Clusters of firms](docs/IDN01_CLUSTERS.md).
+- Economy: **what a city is known for** — trades with many workers get better over the years, and players can promote one. See [What a city is known for](docs/IDN04_SPECIALTIES.md).
+- Politics: **petitions of firms** — firms ask for lower taxes or enough power, and founders remember the answer. See [Petitions of firms](docs/POL04_FIRMS.md).
+- People: **leaving because of stress** — where most households are under stress for long, some leave the city. See [Household stress](docs/SOC04_STRESS.md).
+- Health: **counselors** — the city can pay counselors in clinics, who help people under stress. See [Counselors](docs/HLT05_COUNSELORS.md).
+- History: **a chronicle** — the city writes down its sizes, elections, disasters and first public buildings, and how each year ended. See [Chronicle](docs/HIS04_CHRONICLE.md).
+- Law: **public hearings** — the city can ask neighbors before others build, which takes longer but keeps people calm. See [Public hearings](docs/LAW01_HEARINGS.md).
+- Education: **research at the college** — the city can pay researchers, and over the years factories make more. See [Research](docs/EDU03_RESEARCH.md).
+- Visitors: **seasons and a winter market** — more visitors come in summer, and a market draws some in winter. See [Seasons](docs/TOU04_SEASONS.md).
+- Culture: **traditions of districts** — with money for clubs and choirs, districts build traditions that help people under stress and draw visitors. See [Culture](docs/LIF02_CULTURE.md).
+- Budget: **credit history** — lenders remember for years whether the city paid its bills. A good rating makes new bonds cheaper. See [Credit history](docs/GOV05_CREDIT_HISTORY.md).
+- Health: **early warning of the flu** — a laboratory finds the flu earlier, so that schools close and clinics vaccinate in time. See [Early warning](docs/HLT06_EARLY_WARNING.md).
+- Land: **near jobs and people** — lots in the middle of things are worth more and can be built up more densely. See [Nearness](docs/URB06_NEARNESS.md).
+- Zones: **apartments** — a zone for homes of up to eight stories, which can also go over houses. See [Apartments](docs/URB06_APARTMENTS.md).
+- Land: **services and supplies by place** — homes, shops and factories depend on the services, power and water that they get themselves, and not on an average of the city. See [Services and supplies by place](docs/URB06_LOCAL_CONDITIONS.md).
+- Land: **abandoned buildings** — owners give up what nobody used for years, and somebody takes it over once it is cheap and in demand. See [Abandoned buildings](docs/URB06_ABANDONED.md).
+- Power: **lines along the streets** — lines carry only so much, services and homes come before shops and factories, and the game says why a building is dark. See [Power lines](docs/UTL11_POWER_LINES.md).
+- Heat: **heating plants** — buildings need heat in winter, old walls let more out, and blackouts make people cold. See [Heating](docs/UTL11_HEATING.md).
+- Transport: **journeys to real places** — people travel to their own workplace, school and nearby shops, choose among ways that suit them, and each car needs a parking place. See [Journeys to real places](docs/TRN08_JOURNEYS.md).
+- Transport: **full streets and tunnels** — full streets hold others back, trucks queue like cars, metro lines need tunnels, and lines and stops can be removed. See [Full streets, tunnels and lines that end](docs/TRN08_STREETS.md).
+- Transport: **access by place** — journeys count where they begin and end, people walk to stops, and nobody waits for a bus forever. See [How good journeys are, place by place](docs/TRN08_ACCESS.md).
+- Services: **capacity that runs out** — a clinic, station or school helps only as many as it can, and players choose how many vehicles it has. See [Services that run out](docs/CIV06_SHARED_CAPACITY.md).
+- Education: **high schools** — children from 14 to 17 need a seat of their own, and finish school more often with one nearby. See [High schools](docs/CIV06_HIGH_SCHOOLS.md).
+- Services: **cemeteries and crematoriums** — hearses fetch those who died. Who waits too long makes the people of that building ill. See [Cemeteries and hearses](docs/CIV06_FUNERALS.md).
+- Economy: **prices and wages that move** — what is scarce gets dearer, wages rise where workers lack, and every cent that households pay is a cent that someone gets. See [Prices, wages and the money of households](docs/ECO08_PRICES.md).
+- Economy: **offices and shared customers** — offices need people with good schooling, shops share the customers there are, and demand follows the jobs that are missing. See [Offices, customers and jobs that are missing](docs/ECO08_OFFICES.md).
+- Zones: **homes above shops** — a mixed-use zone for buildings where people live above a shop or an office. See [Homes above shops](docs/ECO08_MIXED_USE.md).
+- Zones: **policy areas** — draw areas with taxes, budgets for services, building sizes and traffic rules of their own. See [Policy areas](docs/GAM02_POLICY_AREAS.md).
+- Water: **pipes, sewers and dirty ground** — pipes carry only so much, and sewage that overflows makes the ground dirty and runs into rivers. See [Pipes, sewers and dirty ground](docs/UTL11_PIPES.md).
+- Land: **noise, neighbors and sales nearby** — loud streets and abandoned buildings make land cheaper, and it follows what people paid for homes. See [Noise, neighbors and sales nearby](docs/URB06_SURROUNDINGS.md).
+- Visitors: **advertising for the city** — people outside hear what the city is known for, and more of them come. See [Advertising](docs/IDN03_ADVERTISING.md).
+- Region: **bargaining over grants** — ask for more money and do more for it, or take more time and get less. See [Bargaining](docs/POL07_BARGAINING.md).
+- Visitors: **crowds** — too many guests for the size of the city bother those who live near hotels, and the city can limit the rooms. See [Crowds](docs/TOU05_CROWDS.md).
+- Building: **deadlines for permits** — the city decides about private projects in half of the time and pays extra staff. See [Deadlines](docs/LAW06_DEADLINES.md).
+- Work: **skilled newcomers** — if jobs stay open for want of skills, the city can help people who have them to move in. See [Skilled newcomers](docs/EDU04_RECRUITING.md).
+- Work: **apprentices** — the city can pay firms that teach a trade to people without skills. See [Apprentices](docs/ECO05_APPRENTICES.md).
+- Water: **ground water** — deep wells give water plants more water, also in droughts, until the ground is empty. See [Ground water](docs/ENV03_GROUNDWATER.md).
+- Residents: **ramps and lifts** — the city builds them for years, so that more people get to work. See [Ramps and lifts](docs/SOC03_STEP_FREE.md).
+- Residents: **groups of neighbors** — the city helps them with rooms and staff, and money and debts weigh less on their members. See [Groups of neighbors](docs/SOC06_COMMUNITY.md).
+- Schools: **school buses** — they halve the way to school, so that schools far from home teach better. See [School buses](docs/EDU06_SCHOOL_BUSES.md).
+- Health: **family doctors** — they treat many patients themselves, so that clinics have more room. See [Family doctors](docs/HLT01_FAMILY_DOCTORS.md).
+- Elections: **promises** — the mayor promises to improve something, which wins votes now and costs more later if it is not kept. See [Promises](docs/POL08_PROMISES.md).
+- Streets: **trees along streets** — they grow for years, clean the air and give shade. See [Trees along streets](docs/PUB01_STREET_TREES.md).
+- Region: **bad times** — in some years shops, hotels and exporters sell less, and players know it before. See [Bad times in the region](docs/REG05_SLUMPS.md).
+- Money: a **reserve fund** — the city sets money aside, which pays bills in bad months. See [Reserve fund](docs/FIN02_RESERVE_FUND.md).
+- Health: **medicines** — the city pays for them, so that more of the ill can work. See [Medicines](docs/HLT04_MEDICINES.md).
+- Leisure: **opening hours** — shops and bars can stay open late, with more visitors, noise and crime. See [Opening hours](docs/LIF01_OPENING_HOURS.md).
+- Region: **scarce goods** — in some years one kind of goods from the region costs more for some months. See [Scarce goods](docs/ECO07_SHORTAGES.md).
+- Climate: **a warmer climate** — each year the region gets a little warmer, and extreme weather comes more often. See [A warmer climate](docs/ENV07_WARMING.md).
+- Region: **taxes of other towns** — people and firms compare your taxes with those of towns nearby. See [Taxes of other towns](docs/REG04_NEIGHBORS.md).
+- Institutions: **a board for water prices** — experts set the prices of water and sewage, so that they cover the costs and no more. See [A board for water prices](docs/INS01_UTILITY_BOARD.md).
+- Education: **tuition fees** — students pay for a part of the college, and fewer of them come. See [Tuition fees](docs/EDU02_TUITION.md).
+- Residents: **family allowance** — families get money for each child, which lifts some of them out of poverty. See [Family allowance](docs/SOC01_FAMILY_ALLOWANCE.md).
+- Parks: **lights in parks** — they cost money each month and make homes near parks safer. See [Lights in parks](docs/PUB01_PARK_LIGHTS.md).
 - Housing: **rent assistance** — help renters with low incomes, who then keep more money and can choose better homes. The country pays most of it. See [Rent assistance](docs/SOC05_RENT_ASSISTANCE.md).
+- Housing: **rent limit** — choose how much private owners may raise rents in a year. They repair and build less for it. See [Limits on rents](docs/SOC05_RENT_LIMIT.md).
+- Housing: **minimum wage** — make firms pay people with low incomes more. Fewer are poor, but weak firms close sooner. See [Minimum wages](docs/SOC01_MINIMUM_WAGE.md).
+- Buildings: **heritage** — protect old buildings from being replaced. The city pays for a part of their repairs. See [Heritage](docs/LAW04_HERITAGE.md).
+- Law: **inspections** — inspectors look at private buildings and make owners repair those that are run down, or pay a fine. See [Inspections of buildings](docs/LAW04_INSPECTIONS.md).
+- Housing: **evictions** — see who is behind with the rent, and choose when owners can evict them. See [Rent arrears and evictions](docs/REA02_EVICTIONS.md).
+- People: **social mobility** — work, good schools and a college let households rise to higher incomes; missing work and debts let them fall. See [Social mobility](docs/SOC04_MOBILITY.md).
+- Housing: **incomes and poverty** — see who is poor and where, how unequal incomes and savings are, and what would help. See [Incomes, savings and poverty](docs/SOC01_POVERTY.md).
 - Housing: **shelters** — people who lost their home stay in the city while they have a bed, and move into the next home that they can have. See [Shelters](docs/SOC02_SHELTERS.md).
-- Housing: **childcare** — children without a place keep a parent from looking for work. See [Childcare](docs/HOU04_CHILDCARE.md).
+- Housing: **childcare** — children have a place, or a parent stays home and does not look for work. See [Childcare](docs/HOU04_CHILDCARE.md).
+- People: **households** — everyone is a person with an age, schooling, health and a job at one firm, in a household with its own money and home. See [People and households](docs/PER05_PEOPLE.md).
+- Insight: **why** — the Inspector says step by step what makes land worth what it is, and where the money of each household goes. See [Invariants and explanations](docs/ANA07_INVARIANTS.md).
 - Housing: **city homes** — the city builds homes on free lots for people with low incomes, at a rent that they can afford. Those without a home come first. See [City homes](docs/SOC05_PUBLIC_HOMES.md).
-- 5R — Mobility & Transit: **in progress**. Depots and an owned vehicle fleet are implemented, with bus depots, rail yards, maintenance bays and a contract operator. Timetabled runs are implemented too: they depart late when no unit is free, lateness carries between runs, and headway holding counters bunching. Save V12 is in place. Each trip is split by the income bands housed at its origin, by car access and into a reduced-mobility share, and each slice picks the cheapest of car, transit, walking and cycling, so trip weight is conserved. Full vehicles leave riders on the platform without losing them. Fleet vehicles accept FIFO transfers until their existing dwell ends, including same-tick connections regardless of vehicle ID. Inspect a stop to see which doors are still open, or choose another stop to estimate the route, wait, fare and transfers. Line and depot inspections show booked slots, the overdue queue and why a run cannot dispatch right now. The Transit dock's read-only Operations board reports each line's fleet (in service, ready, maintenance and condition), dispatched/missed/failed runs, on-time share, bunching, boardings, fare revenue against operating cost, waiting passengers at its busiest stops and a plain-language health hint, plus a network net and worst-line summary; it only reads authoritative state. Taxi, trolleybus, tram, rail and ferry services remain to be built.
-- 6R — Economy 2.0: **in progress**. The 16-sector catalog with input-output recipes is in place, and city firms map onto the sectors their goods flows support. Firms keep cash, debt and a profit-and-loss statement, posted as double-entry transfers to a ledger that always balances. Insolvent firms close. Save V13 is in place. Workers are matched to jobs by skill, occupation and commuting range. Founders pick sectors that match the local market and workforce, firms expand and contract, and buyers choose suppliers by delivered cost over congested roads. The Economy drawer [projects spoilage](docs/ECO03_STOCK_SPOILAGE.md) on consumer goods still on retail and wholesale shelves.
-- 7R — Real Estate Capitalism: **implemented, awaiting acceptance review**. Every parcel holder is a registered owner of one of six kinds. Property sales post to a balanced ledger with transfer tax and lender financing. Residential buildings hold weighted units, each in exactly one occupancy state. Landlords post rents that respond to vacancy, households pay rent into the ledger, and homes sell at negotiated prices that feed a price index built from comparable sales. Home buyers take mortgages underwritten on income, savings, debt service and loan-to-value, and repay them monthly. Every development award needs a contractor with free crews and a lender whose loan-to-cost, coverage and exposure limits it meets, and carries a full pro forma; construction booms raise costs and add the same delay to the finance and occupancy schedules for new awards. The finance dashboard shows both dates and the later equity release; [existing in-flight dates stay fixed](docs/REA01_CONSTRUCTION_SCHEDULE.md). Every project is permitted first, through concept, a zoning check or variance hearing, planning review and permit. Replacing an occupied home needs room elsewhere for every displaced household, affordable rentals for protected lower-income renters and no net loss of homes; developers pay relocation aid and buy owners out. The Housing dock's Real estate & construction finance dashboard shows projects by build stage, lender exposure against limits, contractor crew use against the 60% boom threshold, delay ticks and construction debt, the mortgage book, the price index and comparables, the permit pipeline and developer cash and debt from the property ledger. The head envelope written by `serializeCore` (see the block below) carries its save layers, and 7R awaits its acceptance review.
-- 8 — Households & People: **in progress**. Residents live in weighted households of seven types, each with members by age, education and activity, cars, savings and debt. Households follow the housing system's placements exactly and settle income, living and housing costs every month. Each month people come of age, retire and leave home, and births and deaths change the population in whole people. Household composition also drives travel demand — workers commute, seniors travel less and own fewer cars, families generate escort and school-run trips — derived from the registry with the legacy band averages (55/85/95% car ownership, 6% reduced mobility) preserved exactly at the legacy household mix, and no new saved state. Individual people are likewise materialized deterministically from the household cohorts as a derived read-model (dense `person:N` sequences conserving the population exactly by citywide largest-remainder apportionment, exact ages from `birthTick`, hash-drawn sex/education/status/names, unplaced residents included, shown in the Inspector's residents list and person card) with the household registry remaining the only authority and no new saved state. The head envelope below carries Save V21's life cycle and persists each construction project's posted draw and interest balances in the developer's separate construction debt account — untouched by sale and rent repayment — so ledger postings survive save and load exactly once. The Housing dock's Households & People dashboard shows population and unplaced residents, households by type with their income-band mix and average size, age, education and activity structure, savings and debt, and cumulative life events since founding.
-- 9 — Metropolitan Infrastructure Networks: **in progress**. 9.1 water supply is implemented (Save V26): each water facility produces its catalogue capacity into bounded storage every 10 ticks, road-component zones receive pro-rata delivery apportioned in exact integer units, and storage levels persist in the save. 9.2 wastewater is implemented (Save V27): 80% of delivered water returns as wastewater, collected treatment-first into each water facility's bounded pending queue, treated at catalogue capacity and discharged, conserving integer units exactly; untreated excess is reported for Phase 10 and affects no ratio in 9.2. Power and landfill keep the legacy lumped model; stormwater, electricity and telecommunications slices remain design only.
 
-New cities are saved in format 1 (`SAVE_FORMAT` in `engine/prism/domain/src/compat/city_save.rs`). V1 to V34 saves still load. The number rises only under [these rules](docs/SAVE_FORMAT.md#when-the-save-format-may-go-up).
+New cities are saved in format 2 (`SAVE_FORMAT` in `engine/prism/domain/src/compat/city_save.rs`). Format 1 and V9 to V34 saves still load; V1 to V8 do not. The number rises only under [these rules](docs/SAVE_FORMAT.md#when-the-save-format-may-go-up).
 
 Civic facility inspectors distinguish resident employees from regional recruits. Resident civic employees share the workforce with private firms, so the employment summary counts them once; facility staffing adjusts when the resident workforce contracts. The household dashboard's aggregate graduation flow responds to school enrollment, access and quality. See [Civic employment](docs/CIV01_CIVIC_EMPLOYMENT.md).
 
@@ -154,49 +234,13 @@ Inspect a parcel to estimate a walking and transit journey to another parcel's r
 
 Inspect a transit stop to see its low-gradient street connections or estimate a journey using only those approaches, the same street-to-stop restriction applied to reduced-mobility travelers. See [Low-gradient transit approaches](docs/MOB05_ACCESSIBLE_APPROACHES.md).
 
-Stack-specific designs, plans, and feature branches do not become current authority until their acceptance and migration gates pass.
+A design or a plan says what is intended. Only the code and its tests say what is there.
 
-## Authority map
+## Architecture
 
-Civic Foundry uses one authoritative owner per fact.
+Each piece of state has one owner, and only two things change a city: the systems of a tick, in a fixed order, and the edits of players. The same city with the same edits has the same future on every machine. [Architecture](docs/ARCHITECTURE.md) has the owner and the document of everything in the game, and [Simulation](docs/SIMULATION.md) tells how the parts work on each other. The C++ in `cpp/` is not a part of the game.
 
-- `WorldFoundation` is the sole physical/geographic authority for terrain, geography, hydrology, and related physical-world state.
-- `CadastralGraph` is the canonical legal-land authority for parcels, topology, frontage/access, easements, ownership identity, and lineage.
-- `LotSystem` is a derived compatibility facade for inherited cell-based consumers; it is not a second land authority.
-- Canonical Urban Fabric building state is represented by `BuildingV2`; inherited building records remain only where compatibility still requires them.
-- Save V11 is a carried layer in the current save format: Save V10 state (Urban Fabric plus the `transportation3R` authority) plus the `civicInstitutions` authority (staff, building condition and fleet condition per facility).
-- `CivicInstitutionSystem` owns facility staffing, condition and fleet readiness for the live core; service capacity, vehicles in service and dispatch turnaround derive from it. The frozen V7 oracle keeps funding-only services.
-- `Transportation3RRuntime` owns routing, intersection control, parking and road incidents for the live core; the frozen V7 oracle keeps legacy transportation.
-- `WaterSupplySystem` owns per-facility water storage and the conserved integer supply pass for the live core (Phase 9.1, Save V26); `UtilitySystem` still owns facility placement, and the frozen V7 oracle keeps the legacy lumped utility model.
-- `WastewaterSystem` owns per-facility wastewater pending queues and the conserved integer collection/treatment pass for the live core (Phase 9.2, Save V27), consuming only 9.1 delivered volumes after the `water-supply` pass in the same tick; it writes nothing into `utilitySnapshot`, and untreated discharge is a Phase 10 input with no 9.2 effect on any ratio.
-- Current transportation, transit, economy, housing, services, utilities, tax, and treasury systems remain playable through compatibility seams where their deeper 2.0 replacements have not yet earned authority.
-- `GpuWorldRenderer` is presentation-only. It reads authoritative state and cannot manufacture simulation outcomes or save facts.
-- Electron owns window/application hosting, not simulation state.
-- The game is written in Rust, in `engine/prism/`. See [Prism in Rust](docs/PRISM_RUST.md). The C++ mirror in `cpp/` re-encodes and hashes snapshots; the game does not load it.
-
-See `docs/ARCHITECTURE.md`, `docs/SAVE_FORMAT.md`, and the current roadmap/contributor documentation for the complete ownership model.
-
-## Implemented foundations
-
-### World Foundation 2.0
-
-The accepted 1R foundation includes deterministic physical geography, irregular administrative geometry, engineering terrain/soils, namespaced RNG streams, hydrology/drainage, flood simulation, spatial indexing, terrain-aware costs, compatibility projection, and Save V8 migration support.
-
-### Urban Fabric 2.0
-
-The accepted 2R foundation includes canonical cadastral parcels/topology, dimensional parcel zoning, buildable envelopes, mixed-use `BuildingV2`, lifecycle/condition, development economics and property state, parcel split/assembly/right-of-way/easement mutation, cross-domain cadastral transactions, diagnostics, and Save V9.
-
-### Desktop GPU runtime
-
-The production `GameApp` world path uses WebGL 2 and the existing isometric camera contract. Electron hosts the same local `dist/` application used by browser development. Node integration is disabled in the renderer context, context isolation and sandboxing are enabled, and unexpected navigation/window creation is denied.
-
-Legacy Canvas2D presentation sources can remain as migration references where active stacks still depend on their semantics, but they are not the production world-rendering authority.
-
-## Transitional gameplay baseline
-
-The preserved playable layer currently includes treasury/taxation, roads and pathfinding, traffic, transit, firms/freight, housing/relocation, utilities, public services, incidents, municipal budgets, and related compatibility systems.
-
-These systems must remain playable until their replacements pass parity, determinism, persistence, performance, and player-facing acceptance gates. Repository cleanup must not remove a compatibility seam merely because a future replacement exists.
+## Playing
 
 ### Zoning a block
 
@@ -214,7 +258,7 @@ A new city can be easy, normal or hard, or a sandbox in which money does not run
 
 ### Undo and redo
 
-Undo, or Ctrl+Z, takes the city back to just before the last edit on the map, one edit after another. Time that has passed since goes back too. Redo, or Ctrl+Y, does an edit again that was undone. See [Undo](docs/UX02_UNDO.md).
+Undo, or Ctrl+Z, takes the city back to just before the last edit on the map or choice in a panel, such as a tax or a bond, one after another. Time that has passed since goes back too. Redo, or Ctrl+Y, does an edit again that was undone. See [Undo](docs/UX02_UNDO.md).
 
 ### Save slots
 
@@ -300,9 +344,11 @@ The permanent suite/command/platform ownership map is `docs/TEST_MATRIX.md`.
 
 ## Build and run
 
-`npm run build` compiles the Rust game to WebAssembly in `dist/` and generates deterministic atlases. `npm run dev` serves the compiled browser build on port 5173. `npm run desktop` performs a production build and launches the local build inside the hardened Electron desktop host.
+`npm run build` compiles the Rust game to WebAssembly in `dist/` and generates deterministic atlases. `npm run dev` serves the compiled browser build on port 5173, with the two headers that let ticks run on a thread of their own. Other servers must send them too, or big cities hold up the picture: see [ADR 0007](docs/adr/0007-background-ticks.md). `npm run desktop` performs a production build and launches the local build inside the hardened Electron desktop host.
 
 ### Windows x64 app
+
+If game files fail to load or the game window crashes, the error dialog shows the game and Electron versions, platform, processor architecture and failure category. Choose **Copy report and close** to paste those details into a support request. Close or Escape leaves your clipboard alone. Nothing is sent automatically.
 
 `npm run desktop:dist` (after `npm run build`) packages the game as a 64-bit Windows installer and a portable executable in `release/`; `npm run desktop:dir` produces the unpacked app only. `npm run test:desktop:smoke` launches the desktop host in smoke mode and fails unless the game loads without renderer errors; pass a packaged `CivicFoundry.exe` path to smoke-test a build. The `Desktop Windows x64` workflow builds, smoke-tests and uploads both executables on every pull request and push to `main`. See ADR 0003.
 
@@ -338,3 +384,5 @@ The target `main` protection settings are documented in `docs/repository/MAIN_BR
 ## Roadmap
 
 The [canonical product specification and delivery roadmap](docs/MASTER_SPEC_AND_ROADMAP.md) defines scope, work packages, dependencies, acceptance gates and the mandatory five-digit agent claim register. Use the [agent implementation prompt](docs/AGENT_IMPLEMENTATION_PROMPT.md) to select and deliver a bounded slice. Current runtime claims must be verified against source and fresh evidence; design targets are not implementation claims.
+
+**Freight receiving windows:** In **Economy**, choose when firms accept deliveries. A truck arriving outside the selected half of a 50-tick cycle holds its load and fleet slot; the firm only receives and pays for the shipment after it opens. Gateway exports keep moving.

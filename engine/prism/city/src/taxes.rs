@@ -18,6 +18,8 @@ pub enum TaxRefusal {
     Rate,
     /// The council allows none above those of the day when the mayor was defeated.
     Council,
+    /// The region allows none below those that it set, while the city owes it money.
+    Region,
 }
 
 impl From<InvalidRate> for TaxRefusal {
@@ -60,36 +62,61 @@ impl Taxes {
         &self.rates
     }
 
-    /// What these buildings would pay now and with other rates. `None` if a rate is invalid.
+    /// What these buildings would pay now and with other rates, each times the factor of its
+    /// area. `None` if a rate is invalid.
     pub fn compare<'a>(
         &self,
-        buildings: impl Iterator<Item = &'a Definition> + Clone,
+        buildings: impl Iterator<Item = (&'a Definition, f64)> + Clone,
+        draft: ByZone,
+    ) -> Option<Comparison> {
+        self.compare_assessed(
+            buildings.map(|(building, factor)| (building.zone, building.tax_base, factor)),
+            draft,
+        )
+    }
+
+    /// Assess only actual occupied taxable lots, after any individual appeal.
+    pub(crate) fn compare_assessed(
+        &self,
+        buildings: impl Iterator<Item = (ZoneKind, f64, f64)> + Clone,
         draft: ByZone,
     ) -> Option<Comparison> {
         let draft = Self::new(draft).ok()?;
         let mut bases = [Base::default(); 3];
-        for building in buildings.clone() {
-            let base = &mut bases[building.zone as usize - 1];
+        for (zone, value, _) in buildings.clone() {
+            let base = &mut bases[zone as usize - 1];
             base.buildings += 1;
-            base.value += building.tax_base;
+            base.value += value;
         }
         Some(Comparison {
             bases,
-            now: self.revenue(buildings.clone()),
-            then: draft.revenue(buildings),
+            now: self.assessed_revenue(buildings.clone()),
+            then: draft.assessed_revenue(buildings),
         })
     }
 
-    /// `buildings` are those in use, row by row.
-    pub fn revenue<'a>(&self, buildings: impl Iterator<Item = &'a Definition>) -> SavedRevenue {
+    /// `buildings` are those in use, row by row, with what their areas make of the rates.
+    pub fn revenue<'a>(
+        &self,
+        buildings: impl Iterator<Item = (&'a Definition, f64)>,
+    ) -> SavedRevenue {
+        self.assessed_revenue(
+            buildings.map(|(building, factor)| (building.zone, building.tax_base, factor)),
+        )
+    }
+
+    pub(crate) fn assessed_revenue(
+        &self,
+        buildings: impl Iterator<Item = (ZoneKind, f64, f64)>,
+    ) -> SavedRevenue {
         let mut revenue = SavedRevenue::default();
-        for building in buildings {
-            let (rate, sum) = match building.zone {
+        for (zone, value, factor) in buildings {
+            let (rate, sum) = match zone {
                 ZoneKind::Residential => (self.rates.residential, &mut revenue.residential),
                 ZoneKind::Commercial => (self.rates.commercial, &mut revenue.commercial),
                 ZoneKind::Industrial => (self.rates.industrial, &mut revenue.industrial),
             };
-            let tax = building.tax_base * rate;
+            let tax = value * rate * factor;
             *sum += tax;
             revenue.total += tax;
         }
@@ -124,13 +151,15 @@ mod tests {
             industrial: 0.0,
         });
         let zones = ["residential", "commercial", "industrial"];
-        let buildings: Vec<_> = crate::building_types::DEFINITIONS.iter().collect();
+        let buildings: Vec<_> = crate::definitions::Definitions::stock()
+            .buildings()
+            .to_vec();
         let first = |zone: &str| {
             let is_in = |it: &&&Definition| it.zone.name() == zone;
             **buildings.iter().find(is_in).unwrap()
         };
         let one_each = zones.map(first);
-        let revenue = taxes.unwrap().revenue(one_each.iter());
+        let revenue = taxes.unwrap().revenue(one_each.iter().map(|it| (it, 1.0)));
         assert_eq!(revenue.residential, one_each[0].tax_base / 8.0);
         assert_eq!(revenue.commercial, one_each[1].tax_base / 4.0);
         assert_eq!(revenue.industrial, 0.0);
@@ -146,13 +175,15 @@ mod tests {
         };
         let taxes = Taxes::new(rates(0.125)).unwrap();
         let is_home = |it: &&Definition| it.zone == ZoneKind::Residential;
-        let homes: Vec<_> = crate::building_types::DEFINITIONS
+        let homes: Vec<_> = crate::definitions::Definitions::stock()
+            .buildings()
             .iter()
+            .copied()
             .filter(is_home)
             .take(2)
             .collect();
         let value: f64 = homes.iter().map(|it| it.tax_base).sum();
-        let with = |rate| taxes.compare(homes.iter().copied(), rates(rate));
+        let with = |rate| taxes.compare(homes.iter().map(|&it| (it, 1.0)), rates(rate));
 
         let comparison = with(0.25).unwrap();
         let base = Base {

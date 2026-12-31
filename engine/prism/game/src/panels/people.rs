@@ -1,23 +1,43 @@
 //! The households of a city.
 
 use prism_city::city::City;
-use prism_city::homes::{Band, Tenure};
-use prism_city::households::{ByKind, PeopleSummary, size};
+use prism_city::homes::Band;
+use prism_city::households::{ByKind, PeopleSummary};
 use prism_domain::households::HouseholdKind;
 
-use crate::inspect::{childcare, public_homes, shelter};
+use crate::inspect::{cemetery, childcare, public_homes, shelter};
 
-use super::rows::{Row, capitalized, household_name, index, integer, money, number, percent};
+use super::rows::{Row, capitalized, household_name, index, integer, money, percent};
 use super::rows::{joined, rows_html};
 
 fn share(value: f64, total: f64) -> f64 {
     if total > 0.0 { value / total } else { 0.0 }
 }
 
+/// What all households got and paid in the last month.
+fn month(city: &City) -> String {
+    let month = city.households().books().month;
+    let dollars = |cents: i64| money(cents as f64 / 100.0);
+    let mut text = format!(
+        "{} from work · {} from pensions and aid · {} for living · {} for rent · {} for own homes",
+        dollars(month.wages),
+        dollars(month.support + month.allowance),
+        dollars(month.living),
+        dollars(month.rent + month.public_rent),
+        dollars(month.homes),
+    );
+    if month.bankruptcies > 0 {
+        text += &format!(
+            " · {} owners went bankrupt, and banks lost {}",
+            month.bankruptcies,
+            dollars(month.written_off)
+        );
+    }
+    text
+}
+
 pub fn html(city: &City) -> String {
-    let people = city
-        .households()
-        .summary(city.employment_rate(), city.parents_at_home());
+    let people = city.people();
     let (bands, saved) = count_households(city);
     let homeless = city.outlook().affordability.unplaced_residents;
     let mut rows = vec![
@@ -25,12 +45,12 @@ pub fn html(city: &City) -> String {
             "Population",
             format!(
                 "{} people · {} households · {} people each",
-                number(people.people),
-                number(people.households),
+                integer(people.people),
+                integer(people.households),
                 index(people.average_household_size)
             ),
         ),
-        Row::new("Unplaced residents", number(homeless)),
+        Row::new("Unplaced residents", integer(homeless)),
     ];
     rows.extend(shelter::nights(city).map(|it| Row::new("In shelters", it)));
     rows.extend(childcare::days(city).map(|it| Row::new("Childcare", it)));
@@ -39,28 +59,30 @@ pub fn html(city: &City) -> String {
     rows.extend(breakdown_rows(&people));
     let events = &people.life_cycle;
     rows.extend([
+        Row::new("Funerals last month", cemetery::summary(city)),
         Row::new(
             "Savings & debt",
             format!(
                 "{} saved in total · {} average · {} households in debt ({}) owing {}",
                 money(saved / 100.0),
                 money(people.average_savings),
-                number(people.households_in_debt),
+                integer(people.households_in_debt),
                 percent(share(people.households_in_debt, people.households)),
                 money(people.total_debt)
             ),
         ),
-        Row::new("Cars", number(people.vehicles)),
+        Row::new("Money last month", month(city)),
+        Row::new("Cars", integer(people.vehicles)),
         Row::new(
             "Life events since founding",
             format!(
                 "{} born · {} died · {} came of age · {} graduated · {} retired · {} left home",
                 integer(events.births),
                 integer(events.deaths),
-                number(events.came_of_age),
-                number(events.graduations),
-                number(events.retirements),
-                number(events.left_home)
+                integer(events.came_of_age),
+                integer(events.graduations),
+                integer(events.retirements),
+                integer(events.left_home)
             ),
         ),
     ]);
@@ -75,35 +97,38 @@ pub fn html(city: &City) -> String {
     )
 }
 
-/// How many households of each kind are in each band, and what everyone has saved, in
-/// cents.
-fn count_households(city: &City) -> ([[f64; 3]; 7], f64) {
-    let mut groups: Vec<_> = city.households().savings().collect();
-    // In the order that the game adds them up.
-    groups.sort_by_key(|(home, kind, ..)| {
-        let is_rented = home.tenure == Tenure::Renter;
-        (*kind, home.band, home.address, is_rented)
-    });
-    let mut bands = [[0.0; 3]; 7];
-    let mut saved = 0.0;
-    for (home, kind, households, savings) in groups {
-        bands[kind as usize][home.band as usize] += households;
-        saved += households * savings;
-    }
-    (bands, saved)
+/// Households of one kind.
+#[derive(Clone, Copy, Default)]
+struct Kind {
+    /// How many are in each band.
+    bands: [f64; 3],
+    people: f64,
 }
 
-fn kind_rows(people: &PeopleSummary, bands: &[[f64; 3]; 7]) -> [Row; 7] {
+/// The households of each kind, and what everyone has saved, in cents.
+fn count_households(city: &City) -> ([Kind; 7], f64) {
+    let mut kinds = [Kind::default(); 7];
+    let mut saved = 0;
+    for (home, household) in city.households().at_home() {
+        let kind = &mut kinds[household.kind as usize];
+        kind.bands[home.band as usize] += 1.0;
+        kind.people += household.size();
+        saved += household.savings;
+    }
+    (kinds, saved as f64)
+}
+
+fn kind_rows(people: &PeopleSummary, kinds: &[Kind; 7]) -> [Row; 7] {
     ByKind::list(&people.by_type).map(|(kind, count)| {
-        let kind_bands = &bands[kind as usize];
-        let of = |band: Band| percent(share(kind_bands[band as usize], count));
+        let it = &kinds[kind as usize];
+        let of = |band: Band| percent(share(it.bands[band as usize], count));
         Row::new(
             title(kind),
             format!(
                 "{} households ({}) · {} people each · lower-income {} · middle-income {} · upper-income {}",
-                number(count),
+                integer(count),
                 percent(share(count, people.households)),
-                number(size(kind)),
+                index(share(it.people, count)),
                 of(Band::Lower),
                 of(Band::Middle),
                 of(Band::Upper)
@@ -121,7 +146,7 @@ fn breakdown_rows(people: &PeopleSummary) -> [Row; 3] {
     let row = |label: &str, total: f64, parts: &[(&str, f64)]| {
         let parts = parts.iter().map(|&(name, count)| {
             let share = percent(share(count, total));
-            format!("{} {name} ({share})", number(count))
+            format!("{} {name} ({share})", integer(count))
         });
         Row::new(label, joined(parts, ""))
     };
@@ -156,6 +181,7 @@ fn breakdown_rows(people: &PeopleSummary) -> [Row; 3] {
                 ("working", status.employed),
                 ("looking for work", status.unemployed),
                 ("in school", status.student),
+                ("at home", status.at_home),
                 ("retired", status.retired),
             ],
         ),

@@ -1,10 +1,9 @@
 //! Flu among those who live in a city.
 
-use std::collections::BTreeMap;
+use prism_domain::flu::Distance;
 
 use super::City;
 use crate::flu::{self, Flu, FluReport, Household};
-use crate::households::members;
 
 impl City {
     pub fn flu(&self) -> &Flu {
@@ -17,21 +16,52 @@ impl City {
 
     /// When the flu comes that people know of.
     pub fn coming_flu(&self) -> Option<u64> {
-        flu::coming(self.fate(), self.tick)
+        flu::coming(self.fate(), self.tick, self.flu.notice())
     }
 
     /// Has clinics and hospitals vaccinate people each autumn and winter from now on.
-    pub fn offer_vaccinations(&mut self, offered: bool) {
+    pub(super) fn do_offer_vaccinations(&mut self, offered: bool) {
         self.flu.set_vaccinating(offered);
     }
 
-    /// The share of workers who are not ill.
-    pub fn attendance(&self) -> f64 {
+    /// Pays a laboratory that looks for the flu in sewage and clinics, or stops that.
+    pub(super) fn do_run_laboratory(&mut self, runs: bool) {
+        self.flu.run_laboratory(runs);
+    }
+
+    /// Closes schools, or also a part of the workplaces, whenever many are ill.
+    pub(super) fn do_keep_distance(&mut self, distance: Distance) {
+        self.flu.keep_distance(distance);
+    }
+
+    /// What is closed now because of the flu.
+    pub fn closed_by_flu(&self) -> Distance {
         if self.flu.is_there() {
-            1.0 - self.flu_report().sick_workers
+            self.flu.closed(&self.flu_report())
         } else {
-            1.0
+            Distance::None
         }
+    }
+
+    /// The share of the work that is not done because of what is closed.
+    pub fn work_lost_by_distance(&self) -> f64 {
+        if self.flu.is_there() {
+            self.flu.lost_work(&self.flu_report())
+        } else {
+            0.0
+        }
+    }
+
+    /// The share of workers who are not ill, and not at home to stop the flu.
+    pub fn attendance(&self) -> f64 {
+        let flu = if self.flu.is_there() {
+            let report = self.flu_report();
+            let away = self.flu.lost_work(&report);
+            report.sick_workers + (1.0 - report.sick_workers) * away
+        } else {
+            0.0
+        };
+        (1.0 - flu) * (1.0 - self.long_illness.lost_work())
     }
 
     pub(super) fn spread_flu(&mut self, tick: u64) {
@@ -41,21 +71,119 @@ impl City {
 
     /// In the order of their cells.
     fn flu_homes(&self) -> Vec<Household> {
-        let mut homes: BTreeMap<usize, Household> = BTreeMap::new();
-        for (home, kind, households) in self.households.groups() {
-            let who = members(kind);
-            let cell = home.address.cell;
-            let home = homes.entry(cell).or_default();
-            home.people += households * who.count();
-            home.workers += households * (who.youths + who.adults);
-            home.pupils += households * who.children;
+        let mut homes = vec![Household::default(); self.world.terrain().elevation.len()];
+        for group in self.households.groups() {
+            let who = group.people;
+            let home = &mut homes[group.home.address.cell];
+            home.people += who.count();
+            home.workers += who.youths + who.adults;
+            home.pupils += who.children;
         }
-        let homes = homes.into_iter().filter(|(_, home)| home.people > 0.0);
+        let homes = homes.into_iter().enumerate();
+        let homes = homes.filter(|(_, home)| home.people > 0.0);
         let homes = homes.map(|(cell, home)| Household {
             cell,
             care: self.access.get(&cell).map_or(0.0, |it| it.healthcare),
             ..home
         });
         homes.collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A city in which many are ill.
+    fn ill_town() -> City {
+        let mut city = City::living().ok().unwrap();
+        city.keep_distance(Distance::Schools);
+        while city.closed_by_flu() == Distance::None {
+            city.step().unwrap();
+            assert!(city.tick < 5_000, "it never came");
+        }
+        city
+    }
+
+    #[test]
+    fn closed_schools_teach_less_and_parents_stay_at_home() {
+        let mut city = ill_town();
+        let present = |city: &City| {
+            let mut city = city.clone();
+            city.follow_attendance(&city.stress().1);
+            city.school_attendance().present()
+        };
+        let (closed, less_work) = (present(&city), city.attendance());
+        assert!(city.work_lost_by_distance() > 0.0);
+        city.keep_distance(Distance::None);
+        assert!(closed < present(&city) * 0.6);
+        assert!(less_work < city.attendance());
+        assert_eq!(city.work_lost_by_distance(), 0.0);
+    }
+
+    #[test]
+    fn with_a_laboratory_people_know_earlier_and_fewer_fall_ill() {
+        let mut with = City::living().ok().unwrap();
+        with.keep_distance(Distance::SchoolsAndWork);
+        with.offer_vaccinations(true);
+        let mut without = with.clone();
+        with.run_laboratory(true);
+        let mut known = [None; 2];
+        let mut ill: [f64; 2] = [0.0; 2];
+        while with.tick < 2_500 {
+            for (at, city) in [&mut with, &mut without].into_iter().enumerate() {
+                city.step().unwrap();
+                if city.coming_flu().is_some() {
+                    known[at].get_or_insert(city.tick);
+                }
+                let report = city.flu_report();
+                ill[at] += report.sick / report.people;
+            }
+        }
+        assert_eq!(known[0].unwrap() + 60, known[1].unwrap());
+        assert!(ill[0] > 0.0 && ill[0] < ill[1], "{ill:?}");
+    }
+
+    #[test]
+    fn the_laboratory_costs_the_same_each_month_and_stays_after_loading() {
+        let mut city = City::living().ok().unwrap();
+        let mut other = city.clone();
+        assert!(city.saved().city.flu.is_none());
+        city.run_laboratory(true);
+        let save = serde_json::to_value(city.saved()).unwrap();
+        assert_eq!(save["flu"]["laboratory"], true);
+        assert!(
+            City::load(save.to_string().as_bytes())
+                .ok()
+                .unwrap()
+                .flu()
+                .has_laboratory()
+        );
+        for city in [&mut city, &mut other] {
+            for _ in 0..50 {
+                city.step().unwrap();
+            }
+        }
+        let cost = |city: &City| city.conditions().settlement.service_operating_cost;
+        assert!((cost(&city) - cost(&other) - 800.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_loaded_city_has_the_same_rule() {
+        let mut city = ill_town();
+        city.keep_distance(Distance::SchoolsAndWork);
+        let save = serde_json::to_value(city.saved()).unwrap();
+        assert_eq!(save["flu"]["distance"], "schoolsAndWork");
+        let mut loaded = City::load(save.to_string().as_bytes()).ok().unwrap();
+        for city in [&mut city, &mut loaded] {
+            for _ in 0..80 {
+                city.step().unwrap();
+            }
+        }
+        let [here, there] = [&city, &loaded].map(|it| serde_json::to_string(&it.saved()).unwrap());
+        assert!(here == there);
+        city.keep_distance(Distance::None);
+        let save = serde_json::to_value(city.saved()).unwrap();
+        assert!(save["flu"].get("distance").is_none());
     }
 }

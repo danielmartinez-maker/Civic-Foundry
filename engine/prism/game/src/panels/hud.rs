@@ -59,7 +59,7 @@ fn waterworks(city: &City) -> [String; 2] {
 fn staff(city: &City) -> String {
     let services = || city.services().list().iter();
     let needed: u64 = services()
-        .map(|it| u64::from(it.definition.required_staff))
+        .map(|it| u64::from(it.plan().required_staff))
         .sum();
     if needed == 0 {
         return NONE_YET.to_owned();

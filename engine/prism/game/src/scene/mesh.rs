@@ -1,6 +1,8 @@
 //! Turns parts of a frame into triangles.
 
+use std::cell::RefCell;
 use std::f64::consts::TAU;
+use std::rc::Rc;
 
 use prism_domain::math::hypot;
 
@@ -42,8 +44,31 @@ pub const BRIGHT: u8 = 1;
 pub const LIGHT: u8 = 2;
 
 /// Triangles from back to front, three corners each.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mesh(pub Vec<Vertex>);
+
+/// A drawing in its place on the map with its triangles, for what stays the same from frame to
+/// frame.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Kept {
+    pub drawing: Drawing,
+    mesh: Mesh,
+}
+
+impl Kept {
+    pub fn of(drawing: Drawing) -> Self {
+        let mesh = Mesh::of(&drawing, 1.0);
+        Self { drawing, mesh }
+    }
+
+    /// Night does not make it darker.
+    pub fn bright(drawing: Drawing) -> Self {
+        let mut mesh = Mesh::default();
+        let (at, scale) = (Point::default(), 1.0);
+        mesh.bright(|mesh| mesh.drawing(&drawing, Place { at, scale }));
+        Self { drawing, mesh }
+    }
+}
 
 /// Where a drawing lies: a factor and then an offset.
 #[derive(Clone, Copy)]
@@ -56,6 +81,25 @@ fn color(rgb: u32, opacity: f64) -> [u8; 4] {
     let [_, red, green, blue] = rgb.to_be_bytes();
     // The cast also keeps opacities within bounds.
     [red, green, blue, (opacity * 255.0).round() as u8]
+}
+
+/// Sines and cosines.
+type Ring = Rc<[(f64, f64)]>;
+
+/// The ways in equal steps around a circle, also of the last one, which ends where the first one
+/// starts. Frames have thousands of circles, but only of a few sizes.
+fn ring(steps: usize) -> Ring {
+    thread_local! {
+        /// By the number of steps.
+        static RINGS: RefCell<Vec<Option<Ring>>> = RefCell::default();
+    }
+    RINGS.with_borrow_mut(|rings| {
+        if steps >= rings.len() {
+            rings.resize(steps + 1, None);
+        }
+        let ways = || (0..=steps).map(|it| (it as f64 * TAU / steps as f64).sin_cos());
+        rings[steps].get_or_insert_with(|| ways().collect()).clone()
+    })
 }
 
 impl Mesh {
@@ -85,6 +129,7 @@ impl Mesh {
                 });
             }
             Part::Shown(shown) => self.shown(&shown),
+            Part::Kept(kept) => self.0.extend_from_slice(&kept.mesh.0),
             Part::Drawing(drawing, at, scale) => self.drawing(drawing, Place { at, scale }),
             Part::Bright(drawing, at, scale) => {
                 self.bright(|mesh| mesh.drawing(drawing, Place { at, scale }));
@@ -195,14 +240,14 @@ impl Mesh {
                 continue;
             }
             let is_line = matches!(shape.outline, Outline::Lines(_));
-            for points in lines_of(&shape.outline) {
+            each_line(&shape.outline, |points| {
                 if let Some(paint) = shape.fill.filter(|_| !is_line) {
-                    self.fill(&points, paint, place);
+                    self.fill(points, paint, place);
                 }
                 if let Some(stroke) = shape.stroke {
-                    self.stroke(&points, stroke, !is_line, place);
+                    self.stroke(points, stroke, !is_line, place);
                 }
-            }
+            });
         }
     }
 
@@ -222,8 +267,9 @@ impl Mesh {
 
     fn haze(&mut self, middle: Point, reach: Point, paint: Paint, place: Place) {
         const STEPS: usize = 6;
+        let ring = ring(STEPS);
         let around = |step: usize| {
-            let (sin, cos) = (step as f64 * TAU / STEPS as f64).sin_cos();
+            let (sin, cos) = ring[step];
             middle + Point::new(cos * reach.x, sin * reach.y)
         };
         for step in 0..STEPS {
@@ -313,27 +359,27 @@ fn miter(a: Point, b: Point, half: f64) -> Option<Point> {
     (length <= LONGEST_MITER * half).then(|| sum * factor)
 }
 
-fn lines_of(outline: &Outline) -> Vec<Vec<Point>> {
+/// Goes through the lines of an outline, or around it.
+fn each_line(outline: &Outline, mut see: impl FnMut(&[Point])) {
     match outline {
-        Outline::Lines(lines) => lines.clone(),
-        Outline::Polygon(corners) => vec![corners.clone()],
-        Outline::Haze(..) => Vec::new(),
+        Outline::Lines(lines) => lines.iter().for_each(|it| see(it)),
+        Outline::Polygon(corners) => see(corners),
+        Outline::Haze(..) => {}
         Outline::Ellipse(at, x, y) => {
             let steps = 4 * (2.3 * (x + y).sqrt()).ceil().max(2.0) as usize;
-            let around = |step: usize| {
-                let (sin, cos) = (step as f64 * TAU / steps as f64).sin_cos();
-                *at + Point::new(cos * x, sin * y)
-            };
-            vec![(0..steps).map(around).collect()]
+            let ring = ring(steps);
+            let around = ring[..steps].iter();
+            let around = around.map(|(sin, cos)| *at + Point::new(cos * x, sin * y));
+            see(&around.collect::<Vec<_>>());
         }
         Outline::Rectangle(at, width, height) => {
             let corner = |x, y| *at + Point::new(x, y);
-            vec![vec![
+            see(&[
                 *at,
                 corner(*width, 0.0),
                 corner(*width, *height),
                 corner(0.0, *height),
-            ]]
+            ]);
         }
     }
 }
@@ -383,6 +429,39 @@ mod tests {
         let (from, to) = (Point::default(), Point::new(10.0, 0.0));
         let corners = mesh(Outline::Lines(vec![vec![from, to, from]]), 2.0);
         assert!(corners.iter().all(|&[x, _]| (0.0..=10.0).contains(&x)));
+    }
+
+    #[test]
+    fn rings_go_around_in_equal_steps() {
+        for steps in [6, 16, 8, 16, 100] {
+            let ring = ring(steps);
+            assert_eq!(ring.len(), steps + 1);
+            for (step, &way) in ring.iter().enumerate() {
+                assert_eq!(way, (step as f64 * TAU / steps as f64).sin_cos());
+            }
+        }
+    }
+
+    #[test]
+    fn what_is_kept_looks_as_if_it_was_drawn_now() {
+        let mut drawing = Drawing::default();
+        let at = Point::new(3.0, 4.0);
+        drawing.fill(Outline::Haze(at, 5.0, 2.0), solid(0xff_0000));
+        drawing.fill(Outline::circle(at, 9.0), solid(0x00_ff00));
+        drawing.trace(Outline::circle(at, 9.0), stroke(solid(0), 2.0));
+        let (camera, middle) = (Camera::default(), Point::default());
+        let mesh = |part: Part| {
+            let mut mesh = Mesh::default();
+            mesh.add(part, &camera);
+            mesh
+        };
+        let kept = Kept::of(drawing.clone());
+        assert!(!kept.mesh.0.is_empty());
+        let drawn = mesh(Part::Drawing(&drawing, middle, 1.0));
+        assert_eq!(mesh(Part::Kept(&kept)), drawn);
+        let bright = Kept::bright(drawing.clone());
+        let drawn = mesh(Part::Bright(&drawing, middle, 1.0));
+        assert_eq!(mesh(Part::Kept(&bright)), drawn);
     }
 
     #[test]

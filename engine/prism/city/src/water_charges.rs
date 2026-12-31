@@ -5,6 +5,8 @@
 
 use prism_domain::water_charges::SavedWaterCharges;
 
+use crate::tariffs::FirmShare;
+
 /// At this price, a water plant that runs full earns what it costs.
 pub const FAIR_PRICE: f64 = 0.25;
 pub const MOST_PRICE: f64 = 1.0;
@@ -21,11 +23,12 @@ pub struct InvalidWaterPrice;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidWaterCharges;
 
-/// One price for the whole city, and the money that the treasury has not got yet.
+/// One price for all homes and one for all firms, and the money that the treasury has not got yet.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WaterCharges {
     price: f64,
     collected: f64,
+    firm_share: FirmShare,
 }
 
 /// What a building pays if every reading is like the last.
@@ -40,7 +43,12 @@ pub struct WaterBill {
 impl WaterCharges {
     pub(crate) fn load(saved: Option<SavedWaterCharges>) -> Result<Self, InvalidWaterCharges> {
         let mut charges = Self::default();
-        let Some(SavedWaterCharges { price, collected }) = saved else {
+        let Some(SavedWaterCharges {
+            price,
+            collected,
+            firm_share,
+        }) = saved
+        else {
             return Ok(charges);
         };
         charges.set_price(price).map_err(|_| InvalidWaterCharges)?;
@@ -48,18 +56,37 @@ impl WaterCharges {
             return Err(InvalidWaterCharges);
         }
         charges.collected = collected;
+        let firm_share = FirmShare::load(firm_share);
+        charges.firm_share = firm_share.map_err(|_| InvalidWaterCharges)?;
         Ok(charges)
     }
 
     /// Nothing if water is free and all is handed over.
     pub(crate) fn saved(&self) -> Option<SavedWaterCharges> {
-        let Self { price, collected } = *self;
-        (*self != Self::default()).then_some(SavedWaterCharges { price, collected })
+        let Self {
+            price,
+            collected,
+            firm_share,
+        } = *self;
+        (*self != Self::default()).then_some(SavedWaterCharges {
+            price,
+            collected,
+            firm_share: firm_share.saved(),
+        })
     }
 
     /// For each unit of water.
     pub fn price(&self) -> f64 {
         self.price
+    }
+
+    /// What firms pay for each dollar that homes pay.
+    pub fn firm_share(&self) -> FirmShare {
+        self.firm_share
+    }
+
+    pub(crate) fn set_firm_share(&mut self, share: FirmShare) {
+        self.firm_share = share;
     }
 
     /// What was paid since the treasury last got it.
@@ -118,9 +145,7 @@ mod tests {
 
     /// Cents that households have, less what they owe.
     fn wealth(city: &City) -> f64 {
-        let saved = city.households().saved();
-        let cohorts = saved.cohorts.iter();
-        cohorts.fold(0.0, |sum, it| sum + it.households * (it.savings - it.debt))
+        city.households().wealth() as f64
     }
 
     #[test]
@@ -137,8 +162,13 @@ mod tests {
 
     #[test]
     fn saves_only_have_charges_that_can_be() {
-        let load =
-            |price, collected| WaterCharges::load(Some(SavedWaterCharges { price, collected }));
+        let load = |price, collected| {
+            WaterCharges::load(Some(SavedWaterCharges {
+                price,
+                collected,
+                firm_share: None,
+            }))
+        };
         let charges = load(0.25, 4.5).unwrap();
         assert_eq!(WaterCharges::load(charges.saved()), Ok(charges));
         assert_eq!(WaterCharges::load(None), Ok(WaterCharges::default()));

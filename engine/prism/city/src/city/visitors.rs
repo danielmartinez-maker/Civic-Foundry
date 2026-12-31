@@ -4,10 +4,14 @@ use prism_domain::buildings::LotBuildingStatus;
 use prism_world::js_math::clamp01;
 
 use super::{City, PlaceRefusal};
+use crate::heritage::SIGHTS_EACH;
 use crate::homes::Address;
-use crate::hotels::{HotelKind, Hotels, Interest, SIGHTS_PER_PARK, Turnover};
+use crate::hotels::{
+    self, HotelKind, Hotels, Interest, NoSuchTax, SIGHTS_PER_PARK, TaxForecast, Turnover,
+};
 use crate::parks::within;
 use crate::planner::{Mover, Planner, Start};
+use crate::seasons::{appeal, season_at};
 use crate::traffic::{Purpose, Trip};
 use crate::zones::ZoneKind;
 
@@ -23,12 +27,23 @@ struct Drive {
 }
 
 impl City {
+    #[cfg(test)]
+    pub(crate) fn without_hotels(mut self) -> Self {
+        self.hotels = crate::hotels::Hotels::default();
+        self
+    }
+
     pub fn hotels(&self) -> &Hotels {
         &self.hotels
     }
 
     /// Builds a hotel at these coordinates and pays for it.
-    pub fn place_hotel(&mut self, kind: HotelKind, x: f64, y: f64) -> Result<(), PlaceRefusal> {
+    pub(super) fn do_place_hotel(
+        &mut self,
+        kind: HotelKind,
+        x: f64,
+        y: f64,
+    ) -> Result<(), PlaceRefusal> {
         let cell = self.free_cell(x, y)?;
         let definition = kind.definition();
         self.treasury
@@ -41,19 +56,43 @@ impl City {
         Ok(())
     }
 
+    /// Sets what each guest of a hotel pays each round, in dollars.
+    pub(super) fn do_set_room_tax(&mut self, dollars: u32) -> Result<(), NoSuchTax> {
+        self.hotels.set_room_tax(dollars)
+    }
+
+    /// What such a tax would bring if the city stays as it is.
+    pub fn forecast_room_tax(&self, dollars: u32) -> TaxForecast {
+        let interest = Interest {
+            room_tax: dollars,
+            ..self.interest()
+        };
+        hotels::forecast(interest.visitors(), self.hotels.capacity(), dollars)
+    }
+
     /// What brings visitors to the city now.
     pub fn interest(&self) -> Interest {
         Interest {
             shops: self.open_shops().count(),
             parks: self.parks.list().count(),
-            residents: self.population,
+            residents: self.population(),
             festival: self.festivals.sights(&self.parks, self.tick),
             matches: self.stadium.as_ref().map_or(0.0, |it| it.sights(self.tick)),
-            comfort: clamp01(self.supply.ratio()) * clamp01(self.person_accessibility()),
+            heritage: self.heritage.sights(),
+            culture: self.culture_sights(),
+            comfort: clamp01(
+                self.supplied_to(|kind| kind.zone == ZoneKind::Commercial)
+                    .least(),
+            ) * clamp01(self.person_accessibility()),
+            room_tax: self.hotels.room_tax(),
+            advertised: self.advertised(self.advertising.heard()),
+            season: appeal(season_at(self.tick), self.winter_market)
+                * self.sales()
+                * (1.0 + self.nights().visitors),
         }
     }
 
-    fn open_shops(&self) -> impl Iterator<Item = usize> {
+    pub(super) fn open_shops(&self) -> impl Iterator<Item = usize> {
         let buildings = self.buildings.on_lots().iter();
         let shops = buildings.filter(|(_, it)| {
             it.status == LotBuildingStatus::Occupied && it.definition.zone == ZoneKind::Commercial
@@ -61,7 +100,7 @@ impl City {
         shops.map(|(&cell, _)| cell)
     }
 
-    /// How many shops and parks people who stay in a cell can walk to, where a park counts
+    /// How many shops, parks and protected buildings people who stay in a cell can walk to, where a park counts
     /// as much as it does for all visitors.
     pub fn sights_near(&self, cell: usize) -> f64 {
         let streets = self.streets();
@@ -72,7 +111,11 @@ impl City {
         };
         let parks = self.parks.list().map(|(cell, _)| cell);
         let parks = parks.filter(is_near).count() as f64;
-        self.open_shops().filter(is_near).count() as f64 + SIGHTS_PER_PARK * parks
+        let old = self.heritage.list().map(|(cell, _)| cell);
+        let old = old.filter(is_near).count() as f64;
+        self.open_shops().filter(is_near).count() as f64
+            + SIGHTS_PER_PARK * parks
+            + SIGHTS_EACH * old
     }
 
     /// Whether visitors can drive from outside the city to a cell beside a street.
@@ -137,10 +180,10 @@ impl City {
         let width = self.world.terrain().grid.width;
         let effects = self.obstructions.effects(&self.network, tick);
         let others = self.other_loads();
-        let tolls = self.tolls.prices(&self.network);
+        let deterrents = self.car_deterrents();
         let network = &self.network;
         let planner = Planner::new(network, &self.junctions, &effects, others, tick);
-        let mut planner = planner.with_tolls(&tolls);
+        let mut planner = planner.with_tolls(&deterrents);
         self.traffic.forecast(&mut planner, network);
         for &(hotel, [from, to], people, is_coming) in drives {
             if from == to {

@@ -20,6 +20,11 @@ const CYCLEWAY: f64 = 0.21;
 const WIDE_CYCLEWAY: f64 = 0.27;
 /// The most cells that someone passes by before it starts again.
 const LONGEST_BLOCK: usize = 6;
+/// How far apart people who march walk, in cells.
+const MARCH_WIDTH: f64 = 0.13;
+/// So many show that people march, even if there are fewer or more.
+const FEWEST_MARCHERS: usize = 9;
+const MOST_MARCHERS: usize = 24;
 /// How long it takes to appear and to vanish.
 const FADE_MS: f64 = 350.0;
 
@@ -58,8 +63,10 @@ pub fn strolls(city: &City) -> Vec<Stroll> {
     };
     let road = |x, y| city.roads().cells()[cell(x, y)?];
     let crashes = city.crash_markers();
-    let trees = city.fallen_trees().into_iter();
-    let trees = trees.map(|it| (it.cell as isize % width, it.cell as isize / width));
+    let trees = city.fallen_trees().into_iter().map(|it| it.cell);
+    let trees = trees.chain(city.rubble());
+    let trees = trees.chain(city.march_street().into_iter().flatten());
+    let trees = trees.map(|cell| (cell as isize % width, cell as isize / width));
     let blocked: HashSet<_> = crashes
         .iter()
         .map(|it| (it.x as isize, it.y as isize))
@@ -69,7 +76,7 @@ pub fn strolls(city: &City) -> Vec<Stroll> {
         let building = cell(x, y).and_then(|cell| city.buildings().on_lots().get(&cell));
         building.is_some_and(|it| it.status == LotBuildingStatus::Occupied)
     };
-    let mut all = Vec::new();
+    let mut all = marchers(city);
     if !(city.buildings().on_lots().values()).any(|it| it.status == LotBuildingStatus::Occupied) {
         return all;
     }
@@ -120,6 +127,33 @@ pub fn strolls(city: &City) -> Vec<Stroll> {
         }
     }
     all
+}
+
+/// People who walk up and down the street that they close.
+fn marchers(city: &City) -> Vec<Stroll> {
+    let march = city.protests().march().zip(city.march_street());
+    let Some((march, ends)) = march else {
+        return Vec::new();
+    };
+    let width = city.world.terrain().grid.width;
+    let [from, to] = ends.map(|cell| ((cell % width) as f64, (cell / width) as f64));
+    let step = (to.0 - from.0, to.1 - from.1);
+    let count = (march.people as usize).clamp(FEWEST_MARCHERS, MOST_MARCHERS);
+    let stroll = |number: usize| {
+        let seed = visual_hash(&format!("march|{}|{number}", march.until));
+        // Rows of three, all over the road.
+        let aside = MARCH_WIDTH * ((number % 3) as f64 - 1.0);
+        let start = if number.is_multiple_of(2) { from } else { to };
+        let direction = if number.is_multiple_of(2) { 1.0 } else { -1.0 };
+        Stroll {
+            is_cycling: false,
+            from: Point::new(start.0 - step.1 * aside, start.1 + step.0 * aside),
+            step: (step.0 * direction, step.1 * direction),
+            length: 1.0,
+            seed,
+        }
+    };
+    (0..count).map(stroll).collect()
 }
 
 struct Block {
@@ -255,30 +289,39 @@ pub fn controls(city: &City) -> BTreeMap<usize, JunctionControl> {
     junctions.map(control).collect()
 }
 
-/// When vehicles get to junctions, by cell.
+/// When vehicles get to junctions, by cell. Never at cells that are infinite or missing.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Arrivals(HashMap<usize, f64>);
+pub struct Arrivals(Vec<f64>);
 
 impl Arrivals {
     /// Cars let people cross at the junctions in `crossed`.
-    pub fn of(vehicles: &[Sprite], width: usize, crossed: &HashSet<usize>) -> Self {
-        let mut all = HashMap::new();
+    pub fn of<'a>(
+        vehicles: impl IntoIterator<Item = &'a Sprite>,
+        width: usize,
+        crossed: &HashSet<usize>,
+    ) -> Self {
+        let mut all = Vec::new();
+        let mut arrive = |cell: usize, ticks: f64| {
+            if cell >= all.len() {
+                all.resize(cell + 1, f64::INFINITY);
+            }
+            all[cell] = ticks.min(all[cell]);
+        };
         for vehicle in vehicles {
             let (x, y) = (round(vehicle.at.x) as usize, round(vehicle.at.y) as usize);
-            all.insert(y * width + x, 0.0);
+            arrive(y * width + x, 0.0);
             let Some(ahead) = vehicle.ahead else { continue };
             if vehicle.key.starts_with("traffic:") && crossed.contains(&ahead.cell) {
                 continue;
             }
-            let first = all.entry(ahead.cell).or_insert(f64::INFINITY);
-            *first = first.min(ahead.ticks);
+            arrive(ahead.cell, ahead.ticks);
         }
         Self(all)
     }
 
     /// Whether a vehicle comes to a junction within some ticks.
     fn within(&self, cell: usize, ticks: f64) -> bool {
-        self.0.get(&cell).is_some_and(|&first| first <= ticks)
+        self.0.get(cell).is_some_and(|&first| first <= ticks)
     }
 }
 
@@ -473,7 +516,12 @@ pub struct Walks {
 
 impl Walks {
     /// Everyone who is on the map now.
-    pub fn now(&mut self, city: &City, vehicles: &[Sprite], turn: usize) -> Vec<(Party, Traveler)> {
+    pub fn now<'a>(
+        &mut self,
+        city: &City,
+        vehicles: impl Iterator<Item = &'a Sprite>,
+        turn: usize,
+    ) -> Vec<(Party, Traveler)> {
         let width = city.world.terrain().grid.width;
         let crashes = city.crash_markers();
         let crashes = crashes.iter().map(|it| it.y * width + it.x);
@@ -482,7 +530,7 @@ impl Walks {
         let crossed = city.travel().crossings(city.tick).collect();
         let controls = controls(city);
         // Without junctions, nobody has to look out.
-        let vehicles = if controls.is_empty() { &[] } else { vehicles };
+        let vehicles = vehicles.filter(|_| !controls.is_empty());
         let streets = Streets {
             width,
             is_open: &|cell| city.roads().cells()[cell].is_some() && !blocked.contains(&cell),

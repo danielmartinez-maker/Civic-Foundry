@@ -1,209 +1,80 @@
-# Simulation — Urban Fabric Runtime
+# Simulation
+
+How the parts of a city work on each other. [Architecture](ARCHITECTURE.md) says which module owns what, and the document of each feature has its numbers. Paths start in `engine/prism/`.
 
 ## Deterministic execution
 
-`SimulationCore` remains the gameplay facade and advances through the deterministic `SimulationKernel`. The kernel owns the shared clock, command ordering, system scheduling, invariant execution, diagnostic events, and named RNG streams.
+`City::step` in `city/src/city/tick.rs` lets one tick pass. It goes through the table `City::SYSTEMS` from top to bottom. Each system has a name and runs at one of these times:
 
-Inherited city systems continue to use their established cadences. At a high level:
+| When         | Every                                  | What                                                                                                              |
+| ------------ | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `Tick`       | tick                                   | Streets, services, calls and crews, firms, journeys, traffic, building sites                                      |
+| `Round`      | 10 ticks                               | Power, water and sewage, waste, emergencies and crews, breakdowns, damage and repairs                             |
+| `Month`      | 50 ticks                               | Budget, property, money of households, courts, elections and all that people ask of the city                      |
+| `EarlyMonth` | 50 ticks, first at 16                  | Wear of buildings, goals                                                                                          |
+| `AfterMonth` | 50 ticks, 6 after the end of a month   | Homes get their prices, and people come and move, as many as the end of the month found out that want to          |
+| `MidMonth`   | 50 ticks, 14 before the end of a month | Births and deaths, long illness, attendance at schools. They have a tick of their own so that none takes too long |
+| `MidRound`   | 10 ticks, first at 4                   | What is near each place, developers, visitors and renovations                                                     |
+| `LateRound`  | 10 ticks, first at 8                   | How well services reach each building                                                                             |
+| `LandMarket` | 250 ticks, first at 226                | Renovation, other uses, replacing and abandoning buildings                                                        |
 
-- every tick: topology refresh when required, service/transit/freight/traffic vehicle progression, intersection service, traffic analytics, and active construction progression;
-- short cadence: public-service demand, incidents, garbage jobs, accessibility, education/neighborhood quality, and development evaluation;
-- 50-tick cadence: utilities, employment, taxes, R/C/I demand, municipal obligations, migration, housing/economic reconciliation;
-- 100-tick cadence: person-trip generation, mobility choice, freight ordering/dispatch windows, and related deterministic demand work;
-- longer lifecycle cadences: establishment formation/distress/closure, developer capital recycling, building lifecycle and redevelopment evaluation.
+A year has 12 months, or 600 ticks.
 
-The exact subsystem cadence is owned by the corresponding scheduler/system. New Urban Fabric logic does not introduce a second independent clock.
+Most systems read what others wrote in the same tick, so another order is another game. `game/tests/futures.txt` fails if it changes. `cargo run --release -p prism-game --example pace` shows how long each system takes, and `game/tests/pace.rs` fails if ticks [take much longer](PERFORMANCE_BUDGETS.md).
 
-## Physical world and land authority
+Between two ticks, players change the city only through the edits in `city/src/city/edits.rs`, which are noted in a journal. The same city with the same edits at the same ticks always has the same future, also on another machine. See [Recordings](KRN06_RECORDINGS.md) and [ADR 0009](adr/0009-journal-and-systems.md).
 
-The simulation now distinguishes three coordinate/authority layers:
-
-1. `WorldFoundation` — authoritative terrain, hydrology, geography, and physical world composition;
-2. `CadastralGraph` — authoritative legal parcel topology in world-meter coordinates;
-3. legacy grid/lot adapters — compatibility addressing for inherited cell-based gameplay.
-
-A parcel is not required to map one-to-one to a legacy lot. Compatible frontage cells may merge into one cadastral parcel while the legacy facade continues exposing stable `lot:x,y` identifiers.
-
-Legacy road/zoning edits that affect land call `SimulationCore.rebuildCadastreFromLegacyState()`. That rebuild creates the canonical parcel state first and then refreshes the legacy lot projection from the cadastre.
-
-## Urban Fabric development loop
-
-Parcel-authoritative development uses the following causal path:
+## What drives a city
 
 ```text
-parcel geometry + frontage/access
-  + parcel zoning
-  + physical-world site conditions
-    → buildable envelope
-    → massing candidates
-    → zoning compliance
-    → parcel economics / HBU / redevelopment diagnostics
-    → developer bids and award
-    → canonical BuildingV2
+jobs, homes and how good life is  → people come and go
+people                            → workers, customers, pupils, patients, journeys
+workers and customers             → firms open, pay, grow or close
+firms and people                  → traffic, need for services, power and water, waste
+streets, services and supplies    → what each place is like
+what a place is like              → prices of land and homes
+prices                            → what developers build, and who lives there
+all of it                         → taxes and bills, and what people think of the mayor
 ```
 
-### Buildable envelope
+Nearly all of this goes by place. A home has the clinic, the power and the journey to work that it gets itself, and not an average of the city.
 
-`BuildableEnvelopeSystem` applies dimensional controls such as setbacks, coverage, FAR, height, and minimum parcel dimensions to the actual parcel polygon. Setbacks can create disconnected buildable pieces; the deterministic legal result retains the valid dominant geometry and reports constraints rather than inventing floor area.
+### From land to a building
 
-### Zoning compliance
+1. **Parcels.** Zoned cells beside a road become parcels, in `domain/src/cadastre/`. A new survey keeps the parcels that did not change.
+2. **What may be built.** `zoning_rules.rs` turns the rules of a zone into an envelope: setbacks, coverage, height and floor area.
+3. **What would fit.** `massing.rs` tries building types in that envelope at several sizes.
+4. **What it is worth.** `projects.rs` compares costs and rents. Prices come from `land_prices.rs`: the usual price, times the market, the place and what is near.
+5. **Who builds.** `developers.rs` lets developers compete with the money that they have. `property/` finds a lender and a contractor, and sees to permits, hearings and the people who have to move.
+6. **Its life.** `wear.rs` ages the building. Once in 250 ticks, `best_use.rs` weighs whether to keep, renovate, convert or replace it. A building that nobody wants for years is given up.
 
-`ZoningComplianceSystem` validates physical massing independently across footprint, height, FAR, coverage, setbacks, and use allocation. Illegal candidates do not proceed to developer bidding.
+### A month of a household
 
-### Building massing
+Wages come from the jobs that its members have, and help may come from the city. Living costs, the home and water go out. What is left is saved. If savings run out, debts grow, and in the end the household may move, be evicted or leave. Each amount is posted in `household_books.rs` with who got it. The Inspector shows the month of each household in a building.
 
-`BuildingMassingSystem` produces deterministic physical candidates from the legal envelope. Candidate identity remains distinct through underwriting and developer awards, so materially different massings on the same parcel do not collapse into one opportunity.
+Who works where is found at each shift of 50 ticks, by skill and by how long the way is. People keep their job as long as the firm has it. If the building is torn down, they lose it at once.
 
-Mixed-use candidates allocate usable floor area by permitted use. Residential capacity, jobs, utilities, tax base, project cost, and other downstream values derive from physical floor area rather than a hidden cell-density multiplier.
+### A day of traffic
 
-### Developer market
+Every second tick, a fiftieth of the homes sends out trips, so that each home does once in 100 ticks, to the job, the school or the shops that these people really have. They choose between walking, cycling, public transport and driving by time and money. Cars wait at junctions, queue where the next street is full, and need a place to park. How journeys went decides what a place is worth. See [Journeys](TRN08_JOURNEYS.md).
 
-Developer bidding remains capital- and hurdle-constrained. Urban Fabric opportunities use canonical parcel identity even when several legacy frontage lots project over that parcel. Active commitments prevent duplicate simultaneous awards for the same physical opportunity.
+### Services
 
-Successful runtime development materializes canonical `BuildingV2` state while inherited building records remain available where legacy systems still require them.
+Buildings have needs, and facilities have staff, vehicles and room. `coverage.rs` shares out what facilities can do, the nearest first, until they are full. Fires, crimes and patients come by chance, more often where the risk is higher, and vehicles drive there on the streets. See [Services that run out](CIV06_SHARED_CAPACITY.md).
 
-## BuildingV2 and lifecycle
+### Supplies
 
-Canonical buildings persist:
+Power flows along the streets from the stations, and lines and pipes carry only so much. Services and homes come before shops and factories. Water is counted in whole units, and what comes back is treated or makes the ground dirty. See [Power lines](UTL11_POWER_LINES.md) and [Pipes](UTL11_PIPES.md).
 
-- stable building ID;
-- parcel IDs;
-- footprint;
-- typology;
-- gross/usable floor area;
-- stories, height, realized FAR, coverage;
-- floor/use allocations;
-- entitlement;
-- lifecycle state;
-- optional project/developer/owner metadata.
+## What adds up
 
-Physical lifecycle state models condition, effective age, maintenance needs/backlog, vacancy/distress influence, renovation, and redevelopment. It is not duplicated as an independent second condition authority on the same building.
-
-Adequate maintenance slows deterioration. Persistent vacancy increases distress. Major renovation/adaptive reuse must clear economic and zoning constraints, and relocation-dependent work cannot bypass displacement safeguards.
-
-These systems are live. The kernel runs `urban-fabric.renovation` every 10 ticks, `urban-fabric.lifecycle` every 50 ticks, and `urban-fabric.market` every 250 ticks, all after the inherited city tick. Lifecycle aging funds maintenance from building occupancy (residents for housing, filled firm jobs otherwise) and applies utility/service and flood stress. The annual market pass maintains property holdings, evaluates highest-and-best-use, and starts renovation or adaptive reuse when it is the best risk-adjusted strategy; vacancy-requiring scopes start only when the building has no residents or firm. Renovation cost uses the typology replacement-cost basis shared with the development pro forma, and only retires the deferred-maintenance backlog up to its own spend. Site assembly candidates are evaluated live but not executed automatically.
-
-## Redevelopment and relocation safeguards
-
-Physical redevelopment pressure is an explainable derived signal. Drivers can include:
-
-- unused legal FAR;
-- building deterioration/effective age;
-- demand and market value;
-- profitable replacement massing;
-- upzoning or higher legal intensity.
-
-Friction can include:
-
-- demolition cost;
-- acquisition cost;
-- relocation burden;
-- preservation constraints;
-- insufficient developer return;
-- unresolved displacement.
-
-A project cannot enter demolition while canonical household displacement requirements remain unresolved. Existing housing relocation conservation rules continue to govern occupied residential redevelopment.
-
-## Cadastral runtime mutations
-
-`SimulationCore.cadastralMutations` exposes `CadastralRuntimeMutationService` as the safe runtime boundary for:
-
-- parcel split;
-- parcel assembly;
-- easement creation/removal;
-- right-of-way dedication.
-
-`CadastralMutationSystem` remains the low-level geometry/topology engine, but it runs against a cloned `CadastralGraph` during runtime mutation staging rather than being exposed as a raw live-graph shortcut.
-
-For a mutation that can retire parcel IDs, the runtime service captures the original cadastre, parcel zoning assignments, canonical `BuildingV2` list, and property-market snapshot before staging. It then:
-
-1. runs the requested cadastral operation on the staged graph;
-2. resolves building parcel references geometrically and preserves surviving building identity/lifecycle state;
-3. rewrites or validates parcel zoning assignments;
-4. rewrites current property holdings while preserving historical transaction rows;
-5. validates historical transaction parcel IDs against staged cadastral lineage;
-6. proves the legacy `LotSystem` projection can be rebuilt;
-7. commits live owners in deterministic fixed order.
-
-The live commit order is cadastre → zoning → canonical buildings → property market → rebuilt legacy lots. If any live commit stage throws, the service restores every original authoritative snapshot and rebuilds the lot facade from the restored cadastre before returning `runtime-commit-rollback`.
-
-Area accounting remains explicit. Split and assembly conserve private land area; right-of-way dedication transfers area out of private parcels and the combined controlled private + dedicated ROW area must remain conserved within geometry tolerance.
-
-Lineage records retired and resulting parcel IDs so legal history is deterministic and auditable. Easement create/remove uses the same transaction boundary even though it does not normally retire parcel IDs.
-
-## Property market and site assembly
-
-`PropertyMarketSystem` owns canonical current parcel holdings and transactions. Multi-parcel transfers validate seller ownership before committing, preventing partial ownership changes.
-
-Current holdings must point to live parcels. Historical property transactions keep the parcel IDs that were legal when the transaction occurred; after a later split, assembly, or right-of-way dedication, those retired IDs remain valid only when `CadastralGraph` lineage recognizes them.
-
-`SiteAssemblySystem` evaluates bounded adjacent parcel sets. Assembly is economically interesting only when geometric/development uplift exceeds acquisition friction; candidate enumeration is deterministic and currently bounded to four parcels.
-
-## Transportation, services, transit, and freight
-
-Urban Fabric does not replace the existing mobility or service authorities.
-
-Road congestion remains based on weighted traffic over real network capacity. Emergency/service, transit, commuter, and freight vehicles contribute to the shared network according to their established rules.
-
-Public-service accessibility still derives from reachable network facilities and capacity. Transit choice still uses deterministic generalized cost and finite capacity/queues. Firms and freight remain explicit establishment/cargo systems with conserved inventory and routed vehicles.
-
-Parcel frontage/access may consume transportation information, but cadastral geometry does not manufacture traffic, accessibility, service, or freight outcomes. Right-of-way dedication in 2R changes legal land only; 3R remains responsible for transportation-network authority.
-
-## World Foundation interaction
-
-Generated terrain preparation multipliers continue to affect real construction economics. `WorldFoundation` remains static under ordinary city ticks; explicit operations such as `runDesignStorm()` mutate only the appropriate world/flood authority.
-
-Urban Fabric coordinates are measured in the same physical world coordinate system, but parcels do not duplicate terrain or geography data.
-
-## Persistence and continuation
-
-Saves have the format `SAVE_FORMAT` in `engine/prism/domain/src/compat/city_save.rs`; Save V9 is one carried layer in them. The continuation sequence restores:
-
-1. inherited V8/World Foundation and legacy city state;
-2. canonical cadastral topology and lineage;
-3. legacy lots rebuilt from the restored cadastre;
-4. validated live parcel zoning assignments;
-5. canonical `BuildingV2` records;
-6. property-market state with historical transaction IDs validated against cadastral lineage.
-
-The Task 13 runtime-mutation work did not introduce Save V10 and did not change the `0.9.0-urban-fabric` schema.
-
-Derived envelopes, massing candidates, overlay state, route caches, and other recomputable diagnostics are rebuilt rather than persisted.
-
-## Presentation
-
-Urban Fabric presentation is analytical and read-only:
-
-- cadastre overlay;
-- zoning-envelope overlay;
-- redevelopment overlay;
-- canonical parcel inspector.
-
-Clicking while an Urban Fabric overlay is active resolves one canonical parcel ID and the inspector renders from that exact ID. Overlay selection never mutates legal or economic authority.
-
-## Simulation invariants
-
-The current Urban Fabric tranche requires:
-
-- cadastral topology valid after every committed mutation;
-- no overlapping private parcel interiors;
-- valid frontage/access/easement/lineage references;
-- identical cores plus identical mutation sequences produce deep-equal results and canonical snapshots;
-- failed geometry operations leave state unchanged;
-- a live commit fault rolls back cadastre, zoning, canonical buildings, property state, and derived lots byte-for-byte;
-- canonical building/property/zoning live references point to existing parcels after runtime mutation and continuation;
-- historical property transactions retain truthful retired parcel IDs through lineage rather than being rewritten;
-- surviving canonical building identity/lifecycle state remains stable through parcel rewrites and later `core.step()` calls;
-- legacy lot compatibility cannot overwrite canonical parcel identity;
-- redevelopment cannot bypass relocation safeguards;
-- Save V9 continuation preserves canonical parcel and building identity;
-- ordinary rendering/UI activity cannot mutate simulation authority.
+Money, goods, water, waste and people come from somewhere and go somewhere. Tests check that after each tick; see [Invariants](ANA07_INVARIANTS.md).
 
 ## Profits of firms
 
 Firms settle their books every 250 ticks. Their profit is what they sold, less the goods that are gone, wages, rent, utilities, water, freight, taxes and interest.
 
 - **Goods in stock are no loss.** A firm that opens fills its store first, often on credit. That costs money, but the goods are still there. They become a cost once they are sold, used up or gone bad. Work adds no value to goods until they are sold.
-- **Shops ask 75% more than they pay.** From that they pay wages, rent and taxes. Other firms sell at fixed prices: $8 for industrial inputs, $16 for manufactured goods and $24 for consumer goods.
+- **Shops ask 75% more than they pay.** From that they pay wages, rent and taxes. Usual prices are $8 for industrial inputs, $16 for manufactured goods and $24 for consumer goods. They rise and fall with what firms have in stock, see [Prices, wages and the money of households](ECO08_PRICES.md).
 
 A firm of any kind with all workers, good services and enough goods earns more than it spends, before freight. For factories and warehouses little is left, so those with vacancies, poor services or long ways still lose money and close in the end. Shops can stand more.

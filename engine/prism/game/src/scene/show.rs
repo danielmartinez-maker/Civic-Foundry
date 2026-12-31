@@ -8,23 +8,26 @@ mod lively;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
+use prism_city::areas::Area;
 use prism_city::city::City;
 use prism_city::obstructions::CrashMarker;
 use prism_city::roads::RoadKind;
 use prism_city::travel::StreetJourney;
-use prism_city::zones::ZoneKind;
+use prism_city::zones::Zoning;
 use prism_domain::math::hypot;
 
 use super::art::{Catalog, Picture, SCALE, Sheet, Stage};
 use super::camera::{Camera, Lay, Point, TILE_HEIGHT, TILE_WIDTH};
-use super::daylight::{Daylight, Glow, Lamp, hour};
+use super::daylight::{Daylight, Glow, Lamp, Post, hour};
 use super::drawing::{Drawing, Outline, see_through, solid, stroke};
+use super::garage::Garage;
 use super::ground::{Ground, Tile};
 use super::look::Shown;
+use super::mesh::Kept;
 use super::motion::{Beacon, Pace, passed};
 use super::palette::Colors;
 use super::rides::Ride;
-use super::sprites::{Rig, Sprite, Stand, StandIn};
+use super::sprites::{Rig, Sprite, Stand, StandIn, compare, is_marker};
 use super::street_life::{
     Doing, JunctionControl, Lamps, Party, Pose, Stroll, Traveler, Walks, controls, strolls,
 };
@@ -51,7 +54,7 @@ pub struct Wish<'a> {
     pub overlay: Option<View>,
     pub colors: Colors,
     /// The name of the parcel to show the edge of.
-    pub parcel: Option<&'a str>,
+    pub parcel: Option<(&'a str, charts::Fabric)>,
     pub selected: Option<(usize, usize)>,
     /// The cells that a tool goes over.
     pub path: &'a [(usize, usize)],
@@ -76,6 +79,8 @@ pub struct Counts {
     pub zone_rebuilds: usize,
     pub object_rebuilds: usize,
     pub frames: usize,
+    /// How often it was worked out how a vehicle looks.
+    pub dressed_vehicles: usize,
 }
 
 /// A part of a frame.
@@ -91,6 +96,8 @@ pub enum Part<'a> {
     /// The same, but night does not make it darker.
     Bright(&'a Drawing, Point, f64),
     Glows(&'a [Glow]),
+    /// What stays the same from frame to frame, so that its triangles are only made once.
+    Kept(&'a Kept),
     /// Lies on the screen instead of the map.
     Fixed(&'a Drawing),
 }
@@ -111,6 +118,8 @@ enum Supply {
 #[derive(Clone, Debug)]
 struct Placed {
     sprite: Sprite,
+    /// Orders those as deep in the picture. Empty for all that is not an object.
+    name: String,
     at: Point,
     bounds: Bounds,
     /// Drawn while there is no picture. Empty if nothing is.
@@ -129,6 +138,10 @@ struct Car {
     motion: Option<(Point, Pace)>,
     /// Its way if vehicles turn smoothly.
     ride: Option<Ride>,
+    /// Where the garage has it, in this game only.
+    place: usize,
+    /// Whether it moved in the last tick.
+    is_moving: bool,
 }
 
 impl Car {
@@ -147,7 +160,9 @@ struct Basis {
     surface_water: Vec<u8>,
     buildable: Vec<u8>,
     roads: Vec<Option<RoadKind>>,
-    zones: Vec<Option<ZoneKind>>,
+    zones: Vec<Option<Zoning>>,
+    /// The cells of each policy area.
+    areas: Vec<(u32, Vec<usize>)>,
     /// With what is built there and how far it is.
     buildings: Vec<(usize, &'static str, Option<Stage>)>,
     /// The names and cells of services, utilities, depots, parks and hotels.
@@ -158,7 +173,7 @@ struct Basis {
     tolls: Vec<usize>,
     /// The cells of utilities that broke down.
     broken: Vec<usize>,
-    /// The cells of streets that fallen trees block.
+    /// The cells of streets that fallen trees, rubble or a march block.
     trees: Vec<usize>,
 }
 
@@ -215,8 +230,7 @@ pub struct Show {
     lamps: HashMap<usize, Lamps>,
     vehicles: Vec<Car>,
     vehicle_tick: u64,
-    /// Those that moved in the last tick.
-    moving: HashSet<String>,
+    garage: Garage,
     motion_started: f64,
     motion_ms: f64,
     walks: Walks,
@@ -236,12 +250,13 @@ pub struct Show {
     roundabouts: Drawing,
     way: Drawing,
     edge: Drawing,
+    edge_source: Option<(String, charts::Fabric)>,
     selection: Drawing,
     rigs: Vec<Drawing>,
     crowd: Vec<(Pose, Point)>,
     /// All below is only for what the reference does not have.
     /// On each of the roads.
-    wear: Vec<Drawing>,
+    wear: Vec<Kept>,
     /// Where people on journeys were a tick ago, by trip.
     came_from: HashMap<Party, Point>,
     renovations: HashMap<String, Renovation>,
@@ -253,7 +268,7 @@ pub struct Show {
     loose: Vec<Loose>,
     /// Whether days end.
     pub has_nights: bool,
-    street_lamps: Vec<Lamp>,
+    street_lamps: Vec<Post>,
     /// Light of lamps and vehicles on the ground.
     glows: Vec<Glow>,
 }
@@ -290,7 +305,7 @@ impl Default for Show {
             lamps: HashMap::new(),
             vehicles: Vec::new(),
             vehicle_tick: 0,
-            moving: HashSet::new(),
+            garage: Garage::default(),
             motion_started: 0.0,
             motion_ms: TICK_MS,
             walks: Walks::default(),
@@ -307,6 +322,7 @@ impl Default for Show {
             roundabouts: Drawing::default(),
             way: Drawing::default(),
             edge: Drawing::default(),
+            edge_source: None,
             selection: Drawing::default(),
             rigs: Vec::new(),
             crowd: Vec::new(),
@@ -513,10 +529,19 @@ impl Show {
         if !wish.is_still || is_new {
             self.motion_time = (city.tick as f64 + wish.tick_share) * TICK_MS;
         }
-        let edge = self.parcel_edge(city, wish);
-        if edge != self.edge {
-            self.version += 1;
-            self.edge = edge;
+        let source = self
+            .edge_source
+            .as_ref()
+            .map(|(id, fabric)| (id.as_str(), *fabric));
+        if is_later || has_moved || source != wish.parcel {
+            let edge = self.parcel_edge(city, wish);
+            if edge != self.edge {
+                self.version += 1;
+                self.edge = edge;
+            }
+            if source != wish.parcel {
+                self.edge_source = wish.parcel.map(|(id, fabric)| (id.to_owned(), fabric));
+            }
         }
         self.settle(wish.now_ms);
         let moment = self.moment(city, wish);
@@ -530,9 +555,11 @@ impl Show {
     }
 
     fn parcel_edge(&self, city: &City, wish: &Wish) -> Drawing {
-        let parcel = wish.parcel.and_then(|name| city.parcels().get_parcel(name));
-        parcel.map_or_else(Drawing::default, |parcel| {
-            charts::parcel(city, parcel, &self.camera, self.lay)
+        let parcel = wish
+            .parcel
+            .and_then(|(name, fabric)| Some((city.parcels().get_parcel(name)?, fabric)));
+        parcel.map_or_else(Drawing::default, |(parcel, fabric)| {
+            charts::parcel(city, parcel, fabric, &self.camera, self.lay)
         })
     }
 
@@ -560,16 +587,16 @@ impl Show {
                 && a.buildable == b.buildable
         });
         let same_roads = same_land && has_same(|a, b| a.roads == b.roads);
-        let same_zones = same_land && has_same(|a, b| a.zones == b.zones);
-        let same_objects = same_roads
+        let same_zones = same_land && has_same(|a, b| a.zones == b.zones && a.areas == b.areas);
+        let same_but_crashes = same_roads
             && same_zones
             && has_same(|a, b| {
                 a.buildings == b.buildings
                     && a.facilities == b.facilities
-                    && a.crashes == b.crashes
                     && a.controls == b.controls
                     && a.trees == b.trees
             });
+        let mut same_objects = same_but_crashes && has_same(|a, b| a.crashes == b.crashes);
         if !same_land {
             self.counts.ground_rebuilds += 1;
             self.ground = Ground::of(stand, |it| self.has(it));
@@ -586,10 +613,12 @@ impl Show {
             self.need(roads.iter().map(|it| it.picture));
             if art.is_rich() {
                 let lay = self.lay;
-                self.wear = roads.iter().map(|it| marks::wear(it, lay)).collect();
-                self.street_lamps = Lamp::all(city, lay);
+                let wear = roads.iter().map(|it| marks::wear(it, lay));
+                self.wear = wear.map(Kept::of).collect();
+                let lamps = Lamp::all(city, lay).into_iter();
+                self.street_lamps = lamps.map(|it| Post::of(it, lay)).collect();
             }
-            self.roads = self.place(roads, false);
+            self.roads = self.place(roads);
         }
         let same_tolls = same_land && has_same(|a, b| a.tolls == b.tolls);
         if !same_tolls {
@@ -608,6 +637,14 @@ impl Show {
             self.trouble_signs = marks::trouble_signs(places, self.lay);
         }
         let mut has_changed = !same_roads || !same_zones || !same_tolls || !same_trouble;
+        // Crashes come and go all the time in a large city, and all else takes long.
+        if same_but_crashes
+            && !same_objects
+            && let Some(is_new) = self.change_markers(stand, wish)
+        {
+            same_objects = true;
+            has_changed |= is_new;
+        }
         if !same_objects {
             self.controls = basis.controls.clone();
             let places = self.controls.iter();
@@ -616,11 +653,10 @@ impl Show {
             let places =
                 places.map(|(cell, _)| Point::new((cell % width) as f64, (cell / width) as f64));
             self.roundabouts = marks::roundabouts(places, self.lay);
-            let strolls = strolls(city).into_iter();
+            self.find_strolls(city);
             let lay = self.lay;
-            let strolls = strolls.map(|stroll| (stroll, stroll_bounds(&stroll, lay)));
-            self.strolls = strolls.collect();
-            let objects = stand.objects();
+            let named = stand.named_objects().into_iter();
+            let (names, objects): (Vec<_>, Vec<_>) = named.map(|it| (it.1, it.2)).unzip();
             let is_same =
                 same_roads && (self.objects.iter().map(|it| &it.sprite)).eq(objects.iter());
             if !is_same {
@@ -639,7 +675,7 @@ impl Show {
                             None => sprites.extend(what(it.picture).map(|at| it.with(at))),
                         }
                     }
-                    self.place(sprites, false)
+                    self.place(sprites)
                 };
                 let (lots, shadows) = (below(Picture::lot), below(Picture::shadow));
                 (self.lots, self.shadows) = (lots, shadows);
@@ -652,7 +688,11 @@ impl Show {
                 if !self.strolls.is_empty() || has_works {
                     self.needs[self.people_sheet() as usize] = true;
                 }
-                self.objects = self.place(objects, !self.strolls.is_empty());
+                self.objects = self.place(objects);
+                for (placed, name) in self.objects.iter_mut().zip(names) {
+                    placed.name = name;
+                }
+                self.mark_rows();
             }
         }
         if has_changed {
@@ -661,6 +701,93 @@ impl Show {
         }
         self.basis = Some(basis);
         !same_land
+    }
+
+    /// Puts other signs where a crash came or went. Returns whether there are any, or `None` if
+    /// everything has to be built again.
+    fn change_markers(&mut self, stand: Stand, wish: &Wish) -> Option<bool> {
+        // Only there, all that is being built is in one order with the rest.
+        if !self.art.is_rich() {
+            return None;
+        }
+        let lay = self.lay;
+        let markers = stand.markers().into_iter();
+        let mut new: HashMap<_, _> = markers.map(|it| (it.2.key.clone(), it)).collect();
+        let mut gone = HashSet::new();
+        for (position, placed) in self.objects.iter().enumerate() {
+            let sprite = &placed.sprite;
+            if !is_marker(&sprite.key) {
+                continue;
+            }
+            if new.get(&sprite.key).is_some_and(|it| it.2 == *sprite) {
+                new.remove(&sprite.key);
+            } else {
+                gone.insert(position);
+            }
+        }
+        // Trees on roundabouts have shadows, which are not among the objects.
+        let has_more = |it: &Sprite| it.picture.lot().or(it.picture.shadow()).is_some();
+        let mut changed = gone.iter().map(|&it| &self.objects[it].sprite);
+        if changed.any(has_more) || new.values().any(|it| has_more(&it.2)) {
+            return None;
+        }
+        let new = new.into_values().map(|(_, name, sprite)| {
+            let placed = self.place(vec![sprite]).pop()?;
+            Some(Placed { name, ..placed })
+        });
+        let mut new: Vec<_> = new.collect::<Option<_>>()?;
+        let order =
+            |a: &Placed, b: &Placed| compare((&a.sprite, &a.name), (&b.sprite, &b.name), lay);
+        new.sort_by(order);
+        let place = |it: &Placed| {
+            let place = self
+                .objects
+                .partition_point(|other| order(other, it).is_lt());
+            // Names that say the same are in the order in which they were found.
+            let next = self.objects.get(place);
+            next.is_none_or(|next| order(next, it).is_ne())
+                .then_some(place)
+        };
+        let places: Vec<_> = new.iter().map(place).collect::<Option<_>>()?;
+        self.find_strolls(stand.city);
+        if !self.strolls.is_empty() {
+            self.needs[self.people_sheet() as usize] = true;
+        }
+        if gone.is_empty() && new.is_empty() {
+            return Some(false);
+        }
+        if wish.is_still {
+            self.happenings.clear();
+        }
+        self.need(new.iter().map(|it| it.sprite.picture));
+        let old = std::mem::take(&mut self.objects).into_iter().map(Some);
+        let mut new = places.into_iter().zip(new).peekable();
+        for (position, old) in old.chain([None]).enumerate() {
+            while let Some((_, it)) = new.next_if(|it| it.0 == position) {
+                self.objects.push(it);
+            }
+            self.objects
+                .extend(old.filter(|_| !gone.contains(&position)));
+        }
+        self.mark_rows();
+        Some(true)
+    }
+
+    fn find_strolls(&mut self, city: &City) {
+        let lay = self.lay;
+        let strolls = strolls(city).into_iter();
+        let strolls = strolls.map(|stroll| (stroll, stroll_bounds(&stroll, lay)));
+        self.strolls = strolls.collect();
+    }
+
+    /// Finds the objects behind which people are drawn.
+    fn mark_rows(&mut self) {
+        let has_people = !self.strolls.is_empty();
+        let mut last = f64::NEG_INFINITY;
+        for placed in &mut self.objects {
+            placed.row = (has_people && placed.at.y > last).then_some(placed.at.y);
+            last = placed.row.unwrap_or(last);
+        }
     }
 
     fn zoned(&self, city: &City) -> Drawing {
@@ -672,15 +799,19 @@ impl Show {
                 drawing.polygon(&self.lay.diamond(at), marks::zone_paint(zone));
             }
         }
+        for (number, area) in city.areas().list() {
+            for cell in &area.cells {
+                let (x, y) = (cell % self.lay.width, cell / self.lay.width);
+                let at = Point::new(x as f64, y as f64);
+                drawing.polygon(&self.lay.diamond(at), marks::area_paint(*number));
+            }
+        }
         drawing
     }
 
-    fn place(&self, sprites: Vec<Sprite>, has_people: bool) -> Vec<Placed> {
-        let mut last = f64::NEG_INFINITY;
+    fn place(&self, sprites: Vec<Sprite>) -> Vec<Placed> {
         let place = |sprite: Sprite| {
             let at = self.lay.logical(sprite.at);
-            let row = (has_people && at.y > last).then_some(at.y);
-            last = row.unwrap_or(last);
             let (bounds, block) = match sprite.stand_in {
                 _ if self.expects(sprite.picture.sheet) => {
                     let mut bounds = Bounds::of_picture(sprite.picture, at);
@@ -703,10 +834,11 @@ impl Show {
             };
             Placed {
                 sprite,
+                name: String::new(),
                 at,
                 bounds,
                 block,
-                row,
+                row: None,
                 is_visible: false,
             }
         };
@@ -730,9 +862,8 @@ impl Show {
             .iter()
             .map(|it| (&it.sprite.key, it))
             .collect();
-        let mut moving = HashSet::new();
         let shown: Vec<_> = sprites.iter().map(|it| it.picture).collect();
-        let mut drive = |sprite: Sprite| {
+        let drive = |sprite: Sprite| {
             let at = self.lay.logical(sprite.at);
             let from = before.get(&sprite.key);
             let from = from.filter(|_| is_smooth && self.has(sprite.picture.sheet));
@@ -741,20 +872,20 @@ impl Show {
                 let distance = hypot(way.x, way.y);
                 distance > 0.01 && distance <= TILE_WIDTH * 1.5
             });
+            let was_moving = before.get(&sprite.key).is_some_and(|it| it.is_moving);
+            let mut is_moving = false;
             let motion = from.map(|from| {
                 let has_to_wait = |cell| self.crossed.contains(&cell);
                 let is_stopping =
                     sprite.is_queued || sprite.ahead.is_some_and(|it| has_to_wait(it.cell));
                 let pace = if is_stopping {
                     Pace::Braking
-                } else if self.moving.contains(&sprite.key) {
+                } else if was_moving {
                     Pace::Steady
                 } else {
                     Pace::PullingAway
                 };
-                if !is_stopping {
-                    moving.insert(sprite.key.clone());
-                }
+                is_moving = !is_stopping;
                 (from, pace)
             });
             Car {
@@ -762,15 +893,16 @@ impl Show {
                 at,
                 motion,
                 ride: None,
+                place: 0,
+                is_moving,
             }
         };
-        let vehicles: Vec<_> = sprites.into_iter().map(&mut drive).collect();
+        let vehicles: Vec<_> = sprites.into_iter().map(drive).collect();
         self.need(shown);
         if !vehicles.is_empty() || !self.vehicles.is_empty() {
             self.version += 1;
         }
         self.vehicles = vehicles;
-        self.moving = moving;
         self.start_tick(city, wish);
     }
 
@@ -798,8 +930,8 @@ impl Show {
     }
 
     fn walk(&mut self, city: &City) {
-        let vehicles: Vec<_> = self.vehicles.iter().map(|it| it.sprite.clone()).collect();
-        let travelers = self.walks.now(city, &vehicles, self.camera.turn());
+        let vehicles = self.vehicles.iter().map(|it| &it.sprite);
+        let travelers = self.walks.now(city, vehicles, self.camera.turn());
         let crossings = city.travel().crossings(city.tick);
         let journeys = city.travel().journeys();
         let crossing = travelers.iter().filter_map(|&(party, traveler)| {
@@ -1023,24 +1155,24 @@ impl Show {
         fn whole(drawing: &Drawing) -> Part<'_> {
             Part::Drawing(drawing, Point::new(0.0, 0.0), 1.0)
         }
-        let mut parts = vec![whole(&self.ground.base)];
+        let mut parts = vec![Part::Kept(&self.ground.base)];
         let chunks = self.ground.chunks.iter();
         let chunks: Vec<_> = chunks.filter(|it| it.bounds.touches(view)).collect();
         if self.art.is_rich() {
             parts.extend(chunks.iter().map(|it| Part::Tiles(&it.tiles)));
             for chunk in &chunks {
                 parts.push(Part::Tiles(&chunk.patches));
-                parts.push(whole(&chunk.surface));
+                parts.push(Part::Kept(&chunk.surface));
                 if has_waves {
-                    parts.push(whole(&chunk.waves));
+                    parts.push(Part::Kept(&chunk.waves));
                 }
             }
         } else {
             for chunk in chunks {
                 parts.push(Part::Tiles(&chunk.tiles));
-                parts.push(whole(&chunk.surface));
+                parts.push(Part::Kept(&chunk.surface));
                 if has_waves {
-                    parts.push(whole(&chunk.waves));
+                    parts.push(Part::Kept(&chunk.waves));
                 }
             }
         }
@@ -1054,7 +1186,7 @@ impl Show {
         if has_waves {
             let worn = self.roads.iter().zip(&self.wear);
             let worn = worn.filter(|(road, _)| road.is_visible);
-            parts.extend(worn.map(|(_, wear)| whole(wear)));
+            parts.extend(worn.map(|(_, wear)| Part::Kept(wear)));
         }
         parts.push(whole(&self.roundabouts));
         let lots = self.lots.iter().filter(is_visible);
@@ -1083,6 +1215,7 @@ impl Show {
                 !drawing.0.is_empty()
             }
             Part::Glows(glows) => !glows.is_empty(),
+            Part::Kept(kept) => !kept.drawing.0.is_empty(),
             Part::Shown(shown) => shown.opacity > 0.0,
             Part::Picture(..) => true,
         });
@@ -1161,7 +1294,7 @@ impl Basis {
             .utilities()
             .list()
             .iter()
-            .map(|it| (it.id.clone(), it.cell));
+            .map(|it| (format!("{}{:?}", it.id, it.source), it.cell));
         let depots = city.transit().fleet().depots().iter();
         let depots = depots.map(|(number, it)| (number.to_string(), it.cell));
         let parks = city.parks().list();
@@ -1177,12 +1310,21 @@ impl Basis {
         let shelters = shelters.map(|(cell, _)| ("shelter".to_owned(), cell));
         let childcare = city.childcare().list();
         let childcare = childcare.map(|(cell, _)| ("childcare".to_owned(), cell));
+        let funerals = city.funerals().list();
+        let funerals = funerals.map(|(cell, it)| (format!("{:?}", it.kind), cell));
+        let heating = city.heating().plants();
+        let heating = heating.map(|cell| ("heating".to_owned(), cell));
         Self {
             elevation: terrain.elevation.clone(),
             surface_water: terrain.surface_water.clone(),
             buildable: terrain.buildable.clone(),
             roads: city.roads().cells().to_vec(),
             zones: city.zones().cells().to_vec(),
+            areas: {
+                let areas = city.areas().list().iter();
+                let cells = |it: &Area| it.cells.iter().copied().collect();
+                areas.map(|(number, it)| (*number, cells(it))).collect()
+            },
             buildings: buildings.collect(),
             facilities: services
                 .chain(utilities)
@@ -1194,6 +1336,8 @@ impl Basis {
                 .chain(libraries)
                 .chain(shelters)
                 .chain(childcare)
+                .chain(funerals)
+                .chain(heating)
                 .collect(),
             crashes: city.crash_markers(),
             controls: controls(city),
@@ -1203,7 +1347,11 @@ impl Basis {
                 let broken = all.filter(|it| it.health.is_broken());
                 broken.map(|it| it.cell).collect()
             },
-            trees: city.fallen_trees().iter().map(|it| it.cell).collect(),
+            trees: {
+                let trees = city.fallen_trees().into_iter().map(|it| it.cell);
+                let march = city.march_street().map(|it| it[0].max(it[1]));
+                trees.chain(city.rubble()).chain(march).collect()
+            },
         }
     }
 }
@@ -1321,7 +1469,7 @@ mod tests {
             show.update(&city, &wish(0.0));
             let has = |show: &Show, name: &str| {
                 let key = format!("{name}:{place}");
-                show.objects.iter().any(|it| it.sprite.key == key)
+                show.objects.iter().any(|it| *it.sprite.key == *key)
             };
             assert!(has(&show, "junction") && show.roundabouts.0.is_empty());
             assert_eq!(city.toggle_roundabout(cell), Ok(true));

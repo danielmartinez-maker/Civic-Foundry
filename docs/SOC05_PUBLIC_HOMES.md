@@ -30,4 +30,6 @@ Click a free lot that is zoned for homes with Inspect, choose a building and pre
 
 **Saves.** An optional field, without a new format. See [the save format](SAVE_FORMAT.md#public-homes).
 
+**Incomes stay low.** These homes are only for low incomes, so nobody who lives there [rises](SOC04_MOBILITY.md) to a higher income group.
+
 **Not there yet.** The city cannot buy or sell homes, change the rent or choose who moves in. Rents of others have no limit, and the game does not measure inequality.

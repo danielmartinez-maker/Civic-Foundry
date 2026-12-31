@@ -11,7 +11,7 @@ use serde::Serialize;
 use super::City;
 use super::libraries::Leisure;
 use crate::budget::interest_rate;
-use crate::building_types::{DEFINITIONS, Definition, Typology};
+use crate::building_types::Definition;
 use crate::buildings::LotBuilding;
 use crate::developers::{Award, Bid, Developers, MAX_LEVERAGE, Opportunity};
 use crate::homes::{Address, Band};
@@ -21,10 +21,10 @@ use crate::massing::Drafts;
 use crate::projects::{Plot, Project};
 use crate::property::construction::{Refusal, Request};
 use crate::property::displacement::{Block, Eviction};
-use crate::property::permits::Stage;
+use crate::property::permits::{Procedure, Stage};
 use crate::redevelopment::{self, Home, HousingStock, Redevelopment};
 use crate::residents::{Affordability, Moves};
-use crate::zones::ZoneKind;
+use crate::zones::Zoning;
 
 /// Nobody builds in a zone that is less wanted than this.
 const LEAST_DEMAND: f64 = 0.05;
@@ -110,7 +110,7 @@ impl City {
         }
         if !admitted.is_empty() {
             self.price_homes(person_accessibility);
-            self.residents.recount(self.population, &self.market);
+            self.residents.recount(&self.households, &self.market);
             self.review_homes(person_accessibility);
         }
         self.auction = Auction {
@@ -134,7 +134,22 @@ impl City {
             return Err(Decision::Displacement(block));
         }
         let (place, kind) = (&award.place, award.definition);
-        let stage = property.permits.stage(place, kind, tick, &self.policy);
+        let procedure = Procedure {
+            has_hearing: self.hearings.are_held(),
+            has_deadline: self.deadlines.are_set(),
+            is_dense: self.plots.lot_at(award.cell).is_some_and(|it| it.is_dense),
+        };
+        let known = property.permits.filed();
+        let permits = &mut property.permits;
+        let stage = permits.stage(place, kind, tick, &self.policy, procedure);
+        if property.permits.filed() > known {
+            if procedure.has_hearing {
+                self.hearings.charge();
+            }
+            if procedure.has_deadline {
+                self.deadlines.charge();
+            }
+        }
         if stage != Stage::Financing {
             return Err(Decision::Permit(stage));
         }
@@ -186,7 +201,7 @@ impl City {
             self.developers
                 .delay(cell, end + terms.lease_up_ticks as u64);
         }
-        self.residents.displace(cell);
+        self.residents.displace(&mut self.households, cell);
         let before = self.buildings.put(
             cell,
             LotBuilding {
@@ -200,7 +215,7 @@ impl City {
         if before.is_some() {
             self.field_services
                 .forget_building(cell, &mut self.junctions);
-            self.economy.forget_building(cell, self.tick);
+            self.close_firm(cell);
             self.rehome(person_accessibility);
         }
     }
@@ -230,6 +245,12 @@ impl City {
                 .settle(&self.parcels, &self.plots, width)
                 .expect("the parcels are the same as before");
         }
+        // Nothing of a building that is gone passes to the one that takes its name.
+        for name in self.buildings.take_gone() {
+            self.flood_insurance.forget(&name);
+            self.reconstruction.forget(&name);
+            self.inspections.close(&name, false);
+        }
     }
 
     /// Everything that could be built on the parcels without a building.
@@ -243,26 +264,33 @@ impl City {
         let mut places = Vec::new();
         for &position in self.plots.in_order() {
             let parcel = &self.parcels.list_parcels()[position];
-            let Some(zone) = ZoneKind::from_name(&parcel.zoning_district_id) else {
+            let Some(zoning) = Zoning::of_parcels(&parcel.zoning_district_id) else {
                 continue;
             };
+            let zone = zoning.kind();
             let lots = self.plots.lots_of(position);
             let Some(lot) = lots.first().filter(|lot| lot.zone == zone) else {
                 continue;
             };
-            let is_wanted = zone.pick(&self.conditions.demand) > LEAST_DEMAND;
+            let demand = &self.conditions.demand;
+            let is_wanted = zone.pick(demand) > LEAST_DEMAND
+                || lot.has_homes() && demand.residential > LEAST_DEMAND;
             if !is_wanted || lots.iter().any(|lot| self.is_taken(lot.cell)) {
                 continue;
             }
             let plot = self.plot(lot, &prices, person_accessibility, &leisure);
-            let kinds = DEFINITIONS.iter().filter(|kind| kind.zone == zone);
+            let kinds = self
+                .definitions
+                .buildings()
+                .iter()
+                .filter(|kind| lot.takes(kind));
             let projects: Vec<_> = kinds.map(|kind| plot.on_lot(kind)).collect();
             let projects: Vec<_> = projects.iter().filter(|project| project.legal).collect();
             let typologies: Vec<_> = projects
                 .iter()
-                .map(|project| Typology::of(project.definition))
+                .map(|project| project.definition.typology)
                 .collect();
-            for candidate in drafts.of(position, &self.parcels, zone, &typologies)? {
+            for candidate in drafts.of(position, &self.parcels, zoning, &typologies)? {
                 let like = typologies
                     .iter()
                     .position(|typology| typology.id == candidate.typology_id)
@@ -291,6 +319,7 @@ impl City {
             || self.libraries.at(cell).is_some()
             || self.shelters.at(cell).is_some()
             || self.childcare.at(cell).is_some()
+            || self.funerals.at(cell).is_some()
     }
 
     pub(super) fn plot(
@@ -305,17 +334,18 @@ impl City {
             zone: lot.zone,
             conditions,
             prices: prices.at(lot.zone, &conditions),
-            tax_rate: lot.zone.pick(self.taxes.rates()),
+            tax_rate: lot.zone.pick(self.taxes.rates()) * self.tax_factor(lot.cell),
             interest_rate: interest_rate(&self.conditions.settlement),
             policy: &self.policy,
             ground: self.world.preparation_multiplier_at(lot.cell),
+            rent_outlook: self.rent_limit.outlook(),
             rejections: self.world.suitability(lot.cell).rejections,
         }
     }
 
     /// Which homes could make way for larger ones, at the prices of `price_homes`.
     pub fn redevelopment(&self, person_accessibility: f64) -> Redevelopment {
-        let affordability = self.residents.affordability(self.population, &self.market);
+        let affordability = self.residents.affordability(&self.households, &self.market);
         let prices = self.land_prices(person_accessibility);
         self.redevelopment_at(&prices, &affordability, person_accessibility)
     }
@@ -334,11 +364,12 @@ impl City {
             let lot = self.plots.lot_at(state.cell)?;
             let plot = self.plot(lot, prices, person_accessibility, &leisure);
             let now = building.definition;
-            let is_larger = |kind: &&Definition| {
-                kind.zone == ZoneKind::Residential && kind.intensity > now.intensity
-            };
-            let options: Vec<Project> = DEFINITIONS
+            let is_larger = |kind: &&Definition| lot.takes(kind) && kind.intensity > now.intensity;
+            let options: Vec<Project> = self
+                .definitions
+                .buildings()
                 .iter()
+                .copied()
                 .filter(is_larger)
                 .map(|kind| plot.on_lot(kind))
                 .collect();
@@ -348,11 +379,12 @@ impl City {
                 definition: now,
                 residents: state.assigned_residents,
                 lower_income_residents: self
-                    .residents
+                    .households
                     .in_band(Address::new(state.cell, width), Band::Lower),
                 affordability: state.affordability_score,
                 has_stake: self.developers.has_stake(state.cell)
                     || self.public_homes.is_at(state.cell),
+                is_protected: self.heritage.at(state.cell).is_some(),
                 now: plot.on_lot(now),
                 options,
             })
@@ -364,14 +396,14 @@ impl City {
         let spare: Vec<_> = offers
             .filter(|offer| offer.affordability(Band::Lower) > 0.0)
             .map(|offer| {
-                let taken = self.residents.residents_of(offer.address, offer.tenure);
+                let taken = self.households.residents_of(offer.address, offer.tenure);
                 (offer.address.cell, f64::max(0.0, offer.capacity - taken))
             })
             .collect();
         redevelopment::plan(
             &homes,
             &HousingStock {
-                population: self.population,
+                population: self.population(),
                 capacity: affordability.physical_capacity,
                 affordable_capacity: affordability.effective_affordable_capacity,
                 homeless: affordability.unplaced_residents,
@@ -382,5 +414,112 @@ impl City {
                 elsewhere.fold(0.0, |sum, (_, room)| sum + room)
             },
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use prism_domain::buildings::{BuildingStatus, Lifecycle, ProjectTerms};
+    use prism_domain::inspections::{Strictness, Visits};
+
+    use super::*;
+    use crate::flood_insurance::Cover;
+    use crate::invariants::{BUILDINGS, violations};
+
+    fn again(city: &City) -> City {
+        City::load(&serde_json::to_vec(&city.saved()).unwrap()).unwrap()
+    }
+
+    /// How many buildings are not what was built.
+    fn wrong(city: &City) -> usize {
+        let found = violations(city).into_iter();
+        found.filter(|it| it.invariant == BUILDINGS).count()
+    }
+
+    /// The living town, and the cell of a home in it that is worn out.
+    fn worn() -> (City, usize) {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..3 {
+            city.step().unwrap();
+        }
+        city.settle_buildings();
+        let mut homes = city.buildings.on_lots().iter();
+        let small = homes.find(|(_, it)| it.definition.id == "residential_cottage");
+        let cell = *small.unwrap().0;
+        for building in city.buildings.standing_mut() {
+            building.lifecycle.effective_age = 40.0;
+        }
+        (city, cell)
+    }
+
+    /// As developers do: the new building takes the place of the old one at once.
+    fn replace(city: &mut City, cell: usize) {
+        let building = LotBuilding {
+            definition: city.definitions.building("residential_apartment").unwrap(),
+            status: LotBuildingStatus::Construction,
+            construction_started_tick: city.tick,
+            completion_tick: city.tick + 50,
+            terms: ProjectTerms::default(),
+        };
+        city.residents.displace(&mut city.households, cell);
+        city.buildings.put(cell, building);
+    }
+
+    #[test]
+    fn lot_and_standing_building_are_the_same_entity() {
+        let (city, cell) = worn();
+        // It makes no difference whether the city was opened again just before.
+        for mut city in [again(&city), city] {
+            replace(&mut city, cell);
+            city.settle_buildings();
+            let position = city.buildings.by_cell()[&cell];
+            let standing = &city.buildings.standing()[position];
+            assert_eq!(standing.typology_id, "typology:residential_apartment");
+            assert_eq!(standing.lifecycle, Lifecycle::NEW);
+            assert_eq!(standing.status, BuildingStatus::Construction);
+            assert_eq!(wrong(&city), 0);
+            let others = city.buildings.standing().iter().enumerate();
+            let mut others = others.filter(|&(at, _)| at != position);
+            assert!(others.all(|(_, it)| it.lifecycle.effective_age == 40.0));
+        }
+    }
+
+    #[test]
+    fn a_new_building_gets_no_claims_and_orders_of_the_old_one() {
+        let (mut city, cell) = worn();
+        let position = city.buildings.by_cell()[&cell];
+        let name = city.buildings.standing()[position].id.clone();
+        city.flood_insurance.choose(Cover::Half, 0);
+        city.flood_insurance.start_round(1_000_000, |_| true);
+        city.flood_insurance.report(&name, [9.0; 3]);
+        city.reconstruction.report(&name, [9.0; 3]);
+        city.inspections.plan(Visits::Many, Strictness::default());
+        city.inspections.order(&name, city.tick);
+        assert!(city.flood_insurance.claim(&name).is_some());
+
+        replace(&mut city, cell);
+        city.settle_buildings();
+        let position = city.buildings.by_cell()[&cell];
+        assert_eq!(city.buildings.standing()[position].id, name);
+        assert_eq!(city.flood_insurance.claim(&name), None);
+        assert!(!city.reconstruction.damage().contains_key(&name));
+        assert!(!city.inspections.orders().contains_key(&name));
+    }
+
+    #[test]
+    fn opened_cities_get_the_buildings_that_were_built() {
+        let (mut city, cell) = worn();
+        let old = city.buildings.standing().to_vec();
+        replace(&mut city, cell);
+        city.settle_buildings();
+        // Older versions kept what stood there before.
+        for (building, old) in city.buildings.standing_mut().iter_mut().zip(old) {
+            assert_eq!(building.id, old.id);
+            *building = old;
+        }
+        assert_eq!(wrong(&city), 1);
+        let mut opened = again(&city);
+        opened.settle_buildings();
+        assert_eq!(wrong(&opened), 0);
     }
 }

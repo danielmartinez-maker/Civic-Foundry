@@ -6,10 +6,11 @@ use prism_domain::economy::{
 };
 use prism_domain::js_math::{MAX_SAFE_INTEGER, round};
 
-use crate::economy::firms::{FIRM, Firm};
-use crate::economy::names::Number;
+use crate::economy::firms::Firm;
+use crate::economy::names::FirmNumber;
 use crate::economy::sectors::Profile;
 use crate::profit_tax::ProfitRate;
+use crate::subsidies::Support;
 
 pub const WAGE_PER_JOB: f64 = 0.35;
 /// Cycles of work between two settlements.
@@ -77,17 +78,30 @@ pub enum Verdict {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidAccounts;
 
+/// What everyone but firms has.
+pub(crate) fn sum(balances: &Balances) -> i64 {
+    let Balances {
+        households,
+        landlords,
+        utilities,
+        lenders,
+        municipal,
+        region,
+    } = *balances;
+    households + landlords + utilities + lenders + municipal + region
+}
+
 impl Ledger {
     /// Gives the saved accounts to their firms, which must be all that are open.
     pub fn load<'a>(
         saved: SavedAccounts,
-        mut find: impl FnMut(Number) -> Option<&'a mut Firm>,
+        mut find: impl FnMut(FirmNumber) -> Option<&'a mut Firm>,
     ) -> Result<Self, InvalidAccounts> {
         let is_safe = |amount: i64| amount.unsigned_abs() <= MAX_SAFE_INTEGER as u64;
         let is_amount = |amount: i64| amount >= 0 && is_safe(amount);
         let mut total = 0_i128;
         for saved in saved.accounts {
-            let number = Number::read(FIRM, &saved.firm_id).ok_or(InvalidAccounts)?;
+            let number = FirmNumber::read(&saved.firm_id).ok_or(InvalidAccounts)?;
             let firm = find(number).ok_or(InvalidAccounts)?;
             let is_valid = firm.is_open()
                 && firm.account.is_none()
@@ -146,7 +160,7 @@ impl Ledger {
         let accounts = firms.filter_map(|firm| {
             let account = firm.account?;
             Some(SavedAccount {
-                firm_id: format!("{FIRM}{}", firm.number.0),
+                firm_id: firm.number.to_string(),
                 sector: account.sector,
                 cash: account.cash,
                 debt: account.debt,
@@ -173,6 +187,7 @@ impl Ledger {
         values: &Financials,
         tax_rate: f64,
         profit_rate: &ProfitRate,
+        support: &Support,
     ) -> Verdict {
         let sector = firm.sector();
         let mut account = firm.account.unwrap_or_else(|| Account::open(sector));
@@ -191,9 +206,12 @@ impl Ledger {
             logistics: cents(values.logistics_cost),
             taxes: round(revenue as f64 * f64::max(0.0, tax_rate)) as i64,
             profit_tax: 0,
+            subsidy: 0,
+            emission_tax: cents(values.emission_cost),
             interest: round(account.debt as f64 * INTEREST) as i64,
             capex: cents(jobs * profile.capex_per_job * CYCLES_PER_SETTLEMENT),
         };
+        lines.subsidy = support.due(&lines, firm.kind);
         lines.profit_tax = profit_rate.due(&lines, account.settlements);
         let balances = &mut self.balances;
         *match firm.kind {
@@ -204,7 +222,7 @@ impl Ledger {
         balances.households += lines.payroll;
         balances.landlords += lines.rent;
         balances.utilities += lines.utilities;
-        balances.municipal += lines.taxes + lines.profit_tax;
+        balances.municipal += lines.taxes + lines.profit_tax + lines.emission_tax - lines.subsidy;
         balances.lenders += lines.interest;
         // Water and sewage are paid already, and goods in stock are no money.
         account.cash += profit(&lines) + lines.water + lines.sewage - lines.stocked - lines.capex;
@@ -223,7 +241,8 @@ impl Ledger {
         account.revenue += lines.revenue;
         account.profit += profit(&lines);
 
-        let limit = payroll(firm.job_capacity, CREDIT_LIMIT) + cents(firm.stocks.value());
+        let limit =
+            payroll(firm.job_capacity, CREDIT_LIMIT) + cents(firm.stocks.value(firm.trade()));
         let verdict = if account.debt > limit {
             self.insolvencies += 1;
             Verdict::Insolvent
@@ -360,12 +379,13 @@ pub fn profit(lines: &Statement) -> i64 {
         + lines.logistics
         + lines.taxes
         + lines.profit_tax
+        + lines.emission_tax
         + lines.interest;
-    lines.revenue + lines.stocked - costs
+    lines.revenue + lines.subsidy + lines.stocked - costs
 }
 
 /// All that cannot be below zero.
-fn lines(statement: &Statement) -> [i64; 12] {
+fn lines(statement: &Statement) -> [i64; 14] {
     let Statement {
         revenue,
         inputs,
@@ -378,12 +398,26 @@ fn lines(statement: &Statement) -> [i64; 12] {
         logistics,
         taxes,
         profit_tax,
+        subsidy,
+        emission_tax,
         interest,
         capex,
     } = *statement;
     [
-        revenue, inputs, payroll, rent, utilities, water, sewage, logistics, taxes, profit_tax,
-        interest, capex,
+        revenue,
+        inputs,
+        payroll,
+        rent,
+        utilities,
+        water,
+        sewage,
+        logistics,
+        taxes,
+        profit_tax,
+        subsidy,
+        emission_tax,
+        interest,
+        capex,
     ]
 }
 
@@ -399,6 +433,8 @@ fn add(sum: &mut Statement, lines: &Statement) {
     sum.logistics += lines.logistics;
     sum.taxes += lines.taxes;
     sum.profit_tax += lines.profit_tax;
+    sum.subsidy += lines.subsidy;
+    sum.emission_tax += lines.emission_tax;
     sum.interest += lines.interest;
     sum.capex += lines.capex;
 }
@@ -412,7 +448,7 @@ mod tests {
         Firm {
             status: FirmStatus::Operating,
             filled_jobs: 8,
-            ..Firm::forming(Number(1), 0, FirmKind::RetailLocal, 0)
+            ..Firm::forming(FirmNumber::new(1), 0, FirmKind::RetailLocal, 0)
         }
     }
 
@@ -434,7 +470,13 @@ mod tests {
             ..Financials::default()
         };
         assert_eq!(
-            ledger.settle(&mut firm, &good, 0.1, &ProfitRate::default()),
+            ledger.settle(
+                &mut firm,
+                &good,
+                0.1,
+                &ProfitRate::default(),
+                &Support::default()
+            ),
             Verdict::Solvent(10)
         );
         assert_eq!(total(&ledger, &firm), 0);
@@ -443,7 +485,13 @@ mod tests {
             ..Financials::default()
         };
         assert_eq!(
-            ledger.settle(&mut firm, &bad, 0.1, &ProfitRate::default()),
+            ledger.settle(
+                &mut firm,
+                &bad,
+                0.1,
+                &ProfitRate::default(),
+                &Support::default()
+            ),
             Verdict::Insolvent
         );
         let account = firm.account.unwrap();
@@ -466,7 +514,13 @@ mod tests {
             ..Financials::default()
         };
         assert_eq!(stocked(&firm), 48_000);
-        ledger.settle(&mut firm, &bought, 0.1, &ProfitRate::default());
+        ledger.settle(
+            &mut firm,
+            &bought,
+            0.1,
+            &ProfitRate::default(),
+            &Support::default(),
+        );
         let account = firm.account.unwrap();
         let rent = account.last.rent;
         assert_eq!(profit(&account.last), -rent);
@@ -481,6 +535,7 @@ mod tests {
             &Financials::default(),
             0.1,
             &ProfitRate::default(),
+            &Support::default(),
         );
         let last = firm.account.unwrap().last;
         assert_eq!(profit(&last), -12_000 - last.rent - last.interest);
@@ -511,9 +566,10 @@ mod tests {
     /// With all workers, enough goods and usual taxes, over one settlement.
     #[test]
     fn every_kind_of_firm_can_live_from_its_work() {
-        use crate::economy::stocks::{Conditions, price, shop_price};
+        use crate::economy::stocks::Conditions;
 
         let ideal = Conditions {
+            cluster: 1.0,
             utility_ratio: 1.0,
             service_ratio: 1.0,
             attendance: 1.0,
@@ -526,7 +582,7 @@ mod tests {
             FirmKind::LightManufacturing,
             FirmKind::AssemblyManufacturing,
         ] {
-            let mut firm = Firm::forming(Number(1), 0, kind, 0);
+            let mut firm = Firm::forming(FirmNumber::new(1), 0, kind, 0);
             firm.status = FirmStatus::Operating;
             firm.filled_jobs = firm.job_capacity;
             let trade = firm.trade();
@@ -535,7 +591,7 @@ mod tests {
             firm.stocks.put(trade.consumes.commodity, bought);
             let jobs = f64::from(firm.filled_jobs);
             let mut values = Financials {
-                input_cost: bought * price(trade.consumes.commodity),
+                input_cost: bought * trade.goods.price(trade.consumes.commodity),
                 wage_cost: jobs * WAGE_PER_JOB * CYCLES_PER_SETTLEMENT,
                 utility_cost: jobs * 0.08 * CYCLES_PER_SETTLEMENT,
                 ..Financials::default()
@@ -543,14 +599,20 @@ mod tests {
             for _ in 0..CYCLES_PER_SETTLEMENT as usize {
                 let units = firm.work(&ideal).units;
                 values.revenue += match trade.produces {
-                    None => units * shop_price(trade.consumes.commodity),
+                    None => units * trade.goods.shop_price(trade.consumes.commodity),
                     Some(output) => {
                         firm.stocks.take(output.commodity, units);
-                        units * price(output.commodity)
+                        units * trade.goods.price(output.commodity)
                     }
                 };
             }
-            Ledger::default().settle(&mut firm, &values, 0.1, &ProfitRate::default());
+            Ledger::default().settle(
+                &mut firm,
+                &values,
+                0.1,
+                &ProfitRate::default(),
+                &Support::default(),
+            );
             let last = firm.account.unwrap().last;
             assert!(profit(&last) > 0, "{kind:?}: {last:?}");
         }
@@ -570,6 +632,7 @@ mod tests {
             &Financials::default(),
             0.0,
             &ProfitRate::default(),
+            &Support::default(),
         );
         assert_eq!(firm.account.unwrap().stock, Some(48_000));
     }
@@ -582,12 +645,24 @@ mod tests {
         firm.vacancies = 4;
         let nothing = Financials::default();
         assert_eq!(
-            ledger.settle(&mut firm, &nothing, 0.0, &ProfitRate::default()),
+            ledger.settle(
+                &mut firm,
+                &nothing,
+                0.0,
+                &ProfitRate::default(),
+                &Support::default()
+            ),
             Verdict::Solvent(6)
         );
         firm.job_capacity = 4;
         assert_eq!(
-            ledger.settle(&mut firm, &nothing, 0.0, &ProfitRate::default()),
+            ledger.settle(
+                &mut firm,
+                &nothing,
+                0.0,
+                &ProfitRate::default(),
+                &Support::default()
+            ),
             Verdict::Solvent(4)
         );
     }

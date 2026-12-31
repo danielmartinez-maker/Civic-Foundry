@@ -1,11 +1,14 @@
 //! The college: what it teaches, for how many, and what that does for the city.
 
 use prism_city::city::City;
-use prism_city::college::{COURSES, College, Course, LABEL, NoSuchPlaces, PLACES, upkeep};
+use prism_city::college::{
+    COURSES, College, Course, LABEL, NoSuchFee, NoSuchPlaces, PLACES, TUITIONS, upkeep,
+};
+use prism_city::research::{EFFORTS, Effort, NoCollege, boost, in_the_end, price};
 
 use super::Inspection;
 use super::controls::{option, short_dollars};
-use crate::numbers::whole;
+use crate::numbers::{fixed, whole};
 use crate::panels::budget::plural;
 
 /// The college in a cell that has it.
@@ -26,6 +29,13 @@ pub fn college(city: &City, college: &College) -> Inspection {
         ),
         learned(city),
     ];
+    if college.tuition > 0 {
+        lines.push(format!(
+            "Fees: ${} a month for each student, {} in all",
+            college.tuition,
+            short_dollars(college.fees())
+        ));
+    }
     let more = city.economy().know_how() - 1.0;
     if more > 0.0 {
         lines.push(format!(
@@ -92,6 +102,99 @@ pub fn courses(city: &City, cell: usize) -> String {
     )
 }
 
+/// The form for what students pay. Empty for other cells.
+pub fn tuition(city: &City, cell: usize) -> String {
+    let college = city.training().college().filter(|it| it.cell == cell);
+    let Some(college) = college else {
+        return String::new();
+    };
+    let fees = TUITIONS.map(|fee| {
+        let students = city.tuition_forecast(fee).map_or(0.0, |it| it.students);
+        let saved = city.tuition_forecast(fee).map_or(0.0, |it| it.saved);
+        let label = match fee {
+            0 => format!("Free: about {} would come", whole(students)),
+            _ => format!(
+                "${fee} a month: about {}, who pay {}",
+                whole(students),
+                short_dollars(saved)
+            ),
+        };
+        option(&fee.to_string(), &label, fee == college.tuition)
+    });
+    format!(
+        r#"<section class="facility-renewal-editor festival-editor" data-testid="tuition" aria-labelledby="tuition-heading"><h4 id="tuition-heading" tabindex="-1">Tuition fees</h4><p id="tuition-detail">Fees pay for a part of the upkeep, and never for more than all of it. Fewer workers want to come if they have to pay.</p><label class="field-row"><span>Fee</span><select data-testid="tuition-fee">{}</select></label><button type="button" class="plate-btn" data-testid="tuition-set" aria-describedby="tuition-detail">Set fee</button></section>"#,
+        fees.concat()
+    )
+}
+
+/// What the player reads after changing the fee.
+pub fn asked(fee: u32, result: Result<(), NoSuchFee>) -> Result<String, String> {
+    match result {
+        Ok(()) if fee == 0 => Ok("The college is free for students.".to_owned()),
+        Ok(()) => Ok(format!("Students pay ${fee} a month.")),
+        Err(NoSuchFee) => Err("That fee is not possible.".to_owned()),
+    }
+}
+
+fn name(effort: Effort) -> &'static str {
+    match effort {
+        Effort::None => "None",
+        Effort::Small => "Small",
+        Effort::Large => "Large",
+        Effort::Leading => "Leading",
+    }
+}
+
+/// How much more factories make with so much knowledge.
+fn gain(knowledge: f64) -> String {
+    format!("{}%", fixed((boost(knowledge) - 1.0) * 100.0, 1))
+}
+
+/// The form for what the college finds out. Empty for other cells.
+pub fn research(city: &City, cell: usize) -> String {
+    let college = city.training().college();
+    if college.is_none_or(|it| it.cell != cell) {
+        return String::new();
+    }
+    let research = city.research();
+    let efforts = EFFORTS.map(|effort| {
+        let label = match effort {
+            Effort::None => "None".to_owned(),
+            _ => format!(
+                "{}: {} each month, {} in the end",
+                name(effort),
+                short_dollars(price(effort)),
+                gain(in_the_end(effort))
+            ),
+        };
+        option(name(effort), &label, effort == research.effort())
+    });
+    format!(
+        r#"<section class="facility-renewal-editor festival-editor" data-testid="research" aria-labelledby="research-heading"><h4 id="research-heading" tabindex="-1">Research</h4><p id="research-detail">Factories make {} more now, thanks to research. It takes years until all of an effort shows, and years until it is forgotten.</p><label class="field-row"><span>Effort</span><select data-testid="research-effort">{}</select></label><button type="button" class="plate-btn" data-testid="research-fund" aria-describedby="research-detail">Set research</button></section>"#,
+        gain(research.knowledge()),
+        efforts.concat()
+    )
+}
+
+/// The effort with this name.
+pub fn effort(label: &str) -> Option<Effort> {
+    EFFORTS.into_iter().find(|it| name(*it) == label)
+}
+
+/// What the player reads after changing the research.
+pub fn funded(effort: Effort, result: Result<(), NoCollege>) -> Result<String, String> {
+    match result {
+        Ok(()) if effort == Effort::None => {
+            Ok("The city no longer pays for research. What is known fades slowly.".to_owned())
+        }
+        Ok(()) => Ok(format!(
+            "The city pays {} each month for research.",
+            short_dollars(price(effort))
+        )),
+        Err(NoCollege) => Err("There is no college for research.".to_owned()),
+    }
+}
+
 /// The course with this label.
 pub fn course(label: &str) -> Option<Course> {
     COURSES.into_iter().find(|it| it.label() == label)
@@ -116,8 +219,13 @@ pub fn planned(
 pub fn accounts(city: &City) -> Option<String> {
     let college = city.training().college()?;
     Some(format!(
-        "College: ${:.2} upkeep each month, part of the operating bill. {}.",
+        "College: ${:.2} upkeep each month, part of the operating bill.{} {}.",
         upkeep(college.places),
+        if college.tuition > 0 {
+            format!(" Students pay {} of it.", short_dollars(college.fees()))
+        } else {
+            String::new()
+        },
         learned(city)
     ))
 }
@@ -158,7 +266,7 @@ mod tests {
     }
 
     fn text(city: &City, cell: usize) -> String {
-        super::super::cell(&mut city.clone(), cell).lines.join("\n")
+        super::super::cell(city, cell).lines.join("\n")
     }
 
     #[test]
@@ -214,6 +322,46 @@ mod tests {
         let result = planned(degrees, 41, city.plan_courses(degrees, 41));
         let refused = "That number of places is not possible.";
         assert_eq!(result, Err(refused.to_owned()));
+    }
+
+    #[test]
+    fn players_see_what_research_costs_and_brings() {
+        let (mut city, cell) = city();
+        let form = research(&city, cell);
+        for part in [
+            "Factories make 0.0% more now",
+            r#"<option value="None" selected="">None</option>"#,
+            r#"<option value="Small">Small: $1,500 each month, 2.4% in the end</option>"#,
+        ] {
+            assert!(form.contains(part), "{part} is not in {form}");
+        }
+        assert_eq!(research(&city, 0), "", "elsewhere");
+        let leading = effort("Leading").unwrap();
+        assert_eq!(effort("Magic"), None);
+        let result = funded(leading, city.fund_research(leading));
+        let paid = "The city pays $9,000 each month for research.";
+        assert_eq!(result, Ok(paid.to_owned()));
+        run_to(&mut city, 1050);
+        let form = research(&city, cell);
+        assert!(form.contains(r#"<option value="Leading" selected="""#));
+        assert!(!form.contains("Factories make 0.0%"), "{form}");
+    }
+
+    #[test]
+    fn players_see_what_a_fee_brings_before_they_ask_for_it() {
+        let (mut city, cell) = city();
+        let form = tuition(&city, cell);
+        assert!(form.contains(r#"<option value="0" selected="">Free: about "#));
+        assert!(form.contains("$20 a month: about "), "{form}");
+        assert_eq!(tuition(&city, 0), "", "elsewhere");
+        let result = asked(20, city.set_tuition(20));
+        assert_eq!(result, Ok("Students pay $20 a month.".to_owned()));
+        assert!(asked(21, city.set_tuition(21)).is_err());
+        run_to(&mut city, 200);
+        let lines = college(&city, city.training().college().unwrap()).lines;
+        let fees = "Fees: $20 a month for each student, $";
+        assert!(lines.iter().any(|it| it.starts_with(fees)), "{lines:?}");
+        assert!(accounts(&city).unwrap().contains(" Students pay $"));
     }
 
     #[test]

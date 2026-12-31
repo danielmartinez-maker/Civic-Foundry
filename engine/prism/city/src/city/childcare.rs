@@ -9,7 +9,7 @@ impl City {
     }
 
     /// Builds one at these coordinates and pays for it.
-    pub fn place_childcare(&mut self, x: f64, y: f64) -> Result<(), PlaceRefusal> {
+    pub(super) fn do_place_childcare(&mut self, x: f64, y: f64) -> Result<(), PlaceRefusal> {
         let cell = self.free_cell(x, y)?;
         self.treasury
             .try_debit(CONSTRUCTION_COST, format!("Build {LABEL}"))
@@ -19,7 +19,11 @@ impl City {
     }
 
     /// Changes how many places the center in a cell has.
-    pub fn set_childcare_places(&mut self, cell: usize, places: u32) -> Result<(), PlacesRefusal> {
+    pub(super) fn do_set_childcare_places(
+        &mut self,
+        cell: usize,
+        places: u32,
+    ) -> Result<(), PlacesRefusal> {
         self.childcare.set_places(cell, places)
     }
 
@@ -29,19 +33,38 @@ impl City {
         self.childcare.open_places(self.services.payment_ratio())
     }
 
-    /// Children who live in the city.
-    pub fn children(&self) -> f64 {
-        self.households.children()
-    }
-
     /// How many children have a place.
     pub fn covered_children(&self) -> f64 {
-        care(&self.households, self.open_places()).0
+        self.care().covered
     }
 
     /// Adults who stay home because a child of theirs has no place.
     pub fn parents_at_home(&self) -> f64 {
-        care(&self.households, self.open_places()).1
+        self.care().at_home
+    }
+
+    /// Who has a place, and who stays home.
+    pub(crate) fn care(&self) -> crate::childcare::Care {
+        care(&self.households, self.open_places())
+    }
+
+    /// Everyone, with those who stay home for a child counted as at home.
+    pub fn people(&self) -> crate::households::PeopleSummary {
+        self.households.summary_staying(&self.care().staying)
+    }
+
+    /// Gives every child a place, for tests of other rules that need the workers.
+    #[cfg(test)]
+    pub(crate) fn cover_children(&mut self) {
+        let width = self.world.terrain().grid.width;
+        while self.open_places() < self.children() {
+            let cell = (0..self.world.terrain().buildable.len()).find(|&cell| {
+                let (x, y) = ((cell % width) as f64, (cell / width) as f64);
+                self.place_childcare(x, y).is_ok()
+            });
+            let Some(cell) = cell else { break };
+            let _ = self.set_childcare_places(cell, 80);
+        }
     }
 }
 
@@ -49,9 +72,8 @@ impl City {
 mod tests {
     use super::*;
     use crate::childcare::{monthly_cost, staff};
-    use crate::economy::labor::workforce;
     use crate::parks::ParkKind;
-    use crate::zones::ZoneKind;
+    use crate::zones::Zoning;
 
     fn again(city: &City) -> City {
         City::load(&save(city)).ok().unwrap()
@@ -95,10 +117,11 @@ mod tests {
         assert_eq!(city.open_places(), 0.0);
         let at_home = city.parents_at_home();
         assert!(at_home > 0.0, "{at_home}");
-        let usual = workforce(city.population());
+        let usual = city.households().workforce();
         let looking = city.economy().employment().workforce;
-        assert!(
-            looking + at_home.floor() as u64 <= usual,
+        assert_eq!(
+            looking + at_home as u64,
+            usual,
             "{looking} {at_home} {usual}"
         );
         assert!(looking < usual, "{looking} {usual}");
@@ -173,11 +196,11 @@ mod tests {
             Err(PlaceRefusal::Unbuildable)
         );
         assert!(before == save(&city));
-        assert!(!city.can_be_zoned(cell));
+        assert!(!city.can_be_zoned(cell, Zoning::Residential));
         assert!(city.place_park(ParkKind::PocketPark, x, y).is_err());
         assert!(city.place_shelter(x, y).is_err());
         assert_eq!(city.tear_down(cell), Ok(crate::city::Cleared::Childcare));
-        assert!(city.can_be_zoned(cell));
+        assert!(city.can_be_zoned(cell, Zoning::Residential));
         assert!(city.saved().city.childcare.is_none());
         let cash = city.treasury.balance();
         city.treasury.try_debit(cash - 10.0, "Test".into()).unwrap();
@@ -187,7 +210,7 @@ mod tests {
             Err(PlaceRefusal::InsufficientFunds)
         );
         assert!(before == save(&city));
-        let _ = (LABEL, ZoneKind::Residential);
+        let _ = LABEL;
     }
 
     #[test]

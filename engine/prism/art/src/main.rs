@@ -30,6 +30,7 @@ mod offices;
 mod paint;
 mod people;
 mod plants;
+mod power_parks;
 mod public;
 mod scene;
 mod shops;

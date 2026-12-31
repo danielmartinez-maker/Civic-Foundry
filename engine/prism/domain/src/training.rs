@@ -18,6 +18,9 @@ pub struct SavedCollege {
     pub places: u32,
     /// How many came the last time.
     pub students: f64,
+    /// What a student pays each month, in dollars. Absent for nothing.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub tuition: u32,
 }
 
 /// The numbers are not checked here.
@@ -28,4 +31,18 @@ pub struct SavedTraining {
     pub college: Option<SavedCollege>,
     /// Workers who learned a trade, and those who have a degree.
     pub graduates: [f64; 2],
+    /// Whether the city helps people with skills to move there. Absent if not.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub recruits: bool,
+    /// Whether the city pays firms that take apprentices. Absent if not.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub apprentices: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
+fn is_zero(dollars: &u32) -> bool {
+    *dollars == 0
 }

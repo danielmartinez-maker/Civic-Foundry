@@ -21,13 +21,14 @@ The dependency audit needs the network, so it is separate: `npm run security:aud
 | Rust format, lints and tests, with played cities | `npm run prism:check` | `rust` |
 | Drawn pictures | `npm run assets:check` | `acceptance` |
 | Production build | `npm run build` | `acceptance` |
-| Play, tools, businesses and saves | `npm run test:smoke` | `acceptance` |
+| Play, tools, businesses, saves and ticks on a thread | `npm run test:smoke` | `acceptance` |
 | Housing, parcels, policies and projects | `python tests/smoke/rust_housing_smoke.py` | `acceptance` |
 | Map tools, camera and drawing | `python tests/smoke/rust_map_smoke.py` | `acceptance` |
 | Maps that ship with the game | `python tests/smoke/rust_maps_smoke.py` | `acceptance` |
 | Road wear | `python tests/smoke/rust_pavement_smoke.py` | `acceptance` |
 | The 3D view, on an emulated graphics card | `npm run build:view`, then `python tests/smoke/rust_view_smoke.py` | `acceptance` |
 | Building in 3D in the game, on an emulated graphics card | `python tests/smoke/rust_solid_smoke.py` | `acceptance` |
+| Distinct parcel overlays on both maps, live transit legends, and paused 3D pose reuse | `python tests/smoke/rust_render_regressions_smoke.py` | `acceptance` |
 | Sprite sheets, pictures of a town and signals | `python tests/smoke/rust_pictures_smoke.py` | `acceptance` |
 | Windows installer and its first start | `npm run desktop:dist`, then `node scripts/desktop-smoke.mjs release/win-unpacked/CivicFoundry.exe` | `Desktop Windows x64` |
 | Desktop host on your machine | `npm run test:desktop:smoke` | none |

@@ -5,7 +5,6 @@ use std::collections::BTreeSet;
 use prism_city::city::City;
 use prism_city::service_reports::LandfillReadiness;
 use prism_city::waste_sites::LANDFILL_VOLUME;
-use prism_city::zones::ZoneKind;
 
 use super::{Mark, Overlay, Place, known_share};
 use crate::numbers::{fixed, plain, whole};
@@ -26,8 +25,24 @@ pub enum ServiceView {
     Heat,
     /// Who has the flu.
     Flu,
+    /// Who has an illness that stays.
+    Illness,
     /// What the worst flood puts under water.
     Floods,
+    /// Which buildings an earthquake would harm the most.
+    Earthquakes,
+    /// Which buildings are run down, and what inspectors want.
+    Condition,
+    /// How dirty the air is.
+    Air,
+    /// How full the power lines along the streets are, and who gets less because of it.
+    PowerLines,
+    /// The same for water pipes.
+    WaterPipes,
+    /// The same for heat, and who is cold.
+    Heating,
+    /// Where sewage soaked into the ground.
+    DirtyGround,
 }
 
 /// How many waste depots the legend describes.
@@ -51,7 +66,15 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
         ServiceView::Parks => return parks(city),
         ServiceView::Heat => return heat(city),
         ServiceView::Flu => return flu(city),
+        ServiceView::Illness => return illness(city),
         ServiceView::Floods => return floods(city),
+        ServiceView::Earthquakes => return earthquakes(city),
+        ServiceView::Condition => return condition(city),
+        ServiceView::Air => return air(city),
+        ServiceView::PowerLines => return power_lines(city),
+        ServiceView::WaterPipes => return water_pipes(city),
+        ServiceView::Heating => return heating(city),
+        ServiceView::DirtyGround => return dirty_ground(city),
     };
     let sites = city.sites();
     let marks = sites.iter().map(|site| {
@@ -67,7 +90,15 @@ pub fn overlay(city: &City, view: ServiceView) -> Overlay {
             | ServiceView::Parks
             | ServiceView::Heat
             | ServiceView::Flu
-            | ServiceView::Floods => it.combined,
+            | ServiceView::Illness
+            | ServiceView::Floods
+            | ServiceView::Earthquakes
+            | ServiceView::Condition
+            | ServiceView::Air
+            | ServiceView::PowerLines
+            | ServiceView::WaterPipes
+            | ServiceView::Heating
+            | ServiceView::DirtyGround => it.combined,
         });
         Mark::share(site.cell, quality)
     });
@@ -87,9 +118,7 @@ fn parks(city: &City) -> Overlay {
         };
     }
     let sites = city.sites();
-    let homes = sites
-        .iter()
-        .filter(|it| it.definition.zone == ZoneKind::Residential);
+    let homes = sites.iter().filter(|it| it.definition.has_homes());
     let homes = homes.map(|it| Mark::share(it.cell, access.worth_at(city.streets(), it.cell)));
     let parks = access.list().iter().map(|park| {
         let room = park.kind.definition().capacity;
@@ -132,7 +161,7 @@ fn heat(city: &City) -> Overlay {
 
 /// Homes by how many are ill. The color tells how healthy they are, as in the other views.
 fn flu(city: &City) -> Overlay {
-    let homes = city.residents().housed().keys().map(|it| it.address.cell);
+    let homes = city.households().housed().keys().map(|it| it.address.cell);
     let homes: BTreeSet<_> = homes.collect();
     let marks = homes.into_iter().map(|cell| {
         let sick = city.flu().at(cell).sick;
@@ -144,6 +173,21 @@ fn flu(city: &City) -> Overlay {
     });
     Overlay {
         legend: "Residents with flu: 0% healthy → 25% or more are ill.".to_owned(),
+        marks: marks.collect(),
+    }
+}
+
+/// Homes by how many have an illness that stays. The color tells how healthy they are.
+fn illness(city: &City) -> Overlay {
+    let marks = city
+        .patients_at_home()
+        .into_iter()
+        .map(|(cell, here)| Mark {
+            value: known_share(1.0 - 4.0 * here.share()),
+            ..Mark::share(cell, here.share())
+        });
+    Overlay {
+        legend: "Residents with a long-term illness: 0% healthy → 25% or more are ill.".to_owned(),
         marks: marks.collect(),
     }
 }
@@ -169,6 +213,145 @@ fn floods(city: &City) -> Overlay {
     Overlay {
         legend: legend.to_owned(),
         marks: marks.collect(),
+    }
+}
+
+/// Buildings by how much harm an earthquake would do to them, compared with a new one on
+/// firm soil.
+fn earthquakes(city: &City) -> Overlay {
+    /// More harm than this is not worse.
+    const MOST: f64 = 2.5;
+    let cells = city.buildings().on_lots().keys();
+    let marks = cells.filter_map(|&cell| {
+        let risk = city.quake_risk(city.standing_at(cell)?);
+        Some(Mark {
+            place: Place::Cell(cell),
+            value: known_share(1.0 - risk / MOST),
+            label: format!("{}×", fixed(risk, 1)),
+        })
+    });
+    Overlay {
+        legend: "Harm by earthquakes: 1.0× is a new building on usual ground. Soft ground and bad condition do more harm, and safer buildings take half.".to_owned(),
+        marks: marks.collect(),
+    }
+}
+
+/// Buildings by their condition. Those that inspectors want to be repaired stand out.
+fn condition(city: &City) -> Overlay {
+    /// Hardly any building gets worse than this.
+    const WORST: f64 = 40.0;
+    let orders = city.inspections().orders();
+    let cells = city.buildings().on_lots().keys();
+    let marks = cells.filter_map(|&cell| {
+        let building = city.standing_at(cell)?;
+        let condition = building.lifecycle.condition;
+        let order = if orders.contains_key(&building.id) {
+            "!"
+        } else {
+            ""
+        };
+        Some(Mark {
+            place: Place::Cell(cell),
+            value: known_share((condition - WORST) / (100.0 - WORST)),
+            label: format!("{}{order}", whole(condition)),
+        })
+    });
+    Overlay {
+        legend: "Condition of buildings: 40 run down → 100 as new. Inspectors want those with ! to be repaired.".to_owned(),
+        marks: marks.collect(),
+    }
+}
+
+/// The land by how dirty the air is. Where it is clean enough, nothing is drawn.
+fn air(city: &City) -> Overlay {
+    /// Less than this is not worth a color.
+    const LEAST: f64 = 5.0;
+    /// More than this is not worse.
+    const MOST: f64 = 75.0;
+    let air = city.air();
+    let cells = (0..city.world.terrain().grid.len()).map(|cell| (cell, air.index(cell)));
+    let marks = cells.filter(|it| it.1 >= LEAST).map(|(cell, index)| Mark {
+        place: Place::Cell(cell),
+        value: known_share(1.0 - index / MOST),
+        label: fixed(index, 0),
+    });
+    Overlay {
+        legend: format!(
+            "Dirty air: 5 clean → 75 or more very bad. The wind comes from the {}. Trees and parks clean the air.",
+            city.wind().name()
+        ),
+        marks: marks.collect(),
+    }
+}
+
+/// Streets by the room that is left in what lies along them.
+fn along_streets(used: &[(usize, f64)]) -> impl Iterator<Item = Mark> {
+    used.iter().map(|&(cell, used)| Mark {
+        value: known_share(1.0 - used),
+        ..Mark::share(cell, used)
+    })
+}
+
+/// The same as `power_lines` for water.
+fn water_pipes(city: &City) -> Overlay {
+    let Some(water) = city.last_water() else {
+        return Overlay {
+            legend: "Water pipes: pending the next pass.".to_owned(),
+            marks: Vec::new(),
+        };
+    };
+    let cut: Vec<_> = water.buildings.iter().filter(|it| it.is_cut).collect();
+    let buildings = cut.iter().map(|it| Mark::share(it.cell, it.ratio));
+    Overlay {
+        legend: format!(
+            "Water pipes along streets: 0% empty → 100% full. {} buildings get less water because a pipe on the way is full. Wider streets have wider pipes and sewers.",
+            cut.len()
+        ),
+        marks: along_streets(&water.pipes).chain(buildings).collect(),
+    }
+}
+
+/// Buildings by the heat that they get from plants, and the pipes to them.
+fn heating(city: &City) -> Overlay {
+    let pass = city.heat_pass();
+    let buildings = pass.shares.iter();
+    let buildings = buildings.map(|(&cell, &share)| Mark::share(cell, share));
+    let cold = pass.shares.keys();
+    let cold = cold.filter(|&&cell| city.heating().cold(cell) > 0.0);
+    Overlay {
+        legend: format!(
+            "Heating: the share of its heat that each building gets from plants, 0% → 100%, and how full the pipes are. The others use power for heaters. {} buildings are cold. Nobody heats in warm months.",
+            cold.count()
+        ),
+        marks: along_streets(&pass.pipes).chain(buildings).collect(),
+    }
+}
+
+fn dirty_ground(city: &City) -> Overlay {
+    let marks = city.soil().list().map(|(cell, dirt)| Mark {
+        value: known_share(1.0 - dirt),
+        ..Mark::share(cell, dirt)
+    });
+    Overlay {
+        legend: "Dirty ground: 0% clean → 100% very bad. Sewage that no plant takes soaks into it, runs downhill, and fades over years.".to_owned(),
+        marks: marks.collect(),
+    }
+}
+
+/// Streets by the room that is left in their power lines, and buildings that get less
+/// because a line is full.
+fn power_lines(city: &City) -> Overlay {
+    let lines = city.power_lines();
+    let streets = along_streets(&lines.used);
+    let cut = lines.cut.iter();
+    let cut = cut.map(|&cell| Mark::share(cell, city.supplied(cell).0));
+    Overlay {
+        legend: format!(
+            "Power lines along streets: 0% empty → 100% full. {} buildings get less power because a line on the way is full. Wider streets carry more. {} units get lost on the way.",
+            lines.cut.len(),
+            whole(lines.lost)
+        ),
+        marks: streets.chain(cut).collect(),
     }
 }
 
@@ -249,5 +432,31 @@ fn landfills(city: &City) -> Overlay {
             described.join(" ")
         ),
         marks,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn power_lines_show_how_full_they_are() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..10 {
+            city.step().unwrap();
+        }
+        let shown = overlay(&city, ServiceView::PowerLines);
+        assert!(!shown.marks.is_empty());
+        assert!(
+            shown.legend.contains("0 buildings get less"),
+            "{}",
+            shown.legend
+        );
+        for mark in &shown.marks {
+            let Place::Cell(cell) = mark.place else {
+                panic!("lines are along streets");
+            };
+            assert!(city.roads().cells()[cell].is_some());
+        }
     }
 }

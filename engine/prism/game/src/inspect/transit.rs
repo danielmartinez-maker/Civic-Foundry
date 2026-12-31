@@ -1,7 +1,7 @@
 //! Stops, depots, lines and vehicles of public transport.
 
 use prism_city::city::City;
-use prism_city::economy::names::Number;
+use prism_city::economy::names::{LineNumber, StopNumber, VehicleNumber};
 use prism_city::transit::{Depot, Duty, Line, Stop, Unit, UnitState, Vehicle, modes};
 use prism_domain::transit::{Direction, LineLedger, StopKind};
 use prism_world::js_math::{clamp01, max};
@@ -13,8 +13,8 @@ use crate::panels::transit::mode_name;
 /// Vehicles whose doors are open that show by name.
 const MOST_BOARDING: usize = 4;
 
-pub fn stop_name(stop: Number) -> String {
-    format!("transit-stop:{}", stop.0)
+pub fn stop_name(stop: StopNumber) -> String {
+    stop.to_string()
 }
 
 fn direction_name(direction: Direction) -> &'static str {
@@ -30,7 +30,7 @@ pub fn onboard(vehicle: &Vehicle) -> f64 {
 }
 
 /// When the next vehicles of a line leave.
-fn timetable(city: &City, number: Number, line: &Line) -> Vec<String> {
+fn timetable(city: &City, number: LineNumber, line: &Line) -> Vec<String> {
     if !line.is_enabled {
         return vec!["Timetable: paused".to_owned()];
     }
@@ -72,7 +72,7 @@ pub fn depot(city: &City, number: u64, depot: &Depot) -> Inspection {
     let units = transit.fleet().units().iter();
     let mut units: Vec<_> = units
         .filter(|(_, unit)| unit.depot == Some(number))
-        .map(|(&number, unit)| (Number(number), unit))
+        .map(|(&number, unit)| (VehicleNumber::new(number), unit))
         .collect();
     units.sort_by_key(|&(number, _)| number);
     let count = |is_counted: &dyn Fn(&Unit) -> bool| {
@@ -153,7 +153,7 @@ pub struct Crowd {
     changing: f64,
 }
 
-pub fn crowd(city: &City, stop: Number) -> Crowd {
+pub fn crowd(city: &City, stop: StopNumber) -> Crowd {
     let mut crowd = Crowd::default();
     for cohorts in city.transit().queues().at_stop(stop) {
         let sum = |value: &dyn Fn(&prism_city::transit::Cohort) -> f64| {
@@ -174,7 +174,7 @@ pub fn crowd(city: &City, stop: Number) -> Crowd {
 }
 
 /// Vehicles at a stop that people can board, those that leave first at the top.
-fn boarding(city: &City, vehicles: &[(Number, &Vehicle)]) -> Vec<String> {
+fn boarding(city: &City, vehicles: &[(VehicleNumber, &Vehicle)]) -> Vec<String> {
     let mut open = Vec::new();
     for &(number, vehicle) in vehicles {
         let Duty::Stopped {
@@ -213,7 +213,7 @@ fn boarding(city: &City, vehicles: &[(Number, &Vehicle)]) -> Vec<String> {
     rows
 }
 
-pub fn stop(city: &City, number: Number, stop: Stop) -> Inspection {
+pub fn stop(city: &City, number: StopNumber, stop: Stop) -> Inspection {
     let transit = city.transit();
     let approaches = city.stop_approaches(stop.cell);
     let lines = transit.lines().values();
@@ -297,13 +297,13 @@ pub fn recovery(ledger: &LineLedger) -> f64 {
 }
 
 /// `None` if there is no such line.
-pub fn line(city: &City, number: Number) -> Option<Inspection> {
+pub fn line(city: &City, number: LineNumber) -> Option<Inspection> {
     let transit = city.transit();
     let line = transit.lines().get(&number)?;
     let ledger = &line.ledger;
     let stops: Vec<_> = line.stops.iter().copied().map(stop_name).collect();
     let mut rows = vec![
-        format!("ID: transit-line:{}", number.0),
+        format!("ID: {number}"),
         format!("Mode: {}", mode_name(line.mode)),
         format!(
             "Status: {}",
@@ -348,7 +348,7 @@ pub fn line(city: &City, number: Number) -> Option<Inspection> {
 }
 
 /// `None` if there is no such vehicle.
-pub fn vehicle(city: &City, number: Number) -> Option<Inspection> {
+pub fn vehicle(city: &City, number: VehicleNumber) -> Option<Inspection> {
     let transit = city.transit();
     let vehicle = transit.vehicles().get(&number)?;
     let line = &transit.lines()[&vehicle.line];
@@ -362,7 +362,7 @@ pub fn vehicle(city: &City, number: Number) -> Option<Inspection> {
         kind: "transit-vehicle",
         title: format!("{} vehicle", mode_name(line.mode).to_uppercase()),
         lines: vec![
-            format!("ID: transit-vehicle:{}", number.0),
+            format!("ID: {number}"),
             format!("Line: {}", line.name),
             format!("State: {state}"),
             format!("Direction: {}", direction_name(vehicle.direction)),

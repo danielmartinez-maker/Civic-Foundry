@@ -1,6 +1,6 @@
 # Flu
 
-About seven in ten winters bring the flu. It spares the first winter of a city. People know of it 120 ticks before.
+About seven in ten winters bring the flu. It spares the first winter of a city. People know of it 120 ticks before, or 180 with a [laboratory](HLT06_EARLY_WARNING.md).
 
 **How it spreads.** It starts in some homes, where one in ten falls ill. Every ten ticks, more people catch it:
 
@@ -22,8 +22,17 @@ Nobody dies of it.
 
 **Vaccinations.** Under **City → Flu → Vaccines**, the city can offer them each autumn and winter. Clinics and hospitals vaccinate 5% of the people they reach every ten ticks, up to 60% who are immune; the others do not want to. Where healthcare does not reach, nobody is vaccinated. Each dose costs $5, which the next settlement pays with the services. In the starter town that is about $600 a year, and hardly more than 1% are ill at once. Those who start in autumn are done before the flu comes. The city pays also in years without flu.
 
-**What players see.** The City panel tells when flu comes, how many are ill or immune, and how many workers and pupils are missing. Messages tell of it before and when many are ill. The layer **Services → Flu** shows how many are ill in each home, and the Inspector tells that for the one that is selected.
+**Closing schools and keeping distance.** Under **City → Flu → Rules**, the city can choose what happens while 2% of the residents or more have the flu:
+
+| Rule                        | What it stops                                          | What it costs                                                    |
+| --------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------- |
+| Close schools               | 90% of what pupils catch at school                     | Pupils learn half as much; one worker stays at home for 4 pupils |
+| Close schools, work at home | That, 60% of what spreads at work and 40% of elsewhere | The same for pupils; at least 15% of all work is not done        |
+
+Once fewer are ill, all opens again. If schools are closed at the end of a month, that month counts half for [what pupils learn](EDU01_ATTENDANCE.md), and the city pays for no meals.
+
+**What players see.** The City panel tells when flu comes, how many are ill or immune, and how many workers and pupils are missing, and whether schools or firms are closed. Messages tell of it before and when many are ill. The layer **Services → Flu** shows how many are ill in each home, and the Inspector tells that for the one that is selected.
 
 **Who owns it.** `Flu` in `engine/prism/city/src/flu.rs`. See [the save format](SAVE_FORMAT.md) for the one optional field.
 
-**Not there yet.** Shares belong to buildings: people who move do not take the flu with them. The game does not know which home works in which firm for this, so workplaces and schools are one for the whole city. There are no chronic illnesses and no other epidemics, and schools and firms cannot be closed.
+**Not there yet.** Shares belong to buildings: people who move do not take the flu with them. The game does not know which home works in which firm for this, so workplaces and schools are one for the whole city. There are no other epidemics, single schools or firms cannot be closed, and there are no rules for shops and parks.

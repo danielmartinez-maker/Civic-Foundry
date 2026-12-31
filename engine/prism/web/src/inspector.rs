@@ -1,16 +1,18 @@
 //! What players read about a place, and the forms with which they change it there.
 
 use prism_city::city::streets::ResurfaceRefusal;
+use prism_city::economy::names::StopNumber;
 use prism_city::obstructions::WorkSite;
 use prism_city::property::mortgages::LoanOffer;
+use prism_city::reconstruction::SiteOrder;
 use prism_city::services::ServiceKind;
 use prism_city::upkeep::{Asset, RenewalQuote};
 use prism_domain::parking::CurbRule;
 use prism_domain::transit::StopKind;
 use prism_game::inspect::editors::{self, EarthworksDraft, SIGNAL_FIELDS};
 use prism_game::inspect::{
-    self, Inspection, childcare, college, controls, festival, journey, library, parcel, property,
-    public_homes, shelter, stadium,
+    self, Inspection, area, childcare, college, controls, festival, fleet, heritage, household,
+    journey, land, library, parcel, property, public_homes, shelter, source, stadium,
 };
 use prism_game::panels::escape;
 use prism_game::panels::transit::transfers;
@@ -24,7 +26,6 @@ use crate::app::App;
 use crate::hud::Mood;
 use crate::map::Cell;
 use crate::page;
-use crate::transit::numbered;
 
 const INSPECTOR: &str = "#inspector-content";
 const STREET: &str = "#inspector-content > [data-street]";
@@ -35,9 +36,16 @@ const LOANS: &str = r#"[data-testid="mortgage-refinance"]"#;
 const AUCTION: &str = r#"[data-testid="development-auction"]"#;
 const CARE: &str = "#utility-care-heading";
 const FESTIVAL: &str = "#festival-heading";
+const FLEET: &str = "#fleet-heading";
 const TICKETS: &str = "#stadium-heading";
 const COURSES: &str = "#college-heading";
+const TUITION: &str = "#tuition-heading";
+const RESEARCH: &str = "#research-heading";
+const HERITAGE: &str = "#heritage-heading";
+const AREA: &str = "#area-heading";
 const OPENING: &str = "#library-heading";
+const SOURCE: &str = "#power-source-heading";
+const BATTERY: &str = "#battery-heading";
 const BEDS: &str = "#shelter-heading";
 const PLACES: &str = "#childcare-heading";
 const FEEDER: &str = r#"[data-testid="alternate-feeder-toggle"]"#;
@@ -50,6 +58,7 @@ pub struct Offers {
     /// What overhauling a power station or water plant costs.
     overhaul: Option<f64>,
     resurfacing: Option<u32>,
+    site_order: Option<SiteOrder>,
     works: Vec<WorkSite>,
     /// When the next road works end that it shows.
     works_end: Option<u64>,
@@ -165,13 +174,19 @@ impl App {
             page::write_html(INSPECTOR, "Pick Inspect (I), then click a cell.");
             return;
         };
-        let inspection = inspect::cell(&mut self.city, at);
+        let inspection = inspect::cell(&self.city, at);
         let mut html = String::new();
         if self.city.roads().cells()[at].is_some() {
             html += r#"<select data-street aria-label="Track walking or cycling journey"><option value="">Track a journey</option></select><p data-street-detail></p>"#;
             self.offers.passersby = Some(Vec::new());
         }
         html += &html_of(&inspection);
+        self.offers.site_order = self.city.site_order_at(at);
+        if let Some(order) = self.offers.site_order {
+            html += &prism_game::panels::reconstruction::site_order_form(order);
+        }
+        html += &household::html(&self.city, at);
+        html += &land::html(&self.city, at);
         let own = self.city.parcel_at(at).map(|it| it.id.clone());
         html += &controls::parcel_journey(&self.city, at);
         if let Some(own) = &own {
@@ -182,14 +197,22 @@ impl App {
             html += &closed("development-auction", "Developer competition");
         }
         html += &controls::stop_journey(&self.city, at);
+        html += &controls::assessment(&self.city, at);
         html += &controls::renewals(&self.city, at);
+        html += &fleet::size(&self.city, at);
         html += &festival::festival(&self.city, at);
         html += &stadium::tickets(&self.city, at);
         html += &college::courses(&self.city, at);
+        html += &college::tuition(&self.city, at);
+        html += &college::research(&self.city, at);
         html += &library::hours(&self.city, at);
         html += &shelter::beds(&self.city, at);
         html += &childcare::places(&self.city, at);
+        html += &source::form(&self.city, at);
+        html += &source::battery_form(&self.city, at);
         html += &public_homes::form(&self.city, at);
+        html += &heritage::form(&self.city, at);
+        html += &area::rules(&self.city, at);
         let services = self.city.services();
         if let Some(service) = services.at(at).map(|it| &services.list()[it]) {
             let quotes = [Asset::Building, Asset::Fleet].map(|asset| service.renewal(asset));
@@ -328,6 +351,7 @@ impl App {
         self.edited();
         self.tell(result);
         self.show_inspector();
+        self.show_panel();
         focus_first(focus);
     }
 
@@ -338,8 +362,44 @@ impl App {
         };
         let action = button.get_attribute("data-action").unwrap_or_default();
         let name = testid(button);
-        if name.starts_with("service-renewal-") {
+        if name == "review-assessment" {
+            let result = self.city.review_assessment(at).map(|q| format!("Assessment corrected by {}% for the bill at tick {}.",q.discount_percent,q.bill_tick))
+                .map_err(|_| "The property no longer qualifies for this appeal. Check the current assessment.".to_owned());
+            if result.is_ok() {
+                self.after_edit(result, &["#assessment-heading"]);
+            } else {
+                self.tell(result);
+                self.show_inspector();
+                focus_first(&["#assessment-heading"]);
+            }
+        } else if name.starts_with("service-renewal-") {
             self.renew(&name);
+        } else if name == "rebuild-site-order" {
+            if let Some(offer) = self.offers.site_order {
+                let added = !offer.approved;
+                if self
+                    .city
+                    .set_site_order(at, offer.identity, offer.price, added)
+                    .is_some()
+                {
+                    self.edited();
+                    self.tell(Ok::<_, String>(
+                        if added {
+                            "Change order approved. No charge until the extra work is performed."
+                        } else {
+                            "Change order withdrawn. No extra work will be billed for this order."
+                        }
+                        .to_owned(),
+                    ));
+                } else {
+                    self.tell(Err(
+                        "The work or its price changed. Review the latest site quote.",
+                    ));
+                }
+                self.show_inspector();
+                self.show_panel();
+                focus_first(&[r#"[data-testid="rebuild-site-order"]"#, INSPECTOR]);
+            }
         } else if name == "decommission-landfill" {
             self.close_landfill(at);
         } else if name == "resurface-road" {
@@ -375,11 +435,50 @@ impl App {
             };
             let result = self.city.plan_courses(course, places);
             self.after_edit(college::planned(course, places, result), &[COURSES]);
+        } else if name == "tuition-set" {
+            let fee = page::value(r#"[data-testid="tuition-fee"]"#).parse();
+            let Ok(fee) = fee else { return };
+            let result = self.city.set_tuition(fee);
+            self.after_edit(college::asked(fee, result), &[TUITION]);
+        } else if name == "research-fund" {
+            let effort = college::effort(&page::value(r#"[data-testid="research-effort"]"#));
+            let Some(effort) = effort else { return };
+            let result = self.city.fund_research(effort);
+            self.after_edit(college::funded(effort, result), &[RESEARCH]);
+        } else if name == "area-set-rules" {
+            let fields = ["area-taxes", "area-funding", "area-limit", "area-traffic"];
+            let [taxes, funding, limit, traffic] =
+                fields.map(|it| page::value(&format!(r#"[data-testid="{it}"]"#)));
+            let rules = area::choice(&taxes, &funding, &limit, &traffic);
+            let (Some(rules), Some(number)) = (rules, self.city.areas().at(at)) else {
+                return;
+            };
+            let result = self.city.set_area_rules(number, rules);
+            self.after_edit(area::changed(number, result), &[AREA]);
+        } else if name == "area-policy" {
+            let id = button.get_attribute("data-policy").unwrap_or_default();
+            let rules = area::policy(&self.city, &id);
+            let (Some(rules), Some(number)) = (rules, self.city.areas().at(at)) else {
+                return;
+            };
+            let result = self.city.set_area_rules(number, rules);
+            self.after_edit(area::changed(number, result), &[AREA]);
+        } else if name == "area-remove" {
+            let Some(number) = self.city.areas().at(at) else {
+                return;
+            };
+            let result = self.city.remove_area(number);
+            self.after_edit(area::removed(number, result), &[AREA]);
         } else if name == "library-set-hours" {
             let hours = library::choice(&page::value(r#"[data-testid="library-hours"]"#));
             let Some(hours) = hours else { return };
             let result = self.city.set_library_hours(at, hours);
             self.after_edit(library::opened(hours, result), &[OPENING]);
+        } else if name == "fleet-set-size" {
+            let vehicles = page::value(r#"[data-testid="fleet-size"]"#).parse();
+            let Ok(vehicles) = vehicles else { return };
+            let result = self.city.set_fleet(at, vehicles);
+            self.after_edit(fleet::changed(&self.city, at, result), &[FLEET]);
         } else if name == "shelter-set-beds" {
             let beds = page::value(r#"[data-testid="shelter-beds"]"#).parse();
             let Ok(beds) = beds else { return };
@@ -390,6 +489,21 @@ impl App {
             let Ok(places) = places else { return };
             let result = self.city.set_childcare_places(at, places);
             self.after_edit(childcare::changed(places, result), &[PLACES]);
+        } else if name == "power-source-build" {
+            let source = source::choice(&page::value(r#"[data-testid="power-source-select"]"#));
+            let Some(source) = source else { return };
+            let result = self.city.change_source(at, source);
+            self.after_edit(source::rebuilt(source, result), &[SOURCE]);
+        } else if name == "battery-build" {
+            let result = self.city.add_battery(at);
+            self.after_edit(source::stored(result), &[BATTERY]);
+        } else if name == "heritage-protect" {
+            let result = self.city.protect(at);
+            self.after_edit(heritage::protected(result), &[HERITAGE]);
+        } else if name == "heritage-end" {
+            let result = self.city.end_protection(at);
+            let text = heritage::ended(&self.city, result);
+            self.after_edit(text, &[HERITAGE]);
         } else if name == "public-homes-build" {
             let kind = page::value(r#"[data-testid="public-homes-kind"]"#);
             let result = self.city.build_public_homes(at, &kind);
@@ -708,7 +822,7 @@ impl App {
                 let to = page::value(r#"[data-testid="stop-journey-destination"]"#);
                 let stops = self.city.transit().stops();
                 let from = stops.iter().find(|(_, stop)| stop.cell == at);
-                let (Some((&from, _)), Some(to)) = (from, numbered(&to)) else {
+                let (Some((&from, _)), Some(to)) = (from, StopNumber::read(&to)) else {
                     return;
                 };
                 let box_ = page::find_in::<Element>(form, r#"input[type="checkbox"]"#);

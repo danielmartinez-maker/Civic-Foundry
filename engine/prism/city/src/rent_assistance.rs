@@ -7,7 +7,7 @@
 pub use prism_domain::rent_assistance::Help;
 use prism_domain::rent_assistance::SavedRentAssistance;
 
-use crate::homes::{Band, BandProfile};
+use crate::homes::{Band, Incomes};
 
 /// At most this much is paid for a home in a month, and half of it if only half is paid.
 pub const MOST_AID: f64 = 400.0;
@@ -20,14 +20,13 @@ pub const CITY_SHARE: f64 = 0.1;
 pub struct InvalidRentAssistance;
 
 /// What a household with a low income gets each month for a home with this rent.
-pub fn aid(help: Help, rent: f64) -> f64 {
+pub fn aid(help: Help, rent: f64, incomes: Incomes) -> f64 {
     let share = match help {
         Help::None => return 0.0,
         Help::Half => 0.5,
         Help::Full => 1.0,
     };
-    let poor = BandProfile::of(Band::Lower);
-    let too_much = rent - poor.monthly_income * poor.fair_burden;
+    let too_much = rent - incomes.fair_cost(Band::Lower);
     // Whole cents, so that the books of the city and the households agree. They are
     // rounded up, as people would still pay a little too much otherwise.
     (too_much.clamp(0.0, MOST_AID) * share * 100.0).ceil() / 100.0
@@ -74,15 +73,15 @@ mod tests {
     #[test]
     fn the_city_pays_a_part_of_what_is_too_much() {
         // People with low incomes can pay 525 dollars.
-        assert_eq!(aid(Help::Full, 525.0), 0.0);
-        assert_eq!(aid(Help::Full, 400.0), 0.0);
-        assert_eq!(aid(Help::None, 625.0), 0.0);
-        assert_eq!(aid(Help::Half, 625.0), 50.0);
-        assert_eq!(aid(Help::Full, 625.0), 100.0);
-        assert_eq!(aid(Help::Half, 1_500.0), MOST_AID / 2.0);
+        assert_eq!(aid(Help::Full, 525.0, Incomes::default()), 0.0);
+        assert_eq!(aid(Help::Full, 400.0, Incomes::default()), 0.0);
+        assert_eq!(aid(Help::None, 625.0, Incomes::default()), 0.0);
+        assert_eq!(aid(Help::Half, 625.0, Incomes::default()), 50.0);
+        assert_eq!(aid(Help::Full, 625.0, Incomes::default()), 100.0);
+        assert_eq!(aid(Help::Half, 1_500.0, Incomes::default()), MOST_AID / 2.0);
         // What is left to pay is never above the fair rent because of a rounding.
-        assert_eq!(aid(Help::Full, 600.004), 75.01);
-        assert_eq!(aid(Help::Full, 1_500.0), MOST_AID);
+        assert_eq!(aid(Help::Full, 600.004, Incomes::default()), 75.01);
+        assert_eq!(aid(Help::Full, 1_500.0, Incomes::default()), MOST_AID);
     }
 
     #[test]

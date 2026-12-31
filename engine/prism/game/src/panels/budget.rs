@@ -4,15 +4,24 @@ use prism_city::bonds::{BOND_ISSUE, EARLY_REPAYMENT};
 use prism_city::budget::{DEBT_SERVICE, Grade, operating_credit};
 use prism_city::childcare;
 use prism_city::city::City;
+use prism_city::city::refinancing::REFINANCING;
 use prism_city::college;
+use prism_city::compensation::COMPENSATION;
 use prism_city::elections::CAMPAIGN;
+use prism_city::emission_tax::EMISSION_TAX;
 use prism_city::festivals::{FESTIVAL, TICKETS};
+use prism_city::funerals;
 use prism_city::grants::{FIRST_PART, PAID_BACK, SECOND_PART};
+use prism_city::heating;
 use prism_city::hotels::HOTELS;
+use prism_city::inspections::FINES;
 use prism_city::libraries;
+use prism_city::oversight::RETURNED;
 use prism_city::parks::PARKS;
 use prism_city::public_homes;
 use prism_city::referendums::REFERENDUM;
+use prism_city::rescue::{HELP, REPAYMENT};
+use prism_city::reserve_fund::{FROM_FUND, INTO_FUND};
 use prism_city::roads::RoadKind;
 use prism_city::services::ServiceKind;
 use prism_city::shelters;
@@ -26,7 +35,8 @@ use prism_world::js_math::max;
 
 use super::escape;
 use crate::inspect::{
-    childcare as care, college as courses, library, public_homes as homes, shelter, stadium as club,
+    cemetery, childcare as care, college as courses, heritage, library, public_homes as homes,
+    shelter, stadium as club,
 };
 use crate::numbers::{dollars, grouped};
 
@@ -149,16 +159,18 @@ enum Category {
     CapitalWorks,
     Renewals,
     Borrowing,
+    Reserve,
     Unclassified,
 }
 
 /// In the order of `Category`.
-const CATEGORIES: [&str; 6] = [
+const CATEGORIES: [&str; 7] = [
     "Recurring operations",
     "Capital-purpose receipts",
     "Capital construction",
     "Maintenance and renewals",
     "Bonds and debt service",
+    "Reserve fund",
     "Unclassified postings",
 ];
 
@@ -175,6 +187,9 @@ impl Category {
             | "Room tax"
             | "Profit tax"
             | "Climate agreement"
+            | FINES
+            | EMISSION_TAX
+            | RETURNED
             | public_homes::RENTS
             | TICKETS
             | stadium::TICKETS
@@ -183,13 +198,15 @@ impl Category {
                 Self::Operations
             }
             "Operating costs" | CAMPAIGN | REFERENDUM | FESTIVAL if is_debit => Self::Operations,
-            BOND_ISSUE if is_credit => Self::Borrowing,
-            DEBT_SERVICE | EARLY_REPAYMENT if is_debit => Self::Borrowing,
+            FROM_FUND if is_credit => Self::Reserve,
+            INTO_FUND if is_debit => Self::Reserve,
+            BOND_ISSUE | HELP if is_credit => Self::Borrowing,
+            DEBT_SERVICE | EARLY_REPAYMENT | REFINANCING | REPAYMENT if is_debit => Self::Borrowing,
             "Regional starter roads grant" | FIRST_PART | SECOND_PART if is_credit => {
                 Self::CapitalReceipts
             }
             PAID_BACK if is_debit => Self::CapitalReceipts,
-            public_homes::CONSTRUCTION if is_debit => Self::CapitalWorks,
+            public_homes::CONSTRUCTION | COMPENSATION if is_debit => Self::CapitalWorks,
             _ if is_debit && is_construction(reason) => Self::CapitalWorks,
             _ if is_debit && is_renewal(reason) => Self::Renewals,
             _ => Self::Unclassified,
@@ -202,7 +219,7 @@ fn is_construction(reason: &str) -> bool {
         return reason == "Terrain earthworks";
     };
     let road = built.strip_suffix(" road");
-    built == "toll point"
+    matches!(built, "toll point" | "roundabout")
         || ROADS.iter().any(|it| road == Some(it.name()))
         || PARKS.iter().any(|it| built == it.definition().label)
         || HOTELS.iter().any(|it| built == it.definition().label)
@@ -211,6 +228,10 @@ fn is_construction(reason: &str) -> bool {
         || built == libraries::LABEL
         || built == shelters::LABEL
         || built == childcare::LABEL
+        || funerals::KINDS
+            .iter()
+            .any(|it| built == it.definition().label)
+        || built == heating::LABEL
         || UTILITIES.iter().any(|it| built == it.name())
         || ServiceKind::all().any(|it| built == it.label)
         || DEPOTS.iter().any(|&it| built == modes::depot(it).label)
@@ -224,7 +245,7 @@ fn is_renewal(reason: &str) -> bool {
         UTILITIES.iter().any(|it| kind == Some(it.label()))
     };
     let service = part("Overhaul ", " building").or_else(|| part("Replace ", " fleet"));
-    reason == "road resurfacing"
+    matches!(reason, "road resurfacing" | "Rebuild power station")
         || is_utility("Overhaul ")
         || is_utility("Rush repair of ")
         || ServiceKind::all().any(|it| service == Some(it.label))
@@ -233,7 +254,7 @@ fn is_renewal(reason: &str) -> bool {
 /// What the city's money was for lately, and how well it pays its bills.
 pub fn cash_statement(city: &City) -> String {
     let audit = city.treasury.audit();
-    let mut rows = [(0.0, 0.0, 0.0, 0); 6];
+    let mut rows = [(0.0, 0.0, 0.0, 0); 7];
     for it in &audit.postings {
         let amount = it.posting.amount;
         let (credits, debits, net, count) = &mut rows[Category::of(it.posting) as usize];
@@ -262,8 +283,24 @@ pub fn cash_statement(city: &City) -> String {
         money(settlement.paid_operating_cost),
         money(settlement.unpaid_operating_cost)
     ));
+    let pensions = settlement.pension_cost;
+    let pensions = (pensions > 0.0).then(|| {
+        paragraph(format!(
+            "{} of what was due are pensions of city staff and money set aside for them.",
+            money(pensions)
+        ))
+    });
+    let pensions = pensions.unwrap_or_default();
+    let gone = settlement.unexplained_cost;
+    let gone = (gone > 0.0).then(|| {
+        paragraph(format!(
+            "{} of what was due are costs that nobody can explain.",
+            money(gone)
+        ))
+    });
+    let gone = gone.unwrap_or_default();
     format!(
-        "{}<dl>{rows}</dl>{operating}{}{}{}{}{}{}{}{}{}",
+        "{}<dl>{rows}</dl>{operating}{pensions}{gone}{}{}{}{}{}{}{}{}{}{}{}",
         paragraph(window(&audit)),
         parks(city),
         hotels(city),
@@ -272,7 +309,9 @@ pub fn cash_statement(city: &City) -> String {
         library::accounts(city).map(paragraph).unwrap_or_default(),
         shelter::accounts(city).map(paragraph).unwrap_or_default(),
         care::accounts(city).map(paragraph).unwrap_or_default(),
+        cemetery::accounts(city).map(paragraph).unwrap_or_default(),
         homes::accounts(city).map(paragraph).unwrap_or_default(),
+        heritage::accounts(city).map(paragraph).unwrap_or_default(),
         paragraph(credit(city))
     )
 }

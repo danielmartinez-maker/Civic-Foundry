@@ -4,6 +4,8 @@ use prism_domain::compat::city_save::Settlement;
 use prism_world::js_math::{clamp, clamp01};
 
 use crate::bonds::Bonds;
+use crate::emission_tax::EMISSION_TAX;
+use crate::inspections::FINES;
 use crate::public_homes::RENTS;
 use crate::treasury::Treasury;
 
@@ -26,12 +28,51 @@ pub struct Bill {
     pub rents: f64,
     /// What the region pays for low emissions.
     pub climate: f64,
+    /// Of owners who did not repair their buildings.
+    pub fines: f64,
+    /// The tax on dirty air.
+    pub emissions: f64,
     pub utilities: f64,
     pub services: f64,
     pub transit: f64,
     pub parks: f64,
+    /// Pensions of staff, and what is set aside for them.
+    pub pensions: f64,
+    /// What staff ask for less because of those.
+    pub saved_wages: f64,
+    /// What an official takes.
+    pub unexplained: f64,
     /// What the region asks for high emissions.
     pub climate_charge: f64,
+}
+
+impl Bill {
+    /// What comes in.
+    pub fn income(&self) -> f64 {
+        self.taxes
+            + self.fares
+            + self.tolls
+            + self.water
+            + self.sewage
+            + self.rooms
+            + self.profits
+            + self.rents
+            + self.climate
+            + self.fines
+            + self.emissions
+    }
+
+    /// What it costs to run things.
+    pub fn cost(&self) -> f64 {
+        self.utilities
+            + self.services
+            + self.transit
+            + self.parks
+            + self.climate_charge
+            + self.unexplained
+            + self.pensions
+            - self.saved_wages
+    }
 }
 
 /// Collects taxes, fares, tolls and charges, then pays as much of the bill as the
@@ -62,7 +103,13 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
     if bill.climate > 0.0 {
         treasury.credit(bill.climate, "Climate agreement".into());
     }
-    let cost = bill.utilities + bill.services + bill.transit + bill.parks + bill.climate_charge;
+    if bill.fines > 0.0 {
+        treasury.credit(bill.fines, FINES.into());
+    }
+    if bill.emissions > 0.0 {
+        treasury.credit(bill.emissions, EMISSION_TAX.into());
+    }
+    let cost = bill.cost();
     let paid = f64::min(cost, treasury.balance());
     if paid > 0.0 {
         treasury
@@ -90,22 +137,17 @@ pub fn settle(treasury: &mut Treasury, bill: &Bill, bonds: &mut Bonds) -> Settle
         profit_tax_revenue: bill.profits,
         public_rent_revenue: bill.rents,
         climate_revenue: bill.climate,
+        fine_revenue: bill.fines,
+        emission_revenue: bill.emissions,
         climate_charge: bill.climate_charge,
+        pension_cost: bill.pensions,
+        saved_wages: bill.saved_wages,
+        unexplained_cost: bill.unexplained,
         paid_operating_cost: paid,
         unpaid_operating_cost: cost - paid,
         debt_service_cost: debt.due,
         unpaid_debt_service: debt.due - debt.paid,
-        net_recurring_balance: bill.taxes
-            + bill.fares
-            + bill.tolls
-            + bill.water
-            + bill.sewage
-            + bill.rooms
-            + bill.profits
-            + bill.rents
-            + bill.climate
-            - cost
-            - debt.due,
+        net_recurring_balance: bill.income() - cost - debt.due,
         cash_balance: treasury.balance(),
     }
 }
@@ -182,7 +224,10 @@ fn operating_grade(settlement: &Settlement) -> Grade {
         settlement.sewage_revenue,
         settlement.room_tax_revenue,
         settlement.profit_tax_revenue,
+        settlement.public_rent_revenue,
         settlement.climate_revenue,
+        settlement.fine_revenue,
+        settlement.emission_revenue,
     ];
     if [due, unpaid, cash, paid, debt, unpaid_debt]
         .into_iter()
@@ -268,7 +313,12 @@ mod tests {
             profits: 0.0,
             rents: 0.0,
             climate: 0.0,
+            fines: 0.0,
+            emissions: 0.0,
             climate_charge: 0.0,
+            pensions: 0.0,
+            saved_wages: 0.0,
+            unexplained: 0.0,
             utilities: 0.0,
             services: 0.0,
             transit: 0.0,
@@ -302,6 +352,30 @@ mod tests {
         let funded = settle(&mut treasury, &bill, &mut Bonds::default());
         assert_eq!(operating_credit(&funded).grade, Grade::Strong);
         assert_eq!(treasury.balance(), 100.0);
+    }
+
+    #[test]
+    fn rent_settlement_reconciles() {
+        let mut treasury = Treasury::from(SavedTreasury {
+            balance: 1_000.0,
+            transactions: Vec::new(),
+        });
+        let bill = Bill {
+            rents: 100.0,
+            services: 25.0,
+            ..Bill::default()
+        };
+        let settlement = settle(&mut treasury, &bill, &mut Bonds::default());
+        assert_eq!(settlement.public_rent_revenue, 100.0);
+        assert_eq!(settlement.net_recurring_balance, 75.0);
+        assert_eq!(settlement.cash_balance, 1_075.0);
+        assert_eq!(operating_credit(&settlement).grade, Grade::Strong);
+        let invalid = Settlement {
+            public_rent_revenue: -10.0,
+            net_recurring_balance: -35.0,
+            ..settlement
+        };
+        assert_eq!(operating_credit(&invalid).grade, Grade::Invalid);
     }
 
     #[test]
@@ -352,7 +426,12 @@ mod tests {
             profits: 0.0,
             rents: 0.0,
             climate: 0.0,
+            fines: 0.0,
+            emissions: 0.0,
             climate_charge: 0.0,
+            pensions: 0.0,
+            saved_wages: 0.0,
+            unexplained: 0.0,
             utilities: 60.0,
             services: 20.0,
             transit: 0.0,

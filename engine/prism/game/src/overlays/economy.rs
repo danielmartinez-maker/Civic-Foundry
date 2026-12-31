@@ -3,12 +3,11 @@
 use std::collections::HashMap;
 
 use prism_city::city::City;
+use prism_city::economy::clusters::can_cluster;
 use prism_city::economy::firms::Firm;
-use prism_city::zones::ZoneKind;
-use prism_domain::economy::Commodity;
 use prism_world::js_math::max;
 
-use super::{Mark, Overlay, Place, known_share, percent};
+use super::{Mark, Overlay, Place, known_share, nearby, percent};
 use crate::numbers::{fixed, plain};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +21,10 @@ pub enum EconomyView {
     LogisticsDelay,
     Gateways,
     TradeFlow,
+    /// How much firms gain from others of their trade.
+    Clusters,
+    /// How much of the city lives near a lot.
+    PeopleNearby,
 }
 
 pub fn overlay(city: &City, view: EconomyView) -> Overlay {
@@ -34,6 +37,8 @@ pub fn overlay(city: &City, view: EconomyView) -> Overlay {
             trucks(city, view)
         }
         EconomyView::Gateways | EconomyView::TradeFlow => gateways(city, view),
+        EconomyView::Clusters => in_clusters(city),
+        EconomyView::PeopleNearby => nearby(city, |it, cell| it.people(cell)),
     };
     let legend = match view {
         EconomyView::Health => "Firm health: 0% distressed → 100% healthy.",
@@ -57,6 +62,10 @@ pub fn overlay(city: &City, view: EconomyView) -> Overlay {
         EconomyView::TradeFlow => {
             "Trade flow: current import/export cargo moving through each gateway."
         }
+        EconomyView::PeopleNearby => {
+            "People nearby: 0% nobody can come here quickly → 100% all of the city. Shops and factories are worth more where many can."
+        }
+        EconomyView::Clusters => "Clusters: 0% no firm of the same trade is near → 100% many are.",
     };
     Overlay {
         legend: legend.to_owned(),
@@ -65,7 +74,7 @@ pub fn overlay(city: &City, view: EconomyView) -> Overlay {
 }
 
 fn firm(city: &City, view: EconomyView, firm: &Firm) -> Option<Mark> {
-    let building = city.buildings().on_lots().get(&firm.cell)?;
+    city.buildings().on_lots().get(&firm.cell)?;
     let (value, label) = match view {
         EconomyView::Health => {
             let share = known_share(firm.health);
@@ -81,12 +90,7 @@ fn firm(city: &City, view: EconomyView, firm: &Firm) -> Option<Mark> {
             (share, format!("{filled}/{all} jobs"))
         }
         EconomyView::Production => {
-            let made = if building.definition.zone == ZoneKind::Industrial {
-                Commodity::ManufacturedGoods
-            } else {
-                Commodity::ConsumerGoods
-            };
-            let stock = firm.stocks.get(made);
+            let stock = firm.stocks.get(firm.trade().sells());
             let share = if stock.storage_capacity <= 0.0 {
                 0.0
             } else {
@@ -109,6 +113,17 @@ fn firm(city: &City, view: EconomyView, firm: &Firm) -> Option<Mark> {
 fn firms(city: &City, view: EconomyView) -> Vec<Mark> {
     let firms = city.economy().firms().filter(|it| !it.is_closed());
     firms.filter_map(|it| firm(city, view, it)).collect()
+}
+
+/// Factories and warehouses, by how good their clusters are.
+fn in_clusters(city: &City) -> Vec<Mark> {
+    let economy = city.economy();
+    let firms = economy
+        .firms()
+        .filter(|it| it.is_open() && can_cluster(it.sector()));
+    firms
+        .map(|it| Mark::share(it.cell, economy.cluster_strength(it)))
+        .collect()
 }
 
 fn trucks(city: &City, view: EconomyView) -> Vec<Mark> {

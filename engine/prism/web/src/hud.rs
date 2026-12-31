@@ -2,13 +2,15 @@
 
 use std::collections::HashSet;
 
-use prism_city::economy::names::Number;
+use prism_city::economy::names::LineNumber;
 use prism_game::alerts;
 use prism_game::alerts::{Alert, Remedy};
 use prism_game::inspect::festival;
 use prism_game::news::{CRASH, Muted, News};
 use prism_game::panels::hud::Hud;
-use prism_game::panels::{goals, grants, petitions};
+use prism_game::panels::{
+    appeals, goals, grants, oversight, petitions, press, protests, reversals,
+};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use web_sys::{Element, HtmlElement, HtmlSelectElement};
@@ -21,6 +23,8 @@ const MESSAGE_MS: i32 = 2_800;
 /// Below this, a bar warns.
 const LOW: f64 = 0.5;
 const NEWS_COUNT: &str = "[data-news-count]";
+pub const THREAD_BROKEN: &str =
+    "Simulation paused after an error. Save this city now, as it may stop again.";
 pub const BROKEN: &str = "Simulation paused after an error. Use Load to restore your last save.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,6 +178,18 @@ impl App {
         if let Some((text, is_good)) = petitions::ended_after(&self.city, known) {
             self.toast(&text, if is_good { Mood::Good } else { Mood::Bad });
         }
+        if let Some((text, is_good)) = appeals::ended_after(&self.city, known) {
+            self.toast(&text, if is_good { Mood::Good } else { Mood::Bad });
+        }
+        if let Some((text, is_good)) = oversight::ended_after(&self.city, known) {
+            self.toast(&text, if is_good { Mood::Good } else { Mood::Bad });
+        }
+        if let Some(text) = reversals::turned_after(&self.city, known) {
+            self.toast(&text, Mood::Bad);
+        }
+        if let Some((text, is_good)) = protests::ended_after(&self.city, known) {
+            self.toast(&text, if is_good { Mood::Good } else { Mood::Bad });
+        }
         if let Some((text, is_good)) = festival::held_after(&self.city, known) {
             self.toast(&text, if is_good { Mood::Good } else { Mood::Bad });
         }
@@ -207,6 +223,21 @@ impl App {
             self.messages.known.insert(name);
             self.toast(&text, Mood::Bad);
         }
+    }
+
+    /// The papers, in the panel for news.
+    pub fn show_newspapers(&mut self) {
+        if self.panel.as_deref() != Some("news") {
+            return;
+        }
+        let pages = press::html(&self.city);
+        // Only if there is a new issue, so that older ones stay open.
+        if self.newspapers != pages {
+            page::write_html("[data-newspapers]", &pages);
+            self.newspapers = pages;
+        }
+        page::write_html("[data-press-effects]", &press::effects(&self.city));
+        page::write("[data-books-status]", &press::books(&self.city));
     }
 
     pub fn show_news(&mut self) {
@@ -287,7 +318,7 @@ impl App {
                 self.leave_coach_for("transit");
                 self.open_panel(Some("transit"));
                 page::focus(r#"[data-dock-tab="transit"]"#);
-                let number = Number(number);
+                let number = LineNumber::new(number);
                 let line = self.city.transit().lines().get(&number);
                 let stop = line.and_then(|line| line.stops.first());
                 let cell = stop.and_then(|stop| self.city.transit().stops().get(stop));
@@ -353,11 +384,8 @@ impl App {
             page::set_class(&tab, "active", is_open);
             page::set_attribute(&tab, "aria-expanded", &is_open.to_string());
         }
+        self.show_panel();
         match name {
-            Some("city") => {
-                self.show_street_counts();
-                self.show_mood();
-            }
             Some("budget") => {
                 self.show_books();
                 self.taxes_opened();

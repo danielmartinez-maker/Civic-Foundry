@@ -2,7 +2,7 @@
 //! have it.
 
 use super::City;
-use crate::power::Station;
+use crate::power::{PowerLines, Station};
 use crate::sewage::{PlantSewage, SewagePass};
 use crate::utilities::{UtilityKind, WATER_CAPACITY};
 use crate::water::{BuildingWater, PlantWater, SourceKind, WaterPass};
@@ -27,6 +27,7 @@ struct Past<T> {
 pub(super) struct Passes {
     /// In order of their names.
     stations: Option<Past<Vec<Station>>>,
+    lines: PowerLines,
     water: Option<Past<WaterPass>>,
     sewage: Option<SewagePass>,
 }
@@ -93,8 +94,14 @@ impl City {
         }
     }
 
-    pub(super) fn remember_stations(&mut self, stations: Vec<Station>) {
+    pub(super) fn remember_stations(&mut self, stations: Vec<Station>, lines: PowerLines) {
+        self.passes.lines = lines;
         self.passes.stations = Some(self.past(stations));
+    }
+
+    /// What power lines carried in the last pass. Nothing after a load.
+    pub fn power_lines(&self) -> &PowerLines {
+        &self.passes.lines
     }
 
     /// In order of their names, whatever changed since.
@@ -108,9 +115,15 @@ impl City {
         past.map_or(&[], |past| &past.pass.facilities)
     }
 
+    /// What water pipes did in the last pass. `None` until water flows after a load.
+    pub fn last_water(&self) -> Option<&WaterPass> {
+        self.passes.water.as_ref().map(|past| &past.pass)
+    }
+
     /// Until power is shared out again, nobody knows how stations do.
     pub(super) fn forget_stations(&mut self) {
         self.passes.stations = None;
+        self.passes.lines = PowerLines::default();
     }
 
     pub(super) fn remember_water(&mut self, water: WaterPass, sewage: SewagePass) {
@@ -187,10 +200,10 @@ impl City {
             pump_limit_units: intake.pump_limit_units,
         };
         for (peer, plant) in peers {
-            share.used_units += plant.production_units;
+            share.used_units += plant.intake_units();
             share.pumps += 1;
             if peer < at {
-                share.available_units -= plant.production_units;
+                share.available_units -= plant.intake_units();
             }
         }
         Some(share)

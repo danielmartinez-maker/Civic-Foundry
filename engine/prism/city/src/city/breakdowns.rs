@@ -27,7 +27,7 @@ impl City {
     }
 
     /// Hires a crew that repairs sooner. Returns what it cost.
-    pub fn rush_repair(&mut self, cell: usize) -> Result<f64, CareRefusal> {
+    pub(super) fn do_rush_repair(&mut self, cell: usize) -> Result<f64, CareRefusal> {
         let care = self.utility_care(cell).ok_or(CareRefusal::Unavailable)?;
         let (price, ready) = care.rush.ok_or(CareRefusal::Unneeded)?;
         let health = Health {
@@ -39,7 +39,11 @@ impl City {
 
     /// Makes a facility as good as new, if that costs what the player agreed to. Returns
     /// what it cost.
-    pub fn overhaul_utility(&mut self, cell: usize, agreed: f64) -> Result<f64, CareRefusal> {
+    pub(super) fn do_overhaul_utility(
+        &mut self,
+        cell: usize,
+        agreed: f64,
+    ) -> Result<f64, CareRefusal> {
         let care = self.utility_care(cell).ok_or(CareRefusal::Unavailable)?;
         let price = care.overhaul.ok_or(CareRefusal::Unneeded)?;
         if price != agreed {

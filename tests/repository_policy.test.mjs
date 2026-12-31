@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import {
+  inspectDocumentPolicy,
   inspectSourcePolicy,
   inspectSaveAllocationPolicy,
   readSaveEnvelope,
@@ -229,6 +230,24 @@ test("save allocation rejects malformed allocation fields and unsupported lifecy
       ).length > 0,
     );
   }
+});
+
+test("save allocation accepts the branches of cloud agents, but only with their own claim", () => {
+  const reserved = allocationRegistry([
+    { ...allocation, branch: "claude/quiet-harbor" },
+  ]);
+  const check = (claim) =>
+    inspectSaveAllocationPolicy(
+      reserved,
+      allocationEnvelope,
+      allocationEnvelope.savedWith,
+      claim,
+    );
+  assert.deepEqual(
+    check(allocationClaim.replace(allocation.branch, "claude/quiet-harbor")),
+    [],
+  );
+  assert.ok(check(allocationClaim).length > 0);
 });
 
 test("save allocation accepts sequential landed versions regardless of record order", () => {
@@ -522,4 +541,22 @@ test("markdown formatting normalizes line endings without table reflow", async (
 
   const source = "| A | B |  \r\n| --- | --- |\r\n| 1 | 2 |\r\n\r\n";
   assert.equal(normalize(source), "| A | B |  \n| --- | --- |\n| 1 | 2 |\n");
+});
+
+test("docs name no retired typescript systems", () => {
+  const words = new Set(["Households", "TransitFleet"]);
+  const paths = ["engine/prism/city/src/households.rs", "docs/TESTING.md"];
+  const inspect = (text) =>
+    inspectDocumentPolicy("docs/A.md", text, words, paths);
+
+  assert.deepEqual(
+    inspect(
+      "`TransitFleet::ready` and `city/src/households.rs`, see `docs/TESTING.md`.",
+    ),
+    [],
+  );
+  assert.deepEqual(inspect("`PlaneSystem` in `src/simulation/Plane.ts`."), [
+    "docs/A.md names PlaneSystem, which no source has",
+    "docs/A.md names src/simulation/Plane.ts, which does not exist",
+  ]);
 });

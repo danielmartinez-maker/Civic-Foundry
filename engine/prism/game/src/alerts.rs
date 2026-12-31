@@ -10,7 +10,10 @@ use crate::numbers::{fixed, plain, whole};
 use crate::overlays::Layer;
 use crate::panels::rows::money;
 use crate::panels::weather::heat_wave;
-use crate::panels::{drought, floods, flu, grants, petitions, reconstruction, referendum, storms};
+use crate::panels::{
+    air, appeals, casualties, drought, earthquakes, elections, floods, flu, grants, oversight,
+    petitions, protests, reconstruction, referendum, rescue, shortages, slumps, storms, stress,
+};
 
 /// Trouble that players should know about. The page tells of each once, until it is over.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,12 +61,32 @@ pub fn alerts(city: &City) -> Vec<Alert> {
             money(unpaid)
         ),
     );
+    let news = rescue::news(city);
+    let remedy = Remedy::Panel("budget", Some("rescue"));
+    tell(
+        news.is_some(),
+        "emergency",
+        remedy,
+        news.unwrap_or_default(),
+    );
     tell(
         city.is_watched(),
         "election-lost",
         Remedy::Panel("city", Some("opinion")),
-        "The mayor lost the election. Until the next one, the council allows no new bonds and no higher taxes. The City panel shows what residents want, and lets you ask them to allow it.".to_owned(),
+        if city
+            .elections()
+            .results()
+            .last()
+            .is_some_and(|it| it.open_seat)
+        {
+            "A challenger won the open seat. The City panel shows the council's current borrowing and tax limits.".to_owned()
+        } else {
+            "The mayor lost the election. Until the next one, the council allows no new bonds and no higher taxes. The City panel shows what residents want, and lets you ask them to allow it.".to_owned()
+        },
     );
+    let news = elections::news(city);
+    let remedy = Remedy::Panel("city", Some("opinion"));
+    tell(news.is_some(), "opponent", remedy, news.unwrap_or_default());
     let news = referendum::news(city);
     let remedy = Remedy::Panel("city", Some("referendum"));
     tell(
@@ -96,6 +119,33 @@ pub fn alerts(city: &City) -> Vec<Alert> {
     let news = storms::news(city);
     let remedy = Remedy::Panel("city", Some("storms"));
     tell(news.is_some(), name, remedy, news.unwrap_or_default());
+    let name = if city.slump().is_some() {
+        "slump"
+    } else {
+        "slump-forecast"
+    };
+    let news = slumps::news(city);
+    let remedy = Remedy::Panel("economy", None);
+    tell(news.is_some(), name, remedy, news.unwrap_or_default());
+    let name = if city.shortage().is_some() {
+        "shortage"
+    } else {
+        "shortage-forecast"
+    };
+    let news = shortages::news(city);
+    let remedy = Remedy::Panel("economy", None);
+    tell(news.is_some(), name, remedy, news.unwrap_or_default());
+    let news = air::news(city);
+    let remedy = Remedy::Panel("city", Some("air"));
+    tell(news.is_some(), "bad-air", remedy, news.unwrap_or_default());
+    let news = earthquakes::news(city);
+    let remedy = Remedy::Panel("city", Some("earthquakes"));
+    tell(
+        news.is_some(),
+        "earthquake",
+        remedy,
+        news.unwrap_or_default(),
+    );
     let name = if city.flood().is_some() {
         "flood"
     } else {
@@ -104,8 +154,12 @@ pub fn alerts(city: &City) -> Vec<Alert> {
     let news = floods::news(city);
     let remedy = Remedy::Panel("city", Some("floods"));
     tell(news.is_some(), name, remedy, news.unwrap_or_default());
+    if let Some((section, text)) = casualties::news(city) {
+        let remedy = Remedy::Panel("city", Some(section));
+        tell(true, "people-hurt", remedy, text);
+    }
     let damage = reconstruction::alert(city);
-    let remedy = Remedy::Panel("city", Some("floods"));
+    let remedy = Remedy::Panel("city", Some("rebuilding"));
     tell(
         damage.is_some(),
         "flood-damage",
@@ -166,6 +220,26 @@ pub fn alerts(city: &City) -> Vec<Alert> {
         Remedy::Layer(Layer::Service, "education"),
         format!("{} students lack effective school seats.", plain(pupils)),
     );
+    let funerals = city.funerals();
+    let dead = funerals.waiting();
+    let (people, wait) = if dead == 1 {
+        ("person", "waits")
+    } else {
+        ("people", "wait")
+    };
+    let advice = if funerals.list().any(|it| !it.1.is_full()) {
+        "Build another cemetery or crematorium, or shorten the ways there."
+    } else {
+        "Build a cemetery or a crematorium."
+    };
+    tell(
+        dead > 0,
+        "funerals",
+        Remedy::Panel("housing", None),
+        format!(
+            "{dead} {people} who died {wait} for a funeral, and their neighbors fall ill. {advice}"
+        ),
+    );
     let quality = conditions.service_quality.homes;
     tell(
         quality < 0.55,
@@ -223,9 +297,21 @@ pub fn alerts(city: &City) -> Vec<Alert> {
         remedy,
         news.unwrap_or_default(),
     );
+    let news = oversight::news(city);
+    let remedy = Remedy::Panel("city", Some("oversight"));
+    tell(news.is_some(), "scandal", remedy, news.unwrap_or_default());
+    let news = protests::news(city);
+    let remedy = Remedy::Panel("city", Some("protests"));
+    tell(news.is_some(), "protest", remedy, news.unwrap_or_default());
     let news = petitions::news(city);
     let remedy = Remedy::Panel("city", Some("petitions"));
     tell(news.is_some(), "petition", remedy, news.unwrap_or_default());
+    let news = appeals::news(city);
+    let remedy = Remedy::Panel("economy", Some("appeals"));
+    tell(news.is_some(), "appeal", remedy, news.unwrap_or_default());
+    let news = stress::news(city);
+    let remedy = Remedy::Panel("housing", Some("stress"));
+    tell(news.is_some(), "leaving", remedy, news.unwrap_or_default());
     alerts
 }
 

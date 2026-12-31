@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu } from "electron";
+import { app, BrowserWindow, clipboard, dialog, Menu } from "electron";
 import { cpus, totalmem } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,11 +15,20 @@ const SMOKE_TIMEOUT_MS = 30_000;
 // Laptops often have a second, faster graphics card, which 3D needs.
 app.commandLine.appendSwitch("force_high_performance_gpu");
 
+// Ticks run on a thread that shares memory with the page. Web servers allow that with headers, but
+// the game opens from its file, and cities are kept under that address. The page loads only our own
+// files, so nobody else gets more than before.
+app.commandLine.appendSwitch("enable-features", "SharedArrayBuffer");
+
 const root = fileURLToPath(new URL("..", import.meta.url));
 
-/** Whether the game has the pictures it needs and has drawn the map with them. */
-function isReady({ canvas, controls, sheets, isLoading, frames }) {
-  return canvas && controls > 0 && sheets > 0 && !isLoading && frames > 0;
+/**
+ * Whether the game has the pictures it needs, has drawn the map with them, and has a thread for
+ * ticks.
+ */
+function isReady({ canvas, controls, sheets, isLoading, frames, hasThread }) {
+  const isDrawn = sheets > 0 && !isLoading && frames > 0;
+  return canvas && controls > 0 && isDrawn && hasThread;
 }
 
 /**
@@ -37,6 +46,7 @@ function runSmoke(window) {
     sheets: 0,
     isLoading: true,
     frames: 0,
+    hasThread: false,
   };
   let finished = false;
   let timer;
@@ -63,13 +73,14 @@ function runSmoke(window) {
     try {
       state = await window.webContents.executeJavaScript(`(() => {
         const game = window.__civicApp;
-        const { sheets = 0, isLoading = true, frames = 0 } = game ? JSON.parse(game.state()) : {};
+        const { sheets = 0, isLoading = true, frames = 0, hasThread = false } = game ? JSON.parse(game.state()) : {};
         return {
           canvas: !!document.querySelector('canvas'),
           controls: document.querySelectorAll('[data-testid]').length,
           sheets,
           isLoading,
           frames,
+          hasThread,
         };
       })()`);
     } catch (error) {
@@ -114,6 +125,48 @@ function refreshHardwareAdvisory(window, gpuInfoReady) {
     .catch((error) => {
       console.warn("CIVIC_FOUNDRY_HARDWARE_ADVISORY_ERROR", String(error));
     });
+}
+
+// Raw load errors can contain absolute paths. Only share known failure categories.
+async function showFailureReport(guidance, reason, detail) {
+  const knownReasons = [
+    "clean-exit",
+    "abnormal-exit",
+    "killed",
+    "crashed",
+    "oom",
+    "launch-failed",
+    "integrity-failure",
+    "memory-eviction",
+  ];
+  const category = knownReasons.includes(detail) ? detail : "unknown";
+  const report = [
+    `Civic Foundry ${app.getVersion()} (${app.isPackaged ? "packaged" : "development"})`,
+    `${process.platform} ${process.arch}`,
+    `Electron ${process.versions.electron ?? "unknown"}`,
+    reason === "asset load failed"
+      ? "Game files failed to load"
+      : `Renderer stopped (${category})`,
+  ].join("\n");
+  const { response } = await dialog.showMessageBox({
+    type: "error",
+    title: "Civic Foundry",
+    message: guidance,
+    detail: report,
+    buttons: ["Close", "Copy report and close"],
+    defaultId: 0,
+    cancelId: 0,
+  });
+  if (response === 1) {
+    try {
+      clipboard.writeText(report);
+    } catch {
+      dialog.showErrorBox(
+        "Civic Foundry",
+        `Could not copy the report. You can take a screenshot instead.\n\n${report}`,
+      );
+    }
+  }
 }
 
 function createWindow() {
@@ -164,9 +217,9 @@ function createWindow() {
       reason === "asset load failed"
         ? "Civic Foundry could not load its game files. Reopen the game. If this continues, repair or reinstall it without removing user data."
         : "The game window stopped unexpectedly. Reopen Civic Foundry and use Load to continue from your last save.";
-    dialog.showErrorBox("Civic Foundry", guidance);
-    // Quit normally rather than repeatedly relaunching a damaged install.
-    app.quit();
+    void showFailureReport(guidance, reason, detail)
+      .catch(() => dialog.showErrorBox("Civic Foundry", guidance))
+      .finally(() => app.quit());
   };
   window.webContents.on("render-process-gone", (_event, details) => {
     showFailure("renderer gone", details.reason);

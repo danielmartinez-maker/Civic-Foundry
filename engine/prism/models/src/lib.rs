@@ -70,6 +70,12 @@ impl Shelf {
         self.models[model].picture.sheet == Sheet::Flora
     }
 
+    /// Whether it grows out of the ground, unlike a bench or a playground.
+    pub fn grows(&self, model: usize) -> bool {
+        let name = self.name(model);
+        self.is_plant(model) && (name.starts_with("tree") || name.starts_with("shrub"))
+    }
+
     pub fn mesh(&self, model: usize) -> Mesh {
         Mesh::of(&self.models[model].build(), self.is_plant(model))
     }
@@ -86,7 +92,7 @@ mod tests {
     fn pictures_find_their_models_and_sides() {
         let catalog = Catalog::rich();
         let shelf = Shelf::new(&catalog);
-        assert_eq!(shelf.len(), 697);
+        assert_eq!(shelf.len(), 701);
         for (at, model) in shelf.models.iter().enumerate() {
             assert!(model.sides <= MOST_SIDES);
             for side in 0..model.sides {

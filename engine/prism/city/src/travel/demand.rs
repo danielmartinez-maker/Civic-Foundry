@@ -8,8 +8,8 @@ use prism_domain::js_math::round;
 use prism_world::js_math::clamp01;
 
 use crate::homes::{BANDS, Band, Tenure};
-use crate::households::{HouseholdKind, Households, KINDS, Members, arriving_shares, members};
-use crate::residents::Residents;
+use crate::households::{HouseholdKind, Households, KINDS, arriving_shares, usual_members};
+use crate::people::Ages;
 
 /// Shares and multipliers are rounded to this part.
 const PARTS: f64 = 10_000.0;
@@ -45,35 +45,29 @@ pub(crate) const USUAL_MONEY_WEIGHT: f64 = money_weight(Band::Middle);
 
 /// How the people of one kind of household travel. Out of a thousand.
 struct Habits {
-    commutes: f64,
     shopping: f64,
     /// How likely they are to have no car, relative to others of their band.
     carless: f64,
 }
 
 const fn habits(kind: HouseholdKind) -> Habits {
-    const fn of(commutes: f64, shopping: f64, carless: f64) -> Habits {
-        Habits {
-            commutes,
-            shopping,
-            carless,
-        }
+    const fn of(shopping: f64, carless: f64) -> Habits {
+        Habits { shopping, carless }
     }
     match kind {
-        HouseholdKind::YoungSingle => of(650.0, 250.0, 1300.0),
-        HouseholdKind::Single => of(1000.0, 300.0, 1100.0),
-        HouseholdKind::Couple => of(1000.0, 300.0, 850.0),
-        HouseholdKind::Family => of(500.0, 450.0, 750.0),
-        HouseholdKind::SingleParent => of(400.0, 650.0, 1050.0),
-        HouseholdKind::SeniorSingle => of(0.0, 200.0, 2200.0),
-        HouseholdKind::SeniorCouple => of(0.0, 220.0, 1800.0),
+        HouseholdKind::YoungSingle => of(250.0, 1300.0),
+        HouseholdKind::Single => of(300.0, 1100.0),
+        HouseholdKind::Couple => of(300.0, 850.0),
+        HouseholdKind::Family => of(450.0, 750.0),
+        HouseholdKind::SingleParent => of(650.0, 1050.0),
+        HouseholdKind::SeniorSingle => of(200.0, 2200.0),
+        HouseholdKind::SeniorCouple => of(220.0, 1800.0),
     }
 }
 
 /// What holds for a band. The lists are in the order of `KINDS`.
 struct BandHabits {
     /// Trips for each person if all kinds of households are there as usual.
-    commutes: f64,
     shopping: f64,
     /// Share of the people who cannot walk far.
     reduced: [f64; 7],
@@ -107,7 +101,6 @@ impl BandHabits {
         }) / mobile;
         let without = 1.0 - car_ownership(band);
         Self {
-            commutes: per_person(|habits| habits.commutes),
             shopping: per_person(|habits| habits.shopping),
             reduced,
             cars: [0, 1, 2, 3, 4, 5, 6]
@@ -120,8 +113,8 @@ impl BandHabits {
 /// Share of the people in a household who cannot walk far, before it is brought in
 /// line with `REDUCED_MOBILITY`.
 fn reduced_share(kind: HouseholdKind) -> f64 {
-    let people = members(kind);
-    let Members {
+    let people = usual_members(kind);
+    let Ages {
         children,
         youths,
         adults,
@@ -147,7 +140,6 @@ struct Group {
 #[derive(Clone, Debug, PartialEq)]
 struct Building {
     /// How much more they travel than others.
-    commutes: f64,
     shopping: f64,
     people: f64,
     groups: Vec<Group>,
@@ -175,9 +167,9 @@ pub(crate) struct Demand {
 }
 
 impl Demand {
-    pub fn of(residents: &Residents, households: &Households) -> Self {
+    pub fn of(households: &Households) -> Self {
         let bands = BANDS.map(BandHabits::of);
-        let (mixes, city_mix) = mixes(residents);
+        let (mixes, city_mix) = mixes(households);
         Self {
             buildings: buildings(households, &bands),
             bands,
@@ -186,12 +178,7 @@ impl Demand {
         }
     }
 
-    /// How much more than others the people in a building commute.
-    pub(super) fn commutes(&self, cell: usize) -> f64 {
-        let building = self.buildings.get(&cell);
-        building.map_or(1.0, |building| building.commutes)
-    }
-
+    /// How much more than others the people in a building shop.
     pub(super) fn shopping(&self, cell: usize) -> f64 {
         let building = self.buildings.get(&cell);
         building.map_or(1.0, |building| building.shopping)
@@ -289,25 +276,25 @@ fn buildings(households: &Households, bands: &[BandHabits; 3]) -> BTreeMap<usize
     #[derive(Default)]
     struct Trips {
         people: f64,
-        commutes: f64,
         shopping: f64,
-        usual_commutes: f64,
         usual_shopping: f64,
         groups: Vec<Group>,
     }
     let mut groups: Vec<_> = households.groups().collect();
     // Only the order within a building matters.
-    groups.sort_by_key(|(home, kind, _)| {
+    groups.sort_by_key(|it| {
+        let home = it.home;
         (
             home.address.cell,
             home.band,
-            *kind,
+            it.kind,
             owner_first(home.tenure),
         )
     });
     let mut all: BTreeMap<usize, Trips> = BTreeMap::new();
-    for (home, kind, count) in groups {
-        let people = count * members(kind).count();
+    for group in groups {
+        let (home, kind) = (group.home, group.kind);
+        let people = group.people.count();
         if people.is_nan() || people <= 0.0 {
             continue;
         }
@@ -315,9 +302,7 @@ fn buildings(households: &Households, bands: &[BandHabits; 3]) -> BTreeMap<usize
         let habits = habits(kind);
         let trips = all.entry(home.address.cell).or_default();
         trips.people += people;
-        trips.commutes += people * habits.commutes / 1000.0;
         trips.shopping += people * habits.shopping / 1000.0;
-        trips.usual_commutes += people * usual.commutes;
         trips.usual_shopping += people * usual.shopping;
         let kind = KINDS.iter().position(|&other| other == kind);
         trips.groups.push(Group {
@@ -329,7 +314,6 @@ fn buildings(households: &Households, bands: &[BandHabits; 3]) -> BTreeMap<usize
     all.into_iter()
         .map(|(cell, trips)| {
             let building = Building {
-                commutes: rounded(trips.commutes / trips.usual_commutes),
                 shopping: rounded(trips.shopping / trips.usual_shopping),
                 people: trips.people,
                 groups: trips.groups,
@@ -339,8 +323,8 @@ fn buildings(households: &Households, bands: &[BandHabits; 3]) -> BTreeMap<usize
         .collect()
 }
 
-fn mixes(residents: &Residents) -> (BTreeMap<usize, [f64; 3]>, [f64; 3]) {
-    let mut homes: Vec<_> = residents.housed().iter().collect();
+fn mixes(households: &Households) -> (BTreeMap<usize, [f64; 3]>, [f64; 3]) {
+    let mut homes: Vec<_> = households.housed().iter().collect();
     homes.sort_by_key(|(home, _)| (home.address, home.band, owner_first(home.tenure)));
     let mut by_building: BTreeMap<usize, [f64; 3]> = BTreeMap::new();
     let mut city = [0.0; 3];

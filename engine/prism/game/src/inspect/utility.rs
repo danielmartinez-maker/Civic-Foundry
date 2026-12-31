@@ -1,13 +1,14 @@
 //! Power stations, water plants and old landfills.
 
+use prism_city::batteries::FLOW;
 use prism_city::breakdowns::SAFE_CONDITION;
 use prism_city::city::City;
 use prism_city::power::StationStatus;
 use prism_city::storms;
-use prism_city::utilities::{POWER_CAPACITY, SEWAGE_QUEUE, Utility, UtilityKind, WATER_STORAGE};
+use prism_city::utilities::{SEWAGE_QUEUE, Utility, UtilityKind, WATER_STORAGE};
 use prism_city::water::SourceKind;
 
-use super::Inspection;
+use super::{Inspection, source};
 use crate::numbers::{fixed, plain};
 use crate::panels::drought;
 use crate::panels::rows::{capitalized, percent};
@@ -20,13 +21,21 @@ pub fn facility(city: &City, utility: &Utility) -> Inspection {
     lines.extend(health(city, utility));
     lines.extend(exposure(city, utility));
     match utility.kind {
-        UtilityKind::Power => lines.extend(station(city, &utility.id)),
+        UtilityKind::Power => {
+            lines.extend(source::weather(city, utility.source));
+            let last = city.station(&utility.id).map(|it| it.1);
+            lines.extend(source::battery(city, utility.cell, last));
+            lines.extend(station(city, utility));
+        }
         UtilityKind::Water => lines.extend(plant(city, &utility.id)),
         UtilityKind::Landfill => {}
     }
     Inspection {
         kind: "utility",
-        title: format!("{} facility", capitalized(utility.kind.name())),
+        title: match utility.kind {
+            UtilityKind::Power => source::title(utility.source).to_owned(),
+            kind => format!("{} facility", capitalized(kind.name())),
+        },
         lines,
     }
 }
@@ -61,8 +70,8 @@ fn exposure(city: &City, utility: &Utility) -> Option<String> {
     })
 }
 
-fn station(city: &City, name: &str) -> Vec<String> {
-    let Some((tick, station)) = city.station(name) else {
+fn station(city: &City, utility: &Utility) -> Vec<String> {
+    let Some((tick, station)) = city.station(&utility.id) else {
         return vec![
             "Power maintenance status: pending next utility pass.".to_owned(),
             "Alternate feeder supply: pending next utility pass".to_owned(),
@@ -78,7 +87,7 @@ fn station(city: &City, name: &str) -> Vec<String> {
     let mut lines = vec![format!(
         "{status}: {} effective of {} rated power units at tick {tick}.",
         plain(station.capacity),
-        plain(POWER_CAPACITY)
+        plain(utility.source.rating() + utility.battery.map_or(0.0, |_| FLOW))
     )];
     if let Some(next) = station.next_tick {
         lines.push(format!(
@@ -119,8 +128,11 @@ fn plant(city: &City, name: &str) -> Vec<String> {
             name,
             tick,
             water.connected,
-            water.production_units,
+            water.intake_units(),
         ));
+        if water.well_units > 0 {
+            lines.push(format!("Deep wells: {} units/pass", water.well_units));
+        }
     } else {
         lines.push("Water flows: pending next pass".to_owned());
     }

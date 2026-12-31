@@ -29,5 +29,114 @@ Before the work of that day, the same cities took 3.33, 29.83 and 89.32 ms, and 
 up to a minute in the larger one. The largest tick there is now one in which some of the drivers look
 for a better way.
 
-The metropolis has no row: with 40,000 people it takes too long to measure in passing. Older results
-were for cities without people, so they cannot be compared.
+On 2026-12-28, on another machine of the same kind, before and after the first part of PRF-07. Milliseconds as above, and the median of the usual tick, which is neither a round nor a month. Before was measured once, and after twice:
+
+| 81 × 81 cells, 10,000 people | Tick | Round | Month | 500 ticks |
+| --- | --- | --- | --- | --- |
+| Before | 6.08 / 238.40 | 56.50 / 65.47 | 658.51 / 746.62 | 14.85 s |
+| After | 3.69 / 224.09 | 52.13 / 57.06 | 597.95 / 702.57 | 12.79 s |
+| After, again | 3.40 / 217.97 | 50.01 / 58.75 | 621.78 / 699.32 | 12.51 s |
+
+Each tick had looked up where every parked car stands, only to let a few leave, and had put the names of all open calls in order. `pace` now also lists how long each system takes. Of the 500 ticks after, drivers who look for a better way take about 32%, needs for services 14% and journeys 12%.
+
+Two things were tried and left out:
+
+- **Leaving out streets that are too far from the end on empty roads.** It did not help, because in full streets the limit of a search is far above that.
+- **Fifteen small looks for better ways instead of three large ones.** The largest of these ticks fell from about 220 to 90 ms, but 500 ticks took 18.3 instead of about 13 s, as each look first has to foresee where all cars go. Ticks run on a thread of their own, so the time of all ticks matters more here.
+
+Later that day, homes stopped sending out all travelers in the same tick. A tenth of them leave every ten ticks, together with the drivers who look for a better way, so that where all cars go is foreseen once for both. Two runs each, one after the other:
+
+| 81 × 81 cells, 10,000 people | Tick | Round | Month | 500 ticks |
+| --- | --- | --- | --- | --- |
+| Before | 2.82 / 193.71 | 39.50 / 43.39 | 526.92 / 624.89 | 10.76 s |
+| Before, again | 2.76 / 194.67 | 38.74 / 43.66 | 534.99 / 613.96 | 10.76 s |
+| After | 3.07 / 143.85 | 38.91 / 44.36 | 338.97 / 376.77 | 12.23 s |
+| After, again | 2.88 / 143.90 | 39.21 / 43.70 | 341.04 / 373.85 | 12.14 s |
+
+The long ticks are shorter, but all together take 13% longer, as where cars go is foreseen 11 times in 100 ticks and not 6 times. What is left of a month is mostly the economy, with about 105 ms every other month, and a dozen systems with 15 to 30 ms each.
+
+Then the work of a month was spread over several ticks, and less of it done twice:
+
+- Births and deaths, long illness and attendance at schools come 20 ticks before the end of a month. That is the tick of a round, as only rounds measure what they read.
+- Firms order supplies and send trucks 17 ticks after a shift ends, and not in the same tick.
+- Guests of hotels, and people who go to events, set off without a forecast of all traffic. Their cars look for a better way soon afterwards.
+- How stressed people are is found once for illness and attendance, and what a home costs once for all who live there.
+
+Two runs each, in turns, on a slower machine than above:
+
+| 81 × 81 cells, 10,000 people | Tick | Month | 500 ticks |
+| --- | --- | --- | --- |
+| Before PRF-07 | 6.29 / 241.66 | 639.00 / 740.94 | 15.09 s |
+| Before PRF-07, again | 6.46 / 238.87 | 656.16 / 749.93 | 15.17 s |
+| Homes in groups | 4.31 / 177.06 | 413.80 / 446.49 | 15.37 s |
+| Homes in groups, again | 4.12 / 173.29 | 406.58 / 444.00 | 15.02 s |
+| Months spread | 4.47 / 176.27 | 176.95 / 204.69 | 14.84 s |
+| Months spread, again | 4.07 / 168.59 | 169.35 / 192.26 | 14.20 s |
+
+Two more systems were tried in the middle of a month and put back. Saves in which people left because of stress in another tick than the last of a month are refused, and incomes read what is only settled then, so a loaded city went on differently.
+
+`game/tests/pace.rs` [now fails](PERFORMANCE_BUDGETS.md) when ticks become much slower.
+
+Then large cities got their turn. Four things took most of the time there:
+
+- **Ways across the city.** Whoever plans a way no longer weighs every street in between: the longer they look, the more they prefer streets that lead on to the end. Compared with the best way, that made ways 1.5% longer with 10,000 people and 6% with 40,000.
+- **Better ways.** Drivers who are held up look for a way around the next 40 streets and then go on as before, unless a street further on is closed.
+- **Where cars go.** The planner knew how full streets will be for the next 400 ticks, but followed every car to its end and put it in the queue of each junction. Now it stops there too.
+- **How well services reach homes.** There was a search through the whole city from each door of each service. Now there is one for each service, and it ends where that is of no use.
+
+Two runs each, in turns:
+
+| 81 × 81 cells, 10,000 people | Tick | Round | Month | 500 ticks |
+| --- | --- | --- | --- | --- |
+| Months spread | 4.90 / 186.90 | 54.84 / 133.14 | 183.69 / 204.42 | 15.49 s |
+| Months spread, again | 4.99 / 194.30 | 56.87 / 146.54 | 198.46 / 214.57 | 15.99 s |
+| Large cities | 5.25 / 128.94 | 40.31 / 118.58 | 170.91 / 201.00 | 11.84 s |
+| Large cities, again | 6.73 / 136.05 | 45.84 / 127.07 | 200.21 / 224.81 | 14.43 s |
+
+The metropolis was played once each. Two other programs ran during the first, so the difference is a bit smaller than it looks:
+
+| 161 × 161 cells, 39,000 people | Tick | Round | Month | 500 ticks |
+| --- | --- | --- | --- | --- |
+| Months spread | 27.61 / 5,426.14 | 743.57 / 1,131.26 | 1,497.13 / 8,520.45 | 259.36 s |
+| Large cities | 28.10 / 956.01 | 280.55 / 637.43 | 1,042.99 / 7,905.43 | 87.34 s |
+
+The city of 10,000 has 8,368 instead of 8,370 people after 2,000 ticks, and people take about as long to work.
+
+A metropolis is still slow, with 5.7 ticks a second. The month of 7.9 s happens once: 4,428 firms open in the same tick, as the city was built all at once, and after each of them the labor market is worked out again. Of the rest, 44% is journeys.
+
+On 2026-12-29, before and after [residents became persons](PER05_PEOPLE.md). This was measured without the faster search for ways in large cities above. Two runs each, in turns. More people came to the larger city, so its ticks have more to do:
+
+| 81 × 81 cells | Residents | Tick | Round | Month | 500 ticks | Saving | Loading |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Groups | 9,597 | 3.81 / 165.36 | 48.90 / 111.72 | 167.01 / 188.16 | 13.76 s | 202.29, 41.9 MB | 291.98 |
+| Groups, again | 9,597 | 3.91 / 165.29 | 49.84 / 112.68 | 167.79 / 187.32 | 13.91 s | 211.81, 41.9 MB | 301.25 |
+| Persons | 11,497 | 3.87 / 157.69 | 48.16 / 75.88 | 112.75 / 146.47 | 12.74 s | 185.80, 36.0 MB | 275.71 |
+| Persons, again | 11,497 | 3.53 / 156.05 | 47.28 / 78.23 | 107.80 / 138.78 | 12.19 s | 181.00, 36.0 MB | 263.94 |
+
+In the town of 33 × 33 cells, 500 ticks fell from 0.89 to 0.69 s, and a month from 18.9 to 10.7 ms. What helped:
+
+- Households stand in one list in the order of their numbers. Who lives where is counted once after a change, and everything that asks reads that. Copies of a city share the list until one of them changes it.
+- Money can change without a new count.
+- What happens by chance is worked out from a few numbers, without texts or a stream of random numbers.
+- People who live alone find a partner by looking up an age in a sorted list, and not by comparing everyone.
+
+The people alone, without a city, in milliseconds:
+
+| People | A month of life | A month of money | Counting who lives where | Finding who works | Saving |
+| --- | --- | --- | --- | --- | --- |
+| 10,000 | 1.1 | 0.1 | 1.5 | 0.1 | 3.0, 0.9 MB |
+| 100,000 | 11.7 | 1.3 | 11.6 | 1.1 | 19.2, 8.8 MB |
+| 250,000 | 33.5 | 3.3 | 45.0 | 3.2 | 61.3, 22.3 MB |
+
+So 100,000 people fit in a tick. A whole city of that size does not yet, because of its traffic, as the metropolis above shows.
+
+The metropolis was played once each, with persons and the faster search for ways. When firms open, who has no work is now counted once and then followed, where it was worked out again from everyone for each firm:
+
+| 161 × 161 cells, 45,868 people | Tick | Round | Month | 500 ticks | Saving | Loading |
+| --- | --- | --- | --- | --- | --- | --- |
+| Worked out for each firm | 25.14 / 966.62 | 254.34 / 426.11 | 716.87 / 16,066.70 | 84.84 s | 1,144.92, 187.9 MB | 1,663.66 |
+| Followed | 24.66 / 993.46 | 266.71 / 455.22 | 754.61 / 1,820.55 | 70.72 s | 1,149.66, 187.9 MB | 1,713.33 |
+
+So the month in which 4,428 firms open takes 1.8 s instead of the 7.9 s above, with about 18% more people. All three cities ended the same with both.
+
+Older results were for cities without people, so they cannot be compared.

@@ -3,7 +3,7 @@
 
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use prism_domain::buildings::{Building, Use};
 use prism_domain::cadastre::graph::CadastralGraph;
@@ -12,11 +12,12 @@ use prism_domain::error::P2AError;
 use prism_world::js_math::{clamp, clamp01, max};
 use serde::Serialize;
 
-use crate::building_types::{TYPOLOGIES, Typology};
+use crate::building_types::Typology;
+use crate::definitions::Definitions;
 use crate::property::land::LandMarket;
 use crate::renovation::LEAST_RETURN;
 use crate::wear::rent_factor;
-use crate::zones::ZoneKind;
+use crate::zones::Zoning;
 use crate::zoning_rules::{District, Envelope};
 
 /// Fees for permits and plans, as a share of what construction costs.
@@ -39,36 +40,15 @@ pub struct Place {
     pub interest_rate: f64,
 }
 
-/// What a square meter of a kind of building earns in a year if nothing is vacant.
-pub fn rent_per_m2(typology: &Typology) -> f64 {
-    if let Some(kind) = typology.definition {
-        let area = if typology.cost_per_m2 > 0.0 {
-            kind.base_construction_cost / typology.cost_per_m2
-        } else {
-            0.0
-        };
-        let capacity = f64::from(kind.resident_capacity + kind.job_capacity);
-        return if area > 0.0 {
-            kind.base_rent * capacity / area
-        } else {
-            0.0
-        };
-    }
-    let kept = (1.0 - typology.base_vacancy) * (1.0 - typology.operating_expense_ratio);
-    if kept > 0.0 {
-        typology.cost_per_m2 * typology.base_cap_rate * 1.75 / kept
-    } else {
-        0.0
-    }
-}
-
-/// The average rent of the buildings that are mostly for a use. None if there are none.
+/// The average rent of the game's buildings that are mostly for a use. `None` if there are
+/// none.
 pub fn usual_rent(wanted: Use) -> Option<f64> {
     static RENTS: LazyLock<HashMap<Use, f64>> = LazyLock::new(|| {
         let mut totals: HashMap<Use, (f64, f64)> = HashMap::new();
-        for typology in TYPOLOGIES.iter().filter(|it| it.definition.is_some()) {
-            let (sum, count) = totals.entry(typology.primary_use).or_default();
-            *sum += rent_per_m2(typology);
+        let kinds = Definitions::stock().buildings().iter();
+        for kind in kinds.filter(|kind| !kind.is_mixed()) {
+            let (sum, count) = totals.entry(kind.typology.primary_use).or_default();
+            *sum += kind.typology.rent_per_m2;
             *count += 1.0;
         }
         let averages = totals.into_iter();
@@ -83,7 +63,7 @@ pub fn usual_rent(wanted: Use) -> Option<f64> {
 fn value_per_m2(typology: &Typology, place: &Place, condition: f64) -> f64 {
     let vacancy = place.vacancy_rate + (typology.base_vacancy - 0.1);
     let cap_rate = typology.base_cap_rate + typology.risk_weight * 0.015;
-    let income = rent_per_m2(typology)
+    let income = typology.rent_per_m2
         * place.rent_multiplier
         * rent_factor(condition)
         * (1.0 - clamp(vacancy, 0.03, 0.35))
@@ -217,29 +197,57 @@ pub struct Assembly {
     pub expected_return: f64,
 }
 
+/// What was found out about joining parcels. It only depends on the survey, so it counts until
+/// there is another one.
+#[derive(Clone, Debug, Default)]
+pub struct Rooms {
+    survey: Option<Arc<CadastralGraph>>,
+    /// Each block alone. Only parcels of the same block can be joined, and to try that in
+    /// the whole city takes seconds.
+    blocks: HashMap<String, Arc<CadastralGraph>>,
+    /// The most floor area for parcels, alone or joined.
+    room: HashMap<Vec<String>, f64>,
+}
+
+impl Rooms {
+    /// Forgets everything if this is another survey.
+    pub fn follow(&mut self, survey: &Arc<CadastralGraph>) {
+        // As it is kept here, no other survey can be in its place in memory.
+        if !self
+            .survey
+            .as_ref()
+            .is_some_and(|it| Arc::ptr_eq(it, survey))
+        {
+            *self = Self {
+                survey: Some(Arc::clone(survey)),
+                ..Self::default()
+            };
+        }
+    }
+}
+
 /// Looks for parcels to join. The parcels, owners and buildings must not change.
 pub struct Assembler<'a> {
     parcels: &'a CadastralGraph,
     land: &'a LandMarket,
     /// What tearing down the buildings of each parcel costs, by position.
     demolitions: HashMap<&'a str, Vec<(usize, f64)>>,
-    /// Each block alone. Only parcels of the same block can be joined, and to try that in
-    /// the whole city takes seconds.
-    blocks: HashMap<String, CadastralGraph>,
     neighbors: HashMap<String, Vec<String>>,
-    /// The most floor area for parcels, alone or joined.
-    room: HashMap<Vec<String>, f64>,
+    /// Of the same parcels.
+    known: &'a mut Rooms,
 }
 
 impl<'a> Assembler<'a> {
     pub fn new(
+        known: &'a mut Rooms,
         parcels: &'a CadastralGraph,
         land: &'a LandMarket,
         standing: &'a [Building],
+        definitions: &Definitions,
     ) -> Self {
         let mut demolitions: HashMap<_, Vec<_>> = HashMap::new();
         for (position, building) in standing.iter().enumerate() {
-            let typology = Typology::by_id(&building.typology_id);
+            let typology = definitions.typology(&building.typology_id);
             let new = typology.map_or(0.0, |it| building.gross_floor_area_m2 * it.cost_per_m2);
             for parcel in &building.parcel_ids {
                 let costs = demolitions.entry(parcel.as_str()).or_default();
@@ -250,9 +258,8 @@ impl<'a> Assembler<'a> {
             parcels,
             land,
             demolitions,
-            blocks: HashMap::new(),
             neighbors: HashMap::new(),
-            room: HashMap::new(),
+            known,
         }
     }
 
@@ -274,17 +281,19 @@ impl<'a> Assembler<'a> {
         let (Some(parcel), Some(owner)) = (parcels.get_parcel(seed), land.owner_of(seed)) else {
             return Ok(None);
         };
-        let Some(zone) = ZoneKind::from_name(&parcel.zoning_district_id) else {
+        let Some(zoning) = Zoning::of_parcels(&parcel.zoning_district_id) else {
             return Ok(None);
         };
         if expected_return < LEAST_RETURN {
             return Ok(None);
         }
-        let district = District::of(zone);
+        let district = District::of(zoning);
 
-        if !self.blocks.contains_key(&parcel.block_id) {
+        if !self.known.blocks.contains_key(&parcel.block_id) {
             let block = parcels.block(&parcel.block_id)?;
-            self.blocks.insert(parcel.block_id.clone(), block);
+            self.known
+                .blocks
+                .insert(parcel.block_id.clone(), block.into());
         }
         let mut best: Option<(f64, Vec<String>)> = None;
         for ids in self.connected(&parcel.block_id, seed) {
@@ -373,12 +382,12 @@ impl<'a> Assembler<'a> {
 
     fn neighbors_of(&mut self, block: &str, id: &str) -> &[String] {
         let Self {
-            blocks,
             land,
             neighbors,
+            known,
             ..
         } = self;
-        let parcels = &blocks[block];
+        let parcels = &known.blocks[block];
         neighbors.entry(id.to_owned()).or_insert_with(|| {
             let here = parcels.get_parcel(id);
             let mut others = parcels.adjacent_parcel_ids(id);
@@ -402,20 +411,20 @@ impl<'a> Assembler<'a> {
         ids: &[String],
         district: &'static District,
     ) -> Result<f64, P2AError> {
-        if let Some(&room) = self.room.get(ids) {
+        if let Some(&room) = self.known.room.get(ids) {
             return Ok(room);
         }
         let room = if let [id] = ids {
             most_floor_area(self.parcels, id, district)?
         } else {
-            let mut joined = self.blocks[block].clone();
+            let mut joined = CadastralGraph::clone(&self.known.blocks[block]);
             let result = joined.assemble_parcels(ids);
             match result.resulting_parcel_ids.first() {
                 Some(id) => most_floor_area(&joined, id, district)?,
                 None => 0.0,
             }
         };
-        self.room.insert(ids.to_vec(), room);
+        self.known.room.insert(ids.to_vec(), room);
         Ok(room)
     }
 }
@@ -446,6 +455,7 @@ mod tests {
     use super::*;
     use crate::city::City;
     use crate::roads::RoadKind;
+    use crate::zones::{ZoneKind, Zoning};
 
     /// Trying to join parcels in their block alone must say the same as in the whole city.
     #[test]
@@ -469,7 +479,10 @@ mod tests {
         for (x, kind) in [(2, ZoneKind::Residential), (6, ZoneKind::Commercial)] {
             let cells = (x..x + 3).flat_map(|x| (1..9).map(move |y| (f64::from(x), f64::from(y))));
             let cells: Vec<_> = cells.collect();
-            assert!(city.paint_zone(&cells, kind).is_ok_and(|count| count > 0));
+            assert!(
+                city.paint_zone(&cells, kind.into())
+                    .is_ok_and(|count| count > 0)
+            );
         }
 
         // Only land with an owner can be joined, and it gets one with its first building.
@@ -479,17 +492,27 @@ mod tests {
         }
 
         let whole = city.parcels();
-        let mut assembler = Assembler::new(whole, &city.property().land, &[]);
+        let mut known = Rooms::default();
+        let mut assembler = Assembler::new(
+            &mut known,
+            whole,
+            &city.property().land,
+            &[],
+            Definitions::stock(),
+        );
         let (mut joined, mut refused) = (0, 0);
         for parcel in whole.list_parcels() {
-            let zone = ZoneKind::from_name(&parcel.zoning_district_id).unwrap();
-            let district = District::of(zone);
+            let zoning = Zoning::of_parcels(&parcel.zoning_district_id).unwrap();
+            let district = District::of(zoning);
             let block = whole.block(&parcel.block_id).ok().unwrap();
             assert_eq!(
                 block.adjacent_parcel_ids(&parcel.id),
                 whole.adjacent_parcel_ids(&parcel.id)
             );
-            assembler.blocks.insert(parcel.block_id.clone(), block);
+            assembler
+                .known
+                .blocks
+                .insert(parcel.block_id.clone(), block.into());
             for ids in assembler.connected(&parcel.block_id, &parcel.id) {
                 let mut city = whole.clone();
                 let result = city.assemble_parcels(&ids);
@@ -509,5 +532,22 @@ mod tests {
             joined > 5 && refused > 0,
             "{joined} joined, {refused} refused"
         );
+    }
+
+    #[test]
+    fn what_is_known_of_joined_parcels_counts_until_there_is_another_survey() {
+        let survey = |city: &City| Arc::new(city.parcels().clone());
+        let mut city = City::living().ok().unwrap();
+        let first = survey(&city);
+        let mut known = Rooms::default();
+        known.follow(&first);
+        known.room.insert(vec!["parcel".to_owned()], 1.0);
+        known.follow(&first);
+        assert_eq!(known.room.len(), 1);
+        city.build_road(&[(2.0, 2.0), (2.0, 6.0)], RoadKind::Local)
+            .ok()
+            .unwrap();
+        known.follow(&survey(&city));
+        assert!(known.room.is_empty());
     }
 }

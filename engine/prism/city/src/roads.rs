@@ -7,13 +7,17 @@ use prism_domain::compat::city_save::{SavedRoadKind, SavedRoads};
 use prism_domain::js_math::round;
 use prism_world::world::World;
 
+use crate::numbers::{Numbers, RoadNumbers};
 use crate::treasury::{InsufficientFunds, Treasury};
 
 /// How many times as much as on easy ground a road costs where it crosses water.
 const BRIDGE_PRICE: f64 = 10.0;
+/// How many travelers fit on a cell, of those whom it lets through in a minute.
+const ROOM_SHARE: f64 = 0.25;
 
 /// Codes are shared with `scripts/prism/`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 #[repr(u8)]
 pub enum RoadKind {
     Local = 1,
@@ -39,30 +43,23 @@ impl RoadKind {
         }
     }
 
+    fn numbers(self) -> &'static RoadNumbers {
+        &Numbers::get().roads[self as usize - 1]
+    }
+
     /// The speed on an empty road.
     pub fn cells_per_second(self) -> f64 {
-        match self {
-            Self::Local => 1.5,
-            Self::Collector => 2.5,
-            Self::Arterial => 4.0,
-        }
+        self.numbers().cells_per_second
     }
 
     /// Going one way.
     pub fn lanes(self) -> u32 {
-        match self {
-            Self::Local => 1,
-            Self::Collector => 2,
-            Self::Arterial => 3,
-        }
+        self.numbers().lanes
     }
 
     /// Travelers that one lane lets through in a minute.
     pub fn lane_capacity(self) -> f64 {
-        match self {
-            Self::Local | Self::Collector => 60.0,
-            Self::Arterial => 80.0,
-        }
+        self.numbers().lane_capacity
     }
 
     /// Travelers that all lanes going one way let through in a minute.
@@ -70,12 +67,13 @@ impl RoadKind {
         f64::from(self.lanes()) * self.lane_capacity()
     }
 
+    /// Travelers in vehicles who fit on a cell, going one way.
+    pub fn room(self) -> f64 {
+        self.capacity() * ROOM_SHARE
+    }
+
     fn cost_per_cell(self) -> f64 {
-        match self {
-            Self::Local => 40.0,
-            Self::Collector => 65.0,
-            Self::Arterial => 100.0,
-        }
+        self.numbers().cost_per_cell
     }
 }
 
@@ -137,6 +135,12 @@ impl Roads {
     #[cfg(test)]
     pub(crate) fn from_cells(cells: Vec<Option<RoadKind>>) -> Self {
         Self { cells, revision: 0 }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn changed_to(&self, cells: Vec<Option<RoadKind>>) -> Self {
+        let revision = self.revision + 1;
+        Self { cells, revision }
     }
 
     /// Pays for and builds the cells of a path that have no road yet. Roads

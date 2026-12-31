@@ -12,6 +12,23 @@ pub enum Commodity {
     IndustrialInputs,
     ManufacturedGoods,
     ConsumerGoods,
+    /// Goods of mods, in the order in which the city got them.
+    Extra1,
+    Extra2,
+    Extra3,
+    Extra4,
+}
+
+impl Commodity {
+    pub const ALL: [Self; 7] = [
+        Self::IndustrialInputs,
+        Self::ManufacturedGoods,
+        Self::ConsumerGoods,
+        Self::Extra1,
+        Self::Extra2,
+        Self::Extra3,
+        Self::Extra4,
+    ];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -21,11 +38,13 @@ pub enum FirmKind {
     WholesaleLogistics,
     LightManufacturing,
     AssemblyManufacturing,
+    /// Works for firms and people everywhere, and sells no goods.
+    Office,
 }
 
 /// The lines of business that firms can be in. The game knows more, but no firm can
 /// enter those.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Sector {
     FoodProcessing,
@@ -37,6 +56,7 @@ pub enum Sector {
     Wholesale,
     Retail,
     Hospitality,
+    ProfessionalServices,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +122,21 @@ pub struct SavedEconomy {
     pub logistics_cost_total: f64,
     pub logistics_shipments: u64,
     pub employment: Employment,
+    /// Absent if everything costs what it usually does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub markets: Option<SavedMarkets>,
+}
+
+/// What things cost, compared to usual. The numbers are not checked here.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedMarkets {
+    /// Goods, in the order of `Commodity`. Those of mods are absent if they are as usual.
+    pub goods: Vec<f64>,
+    pub region: Vec<f64>,
+    /// By skill, the simplest first.
+    pub wages: [f64; 3],
+    /// What came from the region this month, less what went there.
+    pub bought: Vec<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -134,6 +169,9 @@ pub struct SavedFirm {
     pub last_operating_margin: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub distress_reason: Option<Trouble>,
+    /// Its line of business, if that is one of a mod.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trade: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -256,9 +294,45 @@ pub struct SavedOrder {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedTrucks {
+    #[serde(default, skip_serializing_if = "ReceivingWindow::is_unrestricted")]
+    pub receiving_window: ReceivingWindow,
     pub next_vehicle_id: u64,
     pub dispatch_capacity: u64,
     pub vehicles: Vec<SavedTruck>,
+}
+
+/// The part of each 50-tick economic month when firms take delivery.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReceivingWindow {
+    #[default]
+    Anytime,
+    Early,
+    Late,
+}
+
+impl ReceivingWindow {
+    fn is_unrestricted(&self) -> bool {
+        *self == Self::Anytime
+    }
+
+    /// Zero when the receiving door is open, otherwise ticks until it opens.
+    pub fn wait(self, tick: u64) -> u64 {
+        let phase = tick % 50;
+        match self {
+            Self::Early if phase >= 25 => 50 - phase,
+            Self::Late if phase < 25 => 25 - phase,
+            _ => 0,
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Anytime => "anytime",
+            Self::Early => "early",
+            Self::Late => "late",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -327,6 +401,9 @@ pub struct Financials {
     /// What the firm paid the city for sewage already. Absent if it is nothing.
     #[serde(default, skip_serializing_if = "is_nothing")]
     pub sewage_cost: f64,
+    /// The tax on dirty air. Absent if it is nothing.
+    #[serde(default, skip_serializing_if = "is_nothing")]
+    pub emission_cost: f64,
     pub tax_cost: f64,
     pub logistics_cost: f64,
     pub shortage_penalty: f64,
@@ -406,6 +483,12 @@ pub struct Statement {
     /// Absent if it is nothing.
     #[serde(default, rename = "profitTax", skip_serializing_if = "is_no_money")]
     pub profit_tax: i64,
+    /// What the city paid. Absent if it is nothing.
+    #[serde(default, skip_serializing_if = "is_no_money")]
+    pub subsidy: i64,
+    /// For dirty air. Absent if it is nothing.
+    #[serde(default, rename = "emissionTax", skip_serializing_if = "is_no_money")]
+    pub emission_tax: i64,
     pub interest: i64,
     pub capex: i64,
 }

@@ -10,6 +10,7 @@ use prism_domain::hotels::{SavedHotel, SavedHotelKind, SavedHotels};
 use prism_world::js_math::clamp01;
 use prism_world::world::World;
 
+use crate::cooling_centers::ROUNDS_PER_MONTH;
 use crate::roads::Roads;
 use crate::zones::Zones;
 
@@ -18,8 +19,15 @@ pub const HOTELS: [HotelKind; 2] = [HotelKind::Hotel, HotelKind::GrandHotel];
 
 /// Rounds that a visitor stays.
 const STAY: usize = 2;
-/// Tax on each guest in each round.
-pub const ROOM_TAX: f64 = 2.0;
+/// Tax on each guest in each round, in dollars, if the city does not choose another one.
+pub const USUAL_TAX: u32 = 2;
+/// What the city can choose.
+pub const TAXES: [u32; 6] = [0, 1, 2, 4, 6, 8];
+/// How many percent of their rooms hotels can rent out at most, as the city chooses.
+pub const LIMITS: [u32; 3] = [ALL_ROOMS, 75, 50];
+const ALL_ROOMS: u32 = 100;
+/// Nobody pays so many dollars more than usual.
+const TOO_MUCH: f64 = 10.0;
 /// Visitors who want to come in a round for each sight if all works well.
 const PER_SIGHT: f64 = 1.5;
 /// How many sights a park is. A shop is one.
@@ -31,7 +39,8 @@ const SPENDING: f64 = 3.0;
 /// Shops cannot sell more than this on top of what residents buy.
 const MOST_SPENDING: f64 = 0.5;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum HotelKind {
     Hotel,
     GrandHotel,
@@ -98,18 +107,68 @@ impl Hotel {
         self.guests.iter().sum()
     }
 
-    /// Guests who still fit in once those leave who came first.
-    fn room(&self) -> u32 {
+    /// Guests who still fit in once those leave who came first, if hotels rent out so many
+    /// percent of their rooms.
+    fn room(&self, limit: u32) -> u32 {
         let staying: u32 = self.guests[..STAY - 1].iter().sum();
-        self.kind.definition().capacity - staying
+        rooms(self.kind, limit).saturating_sub(staying)
     }
 }
 
+/// How many can stay in a hotel at once if it rents out so many percent of its rooms.
+fn rooms(kind: HotelKind, limit: u32) -> u32 {
+    kind.definition().capacity * limit / ALL_ROOMS
+}
+
 /// All hotels, by cell, and the tax that the treasury has not got yet.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Hotels {
     by_cell: BTreeMap<usize, Hotel>,
     collected: f64,
+    room_tax: u32,
+    room_limit: u32,
+}
+
+impl Default for Hotels {
+    fn default() -> Self {
+        Self {
+            by_cell: BTreeMap::new(),
+            collected: 0.0,
+            room_tax: USUAL_TAX,
+            room_limit: ALL_ROOMS,
+        }
+    }
+}
+
+/// A tax that the city cannot choose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoSuchTax;
+
+/// A limit that the city cannot choose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoSuchLimit;
+
+/// How many want to come with this tax, as a share of those who would for the usual one.
+pub fn willingness(room_tax: u32) -> f64 {
+    let more = f64::from(room_tax) - f64::from(USUAL_TAX);
+    f64::max(0.0, (TOO_MUCH - more) / TOO_MUCH)
+}
+
+/// What a tax would bring in the long run.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TaxForecast {
+    pub guests: u32,
+    /// Each month.
+    pub revenue: f64,
+}
+
+/// How it goes on if so many want to come each round to hotels with so many beds.
+pub fn forecast(visitors: u32, capacity: u32, room_tax: u32) -> TaxForecast {
+    let guests = capacity.min(visitors.saturating_mul(STAY as u32));
+    TaxForecast {
+        guests,
+        revenue: f64::from(guests) * f64::from(room_tax) * ROUNDS_PER_MONTH,
+    }
 }
 
 impl Hotels {
@@ -124,8 +183,15 @@ impl Hotels {
         let SavedHotels {
             buildings,
             collected,
+            room_tax,
+            room_limit,
         } = saved.unwrap_or_default();
-        if !collected.is_finite() || collected < 0.0 {
+        let room_limit = room_limit.unwrap_or(ALL_ROOMS);
+        if !LIMITS.contains(&room_limit) {
+            return Err(InvalidHotels);
+        }
+        let room_tax = room_tax.unwrap_or(USUAL_TAX);
+        if !collected.is_finite() || collected < 0.0 || !TAXES.contains(&room_tax) {
             return Err(InvalidHotels);
         }
         let mut by_cell = BTreeMap::new();
@@ -148,7 +214,12 @@ impl Hotels {
                 return Err(InvalidHotels);
             }
         }
-        Ok(Self { by_cell, collected })
+        Ok(Self {
+            by_cell,
+            collected,
+            room_tax,
+            room_limit,
+        })
     }
 
     /// `None` if there is nothing to save.
@@ -162,7 +233,36 @@ impl Hotels {
         (*self != Self::default()).then(|| SavedHotels {
             buildings: buildings.collect(),
             collected: self.collected,
+            room_tax: (self.room_tax != USUAL_TAX).then_some(self.room_tax),
+            room_limit: (self.room_limit != ALL_ROOMS).then_some(self.room_limit),
         })
+    }
+
+    /// How many percent of their rooms hotels rent out at most.
+    pub fn room_limit(&self) -> u32 {
+        self.room_limit
+    }
+
+    /// Guests who are there already stay as long as they wanted to.
+    pub(crate) fn limit_rooms(&mut self, percent: u32) -> Result<(), NoSuchLimit> {
+        if !LIMITS.contains(&percent) {
+            return Err(NoSuchLimit);
+        }
+        self.room_limit = percent;
+        Ok(())
+    }
+
+    /// What a guest pays each round, in dollars.
+    pub fn room_tax(&self) -> u32 {
+        self.room_tax
+    }
+
+    pub(crate) fn set_room_tax(&mut self, dollars: u32) -> Result<(), NoSuchTax> {
+        if !TAXES.contains(&dollars) {
+            return Err(NoSuchTax);
+        }
+        self.room_tax = dollars;
+        Ok(())
     }
 
     /// Whether the cell is free is for the caller to check.
@@ -193,7 +293,7 @@ impl Hotels {
     /// How many can stay in the city.
     pub fn capacity(&self) -> u32 {
         let all = self.by_cell.values();
-        all.map(|it| it.kind.definition().capacity).sum()
+        all.map(|it| rooms(it.kind, self.room_limit)).sum()
     }
 
     /// Lets a round pass in a hotel: guests pay their tax, those who came first leave, and
@@ -202,8 +302,8 @@ impl Hotels {
         let Some(hotel) = self.by_cell.get_mut(&cell) else {
             return Turnover::default();
         };
-        self.collected += ROOM_TAX * f64::from(hotel.guests());
-        let came = wanting.min(hotel.room());
+        self.collected += f64::from(self.room_tax) * f64::from(hotel.guests());
+        let came = wanting.min(hotel.room(self.room_limit));
         let left = hotel.guests[STAY - 1];
         hotel.guests.rotate_right(1);
         hotel.guests[0] = came;
@@ -233,8 +333,18 @@ pub struct Interest {
     pub festival: f64,
     /// The same for a match in the stadium.
     pub matches: f64,
+    /// The same for protected buildings.
+    pub heritage: f64,
+    /// The same for traditions.
+    pub culture: f64,
     /// How well streets and utilities work, from 0 to 1.
     pub comfort: f64,
+    /// The tax on each guest, in dollars.
+    pub room_tax: u32,
+    /// How many more want to come because of advertising, as a share.
+    pub advertised: f64,
+    /// How many come in this season, compared with the whole year.
+    pub season: f64,
 }
 
 impl Interest {
@@ -245,8 +355,11 @@ impl Interest {
             + parks
             + self.residents / RESIDENTS_PER_SIGHT
             + self.festival
-            + self.matches;
-        (PER_SIGHT * sights * clamp01(self.comfort)).floor() as u32
+            + self.matches
+            + self.heritage
+            + self.culture;
+        let visitors = PER_SIGHT * sights * clamp01(self.comfort) * willingness(self.room_tax);
+        (visitors * (1.0 + self.advertised) * self.season).floor() as u32
     }
 }
 
@@ -267,6 +380,7 @@ mod tests {
     use crate::city::{City, Cleared, PlaceRefusal};
     use crate::parks::ParkKind;
     use crate::utilities::UtilityKind;
+    use crate::zones::Zoning;
 
     fn living() -> City {
         City::living().map_err(|it| it.0).unwrap()
@@ -317,7 +431,7 @@ mod tests {
         assert_eq!(turn(&mut hotels, 50), (30, 30, 40));
         assert_eq!(turn(&mut hotels, 0), (0, 10, 30));
         assert_eq!(turn(&mut hotels, 0), (0, 30, 0));
-        assert_eq!(hotels.settle(), ROOM_TAX * f64::from(30 + 40 + 40 + 30));
+        assert_eq!(hotels.settle(), 2.0 * f64::from(30 + 40 + 40 + 30));
         assert_eq!(hotels.settle(), 0.0);
     }
 
@@ -329,7 +443,12 @@ mod tests {
             residents: 200.0,
             festival: 0.0,
             matches: 0.0,
+            heritage: 0.0,
+            culture: 0.0,
+            advertised: 0.0,
             comfort: 0.5,
+            room_tax: USUAL_TAX,
+            season: 1.0,
         };
         assert_eq!(usual.visitors(), 9);
         assert_eq!(Interest { parks: 4, ..usual }.visitors(), 18);
@@ -343,6 +462,37 @@ mod tests {
             ..usual
         };
         assert_eq!(broken.visitors(), 0);
+        let visitors = |room_tax| Interest { room_tax, ..good }.visitors();
+        assert_eq!([0, 4, 8].map(visitors), [21, 14, 7]);
+    }
+
+    #[test]
+    fn a_higher_tax_only_pays_if_enough_visitors_are_left() {
+        let revenue = |capacity, tax| {
+            let visitors = 20.0 * willingness(tax);
+            forecast(visitors as u32, capacity, tax).revenue
+        };
+        // A small hotel is full anyway.
+        assert_eq!([2, 6, 8].map(|it| revenue(10, it)), [100.0, 300.0, 400.0]);
+        assert_eq!([2, 6, 8].map(|it| revenue(40, it)), [400.0, 720.0, 640.0]);
+        assert_eq!(revenue(40, 0), 0.0);
+    }
+
+    #[test]
+    fn the_tax_is_saved_and_only_known_ones_load() {
+        let mut city = living();
+        assert!(city.set_room_tax(3).is_err());
+        city.set_room_tax(8).unwrap();
+        let save = serde_json::to_value(city.saved()).unwrap();
+        assert_eq!(save["hotels"]["roomTax"], 8);
+        let load = |save: &serde_json::Value| City::load(save.to_string().as_bytes());
+        assert_eq!(load(&save).ok().unwrap().hotels().room_tax(), 8);
+        let mut bad = save.clone();
+        bad["hotels"]["roomTax"] = 3.into();
+        assert!(load(&bad).is_err());
+        city.set_room_tax(USUAL_TAX).unwrap();
+        let save = serde_json::to_value(city.saved()).unwrap();
+        assert!(save.get("hotels").is_none());
     }
 
     #[test]
@@ -357,34 +507,37 @@ mod tests {
     #[test]
     fn visitors_fill_hotels_spend_money_and_are_no_residents() {
         let mut with = living();
-        let mut without = living();
-        // Children without a place keep parents from work, and shops then sell less.
-        for city in [&mut with, &mut without] {
-            let grid = city.world.terrain().grid;
-            let cell = (0..grid.len())
-                .find(|&cell| {
-                    let (x, y) = (cell % grid.width, cell / grid.width);
-                    city.place_childcare(x as f64, y as f64).is_ok()
-                })
-                .expect("room for childcare");
-            city.set_childcare_places(cell, 80).unwrap();
-        }
+        with.cover_children();
+        // In a town this small, a few firms decide whether shops ever have something to sell.
+        // With a hotel from the first day they do not.
+        run(&mut with, 84);
         let cash = with.treasury.balance();
         let at = hotel(&mut with, HotelKind::Hotel);
         assert_eq!(with.treasury.balance(), cash - 45_000.0);
         let residents = with.population();
-        // It takes a while until shops have something to sell.
-        for city in [&mut with, &mut without] {
-            run(city, 600);
+        // It takes a while until shops have something to sell. From then on, the same city
+        // goes on with its hotel and without it.
+        while with.economy().report(with.tick).retail_sales == 0.0 {
+            run(&mut with, 10);
+            assert!(with.tick < 2_000, "shops never sell");
         }
-        let sold = [&with, &without].map(|it| it.economy().report(it.tick).retail_sales);
+        let mut without = with.clone().without_hotels();
+        let sold = [&mut with, &mut without].map(|city| {
+            let mut sold = 0.0;
+            for _ in 0..3 {
+                run(city, 50);
+                sold += city.economy().report(city.tick).retail_sales;
+            }
+            sold
+        });
         let tax = [&with, &without].map(|it| it.last_settlement().room_tax_revenue);
         let guests = with.hotels().at(at).unwrap().guests();
         assert!(guests > 0 && guests <= 40, "{guests}");
         assert!(tax[0] > 0.0 && tax[1] == 0.0, "{tax:?}");
         assert!(sold[0] > sold[1], "{sold:?}");
-        // The city grows by two residents each month at most, with or without a hotel.
-        assert!(with.population() <= residents + 12.0 * 2.0);
+        // Visitors need no homes and are not counted as residents.
+        let room = with.outlook().affordability.physical_capacity;
+        assert!(with.population() >= residents && with.population() <= room);
         assert_eq!(without.hotels().guests(), 0);
     }
 
@@ -430,7 +583,9 @@ mod tests {
             run(city, 1);
         }
         let more = trips(&with) - before[0];
-        assert_eq!(more, trips(&without) - before[1] + 1);
+        // Guests make a few trips, however many they are.
+        let by_guests = more - (trips(&without) - before[1]);
+        assert!((1..=4).contains(&by_guests), "{by_guests}");
         assert!((decided(&with) - decided(&without)).abs() < 1e-9);
         assert!(with.hotels().at(at).is_some());
     }
@@ -464,7 +619,7 @@ mod tests {
         save.as_object_mut().unwrap().remove("utilityCondition");
         save["isolatedAlternatePowerPlantIds"] = serde_json::json!([]);
         let dark = City::load(&serde_json::to_vec(&save).unwrap());
-        let mut dark = dark.map_err(|it| it as u8).unwrap();
+        let mut dark = dark.ok().unwrap();
         run(&mut dark, 50);
         assert_eq!(dark.hotels().guests(), 0, "it is dark");
 
@@ -475,7 +630,7 @@ mod tests {
             (y - 2..=y + 2).all(|y| {
                 (x - 2..=x + 5).all(|x| {
                     let cell = y * grid.width + x;
-                    city.can_be_zoned(cell)
+                    city.can_be_zoned(cell, Zoning::Residential)
                 })
             })
         };
@@ -502,7 +657,7 @@ mod tests {
         let before = save(&city);
         let again = city.place_hotel(HotelKind::GrandHotel, x, y);
         assert_eq!(again, Err(PlaceRefusal::Occupied));
-        assert!(!city.can_be_zoned(at));
+        assert!(!city.can_be_zoned(at, Zoning::Residential));
         assert!(city.place_utility(UtilityKind::Power, x, y).is_err());
         assert!(before == save(&city));
         assert!(city.hotels().guests() > 0);

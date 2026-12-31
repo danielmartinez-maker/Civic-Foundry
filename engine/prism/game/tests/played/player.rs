@@ -1,23 +1,39 @@
 //! Plays a city at random, but always in the same way for the same seed.
 
+use prism_city::advertising::REACHES;
+use prism_city::areas::{AreaRules, FUNDING_STEPS, Limit, TAX_STEPS};
 use prism_city::bonds::TERMS;
 use prism_city::childcare::PLACES as CHILDCARE_PLACES;
 use prism_city::city::City;
-use prism_city::college::{COURSES, PLACES};
-use prism_city::economy::names::Number;
+use prism_city::college::{COURSES, PLACES, TUITIONS};
+use prism_city::culture::FUNDINGS;
+use prism_city::definitions::{EXAMPLE, read};
+use prism_city::economy::names::LineNumber;
+use prism_city::evictions::Rule;
+use prism_city::family_allowance::ALLOWANCES;
 use prism_city::festivals::{PRICES, days};
+use prism_city::goals::Reward;
+use prism_city::grants::Ask;
+use prism_city::homes::MinimumWage;
 use prism_city::hotels::HOTELS;
+use prism_city::hotels::LIMITS;
+use prism_city::inspections::{Strictness, Visits};
+use prism_city::justice::Sentence;
 use prism_city::libraries::HOURS;
 use prism_city::parks::PARKS;
 use prism_city::reconstruction::First;
 use prism_city::referendums::{POINTS, Question};
+use prism_city::renewables::SOURCES;
+use prism_city::rent_limit::Rise;
+use prism_city::research::EFFORTS;
 use prism_city::services::DEPARTMENTS;
 use prism_city::shelters::BEDS;
 use prism_city::stadium;
 use prism_city::utilities::UtilityKind;
+use prism_city::zones::Zoning;
 use prism_domain::compat::city_save::{ByZone, SavedPolicy};
 use prism_domain::parking::CurbRule;
-use prism_domain::transit::TransitMode;
+use prism_domain::transit::{StopKind, TransitMode};
 use prism_game::inspect::editors::{self, EarthworksDraft};
 use prism_game::panels::lines::{self, Settings};
 use prism_game::preview;
@@ -29,7 +45,7 @@ type Outcome = Result<(), String>;
 /// One thing that a player does, on or near a cell.
 type Edit = fn(&mut City, &mut SeededRandom, usize) -> Outcome;
 
-const EDITS: [(&str, Edit); 39] = [
+const EDITS: [(&str, Edit); 100] = [
     ("tool", use_tool),
     ("tool", use_tool),
     ("tool", use_tool),
@@ -38,17 +54,75 @@ const EDITS: [(&str, Edit); 39] = [
     ("line", add_line),
     ("line stop", change_line),
     ("line service", serve_line),
+    ("tunnels", dig_tunnels),
+    ("line that ends", delete_line),
     ("taxes", set_taxes),
     ("grant", accept_grant),
     ("petition", answer_petition),
+    ("protest", answer_protest),
     ("festival", plan_festival),
     ("stadium", run_stadium),
     ("college", run_college),
     ("library", run_library),
     ("shelter", run_shelter),
     ("childcare", run_childcare),
+    ("cemetery", build_cemetery),
+    ("fleet", choose_fleet),
     ("city homes", build_public_homes),
     ("rebuilding", plan_reconstruction),
+    ("safer buildings", prepare_buildings),
+    ("building code", require_strong_buildings),
+    ("filters", require_filters),
+    ("inspections", plan_inspections),
+    ("city hall", watch_city_hall),
+    ("minimum wage", set_minimum_wage),
+    ("family allowance", support_families),
+    ("checkups", offer_checkups),
+    ("counselors", pay_counselors),
+    ("family doctors", pay_family_doctors),
+    ("groups", support_groups),
+    ("hearings", hold_hearings),
+    ("research", fund_research),
+    ("winter market", hold_winter_market),
+    ("culture", fund_culture),
+    ("recruiting", recruit),
+    ("tuition", set_tuition),
+    ("deadlines", set_deadlines),
+    ("park lights", light_parks),
+    ("refinancing", refinance),
+    ("apprentices", pay_for_apprentices),
+    ("wells", drill_wells),
+    ("opening hours", set_opening_hours),
+    ("utility board", use_utility_board),
+    ("medicines", pay_medicines),
+    ("reserve fund", set_reserve_fund),
+    ("street trees", plant_street_trees),
+    ("rules of areas", set_area_rules),
+    // Goals are seldom reached.
+    ("reward", choose_reward),
+    ("reward", choose_reward),
+    ("tools step by step", grow_step_by_step),
+    ("mod", add_mod),
+    ("room limit", limit_rooms),
+    ("bargain", bargain),
+    ("advertising", advertise),
+    ("laboratory", run_laboratory),
+    ("sentence", choose_sentence),
+    ("meals", offer_meals),
+    ("school buses", run_school_buses),
+    ("subsidies", support_firms),
+    ("emission-tax", tax_emissions),
+    ("distance", keep_distance),
+    ("pensions", promise_pensions),
+    ("promote", promote_trade),
+    ("room-tax", set_room_tax),
+    ("step free", build_step_free),
+    // Firms seldom ask for something, and do not wait long.
+    ("appeal", answer_firms),
+    ("appeal", answer_firms),
+    ("evictions", rule_evictions),
+    ("rent limit", limit_rents),
+    ("heritage", protect),
     ("policy", set_policy),
     ("funding", set_funding),
     ("meters", set_meters),
@@ -62,10 +136,15 @@ const EDITS: [(&str, Edit); 39] = [
     ("closing", close_landfill),
     ("feeder", isolate),
     ("utility care", care_for_utility),
+    ("energy source", change_source),
+    ("battery", add_battery),
     ("loan", replace_loan),
     ("bond", use_bonds),
+    ("rescue", use_rescue),
+    ("books", publish_books),
     ("water price", set_water_price),
     ("sewage price", set_sewage_price),
+    ("firm share", set_firm_share),
     ("referendum", ask_voters),
     ("clean power", buy_clean_power),
     ("climate agreement", change_agreement),
@@ -154,7 +233,9 @@ fn site(city: &City, random: &mut SeededRandom, cell: usize) -> Result<(f64, f64
     let is_free = |it: usize| {
         let mut sides = city.world.terrain().grid.sides(it);
         let is_road = |it: usize| city.roads().cells()[it].is_some();
-        city.can_be_zoned(it) && city.zones().cells()[it].is_none() && sides.any(is_road)
+        city.can_be_zoned(it, Zoning::Residential)
+            && city.zones().cells()[it].is_none()
+            && sides.any(is_road)
     };
     let at = if random.next_below(4) == 0 {
         cell
@@ -174,6 +255,15 @@ fn answer_petition(city: &mut City, random: &mut SeededRandom, _: usize) -> Outc
         city.promise_petition()
     } else {
         city.decline_petition()
+    };
+    result.map(|_| ()).map_err(refusal)
+}
+
+fn answer_protest(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let result = if random.next_below(2) == 0 {
+        city.talk_with_protesters()
+    } else {
+        city.clear_protest()
     };
     result.map(|_| ()).map_err(refusal)
 }
@@ -226,6 +316,23 @@ fn run_library(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outco
     city.set_library_hours(library, hours).map_err(refusal)
 }
 
+/// Buys or gives away vehicles of a service building.
+fn choose_fleet(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let facilities: Vec<_> = (0..city.services().list().len()).collect();
+    let at = pick(random, &facilities).ok_or("no services")?;
+    let service = &city.services().list()[at];
+    let sizes: Vec<_> = service.fleet_sizes().collect();
+    let vehicles = pick(random, &sizes).ok_or("no vehicles")?;
+    city.set_fleet(service.cell, vehicles).map_err(refusal)
+}
+
+/// Builds a cemetery or a crematorium.
+fn build_cemetery(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
+    let kind = pick(random, &prism_city::funerals::KINDS).ok_or("no kind")?;
+    let (x, y) = site(city, random, cell)?;
+    city.place_cemetery(kind, x, y).map_err(refusal)
+}
+
 /// Builds one, or changes how many beds one has.
 fn run_shelter(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
     let shelters: Vec<_> = city.shelters().list().map(|it| it.0).collect();
@@ -251,10 +358,329 @@ fn run_childcare(city: &mut City, random: &mut SeededRandom, cell: usize) -> Out
 }
 
 /// Builds homes for the city on a free lot, if there is one.
+fn protect(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let buildings: Vec<_> = city.buildings().on_lots().keys().copied().collect();
+    let cell = pick(random, &buildings).ok_or("no building")?;
+    if city.heritage().at(cell).is_some_and(|it| it.ends.is_none()) {
+        return city.end_protection(cell).map(|_| ()).map_err(refusal);
+    }
+    city.protect(cell).map_err(refusal)
+}
+
+/// Rebuilds a power station for gas, wind or sun.
+fn change_source(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let stations = city.utilities().of_kind(UtilityKind::Power).into_iter();
+    let stations: Vec<_> = stations.map(|it| it.cell).collect();
+    let cell = pick(random, &stations).ok_or("no station")?;
+    let source = pick(random, &SOURCES).ok_or("no source")?;
+    city.change_source(cell, source).map_err(refusal)
+}
+
+fn add_battery(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let stations = city.utilities().of_kind(UtilityKind::Power).into_iter();
+    let parks: Vec<_> = stations.filter(|it| it.source.is_clean()).collect();
+    let cell = pick(random, &parks).ok_or("no park")?.cell;
+    city.add_battery(cell).map_err(refusal)
+}
+
+fn limit_rents(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let rises = [
+        None,
+        Some(Rise::None),
+        Some(Rise::TwoPercent),
+        Some(Rise::FivePercent),
+    ];
+    city.limit_rents(pick(random, &rises).ok_or("no limit")?);
+    Ok(())
+}
+
+fn rule_evictions(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let rules = [None, Some(Rule::SixMonths), Some(Rule::ThreeMonths)];
+    city.rule_evictions(pick(random, &rules).ok_or("no rule")?);
+    Ok(())
+}
+
 fn plan_reconstruction(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let plans = [None, Some(First::Homes), Some(First::Firms)];
     let first = pick(random, &plans).ok_or("no plan")?;
     city.plan_reconstruction(first, random.next_below(2) == 0);
+    Ok(())
+}
+
+fn require_filters(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.require_factory_filters(random.next_below(2) == 0);
+    Ok(())
+}
+
+fn require_strong_buildings(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
+    city.require_strong_buildings(city.reconstruction().strict_since().is_none());
+    Ok(())
+}
+
+fn prepare_buildings(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.prepare_buildings(random.next_below(2) == 0);
+    Ok(())
+}
+
+fn answer_firms(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let result = if random.next_below(2) == 0 {
+        city.promise_appeal()
+    } else {
+        city.decline_appeal()
+    };
+    result.map(|_| ()).map_err(refusal)
+}
+
+fn set_room_tax(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let taxes = prism_city::hotels::TAXES;
+    let tax = taxes[random.next_below(6)];
+    city.set_room_tax(tax).expect("a tax to choose");
+    Ok(())
+}
+
+fn promote_trade(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let trades = prism_city::specialties::TRADES;
+    let at = random.next_below(trades.len() as u32 + 1);
+    city.promote_trade(trades.get(at).copied());
+    Ok(())
+}
+
+fn promise_pensions(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let set_aside = prism_game::panels::pensions::CHOICES[random.next_below(3)].0;
+    city.promise_pensions(random.next_below(3) > 0);
+    city.save_for_pensions(set_aside);
+    Ok(())
+}
+
+fn keep_distance(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.keep_distance(prism_game::panels::flu::RULES[random.next_below(3)].0);
+    Ok(())
+}
+
+fn tax_emissions(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.tax_emissions(prism_game::panels::emission_tax::RATES[random.next_below(4)].0);
+    Ok(())
+}
+
+fn support_firms(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let share = random.next_below(4) as f64 / 10.0;
+    let (trade, _) = prism_game::panels::subsidies::TRADES[random.next_below(4)];
+    let support = prism_city::subsidies::Support::new(share, trade);
+    support.map_or(Err("no such share".to_owned()), |support| {
+        city.support_firms(support);
+        Ok(())
+    })
+}
+
+fn run_school_buses(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.run_school_buses(random.next_below(2) == 0);
+    Ok(())
+}
+
+fn offer_meals(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.offer_meals(random.next_below(2) == 0);
+    Ok(())
+}
+
+fn choose_sentence(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let sentences = [Sentence::Warning, Sentence::Prison, Sentence::Training];
+    city.choose_sentence(sentences[random.next_below(3)]);
+    Ok(())
+}
+
+fn support_groups(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let supports = prism_city::community::SUPPORTS;
+    city.support_groups(supports[random.next_below(3)]);
+    Ok(())
+}
+
+fn pay_family_doctors(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.pay_family_doctors(random.next_below(2) == 0);
+    Ok(())
+}
+
+fn pay_counselors(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.pay_counselors(random.next_below(2) == 0);
+    Ok(())
+}
+
+fn hold_hearings(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.hold_hearings(random.next_below(2) == 0);
+    Ok(())
+}
+
+fn fund_research(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let effort = pick(random, &EFFORTS).ok_or("no effort")?;
+    city.fund_research(effort).map_err(refusal)
+}
+
+fn hold_winter_market(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.hold_winter_market(random.next_below(2) == 0);
+    Ok(())
+}
+
+fn fund_culture(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let funding = pick(random, &FUNDINGS).ok_or("no funding")?;
+    city.fund_culture(funding);
+    Ok(())
+}
+
+fn run_laboratory(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
+    city.run_laboratory(!city.flu().has_laboratory());
+    Ok(())
+}
+
+fn advertise(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let reach = pick(random, &REACHES).ok_or("no reach")?;
+    city.advertise(reach);
+    Ok(())
+}
+
+fn bargain(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let ask = pick(random, &[Ask::Money, Ask::Time]).ok_or("no ask")?;
+    city.bargain(ask).map(|_| ()).map_err(refusal)
+}
+
+fn limit_rooms(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let limit = pick(random, &LIMITS).ok_or("no limit")?;
+    city.limit_rooms(limit).map_err(refusal)
+}
+
+fn set_deadlines(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
+    city.set_deadlines(!city.deadlines().are_set());
+    Ok(())
+}
+
+fn recruit(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
+    city.recruit(!city.is_recruiting());
+    Ok(())
+}
+
+fn set_tuition(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let fee = pick(random, &TUITIONS).ok_or("no fee")?;
+    city.set_tuition(fee).map_err(refusal)
+}
+
+fn support_families(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let allowance = pick(random, &ALLOWANCES).ok_or("no allowance")?;
+    city.support_families(allowance);
+    Ok(())
+}
+
+fn light_parks(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
+    city.light_parks(!city.has_park_lights());
+    Ok(())
+}
+
+/// Asks for a lower rate for one of the bonds.
+fn refinance(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let numbers: Vec<_> = city.bonds().list().iter().map(|it| it.number).collect();
+    let number = pick(random, &numbers).ok_or("no bond")?;
+    city.refinance(number).map(|_| ()).map_err(refusal)
+}
+
+fn pay_for_apprentices(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
+    city.pay_for_apprentices(!city.has_apprentices());
+    Ok(())
+}
+
+fn drill_wells(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
+    city.drill_wells(!city.groundwater().has_wells());
+    Ok(())
+}
+
+fn build_step_free(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
+    city.build_step_free(!city.step_free().is_built());
+    Ok(())
+}
+
+fn choose_reward(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let reward = [Reward::Money, Reward::Tools][random.next_below(2)];
+    city.choose_reward(reward).map(drop).map_err(refusal)
+}
+
+fn grow_step_by_step(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.grow_step_by_step(random.next_below(4) == 0);
+    Ok(())
+}
+
+fn add_mod(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
+    let file = read(EXAMPLE.as_bytes()).map_err(refusal)?;
+    city.add_mod(&file).map_err(refusal)
+}
+
+fn set_area_rules(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let numbers: Vec<_> = city.areas().list().keys().copied().collect();
+    if numbers.is_empty() {
+        return Err("no areas".to_owned());
+    }
+    let number = numbers[random.next_below(numbers.len() as u32)];
+    if random.next_below(6) == 0 {
+        return city.remove_area(number).map_err(refusal);
+    }
+    let rules = AreaRules {
+        taxes: TAX_STEPS[random.next_below(5)],
+        funding: FUNDING_STEPS[random.next_below(5)],
+        limit: [None, Some(Limit::Small), Some(Limit::Medium)][random.next_below(3)],
+        is_calm: random.next_below(2) == 0,
+    };
+    city.set_area_rules(number, rules).map_err(refusal)
+}
+
+fn plant_street_trees(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.plant_street_trees(random.next_below(3) != 0);
+    Ok(())
+}
+
+fn set_reserve_fund(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let months = [0, 1, 3, 6][random.next_below(4)];
+    city.set_reserve_fund(months).map(drop).map_err(refusal)
+}
+
+fn pay_medicines(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.pay_medicines(random.next_below(3) != 0);
+    Ok(())
+}
+
+fn set_opening_hours(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.set_opening_hours(prism_city::nightlife::HOURS[random.next_below(3)]);
+    Ok(())
+}
+
+fn offer_checkups(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.offer_checkups(random.next_below(2) == 0);
+    Ok(())
+}
+
+fn set_minimum_wage(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let wages = [
+        None,
+        Some(MinimumWage::TenPercent),
+        Some(MinimumWage::ThirtyPercent),
+    ];
+    city.set_minimum_wage(pick(random, &wages).flatten());
+    Ok(())
+}
+
+/// Answers a scandal, or decides about auditors.
+fn watch_city_hall(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let is_yes = random.next_below(2) == 0;
+    if city.oversight().scandal().is_none() {
+        city.pay_auditors(is_yes);
+        Ok(())
+    } else if is_yes {
+        city.admit_fraud().map(|_| ()).map_err(refusal)
+    } else {
+        city.deny_fraud().map_err(refusal)
+    }
+}
+
+fn plan_inspections(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let visits = [Visits::None, Visits::Few, Visits::Many];
+    let rules = [Strictness::Lenient, Strictness::Usual, Strictness::Strict];
+    let plan = pick(random, &visits).zip(pick(random, &rules));
+    let (visits, strictness) = plan.ok_or("no plan")?;
+    city.plan_inspections(visits, strictness);
     Ok(())
 }
 
@@ -300,7 +726,7 @@ fn add_line(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
         TransitMode::Metro,
     ];
     let mode = pick(random, &modes).ok_or("no mode")?;
-    let line = city.transit_mut().create_line(mode, "Line & <more>");
+    let line = city.create_line(mode, "Line & <more>");
     let line = line.ok_or("no number left")?;
     let stops: Vec<_> = city.transit().stops().keys().copied().collect();
     for _ in 0..3 {
@@ -310,7 +736,7 @@ fn add_line(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     Ok(())
 }
 
-fn some_line(city: &City, random: &mut SeededRandom) -> Result<Number, String> {
+fn some_line(city: &City, random: &mut SeededRandom) -> Result<LineNumber, String> {
     let lines: Vec<_> = city.transit().lines().keys().copied().collect();
     pick(random, &lines).ok_or_else(|| "no line".to_owned())
 }
@@ -324,6 +750,36 @@ fn change_line(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome 
     } else {
         lines::append(city, line, stop)
     }
+}
+
+/// Builds stations until there are two, then a metro line between them.
+fn dig_tunnels(city: &mut City, random: &mut SeededRandom, cell: usize) -> Outcome {
+    let stops = city.transit().stops().iter();
+    let stations = stops.filter(|(_, it)| it.kind == StopKind::MetroStation);
+    let stations: Vec<_> = stations.map(|(&it, _)| it).take(2).collect();
+    if stations.len() < 2 {
+        let (x, y) = site(city, random, cell)?;
+        let built = city.place_stop(StopKind::MetroStation, x, y);
+        return built.map_err(refusal);
+    }
+    let lines = city.transit().lines().iter();
+    let metros = lines.filter(|(_, it)| it.mode == TransitMode::Metro);
+    let metros: Vec<_> = metros.map(|(&it, _)| it).collect();
+    let line = match pick(random, &metros) {
+        Some(line) => line,
+        None => city
+            .create_line(TransitMode::Metro, "")
+            .ok_or("no number")?,
+    };
+    if city.transit().lines()[&line].stops.is_empty() {
+        lines::set_stops(city, line, &stations)?;
+    }
+    lines::dig_tunnels(city, line).map(|_| ())
+}
+
+fn delete_line(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let line = some_line(city, random)?;
+    lines::delete(city, line).map(|_| ())
 }
 
 fn serve_line(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
@@ -491,6 +947,21 @@ fn ask_voters(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     city.call_referendum(question).map(|_| ()).map_err(refusal)
 }
 
+/// What only a city without money can do, or one that the region helped.
+fn use_rescue(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let result = match random.next_below(3) {
+        0 => city.accept_rescue(),
+        1 => city.repay_rescue(),
+        _ => city.default_on_bonds(),
+    };
+    result.map(|_| ()).map_err(refusal)
+}
+
+fn publish_books(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    city.publish_books(random.next_below(2) == 0);
+    Ok(())
+}
+
 /// Borrows for the city, or pays a bond back.
 fn use_bonds(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let numbers: Vec<_> = city.bonds().list().iter().map(|it| it.number).collect();
@@ -503,9 +974,24 @@ fn use_bonds(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     city.issue_bond(amount, months).map(|_| ()).map_err(refusal)
 }
 
+fn use_utility_board(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let is_wanted = random.next_below(3) == 0;
+    city.use_utility_board(is_wanted).map_err(refusal)
+}
+
 fn set_water_price(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let price = pick(random, &[0.0, 0.1, 0.25, 0.5, 1.0, 1.5]).unwrap_or_default();
     city.set_water_price(price).map_err(refusal)
+}
+
+fn set_firm_share(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
+    let share = pick(random, &[0.5, 1.0, 2.0, 3.0]).unwrap_or_default();
+    let result = if random.next_below(2) == 0 {
+        city.set_water_share(share)
+    } else {
+        city.set_sewage_share(share)
+    };
+    result.map_err(refusal)
 }
 
 fn set_sewage_price(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {

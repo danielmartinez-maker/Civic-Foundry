@@ -37,6 +37,15 @@ def choose(page, layer: str, view: str) -> None:
         expect(page.get_by_test_id(other)).to_have_value(view if other == layer else "none")
 
 
+def housed(save: dict) -> list[dict]:
+    """The households with a home."""
+    return [it for it in save["residents"]["households"] if "buildingId" in it]
+
+
+def population(save: dict) -> int:
+    return sum(len(it["people"]) for it in save["residents"]["households"])
+
+
 def grow_homes(game) -> dict:
     game.open_plain(40, 24, seed=7070, funds=1_000_000)
     game.use("road-local", (2, 12), (21, 12))
@@ -46,7 +55,7 @@ def grow_homes(game) -> dict:
     for _ in range(80):
         game.step(25)
         save = game.save()
-        if save["housingState"]["allocations"]:
+        if housed(save):
             return save
     raise AssertionError("nobody moved in")
 
@@ -63,6 +72,10 @@ def check_layers(page) -> None:
         ("land-housing-overlay", "affordability", "Housing affordability"),
         ("land-housing-overlay", "tenure", "Housing tenure"),
         ("land-housing-overlay", "approval", "Approval of the city"),
+        ("land-housing-overlay", "poverty", "Poor households"),
+        ("land-housing-overlay", "stress", "Households under stress"),
+        ("land-housing-overlay", "jobs-nearby", "Jobs nearby"),
+        ("economy-overlay", "people-nearby", "People nearby"),
         ("land-housing-overlay", "relocation-pressure", "Relocation pressure"),
     ]:
         choose(page, layer, view)
@@ -75,7 +88,21 @@ def check_figures(game, save: dict) -> None:
     panel = page.get_by_test_id("land-housing-panel")
     for text in FIGURES:
         expect(panel).to_contain_text(text)
-    home = save["housingState"]["allocations"][0]["buildingId"]
+    wealth = page.get_by_test_id("wealth-panel")
+    expect(wealth).to_contain_text("a month after paying for the home")
+    mobility = page.get_by_test_id("mobility-panel")
+    for text in ["This year", "households rose", "What people find here"]:
+        expect(mobility).to_contain_text(text)
+    stress = page.get_by_test_id("stress-panel")
+    expect(stress).to_contain_text("What weighs on people")
+    for part in [wealth, mobility, stress]:
+        squeezed = part.evaluate(
+            """panel => [...panel.querySelectorAll(".economy-row")]
+                .filter(row => row.firstElementChild.offsetWidth < row.offsetWidth / 2)
+                .map(row => row.textContent)"""
+        )
+        assert not squeezed, squeezed
+    home = housed(save)[0]["buildingId"]
     building = next(it for it in save["buildings"]["items"] if it["id"] == home)
     game.call("inspect", building["x"], building["y"])
     inspector = page.locator("#inspector-content")
@@ -90,6 +117,20 @@ def check_figures(game, save: dict) -> None:
     expect(inspector).to_contain_text(f"Parcel {parcel}")
     for text in PARCEL:
         expect(inspector).to_contain_text(text)
+
+
+def check_apartments(game) -> None:
+    """Houses can get a zone for larger ones, and stay."""
+    before = game.save()
+    game.use("zone-apartments", (4, 11), (8, 11))
+    after = game.save()
+    assert after["buildings"]["items"] == before["buildings"]["items"]
+    zones = {(it["x"], it["y"]): it for it in after["zoning"]["cells"]}
+    assert all(zones[(x, 11)]["isDense"] for x in range(4, 9)), zones
+    game.call("inspect", 5, 11)
+    expect(game.page.locator("#inspector-content")).to_contain_text("R5")
+    game.use("zone-residential", (4, 11), (8, 11))
+    assert game.save()["zoning"] == before["zoning"]
 
 
 def check_policy(game) -> None:
@@ -151,12 +192,12 @@ def check_baseline(game) -> None:
 
 def check_eviction(game) -> None:
     save = game.save()
-    home = save["housingState"]["allocations"][0]["buildingId"]
+    home = housed(save)[0]["buildingId"]
     building = next(it for it in save["buildings"]["items"] if it["id"] == home)
     game.use("bulldoze", (building["x"], building["y"]))
     after = game.save()
-    assert after["population"] == save["population"], "people stay in the city"
-    left = {it["buildingId"] for it in after["housingState"]["allocations"]}
+    assert population(after) == population(save), "people stay in the city"
+    left = {it["buildingId"] for it in housed(after)}
     assert home not in left, left
 
 
@@ -226,6 +267,7 @@ def main() -> None:
         check_layers(game.page)
         save = grow_homes(game)
         check_figures(game, save)
+        check_apartments(game)
         check_policy(game)
         check_baseline(game)
         check_eviction(game)

@@ -2,13 +2,14 @@
 //!
 //! Without a place, a household with children keeps one adult at home.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use prism_domain::childcare::SavedChildcare;
 use prism_world::js_math::clamp01;
 use prism_world::world::World;
 
 use crate::households::Households;
+use crate::people::{Age, Household};
 use crate::roads::Roads;
 use crate::zones::Zones;
 
@@ -135,19 +136,57 @@ impl Childcare {
     }
 }
 
-/// How many children have a place, and how many adults stay home for the others.
-pub fn care(households: &Households, places: f64) -> (f64, f64) {
+/// Who has a place, and who stays home because a child has none.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Care {
+    pub covered: f64,
+    pub at_home: f64,
+    /// People who stay home for a child, by their number.
+    pub staying: BTreeSet<u32>,
+}
+
+/// How many children have a place, and who stays home for the others.
+///
+/// Children get places in the order of their homes, then of the kinds of household, then of
+/// the household numbers. Those without a home come last, by household number.
+pub fn care(households: &Households, places: f64) -> Care {
+    let today = households.today();
     let mut left = places.max(0.0);
-    let mut covered = 0.0;
-    let mut at_home = 0.0;
-    for (count, children, adults) in households.care_units() {
-        let need = count * children;
-        let give = need.min(left);
-        left -= give;
-        covered += give;
-        if need - give > 1e-9 && adults > 0.0 {
-            at_home += count;
-        }
+    let mut care = Care::default();
+    let housed = households.at_home().map(|(_, household)| household);
+    let homeless = households.all().iter().filter(|it| it.home().is_none());
+    for household in housed.chain(homeless) {
+        look_after(household, today, &mut left, &mut care);
     }
-    (covered, at_home)
+    care
+}
+
+fn look_after(household: &Household, today: i64, left: &mut f64, care: &mut Care) {
+    let children = household
+        .members
+        .iter()
+        .filter(|it| it.age(today) == Age::Child)
+        .count() as f64;
+    let give = children.min(*left);
+    *left -= give;
+    care.covered += give;
+    if children - give <= 0.0 {
+        return;
+    }
+    let staying = household
+        .members
+        .iter()
+        .filter(|it| it.is_worker(today) && it.age(today) == Age::Adult)
+        .chain(
+            household
+                .members
+                .iter()
+                .filter(|it| it.is_worker(today) && it.age(today) == Age::Youth),
+        )
+        .map(|it| it.number)
+        .next();
+    if let Some(number) = staying {
+        care.staying.insert(number);
+        care.at_home += 1.0;
+    }
 }

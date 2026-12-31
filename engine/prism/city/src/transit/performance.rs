@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use prism_world::js_math::clamp01;
 
 use super::passengers::weight;
-use super::{Line, Transit};
-use crate::economy::names::Number;
+use super::{Line, Transit, modes};
+use crate::economy::names::LineNumber;
 
 /// Ticks that people expect to lose if as many wait as fit in all vehicles.
 const PRESSURE: f64 = 60.0;
@@ -36,7 +36,7 @@ impl Line {
 
 impl Transit {
     /// Only counts some of the lines.
-    pub(crate) fn performance(&self, is_counted: impl Fn(Number) -> bool) -> Performance {
+    pub(crate) fn performance(&self, is_counted: impl Fn(LineNumber) -> bool) -> Performance {
         let lines = || {
             let lines = self.lines.iter();
             lines
@@ -67,26 +67,39 @@ impl Transit {
         }
     }
 
-    /// Ticks that people expect to lose because others wait too.
-    pub(crate) fn pressure(&self) -> f64 {
-        let mut queues: Vec<_> = self.queues.list().iter().collect();
-        queues.sort_by_cached_key(|queue| queue.platform.name());
-        let mut waiting: BTreeMap<Number, f64> = BTreeMap::new();
-        for queue in queues {
+    /// Ticks that people expect to lose because others wait for the same line, for each line for
+    /// which someone waits, with how many do.
+    fn pressures(&self) -> BTreeMap<LineNumber, (f64, f64)> {
+        let mut waiting: BTreeMap<LineNumber, f64> = BTreeMap::new();
+        for queue in self.queues.list() {
             *waiting.entry(queue.platform.line).or_default() += weight(&queue.cohorts);
         }
-        let (mut everyone, mut lost) = (0.0, 0.0);
-        for (line, waiting) in waiting {
-            let vehicles = self.vehicles.values().filter(|it| it.line == line);
-            let room: u64 = vehicles.map(|vehicle| vehicle.capacity).sum();
-            let pressure = if room == 0 {
-                MOST_PRESSURE
-            } else {
-                f64::min(MOST_PRESSURE, waiting / room as f64 * PRESSURE)
-            };
-            everyone += waiting;
-            lost += pressure * waiting;
+        let mut room: BTreeMap<LineNumber, u64> = BTreeMap::new();
+        for vehicle in self.vehicles.values() {
+            *room.entry(vehicle.line).or_default() += vehicle.capacity;
         }
+        let pressures = waiting.into_iter().map(|(line, waiting)| {
+            // If none is on its way, one comes some time.
+            let least = modes::mode(self.lines[&line].mode).capacity;
+            let room = room.get(&line).copied().unwrap_or(0).max(least);
+            let lost = f64::min(MOST_PRESSURE, waiting / room as f64 * PRESSURE);
+            (line, (lost, waiting))
+        });
+        pressures.collect()
+    }
+
+    /// Ticks that people expect to lose on each line because others wait too. Lines for which
+    /// nobody waits are left out.
+    pub(crate) fn crowds(&self) -> BTreeMap<LineNumber, f64> {
+        let pressures = self.pressures().into_iter();
+        pressures.map(|(line, (lost, _))| (line, lost)).collect()
+    }
+
+    /// The same for most of those who wait.
+    pub(crate) fn pressure(&self) -> f64 {
+        let pressures = self.pressures();
+        let everyone = pressures.values().fold(0.0, |sum, it| sum + it.1);
+        let lost = pressures.values().fold(0.0, |sum, it| sum + it.0 * it.1);
         if everyone > 0.0 { lost / everyone } else { 0.0 }
     }
 }

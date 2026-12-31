@@ -4,18 +4,26 @@
 use prism_city::city::City;
 use prism_city::city::sights::StormTest;
 use prism_city::difficulty::Difficulty;
+use prism_city::goals::Reward;
+use prism_city::grants::Ask;
 use prism_city::maps::{VALLEY_ROAD, VALLEY_ROAD_END};
 use prism_city::opinion::Concern;
 use prism_city::referendums::Question;
+use prism_domain::mods::ModFile;
 use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
-    budget, campaign, carbon, climate, difficulty, drought, escape, flood_insurance, floods, flu,
-    goals, grants, opinion, petitions, reconstruction, referendum, storms, weather,
+    air, appeals, attendance, budget, campaign, carbon, chronicle, climate, community, counselors,
+    culture, deadlines, difficulty, drought, earthquakes, elections, emission_tax, escape,
+    family_doctors, flood_insurance, floods, flu, goals, grants, groundwater, hearings,
+    inspections, justice, long_illness, medicines, mods, nightlife, opinion, oversight,
+    park_lights, petitions, promises, protests, reconstruction, referendum, reputation, reversals,
+    step_free, storms, street_trees, weather,
 };
 use prism_game::scene::camera::Point;
 use prism_game::streets::{self, Kind};
+use prism_game::tools::{TOOLS, lock};
 use prism_game::undo::Undo;
 use prism_world::climate::Scenario;
 use web_sys::{Element, HtmlButtonElement};
@@ -39,7 +47,15 @@ const STORM: &str = r#"[data-testid="storm-surface-result"]"#;
 const JOIN_AGREEMENT: &str = r#"[data-action="join-agreement"]"#;
 const LEAVE_AGREEMENT: &str = r#"[data-action="leave-agreement"]"#;
 const ACCEPT_GRANT: &str = r#"[data-action="accept-grant"]"#;
+/// Those that ask the region for a better offer.
+const ASKS: [(Ask, &str); 2] = [
+    (Ask::Money, r#"[data-action="ask-money"]"#),
+    (Ask::Time, r#"[data-action="ask-time"]"#),
+];
+const SCANDAL_ANSWERS: &str = "[data-scandal-answers]";
 const PETITION_ANSWERS: &str = "[data-petition-answers]";
+const PROTEST_ANSWERS: &str = "[data-protest-answers]";
+const GIVE_PROMISE: &str = r#"[data-action="give-promise"]"#;
 const START_CAMPAIGN: &str = r#"[data-action="start-campaign"]"#;
 const CALL_REFERENDUM: &str = r#"[data-action="call-referendum"]"#;
 const IMPORT_STATUS: &str = "[data-terrain-import-status]";
@@ -125,27 +141,57 @@ fn referendum_question() -> Option<Question> {
 }
 
 impl App {
-    /// What people think, the weather, droughts, storms, floods and the flu.
+    /// What people think, the weather, droughts, storms, floods, earthquakes and the flu.
     pub fn show_mood(&self) {
         page::write("[data-difficulty-status]", &difficulty::status(&self.city));
+        page::write_html("[data-reputation]", &reputation::html(&self.city));
         page::write_html("[data-opinion]", &opinion::html(&self.city));
+        page::write("[data-term-charter]", elections::charter(&self.city));
+        page::set_disabled(
+            r#"[data-action="adopt-term-limits"]"#,
+            self.city.elections().charter_adopted().is_some(),
+        );
         self.show_campaign();
         self.show_referendum();
         page::write_html("[data-weather]", &weather::html(&self.city));
         page::write("[data-cooling-status]", &weather::centers(&self.city));
         page::write_html("[data-goals]", &goals::html(&self.city));
+        page::write_html("[data-mods]", &mods::html(&self.city));
+        self.show_locks();
         self.show_carbon();
         page::write("[data-grants]", &grants::status(&self.city));
         page::set_hidden(ACCEPT_GRANT, !grants::is_offered(&self.city));
+        page::write("[data-bargain]", &grants::bargain(&self.city));
+        for (ask, button) in ASKS {
+            page::set_hidden(button, !grants::can_ask(&self.city, ask));
+        }
+        page::write("[data-oversight]", &oversight::status(&self.city));
+        page::write("[data-reversals]", &reversals::status(&self.city));
+        page::write("[data-scandal]", &oversight::scandal(&self.city));
+        page::set_hidden(SCANDAL_ANSWERS, !oversight::can_answer(&self.city));
         page::write("[data-petitions]", &petitions::status(&self.city));
         page::write_html("[data-petition-votes]", &petitions::votes(&self.city));
         page::set_hidden(PETITION_ANSWERS, !petitions::can_answer(&self.city));
         let past = petitions::past(&self.city).unwrap_or_default();
         page::write("[data-past-petitions]", &past);
+        page::write("[data-protests]", &protests::status(&self.city));
+        page::write_html("[data-protest-votes]", &protests::votes(&self.city));
+        page::set_hidden(PROTEST_ANSWERS, self.city.protests().march().is_none());
         page::write_html("[data-drought]", &drought::html(&self.city));
         page::write("[data-saving-status]", drought::saving(&self.city));
+        page::write("[data-wells-status]", &groundwater::status(&self.city));
         page::write_html("[data-storms]", &storms::html(&self.city));
         page::write("[data-crew-status]", &storms::crews(&self.city));
+        page::write_html("[data-air]", &air::html(&self.city));
+        page::write("[data-filters-status]", &air::filters(&self.city));
+        page::write("[data-emission-status]", &emission_tax::status(&self.city));
+        page::write_html("[data-earthquakes]", &earthquakes::html(&self.city));
+        page::write("[data-safer-status]", &earthquakes::preparation(&self.city));
+        page::write("[data-code-status]", &earthquakes::code(&self.city));
+        page::write(
+            "[data-inspections-status]",
+            &inspections::status(&self.city),
+        );
         page::write_html("[data-floods]", &floods::html(&self.city));
         page::write("[data-barrier-status]", &floods::barriers(&self.city));
         page::write(
@@ -157,15 +203,53 @@ impl App {
             &reconstruction::status(&self.city),
         );
         page::write_html("[data-flu]", &flu::html(&self.city));
+        page::write_html("[data-attendance]", &attendance::html(&self.city));
+        page::write("[data-meals-status]", &attendance::meals(&self.city));
+        page::write("[data-buses-status]", &attendance::buses(&self.city));
+        page::write_html("[data-justice]", &justice::html(&self.city));
+        page::write("[data-sentence-status]", &justice::status(&self.city));
+        page::write_html("[data-chronicle]", &chronicle::html(&self.city));
+        page::write("[data-hearings-status]", &hearings::status(&self.city));
+        page::write("[data-deadlines-status]", &deadlines::status(&self.city));
+        page::write(
+            "[data-park-lights-status]",
+            &park_lights::status(&self.city),
+        );
+        page::write(
+            "[data-street-trees-status]",
+            &street_trees::status(&self.city),
+        );
+        page::write("[data-step-free-status]", &step_free::status(&self.city));
+        page::write("[data-culture-status]", &culture::status(&self.city));
+        page::write_html("[data-traditions]", &culture::html(&self.city));
+        page::write("[data-counselors-status]", &counselors::status(&self.city));
+        page::write("[data-doctors-status]", &family_doctors::status(&self.city));
+        page::write("[data-community-status]", &community::status(&self.city));
+        page::write_html("[data-long-illness]", &long_illness::html(&self.city));
+        page::write("[data-medicines-status]", &medicines::status(&self.city));
+        page::write(
+            "[data-opening-hours-status]",
+            &nightlife::status(&self.city),
+        );
+        page::write(
+            "[data-checkups-status]",
+            &long_illness::checkups(&self.city),
+        );
+        page::write("[data-distance-status]", &flu::distance(&self.city));
+        page::write("[data-laboratory-status]", &flu::laboratory(&self.city));
         page::write("[data-vaccination-status]", &flu::vaccinations(&self.city));
     }
 
-    /// What the campaign that the player looks at would do.
+    /// What the campaign and the promise that the player looks at would do.
     pub fn show_campaign(&self) {
         let offer = campaign_topic().map(|topic| campaign::offer(&self.city, topic));
         page::set_disabled(START_CAMPAIGN, !matches!(offer, Some(Ok(_))));
         let text = offer.map(|it| it.unwrap_or_else(|why| why));
         page::write("[data-campaign-offer]", &text.unwrap_or_default());
+        let offer = campaign_topic().map(|topic| promises::offer(&self.city, topic));
+        page::set_disabled(GIVE_PROMISE, !matches!(offer, Some(Ok(_))));
+        let text = offer.map(|it| it.unwrap_or_else(|why| why));
+        page::write("[data-promise-offer]", &text.unwrap_or_default());
     }
 
     /// What the vote that the player looks at would bring.
@@ -195,6 +279,7 @@ impl App {
     fn show_carbon(&self) {
         let city = &self.city;
         page::write("[data-carbon]", &carbon::footprint(city));
+        page::write("[data-batteries]", &carbon::batteries(city));
         page::set_value("[data-clean-power]", &plain(city.carbon().clean_share()));
         page::write("[data-clean-power-status]", &carbon::clean_power(city));
         page::write("[data-climate-agreement]", &carbon::agreement(city));
@@ -237,6 +322,55 @@ impl App {
         }
     }
 
+    fn bargain(&mut self, ask: Ask) {
+        let result = self.city.bargain(ask);
+        let result = result.map(|grant| grants::changed(&grant));
+        self.tell(result.map_err(|it| grants::why_not(it).to_owned()));
+        self.edited();
+        self.show_mood();
+    }
+
+    fn take_reward(&mut self, reward: Reward) {
+        let result = self.city.choose_reward(reward);
+        self.tell(goals::taken(reward, result));
+        self.edited();
+        self.show_mood();
+        self.show_books();
+    }
+
+    fn grow_step_by_step(&mut self, is_wanted: bool) {
+        self.city.grow_step_by_step(is_wanted);
+        self.edited();
+        self.say(goals::chosen(is_wanted), Mood::Good);
+        self.show_mood();
+    }
+
+    /// Adds the mod that a player chose.
+    pub fn add_mod(&mut self, file: Result<ModFile, String>) {
+        let result = file.and_then(|file| {
+            let result = self.city.add_mod(&file);
+            mods::added(&file, result)
+        });
+        let is_added = result.is_ok();
+        self.tell(result);
+        if is_added {
+            self.edited();
+            self.show_mood();
+        }
+    }
+
+    /// Marks the tools that the player does not have yet.
+    fn show_locks(&self) {
+        for spec in &TOOLS {
+            let tile = page::find::<Element>(&format!(r#"[data-tool="{}"]"#, spec.id));
+            if let Some(tile) = tile {
+                let is_locked = lock(&self.city, spec.tool).is_some();
+                page::set_class(&tile, "locked", is_locked);
+                page::set_attribute(&tile, "aria-disabled", &is_locked.to_string());
+            }
+        }
+    }
+
     fn accept_grant(&mut self) {
         let result = self.city.accept_grant();
         let result = result.map(|grant| grants::accepted(&grant));
@@ -244,6 +378,19 @@ impl App {
         self.edited();
         self.show_mood();
         self.show_books();
+    }
+
+    fn answer_firms(&mut self, is_promise: bool) {
+        let result = if is_promise {
+            let result = self.city.promise_appeal();
+            result.map(|it| appeals::promised(&it))
+        } else {
+            let result = self.city.decline_appeal();
+            result.map(|it| appeals::declined(&it))
+        };
+        self.tell(result.map_err(|_| appeals::status(&self.city)));
+        self.edited();
+        self.show_panel();
     }
 
     fn answer_petition(&mut self, is_promise: bool) {
@@ -255,6 +402,44 @@ impl App {
             result.map(|it| petitions::declined(&it))
         };
         self.tell(result.map_err(|_| petitions::status(&self.city)));
+        self.edited();
+        self.show_mood();
+    }
+
+    fn answer_scandal(&mut self, is_honest: bool) {
+        let result = if is_honest {
+            let result = self.city.admit_fraud();
+            result.map(oversight::admitted)
+        } else {
+            let result = self.city.deny_fraud();
+            result.map(|()| oversight::DENIED.to_owned())
+        };
+        self.tell(result.map_err(|_| oversight::scandal(&self.city)));
+        self.edited();
+        self.show_mood();
+        self.show_books();
+    }
+
+    fn answer_protest(&mut self, is_talk: bool) {
+        let result = if is_talk {
+            let result = self.city.talk_with_protesters();
+            result.map(|it| protests::talked(&it))
+        } else {
+            let result = self.city.clear_protest();
+            result.map(|it| protests::cleared(&it))
+        };
+        self.tell(result.map_err(|it| protests::refusal(it).to_owned()));
+        self.edited();
+        self.show_mood();
+    }
+
+    fn give_promise(&mut self) {
+        let Some(topic) = campaign_topic() else {
+            return;
+        };
+        let result = self.city.give_promise(topic);
+        let result = result.map(|it| promises::given(&it));
+        self.tell(result.map_err(|why| promises::why_not(&self.city, why)));
         self.edited();
         self.show_mood();
     }
@@ -330,13 +515,38 @@ impl App {
                 page::write_html("[data-road-access-audit]", &html);
             }
             "start-imported-city" => self.start_imported(),
+            "adopt-term-limits" => {
+                let result = self.city.adopt_term_limits();
+                self.tell(
+                    result
+                        .map(|()| "Two-term charter adopted.".to_owned())
+                        .map_err(|_| "The charter is already in force."),
+                );
+                if result.is_ok() {
+                    self.edited();
+                    self.show_mood();
+                }
+            }
             "start-campaign" => self.start_campaign(),
+            "give-promise" => self.give_promise(),
             "call-referendum" => self.call_referendum(),
             "accept-grant" => self.accept_grant(),
+            "reward-money" => self.take_reward(Reward::Money),
+            "reward-tools" => self.take_reward(Reward::Tools),
+            "grow-in-steps" => self.grow_step_by_step(true),
+            "grow-freely" => self.grow_step_by_step(false),
+            "ask-money" => self.bargain(Ask::Money),
+            "ask-time" => self.bargain(Ask::Time),
             "join-agreement" => self.change_agreement(true),
             "leave-agreement" => self.change_agreement(false),
+            "admit-fraud" => self.answer_scandal(true),
+            "deny-fraud" => self.answer_scandal(false),
             "promise-petition" => self.answer_petition(true),
             "decline-petition" => self.answer_petition(false),
+            "promise-appeal" => self.answer_firms(true),
+            "decline-appeal" => self.answer_firms(false),
+            "talk-with-protesters" => self.answer_protest(true),
+            "clear-protest" => self.answer_protest(false),
             _ => return false,
         }
         true
@@ -505,6 +715,9 @@ impl App {
 
     /// Continues with another city.
     pub fn open_city(&mut self, city: City) {
+        self.has_started_city = true;
+        self.storage.forget_loads();
+        self.reset_slots();
         self.replace_city(city);
         self.undo = Undo::default();
         self.show_undo();
@@ -580,7 +793,7 @@ impl App {
     fn replace_city(&mut self, city: City) {
         self.cancel_gesture();
         self.show.close();
-        self.city = city;
+        self.city.replace(city);
         self.edited();
         self.found = Default::default();
         self.round = None;
@@ -589,7 +802,7 @@ impl App {
         }
         self.is_broken = false;
         self.forget_messages();
-        self.due = 0.0;
+        self.pace.restart();
         self.parcel = None;
     }
 

@@ -5,10 +5,14 @@ use std::path::{Path, PathBuf};
 use std::thread;
 
 use prism_city::city::City;
+use prism_city::invariants::Checker;
+use prism_domain::compat::city_save::ByZone;
 use prism_game::panels::housing::Sample;
 use prism_world::random::SeededRandom;
 use prism_world::terrain_generator::Preset;
 use prism_world::world::World;
+
+use prism_city::recording::{Recording, mark as mark_of};
 
 use crate::{player, readings, saves};
 
@@ -25,9 +29,25 @@ struct Game {
 
 struct Played {
     marks: Vec<String>,
+    /// What must be so in every city and was not, with the first time.
+    broken: BTreeMap<&'static str, String>,
     done: BTreeSet<&'static str>,
     /// What was refused, and why.
     refused: BTreeSet<(&'static str, String)>,
+}
+
+/// A city with debt that could not pay its bills for months.
+fn broke() -> Option<City> {
+    let mut city = City::living().ok()?;
+    let live = |city: &mut City, ticks| (0..ticks).try_for_each(|_| city.step().ok());
+    live(&mut city, 100)?;
+    city.issue_bond(50_000.0, 60).ok()?;
+    city.set_taxes(ByZone::default()).ok()?;
+    let mut save: serde_json::Value = serde_json::from_str(&readings::save(&city)).ok()?;
+    save["treasury"] = serde_json::json!({ "balance": 0.0, "transactions": [] });
+    let mut city = City::load(save.to_string().as_bytes()).ok()?;
+    live(&mut city, 150)?;
+    Some(city)
 }
 
 fn games() -> Vec<Game> {
@@ -41,6 +61,8 @@ fn games() -> Vec<Game> {
         game("starter", City::starter().ok(), 600, None),
         game("living", City::living().ok(), 600, None),
         game("living, played", City::living().ok(), 3_000, Some(3)),
+        game("broke", broke(), 600, None),
+        game("broke, played", broke(), 3_000, Some(4)),
     ];
     for (code, seed) in (0..).zip(20..) {
         let Some(preset) = Preset::from_code(code) else {
@@ -92,8 +114,10 @@ fn play(game: &Game, texts_in: Option<&Path>) -> Played {
     let mut looks = SeededRandom::new(seed.unwrap_or(1) + 1_000);
     let mut show = readings::show();
     let mut edits = 0;
+    let mut checker = Checker::default();
     let mut played = Played {
         marks: Vec::new(),
+        broken: BTreeMap::new(),
         done: BTreeSet::new(),
         refused: BTreeSet::new(),
     };
@@ -104,7 +128,7 @@ fn play(game: &Game, texts_in: Option<&Path>) -> Played {
         let outcomes = match seed {
             None => Vec::new(),
             Some(_) if tick == 1 => player::play_all(&mut city, &mut random),
-            Some(_) if random.next_below(8) == 0 => vec![player::play(&mut city, &mut random)],
+            Some(_) if random.next_below(5) == 0 => vec![player::play(&mut city, &mut random)],
             Some(_) => Vec::new(),
         };
         edits += outcomes.len() as u64;
@@ -115,6 +139,10 @@ fn play(game: &Game, texts_in: Option<&Path>) -> Played {
             };
         }
         city.step().expect(name);
+        for violation in checker.check(&city) {
+            let first = played.broken.entry(violation.invariant);
+            first.or_insert_with(|| format!("{name}, tick {tick}: {violation}"));
+        }
         // Half-way, the player goes on from a save.
         if tick == ticks / 2 / READING_TICKS * READING_TICKS + 7 {
             city = open(&readings::save(&city));
@@ -185,6 +213,9 @@ fn cities_have_the_futures_that_they_had() {
     });
     played.sort_by_key(|it| it.0);
 
+    let broken: Vec<_> = played.iter().flat_map(|it| it.1.broken.values()).collect();
+    assert!(broken.is_empty(), "{broken:#?}");
+
     if std::env::var_os("PRISM_RECORD").is_some() {
         let mut text =
             "# Tick, save, panels, cells, overlays, picture. See played/main.rs.\n".to_owned();
@@ -222,4 +253,43 @@ fn cities_have_the_futures_that_they_had() {
         assert!(done.contains(what), "{what} never worked: {why:?}");
     }
     assert!(refused.len() > 40, "too little was refused");
+}
+
+/// What players do is noted whole: a city that is played again from its journal is the same,
+/// whatever they did.
+#[test]
+fn replayed_session_matches_played_session_byte_for_byte() {
+    let towns = saves::read("towns.jsonl");
+    let sessions = towns
+        .iter()
+        .zip(100_u32..)
+        .step_by(3)
+        .map(|((name, save), seed)| {
+            move || {
+                let mut city = City::load(save.as_bytes()).expect(name);
+                let mut random = SeededRandom::new(seed);
+                player::found_utilities(&mut city, &mut random);
+                player::play_all(&mut city, &mut random);
+                for _ in 0..250 {
+                    city.step().expect(name);
+                    let _ = player::play(&mut city, &mut random);
+                }
+                let recording = Recording::of(&city).expect(name);
+                let file = recording.file().expect(name);
+                let opened = Recording::open(&file).expect(name);
+                assert!(
+                    opened.edits().len() > 50,
+                    "{name}: {}",
+                    opened.edits().len()
+                );
+                let again = opened.play(|_| {}).expect(name);
+                assert_eq!(mark_of(&again).as_deref(), Some(opened.mark()), "{name}");
+            }
+        });
+    thread::scope(|scope| {
+        let players: Vec<_> = sessions.map(|it| scope.spawn(it)).collect();
+        for player in players {
+            player.join().expect("plays");
+        }
+    });
 }

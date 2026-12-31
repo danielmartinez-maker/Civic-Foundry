@@ -231,7 +231,7 @@ impl Calls {
         self.0.open_if(holds)
     }
 
-    /// Those that nobody answers yet, in no order that means anything.
+    /// Those that nobody answers yet, in the order of their names.
     pub(crate) fn waiting(&self) -> Vec<&Call> {
         let open = self.0.open();
         open.filter(|call| call.status == SavedCallStatus::Waiting)
@@ -263,6 +263,16 @@ impl Calls {
         self.0.change_all(|call| {
             let facility = &mut call.response.facility;
             *facility = facility.map(|at| moved_up(at, gone));
+        });
+    }
+
+    /// Lets finished calls forget vehicles that were given away.
+    pub(crate) fn forget_vehicles(&mut self, is_gone: impl Fn(&str) -> bool) {
+        self.0.change_all(|call| {
+            let vehicle = &mut call.response.vehicle;
+            if call.completed.is_some() && vehicle.as_ref().is_some_and(|name| is_gone(name)) {
+                *vehicle = None;
+            }
         });
     }
 

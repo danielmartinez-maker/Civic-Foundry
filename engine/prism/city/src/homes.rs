@@ -2,17 +2,21 @@
 
 use std::cmp::Ordering;
 
+use prism_domain::home_prices::{SavedHomePrice, SavedHomePrices};
+use prism_domain::js_math::round;
 use prism_domain::math::pow;
 use prism_world::drainage::Grid;
 use prism_world::js_math::clamp01;
 use serde::Deserialize;
 
 use crate::building_types::{Definition, Intensity};
+use crate::economy::sectors::{Profile, SKILLS};
 use crate::lots::lot_cell;
 use crate::public_homes;
 use crate::rent_assistance::{Help, aid};
 
 pub use prism_domain::households::{Band, Tenure};
+pub use prism_domain::minimum_wage::MinimumWage;
 
 /// Income bands, in the order the game goes through them.
 pub const BANDS: [Band; 3] = [Band::Lower, Band::Middle, Band::Upper];
@@ -25,6 +29,7 @@ pub struct BandProfile {
     /// Share of them that would rather rent a home, or own it.
     wants_to_rent: f64,
     pub wants_to_own: f64,
+    /// Without a minimum wage. `Incomes` has what people earn.
     pub monthly_income: f64,
     /// Share of the income that a home may cost.
     pub fair_burden: f64,
@@ -55,20 +60,6 @@ impl BandProfile {
                 fair_burden: 0.28,
             },
         }
-    }
-
-    /// Share of the income that a home costs.
-    pub fn burden(&self, monthly_cost: f64) -> f64 {
-        monthly_cost / self.monthly_income
-    }
-
-    pub fn is_burdened(&self, monthly_cost: f64) -> bool {
-        self.burden(monthly_cost) > self.fair_burden
-    }
-
-    /// From 1 for a home of up to the fair price to 0 for one of twice that.
-    pub fn affordability(&self, monthly_cost: f64) -> f64 {
-        clamp01((2.0 * self.fair_burden - self.burden(monthly_cost)) / self.fair_burden)
     }
 
     fn preference(&self, wanted: Tenure, offered: Tenure) -> f64 {
@@ -162,13 +153,17 @@ impl LivingQuality {
             && self.utility_ratio.is_finite()
     }
 
+    /// Without power or water, little else counts.
     fn score(&self) -> f64 {
-        clamp01(
+        const IN_THE_DARK: f64 = 0.3;
+        let supplies = clamp01(self.utility_ratio);
+        let all = clamp01(
             0.3 * clamp01(self.neighborhood_quality)
                 + 0.25 * clamp01(self.service_quality)
                 + 0.25 * clamp01(self.person_accessibility)
-                + 0.2 * clamp01(self.utility_ratio),
-        )
+                + 0.2 * supplies,
+        );
+        all * (IN_THE_DARK + (1.0 - IN_THE_DARK) * supplies)
     }
 }
 
@@ -178,6 +173,9 @@ impl LivingQuality {
 pub struct Quote {
     pub cell: usize,
     pub asking_rent: f64,
+    /// The most that the owner may ask for, if the city has a limit.
+    #[serde(default)]
+    pub most_rent: Option<f64>,
     #[serde(flatten)]
     pub quality: LivingQuality,
 }
@@ -198,7 +196,8 @@ impl Room {
             Intensity::High => 0.25,
         };
         let capacity = f64::from(definition.resident_capacity);
-        let owner = capacity * owner_share;
+        // Households are whole, so homes have room for whole people.
+        let owner = round(capacity * owner_share);
         Self {
             renter: capacity - owner,
             owner,
@@ -221,6 +220,101 @@ impl Room {
     }
 }
 
+/// What people of each band earn in a month if they have work.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Incomes {
+    /// How much more those with low incomes earn because of the minimum wage, from 0.
+    raise: f64,
+    /// What families get each month for each child, in dollars.
+    for_child: f64,
+    /// How much more work of each skill brings than usual, from the simplest.
+    wages: [f64; SKILLS],
+}
+
+impl Incomes {
+    pub fn with(wage: Option<MinimumWage>) -> Self {
+        let raise = match wage {
+            None => 0.0,
+            Some(MinimumWage::TenPercent) => 0.1,
+            Some(MinimumWage::TwentyPercent) => 0.2,
+            Some(MinimumWage::ThirtyPercent) => 0.3,
+        };
+        Self {
+            raise,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn and_for_each_child(self, dollars: f64) -> Self {
+        Self {
+            for_child: dollars,
+            ..self
+        }
+    }
+
+    /// `wages` is what work costs firms now, by skill, compared to usual.
+    pub(crate) fn at_wages(self, wages: [f64; SKILLS]) -> Self {
+        Self {
+            wages: wages.map(|wage| wage - 1.0),
+            ..self
+        }
+    }
+
+    /// What families get for so many children in a month.
+    pub(crate) fn for_children(&self, count: f64) -> f64 {
+        self.for_child * count
+    }
+
+    /// How much more simple work costs than usual. Nobody pays less than the minimum wage.
+    fn simple_work(&self) -> f64 {
+        if self.raise > 0.0 {
+            f64::max(self.raise, self.wages[0])
+        } else {
+            self.wages[0]
+        }
+    }
+
+    /// What work brings people of a band, compared to usual.
+    pub fn factor(&self, band: Band) -> f64 {
+        match band {
+            Band::Lower => 1.0 + self.simple_work(),
+            Band::Middle => 1.0 + self.wages[1],
+            Band::Upper => 1.0 + self.wages[2],
+        }
+    }
+
+    pub fn of(&self, band: Band) -> f64 {
+        BandProfile::of(band).monthly_income * self.factor(band)
+    }
+
+    /// What firms pay for a job of a trade, compared to usual. A minimum wage only makes
+    /// simple work more expensive.
+    pub(crate) fn wage_cost(&self, profile: &Profile) -> f64 {
+        let [simple, skilled, learned] = profile.skills;
+        1.0 + self.simple_work() * simple + self.wages[1] * skilled + self.wages[2] * learned
+    }
+
+    /// The most that a home may cost.
+    pub fn fair_cost(&self, band: Band) -> f64 {
+        self.of(band) * BandProfile::of(band).fair_burden
+    }
+
+    /// Share of the income that a home costs.
+    pub fn burden(&self, band: Band, monthly_cost: f64) -> f64 {
+        monthly_cost / self.of(band)
+    }
+
+    pub fn is_burdened(&self, band: Band, monthly_cost: f64) -> bool {
+        self.burden(band, monthly_cost) > BandProfile::of(band).fair_burden
+    }
+
+    /// From 1 for a home of up to the fair price to 0 for one of twice that.
+    pub fn affordability(&self, band: Band, monthly_cost: f64) -> f64 {
+        let fair = BandProfile::of(band).fair_burden;
+        clamp01((2.0 * fair - self.burden(band, monthly_cost)) / fair)
+    }
+}
+
 /// The homes of one tenure in a building.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Offer {
@@ -232,8 +326,11 @@ pub struct Offer {
     /// What the city pays of it for people with low incomes.
     aid: f64,
     quality: f64,
+    /// What a limit takes off the rent of the market.
+    pub held_back: f64,
     /// Whether the city owns the building.
     is_public: bool,
+    incomes: Incomes,
 }
 
 impl Offer {
@@ -262,12 +359,17 @@ impl Offer {
 
     /// Whether it costs people of a band more than a fair share of their income.
     pub(crate) fn burdens(&self, band: Band) -> bool {
-        BandProfile::of(band).is_burdened(self.cost_for(band))
+        self.incomes.is_burdened(band, self.cost_for(band))
     }
 
-    /// As `BandProfile::affordability`, for people of a band.
+    /// Share of their income that it costs people of a band.
+    pub(crate) fn burden(&self, band: Band) -> f64 {
+        self.incomes.burden(band, self.cost_for(band))
+    }
+
+    /// As `Incomes::affordability`, for people of a band.
     pub fn affordability(&self, band: Band) -> f64 {
-        BandProfile::of(band).affordability(self.cost_for(band))
+        self.incomes.affordability(band, self.cost_for(band))
     }
 
     /// How much people of a band like it, from 0 to 1.
@@ -330,17 +432,31 @@ pub struct Market {
     offers: Vec<Offer>,
     /// One for each building.
     purchases: Vec<Purchase>,
+    /// What the offers come from, in the same order.
+    quotes: Vec<Quote>,
+    help: Help,
+    incomes: Incomes,
     /// Offers by position and their scores, for each band and then each tenure that
     /// people want. The best is first, then the cheapest.
     ranked: [[Vec<(f64, usize)>; 2]; 3],
+    /// Where each offer is in those lists. `CLOSED` if it is not.
+    positions: [[Vec<u32>; 2]; 3],
 }
+
+const CLOSED: u32 = u32::MAX;
 
 impl Market {
     pub fn new(
         interest_rate: f64,
         buildings: Vec<(Address, &'static Definition, Quote)>,
     ) -> Result<Self, InvalidMarket> {
-        Self::with_aid(interest_rate, buildings, Help::None, |_| false)
+        Self::with_aid(
+            interest_rate,
+            buildings,
+            Help::None,
+            Incomes::default(),
+            |_| false,
+        )
     }
 
     /// The city helps people with low incomes to pay their rent, and owns the buildings in
@@ -349,6 +465,7 @@ impl Market {
         interest_rate: f64,
         buildings: Vec<(Address, &'static Definition, Quote)>,
         help: Help,
+        incomes: Incomes,
         is_public: impl Fn(usize) -> bool,
     ) -> Result<Self, InvalidMarket> {
         let is_price = |value: f64| value.is_finite() && value >= 0.0;
@@ -371,7 +488,8 @@ impl Market {
                 let rent = f64::min(quote.asking_rent, public_homes::RENT);
                 (Room::of_public(definition), rent)
             } else {
-                (Room::of(definition), quote.asking_rent)
+                let most = quote.most_rent.unwrap_or(f64::INFINITY);
+                (Room::of(definition), f64::min(quote.asking_rent, most))
             };
             TENURES.map(|tenure| Offer {
                 address: *address,
@@ -382,20 +500,115 @@ impl Market {
                     Tenure::Owner => purchase.monthly_cost,
                 },
                 aid: match tenure {
-                    Tenure::Renter => aid(help, rent),
+                    Tenure::Renter => aid(help, rent, incomes),
                     Tenure::Owner => 0.0,
+                },
+                held_back: match tenure {
+                    Tenure::Renter if !is_public => quote.asking_rent - rent,
+                    _ => 0.0,
                 },
                 quality: quote.quality.score(),
                 is_public,
+                incomes,
             })
         });
         let offers: Vec<_> = offers.collect();
+        let ranked = BANDS.map(|band| TENURES.map(|wanted| rank(&offers, band, wanted)));
+        let positions = ranked.each_ref().map(|by_tenure| {
+            by_tenure.each_ref().map(|ranked| {
+                let mut positions = vec![CLOSED; offers.len()];
+                for (position, &(_, at)) in (0..).zip(ranked) {
+                    positions[at] = position;
+                }
+                positions
+            })
+        });
         Ok(Self {
             interest_rate,
-            ranked: BANDS.map(|band| TENURES.map(|wanted| rank(&offers, band, wanted))),
+            quotes: buildings.into_iter().map(|(.., quote)| quote).collect(),
+            help,
+            incomes,
+            ranked,
+            positions,
             offers,
             purchases,
         })
+    }
+
+    /// As it was saved. The city now owns the buildings in some cells.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a building has no homes, is there twice or has a wrong number.
+    pub(crate) fn load(
+        saved: &SavedHomePrices,
+        grid: Grid,
+        home_at: impl Fn(usize) -> Option<&'static Definition>,
+        is_public: impl Fn(usize) -> bool,
+    ) -> Result<Self, InvalidMarket> {
+        let is_price = |value: f64| value.is_finite() && value >= 0.0;
+        let wages = <[f64; SKILLS]>::try_from(saved.wages.as_slice());
+        let incomes = Incomes {
+            raise: saved.raise,
+            for_child: saved.for_child,
+            wages: wages.map_err(|_| InvalidMarket)?,
+        };
+        // Work always costs something.
+        let is_paid = |wage: &f64| wage.is_finite() && *wage > -1.0;
+        if !is_price(incomes.raise)
+            || !is_price(incomes.for_child)
+            || !incomes.wages.iter().all(is_paid)
+        {
+            return Err(InvalidMarket);
+        }
+        let buildings = saved.buildings.iter().map(|it| {
+            let cell = grid.cell_at(it.x, it.y).ok_or(InvalidMarket)?;
+            let quote = Quote {
+                cell,
+                asking_rent: it.rent,
+                most_rent: it.most_rent,
+                quality: LivingQuality {
+                    person_accessibility: it.access,
+                    service_quality: it.services,
+                    neighborhood_quality: it.neighborhood,
+                    utility_ratio: it.utilities,
+                },
+            };
+            let is_valid = quote.quality.is_finite() && quote.most_rent.is_none_or(is_price);
+            let definition = home_at(cell).filter(|_| is_valid).ok_or(InvalidMarket)?;
+            Ok((Address::new(cell, grid.width), definition, quote))
+        });
+        let buildings = buildings.collect::<Result<_, _>>()?;
+        Self::with_aid(
+            saved.interest_rate,
+            buildings,
+            saved.help,
+            incomes,
+            is_public,
+        )
+    }
+
+    /// For buildings that still have homes.
+    pub(crate) fn saved(&self, width: usize, has_homes: impl Fn(usize) -> bool) -> SavedHomePrices {
+        let quotes = self.quotes.iter().filter(|it| has_homes(it.cell));
+        let buildings = quotes.map(|quote| SavedHomePrice {
+            x: (quote.cell % width) as f64,
+            y: (quote.cell / width) as f64,
+            rent: quote.asking_rent,
+            most_rent: quote.most_rent,
+            access: quote.quality.person_accessibility,
+            services: quote.quality.service_quality,
+            neighborhood: quote.quality.neighborhood_quality,
+            utilities: quote.quality.utility_ratio,
+        });
+        SavedHomePrices {
+            interest_rate: self.interest_rate,
+            help: self.help,
+            raise: self.incomes.raise,
+            for_child: self.incomes.for_child,
+            wages: self.incomes.wages.to_vec(),
+            buildings: buildings.collect(),
+        }
     }
 
     pub fn offers(&self) -> &[Offer] {
@@ -416,17 +629,46 @@ impl Market {
         Some((pairs[at][0].monthly_cost, self.purchases[at].price))
     }
 
-    pub fn offer(&self, address: Address, tenure: Tenure) -> Option<&Offer> {
-        let wanted = (address, tenure);
-        let find = |offer: &Offer| (offer.address, offer.tenure).cmp(&wanted);
-        let at = self.offers.binary_search_by(find).ok()?;
-        Some(&self.offers[at])
+    /// The same homes and rents if the city helped nobody.
+    #[cfg(test)]
+    pub(crate) fn without_aid(mut self) -> Self {
+        self.offers.iter_mut().for_each(|it| it.aid = 0.0);
+        self
     }
 
-    /// The offers and how much people like them. The best comes first.
-    pub(crate) fn ranked(&self, band: Band, wanted: Tenure) -> impl Iterator<Item = (f64, &Offer)> {
-        let ranked = self.ranked[band as usize][wanted as usize].iter();
-        ranked.map(|&(score, at)| (score, &self.offers[at]))
+    pub fn offer(&self, address: Address, tenure: Tenure) -> Option<&Offer> {
+        Some(&self.offers[self.place_of(address, tenure)?])
+    }
+
+    /// What a home costs those who live there in a month. One without a price costs nothing.
+    pub(crate) fn cost_of(&self, home: Home) -> f64 {
+        let offer = self.offer(home.address, home.tenure);
+        offer.map_or(0.0, |offer| offer.cost_for(home.band))
+    }
+
+    /// What the city pays of that to their landlord.
+    pub(crate) fn aid_of(&self, home: Home) -> f64 {
+        let offer = self.offer(home.address, home.tenure);
+        offer.map_or(0.0, |offer| offer.monthly_cost - offer.cost_for(home.band))
+    }
+
+    /// Where an offer is in the list of them.
+    pub(crate) fn place_of(&self, address: Address, tenure: Tenure) -> Option<usize> {
+        let wanted = (address, tenure);
+        let find = |offer: &Offer| (offer.address, offer.tenure).cmp(&wanted);
+        self.offers.binary_search_by(find).ok()
+    }
+
+    /// How much people like each offer, and where that is in the list of them. The best
+    /// comes first.
+    pub(crate) fn ranked(&self, band: Band, wanted: Tenure) -> &[(f64, usize)] {
+        &self.ranked[band as usize][wanted as usize]
+    }
+
+    /// Where an offer is in what `ranked` returns, if people of that band can live there.
+    pub(crate) fn rank_of(&self, at: usize, band: Band, wanted: Tenure) -> Option<usize> {
+        let position = self.positions[band as usize][wanted as usize][at];
+        (position != CLOSED).then_some(position as usize)
     }
 }
 
@@ -474,9 +716,10 @@ mod tests {
 
     #[test]
     fn a_home_of_twice_the_fair_price_is_not_affordable() {
-        assert_eq!(BandProfile::of(Band::Lower).affordability(525.0), 1.0);
-        assert_eq!(BandProfile::of(Band::Lower).affordability(1_050.0), 0.0);
-        assert!(!BandProfile::of(Band::Lower).is_burdened(525.0));
-        assert!(BandProfile::of(Band::Lower).is_burdened(526.0));
+        let incomes = Incomes::default();
+        assert_eq!(incomes.affordability(Band::Lower, 525.0), 1.0);
+        assert_eq!(incomes.affordability(Band::Lower, 1_050.0), 0.0);
+        assert!(!incomes.is_burdened(Band::Lower, 525.0));
+        assert!(incomes.is_burdened(Band::Lower, 526.0));
     }
 }

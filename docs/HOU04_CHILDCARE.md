@@ -2,7 +2,7 @@
 
 Children need someone to look after them. Without a place, a household with children keeps one adult from looking for work.
 
-Pick the Childcare tool ([) and build a center on a free cell beside a road for $30,000. A new center has 20 places. Click it with Inspect to choose how many it has. A city can have any number of centers.
+Pick the Childcare tool (}) and build a center on a free cell beside a road for $30,000. A new center has 20 places. Click it with Inspect to choose how many it has. A city can have any number of centers.
 
 | Places | Staff | Cost each month |
 | -----: | ----: | --------------: |
@@ -10,7 +10,7 @@ Pick the Childcare tool ([) and build a center on a free cell beside a road for 
 |     40 |     3 |            $240 |
 |     80 |     5 |            $400 |
 
-**Who has a place.** Places belong to the city, not to a neighborhood. Children get them in the order of their homes, then of the kinds of household. A household with any child who has no place keeps one adult at home. Those adults do not look for work.
+**Who has a place.** Places belong to the city, not to a neighborhood. Children get them in the order of their homes, then of the kinds of household, then of the household numbers. Those without a home come last. A household with any child who has no place keeps one person who would otherwise look for work at home, an adult before a youth. Those people do not look for work.
 
 **What it costs.** Every place costs money, used or not. The cost is part of the bill for services. If the city pays only a part of its bills, only that part of the places is open, rounded down. Those who work in a center are residents, as in other public buildings, so they are missing elsewhere.
 

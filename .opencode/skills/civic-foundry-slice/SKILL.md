@@ -27,7 +27,7 @@ Run each new test and watch it fail for the reason you expect.
 
 ## 2. Simulation (GREEN)
 
-- Implement it in the module of `engine/prism/city` that owns the state. If it happens over time, call it from `city/src/city/tick.rs` in a fixed order.
+- Implement it in the module of `engine/prism/city` that owns the state. If it happens over time, add it to `City::SYSTEMS` in `city/src/city/tick.rs`. If a player does it, add it to `edits!` in `city/src/city/edits.rs`.
 - An edit that can fail checks everything first, or works on a copy.
 - Sort before iterating a `HashMap`. Use the city's seeded random streams and `prism_domain::math`.
 

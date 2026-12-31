@@ -39,6 +39,13 @@ impl Use {
 #[serde(rename_all = "camelCase")]
 pub struct SavedLotBuilding {
     pub id: String,
+    /// The generation of its identity in the high half, and the slot in the low one.
+    /// Absent in saves from before, whose buildings get theirs in the order of the save.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kernel_id: Option<u64>,
+    /// Reduction in assessed value, for the next property tax collection only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assessment_discount: Option<u8>,
     pub lot_id: String,
     pub x: f64,
     pub y: f64,
@@ -49,6 +56,17 @@ pub struct SavedLotBuilding {
     pub completion_tick: u64,
     #[serde(flatten)]
     pub terms: ProjectTerms,
+}
+
+/// Which identities were given to buildings, so that one of a demolished building still
+/// names nothing after a city is opened again.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedBuildingIdentity {
+    /// How often each slot was given out.
+    pub generations: Vec<u32>,
+    /// Slots without a building. The last one is given out next.
+    pub free: Vec<u32>,
 }
 
 /// Who builds, and at what price. Buildings from old saves have none.

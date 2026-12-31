@@ -1,12 +1,13 @@
 //! Storms, what they may break, and crews that stand by.
 
+use prism_city::casualties::Disaster;
 use prism_city::city::City;
 use prism_city::storms::risk;
 use prism_city::utilities::Utility;
 
-use super::escape;
 use super::rows::{Row, capitalized, money, percent, rows_html};
 use super::weather::ticks;
+use super::{casualties, escape};
 
 /// What people know of the storm of now or the next one. `None` if there is nothing to say.
 pub fn news(city: &City) -> Option<String> {
@@ -64,6 +65,7 @@ pub fn html(city: &City) -> String {
         "Streets blocked by trees",
         city.fallen_trees().len().to_string(),
     )];
+    rows.extend(casualties::rows(city, Disaster::Storm));
     if let Some(weakest) = weakest(city) {
         let condition = weakest.health.condition;
         rows.push(Row::new(
@@ -159,7 +161,7 @@ mod tests {
         let alerts = alerts(&city);
         let alert = alerts.iter().find(|it| it.name == "fallen-trees").unwrap();
         assert_eq!(alert.remedy, Remedy::Place(cell));
-        let lines = inspect::cell(&mut city, cell).lines;
+        let lines = inspect::cell(&city, cell).lines;
         let tree = lines.iter().find(|it| it.contains("fallen tree"));
         assert!(tree.is_some(), "{lines:?}");
     }
@@ -172,12 +174,12 @@ mod tests {
         let station = all.clone().find(|it| it.kind.can_break()).unwrap();
         save["utilityCondition"] =
             serde_json::json!([{ "facilityId": station.id, "condition": 50.0 }]);
-        let mut city = City::load(save.to_string().as_bytes()).unwrap();
+        let city = City::load(save.to_string().as_bytes()).unwrap();
         let html = html(&city);
         assert!(html.contains("50% condition"), "{html}");
         // Three checks with a chance of 12.5% each.
         assert!(html.contains("33%"), "{html}");
-        let lines = inspect::cell(&mut city, station.cell).lines;
+        let lines = inspect::cell(&city, station.cell).lines;
         assert!(
             lines
                 .iter()

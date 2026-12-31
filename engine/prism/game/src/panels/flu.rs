@@ -1,7 +1,11 @@
 //! The flu, and vaccinations against it.
 
 use prism_city::city::City;
-use prism_city::flu::{COST_PER_DOSE, Outbreak, is_season};
+use prism_city::flu::{
+    CLOSES_AT, CLOSES_EARLY_AT, COST_PER_DOSE, EARLY_NOTICE, LABORATORY_PRICE, NOTICE, Outbreak,
+    is_season,
+};
+use prism_domain::flu::Distance;
 
 use super::escape;
 use super::rows::{Row, money, percent, rows_html};
@@ -56,6 +60,62 @@ pub fn html(city: &City) -> String {
     )
 }
 
+/// The names of the rules.
+pub const RULES: [(Distance, &str); 3] = [
+    (Distance::None, "none"),
+    (Distance::Schools, "schools"),
+    (Distance::SchoolsAndWork, "work"),
+];
+
+pub fn rule(distance: Distance) -> &'static str {
+    RULES
+        .iter()
+        .find(|it| it.0 == distance)
+        .map_or("none", |it| it.1)
+}
+
+pub fn of_rule(name: &str) -> Option<Distance> {
+    RULES.iter().find(|it| it.1 == name).map(|it| it.0)
+}
+
+/// What the rule against the flu does.
+pub fn distance(city: &City) -> String {
+    let from = percent(city.flu().closes_at());
+    let what = match city.flu().distance() {
+        Distance::None => {
+            return format!(
+                "The city can close schools while {from} of the residents or more have the flu. Fewer catch it, but pupils learn half as much, and some parents miss work."
+            );
+        }
+        Distance::Schools => "Schools close",
+        Distance::SchoolsAndWork => "Schools close and firms send people home",
+    };
+    if city.closed_by_flu() == Distance::None {
+        return format!("{what} once {from} of the residents have the flu. Now all is open.");
+    }
+    format!(
+        "In force now, as many have the flu. Pupils learn at home, half as much, and {} of the work is not done.",
+        percent(city.work_lost_by_distance())
+    )
+}
+
+/// What the laboratory does and costs.
+pub fn laboratory(city: &City) -> String {
+    let price = money(LABORATORY_PRICE);
+    let early = percent(CLOSES_EARLY_AT);
+    if city.flu().has_laboratory() {
+        return format!(
+            "People hear of the flu {} before it comes. Schools and firms can close from {early} ill residents on, and clinics vaccinate faster. It costs {price} a month.",
+            ticks(EARLY_NOTICE)
+        );
+    }
+    format!(
+        "A laboratory looks for the flu in sewage and clinics, for {price} a month. People hear of it {} earlier, and things can close at {early} ill residents instead of {}.",
+        ticks(EARLY_NOTICE - NOTICE),
+        percent(CLOSES_AT)
+    )
+}
+
 /// What vaccinations do and cost.
 pub fn vaccinations(city: &City) -> String {
     let dose = money(COST_PER_DOSE);
@@ -81,6 +141,42 @@ mod tests {
     use crate::alerts::alerts;
 
     #[test]
+    fn players_read_what_closes_and_when() {
+        let mut city = City::living().ok().unwrap();
+        assert!(distance(&city).starts_with("The city can close schools while 2%"));
+        for (rule_of, name) in RULES {
+            assert_eq!((rule(rule_of), of_rule(name)), (name, Some(rule_of)));
+        }
+        assert_eq!(of_rule("all"), None);
+        city.keep_distance(Distance::SchoolsAndWork);
+        assert!(distance(&city).ends_with("Now all is open."));
+        while city.closed_by_flu() == Distance::None {
+            city.step().ok().unwrap();
+            assert!(city.tick < 5_000, "it never came");
+        }
+        let text = distance(&city);
+        assert!(
+            text.starts_with("In force now") && text.contains("% of the work"),
+            "{text}"
+        );
+        assert!(crate::panels::attendance::at_school(&city).starts_with("Closed"));
+    }
+
+    #[test]
+    fn players_read_what_the_laboratory_does() {
+        let mut city = City::living().ok().unwrap();
+        let text = laboratory(&city);
+        assert!(
+            text.contains("$800 a month") && text.contains("60 ticks earlier"),
+            "{text}"
+        );
+        assert!(distance(&city).contains("while 2%"));
+        city.run_laboratory(true);
+        assert!(laboratory(&city).starts_with("People hear of the flu 180 ticks before"));
+        assert!(distance(&city).contains("while 1%"));
+    }
+
+    #[test]
     fn players_hear_of_the_flu_before_and_while_it_is_there() {
         let mut city = City::living().ok().unwrap();
         assert!(html(&city).contains("No flu in sight."));
@@ -98,7 +194,7 @@ mod tests {
             assert!(city.tick < 10_000, "no flu");
         }
         assert!(has(&city, "flu") && !has(&city, "flu-forecast"));
-        let homes = city.residents().housed().keys();
+        let homes = city.households().housed().keys();
         let mut lines = homes.filter_map(|it| at_home(city.flu().at(it.address.cell)));
         assert!(lines.any(|line| line.starts_with("Flu: ")));
         assert_eq!(at_home(Outbreak::default()), None);

@@ -2,9 +2,9 @@
 
 use prism_city::building_types::{Definition, Intensity};
 use prism_city::city::City;
-use prism_city::city::persons::{Age, Occupation, Person};
+use prism_city::city::persons::{Occupation, Person};
 use prism_city::homes::Tenure;
-use prism_city::households::size;
+use prism_city::people::{Age, Job};
 use prism_city::property::mortgages::Upkeep;
 use prism_city::property::units::Units;
 use prism_domain::households::HouseholdKind;
@@ -14,8 +14,8 @@ use super::public_homes;
 use crate::numbers::{fixed, grouped, whole};
 use crate::panels::housing::blocker_name;
 use crate::panels::opinion::verdict;
-use crate::panels::rent_assistance;
 use crate::panels::rows::{capitalized, household_name, money, owner_name};
+use crate::panels::{evictions, rent_assistance, rent_limit, reputation, stress, wealth};
 
 /// More people than this are only counted.
 const MOST_PEOPLE: usize = 25;
@@ -29,8 +29,9 @@ fn percent(share: f64) -> String {
     whole(share * 100.0) + "%"
 }
 
-pub fn lines(city: &mut City, cell: usize, definition: &Definition) -> Vec<String> {
-    let units = city.units().into_iter().find(|it| it.address.cell == cell);
+pub fn lines(city: &City, cell: usize, definition: &Definition) -> Vec<String> {
+    let homes = city.homes();
+    let units = homes.iter().find(|it| it.address.cell == cell);
     let units = units.expect("every residential building has homes");
     let mut lines = occupancy(city, cell, definition);
     lines.extend(tenure(city, cell));
@@ -47,17 +48,24 @@ pub fn lines(city: &mut City, cell: usize, definition: &Definition) -> Vec<Strin
             format!("Owner monthly cost: {}", money(owned.monthly_cost))
         });
     }
+    lines.extend(rent_limit::at(city, units.address));
     lines.extend(rent_assistance::at(city, units.address));
+    lines.extend(evictions::at(city, cell));
+    lines.extend(wealth::at(city, cell));
+    lines.extend(stress::at(city, cell));
+    lines.push(reputation::at(city, cell));
     lines.push(super::park::nearby(city, cell));
     lines.push(super::library::nearby(city, cell));
+    lines.extend(super::cemetery::at_home(city, cell));
+    lines.extend(super::heritage::nearby(city, cell));
     lines.extend(households(city, cell));
     lines.extend(people(&city.people_in(cell)));
-    lines.extend(stock(city, cell, definition, &units));
+    lines.extend(stock(city, cell, definition, units));
     if is_public {
         // Nobody can buy or replace it.
         return lines;
     }
-    lines.extend(property(city, cell, &units));
+    lines.extend(property(city, cell, units));
     let (pressure, decision) = city.prospects(cell);
     lines.extend([
         format!(
@@ -138,17 +146,15 @@ fn tenure(city: &City, cell: usize) -> Vec<String> {
 }
 
 fn households(city: &City, cell: usize) -> Vec<String> {
-    // In the order that they are found in, for the sum.
     let mut kinds: Vec<(HouseholdKind, f64)> = Vec::new();
-    let (mut people, mut savings) = (0.0, 0.0);
-    let groups = city.households().savings();
-    for (_, kind, count, saved) in groups.filter(|(home, ..)| home.address.cell == cell) {
-        match kinds.iter_mut().find(|(it, _)| *it == kind) {
-            Some((_, households)) => *households += count,
-            None => kinds.push((kind, count)),
+    let (mut people, mut savings) = (0.0, 0);
+    for (_, household) in city.households().living_at(cell) {
+        match kinds.iter_mut().find(|(it, _)| *it == household.kind) {
+            Some((_, households)) => *households += 1.0,
+            None => kinds.push((household.kind, 1.0)),
         }
-        people += count * size(kind);
-        savings += count * saved;
+        people += household.size();
+        savings += household.savings;
     }
     if kinds.is_empty() {
         return Vec::new();
@@ -156,17 +162,17 @@ fn households(city: &City, cell: usize) -> Vec<String> {
     let total = kinds.iter().fold(0.0, |sum, (_, count)| sum + count);
     kinds.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     let mix = kinds.iter().take(MOST_KINDS);
-    let mix = mix.map(|&(kind, count)| format!("{} {}", fixed(count, 1), household_name(kind)));
+    let mix = mix.map(|&(kind, count)| format!("{} {}", whole(count), household_name(kind)));
     vec![
         format!(
             "Households: {} · {} people · {}",
-            fixed(total, 1),
-            fixed(people, 1),
+            whole(total),
+            whole(people),
             mix.collect::<Vec<_>>().join(" · ")
         ),
         format!(
             "Household savings: {} on average",
-            money(savings / total / 100.0)
+            money(savings as f64 / total / 100.0)
         ),
     ]
 }
@@ -185,13 +191,15 @@ fn people(people: &[Person]) -> Vec<String> {
         };
         let occupation = match person.occupation {
             Occupation::Student => "student",
-            Occupation::Employed => "employed",
+            Occupation::Employed(Job::City) => "works for the city",
+            Occupation::Employed(Job::Firm(_)) => "employed",
             Occupation::Unemployed => "unemployed",
+            Occupation::AtHome => "at home",
             Occupation::Retired => "retired",
         };
         format!(
-            "{} {} · {} · {age} · {occupation}",
-            person.first_name, person.last_name, person.years
+            "{} {} · {} · {age} · {occupation} · health {}",
+            person.first_name, person.last_name, person.years, person.health
         )
     }));
     if people.len() > MOST_PEOPLE {

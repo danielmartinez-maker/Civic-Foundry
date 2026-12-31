@@ -77,6 +77,8 @@ pub struct Emergencies {
     records: Records<Emergency>,
     /// How the last ones ended, oldest first.
     endings: VecDeque<SavedEnding>,
+    /// Crimes to which the police came in time in this tick.
+    solved: u32,
     random: SeededRandom,
 }
 
@@ -98,6 +100,7 @@ impl Emergencies {
         Ok(Self {
             records: Records::load(emergencies, next_number)?,
             endings: endings.into(),
+            solved: 0,
             random: SeededRandom::new(random),
         })
     }
@@ -125,7 +128,12 @@ impl Emergencies {
         self.all().into_iter().map(|emergency| emergency.building)
     }
 
-    /// Starts an emergency at a building and calls for help.
+    /// The one with a name.
+    pub fn get(&self, name: &str) -> Option<&Emergency> {
+        self.records.get(name)
+    }
+
+    /// Starts an emergency at a building, calls for help and returns its name.
     pub(crate) fn start(
         &mut self,
         kind: EmergencyKind,
@@ -134,7 +142,7 @@ impl Emergencies {
         crash: Option<CrashSite>,
         calls: &mut Calls,
         tick: u64,
-    ) {
+    ) -> String {
         let severity = severity.clamp(0.0, 1.0);
         let call = calls.add(call_kind(kind), building, tick, severity, crash.clone());
         self.records.add(|name| Emergency {
@@ -153,11 +161,11 @@ impl Emergencies {
             call,
             has_spread: false,
             crash,
-        });
+        })
     }
 
     /// Whether something of a kind goes on at a building.
-    fn is_at(&self, kind: EmergencyKind, building: usize) -> bool {
+    pub(crate) fn is_at(&self, kind: EmergencyKind, building: usize) -> bool {
         let mut open = self.records.open();
         open.any(|emergency| emergency.kind == kind && emergency.building == building)
     }
@@ -195,11 +203,11 @@ impl Emergencies {
         }
     }
 
-    /// Lets everything take its course for a tick. `used` has the buildings in use.
+    /// Lets everything take its course for a tick. `used` checks occupancy.
     /// Returns the calls for fires that have left nothing to save.
     pub(crate) fn advance(
         &mut self,
-        used: &HashSet<usize>,
+        used: impl Fn(usize) -> bool,
         calls: &mut Calls,
         grid: &Grid,
         tick: u64,
@@ -218,8 +226,7 @@ impl Emergencies {
                 arrived.or(call.completed)
             });
             let answered = answered.unwrap_or(tick);
-            let is_alive =
-                |call: &Call| call.status != SavedCallStatus::Failed && used.contains(&building);
+            let is_alive = |call: &Call| call.status != SavedCallStatus::Failed && used(building);
             let Some(call) = call.filter(is_alive) else {
                 self.end(&name, false, answered);
                 continue;
@@ -248,7 +255,7 @@ impl Emergencies {
             };
             if spreads {
                 let mut near: Vec<_> = grid.sides(building).collect();
-                near.retain(|cell| used.contains(cell));
+                near.retain(|&cell| used(cell));
                 near.sort_unstable_by_key(|&cell| Place::of(cell, grid.width));
                 for cell in near {
                     if !self.is_at(EmergencyKind::Fire, cell) {
@@ -273,15 +280,22 @@ impl Emergencies {
     fn end(&mut self, name: &str, success: bool, tick: u64) {
         let ended = self.records.change(name, |emergency| {
             emergency.is_over = true;
-            (emergency.kind, emergency.created)
+            let is_crime = emergency.kind == EmergencyKind::Police && emergency.crash.is_none();
+            (emergency.kind, emergency.created, is_crime)
         });
-        if let Some((kind, created)) = ended {
+        if let Some((kind, created, is_crime)) = ended {
+            self.solved += u32::from(is_crime && success);
             self.record(SavedEnding {
                 kind,
                 success,
                 response_ticks: tick.saturating_sub(created).max(1),
             });
         }
+    }
+
+    /// Hands over how many crimes the police came to in time since it was last asked.
+    pub(crate) fn take_solved(&mut self) -> u32 {
+        std::mem::take(&mut self.solved)
     }
 
     /// Ends what a call that was cancelled was for, as if nobody ever came.

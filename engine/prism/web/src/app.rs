@@ -7,8 +7,9 @@ use prism_city::city::City;
 use prism_domain::world::raster::TerrainRaster;
 use prism_game::alerts;
 use prism_game::overlays::{Layer, View};
-use prism_game::panels::economy;
+use prism_game::pace::{Pace, Thread, Turn};
 use prism_game::panels::housing::Sample;
+use prism_game::panels::{appeals, apprentices, clusters, economy, recruiting, specialties};
 use prism_game::scene::camera::{Lay, Point};
 use prism_game::scene::mesh::Mesh;
 use prism_game::scene::palette::Colors;
@@ -22,7 +23,7 @@ use web_sys::{HtmlCanvasElement, HtmlElement, HtmlImageElement, MediaQueryList};
 
 use crate::events;
 use crate::gl::Painter;
-use crate::hud::{BROKEN, Messages, Mood};
+use crate::hud::{BROKEN, Messages, Mood, THREAD_BROKEN};
 use crate::inspector::Offers;
 use crate::layers::{Drawn, Fabric};
 use crate::map::{Cell, Gesture};
@@ -34,25 +35,28 @@ use crate::slots::{self, Slots};
 use crate::solid::Solid;
 use crate::sound::Sound;
 use crate::storage::{self, Storage};
+use crate::ticks::{Landing, Shown, Ticker};
 
 /// The longest time between two frames that the city catches up on.
 const LONGEST_FRAME_MS: f64 = 250.0;
-/// At normal speed.
-const TICKS_PER_MS: f64 = 0.01;
 const TICKS_PER_ROUND: u64 = 10;
 
 pub struct App {
-    pub city: City,
+    pub city: Shown,
+    /// The thread for ticks, if there is one.
+    pub ticker: Option<Ticker>,
+    /// When ticks are played, and where.
+    pub pace: Pace,
     pub show: Show,
     pub painter: Painter,
     pub canvas: HtmlCanvasElement,
     still: Option<MediaQueryList>,
-    /// Ticks that passed but were not simulated yet.
-    pub due: f64,
     last_frame_ms: f64,
     /// Changes whenever the player changed the city.
     pub edits: u64,
     pub needs_frame: bool,
+    /// The triangles of the last frame.
+    mesh: Mesh,
     /// The round and the edit that the flat map knows of while the city shows in 3D.
     pub followed: Option<(u64, u64)>,
     pub is_always_day: bool,
@@ -60,6 +64,7 @@ pub struct App {
     pub colors: Colors,
     pub sound: Sound,
     pub reading: Reading,
+    pub bindings: prism_game::keys::bindings::Bindings,
     /// How often the map was drawn.
     pub frames: u64,
     /// The tick and the edit after which the page last read the city.
@@ -71,6 +76,7 @@ pub struct App {
     /// The last group of ticks after which the panels were written.
     pub round: Option<u64>,
     pub storage: Storage,
+    pub has_started_city: bool,
     pub messages: Messages,
     /// What the player last searched for.
     pub results: Results,
@@ -78,6 +84,10 @@ pub struct App {
     pub panel: Option<String>,
     /// What the list of bonds shows.
     pub bond_list: String,
+    /// The front pages that the panel shows.
+    pub newspapers: String,
+    /// What the help from the region shows.
+    pub rescue: String,
 
     pub tool: &'static ToolSpec,
     /// The button that gets the focus back after a tool was used with the keyboard.
@@ -135,30 +145,36 @@ pub type Shared = Rc<RefCell<App>>;
 pub fn start(city: City) -> Result<(), JsValue> {
     let canvas: HtmlCanvasElement = page::find("#world").ok_or("no map on the page")?;
     let app = App {
-        city,
+        city: Shown::new(city),
+        ticker: Ticker::start(),
+        pace: Pace::default(),
         show: Show::rich(),
         painter: Painter::new(canvas.clone())?,
         canvas,
         still: page::window().match_media("(prefers-reduced-motion: reduce)")?,
-        due: 0.0,
         last_frame_ms: now(),
         edits: 0,
         needs_frame: true,
+        mesh: Mesh::default(),
         followed: None,
         is_always_day: storage::is_always_day(),
         colors: storage::colors(),
         sound: Sound::new(storage::volume(), storage::sound_levels()),
         reading: Reading::kept(),
+        bindings: storage::bindings(),
         frames: 0,
         read_at: None,
         readings: 0,
         is_broken: false,
         round: None,
         storage: Storage::default(),
+        has_started_city: false,
         messages: Messages::new(storage::muted_news()),
         results: Results::default(),
         panel: None,
         bond_list: String::new(),
+        newspapers: String::new(),
+        rescue: String::new(),
         tool: &TOOLS[0],
         tool_button: None,
         gesture: None,
@@ -311,6 +327,7 @@ impl App {
         if self.colors == Colors::Clear {
             page::set_value("#layer-colors", storage::CLEAR_COLORS);
         }
+        self.show_binding_hints();
         self.reading.show_choices();
         self.sound.show_choices();
         // Otherwise a menu that stays open replaces the last one with an untouched city.
@@ -339,17 +356,20 @@ impl App {
     }
 
     fn frame(&mut self, time: f64) {
-        let passed = (time - self.last_frame_ms).clamp(0.0, LONGEST_FRAME_MS);
+        let last_frame_ms = time - self.last_frame_ms;
         self.last_frame_ms = time;
         self.play_sounds(time);
         if self.is_broken {
             return;
         }
-        if self.city.speed() > 0.0 && !menu::is_menu_open() {
-            self.due += passed * TICKS_PER_MS * self.city.speed();
-            if self.due >= 1.0 && !self.run_ticks() {
-                return;
-            }
+        let is_running = self.is_running();
+        if is_running {
+            let passed = last_frame_ms.clamp(0.0, LONGEST_FRAME_MS);
+            self.pace.pass(passed, self.city.speed(), self.thread());
+        }
+        self.take_ticks(is_running);
+        if is_running && !self.run_ticks(last_frame_ms) {
+            return;
         }
         self.choose_map();
         self.draw(time);
@@ -363,6 +383,17 @@ impl App {
         self.show_preview(time);
     }
 
+    fn show_receiving_status(&self) {
+        page::write(
+            "[data-receiving-status]",
+            &economy::receiving_status(&self.city),
+        );
+    }
+
+    fn is_running(&self) -> bool {
+        self.city.speed() > 0.0 && !menu::is_menu_open()
+    }
+
     /// Writes what follows from the city alone. Ticks and edits are all that change it, and
     /// there are many frames between them.
     fn read_city(&mut self) {
@@ -373,6 +404,10 @@ impl App {
         self.read_at = now;
         self.readings += 1;
         self.show_hud();
+        if self.panel.as_deref() == Some("economy") {
+            // The clock can cross a receiving boundary between full Economy refreshes.
+            self.show_receiving_status();
+        }
         page::write(r#"[data-debug="traffic"]"#, &alerts::traffic(&self.city));
         page::write("[data-toll-status]", &alerts::tolls(&self.city));
         self.tell_of_goals();
@@ -380,38 +415,120 @@ impl App {
         self.show_undo();
     }
 
-    /// Whether all went well.
-    fn run_ticks(&mut self) -> bool {
-        while self.due >= 1.0 {
-            self.due -= 1.0;
-            if let Err(error) = self.city.step() {
-                web_sys::console::error_1(&format!("A tick failed: {error:?}").into());
-                self.is_broken = true;
-                self.due = 0.0;
-                self.set_speed(0.0);
-                self.say(BROKEN, Mood::Bad);
-                return false;
+    /// Shows what the thread made since the last frame.
+    fn take_ticks(&mut self, is_running: bool) {
+        let Some(ticker) = &mut self.ticker else {
+            return;
+        };
+        let has_job = ticker.has_job();
+        match ticker.take(&mut self.city, is_running) {
+            Ok(None) => {}
+            Ok(Some(Landing::Refused { was_edited })) => {
+                self.pace.refused(was_edited);
+            }
+            Ok(Some(Landing::Played { played })) => {
+                self.pace.landed(played);
+                self.follow_ticks();
+            }
+            Err(error) => {
+                web_sys::console::error_1(&format!("The thread for ticks: {error}").into());
+                self.ticker = None;
+                self.pace.restart();
+                // Otherwise nothing is lost, and the page goes on alone.
+                if has_job {
+                    self.set_speed(0.0);
+                    self.say(THREAD_BROKEN, Mood::Bad);
+                }
             }
         }
-        self.tell_of_crashes();
-        self.follow_works();
+    }
+
+    /// Plays the ticks that are due, or lets the thread do it. Whether all went well.
+    fn run_ticks(&mut self, last_frame_ms: f64) -> bool {
+        let mut has_played = false;
+        loop {
+            match self.pace.next(self.thread(), last_frame_ms) {
+                Turn::Wait => break,
+                Turn::Send(order) => {
+                    let Some(ticker) = &mut self.ticker else {
+                        break;
+                    };
+                    if let Err(error) = ticker.begin(&self.city, order) {
+                        web_sys::console::error_1(&error);
+                        self.ticker = None;
+                    }
+                }
+                Turn::Here => {
+                    if let Err(error) = self.city.step() {
+                        web_sys::console::error_1(&format!("A tick failed: {error:?}").into());
+                        self.is_broken = true;
+                        self.pace.restart();
+                        self.set_speed(0.0);
+                        self.say(BROKEN, Mood::Bad);
+                        return false;
+                    }
+                    has_played = true;
+                }
+            }
+        }
+        if has_played {
+            self.follow_ticks();
+        }
         true
     }
 
-    /// Writes the panels that follow the city, but not with every tick.
+    pub fn thread(&self) -> Thread {
+        self.ticker.as_ref().map_or(Thread::None, Ticker::thread)
+    }
+
+    fn follow_ticks(&mut self) {
+        self.tell_of_crashes();
+        self.follow_works();
+    }
+
+    /// Writes the panel that follows the city, but not with every tick.
     fn show_round(&mut self) {
         let round = Some(self.city.tick / TICKS_PER_ROUND);
         if self.round == round {
             return;
         }
         self.round = round;
-        if self.panel.as_deref() == Some("city") {
-            self.show_street_counts();
-            self.show_mood();
+        self.show_panel();
+    }
+
+    /// Writes what the open panel tells of the city. Closed ones wait until they open: in a
+    /// large city, all of them together take longer than many frames.
+    pub fn show_panel(&mut self) {
+        match self.panel.as_deref() {
+            Some("city") => {
+                self.show_street_counts();
+                self.show_mood();
+            }
+            Some("news") => self.show_newspapers(),
+            Some("transit") => self.show_service(),
+            Some("economy") => {
+                page::write_html("[data-economy-summary]", &economy::html(&self.city));
+                page::set_value(
+                    "[data-receiving-window]",
+                    self.city.economy().receiving_window().code(),
+                );
+                self.show_receiving_status();
+                page::write("[data-appeals]", &appeals::status(&self.city));
+                page::write("[data-firm-trust]", &appeals::trust(&self.city));
+                let can_answer = appeals::can_answer(&self.city);
+                page::set_hidden("[data-appeal-answers]", !can_answer);
+                page::write_html("[data-specialties]", &specialties::html(&self.city));
+                page::write("[data-promoted-status]", &specialties::status(&self.city));
+                page::write("[data-recruiting-status]", &recruiting::status(&self.city));
+                page::write(
+                    "[data-apprentices-status]",
+                    &apprentices::status(&self.city),
+                );
+                page::write_html("[data-clusters]", &clusters::html(&self.city));
+            }
+            Some("housing") => self.show_housing(),
+            _ => {}
         }
-        self.show_service();
-        page::write_html("[data-economy-summary]", &economy::html(&self.city));
-        self.show_housing();
     }
 
     fn draw(&mut self, time: f64) {
@@ -434,11 +551,11 @@ impl App {
             // Homes have a picture of their own.
             overlay: self.view.filter(|it| it.layer() != Layer::Housing),
             colors: self.colors,
-            parcel: self.parcel.as_deref(),
+            parcel: self.parcel.as_deref().zip(self.fabric),
             selected: self.selected,
             path: &self.path,
             speed: self.city.speed(),
-            tick_share: self.due,
+            tick_share: self.pace.share(),
             now_ms: time,
             is_still: self.is_still(),
             screen: Point::new(width, height),
@@ -456,7 +573,9 @@ impl App {
         }
         self.needs_frame = false;
         self.frames += 1;
-        let mut mesh = Mesh::default();
+        // Keeps its room, because the next frame needs about as much.
+        let mut mesh = std::mem::take(&mut self.mesh);
+        mesh.0.clear();
         for part in self.show.frame() {
             mesh.add(part, &self.show.camera);
         }
@@ -465,5 +584,6 @@ impl App {
         let daylight = self.show.daylight();
         self.painter
             .draw(&mesh, camera, daylight, (width, height), density);
+        self.mesh = mesh;
     }
 }

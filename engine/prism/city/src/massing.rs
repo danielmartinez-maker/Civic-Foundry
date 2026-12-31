@@ -13,7 +13,7 @@ use serde::Serialize;
 
 use crate::building_types::Typology;
 use crate::uses::ByUse;
-use crate::zones::ZoneKind;
+use crate::zones::Zoning;
 use crate::zoning_rules::{District, Envelope, Plan, provided_parking};
 
 const EPSILON: f64 = 1e-9;
@@ -61,14 +61,14 @@ impl Drafts {
         &mut self,
         position: usize,
         parcels: &CadastralGraph,
-        zone: ZoneKind,
+        zoning: Zoning,
         typologies: &[&'static Typology],
     ) -> Result<&[Candidate], P2AError> {
         let ids = || typologies.iter().map(|typology| typology.id);
         let known = self.0.get(&position);
         if !known.is_some_and(|it| it.typologies.iter().copied().eq(ids())) {
             let parcel = &parcels.list_parcels()[position];
-            let envelope = Envelope::of(parcel, parcels, District::of(zone))?;
+            let envelope = Envelope::of(parcel, parcels, District::of(zoning))?;
             let draft = Draft {
                 typologies: ids().collect(),
                 candidates: candidates(parcel, &envelope, typologies)?,

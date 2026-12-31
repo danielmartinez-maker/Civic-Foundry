@@ -10,8 +10,9 @@ use super::passengers::{Cohort, Platform, name_order, weight};
 use super::rerouting::StopChange;
 use super::{Transit, modes};
 use crate::coverage::Streets;
-use crate::economy::names::Number;
+use crate::economy::names::{LineNumber, Number, StopNumber, VehicleNumber};
 use crate::network::Network;
+use crate::roads::RoadKind;
 use crate::routes::Route;
 
 const TOLERANCE: f64 = 1e-9;
@@ -19,8 +20,10 @@ const TOLERANCE: f64 = 1e-9;
 const PUNCTUAL: f64 = 5.0;
 /// The longest that one waits to keep its distance to the one ahead.
 const LONGEST_HOLD: f64 = 12.0;
-/// The share of congestion that BRT is stuck in.
-const BRT_CONGESTION: f64 = 0.35;
+/// The share of congestion that BRT and trams are stuck in along a collector, where their own
+/// lanes end at each junction. Arterials have room for lanes of their own all the way, and
+/// local streets for none.
+const PARTLY_FREE: f64 = 0.35;
 const METRO_TICKS_PER_CELL: usize = 5;
 const SHORTEST_METRO_RIDE: usize = 10;
 
@@ -49,7 +52,7 @@ const ARRIVED: Duty = Duty::Stopped {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Vehicle {
-    pub line: Number,
+    pub line: LineNumber,
     pub direction: Direction,
     /// The position of the stop it is at, or comes from.
     pub stop: usize,
@@ -77,7 +80,7 @@ impl Vehicle {
     }
 
     /// Takes those out who get off at a stop.
-    fn leaving_at(&mut self, stop: Number) -> Vec<Cohort> {
+    fn leaving_at(&mut self, stop: StopNumber) -> Vec<Cohort> {
         let leaving = |cohort: &mut Cohort| cohort.leg.alighting == stop;
         self.onboard.extract_if(.., leaving).collect()
     }
@@ -102,13 +105,20 @@ impl Vehicle {
 }
 
 /// How long a street takes a transit vehicle.
-fn travel_ticks(mode: TransitMode, free: f64, cost: f64) -> f64 {
+fn travel_ticks(mode: TransitMode, road: RoadKind, cost: f64) -> f64 {
+    let free = road.free_flow_ticks();
     let ticks = f64::max(free, cost);
-    if mode == TransitMode::Brt {
-        free + (ticks - free) * BRT_CONGESTION
-    } else {
-        ticks
+    let has_lanes = matches!(mode, TransitMode::Brt | TransitMode::Tram);
+    // Nobody gets through a closed street.
+    if !has_lanes || ticks.is_infinite() {
+        return ticks;
     }
+    let stuck = match road {
+        RoadKind::Local => 1.0,
+        RoadKind::Collector => PARTLY_FREE,
+        RoadKind::Arterial => 0.0,
+    };
+    free + (ticks - free) * stuck
 }
 
 /// How long a metro takes from one station to the next.
@@ -117,14 +127,14 @@ fn metro_ticks(from: usize, to: usize, grid: &Grid) -> u64 {
     ticks.max(SHORTEST_METRO_RIDE) as u64
 }
 
-fn distance(a: usize, b: usize, grid: &Grid) -> usize {
+pub(super) fn distance(a: usize, b: usize, grid: &Grid) -> usize {
     let [a, b] = [a, b].map(|cell| (cell % grid.width, cell / grid.width));
     a.0.abs_diff(b.0) + a.1.abs_diff(b.1)
 }
 
 impl Transit {
     /// Sends out what the timetable of a line asks for.
-    pub(super) fn dispatch(&mut self, number: Number, tick: u64) {
+    pub(super) fn dispatch(&mut self, number: LineNumber, tick: u64) {
         let line = self.lines.get_mut(&number).expect("the line is there");
         while tick >= line.ledger.next_dispatch_tick {
             let slot = line.ledger.next_dispatch_tick;
@@ -152,7 +162,7 @@ impl Transit {
                 line.ledger.missed_runs += 1;
                 continue;
             }
-            let vehicle = Number(self.next_vehicle);
+            let vehicle = VehicleNumber::new(self.next_vehicle);
             self.next_vehicle += 1;
             self.fleet.start(unit, vehicle, tick);
             self.vehicles.insert(
@@ -204,7 +214,7 @@ impl Transit {
                     ..
                 }
             );
-            if !is_closed || !self.lines[&vehicle.line].is_running() {
+            if !is_closed || !self.runs(vehicle.line) {
                 continue;
             }
             let vehicle = self.vehicles.remove(&number).expect("it was just there");
@@ -249,7 +259,7 @@ impl Transit {
     }
 
     /// Those who have left a vehicle go on to another line, or have arrived.
-    fn let_off(&mut self, line: Number, leaving: Vec<Cohort>, tick: u64) {
+    fn let_off(&mut self, line: LineNumber, leaving: Vec<Cohort>, tick: u64) {
         let line = self.lines.get_mut(&line).expect("the line is there");
         for cohort in leaving {
             let weight = cohort.weight;
@@ -265,13 +275,13 @@ impl Transit {
         &mut self,
         mut vehicle: Vehicle,
         has_arrived: bool,
-        room: &mut HashMap<Number, f64>,
+        room: &mut HashMap<StopNumber, f64>,
         streets: &Streets,
         tick: u64,
     ) -> Option<Vehicle> {
         vehicle.in_service += 1;
         let line = &self.lines[&vehicle.line];
-        if !line.is_running() {
+        if !self.runs(vehicle.line) {
             self.fail(vehicle, tick);
             return None;
         }
@@ -402,7 +412,7 @@ impl Transit {
 
     /// Takes a vehicle off the road. Its passengers get their money back, and wait
     /// where it is or was last.
-    fn fail(&mut self, vehicle: Vehicle, tick: u64) {
+    pub(super) fn fail(&mut self, vehicle: Vehicle, tick: u64) {
         let Vehicle {
             line: number,
             direction,
@@ -458,7 +468,7 @@ impl Transit {
     /// Lets vehicles and people follow a change of stops.
     pub(super) fn follow_stops(&mut self, change: &StopChange, tick: u64) {
         let mut numbers: Vec<_> = self.vehicles.keys().copied().collect();
-        numbers.sort_by_key(|number| number.0);
+        numbers.sort_by_key(|number| number.get());
         for number in numbers {
             let vehicle = self.vehicles.get_mut(&number).expect("it is still there");
             for cohort in &mut vehicle.onboard {
@@ -491,9 +501,9 @@ impl Vehicle {
             return;
         };
         if let Some(way) = way {
-            let free = streets.network.road_kind(way).free_flow_ticks();
+            let road = streets.network.road_kind(way);
             *progress += 1;
-            if *progress as f64 + TOLERANCE < travel_ticks(mode, free, streets.costs[way]) {
+            if *progress as f64 + TOLERANCE < travel_ticks(mode, road, streets.costs[way]) {
                 return;
             }
             *progress = 0;
@@ -506,7 +516,7 @@ impl Vehicle {
 
     /// Finds its place among other stops. Returns false if the stop it is at is gone.
     fn follow_stops(&mut self, change: &StopChange) -> bool {
-        let position = |stop: Number| change.after.iter().position(|&other| other == stop);
+        let position = |stop: StopNumber| change.after.iter().position(|&other| other == stop);
         let current = change.before[self.stop];
         let here = position(current);
         if matches!(self.duty, Duty::Stopped { .. }) {
@@ -531,12 +541,29 @@ impl Vehicle {
 }
 
 impl Streets<'_> {
-    /// How long a ride from one stop to the next takes, if that is possible.
-    pub(crate) fn ride_ticks(&self, mode: TransitMode, from: usize, to: usize) -> Option<f64> {
+    /// How long rides from one stop to others take, if they are possible.
+    pub(crate) fn ride_ticks(
+        &self,
+        mode: TransitMode,
+        from: usize,
+        to: &[usize],
+    ) -> Vec<Option<f64>> {
         if mode == TransitMode::Metro {
-            return Some(metro_ticks(from, to, &self.grid) as f64);
+            let ticks = to
+                .iter()
+                .map(|&to| metro_ticks(from, to, &self.grid) as f64);
+            return ticks.map(Some).collect();
         }
-        self.quickest(mode, from, to).map(|route| route.cost)
+        let doors: Vec<_> = to.iter().map(|&to| self.doors(to)).collect();
+        let ends = self.network.ends(doors.iter().flatten().copied());
+        let cost = |way| travel_ticks(mode, self.network.road_kind(way), self.costs[way]);
+        let starts = self.doors(from);
+        let costs = self.network.costs_from(&starts, &ends, f64::INFINITY, cost);
+        let least = |doors: Vec<usize>| {
+            let costs = doors.into_iter().filter_map(|door| costs[door]);
+            costs.min_by(f64::total_cmp)
+        };
+        doors.into_iter().map(least).collect()
     }
 
     /// The quickest way for a transit vehicle from any road at one cell to any road
@@ -556,10 +583,7 @@ impl Streets<'_> {
             roads.sort_by_key(|&junction| name(junction));
             roads
         };
-        let cost = |way| {
-            let free = self.network.road_kind(way).free_flow_ticks();
-            travel_ticks(mode, free, self.costs[way])
-        };
+        let cost = |way| travel_ticks(mode, self.network.road_kind(way), self.costs[way]);
         let mut best: Option<Route> = None;
         for start in beside(from) {
             for end in beside(to) {
@@ -577,5 +601,24 @@ impl Streets<'_> {
             }
         }
         best
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trams_and_brt_pass_a_jam_where_they_have_lanes() {
+        let slow = |mode, road: RoadKind| {
+            travel_ticks(mode, road, 100.0) / travel_ticks(mode, road, 0.0) > 1.5
+        };
+        for mode in [TransitMode::Brt, TransitMode::Tram] {
+            assert!(slow(mode, RoadKind::Local));
+            assert!(!slow(mode, RoadKind::Arterial));
+        }
+        assert!(slow(TransitMode::Bus, RoadKind::Arterial));
+        let closed = travel_ticks(TransitMode::Tram, RoadKind::Arterial, f64::INFINITY);
+        assert!(closed.is_infinite());
     }
 }

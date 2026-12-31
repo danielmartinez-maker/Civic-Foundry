@@ -1,0 +1,208 @@
+//! How much the rents of private owners may rise.
+
+use std::collections::BTreeMap;
+
+pub use prism_domain::rent_limit::Rise;
+use prism_domain::rent_limit::{SavedFirstRent, SavedRentLimit};
+use prism_world::drainage::Grid;
+
+use crate::homes::Address;
+
+const TICKS_PER_MONTH: u64 = 50;
+/// Developers count with this much less rent if rents may not rise at all, and with a
+/// point more for each percent that they may.
+const LOST_WITHOUT_RISE: f64 = 0.1;
+
+/// Saved rents that cannot be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidRentLimit;
+
+/// The share by which a rent may rise in a year.
+pub fn yearly(rise: Rise) -> f64 {
+    match rise {
+        Rise::None => 0.0,
+        Rise::TwoPercent => 0.02,
+        Rise::FivePercent => 0.05,
+    }
+}
+
+/// The rents that owners can ask for at most, if the city has a limit.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RentLimit(Option<Limited>);
+
+#[derive(Clone, Debug, PartialEq)]
+struct Limited {
+    rise: Rise,
+    first: BTreeMap<Address, SavedFirstRent>,
+}
+
+impl RentLimit {
+    pub(crate) fn load(
+        saved: Option<SavedRentLimit>,
+        grid: &Grid,
+        now: u64,
+    ) -> Result<Self, InvalidRentLimit> {
+        let Some(saved) = saved else {
+            return Ok(Self(None));
+        };
+        let first = saved.buildings.into_iter().map(|(name, first)| {
+            let is_valid = first.rent.is_finite() && first.rent >= 0.0 && first.from <= now;
+            let address = Address::parse(&name, grid).filter(|_| is_valid);
+            address.map(|it| (it, first)).ok_or(InvalidRentLimit)
+        });
+        Ok(Self(Some(Limited {
+            rise: saved.rise,
+            first: first.collect::<Result<_, _>>()?,
+        })))
+    }
+
+    pub(crate) fn saved(&self) -> Option<SavedRentLimit> {
+        let limited = self.0.as_ref()?;
+        let buildings = limited.first.iter();
+        Some(SavedRentLimit {
+            rise: limited.rise,
+            buildings: buildings
+                .map(|(it, first)| (it.building_id(), *first))
+                .collect(),
+        })
+    }
+
+    pub fn rise(&self) -> Option<Rise> {
+        self.0.as_ref().map(|it| it.rise)
+    }
+
+    /// Limits rents from now on, or no longer. Those of all buildings begin anew.
+    pub(crate) fn choose(&mut self, rise: Option<Rise>) {
+        let first = BTreeMap::new();
+        self.0 = rise.map(|rise| Limited { rise, first });
+    }
+
+    /// Notes what homes cost that had no limit yet, and forgets buildings that are gone.
+    pub(crate) fn follow(&mut self, rents: &BTreeMap<Address, f64>, tick: u64) {
+        let Some(limited) = &mut self.0 else {
+            return;
+        };
+        limited
+            .first
+            .retain(|address, _| rents.contains_key(address));
+        for (address, &rent) in rents {
+            let first = SavedFirstRent { rent, from: tick };
+            limited.first.entry(*address).or_insert(first);
+        }
+    }
+
+    /// The most that a home may cost in a month. None if it can cost anything.
+    pub fn most(&self, address: Address, tick: u64) -> Option<f64> {
+        let limited = self.0.as_ref()?;
+        let first = limited.first.get(&address)?;
+        // Rents change with the round of each month, so all months begin with one.
+        let months = tick / TICKS_PER_MONTH - first.from / TICKS_PER_MONTH;
+        Some(first.rent * (1.0 + yearly(limited.rise) * months as f64 / 12.0))
+    }
+
+    /// The part of the rent of the market that developers count with.
+    pub(crate) fn outlook(&self) -> f64 {
+        self.rise()
+            .map_or(1.0, |rise| 1.0 - LOST_WITHOUT_RISE + yearly(rise))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(cell: usize) -> Address {
+        Address::new(cell, 32)
+    }
+
+    fn rents(rents: &[(usize, f64)]) -> BTreeMap<Address, f64> {
+        rents.iter().map(|&(cell, rent)| (at(cell), rent)).collect()
+    }
+
+    fn limited(rise: Rise) -> RentLimit {
+        let mut limit = RentLimit::default();
+        limit.choose(Some(rise));
+        limit.follow(&rents(&[(3, 1_000.0)]), 130);
+        limit
+    }
+
+    #[test]
+    fn rents_rise_a_little_each_month() {
+        let limit = limited(Rise::FivePercent);
+        for (tick, most) in [
+            (130, 1_000.0),
+            (149, 1_000.0),
+            (700, 1_050.0),
+            (1_300, 1_100.0),
+        ] {
+            let found = limit.most(at(3), tick).unwrap();
+            assert!((found - most).abs() < 1e-9, "{tick}: {found}");
+        }
+        let month = limit.most(at(3), 150).unwrap();
+        assert!(month > 1_004.0 && month < 1_004.5);
+        assert_eq!(limited(Rise::None).most(at(3), 9_000), Some(1_000.0));
+    }
+
+    #[test]
+    fn new_buildings_start_with_what_the_market_pays() {
+        let mut limit = limited(Rise::None);
+        assert_eq!(limit.most(at(4), 200), None);
+        limit.follow(&rents(&[(3, 1_300.0), (4, 1_400.0)]), 200);
+        assert_eq!(limit.most(at(3), 200), Some(1_000.0));
+        assert_eq!(limit.most(at(4), 200), Some(1_400.0));
+        // The first building made way for another one.
+        limit.follow(&rents(&[(4, 1_500.0)]), 250);
+        assert_eq!(limit.most(at(3), 250), None);
+        assert_eq!(limit.most(at(4), 250), Some(1_400.0));
+    }
+
+    #[test]
+    fn owners_ask_for_anything_without_a_limit() {
+        let mut limit = RentLimit::default();
+        limit.follow(&rents(&[(3, 1_000.0)]), 100);
+        assert_eq!(limit.most(at(3), 200), None);
+        assert_eq!((limit.outlook(), limit.saved()), (1.0, None));
+    }
+
+    #[test]
+    fn developers_expect_less_the_less_rents_may_rise() {
+        let outlooks = [Rise::None, Rise::TwoPercent, Rise::FivePercent];
+        let outlooks = outlooks.map(|rise| limited(rise).outlook());
+        for (found, expected) in outlooks.into_iter().zip([0.9, 0.92, 0.95]) {
+            assert!((found - expected).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn saves_keep_the_first_rents_and_impossible_ones_are_refused() {
+        let grid = Grid {
+            width: 32,
+            height: 32,
+        };
+        let limit = limited(Rise::TwoPercent);
+        let saved = limit.saved().unwrap();
+        let load = |saved: SavedRentLimit| RentLimit::load(Some(saved), &grid, 140);
+        assert_eq!(load(saved.clone()), Ok(limit));
+        let change = |name: &str, rent, from| {
+            let mut saved = saved.clone();
+            let first = SavedFirstRent { rent, from };
+            saved.buildings = BTreeMap::from([(name.to_owned(), first)]);
+            load(saved)
+        };
+        let name = "building:lot:3,0";
+        assert!(change(name, 900.0, 140).is_ok());
+        for (name, rent, from) in [
+            (name, -1.0, 100),
+            (name, f64::INFINITY, 100),
+            (name, 900.0, 141),
+            ("building:lot:32,0", 900.0, 100),
+            ("3,0", 900.0, 100),
+        ] {
+            assert_eq!(
+                change(name, rent, from),
+                Err(InvalidRentLimit),
+                "{name} {rent}"
+            );
+        }
+    }
+}

@@ -15,6 +15,10 @@ const BUILDING_COST: f64 = 300.0;
 const COST_PER_PLACE: f64 = 10.0;
 /// For how many it can be.
 pub const PLACES: [u32; 3] = [20, 40, 80];
+/// What the city can ask each student for in a month, in dollars.
+pub const TUITIONS: [u32; 4] = [0, 5, 10, 20];
+/// Nobody comes for so much.
+const TOO_MUCH: f64 = 40.0;
 /// The share of the workers who could take a course and like to.
 const WILLING: f64 = 0.2;
 /// How many times students come until they are done.
@@ -28,7 +32,8 @@ const KNOW_HOW: f64 = 0.5;
 
 pub const COURSES: [Course; 2] = [Course::Trades, Course::Degrees];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Course {
     /// From low to middle skills.
     Trades = 0,
@@ -71,6 +76,10 @@ pub struct InvalidTraining;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NoSuchPlaces;
 
+/// Not one of the fees, or there is no college.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoSuchFee;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct College {
     pub cell: usize,
@@ -78,6 +87,25 @@ pub struct College {
     pub places: u32,
     /// How many came the last time.
     pub students: f64,
+    /// What each of them pays in a month, in dollars.
+    pub tuition: u32,
+}
+
+impl College {
+    /// What fees pay of the upkeep each month. They never bring more than that.
+    pub fn fees(&self) -> f64 {
+        paid(self.tuition, self.students, self.places)
+    }
+
+    /// What is left for the city to pay each month.
+    pub fn cost(&self) -> f64 {
+        upkeep(self.places) - self.fees()
+    }
+}
+
+/// What so many students pay of the upkeep of so many places.
+pub(crate) fn paid(tuition: u32, students: f64, places: u32) -> f64 {
+    (f64::from(tuition) * students).min(upkeep(places))
 }
 
 /// What a college with so many places costs each month.
@@ -90,12 +118,17 @@ pub(crate) fn know_how(share: f64) -> f64 {
     1.0 + KNOW_HOW * clamp01(share)
 }
 
-/// The college, if there is one, and all who learned there and still work.
+/// The college, if there is one, and all who learned there or in firms, or came with
+/// skills, and still work.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Training {
     college: Option<College>,
     /// By course.
     graduates: [f64; 2],
+    /// Whether the city helps people with skills to move here.
+    recruits: bool,
+    /// Whether the city pays firms that take apprentices.
+    apprentices: bool,
 }
 
 impl Training {
@@ -117,7 +150,8 @@ impl Training {
                 .filter(|&cell| !is_taken(cell))
                 .ok_or(InvalidTraining)?;
             let has_room = (0.0..=f64::from(it.places)).contains(&it.students);
-            if !PLACES.contains(&it.places) || !has_room {
+            let is_fee = TUITIONS.contains(&it.tuition);
+            if !PLACES.contains(&it.places) || !has_room || !is_fee {
                 return Err(InvalidTraining);
             }
             Ok(College {
@@ -125,6 +159,7 @@ impl Training {
                 course: it.course.into(),
                 places: it.places,
                 students: it.students,
+                tuition: it.tuition,
             })
         });
         let is_count = |count: &f64| (0.0..=MOST_GRADUATES).contains(count);
@@ -134,10 +169,12 @@ impl Training {
         Ok(Self {
             college: college.transpose()?,
             graduates: saved.graduates,
+            recruits: saved.recruits,
+            apprentices: saved.apprentices,
         })
     }
 
-    /// `None` if there never was a college.
+    /// `None` if there never was a college and nobody has more skills in another way.
     pub(crate) fn saved(&self, width: usize) -> Option<SavedTraining> {
         let college = self.college.map(|it| SavedCollege {
             x: (it.cell % width) as f64,
@@ -145,15 +182,41 @@ impl Training {
             course: it.course.into(),
             places: it.places,
             students: it.students,
+            tuition: it.tuition,
         });
         (*self != Self::default()).then_some(SavedTraining {
             college,
             graduates: self.graduates,
+            recruits: self.recruits,
+            apprentices: self.apprentices,
         })
     }
 
     pub fn college(&self) -> Option<&College> {
         self.college.as_ref()
+    }
+
+    pub(crate) fn is_recruiting(&self) -> bool {
+        self.recruits
+    }
+
+    pub(crate) fn recruit(&mut self, recruits: bool) {
+        self.recruits = recruits;
+    }
+
+    pub(crate) fn has_apprentices(&self) -> bool {
+        self.apprentices
+    }
+
+    pub(crate) fn pay_for_apprentices(&mut self, are_paid: bool) {
+        self.apprentices = are_paid;
+    }
+
+    /// So many more people know now what each course teaches.
+    pub(crate) fn welcome(&mut self, came: [f64; 2]) {
+        for (count, came) in self.graduates.iter_mut().zip(came) {
+            *count += came;
+        }
     }
 
     /// By course.
@@ -167,6 +230,7 @@ impl Training {
             course: Course::Trades,
             places: PLACES[0],
             students: 0.0,
+            tuition: 0,
         });
     }
 
@@ -186,13 +250,23 @@ impl Training {
         Ok(())
     }
 
+    pub(crate) fn set_tuition(&mut self, dollars: u32) -> Result<(), NoSuchFee> {
+        let college = self.college.as_mut().ok_or(NoSuchFee)?;
+        if !TUITIONS.contains(&dollars) {
+            return Err(NoSuchFee);
+        }
+        college.tuition = dollars;
+        Ok(())
+    }
+
     /// How large the share of the workers with the skill that a course needs is who like to
-    /// take it. `workers` is how many have that skill. Those who learned do not come again.
-    pub(crate) fn willing(&self, course: Course, workers: f64) -> f64 {
+    /// take it for this fee. `workers` is how many have that skill. Those who learned do not come again.
+    pub(crate) fn willing(&self, course: Course, workers: f64, tuition: u32) -> f64 {
         if workers <= 0.0 {
             return 0.0;
         }
-        WILLING * clamp01(1.0 - self.graduates[course as usize] / workers)
+        let ready = clamp01(1.0 - f64::from(tuition) / TOO_MUCH);
+        WILLING * ready * clamp01(1.0 - self.graduates[course as usize] / workers)
     }
 
     /// A round passes, in which so many students came. `workers` is how many have the skill
@@ -273,13 +347,13 @@ mod tests {
     fn fewer_want_to_learn_what_most_have_learned() {
         let mut training = Training::default();
         training.open(0);
-        assert_eq!(training.willing(Course::Trades, 30.0), 0.2);
+        assert_eq!(training.willing(Course::Trades, 30.0, 0), 0.2);
         training.teach(20.0, [30.0; 2]);
         training.teach(20.0, [30.0; 2]);
         training.teach(7.0, [15.0; 2]);
-        assert_eq!(training.willing(Course::Trades, 30.0), 0.1);
-        assert_eq!(training.willing(Course::Trades, 15.0), 0.0);
-        assert_eq!(training.willing(Course::Degrees, 0.0), 0.0);
+        assert_eq!(training.willing(Course::Trades, 30.0, 0), 0.1);
+        assert_eq!(training.willing(Course::Trades, 15.0, 0), 0.0);
+        assert_eq!(training.willing(Course::Degrees, 0.0, 0), 0.0);
     }
 
     #[test]
@@ -304,7 +378,9 @@ mod tests {
             "{students} of {expected}"
         );
         assert!(close(city.training().graduates()[0], students / 3.0));
-        assert_eq!(city.travel_report(), other.travel_report());
+        // They may fill buses, but reports about residents do not count them.
+        let ways = |city: &City| city.travel_report().of_residents();
+        assert_eq!(ways(&city), ways(&other));
         assert!(
             city.street_journeys()
                 .iter()
@@ -340,7 +416,8 @@ mod tests {
         other.training = Training::default();
         let made = |city: &mut City| {
             let before = city.economy().report(city.tick).industrial_output;
-            run_to(city, 1300);
+            // It takes a while until there are many of them.
+            run_to(city, 3000);
             city.economy().report(city.tick).industrial_output - before
         };
         let (with, without) = (made(&mut city), made(&mut other));
@@ -381,6 +458,46 @@ mod tests {
         let refused = city.place_college(x, y);
         assert_eq!(refused, Err(PlaceRefusal::InsufficientFunds));
         assert_eq!(json(&city), poor);
+    }
+
+    #[test]
+    fn a_fee_keeps_some_away_and_pays_for_a_part_of_the_college() {
+        let (mut city, cell) = city();
+        assert_eq!(city.set_tuition(7), Err(NoSuchFee));
+        let free = city.tuition_forecast(0).unwrap();
+        assert_eq!(free.saved, 0.0);
+        let dear = city.tuition_forecast(20).unwrap();
+        assert!(dear.students <= free.students && dear.saved > 0.0);
+        let willing = |city: &City| city.student_forecast(Course::Trades, u32::MAX).unwrap();
+        let before = willing(&city);
+        assert_eq!(city.set_tuition(20), Ok(()));
+        assert!(close(willing(&city), before / 2.0));
+        run_to(&mut city, 250);
+        let college = *city.training().college().unwrap();
+        assert!(college.students > 0.0);
+        let cost = upkeep(20) - 20.0 * college.students;
+        assert!(close(college.cost(), cost));
+        let loaded = City::load(&json(&city)).ok().unwrap();
+        assert_eq!(loaded.training(), city.training());
+        let mut save = serde_json::to_value(city.saved()).unwrap();
+        save["training"]["college"]["tuition"] = 7.into();
+        let refused = City::load(&serde_json::to_vec(&save).unwrap());
+        assert_eq!(refused.err(), Some(CityError::Training));
+        city.tear_down(cell).unwrap();
+        assert_eq!(city.set_tuition(0), Err(NoSuchFee));
+        assert_eq!(city.tuition_forecast(0), None);
+    }
+
+    #[test]
+    fn fees_never_bring_more_than_the_college_costs() {
+        let college = College {
+            cell: 0,
+            course: Course::Trades,
+            places: 80,
+            students: 80.0,
+            tuition: 20,
+        };
+        assert_eq!(college.cost(), 0.0);
     }
 
     #[test]

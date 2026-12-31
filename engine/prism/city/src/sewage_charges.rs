@@ -5,6 +5,8 @@
 
 use prism_domain::sewage_charges::SavedSewageCharges;
 
+use crate::tariffs::FirmShare;
+
 /// At this price, sewage charges are still accepted as covering treatment.
 pub const FAIR_PRICE: f64 = 0.25;
 pub const MOST_PRICE: f64 = 1.0;
@@ -21,11 +23,12 @@ pub struct InvalidSewagePrice;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidSewageCharges;
 
-/// One price for the whole city, and the money that the treasury has not got yet.
+/// One price for all homes and one for all firms, and the money that the treasury has not got yet.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SewageCharges {
     price: f64,
     collected: f64,
+    firm_share: FirmShare,
 }
 
 /// What a building pays if every reading is like the last.
@@ -40,7 +43,12 @@ pub struct SewageBill {
 impl SewageCharges {
     pub(crate) fn load(saved: Option<SavedSewageCharges>) -> Result<Self, InvalidSewageCharges> {
         let mut charges = Self::default();
-        let Some(SavedSewageCharges { price, collected }) = saved else {
+        let Some(SavedSewageCharges {
+            price,
+            collected,
+            firm_share,
+        }) = saved
+        else {
             return Ok(charges);
         };
         charges.set_price(price).map_err(|_| InvalidSewageCharges)?;
@@ -48,18 +56,37 @@ impl SewageCharges {
             return Err(InvalidSewageCharges);
         }
         charges.collected = collected;
+        let firm_share = FirmShare::load(firm_share);
+        charges.firm_share = firm_share.map_err(|_| InvalidSewageCharges)?;
         Ok(charges)
     }
 
     /// Nothing if sewage is free and all is handed over.
     pub(crate) fn saved(&self) -> Option<SavedSewageCharges> {
-        let Self { price, collected } = *self;
-        (*self != Self::default()).then_some(SavedSewageCharges { price, collected })
+        let Self {
+            price,
+            collected,
+            firm_share,
+        } = *self;
+        (*self != Self::default()).then_some(SavedSewageCharges {
+            price,
+            collected,
+            firm_share: firm_share.saved(),
+        })
     }
 
     /// For each unit of sewage that a plant collected.
     pub fn price(&self) -> f64 {
         self.price
+    }
+
+    /// What firms pay for each dollar that homes pay.
+    pub fn firm_share(&self) -> FirmShare {
+        self.firm_share
+    }
+
+    pub(crate) fn set_firm_share(&mut self, share: FirmShare) {
+        self.firm_share = share;
     }
 
     /// What was paid since the treasury last got it.
@@ -118,9 +145,7 @@ mod tests {
 
     /// Cents that households have, less what they owe.
     fn wealth(city: &City) -> f64 {
-        let saved = city.households().saved();
-        let cohorts = saved.cohorts.iter();
-        cohorts.fold(0.0, |sum, it| sum + it.households * (it.savings - it.debt))
+        city.households().wealth() as f64
     }
 
     #[test]
@@ -137,8 +162,13 @@ mod tests {
 
     #[test]
     fn saves_only_have_charges_that_can_be() {
-        let load =
-            |price, collected| SewageCharges::load(Some(SavedSewageCharges { price, collected }));
+        let load = |price, collected| {
+            SewageCharges::load(Some(SavedSewageCharges {
+                price,
+                collected,
+                firm_share: None,
+            }))
+        };
         let charges = load(0.25, 4.5).unwrap();
         assert_eq!(SewageCharges::load(charges.saved()), Ok(charges));
         assert_eq!(SewageCharges::load(None), Ok(SewageCharges::default()));

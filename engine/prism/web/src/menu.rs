@@ -1,9 +1,7 @@
 //! The menu, the first lessons and the guides beside the panels.
 
-use prism_city::economy::names::Number;
+use prism_city::economy::names::LineNumber;
 use prism_domain::transit::TransitMode;
-use prism_game::keys;
-use prism_game::panels::escape;
 use wasm_bindgen::JsCast;
 use web_sys::{
     Element, HtmlButtonElement, HtmlDetailsElement, HtmlDialogElement, HtmlElement,
@@ -57,7 +55,7 @@ const LESSONS: [Lesson; 6] = [
     Lesson {
         goal: "play",
         title: "Let the city grow",
-        text: "Start time at 1×. Watch Citizens and Treasury. If homes stay empty, inspect the site for access and utility problems. Space toggles pause with the map focused.",
+        text: "Start time at 1×. Watch Citizens and Treasury. If homes stay empty, inspect the site for access and utility problems. The pause button stops time again.",
         button: "Play at 1×",
     },
     Lesson {
@@ -113,25 +111,6 @@ fn close_menu() {
 
 pub fn is_menu_open() -> bool {
     page::find::<HtmlDialogElement>(MENU).is_some_and(|it| it.open())
-}
-
-/// Writes all keys into their window, once.
-fn write_keys() -> Option<HtmlDialogElement> {
-    let window = page::find::<HtmlDialogElement>("#keys")?;
-    let list = page::find::<Element>("[data-keys]")?;
-    if list.child_element_count() == 0 {
-        let mut html = String::new();
-        for section in keys::list() {
-            html += &format!("<section><h3>{}</h3><dl>", escape(section.title));
-            for (key, does) in section.keys {
-                let (key, does) = (escape(&key), escape(does));
-                html += &format!("<div><dt><kbd>{key}</kbd></dt><dd>{does}</dd></div>");
-            }
-            html += "</dl></section>";
-        }
-        list.set_inner_html(&html);
-    }
-    Some(window)
 }
 
 fn focus_map() {
@@ -192,9 +171,24 @@ impl App {
         });
     }
 
+    /// The starter is only a preview until the player starts or loads a city.
+    pub fn is_choosing_city(&self) -> bool {
+        !self.has_started_city
+    }
+
+    /// Playing or dismissing the startup chooser is an explicit choice of the starter.
+    pub fn start_preview_city(&mut self) {
+        if !self.has_started_city {
+            self.storage.forget_loads();
+            self.reset_slots();
+            self.has_started_city = true;
+        }
+    }
+
     /// Shows what all keys do. Esc closes it, too.
     pub fn show_keys(&self) {
-        if let Some(window) = write_keys() {
+        self.write_bindings();
+        if let Some(window) = page::find::<HtmlDialogElement>("#keys") {
             // Fails if it is open already.
             let _ = window.show_modal();
         }
@@ -205,6 +199,8 @@ impl App {
         match name {
             "menu" => self.open_menu(false),
             "keys" => self.show_keys(),
+            "apply-binding" => self.apply_binding(false),
+            "reset-bindings" => self.apply_binding(true),
             "close-keys" => {
                 if let Some(window) = page::find::<HtmlDialogElement>("#keys") {
                     window.close();
@@ -231,6 +227,7 @@ impl App {
                 }
             }
             "tutorial" => {
+                self.start_preview_city();
                 close_menu();
                 self.hide_coach();
                 self.open_panel(None);
@@ -259,6 +256,7 @@ impl App {
                 }
             }
             "play" => {
+                self.start_preview_city();
                 close_menu();
                 focus_map();
             }
@@ -502,7 +500,7 @@ impl App {
             );
         }
         let lines = self.city.transit().lines();
-        let line = chosen_line().and_then(|it: Number| lines.get(&it));
+        let line = chosen_line().and_then(|it: LineNumber| lines.get(&it));
         let Some(line) = line.filter(|it| it.mode == TransitMode::Bus) else {
             return new(
                 "Choose a bus line",

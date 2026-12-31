@@ -5,27 +5,58 @@ use prism_world::js_math::clamp01;
 
 use crate::economy::firms::{Firm, Trade};
 
+/// The goods of every city. Mods can add others.
 pub const COMMODITIES: [Commodity; 3] = [
     Commodity::IndustrialInputs,
     Commodity::ManufacturedGoods,
     Commodity::ConsumerGoods,
 ];
 
+/// The number of goods that a city can have.
+pub const GOODS: usize = Commodity::ALL.len();
+/// A number for each good.
+pub type ByGood = [f64; GOODS];
+
 /// Enough for wages, rent and taxes, also in shops that lack some workers.
 const SHOP_MARKUP: f64 = 1.75;
 
-/// What a unit usually costs.
-pub fn price(commodity: Commodity) -> f64 {
-    match commodity {
-        Commodity::IndustrialInputs => 8.0,
-        Commodity::ManufacturedGoods => 16.0,
-        Commodity::ConsumerGoods => 24.0,
-    }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Good {
+    pub id: &'static str,
+    pub name: &'static str,
+    /// What a unit usually costs.
+    pub price: f64,
 }
 
-/// What shops ask for a unit. They live from what is above the price that they pay.
-pub fn shop_price(commodity: Commodity) -> f64 {
-    price(commodity) * SHOP_MARKUP
+/// What goods there are, by commodity.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Goods(pub(crate) [Option<Good>; GOODS]);
+
+impl Goods {
+    pub fn get(&self, commodity: Commodity) -> Option<&Good> {
+        self.0[commodity as usize].as_ref()
+    }
+
+    /// What a unit usually costs.
+    pub fn price(&self, commodity: Commodity) -> f64 {
+        self.get(commodity).map_or(0.0, |it| it.price)
+    }
+
+    /// What shops ask for a unit. They live from what is above the price that they pay.
+    pub fn shop_price(&self, commodity: Commodity) -> f64 {
+        self.price(commodity) * SHOP_MARKUP
+    }
+
+    pub fn find(&self, id: &str) -> Option<Commodity> {
+        let mut all = Commodity::ALL.into_iter();
+        all.find(|&it| self.get(it).is_some_and(|good| good.id == id))
+    }
+
+    /// Those that there are, in order.
+    pub fn list(&self) -> impl Iterator<Item = (Commodity, &Good)> {
+        let all = Commodity::ALL.into_iter();
+        all.filter_map(|it| Some((it, self.get(it)?)))
+    }
 }
 
 /// What a firm holds before it opens.
@@ -39,7 +70,7 @@ const BLANK: Stock = Stock {
 
 /// By commodity.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Stocks(pub [Option<Stock>; 3]);
+pub struct Stocks(pub [Option<Stock>; GOODS]);
 
 impl Stocks {
     pub fn get(&self, commodity: Commodity) -> Stock {
@@ -63,7 +94,8 @@ impl Stocks {
     /// Prepares for business. Older saves can have blank stocks of firms that opened
     /// later.
     pub fn prepare(&mut self, trade: &Trade) {
-        for commodity in COMMODITIES {
+        let all = Commodity::ALL.into_iter();
+        for commodity in all.filter(|&it| COMMODITIES.contains(&it) || trade.deals_in(it)) {
             let stock = self.at(commodity);
             let is_blank = stock.target_stock == BLANK.target_stock
                 && stock.storage_capacity == BLANK.storage_capacity;
@@ -77,7 +109,7 @@ impl Stocks {
     /// Share of the wanted goods that is missing.
     pub fn shortage(&self) -> f64 {
         let (mut target, mut missing) = (0.0, 0.0);
-        for commodity in COMMODITIES {
+        for commodity in Commodity::ALL {
             let stock = self.get(commodity);
             target += stock.target_stock;
             missing += f64::max(0.0, stock.target_stock - stock.on_hand);
@@ -87,13 +119,14 @@ impl Stocks {
 
     /// What the goods cost those who hold them. Work adds no value until they are sold.
     pub fn cost(&self, trade: &Trade) -> f64 {
-        let units = COMMODITIES.map(|commodity| f64::max(0.0, self.get(commodity).on_hand));
-        units.iter().sum::<f64>() * price(trade.consumes.commodity)
+        let units = Commodity::ALL.map(|commodity| f64::max(0.0, self.get(commodity).on_hand));
+        units.iter().sum::<f64>() * trade.goods.price(trade.consumes.commodity)
     }
 
-    pub fn value(&self) -> f64 {
-        let values = COMMODITIES
-            .map(|commodity| f64::max(0.0, self.get(commodity).on_hand) * price(commodity));
+    pub fn value(&self, trade: &Trade) -> f64 {
+        let values = Commodity::ALL.map(|commodity| {
+            f64::max(0.0, self.get(commodity).on_hand) * trade.goods.price(commodity)
+        });
         values.iter().fold(0.0, |sum, value| sum + value)
     }
 }
@@ -105,6 +138,8 @@ pub struct Output {
     pub units: f64,
     /// Units that could have been, with enough goods.
     pub missed: f64,
+    /// What customers pay for work, not for goods.
+    pub fees: f64,
 }
 
 /// What a cycle of work depends on, besides the firm.
@@ -118,6 +153,9 @@ pub struct Conditions {
     /// How much more workers get done because of what they learned, from 1. They cannot do
     /// more than a full staff.
     pub know_how: f64,
+    /// How much more the firm makes because of others of its trade nearby, of what the
+    /// city is known for and of research, from 1.
+    pub cluster: f64,
 }
 
 impl Firm {
@@ -167,7 +205,7 @@ impl Firm {
             clamp01(conditions.service_ratio),
         );
         let size = f64::from(self.job_capacity) / f64::from(trade.jobs);
-        let cycles = self.productivity * size;
+        let cycles = self.productivity * size * conditions.cluster;
         let input = trade.consumes;
         let Some(output) = trade.produces else {
             let wanted = input.units * cycles * viability * f64::max(0.0, conditions.local_demand);
@@ -177,6 +215,7 @@ impl Firm {
             return Output {
                 units: sold,
                 missed: f64::max(0.0, wanted - sold),
+                fees: trade.fees * f64::from(self.job_capacity) * viability * conditions.cluster,
             };
         };
         if viability <= 0.0 {
@@ -202,6 +241,7 @@ impl Firm {
         Output {
             units: made,
             missed: f64::max(0.0, wanted - supplied) * output.units,
+            fees: 0.0,
         }
     }
 }
@@ -209,10 +249,11 @@ impl Firm {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::economy::names::Number;
+    use crate::economy::names::FirmNumber;
     use prism_domain::economy::FirmStatus;
 
     const GOOD: Conditions = Conditions {
+        cluster: 1.0,
         utility_ratio: 1.0,
         service_ratio: 1.0,
         attendance: 1.0,
@@ -221,7 +262,7 @@ mod tests {
     };
 
     fn firm(kind: FirmKind) -> Firm {
-        let firm = Firm::forming(Number(1), 0, kind, 0);
+        let firm = Firm::forming(FirmNumber::new(1), 0, kind, 0);
         Firm {
             status: FirmStatus::Operating,
             filled_jobs: firm.job_capacity,
@@ -245,6 +286,31 @@ mod tests {
     }
 
     #[test]
+    fn offices_live_from_work_and_not_from_goods() {
+        let mut office = firm(FirmKind::Office);
+        let full = office.work(&GOOD);
+        assert_eq!((full.units, full.missed), (0.0, 0.0));
+        assert!(full.fees > 0.0);
+        office.filled_jobs /= 2;
+        assert_eq!(office.work(&GOOD).fees, full.fees / 2.0);
+        assert_eq!(firm(FirmKind::RetailLocal).work(&GOOD).fees, 0.0);
+    }
+
+    #[test]
+    fn a_firm_in_a_cluster_makes_more_of_more_goods() {
+        let worked = |cluster| {
+            let mut factory = firm(FirmKind::LightManufacturing);
+            factory.stocks.put(Commodity::IndustrialInputs, 20.0);
+            let made = factory.work(&Conditions { cluster, ..GOOD }).units;
+            let left = factory.stocks.get(Commodity::IndustrialInputs).on_hand;
+            (made, 20.0 - left)
+        };
+        let (made, used) = worked(1.0);
+        let (more, needed) = worked(1.5);
+        assert_eq!((more, needed), (1.5 * made, 1.5 * used));
+    }
+
+    #[test]
     fn goods_change_but_do_not_appear() {
         let mut firm = firm(FirmKind::WholesaleLogistics);
         firm.stocks.prepare(firm.trade());
@@ -252,7 +318,8 @@ mod tests {
             firm.work(&GOOD),
             Output {
                 units: 0.0,
-                missed: 2.0
+                missed: 2.0,
+                fees: 0.0,
             }
         );
         firm.stocks.put(Commodity::ManufacturedGoods, 1.5);
@@ -260,7 +327,8 @@ mod tests {
             firm.work(&GOOD),
             Output {
                 units: 1.5,
-                missed: 0.5
+                missed: 0.5,
+                fees: 0.0,
             }
         );
         assert_eq!(firm.stocks.get(Commodity::ManufacturedGoods).on_hand, 0.0);
@@ -285,7 +353,7 @@ mod tests {
         assert_eq!(firm.stocks.cost(firm.trade()), 160.0);
         assert_eq!(firm.work(&GOOD).units, 2.0);
         assert_eq!(firm.stocks.cost(firm.trade()), 160.0);
-        assert!(firm.stocks.value() > 160.0);
+        assert!(firm.stocks.value(firm.trade()) > 160.0);
         firm.stocks.take(Commodity::ConsumerGoods, 2.0);
         assert_eq!(firm.stocks.cost(firm.trade()), 128.0);
     }

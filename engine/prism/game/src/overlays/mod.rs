@@ -7,7 +7,8 @@ mod traffic;
 mod transit;
 
 use prism_city::city::City;
-use prism_city::economy::names::Number;
+use prism_city::economy::names::LineNumber;
+use prism_city::nearness::Nearness;
 use prism_domain::js_math::round;
 use prism_world::js_math::clamp01;
 
@@ -29,7 +30,7 @@ pub enum View {
 }
 
 /// All views and what the page calls them within their kind. The position is the code.
-const VIEWS: [(&str, View); 39] = [
+const VIEWS: [(&str, View); 53] = [
     ("congestion", View::Traffic(TrafficView::Congestion)),
     ("speed", View::Traffic(TrafficView::Speed)),
     ("volume", View::Traffic(TrafficView::Volume)),
@@ -77,7 +78,21 @@ const VIEWS: [(&str, View); 39] = [
     ("approval", View::Housing(HousingView::Approval)),
     ("heat", View::Service(ServiceView::Heat)),
     ("flu", View::Service(ServiceView::Flu)),
+    ("illness", View::Service(ServiceView::Illness)),
     ("floods", View::Service(ServiceView::Floods)),
+    ("earthquakes", View::Service(ServiceView::Earthquakes)),
+    ("condition", View::Service(ServiceView::Condition)),
+    ("air", View::Service(ServiceView::Air)),
+    ("poverty", View::Housing(HousingView::Poverty)),
+    ("stress", View::Housing(HousingView::Stress)),
+    ("names", View::Housing(HousingView::Names)),
+    ("clusters", View::Economy(EconomyView::Clusters)),
+    ("jobs-nearby", View::Housing(HousingView::JobsNearby)),
+    ("people-nearby", View::Economy(EconomyView::PeopleNearby)),
+    ("power-lines", View::Service(ServiceView::PowerLines)),
+    ("water-pipes", View::Service(ServiceView::WaterPipes)),
+    ("heating", View::Service(ServiceView::Heating)),
+    ("dirty-ground", View::Service(ServiceView::DirtyGround)),
 ];
 
 /// What the player chooses a view from.
@@ -91,6 +106,28 @@ pub enum Layer {
 }
 
 impl View {
+    /// Whether the legend contains a value which changes with the city.
+    pub fn has_live_legend(self) -> bool {
+        matches!(
+            self,
+            Self::Service(
+                ServiceView::Landfills
+                    | ServiceView::Parks
+                    | ServiceView::Heat
+                    | ServiceView::Flu
+                    | ServiceView::PowerLines
+                    | ServiceView::WaterPipes
+                    | ServiceView::Heating
+            ) | Self::Housing(HousingView::Approval)
+                | Self::Transit(
+                    TransitView::Wait
+                        | TransitView::Ridership
+                        | TransitView::ModeShare
+                        | TransitView::Accessibility
+                )
+        )
+    }
+
     pub fn layer(self) -> Layer {
         match self {
             Self::Traffic(_) => Layer::Traffic,
@@ -120,7 +157,7 @@ pub enum Place {
     Street([usize; 2]),
     /// Along road cells. Empty for trucks that are where they are going.
     Route(Vec<usize>),
-    Line(Number),
+    Line(LineNumber),
     /// A stop and the road cells beside it.
     Stop(usize, Vec<usize>),
 }
@@ -179,7 +216,7 @@ impl Overlay {
                 Place::Cell(cell) => at(*cell),
                 Place::Street(ends) => all(ends),
                 Place::Route(cells) => all(cells),
-                Place::Line(line) => format!("transit-line:{}", line.0),
+                Place::Line(line) => line.to_string(),
                 Place::Stop(stop, roads) => format!("{} / {}", at(*stop), all(roads)),
             };
             let value = plain(*value);
@@ -187,6 +224,15 @@ impl Overlay {
         }
         text
     }
+}
+
+/// A mark for each lot of which this is known.
+fn nearby(city: &City, share: fn(&Nearness, usize) -> Option<f64>) -> Vec<Mark> {
+    let lots = city.lots().iter();
+    let known = lots.filter_map(|lot| Some((lot.cell, share(city.nearness(), lot.cell)?)));
+    known
+        .map(|(cell, share)| Mark::share(cell, share))
+        .collect()
 }
 
 /// From 0 to 1, and 0 if it is unknown.
@@ -200,4 +246,50 @@ fn known_share(share: f64) -> f64 {
 
 fn percent(share: f64) -> String {
     plain(round(share * 100.0)) + "%"
+}
+
+#[cfg(test)]
+mod legend_tests {
+    use super::*;
+
+    #[test]
+    fn wait_legend_changes_on_ordinary_ticks_and_requests_refresh() {
+        let town = include_str!("../../tests/saves/towns.jsonl")
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("JSON"))
+            .find(|town| town["name"] == "transit 1")
+            .expect("transit fixture");
+        let mut city = City::load(town["save"].to_string().as_bytes()).expect("city");
+        let wait = View::Transit(TransitView::Wait);
+        let legend = Overlay::of(&city, wait).legend;
+        assert!(legend.contains("188 ticks"), "{legend}");
+        for _ in 0..30 {
+            city.step().expect("tick");
+        }
+        let legend = Overlay::of(&city, wait).legend;
+        assert!(legend.contains("109 ticks"), "{legend}");
+        for view in [
+            TransitView::Wait,
+            TransitView::Ridership,
+            TransitView::ModeShare,
+            TransitView::Accessibility,
+        ] {
+            assert!(
+                View::Transit(view).has_live_legend(),
+                "{view:?} should refresh"
+            );
+        }
+        for view in [
+            TransitView::Plain,
+            TransitView::Routes,
+            TransitView::Access,
+            TransitView::Crowding,
+            TransitView::Reliability,
+        ] {
+            assert!(
+                !View::Transit(view).has_live_legend(),
+                "{view:?} has a static legend"
+            );
+        }
+    }
 }

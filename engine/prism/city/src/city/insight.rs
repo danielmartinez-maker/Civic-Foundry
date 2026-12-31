@@ -1,6 +1,6 @@
 //! What players can find out about a building. Nothing here changes the city.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use prism_domain::buildings::{Building, BuildingStatus, LotBuildingStatus};
 use prism_domain::cadastre::geometry::point_in_ring;
@@ -16,7 +16,7 @@ use crate::building_types::Definition;
 use crate::calls::CallKind;
 use crate::coverage::Access;
 use crate::developers::{Award, Bid};
-use crate::economy::names::Number;
+use crate::economy::names::StopNumber;
 use crate::homes::Address;
 use crate::lots::{CELL_METERS, lot_cell, lot_id, parse_cell};
 use crate::network::{BICYCLE, TurnKind};
@@ -34,7 +34,7 @@ use crate::service_reports::{
 use crate::travel::TransitMap;
 use crate::travel::journeys::{Journey, Transfer, is_gentle};
 use crate::utilities::{Utility, UtilityKind};
-use crate::zones::ZoneKind;
+use crate::zones::Zoning;
 use crate::zoning_rules::District;
 
 /// Streets whose middle is at most this far away can be heard, in cells.
@@ -44,6 +44,19 @@ const LOUDEST_VEHICLES: f64 = 10_000.0;
 const FULL_SPEED: f64 = 4.0;
 /// So many vehicles nearby are half as loud as can be.
 const HALF_LOUD: f64 = 8.0;
+/// Loudness is added up in parts as small as this of one vehicle.
+const LOUDNESS_STEPS: f64 = 1e9;
+
+/// Whole numbers, as the order of streets can differ in a loaded city, and it would matter for
+/// sums of others.
+fn in_steps(loudness: f64) -> i64 {
+    (loudness * LOUDNESS_STEPS).round() as i64
+}
+
+fn noise_index(steps: i64) -> f64 {
+    let loudness = steps as f64 / LOUDNESS_STEPS;
+    100.0 * loudness / (loudness + HALF_LOUD)
+}
 
 /// Streets have half the length of the land beside them.
 const CYCLING_METERS: f64 = 10.0;
@@ -104,7 +117,7 @@ impl City {
     pub fn fire_risk_at(&self, cell: usize) -> Option<FireRisk> {
         let unresolved = self.field_services.emergencies.unresolved();
         let fire = |cell: usize| unresolved.get(&cell).map_or(0.0, |it| it.fire);
-        let risks = self.fire_risks(self.population, self.tick, fire);
+        let risks = self.fire_risks(self.tick, fire);
         let risk = risks.into_iter().find(|(at, _)| *at == cell);
         risk.map(|(_, risk)| risk)
     }
@@ -130,39 +143,75 @@ impl City {
     /// `None` if there are no streets around.
     pub fn noise_at(&self, cell: usize) -> Option<Noise> {
         let width = self.world.terrain().grid.width;
-        let place = |cell: usize| ((cell % width) as f64, (cell / width) as f64);
-        let (x, y) = place(cell);
-        let streets = self.traffic.streets().iter().enumerate();
-        let near = streets.filter_map(|(way, traffic)| {
-            let ends = self.network.ends_of(way);
-            let [(west, north), (east, south)] = ends.map(place);
-            let (across, down) = ((west + east) / 2.0 - x, (north + south) / 2.0 - y);
-            let distance = across * across + down * down;
-            let loudness = f64::min(LOUDEST_VEHICLES, traffic.weighted_vehicles)
-                * (0.5 + clamp01(traffic.cells_per_second / FULL_SPEED))
-                * (1.0 / (1.0 + distance));
-            (distance <= HEARING_CELLS * HEARING_CELLS).then_some((ends, loudness))
-        });
+        let place = (cell % width, cell / width);
+        let streets = 0..self.traffic.streets().len();
+        let near =
+            streets.filter_map(|way| Some((self.network.ends_of(way), self.loudness(way, place)?)));
         let mut near: Vec<_> = near.collect();
         if near.is_empty() {
             return None;
         }
-        // The order matters for the sum, and for which of equally loud ones counts.
+        // The order matters for which of equally loud ones counts.
         near.sort_by_cached_key(|&(ends, _)| id_key(&self.network.edge_name(ends)));
-        let mut total = 0.0;
+        let mut total = 0;
         let mut highest = 0.0;
         let mut loudest = None;
         for ([from, to], loudness) in near {
-            total += loudness;
+            total += in_steps(loudness);
             if loudness > highest {
                 highest = loudness;
                 loudest = Some([from.min(to), from.max(to)]);
             }
         }
         Some(Noise {
-            index: 100.0 * total / (total + HALF_LOUD),
+            index: noise_index(total),
             loudest,
         })
+    }
+
+    /// How loud a street is in a cell, with its column and row. `None` if it is too far away.
+    fn loudness(&self, way: usize, (x, y): (usize, usize)) -> Option<f64> {
+        let traffic = &self.traffic.streets()[way];
+        let (middle_x, middle_y) = self.middle_of(way);
+        let (across, down) = (middle_x - x as f64, middle_y - y as f64);
+        let distance = across * across + down * down;
+        let loudness = f64::min(LOUDEST_VEHICLES, traffic.weighted_vehicles)
+            * (0.5 + clamp01(traffic.cells_per_second / FULL_SPEED))
+            * (1.0 / (1.0 + distance));
+        (distance <= HEARING_CELLS * HEARING_CELLS).then_some(loudness)
+    }
+
+    fn middle_of(&self, way: usize) -> (f64, f64) {
+        let width = self.world.terrain().grid.width;
+        let place = |cell: usize| ((cell % width) as f64, (cell / width) as f64);
+        let [(west, north), (east, south)] = self.network.ends_of(way).map(place);
+        ((west + east) / 2.0, (north + south) / 2.0)
+    }
+
+    /// The index of `noise_at` for each cell where a vehicle can be heard.
+    pub(super) fn noise_everywhere(&self) -> BTreeMap<usize, f64> {
+        let grid = &self.world.terrain().grid;
+        let mut heard = vec![0_i64; grid.len()];
+        for (way, traffic) in self.traffic.streets().iter().enumerate() {
+            if traffic.weighted_vehicles <= 0.0 {
+                continue;
+            }
+            let (x, y) = self.middle_of(way);
+            let around = |middle: f64, end: usize| {
+                let first = f64::max(0.0, (middle - HEARING_CELLS).ceil()) as usize;
+                first..usize::min(end, (middle + HEARING_CELLS).floor() as usize + 1)
+            };
+            for row in around(y, grid.height) {
+                for column in around(x, grid.width) {
+                    if let Some(loudness) = self.loudness(way, (column, row)) {
+                        let cell = row * grid.width + column;
+                        heard[cell] += in_steps(loudness);
+                    }
+                }
+            }
+        }
+        let heard = heard.into_iter().enumerate().filter(|it| it.1 > 0);
+        heard.map(|(cell, it)| (cell, noise_index(it))).collect()
     }
 
     pub fn works_at(&self, cell: usize) -> Works<'_> {
@@ -214,7 +263,11 @@ impl City {
     }
 
     /// Replaces a loan with a cheaper one, if this still is the offer for it.
-    pub fn accept_loan(&mut self, cell: usize, offer: &LoanOffer) -> Result<(), LoanRefusal> {
+    pub(super) fn do_accept_loan(
+        &mut self,
+        cell: usize,
+        offer: &LoanOffer,
+    ) -> Result<(), LoanRefusal> {
         let (address, worth) = self.owned_homes_at(cell).ok_or(LoanRefusal::Property)?;
         let rate = self.market.interest_rate;
         let tick = self.tick as i64;
@@ -289,16 +342,9 @@ impl City {
         if let Some(rules) = self.parcel_rules.get(&parcel.id) {
             return District::by_id(&rules.district_id);
         }
-        District::by_id(&parcel.zoning_district_id).or_else(|| {
-            let mut zones = [
-                ZoneKind::Residential,
-                ZoneKind::Commercial,
-                ZoneKind::Industrial,
-            ]
-            .into_iter();
-            let zone = zones.find(|zone| zone.name() == parcel.zoning_district_id)?;
-            Some(District::of(zone))
-        })
+        let zoning = Zoning::of_parcels(&parcel.zoning_district_id);
+        let known = zoning.map(District::of);
+        known.or_else(|| District::by_id(&parcel.zoning_district_id))
     }
 
     /// The buildings on a parcel by name.
@@ -545,7 +591,7 @@ impl City {
     /// The best journey between two stops that exist.
     pub fn journey_between_stops(
         &self,
-        stops: [Number; 2],
+        stops: [StopNumber; 2],
         avoids_slopes: bool,
     ) -> Option<Journey> {
         let map = TransitMap::of(&self.transit, &self.streets(), self.world.terrain());
@@ -553,7 +599,7 @@ impl City {
     }
 
     /// See `TransitMap::transfers_at`. The stop must exist.
-    pub fn transfers_at(&self, stop: Number) -> Vec<Transfer> {
+    pub fn transfers_at(&self, stop: StopNumber) -> Vec<Transfer> {
         let map = TransitMap::of(&self.transit, &self.streets(), self.world.terrain());
         map.transfers_at(&self.transit, stop)
     }

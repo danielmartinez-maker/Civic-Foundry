@@ -2,7 +2,11 @@
 
 [← Wiki Home](Home.md)
 
+**Assessment appeal**: a review of one privately taxable building’s recorded condition. A successful appeal lowers its assessed value for the next bill only.
+
 **Authoritative state** — simulation truth that must be persisted or deterministically reconstructed according to its domain contract.
+
+**Battery** — stores spare power of wind parks and solar parks for calm and dark times.
 
 **Derived state** — caches, indexes, rendering geometry, heatmaps, or other data computed from authoritative state and normally safe to rebuild.
 
@@ -52,7 +56,7 @@
 
 **Passenger weight** — weighted representation of multiple travelers while conserving total passenger demand.
 
-**Cohort** — weighted group representing multiple similar agents.
+**Cohort** — weighted group representing multiple similar agents. Residents are no longer counted like this; see Person.
 
 **Explicit agent** — individually simulated entity used when identity, routing, sequence, or capacity materially changes outcomes.
 
@@ -86,7 +90,9 @@
 
 **Save V27** — persistence envelope (`saveVersion: 27`, `gameVersion: 0.27.0-wastewater`): Save V26 plus the top-level `wastewater` field with each placed water facility's pending-queue level (always emitted, empty when none is placed); older saves migrate with every queue empty and continue unchanged on a surplus city.
 
-**Save format 1** — the current persistence envelope (`saveFormat: 1`): the V34 city data without a V number, plus `savedWith`, the game version that wrote it.
+**Save format 2** — the current persistence envelope (`saveFormat: 2`): format 1 with `residents`, the persons and households, instead of five fields that counted groups.
+
+**Save format 1** — the V34 city data without a V number, plus `savedWith`, the game version that wrote it.
 
 **Save V28 to V34** — each adds one field to the version before it: V28 pavement wear, V29 resident civic staff, V30 crossing reservations, V31 terrain sculpting, V32 private-car left-turn bans, V33 unemployment duration, V34 isolated alternate power feeders.
 
@@ -100,11 +106,13 @@
 
 **Save V20** — Save V19 plus `households`, the Phase 8 weighted household cohorts with their savings and debt.
 
-**Household cohort** — a weight of identical households sharing a home building, income band, tenure and household type. Its people are derived from the type's membership by age group.
+**Household cohort** — in saves up to format 1, a weight of identical households sharing a home building, income band, tenure and household type. Opening such a save makes persons of them.
 
-**Personhood** — the programme making every detailed-city resident one persistent person (`person:N`, dense sequence, never reused) with exact age derived from `birthTick`, one household membership, a residence or unplaced status, and eventually employment assignment and a daily activity plan. It lands in slices P1–P5: P1 is a derived integer read model over today's fractional cohorts (largest-remainder per building/band/tenure, no save change); P2 makes persons the authority for household membership and life-cycle events (save version V28 or later — V27 is reserved by Phase 9.2 wastewater); P3 owns employment/commute assignment; P4 drives trips from activity plans; P5 adds needs, health and education. Design: `2026-12-15-personhood-design.md`.
+**Household** — one to six people who live together, with one home or none, their own savings and debts, and an income group. They come, move and leave as a whole.
 
-**Person (read model)** — P1's derived view of one resident: integer person apportioned from cohort weights by largest remainder (citywide to the population exactly, then per building/band/tenure bucket, unplaced residents included with no home building), grouped into a derived household whose reported type is its actual composition, with exact age derived from `birthTick` and sex, education, status and display name drawn by stateless hash of `(seed, sequence)` so any building materialises identically on demand. Derived, never persisted; cohort households (±1-per-cohort rounding, including the 1.5-child `single_parent` template) retire when P2 makes persons authoritative.
+**Personhood** — that every resident is one persistent person with a number that is never used again. See [People and households](../PER05_PEOPLE.md).
+
+**Person** — one resident: tick of birth, education, health, and what they do, in one household. `Households` owns them; names follow from the number.
 
 **Save V19** — Save V18 plus `redevelopmentSafeguards`, the 7R displacement checks, relocation aid and buyouts.
 
@@ -204,13 +212,99 @@
 
 **Storm** — strong wind for 20 to 30 ticks in some autumns and winters, which breaks what is worn and throws trees onto streets.
 
+**Social mobility** — households that move to a higher or lower income group.
+
+**Stress** — what weighs on a household, such as little money, debts and noise. From some level on, all households with it count as under stress.
+
 **Storm crews** — crews that stand by in storms for money, so that streets are cleared and repairs are done sooner.
 
 **Profit tax** — a share of the profits of firms that the city takes every five months.
 
+**Subsidy** — a part of the wages of firms that the city pays.
+
+**Tax on emissions** — money that factories pay for the dirt they put into the air.
+
+**Change of course** — a rule of the city that is again what it was less than a year before. It costs the mayor votes.
+
+**Pension claim** — money that the city owes to those who worked for it. A pension fund is money that it set aside for that.
+
+**Name of a district** — what people say about it, from bad to excellent. It follows slowly how life there is.
+
+**Cluster** — factories or warehouses of one trade that are near each other. They make more than they would alone.
+
+**Specialty** — a trade that a city knows well, as many people have worked in it for years.
+
+**Trust of firms** — what founders think of the mayor, from the answers to petitions of firms in the last year.
+
+**Counselors** — people in clinics whom the city pays to help households under stress.
+
+**Chronicle** — what the city wrote down about its past: sizes, votes, disasters, first buildings and the end of each year.
+
+**Hearing** — a meeting at which the city asks neighbors before others build. Projects wait longer for it, and people march later.
+
+**Knowledge** — what researchers at the college found out, from 0 to 1. It grows and fades slowly, and factories make more with it.
+
+**Winter market** — a market that the city holds each winter, so that more visitors want to come in the quiet months.
+
+**Traditions** — what clubs, choirs and theater groups build in a district over the years if the city gives them money.
+
+**Credit rating** — how far lenders trust the city to pay its bills, from AAA to C. It changes the rate of new bonds and how much the city can owe.
+
+**Laboratory** — looks for the flu in sewage and clinics, so that people know of it earlier.
+
+**Advertising** — tells people outside what the city is known for, so that more of them visit it.
+
+**Bargaining** — asking the region once to change the offer of a grant: more money for more, or more time for less.
+
+**Crowds** — more guests than 10 for 100 residents, which those who live near hotels mind.
+
+**Deadline** — the promise of the city to decide about a permit in half of the time.
+
+**Skilled newcomers** — people with a trade or a degree who move to the city because it helps them.
+
+**Apprentice** — somebody without skills who learns a trade in a firm, which the city pays for that.
+
+**Ground water** — water below the city that deep wells pump and rain brings back.
+
+**Step-free** — a way that people can use without steps, because of ramps, lifts and low curbs.
+
+**Building code** — what the city asks of new buildings, for example that they withstand floods and earthquakes better.
+
+**Group of neighbors** — a club or other group whose members help each other, so that money and debts weigh less on them.
+
+**School bus** — a bus of the city that halves the time pupils need to get to school.
+
+**Family doctor** — a doctor who treats many patients of a neighborhood, so that these do not need a clinic.
+
+**Promise** — what the mayor says before an election will become better by the next one.
+
+**Trees along streets** — trees that the city plants, which clean the air and give shade once they are big.
+
+**Slump** — some months in which people in the region buy less from the city.
+
+**Reserve fund** — money that the city sets aside, which pays bills that it could not pay otherwise.
+
+**Medicines** — what people with a long-term illness need for years, and what the city can pay for.
+
+**Opening hours** — until when shops and bars may be open, which brings visitors, noise and crime.
+
+**Shortage** — some months in which one kind of goods from the region costs more.
+
+**Warming** — how much warmer the region is than in the first year of the city.
+
+**Neighbors** — towns nearby whose taxes people and firms compare with those of the city.
+
+**Utility board** — experts who set the prices of water and sewage instead of the mayor.
+
+**Tuition fee** — what a student at the college pays each month.
+
+**Family allowance** — money that families get each month for each child.
+
+**Park lights** — lamps in all parks, which make homes nearby safer at night.
+
 **Flood insurance** — a monthly premium of the city, for which insurers repair buildings after floods.
 
-**Rebuilding** — repairs by the city of what a flood damaged and nobody insured. Rebuilt buildings can be stronger, so that the next flood takes less from them.
+**Rebuilding** — repairs by the city of what a flood or an earthquake damaged and nobody insured. Rebuilt buildings can be stronger, so that the next disaster takes less from them.
 
 **Shelter** — a building with beds for people who lost their home. They stay in the city while they have a bed, and move into the next home that they can have.
 
@@ -220,9 +314,49 @@
 
 **Rent assistance** — money for renters with low incomes, for a part of what their rent is above a fair share of their income.
 
+**Rent limit** — how much private owners may raise the rent of a home in a year.
+
+**Minimum wage** — how much more firms have to pay people with low incomes than they would by themselves.
+
+**Long-term illness** — an illness that stays, such as asthma or diabetes. A doctor nearby keeps it under control.
+
+**Sentence** — what follows for somebody whom the police caught: a warning, prison, or work and training.
+
+**Attendance** — the share of all pupils who are at school on a usual day.
+
+**Heritage** — old buildings that the city protects, so that nobody replaces them.
+
+**Opponent** — somebody who stands against the mayor in the next election and calls for what the city is worst at.
+
+**Financial emergency** — a city that could not pay all its bills for 3 months in a row.
+
+**Compensation** — what the city pays the owner and those inside when it tears down a private building.
+
+**Public books** — papers of the city that everyone can read, so that reporters find fewer secrets.
+
+**Poor household** — one that has too little left for its other needs after it paid for its home.
+
+**Gap** — how unequal incomes or savings are, from 0 if all households have the same to 1 if one has everything. Also called the Gini coefficient.
+
+**Behind with the rent** — said of households that rent and owe money. Owners can evict them if the city allows it.
+
 **Flood** — weeks in some springs in which rivers and lakes rise and low ground beside them goes under water.
 
 **Flood barriers** — barriers that crews put up in floods for money. They hold back a meter of water.
+
+**Dirty air** — what factories, gas stations, traffic and waste put into the air, as a number from 0 to 100. From 40 on the air is bad.
+
+**Earthquake** — shaking of the ground that nobody knows of before. It damages buildings, the more the softer the ground is.
+
+**People hurt** — those who need an ambulance because of an earthquake, a storm or a flood. Fires after an earthquake count apart.
+
+**Order** — what an owner gets from inspectors whose building is run down: repair it in two months, or pay a fine.
+
+**Distrust** — the share of voters who are against the mayor because of scandals in city hall. It fades with time, and sooner if the city pays auditors.
+
+**Safer building** — a building that crews made stronger. Floods and earthquakes take half as much from it.
+
+**Energy source** — what a power station runs on: gas, wind or sun.
 
 **Carbon footprint** — the tonnes of carbon dioxide that power stations and vehicles emitted last month.
 
@@ -233,6 +367,8 @@
 **Water charges** — what residents and firms pay for the water that their meter shows: a price that the player sets for the whole city, times each reading, times the share of the building that is in use.
 
 **Sewage charges** — what residents and firms pay for the sewage that plants collect from their building: a price that the player sets for the whole city, times each collected reading, times the share of the building that is in use.
+
+**Price for firms** — what firms pay for water or sewage compared to homes: half, the same or twice as much.
 
 **Worth of a park** — how much a park adds for each resident who can walk to it along streets: less when it is crowded or the city does not pay its bills.
 
@@ -250,9 +386,9 @@
 
 **Clear map colors** — colors of map layers from orange to blue, with stripes where it is worst, for people who cannot tell red from green.
 
-**Undo** — taking the whole city back to just before the last edit on the map, with the time that has passed since.
+**Undo** — taking the whole city back to just before the last edit on the map or choice in a panel, with the time that has passed since.
 
-**Redo** — bringing the city back to how it was when the last edit was undone.
+**Redo** — bringing the city back to how it was when the last edit or choice was undone.
 
 **Visitor** — someone from outside the city who stays in a hotel for some time and leaves again. Not a resident.
 
@@ -274,6 +410,14 @@
 
 **Petition** — what residents of a service district ask of the mayor, with their signatures. They remember until the next election whether a promise was kept.
 
+**Protest** — residents of a service district who march against the mayor and close a street. They remember until the next election how the mayor answered.
+
 **Grant** — money from the region for something the city lacks. Half comes when the mayor accepts, half when the city has done it. If it is late, it pays the first half back.
 
 **Marked cell** — the cell that players without a mouse chose with Shift and the arrow keys. Enter uses the tool there.
+
+**Open mayoral seat:** under the optional two-term charter the incumbent sits out. Residents choose a continuity candidate or a challenger; either result starts a new first term.
+
+**Site change order:** local approval to strengthen one damaged building as its municipal repairs finish. The city pays for the completed addition up to the approved ceiling. [Rules](../BLD04_SITE_CHANGE_ORDERS.md).
+
+**Receiving window:** The part of a 50-tick cycle when firms accept freight. Early is ticks 0–24, late is 25–49, and unrestricted is the default. This controls unloading at firms, not dispatch or gateway exports.

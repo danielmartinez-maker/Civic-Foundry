@@ -1069,6 +1069,8 @@ kbd {
   border-bottom: 1px dashed var(--paper-rule);
 }
 
+/* The Inspector is light, and the panels are dark. */
+#inspector-content .field-row,
 #inspector-content .economy-row span {
   color: #4a4f70;
 }
@@ -1112,13 +1114,11 @@ kbd {
 .signal-timing-editor .field-row,
 .curb-regulation-editor .field-row {
   grid-template-columns: 84px 1fr;
-  color: #4a4f70;
 }
 
 .festival-editor .field-row {
   grid-template-columns: minmax(0, 1fr);
   gap: 2px;
-  color: #4a4f70;
 }
 
 .signal-timing-row input,
@@ -1311,6 +1311,10 @@ kbd {
   --tile: var(--zone-r);
 }
 
+.tool-tile[data-tool="zone-apartments"] {
+  --tile: #7fe0b0;
+}
+
 .tool-tile[data-tool="zone-commercial"] {
   --tile: var(--zone-c);
 }
@@ -1353,6 +1357,10 @@ kbd {
   --tile: #ffd84d;
 }
 
+.tool-tile[data-tool="service-high-school"] {
+  --tile: #ffd76a;
+}
+
 .tool-tile[data-tool="service-landfill"] {
   --tile: #a7d35a;
 }
@@ -1361,8 +1369,17 @@ kbd {
   --tile: #2fd6c3;
 }
 
+.tool-tile[data-tool="heat-plant"] {
+  --tile: #ff9a5c;
+}
+
 .tool-tile[data-tool="library"] {
   --tile: #f2c58a;
+}
+
+.tool-tile[data-tool="cemetery"],
+.tool-tile[data-tool="crematorium"] {
+  --tile: #b7c0d6;
 }
 
 .tool-tile[data-tool="shelter"] {
@@ -1608,6 +1625,14 @@ kbd {
 /* The housing board carries long multi-part readings: stack label over value. */
 [data-testid="land-housing-panel"] .economy-row,
 [data-testid="households-people-panel"] .economy-row,
+[data-testid="wealth-panel"] .economy-row,
+[data-testid="minimum-wage-effects"] .economy-row,
+[data-testid="families-effects"] .economy-row,
+[data-testid="mobility-panel"] .economy-row,
+[data-testid="stress-panel"] .economy-row,
+[data-testid="long-illness"] .economy-row,
+[data-testid="justice"] .economy-row,
+[data-testid="attendance"] .economy-row,
 [data-testid="real-estate-finance-panel"] .economy-row {
   display: grid;
   gap: 1px;
@@ -1615,6 +1640,14 @@ kbd {
 
 [data-testid="land-housing-panel"] .economy-row strong,
 [data-testid="households-people-panel"] .economy-row strong,
+[data-testid="wealth-panel"] .economy-row strong,
+[data-testid="minimum-wage-effects"] .economy-row strong,
+[data-testid="families-effects"] .economy-row strong,
+[data-testid="mobility-panel"] .economy-row strong,
+[data-testid="stress-panel"] .economy-row strong,
+[data-testid="long-illness"] .economy-row strong,
+[data-testid="justice"] .economy-row strong,
+[data-testid="attendance"] .economy-row strong,
 [data-testid="real-estate-finance-panel"] .economy-row strong {
   text-align: left;
   font-size: 18px;

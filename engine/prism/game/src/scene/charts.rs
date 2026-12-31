@@ -3,7 +3,8 @@
 use prism_city::city::City;
 use prism_city::floods::waters;
 use prism_city::transit::Line;
-use prism_domain::cadastre::types::Parcel;
+use prism_city::zoning_rules::Envelope;
+use prism_domain::cadastre::types::{Parcel, WorldPoint};
 use prism_domain::js_math::round;
 use prism_domain::math::hypot;
 use prism_domain::transit::{StopKind, TransitMode};
@@ -16,6 +17,64 @@ use super::palette::{COVER, Colors, FRAME, STRIPES, stripe};
 use crate::overlays::{
     EconomyView, HousingView, Mark, Overlay, Place, TrafficView, TransitView, View,
 };
+
+/// Which view of the selected parcel is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fabric {
+    Cadastre,
+    Envelope,
+    Redevelopment,
+}
+
+impl Fabric {
+    /// The legend describes only the authoritative facts that can actually be drawn.
+    pub fn legend(self, city: &City, parcel: Option<&Parcel>) -> String {
+        let Some(parcel) = parcel else {
+            return match self {
+                Self::Cadastre => "Cadastre: select a parcel to see its boundary.",
+                Self::Envelope => {
+                    "Zoning envelope: select a parcel to see its permitted footprint."
+                }
+                Self::Redevelopment => {
+                    "Redevelopment: select a parcel to see evaluated lot pressure."
+                }
+            }
+            .to_owned();
+        };
+        match self {
+            Self::Cadastre => "Cadastre: white line = selected parcel boundary. Frontage and access details are in the Inspector.".to_owned(),
+            Self::Envelope => match envelope(city, parcel) {
+                Some(it) if !it.buildable_footprint.is_empty() => format!(
+                    "Zoning envelope: white = parcel boundary; cyan = setback envelope. Legal footprint cap {} m²; maximum height {} m; {} limiting rules (see Inspector).",
+                    crate::numbers::fixed(it.max_footprint_area_m2, 1), crate::numbers::fixed(it.max_height_meters, 1), it.limiting_rules.len()
+                ),
+                Some(_) => "Zoning envelope: amber boundary = no buildable footprint under the current rules. See Inspector for constraints.".to_owned(),
+                None => "Zoning envelope: gray boundary = zoning envelope unavailable for this parcel.".to_owned(),
+            },
+            Self::Redevelopment => match pressure(city, parcel) {
+                Some(value) => format!(
+                    "Redevelopment: highest evaluated lot pressure in this parcel is {} (0.00 none → 1.25 maximum). Blue = lower, orange = higher. This is a lot measure, not a separate parcel-level evaluation. See Inspector for constraints.",
+                    crate::numbers::fixed(value, 2)
+                ),
+                None => "Redevelopment: gray boundary = no evaluated lot pressure in this parcel. This is unknown, not zero; see Inspector for constraints.".to_owned(),
+            },
+        }
+    }
+}
+
+fn envelope(city: &City, parcel: &Parcel) -> Option<Envelope> {
+    Envelope::of(parcel, city.parcels(), city.district_of(parcel)?).ok()
+}
+
+/// The model evaluates lots, not cadastral polygons. Use the city’s own parcel-at-cell
+/// lookup, and disclose that the displayed number is the highest evaluated lot pressure.
+fn pressure(city: &City, parcel: &Parcel) -> Option<f64> {
+    city.pressures()
+        .into_iter()
+        .filter(|(cell, _)| city.parcel_at(*cell).is_some_and(|it| it.id == parcel.id))
+        .map(|(_, it)| it.pressure)
+        .max_by(f64::total_cmp)
+}
 
 /// How long the side of a cell is in a [`Plan`], as long as on the flat map.
 pub const PLAN_CELL: f64 = 36.0;
@@ -102,7 +161,7 @@ pub fn chart(city: &City, lay: Lay, view: View, colors: Colors) -> Drawing {
 pub fn plan(
     city: &City,
     view: Option<View>,
-    parcel: Option<&Parcel>,
+    parcel: Option<(&Parcel, Fabric)>,
     colors: Colors,
     light: Daylight,
 ) -> Plan {
@@ -120,9 +179,16 @@ pub fn plan(
         plan.cells.extend(tints(view, &marks, colors));
         draw(map, view, &marks, &mut plan.shapes);
     }
-    if let Some(parcel) = parcel {
+    if let Some((parcel, fabric)) = parcel {
         // Wide enough to be seen from far away.
-        trace_parcel(city, parcel, |at| at * PLAN_CELL, 6.0, &mut plan.shapes);
+        trace_parcel(
+            city,
+            parcel,
+            fabric,
+            |at| at * PLAN_CELL,
+            6.0,
+            &mut plan.shapes,
+        );
     }
     plan
 }
@@ -160,10 +226,16 @@ fn tints(view: View, marks: &[Mark], colors: Colors) -> Vec<(usize, Paint)> {
 pub fn home_look(view: HousingView, value: f64, colors: Colors) -> Paint {
     let value = value.clamp(0.0, 1.0);
     let (degrees, good) = match view {
-        HousingView::Affordability | HousingView::Approval => (value * 120.0, value),
+        HousingView::Affordability
+        | HousingView::Approval
+        | HousingView::Names
+        | HousingView::JobsNearby => (value * 120.0, value),
         HousingView::Occupancy => (210.0 - value * 170.0, 1.0 - value),
         HousingView::Tenure => (215.0 + value * 65.0, 1.0 - value),
-        HousingView::Relocation | HousingView::Redevelopment => (45.0 - value * 45.0, 1.0 - value),
+        HousingView::Relocation
+        | HousingView::Redevelopment
+        | HousingView::Poverty
+        | HousingView::Stress => (45.0 - value * 45.0, 1.0 - value),
     };
     let opacity = match colors {
         Colors::Usual => 0.2 + value * 0.42,
@@ -177,12 +249,26 @@ pub fn home_look(view: HousingView, value: f64, colors: Colors) -> Paint {
 pub fn badness(view: View, value: f64) -> Option<f64> {
     match view {
         View::Service(_)
-        | View::Housing(HousingView::Affordability | HousingView::Approval)
-        | View::Economy(EconomyView::Health | EconomyView::Jobs | EconomyView::Production) => {
-            Some(1.0 - value)
-        }
+        | View::Housing(
+            HousingView::Affordability
+            | HousingView::Approval
+            | HousingView::Names
+            | HousingView::JobsNearby,
+        )
+        | View::Economy(
+            EconomyView::Health
+            | EconomyView::Jobs
+            | EconomyView::Production
+            | EconomyView::Clusters
+            | EconomyView::PeopleNearby,
+        ) => Some(1.0 - value),
         View::Economy(EconomyView::Shortages)
-        | View::Housing(HousingView::Relocation | HousingView::Redevelopment) => Some(value),
+        | View::Housing(
+            HousingView::Relocation
+            | HousingView::Redevelopment
+            | HousingView::Poverty
+            | HousingView::Stress,
+        ) => Some(value),
         _ => None,
     }
 }
@@ -491,10 +577,10 @@ fn economy(
 }
 
 /// The edge of a parcel, on the screen.
-pub fn parcel(city: &City, parcel: &Parcel, camera: &Camera, lay: Lay) -> Drawing {
+pub fn parcel(city: &City, parcel: &Parcel, fabric: Fabric, camera: &Camera, lay: Lay) -> Drawing {
     let mut drawing = Drawing::default();
     let on_screen = |at| camera.on_screen(at, lay);
-    trace_parcel(city, parcel, on_screen, 3.0, &mut drawing);
+    trace_parcel(city, parcel, fabric, on_screen, 3.0, &mut drawing);
     drawing
 }
 
@@ -502,16 +588,44 @@ pub fn parcel(city: &City, parcel: &Parcel, camera: &Camera, lay: Lay) -> Drawin
 fn trace_parcel(
     city: &City,
     parcel: &Parcel,
+    fabric: Fabric,
     place: impl Fn(Point) -> Point,
     width: f64,
     drawing: &mut Drawing,
 ) {
-    if let Ok(corners) = city.parcels().parcel_polygon(&parcel.id) {
+    let Ok(corners) = city.parcels().parcel_polygon(&parcel.id) else {
+        return;
+    };
+    let project = |ring: &[WorldPoint]| {
         let cells = |meters: f64| meters / prism_city::lots::CELL_METERS - 0.5;
-        let corners = corners.iter();
-        let corners = corners.map(|it| place(Point::new(cells(it.x), cells(it.y))));
-        let outline = Outline::Polygon(corners.collect());
-        drawing.trace(outline, stroke(see_through(0xff_e7f7, 0.95), width));
+        Outline::Polygon(
+            ring.iter()
+                .map(|it| place(Point::new(cells(it.x), cells(it.y))))
+                .collect(),
+        )
+    };
+    let outer = project(&corners);
+    let neutral = 0xb0_b8c4;
+    match fabric {
+        Fabric::Cadastre => drawing.trace(outer, stroke(see_through(0xff_e7f7, 0.95), width)),
+        Fabric::Envelope => match envelope(city, parcel) {
+            Some(it) if !it.buildable_footprint.is_empty() => {
+                // Draw actual rings, not a filled fan: cadastral/envelope polygons can be concave.
+                drawing.trace(outer, stroke(see_through(0xff_e7f7, 0.95), width * 0.5));
+                drawing.trace(
+                    project(&it.buildable_footprint),
+                    stroke(solid(0x50_e6e6), width * 0.5),
+                );
+            }
+            Some(_) => drawing.trace(outer, stroke(solid(0xff_c15a), width)),
+            None => drawing.trace(outer, stroke(solid(neutral), width)),
+        },
+        Fabric::Redevelopment => {
+            let color = pressure(city, parcel).map_or(neutral, |value| {
+                Colors::Clear.pick(1.0 - (value / 1.25).clamp(0.0, 1.0), 0)
+            });
+            drawing.trace(outer, stroke(solid(color), width));
+        }
     }
 }
 
@@ -539,6 +653,83 @@ pub fn selection(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selected_fabric_views_have_distinct_authoritative_geometry() {
+        use prism_city::zoning_rules::Envelope;
+        let town = include_str!("../../tests/saves/towns.jsonl")
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("JSON"))
+            .find(|town| town["name"] == "builders 1")
+            .expect("builders fixture");
+        let city = City::load(town["save"].to_string().as_bytes()).expect("city");
+        let grid = city.world.terrain().grid;
+        let parcel = city.parcel_at(2 * grid.width).expect("parcel at (0,2)");
+        let envelope = Envelope::of(
+            parcel,
+            city.parcels(),
+            city.district_of(parcel).expect("district"),
+        )
+        .expect("envelope");
+        let footprint =
+            prism_domain::cadastre::geometry::polygon_area(&envelope.buildable_footprint)
+                .expect("area");
+        assert_eq!(parcel.area_m2, 400.0);
+        assert!((footprint - 340.0).abs() < 1e-6);
+        let lay = Lay {
+            width: grid.width,
+            height: grid.height,
+            turn: 0,
+        };
+        let camera = Camera::default();
+        let shape = |kind| {
+            plan(
+                &city,
+                None,
+                Some((parcel, kind)),
+                Colors::Usual,
+                Daylight::NOON,
+            )
+            .shapes
+        };
+        let cadastre = shape(Fabric::Cadastre);
+        let zoned = shape(Fabric::Envelope);
+        let redevelopment = shape(Fabric::Redevelopment);
+        assert_ne!(cadastre, zoned, "setbacks must change the drawn geometry");
+        assert_ne!(
+            cadastre, redevelopment,
+            "redevelopment must have its own information"
+        );
+        assert_ne!(zoned, redevelopment);
+        let coordinates = envelope
+            .buildable_footprint
+            .iter()
+            .map(|p| {
+                Point::new(
+                    p.x / prism_city::lots::CELL_METERS - 0.5,
+                    p.y / prism_city::lots::CELL_METERS - 0.5,
+                )
+            })
+            .collect::<Vec<_>>();
+        assert!(zoned.0.iter().any(|shape| shape.outline
+            == Outline::Polygon(coordinates.iter().map(|p| *p * PLAN_CELL).collect())));
+        let flat = super::parcel(&city, parcel, Fabric::Envelope, &camera, lay);
+        assert!(flat.0.iter().any(|shape| {
+            shape.outline
+                == Outline::Polygon(
+                    coordinates
+                        .iter()
+                        .map(|p| camera.on_screen(*p, lay))
+                        .collect(),
+                )
+        }));
+        assert!(
+            plan(&city, None, None, Colors::Usual, Daylight::NOON)
+                .shapes
+                .0
+                .is_empty()
+        );
+    }
 
     #[test]
     fn a_flood_covers_the_river_and_the_land_on_both_maps() {

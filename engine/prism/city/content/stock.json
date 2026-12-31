@@ -1,0 +1,679 @@
+{
+  "format": 1,
+  "buildings": [
+    {
+      "id": "residential_cottage",
+      "name": "Residential Cottage",
+      "zone": "residential",
+      "intensity": "low",
+      "residentCapacity": 10,
+      "jobCapacity": 0,
+      "uses": [
+        {
+          "share": 1.0,
+          "use": "residential"
+        }
+      ],
+      "stories": {
+        "least": 1,
+        "most": 2,
+        "usual": 2
+      },
+      "constructionTicks": 50,
+      "baseConstructionCost": 35000,
+      "softCostRatio": 0.12,
+      "complexityFactor": 1,
+      "baseRent": 600,
+      "operatingExpenseRatio": 0.28,
+      "baseVacancy": 0.08,
+      "baseCapRate": 0.065,
+      "riskWeight": 0.25,
+      "taxBase": 120,
+      "powerDemand": 6,
+      "waterDemand": 5,
+      "garbageGeneration": 2,
+      "minimumAccess": 0.25,
+      "minimumUtilityRatio": 0.45,
+      "minimumServiceQuality": 0.25,
+      "efficiencyRatio": 0.86,
+      "conversionSuitability": 0.7
+    },
+    {
+      "id": "residential_rowhouse",
+      "name": "Residential Rowhouse",
+      "zone": "residential",
+      "intensity": "medium",
+      "residentCapacity": 28,
+      "jobCapacity": 0,
+      "uses": [
+        {
+          "share": 1.0,
+          "use": "residential"
+        }
+      ],
+      "stories": {
+        "least": 2,
+        "most": 4,
+        "usual": 3
+      },
+      "constructionTicks": 70,
+      "baseConstructionCost": 80000,
+      "softCostRatio": 0.14,
+      "complexityFactor": 1.08,
+      "baseRent": 480,
+      "operatingExpenseRatio": 0.3,
+      "baseVacancy": 0.09,
+      "baseCapRate": 0.06,
+      "riskWeight": 0.35,
+      "taxBase": 250,
+      "powerDemand": 16,
+      "waterDemand": 14,
+      "garbageGeneration": 5,
+      "minimumAccess": 0.45,
+      "minimumUtilityRatio": 0.65,
+      "minimumServiceQuality": 0.45,
+      "efficiencyRatio": 0.84,
+      "conversionSuitability": 0.7
+    },
+    {
+      "id": "residential_apartment",
+      "name": "Residential Apartment",
+      "zone": "residential",
+      "intensity": "high",
+      "residentCapacity": 72,
+      "jobCapacity": 0,
+      "uses": [
+        {
+          "share": 1.0,
+          "use": "residential"
+        }
+      ],
+      "stories": {
+        "least": 4,
+        "most": 14,
+        "usual": 8
+      },
+      "constructionTicks": 100,
+      "baseConstructionCost": 170000,
+      "softCostRatio": 0.16,
+      "complexityFactor": 1.15,
+      "baseRent": 400,
+      "operatingExpenseRatio": 0.33,
+      "baseVacancy": 0.1,
+      "baseCapRate": 0.0575,
+      "riskWeight": 0.5,
+      "taxBase": 520,
+      "powerDemand": 38,
+      "waterDemand": 34,
+      "garbageGeneration": 12,
+      "minimumAccess": 0.7,
+      "minimumUtilityRatio": 0.85,
+      "minimumServiceQuality": 0.65,
+      "efficiencyRatio": 0.8,
+      "conversionSuitability": 0.7
+    },
+    {
+      "id": "commercial_shop",
+      "name": "Commercial Shop",
+      "zone": "commercial",
+      "intensity": "low",
+      "residentCapacity": 0,
+      "jobCapacity": 8,
+      "uses": [
+        {
+          "share": 1.0,
+          "use": "retail"
+        }
+      ],
+      "stories": {
+        "least": 1,
+        "most": 2,
+        "usual": 1
+      },
+      "constructionTicks": 65,
+      "baseConstructionCost": 55000,
+      "softCostRatio": 0.12,
+      "complexityFactor": 1,
+      "baseRent": 1400,
+      "operatingExpenseRatio": 0.34,
+      "baseVacancy": 0.1,
+      "baseCapRate": 0.07,
+      "riskWeight": 0.3,
+      "taxBase": 220,
+      "powerDemand": 12,
+      "waterDemand": 7,
+      "garbageGeneration": 4,
+      "minimumAccess": 0.35,
+      "minimumUtilityRatio": 0.5,
+      "minimumServiceQuality": 0.35,
+      "efficiencyRatio": 0.88,
+      "conversionSuitability": 0.7
+    },
+    {
+      "id": "commercial_block",
+      "name": "Commercial Block",
+      "zone": "commercial",
+      "intensity": "medium",
+      "residentCapacity": 0,
+      "jobCapacity": 22,
+      "uses": [
+        {
+          "share": 0.35,
+          "use": "retail"
+        },
+        {
+          "share": 0.65,
+          "use": "office"
+        }
+      ],
+      "stories": {
+        "least": 2,
+        "most": 8,
+        "usual": 4
+      },
+      "constructionTicks": 85,
+      "baseConstructionCost": 125000,
+      "softCostRatio": 0.15,
+      "complexityFactor": 1.1,
+      "baseRent": 1000,
+      "operatingExpenseRatio": 0.36,
+      "baseVacancy": 0.11,
+      "baseCapRate": 0.067,
+      "riskWeight": 0.42,
+      "taxBase": 480,
+      "powerDemand": 26,
+      "waterDemand": 15,
+      "garbageGeneration": 10,
+      "minimumAccess": 0.55,
+      "minimumUtilityRatio": 0.7,
+      "minimumServiceQuality": 0.5,
+      "efficiencyRatio": 0.82,
+      "conversionSuitability": 0.7
+    },
+    {
+      "id": "commercial_office",
+      "name": "Commercial Office",
+      "zone": "commercial",
+      "intensity": "high",
+      "residentCapacity": 0,
+      "jobCapacity": 45,
+      "uses": [
+        {
+          "share": 1.0,
+          "use": "office"
+        }
+      ],
+      "stories": {
+        "least": 6,
+        "most": 24,
+        "usual": 12
+      },
+      "constructionTicks": 115,
+      "baseConstructionCost": 240000,
+      "softCostRatio": 0.18,
+      "complexityFactor": 1.18,
+      "baseRent": 900,
+      "operatingExpenseRatio": 0.4,
+      "baseVacancy": 0.12,
+      "baseCapRate": 0.065,
+      "riskWeight": 0.58,
+      "taxBase": 900,
+      "powerDemand": 45,
+      "waterDemand": 25,
+      "garbageGeneration": 16,
+      "minimumAccess": 0.72,
+      "minimumUtilityRatio": 0.85,
+      "minimumServiceQuality": 0.68,
+      "efficiencyRatio": 0.78,
+      "conversionSuitability": 0.7
+    },
+    {
+      "id": "industrial_workshop",
+      "name": "Industrial Workshop",
+      "zone": "industrial",
+      "intensity": "low",
+      "residentCapacity": 0,
+      "jobCapacity": 14,
+      "uses": [
+        {
+          "share": 1.0,
+          "use": "light-industrial"
+        }
+      ],
+      "stories": {
+        "least": 1,
+        "most": 2,
+        "usual": 1
+      },
+      "constructionTicks": 80,
+      "baseConstructionCost": 85000,
+      "softCostRatio": 0.11,
+      "complexityFactor": 1,
+      "baseRent": 1250,
+      "operatingExpenseRatio": 0.32,
+      "baseVacancy": 0.09,
+      "baseCapRate": 0.078,
+      "riskWeight": 0.32,
+      "taxBase": 320,
+      "powerDemand": 22,
+      "waterDemand": 12,
+      "garbageGeneration": 8,
+      "minimumAccess": 0.3,
+      "minimumUtilityRatio": 0.55,
+      "minimumServiceQuality": 0.2,
+      "efficiencyRatio": 0.9,
+      "conversionSuitability": 0.45
+    },
+    {
+      "id": "industrial_warehouse",
+      "name": "Industrial Warehouse",
+      "zone": "industrial",
+      "intensity": "medium",
+      "residentCapacity": 0,
+      "jobCapacity": 32,
+      "uses": [
+        {
+          "share": 0.75,
+          "use": "logistics"
+        },
+        {
+          "share": 0.25,
+          "use": "light-industrial"
+        }
+      ],
+      "stories": {
+        "least": 1,
+        "most": 2,
+        "usual": 1
+      },
+      "constructionTicks": 100,
+      "baseConstructionCost": 175000,
+      "softCostRatio": 0.13,
+      "complexityFactor": 1.08,
+      "baseRent": 1050,
+      "operatingExpenseRatio": 0.3,
+      "baseVacancy": 0.1,
+      "baseCapRate": 0.075,
+      "riskWeight": 0.42,
+      "taxBase": 650,
+      "powerDemand": 45,
+      "waterDemand": 22,
+      "garbageGeneration": 16,
+      "minimumAccess": 0.55,
+      "minimumUtilityRatio": 0.7,
+      "minimumServiceQuality": 0.25,
+      "efficiencyRatio": 0.92,
+      "conversionSuitability": 0.45
+    },
+    {
+      "id": "industrial_plant",
+      "name": "Industrial Plant",
+      "zone": "industrial",
+      "intensity": "high",
+      "residentCapacity": 0,
+      "jobCapacity": 70,
+      "uses": [
+        {
+          "share": 1.0,
+          "use": "heavy-industrial"
+        }
+      ],
+      "stories": {
+        "least": 1,
+        "most": 4,
+        "usual": 2
+      },
+      "constructionTicks": 130,
+      "baseConstructionCost": 320000,
+      "softCostRatio": 0.15,
+      "complexityFactor": 1.18,
+      "baseRent": 950,
+      "operatingExpenseRatio": 0.34,
+      "baseVacancy": 0.12,
+      "baseCapRate": 0.072,
+      "riskWeight": 0.6,
+      "taxBase": 1300,
+      "powerDemand": 90,
+      "waterDemand": 50,
+      "garbageGeneration": 32,
+      "minimumAccess": 0.75,
+      "minimumUtilityRatio": 0.88,
+      "minimumServiceQuality": 0.3,
+      "efficiencyRatio": 0.88,
+      "conversionSuitability": 0.45
+    },
+    {
+      "id": "main_street_mixed_use",
+      "name": "Main Street Mixed Use",
+      "zone": "commercial",
+      "intensity": "medium",
+      "residentCapacity": 32,
+      "jobCapacity": 10,
+      "uses": [
+        {
+          "share": 0.65,
+          "use": "residential"
+        },
+        {
+          "share": 0.2,
+          "use": "retail"
+        },
+        {
+          "share": 0.15,
+          "use": "office"
+        }
+      ],
+      "stories": {
+        "least": 3,
+        "most": 8,
+        "usual": 5
+      },
+      "constructionTicks": 85,
+      "baseConstructionCost": 125000,
+      "softCostRatio": 0.15,
+      "complexityFactor": 1.1,
+      "baseRent": 520,
+      "operatingExpenseRatio": 0.32,
+      "baseVacancy": 0.09,
+      "baseCapRate": 0.061,
+      "riskWeight": 0.38,
+      "taxBase": 480,
+      "powerDemand": 30,
+      "waterDemand": 22,
+      "garbageGeneration": 9,
+      "minimumAccess": 0.5,
+      "minimumUtilityRatio": 0.7,
+      "minimumServiceQuality": 0.45,
+      "efficiencyRatio": 0.8,
+      "conversionSuitability": 0.82
+    },
+    {
+      "id": "podium_mixed_use",
+      "name": "Podium Mixed Use",
+      "zone": "commercial",
+      "intensity": "high",
+      "residentCapacity": 80,
+      "jobCapacity": 24,
+      "uses": [
+        {
+          "share": 0.65,
+          "use": "residential"
+        },
+        {
+          "share": 0.2,
+          "use": "retail"
+        },
+        {
+          "share": 0.15,
+          "use": "office"
+        }
+      ],
+      "stories": {
+        "least": 3,
+        "most": 24,
+        "usual": 12
+      },
+      "constructionTicks": 115,
+      "baseConstructionCost": 255000,
+      "softCostRatio": 0.17,
+      "complexityFactor": 1.15,
+      "baseRent": 450,
+      "operatingExpenseRatio": 0.35,
+      "baseVacancy": 0.1,
+      "baseCapRate": 0.059,
+      "riskWeight": 0.52,
+      "taxBase": 950,
+      "powerDemand": 60,
+      "waterDemand": 50,
+      "garbageGeneration": 20,
+      "minimumAccess": 0.7,
+      "minimumUtilityRatio": 0.85,
+      "minimumServiceQuality": 0.65,
+      "efficiencyRatio": 0.76,
+      "conversionSuitability": 0.68
+    }
+  ],
+  "goods": [
+    {
+      "id": "industrial_inputs",
+      "name": "Raw materials",
+      "price": 8
+    },
+    {
+      "id": "manufactured_goods",
+      "name": "Factory goods",
+      "price": 16
+    },
+    {
+      "id": "consumer_goods",
+      "name": "Goods for shops",
+      "price": 24
+    }
+  ],
+  "trades": [
+    {
+      "id": "retail_local",
+      "name": "Shop",
+      "kind": "retail_local",
+      "jobs": 8,
+      "productivity": 1,
+      "storage": 40,
+      "stock": {
+        "consumer_goods": 20
+      },
+      "uses": {
+        "good": "consumer_goods",
+        "units": 2
+      }
+    },
+    {
+      "id": "wholesale_logistics",
+      "name": "Warehouse",
+      "kind": "wholesale_logistics",
+      "jobs": 8,
+      "productivity": 1,
+      "storage": 80,
+      "stock": {
+        "consumer_goods": 20,
+        "manufactured_goods": 30
+      },
+      "uses": {
+        "good": "manufactured_goods",
+        "units": 2
+      },
+      "makes": {
+        "good": "consumer_goods",
+        "units": 2
+      }
+    },
+    {
+      "id": "light_manufacturing",
+      "name": "Workshop",
+      "kind": "light_manufacturing",
+      "jobs": 14,
+      "productivity": 1,
+      "storage": 90,
+      "stock": {
+        "industrial_inputs": 30,
+        "manufactured_goods": 15
+      },
+      "uses": {
+        "good": "industrial_inputs",
+        "units": 2
+      },
+      "makes": {
+        "good": "manufactured_goods",
+        "units": 2
+      }
+    },
+    {
+      "id": "assembly_manufacturing",
+      "name": "Factory",
+      "kind": "assembly_manufacturing",
+      "jobs": 14,
+      "productivity": 1.2,
+      "storage": 120,
+      "stock": {
+        "industrial_inputs": 40,
+        "manufactured_goods": 20
+      },
+      "uses": {
+        "good": "industrial_inputs",
+        "units": 3
+      },
+      "makes": {
+        "good": "manufactured_goods",
+        "units": 3
+      }
+    },
+    {
+      "id": "office",
+      "name": "Office",
+      "kind": "office",
+      "jobs": 20,
+      "productivity": 1,
+      "storage": 1,
+      "stock": {},
+      "fees": 1.6
+    }
+  ],
+  "sectors": [
+    {
+      "id": "food_processing",
+      "kind": "light_manufacturing",
+      "skills": [0.55, 0.35, 0.1],
+      "priceMultiplier": 0.95,
+      "wageMultiplier": 0.9,
+      "rentPerJob": 0.08,
+      "capexPerJob": 0.06,
+      "energyIntensity": 1.3
+    },
+    {
+      "id": "construction_materials",
+      "kind": "light_manufacturing",
+      "skills": [0.5, 0.4, 0.1],
+      "priceMultiplier": 1.05,
+      "wageMultiplier": 1,
+      "rentPerJob": 0.07,
+      "capexPerJob": 0.09,
+      "energyIntensity": 1.6
+    },
+    {
+      "id": "steel_metals",
+      "kind": "assembly_manufacturing",
+      "skills": [0.4, 0.45, 0.15],
+      "priceMultiplier": 1.1,
+      "wageMultiplier": 1.1,
+      "rentPerJob": 0.08,
+      "capexPerJob": 0.14,
+      "energyIntensity": 2.2
+    },
+    {
+      "id": "machinery",
+      "kind": "assembly_manufacturing",
+      "skills": [0.25, 0.5, 0.25],
+      "priceMultiplier": 1.25,
+      "wageMultiplier": 1.25,
+      "rentPerJob": 0.09,
+      "capexPerJob": 0.12,
+      "energyIntensity": 1.2
+    },
+    {
+      "id": "automotive",
+      "kind": "assembly_manufacturing",
+      "skills": [0.3, 0.45, 0.25],
+      "priceMultiplier": 1.35,
+      "wageMultiplier": 1.3,
+      "rentPerJob": 0.1,
+      "capexPerJob": 0.16,
+      "energyIntensity": 1.4
+    },
+    {
+      "id": "logistics_warehousing",
+      "kind": "wholesale_logistics",
+      "skills": [0.6, 0.3, 0.1],
+      "priceMultiplier": 0.95,
+      "wageMultiplier": 0.9,
+      "rentPerJob": 0.12,
+      "capexPerJob": 0.07,
+      "energyIntensity": 1.1
+    },
+    {
+      "id": "wholesale",
+      "kind": "wholesale_logistics",
+      "skills": [0.4, 0.45, 0.15],
+      "priceMultiplier": 1,
+      "wageMultiplier": 1,
+      "rentPerJob": 0.1,
+      "capexPerJob": 0.04,
+      "energyIntensity": 0.8
+    },
+    {
+      "id": "retail",
+      "kind": "retail_local",
+      "skills": [0.65, 0.3, 0.05],
+      "priceMultiplier": 1,
+      "wageMultiplier": 0.85,
+      "rentPerJob": 0.14,
+      "capexPerJob": 0.03,
+      "energyIntensity": 0.7
+    },
+    {
+      "id": "hospitality",
+      "kind": "retail_local",
+      "skills": [0.7, 0.25, 0.05],
+      "priceMultiplier": 1.15,
+      "wageMultiplier": 0.85,
+      "rentPerJob": 0.15,
+      "capexPerJob": 0.04,
+      "energyIntensity": 1
+    },
+    {
+      "id": "professional_services",
+      "kind": "office",
+      "skills": [0.1, 0.35, 0.55],
+      "priceMultiplier": 1,
+      "wageMultiplier": 1.5,
+      "rentPerJob": 0.16,
+      "capexPerJob": 0.04,
+      "energyIntensity": 0.8
+    }
+  ],
+  "policies": [
+    {
+      "id": "old_town",
+      "name": "Old town",
+      "about": "Small buildings and quiet streets.",
+      "rules": {
+        "isCalm": true,
+        "limit": "small"
+      }
+    },
+    {
+      "id": "quiet_homes",
+      "name": "Quiet homes",
+      "about": "Blocks and rows at most, and quiet streets.",
+      "rules": {
+        "isCalm": true,
+        "limit": "medium"
+      }
+    },
+    {
+      "id": "new_quarter",
+      "name": "New quarter",
+      "about": "Lower taxes draw builders and firms.",
+      "rules": {
+        "taxes": -25
+      }
+    },
+    {
+      "id": "well_served",
+      "name": "Well served",
+      "about": "More money for services, paid with higher taxes.",
+      "rules": {
+        "taxes": 25,
+        "funding": 25
+      }
+    }
+  ]
+}

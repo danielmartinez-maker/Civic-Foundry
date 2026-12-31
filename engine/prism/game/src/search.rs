@@ -3,7 +3,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prism_city::city::City;
-use prism_city::zones::ZoneKind;
 use prism_domain::buildings::LotBuildingStatus;
 
 use crate::alerts::Remedy;
@@ -42,7 +41,7 @@ pub struct Results {
 }
 
 /// Other words for tools, by the name of the tool in the page.
-const TOOL_WORDS: [(&str, &str); 35] = [
+const TOOL_WORDS: [(&str, &str); 42] = [
     ("inspect", "look select click"),
     ("road-local", "street"),
     ("road-collector", "street"),
@@ -51,16 +50,33 @@ const TOOL_WORDS: [(&str, &str); 35] = [
     ("roundabout", "junction crossing circle"),
     ("toll-point", "road money charge"),
     ("zone-residential", "homes houses housing people"),
+    (
+        "zone-apartments",
+        "homes housing people dense density towers upzone",
+    ),
     ("zone-commercial", "shops offices stores jobs"),
+    (
+        "zone-mixed",
+        "mixed use homes above shops offices housing downtown",
+    ),
     ("zone-industrial", "factories industry jobs"),
+    (
+        "policy-area",
+        "district rules taxes traffic height limit services",
+    ),
     ("power", "electricity energy station"),
     ("water", "plant pump sewage"),
     ("landfill", "garbage waste trash"),
+    ("heat-plant", "heating cold winter warm gas"),
     ("service-fire", "department"),
     ("service-police", "crime safety department"),
     ("service-clinic", "health healthcare doctor"),
     ("service-hospital", "health healthcare doctor"),
     ("service-school", "education pupils"),
+    (
+        "service-high-school",
+        "education teenagers students secondary",
+    ),
     ("service-landfill", "garbage trash landfill"),
     ("service-recycling", "garbage waste trash"),
     (
@@ -72,7 +88,9 @@ const TOOL_WORDS: [(&str, &str); 35] = [
         "shelter",
         "homeless homelessness beds people without a home",
     ),
-    ("childcare", "children nursery places parents work"),
+    ("childcare", "children parents places nursery care"),
+    ("cemetery", "funerals graves deaths dead hearses burial"),
+    ("crematorium", "funerals deaths dead hearses"),
     ("park-pocket", "green trees festival"),
     ("park-playground", "park children festival"),
     ("park-court", "park festival"),
@@ -87,7 +105,7 @@ const TOOL_WORDS: [(&str, &str); 35] = [
 ];
 
 /// The title, the panel, the part of it and other words.
-const PANELS: [(&str, &str, Option<&str>, &str); 37] = [
+const PANELS: [(&str, &str, Option<&str>, &str); 89] = [
     ("City", "city", None, "overview"),
     (
         "Difficulty",
@@ -99,7 +117,7 @@ const PANELS: [(&str, &str, Option<&str>, &str); 37] = [
         "Public opinion",
         "city",
         Some("opinion"),
-        "approval mayor election vote satisfied",
+        "approval mayor election vote satisfied opponent candidate council",
     ),
     ("Goals", "city", Some("goals"), "aims achievements"),
     (
@@ -119,6 +137,18 @@ const PANELS: [(&str, &str, Option<&str>, &str); 37] = [
         "city",
         Some("petitions"),
         "residents ask promise decline signatures vote",
+    ),
+    (
+        "City hall",
+        "city",
+        Some("oversight"),
+        "auditors fraud scandal corruption trust oversight unexplained",
+    ),
+    (
+        "Protests",
+        "city",
+        Some("protests"),
+        "march demonstration street police talk angry residents",
     ),
     (
         "Carbon footprint",
@@ -153,10 +183,34 @@ const PANELS: [(&str, &str, Option<&str>, &str); 37] = [
         "insurers premium cover repairs damage recovery money",
     ),
     (
-        "Rebuilding after floods",
+        "Air",
         "city",
-        Some("floods"),
-        "reconstruction repairs damage recovery stronger crews",
+        Some("air"),
+        "pollution smog filters factories wind",
+    ),
+    (
+        "Earthquakes",
+        "city",
+        Some("earthquakes"),
+        "disaster shaking rubble",
+    ),
+    (
+        "Safer buildings",
+        "city",
+        Some("safer-buildings"),
+        "earthquakes strengthen prepare crews",
+    ),
+    (
+        "Inspections",
+        "city",
+        Some("inspections"),
+        "inspectors rules fines orders repair owners condition",
+    ),
+    (
+        "Rebuilding after disasters",
+        "city",
+        Some("rebuilding"),
+        "floods earthquakes reconstruction repairs damage recovery stronger crews",
     ),
     (
         "Floods",
@@ -165,6 +219,42 @@ const PANELS: [(&str, &str, Option<&str>, &str); 37] = [
         "river lake water barriers disaster",
     ),
     ("Flu", "city", Some("flu"), "sick illness health"),
+    (
+        "Schools",
+        "city",
+        Some("attendance"),
+        "education pupils children attendance free meals lunch school bus buses",
+    ),
+    (
+        "Justice",
+        "city",
+        Some("justice"),
+        "crime prison jail court police sentence training rehabilitation",
+    ),
+    (
+        "Long-term illness",
+        "city",
+        Some("long-illness"),
+        "sick chronic asthma diabetes health air stress",
+    ),
+    (
+        "Check-ups",
+        "city",
+        Some("checkups"),
+        "prevention doctor clinic health ill",
+    ),
+    (
+        "Closing schools during the flu",
+        "city",
+        Some("flu-distance"),
+        "flu health distance work home rules epidemic",
+    ),
+    (
+        "Laboratory against the flu",
+        "city",
+        Some("laboratory"),
+        "early warning sewage health disease",
+    ),
     ("Vaccinations", "city", Some("vaccinations"), "flu health"),
     (
         "On the streets",
@@ -205,6 +295,36 @@ const PANELS: [(&str, &str, Option<&str>, &str); 37] = [
         Some("rent-assistance"),
         "help affordable homes poor low income subsidy vouchers",
     ),
+    (
+        "Rent limit",
+        "housing",
+        Some("rent-limit"),
+        "rents control cap freeze owners landlord",
+    ),
+    (
+        "Minimum wage",
+        "housing",
+        Some("minimum-wage"),
+        "wages incomes work firms pay poor poverty jobs",
+    ),
+    (
+        "Evictions",
+        "housing",
+        Some("evictions"),
+        "arrears rent debt court landlord owners homeless",
+    ),
+    (
+        "Incomes & Poverty",
+        "housing",
+        Some("wealth"),
+        "poor inequality savings wealth gap",
+    ),
+    (
+        "Stress",
+        "housing",
+        Some("stress"),
+        "worries unhappy families noise",
+    ),
     ("Budget", "budget", None, "money finance"),
     ("Tax rates", "budget", Some("tax"), "taxes money income"),
     (
@@ -220,6 +340,192 @@ const PANELS: [(&str, &str, Option<&str>, &str); 37] = [
         "fire police health education money",
     ),
     (
+        "Subsidies for firms",
+        "budget",
+        Some("subsidy-share"),
+        "business support help companies shops factories warehouses wages jobs",
+    ),
+    (
+        "Tax on emissions",
+        "city",
+        Some("emission-tax"),
+        "air pollution dirty factories filters smoke environment money",
+    ),
+    (
+        "Names of districts",
+        "city",
+        Some("reputation"),
+        "neighborhood quarter good bad fame",
+    ),
+    (
+        "What the city is known for",
+        "economy",
+        Some("specialties"),
+        "trade specialty promote fairs courses industry identity",
+    ),
+    (
+        "Chronicle",
+        "city",
+        Some("chronicle"),
+        "history past years events archive milestones",
+    ),
+    (
+        "Public hearings",
+        "city",
+        Some("hearings"),
+        "neighbors permits building protests objections",
+    ),
+    (
+        "Seasons and winter market",
+        "budget",
+        Some("winter-market"),
+        "visitors tourists summer hotels season",
+    ),
+    (
+        "Culture and traditions",
+        "city",
+        Some("culture"),
+        "clubs choirs theater arts funding neighborhoods",
+    ),
+    (
+        "Credit history and rating",
+        "budget",
+        Some("credit-history"),
+        "lenders bonds trust debt interest",
+    ),
+    (
+        "Advertising for the city",
+        "budget",
+        Some("advertising"),
+        "visitors brand tourism campaign hotels",
+    ),
+    (
+        "Bargaining about grants",
+        "city",
+        Some("bargain"),
+        "region money time offer negotiate",
+    ),
+    (
+        "Crowds of visitors",
+        "budget",
+        Some("crowds"),
+        "tourists hotels rooms limit residents",
+    ),
+    (
+        "Deadlines for permits",
+        "city",
+        Some("deadlines"),
+        "building faster procedure staff homes",
+    ),
+    (
+        "Skilled workers from outside",
+        "economy",
+        Some("recruiting"),
+        "migration jobs degrees trades moving",
+    ),
+    (
+        "Family allowance",
+        "housing",
+        Some("families"),
+        "children money parents poverty support",
+    ),
+    (
+        "Lights in parks",
+        "city",
+        Some("park-lights"),
+        "night safety crime police lamps dark",
+    ),
+    (
+        "Apprentices",
+        "economy",
+        Some("apprentices"),
+        "training unemployed trades learn firms",
+    ),
+    (
+        "Ground water and deep wells",
+        "city",
+        Some("wells"),
+        "drought pump aquifer supply",
+    ),
+    (
+        "Building code",
+        "city",
+        Some("building-code"),
+        "standards resilience stronger earthquake flood new",
+    ),
+    (
+        "Ramps and lifts",
+        "city",
+        Some("step-free"),
+        "accessibility disability wheelchair work step",
+    ),
+    (
+        "Groups of neighbors",
+        "city",
+        Some("community"),
+        "community clubs associations volunteers social neighbors help",
+    ),
+    (
+        "Family doctors",
+        "city",
+        Some("family-doctors"),
+        "health primary care general practitioner patients clinics",
+    ),
+    (
+        "Trees along streets",
+        "city",
+        Some("street-trees"),
+        "tree green shade heat air pollution streets",
+    ),
+    (
+        "Medicines",
+        "city",
+        Some("medicines"),
+        "drugs pharmacy ill health",
+    ),
+    (
+        "Opening hours",
+        "city",
+        Some("opening-hours"),
+        "night bars shops late noise",
+    ),
+    (
+        "Counselors",
+        "city",
+        Some("counselors"),
+        "mental health stress therapy worries clinic",
+    ),
+    (
+        "Petitions of firms",
+        "economy",
+        Some("appeals"),
+        "lobby business tax promise trust founders",
+    ),
+    (
+        "Clusters of firms",
+        "economy",
+        Some("clusters"),
+        "factories trade sector industry neighbors output",
+    ),
+    (
+        "Changes of course",
+        "city",
+        Some("reversals"),
+        "voters rules reversal plan mind promises votes",
+    ),
+    (
+        "Room tax",
+        "budget",
+        Some("room-tax"),
+        "hotels guests visitors tourism price",
+    ),
+    (
+        "Pensions of city staff",
+        "budget",
+        Some("pensions"),
+        "retirement fund claims staff wages debt promise",
+    ),
+    (
         "Profit tax",
         "budget",
         Some("profit-tax"),
@@ -229,13 +535,25 @@ const PANELS: [(&str, &str, Option<&str>, &str); 37] = [
         "Water charges",
         "budget",
         Some("water-price"),
-        "price money",
+        "price money tariffs firms",
+    ),
+    (
+        "Utility board",
+        "budget",
+        Some("utility-board"),
+        "water sewage price independent experts",
     ),
     (
         "Sewage charges",
         "budget",
         Some("sewage-price"),
-        "wastewater price money",
+        "wastewater price money tariffs firms",
+    ),
+    (
+        "Reserve fund",
+        "budget",
+        Some("reserve-fund"),
+        "savings set aside bad times money",
     ),
     (
         "Bonds",
@@ -244,16 +562,28 @@ const PANELS: [(&str, &str, Option<&str>, &str); 37] = [
         "loan debt borrow credit money",
     ),
     (
+        "Help from the region",
+        "budget",
+        Some("rescue"),
+        "rescue bankrupt default emergency debt recovery money",
+    ),
+    (
         "Municipal cash statement",
         "budget",
         Some("municipal-cash-statement"),
         "payments money",
     ),
     ("News", "news", None, "problems alerts messages mute"),
+    (
+        "Newspapers",
+        "news",
+        Some("newspapers"),
+        "press reporters scandal secret books transparency media",
+    ),
 ];
 
 /// The title as the page has it, the kind of layer, the name of the view and other words.
-const LAYERS: [(&str, Layer, &str, &str); 38] = [
+const LAYERS: [(&str, Layer, &str, &str); 52] = [
     (
         "Congestion",
         Layer::Traffic,
@@ -283,7 +613,55 @@ const LAYERS: [(&str, Layer, &str, &str); 38] = [
     ("Parks within a walk", Layer::Service, "parks", "green"),
     ("Heat risk", Layer::Service, "heat", "heat wave cooling"),
     ("Flu", Layer::Service, "flu", "sick illness"),
+    (
+        "Long-term illness",
+        Layer::Service,
+        "illness",
+        "sick chronic health",
+    ),
     ("Flood risk", Layer::Service, "floods", "river lake water"),
+    (
+        "Dirty air",
+        Layer::Service,
+        "air",
+        "pollution smog wind factories",
+    ),
+    (
+        "Power lines",
+        Layer::Service,
+        "power-lines",
+        "electricity grid load blackout full",
+    ),
+    (
+        "Water pipes",
+        Layer::Service,
+        "water-pipes",
+        "sewers load full supply",
+    ),
+    (
+        "Heating",
+        Layer::Service,
+        "heating",
+        "heat cold pipes insulation winter",
+    ),
+    (
+        "Dirty ground",
+        Layer::Service,
+        "dirty-ground",
+        "sewage pollution soil contamination",
+    ),
+    (
+        "Earthquake risk",
+        Layer::Service,
+        "earthquakes",
+        "disaster soil ground",
+    ),
+    (
+        "Condition of buildings",
+        Layer::Service,
+        "condition",
+        "inspections inspectors orders wear old repair",
+    ),
     (
         "Routes / modes",
         Layer::Transit,
@@ -362,6 +740,12 @@ const LAYERS: [(&str, Layer, &str, &str); 38] = [
         "economy import export",
     ),
     (
+        "Clusters of firms",
+        Layer::Economy,
+        "clusters",
+        "factories trade sector industry together",
+    ),
+    (
         "Housing affordability",
         Layer::Housing,
         "affordability",
@@ -396,6 +780,36 @@ const LAYERS: [(&str, Layer, &str, &str); 38] = [
         Layer::Housing,
         "approval",
         "opinion mayor vote",
+    ),
+    (
+        "Poor households",
+        Layer::Housing,
+        "poverty",
+        "income inequality",
+    ),
+    (
+        "Jobs nearby",
+        Layer::Housing,
+        "jobs-nearby",
+        "commute distance access land value downtown",
+    ),
+    (
+        "People nearby",
+        Layer::Economy,
+        "people-nearby",
+        "customers workers distance access land value downtown",
+    ),
+    (
+        "Households under stress",
+        Layer::Housing,
+        "stress",
+        "worries unhappy families",
+    ),
+    (
+        "Names of districts",
+        Layer::Housing,
+        "names",
+        "reputation neighborhood quarter good bad",
     ),
 ];
 
@@ -464,6 +878,12 @@ fn places(city: &City) -> BTreeMap<&'static str, BTreeSet<usize>> {
     for (cell, _) in city.libraries().list() {
         add(label(Tool::Library), cell);
     }
+    for cell in city.heating().plants() {
+        add(label(Tool::HeatPlant), cell);
+    }
+    for (cell, it) in city.funerals().list() {
+        add(label(Tool::Cemetery(it.kind)), cell);
+    }
     for (cell, _) in city.shelters().list() {
         add(label(Tool::Shelter), cell);
     }
@@ -472,6 +892,9 @@ fn places(city: &City) -> BTreeMap<&'static str, BTreeSet<usize>> {
     }
     for cell in city.public_homes().list() {
         add("City homes", cell);
+    }
+    for (cell, _) in city.heritage().list() {
+        add("Protected building", cell);
     }
     for it in city.transit().stops().values() {
         add(label(Tool::Stop(it.kind)), it.cell);
@@ -550,7 +973,7 @@ pub fn search(city: &City, news: &News, typed: &str) -> Results {
     }
     for (number, line) in city.transit().lines() {
         let other = format!("{} transit line", mode_name(line.mode));
-        let target = Target::Go(Remedy::Line(number.0));
+        let target = Target::Go(Remedy::Line(number.get()));
         offer("Transit line", &line.name, &other, target);
     }
     let cells = city.world.terrain().grid.len();
@@ -566,7 +989,7 @@ pub fn search(city: &City, news: &News, typed: &str) -> Results {
         offer("District", &title, &name, target);
     }
     for (&cell, building) in city.buildings().on_lots() {
-        let is_home = building.definition.zone == ZoneKind::Residential;
+        let is_home = building.definition.has_homes();
         let is_open = building.status == LotBuildingStatus::Occupied;
         if is_home && is_open {
             let title = format!("Home {}", position(city, cell));
@@ -780,7 +1203,7 @@ mod tests {
                 .any(|it| it.kind == "Street" && it.target == place)
         );
 
-        let (home, person) = city.named_people().into_iter().next().expect("a resident");
+        let (home, person) = city.named_people().next().expect("a resident");
         let query = format!("{} {}", person.first_name, person.last_name);
         let found = search(&city, &news, &query).shown;
         let place = Target::Go(Remedy::Place(home));

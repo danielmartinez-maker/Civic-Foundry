@@ -1,9 +1,9 @@
 //! Things with numbered names that are open for a while. The game keeps them as
 //! history afterwards.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
-use prism_domain::cadastre::id_order::id_key;
+use prism_domain::cadastre::id_order::{IdKey, id_key};
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 
 pub(crate) trait Record {
@@ -22,7 +22,8 @@ pub(crate) struct InvalidRecords;
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Records<T> {
     all: HashMap<String, T>,
-    open: HashSet<String>,
+    /// The names in their order, which takes long to work out.
+    open: BTreeSet<(IdKey, String)>,
     next_number: u64,
 }
 
@@ -36,7 +37,7 @@ impl<T: Record> Records<T> {
         }
         let mut records = Self {
             all: HashMap::new(),
-            open: HashSet::new(),
+            open: BTreeSet::new(),
             next_number,
         };
         for record in saved {
@@ -53,7 +54,7 @@ impl<T: Record> Records<T> {
     fn insert(&mut self, record: T) {
         let name = record.name().to_owned();
         if record.is_open() {
-            self.open.insert(name.clone());
+            self.open.insert(keyed(&name));
         }
         self.all.insert(name, record);
     }
@@ -79,7 +80,7 @@ impl<T: Record> Records<T> {
         let record = self.all.get_mut(name)?;
         let result = change(record);
         if !record.is_open() {
-            self.open.remove(name);
+            self.open.remove(&keyed(name));
         }
         Some(result)
     }
@@ -94,18 +95,18 @@ impl<T: Record> Records<T> {
         self.all.values()
     }
 
-    /// In no order that means anything.
+    /// In the order of their names.
     pub fn open(&self) -> impl Iterator<Item = &T> {
-        self.open.iter().map(|name| &self.all[name])
+        self.open.iter().map(|(_, name)| &self.all[name])
     }
 
     pub fn open_by_name(&self) -> Vec<&T> {
-        self.open_if(|_| true)
+        self.open().collect()
     }
 
     /// Those for which this holds, in the order of their names.
     pub fn open_if(&self, mut holds: impl FnMut(&T) -> bool) -> Vec<&T> {
-        by_name(self.open().filter(|record| holds(record)))
+        self.open().filter(|record| holds(record)).collect()
     }
 
     pub fn all_by_name(&self) -> Vec<&T> {
@@ -117,11 +118,15 @@ impl<T: Record> Records<T> {
         let removed = self.all.extract_if(|_, record| is_removed(record));
         let mut names: Vec<_> = removed.map(|(name, _)| name).collect();
         for name in &names {
-            self.open.remove(name);
+            self.open.remove(&keyed(name));
         }
         names.sort_by_cached_key(|name| id_key(name));
         names
     }
+}
+
+fn keyed(name: &str) -> (IdKey, String) {
+    (id_key(name), name.to_owned())
 }
 
 fn by_name<'a, T: Record>(records: impl Iterator<Item = &'a T>) -> Vec<&'a T> {

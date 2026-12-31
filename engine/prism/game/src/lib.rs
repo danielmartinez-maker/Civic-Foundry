@@ -6,6 +6,7 @@ pub mod keys;
 pub mod news;
 pub mod numbers;
 pub mod overlays;
+pub mod pace;
 pub mod panels;
 pub mod preview;
 pub mod reading;

@@ -4,12 +4,13 @@ use std::rc::Rc;
 
 use glam::{Vec2, Vec3};
 use prism_city::city::City;
-use prism_city::zones::ZoneKind;
+use prism_city::zones::{ZoneKind, Zoning};
 use prism_game::scene::art::Catalog;
 use prism_game::scene::charts::Plan;
 use prism_models::{LEVELS, Shelf};
 
 use crate::camera::Camera;
+use crate::grass::Pads;
 use crate::land::Land;
 use crate::lists::{Batch, Crowd, Look, Plot, Sight, Size, choose, plots};
 use crate::on_ground;
@@ -74,9 +75,13 @@ pub struct View {
     /// The trees around the map, and the streets that they make room for.
     trees: Crowd,
     exits: Vec<((i32, i32), (i32, i32))>,
+    /// Where things on meadows leave no room for grass.
+    pub pads: Pads,
     traffic: Traffic,
     /// The vehicles where they are now.
     moving: Vec<Thing>,
+    pose_builds: usize,
+    pose_share: Option<f64>,
     pub camera: Camera,
 }
 
@@ -117,8 +122,11 @@ impl View {
             standing: Crowd::default(),
             trees: Crowd::default(),
             exits: Vec::new(),
+            pads: Pads::new(),
             traffic: Traffic::default(),
             moving: Vec::new(),
+            pose_builds: 0,
+            pose_share: None,
             camera: Camera::over(Vec2::ZERO, 1.0),
             art,
             shelf,
@@ -166,6 +174,8 @@ impl View {
         let things = standing(city, &self.art, &self.shelf, &self.land);
         self.traffic
             .follow(city, &self.art, &self.shelf, &self.land);
+        // The vehicles, their journeys or the ground may have changed even at the same tick.
+        self.pose_share = None;
         self.drive(1.0);
         for at in 0..things.len() + self.moving.len() {
             let thing = things
@@ -173,8 +183,26 @@ impl View {
                 .unwrap_or_else(|| &self.moving[at - things.len()]);
             changes.models |= self.stock.need(&self.shelf, &mut self.sizes, thing.model);
         }
+        self.pads = self.pads_of(&things);
         self.standing = Crowd::new(things, &self.sizes);
         changes
+    }
+
+    fn pads_of(&self, things: &[Thing]) -> Pads {
+        let things = things.iter().filter(|it| !self.shelf.grows(it.model));
+        let mut pads = Pads::new();
+        for it in things {
+            let Some((x, y)) = self.land.cell_at(it.at.truncate()) else {
+                continue;
+            };
+            // From the middle to a corner of its square floor.
+            let half = self.sizes[it.model].radius * it.size / std::f32::consts::SQRT_2;
+            let pad = pads.entry((x as i32, y as i32)).or_default();
+            if half > pad[2] {
+                *pad = [it.at.x, it.at.y, half];
+            }
+        }
+        pads
     }
 
     /// Lets trees grow around the map, but not on streets that leave it. Returns whether that
@@ -200,7 +228,17 @@ impl View {
 
     /// Puts vehicles where they are after a share of the last tick.
     pub fn drive(&mut self, share: f64) {
+        if self.pose_share == Some(share) {
+            return;
+        }
+        self.pose_builds += 1;
         self.moving = self.traffic.now(share, &self.land);
+        self.pose_share = Some(share);
+    }
+
+    /// Actual interpolations performed, for diagnostics and regression tests.
+    pub fn pose_builds(&self) -> usize {
+        self.pose_builds
     }
 
     /// The names and places of all vehicles.
@@ -227,12 +265,16 @@ impl View {
     /// Follows what the player does. Returns whether any cell looks different.
     pub fn mark(&mut self, city: &City, marks: Marks) -> bool {
         self.has_grid = marks.has_grid;
-        let zones = city.zones().cells().iter().map(|it| match it {
-            None => 0,
-            Some(ZoneKind::Residential) => ZONE,
-            Some(ZoneKind::Commercial) => 2 * ZONE,
-            Some(ZoneKind::Industrial) => 3 * ZONE,
-        });
+        let zones = city
+            .zones()
+            .cells()
+            .iter()
+            .map(|it| match it.map(Zoning::kind) {
+                None => 0,
+                Some(ZoneKind::Residential) => ZONE,
+                Some(ZoneKind::Commercial) => 2 * ZONE,
+                Some(ZoneKind::Industrial) => 3 * ZONE,
+            });
         let covers = self.land.covers().iter();
         let mut cells: Vec<_> = covers
             .zip(zones)
@@ -406,6 +448,47 @@ mod tests {
     }
 
     #[test]
+    fn unchanged_share_reuses_vehicle_poses_until_the_city_changes() {
+        let row = include_str!("../../game/tests/saves/towns.jsonl")
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("JSON"))
+            .find(|row| row["name"] == "transit 1")
+            .expect("traffic fixture");
+        let mut city = City::load(row["save"].to_string().as_bytes()).expect("city");
+        for _ in 0..10 {
+            city.step().expect("tick");
+        }
+        let mut view = View::new(&city);
+        assert!(view.vehicles().count() > 0, "a populated traffic fixture");
+        view.drive(1.0);
+        let before = view.pose_builds;
+        let places = view.moving.clone();
+        for _ in 0..100 {
+            view.drive(1.0);
+        }
+        assert_eq!(view.pose_builds, before, "paused poses must not be rebuilt");
+        assert_eq!(view.moving, places);
+        view.drive(0.5);
+        assert_eq!(view.pose_builds, before + 1);
+        assert_eq!(view.moving, view.traffic.now(0.5, &view.land));
+        view.drive(1.0);
+        city.step().expect("next tick");
+        view.show(&city, Marks::default());
+        assert_eq!(
+            view.pose_builds,
+            before + 3,
+            "the same share after a new tick must rebuild"
+        );
+        assert_eq!(view.moving, view.traffic.now(1.0, &view.land));
+        view.show(&city, Marks::default());
+        assert_eq!(
+            view.pose_builds,
+            before + 4,
+            "same-tick edits and city replacement must invalidate"
+        );
+    }
+
+    #[test]
     fn a_city_that_stays_the_same_needs_nothing_new() {
         let mut city = town();
         let mut view = View::new(&city);
@@ -510,7 +593,7 @@ mod tests {
                 Some(ZoneKind::Commercial),
                 Some(ZoneKind::Industrial),
             ][usize::from(now >> 3 & 3)];
-            assert_eq!(city.zones().cells()[cell], zone);
+            assert_eq!(city.zones().cells()[cell].map(Zoning::kind), zone);
         }
         assert!(!view.mark(&city, marks));
         assert!(view.mark(&city, Marks::default()));
@@ -539,6 +622,19 @@ mod tests {
             }
         }
         assert!(same > 100 && behind > 0, "{same} {behind}");
+    }
+
+    #[test]
+    fn things_on_meadows_have_pads_without_grass() {
+        let view = View::new(&City::starter().map_err(|it| it.0).expect("a city"));
+        let (width, _) = view.land.size();
+        let on_grass = view.pads.iter().filter(|((x, y), _)| {
+            let cover = view.land.covers()[*y as usize * width + *x as usize];
+            cover < crate::land::Cover::Rock
+        });
+        let sizes: Vec<_> = on_grass.map(|(_, pad)| pad[2]).collect();
+        assert!(sizes.len() > 3, "{}", sizes.len());
+        assert!(sizes.iter().all(|it| (0.01..0.5).contains(it)), "{sizes:?}");
     }
 
     #[test]

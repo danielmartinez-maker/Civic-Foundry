@@ -1,7 +1,7 @@
 //! Lines and stops of public transport.
 
 use prism_city::city::City;
-use prism_city::economy::names::Number;
+use prism_city::economy::names::{LineNumber, StopNumber};
 use prism_city::transit::Line;
 use prism_city::travel::journeys::DOOR_TICKS;
 use prism_world::js_math::max;
@@ -58,7 +58,7 @@ fn access(city: &City, stop: usize) -> Mark {
     }
 }
 
-fn line(city: &City, view: TransitView, number: Number, line: &Line) -> Mark {
+fn line(city: &City, view: TransitView, number: LineNumber, line: &Line) -> Mark {
     let (value, label) = match view {
         TransitView::Ridership => {
             let riders = line.ledger.completed_passenger_weight;
@@ -90,7 +90,7 @@ fn line(city: &City, view: TransitView, number: Number, line: &Line) -> Mark {
     }
 }
 
-fn stop(city: &City, view: TransitView, number: Number, cell: usize) -> Mark {
+fn stop(city: &City, view: TransitView, number: StopNumber, cell: usize) -> Mark {
     // Added up over all lines at once, not by line as in the Inspector.
     let (mut weight, mut waited) = (0.0, 0.0);
     for cohort in city.transit().queues().at_stop(number).concat() {

@@ -1,6 +1,8 @@
 //! What the city owes, and what it could borrow.
 
-use prism_city::bonds::{self, BondRefusal, LEAST, MOST_BONDS, RepayRefusal};
+use prism_city::bonds::{
+    BondRefusal, LEAST, MOST_BONDS, Refinancing, RefinancingRefusal, RepayRefusal,
+};
 use prism_city::city::City;
 
 use super::escape;
@@ -24,7 +26,7 @@ fn room(city: &City) -> f64 {
 }
 
 fn most(city: &City) -> f64 {
-    bonds::limit(&city.conditions().settlement)
+    city.debt_limit()
 }
 
 /// What the city owes altogether.
@@ -72,6 +74,12 @@ pub fn why_not(city: &City, refusal: BondRefusal) -> String {
     match refusal {
         BondRefusal::Amount => format!("Borrow whole dollars, at least {}.", money(LEAST)),
         BondRefusal::Council => "The council allows no new debt until the next election, because the mayor lost the last one. Voters can allow it in a referendum, see the City panel.".to_owned(),
+        BondRefusal::Region => {
+            "The region allows no new bonds until the city has paid it back.".to_owned()
+        }
+        BondRefusal::Defaulted => {
+            "Nobody lends to a city that did not pay its last bonds back.".to_owned()
+        }
         BondRefusal::Term => "No lender offers this term.".to_owned(),
         BondRefusal::Limit => format!(
             "Lenders offer {} more at most. More income raises the limit.",
@@ -93,7 +101,34 @@ pub fn why_not_repaid(refusal: RepayRefusal) -> &'static str {
     }
 }
 
-/// The bonds, each with a button to repay it.
+/// What a lower rate for a bond would cost and bring.
+fn cheaper(it: &Refinancing) -> String {
+    format!(
+        "Lenders would take {} now, for a fee of {}. That saves {} in all.",
+        percent(it.rate),
+        money(it.fee),
+        money(it.saved)
+    )
+}
+
+/// What the player reads after the rate of a bond is lower.
+pub fn refinanced(number: u32, it: &Refinancing) -> String {
+    let (rate, saved) = (percent(it.rate), money(it.saved));
+    format!("Bond {number} costs {rate} a year now. That saves {saved} in all.")
+}
+
+pub fn why_not_refinanced(city: &City, refusal: RefinancingRefusal) -> String {
+    match refusal {
+        RefinancingRefusal::NoBond => why_not_repaid(RepayRefusal::NoBond).to_owned(),
+        RefinancingRefusal::Lenders(refusal) => why_not(city, refusal),
+        RefinancingRefusal::NotCheaper => "A new rate would save less than its fee.".to_owned(),
+        RefinancingRefusal::InsufficientFunds => {
+            "The city does not have enough cash for the fee.".to_owned()
+        }
+    }
+}
+
+/// The bonds, each with a button to repay it, and one for a lower rate if that saves money.
 pub fn list(city: &City) -> String {
     let rows = city.bonds().list().iter().map(|it| {
         let text = format!(
@@ -113,7 +148,16 @@ pub fn list(city: &City) -> String {
             it.number,
             money(it.balance)
         );
-        format!("<li>{} {button}</li>", escape(&text))
+        let refinancing = city.refinancing(it.number).map(|offer| {
+            format!(
+                r#" {} <button class="action-btn ghost" type="button" data-action="refinance-bond" data-bond="{}">Lower the rate of bond {}</button>"#,
+                escape(&cheaper(&offer)),
+                it.number,
+                it.number
+            )
+        });
+        let refinancing = refinancing.unwrap_or_default();
+        format!("<li>{} {button}{refinancing}</li>", escape(&text))
     });
     let rows: String = rows.collect();
     if rows.is_empty() {
@@ -146,5 +190,24 @@ mod tests {
         );
         assert!(html.contains("24 months left."), "{html}");
         assert!(html.contains(r#"data-bond="1""#), "{html}");
+    }
+
+    #[test]
+    fn players_see_when_a_lower_rate_saves_money() {
+        let mut city = City::living().ok().expect("a city");
+        city.issue_bond(25_000.0, 24).expect("a bond");
+        city.issue_bond(25_000.0, 60).expect("another");
+        assert!(!list(&city).contains("refinance-bond"));
+        let refused = city.refinance(2).expect_err("no gain");
+        let why = why_not_refinanced(&city, refused);
+        assert_eq!(why, "A new rate would save less than its fee.");
+        city.repay_bond(1).expect("enough cash");
+        let html = list(&city);
+        assert!(html.contains("for a fee of $250. That saves $"), "{html}");
+        assert!(html.contains("Lower the rate of bond 2"), "{html}");
+        let offer = city.refinance(2).expect("a lower rate");
+        let told = refinanced(2, &offer);
+        assert!(told.starts_with("Bond 2 costs "), "{told}");
+        assert!(!list(&city).contains("refinance-bond"));
     }
 }

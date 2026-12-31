@@ -10,7 +10,7 @@ use crate::panels::budget::plural;
 
 /// The shelter in a cell that has it.
 pub fn shelter(city: &City, cell: usize, beds: u32) -> Inspection {
-    let homeless = city.residents().homeless();
+    let homeless = city.households().homeless();
     let who = if homeless > 0.0 {
         format!(
             "{} people in the city have no home. {} of them have a bed, of {} in all shelters.",
@@ -26,7 +26,7 @@ pub fn shelter(city: &City, cell: usize, beds: u32) -> Inspection {
         who,
         format!("Cost: {} each month", short_dollars(monthly_cost(beds))),
         "Those with a bed stay in the city and move into the next home that they can have. \
-         Those without a bed leave when the month ends."
+         Those without a bed leave soon after the month ends."
             .to_owned(),
     ];
     if city.services().payment_ratio() < 1.0 {
@@ -54,7 +54,7 @@ pub fn beds(city: &City, cell: usize) -> String {
     });
     format!(
         r#"<section class="facility-renewal-editor festival-editor" data-testid="shelter" aria-labelledby="shelter-heading"><h4 id="shelter-heading" tabindex="-1">Beds</h4><p id="shelter-detail">{} people have no home now. Every bed costs money, used or not.</p><label class="field-row"><span>Beds</span><select data-testid="shelter-beds">{}</select></label><button type="button" class="plate-btn" data-testid="shelter-set-beds" aria-describedby="shelter-detail">Set beds</button></section>"#,
-        whole(city.residents().homeless()),
+        whole(city.households().homeless()),
         choices.concat()
     )
 }
@@ -72,9 +72,9 @@ pub fn changed(beds: u32, result: Result<(), BedsRefusal>) -> Result<String, Str
 /// no shelters.
 pub fn nights(city: &City) -> Option<String> {
     if city.shelters().list().next().is_none() {
-        let is_needed = city.residents().homeless() > 0.0;
+        let is_needed = city.households().homeless() > 0.0;
         return is_needed.then(|| {
-            "No beds. Those without a home leave the city when the month ends.".to_owned()
+            "No beds. Those without a home leave the city soon after the month ends.".to_owned()
         });
     }
     Some(format!(
@@ -133,7 +133,9 @@ mod tests {
 
     /// Tears down homes until some of the residents have none.
     fn lose_homes(city: &mut City) {
-        while city.residents().homeless() < 5.0 {
+        // Their owners get money for the homes.
+        city.treasury.credit(1e6, "Test".to_owned());
+        while city.households().homeless() < 5.0 {
             let buildings = city.buildings().on_lots().iter();
             let mut homes = buildings.filter(|it| it.1.definition.zone == ZoneKind::Residential);
             let home = *homes.next().expect("a home").0;
@@ -144,7 +146,7 @@ mod tests {
     }
 
     fn text(city: &City, cell: usize) -> String {
-        super::super::cell(&mut city.clone(), cell).lines.join("\n")
+        super::super::cell(city, cell).lines.join("\n")
     }
 
     #[test]
@@ -159,7 +161,7 @@ mod tests {
             assert!(shown.contains(part), "{part}: {shown}");
         }
         lose_homes(&mut city);
-        let (homeless, sheltered) = (city.residents().homeless(), city.sheltered());
+        let (homeless, sheltered) = (city.households().homeless(), city.sheltered());
         assert!(sheltered > 0.0);
         let line = format!(
             "{} people in the city have no home. {} of them have a bed, of 20 in all shelters.",
@@ -174,7 +176,7 @@ mod tests {
 
         city.tear_down(cell).unwrap();
         let panel = people::html(&city);
-        let line = "No beds. Those without a home leave the city when the month ends.";
+        let line = "No beds. Those without a home leave the city soon after the month ends.";
         assert!(panel.contains(line), "{panel}");
         assert!(!people::html(&City::living().ok().unwrap()).contains("In shelters"));
     }

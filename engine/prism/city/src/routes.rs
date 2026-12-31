@@ -29,6 +29,12 @@ pub struct Ends {
     count: usize,
 }
 
+impl Ends {
+    pub fn count(&self) -> usize {
+        self.count
+    }
+}
+
 /// How far some junctions are from a start. See `Network::reach`.
 #[derive(Clone, Debug)]
 pub struct Reach {
@@ -149,38 +155,64 @@ impl Network {
     /// How far these ends are from a start. That is much less work than all routes. Every
     /// street that is open must cost something.
     pub fn reach(&self, start: usize, ends: &Ends, cost: impl Fn(usize) -> f64) -> Reach {
-        self.reach_along(start, ends, |junction, step| {
+        let steps = |junction: usize, step: &mut dyn FnMut(usize, f64)| {
             for &way in self.leaving(junction) {
                 step(self.carriageways()[way].to, cost(way));
             }
-        })
+        };
+        let (costs, previous) = self.costs_along(&[start], ends, f64::INFINITY, steps);
+        Reach {
+            start,
+            costs,
+            previous,
+        }
     }
 
-    /// How far it is from these junctions to an end.
-    pub fn reach_back(&self, end: usize, starts: &Ends, cost: impl Fn(usize) -> f64) -> Reach {
-        self.reach_along(end, starts, |junction, step| {
+    /// The least that it costs to get to each of these ends from any of the starts, by
+    /// junction, if that is no more than `limit`.
+    pub fn costs_from(
+        &self,
+        starts: &[usize],
+        ends: &Ends,
+        limit: f64,
+        cost: impl Fn(usize) -> f64,
+    ) -> Vec<Option<f64>> {
+        let steps = |junction: usize, step: &mut dyn FnMut(usize, f64)| {
+            for &way in self.leaving(junction) {
+                step(self.carriageways()[way].to, cost(way));
+            }
+        };
+        self.costs_along(starts, ends, limit, steps).0
+    }
+
+    /// The least that it costs to get from each of these starts to any of the ends.
+    pub fn costs_to(
+        &self,
+        ends: &[usize],
+        starts: &Ends,
+        cost: impl Fn(usize) -> f64,
+    ) -> Vec<Option<f64>> {
+        let steps = |junction: usize, step: &mut dyn FnMut(usize, f64)| {
             for &way in self.arriving(junction) {
                 step(self.carriageways()[way].from, cost(way));
             }
-        })
+        };
+        self.costs_along(ends, starts, f64::INFINITY, steps).0
     }
 
-    fn reach_along(
+    /// The cost to each end, and the junction before each.
+    fn costs_along(
         &self,
-        start: usize,
+        starts: &[usize],
         ends: &Ends,
+        limit: f64,
         steps: impl Fn(usize, &mut dyn FnMut(usize, f64)),
-    ) -> Reach {
-        let mut reach = Reach {
-            start,
-            costs: vec![None; self.junctions().len()],
-            previous: Vec::new(),
-        };
+    ) -> (Vec<Option<f64>>, Vec<Option<usize>>) {
+        let mut costs = vec![None; self.junctions().len()];
         let mut left = ends.count;
         if left == 0 {
-            return reach;
+            return (costs, Vec::new());
         }
-        let costs = &mut reach.costs;
         let arrive = |junction: usize, cost, _: &[_]| {
             if ends.contains[junction] && costs[junction].is_none() {
                 costs[junction] = Some(cost);
@@ -188,15 +220,9 @@ impl Network {
             }
             left == 0
         };
-        reach.previous = explore(
-            self.junctions().len(),
-            start,
-            f64::INFINITY,
-            |_| 0.0,
-            steps,
-            arrive,
-        );
-        reach
+        let count = self.junctions().len();
+        let previous = explore(count, starts, limit, |_| 0.0, steps, arrive);
+        (costs, previous)
     }
 
     /// Adds up the cost to each of the ends once more, from the start on. The search may leave
@@ -371,7 +397,7 @@ fn search(
     let mut found = None;
     explore(
         places,
-        start,
+        &[start],
         limit,
         estimate,
         steps,
@@ -386,7 +412,7 @@ fn search(
     found
 }
 
-/// Goes to places from the nearest to the farthest. `steps` reports each place that
+/// Goes to places from the nearest to the farthest, from any of the starts. `steps` reports each place that
 /// can come next and its cost. `estimate` must never be more than the cost still
 /// to come. Places are only looked for while that adds up to no more than `limit`.
 /// `reach` is told each place, its cost, and from where all places were
@@ -396,7 +422,7 @@ fn search(
 /// game compares the names of the steps, and they begin with where a step starts.
 fn explore(
     places: usize,
-    start: usize,
+    starts: &[usize],
     limit: f64,
     estimate: impl Fn(usize) -> f64,
     steps: impl Fn(usize, &mut dyn FnMut(usize, f64)),
@@ -405,8 +431,10 @@ fn explore(
     let mut best = vec![f64::INFINITY; places];
     let mut previous: Vec<Option<usize>> = vec![None; places];
     let mut queue = BinaryHeap::new();
-    best[start] = 0.0;
-    queue.push(Candidate::new(start, 0.0, estimate(start)));
+    for &start in starts {
+        best[start] = 0.0;
+        queue.push(Candidate::new(start, 0.0, estimate(start)));
+    }
 
     while let Some(candidate) = queue.pop() {
         if candidate.expected() > limit {
@@ -529,6 +557,37 @@ mod tests {
         // The last cell before the end is 1,2 or 2,1.
         let route = network.quickest_route(start, end);
         assert_eq!(cells(&network, route), [0, 3, 6, 7, 8]);
+    }
+
+    #[test]
+    fn costs_from_several_places_are_those_from_the_nearest() {
+        let network = block();
+        let all = network.ends(0..network.junctions().len());
+        // No two ways cost the same, and it matters in which direction one goes.
+        let cost = |way: usize| 1.0 + way as f64 / 100.0;
+        let starts = [at(&network, 0), at(&network, 5)];
+        let ways = starts.map(|start| network.reach(start, &all, cost));
+        let costs = network.costs_from(&starts, &all, f64::INFINITY, cost);
+        let near = network.costs_from(&starts, &all, 1.5, cost);
+        for end in 0..network.junctions().len() {
+            let nearest = ways.iter().filter_map(|way| way.cost_to(end));
+            let nearest = nearest.min_by(f64::total_cmp);
+            assert_eq!(costs[end], nearest);
+            assert_eq!(near[end], nearest.filter(|&cost| cost <= 1.5));
+            let one = network.ends([end]);
+            let back = starts.map(|start| network.costs_from(&[start], &one, 9.0, cost)[end]);
+            let to = network.costs_to(&[end], &network.ends(starts), cost);
+            assert_eq!(
+                starts.map(|start| to[start].map(round)),
+                back.map(|it| it.map(round))
+            );
+        }
+        assert!(near.iter().flatten().count() < costs.iter().flatten().count());
+    }
+
+    /// Sums in another order can differ in their last digits.
+    fn round(cost: f64) -> i64 {
+        (cost * 1e6).round() as i64
     }
 
     #[test]

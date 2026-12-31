@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use prism_domain::flu::{SavedFlu, SavedOutbreak};
+use prism_domain::flu::{Distance, SavedFlu, SavedOutbreak};
 use prism_world::js_math::clamp01;
 use prism_world::world::World;
 
@@ -20,8 +20,9 @@ const SUMMER: Range<u64> = 300..450;
 const FREQUENCY: f64 = 0.7;
 /// When it comes, in ticks of the year.
 const ARRIVAL: Range<u64> = 10..60;
-/// How long before that people know.
+/// How long before that people know, without a laboratory and with one.
 pub const NOTICE: u64 = 120;
+pub const EARLY_NOTICE: u64 = 180;
 
 /// The share of buildings that it comes to first, and of those there who fall ill.
 const FIRST_BUILDINGS: f64 = 0.15;
@@ -42,9 +43,27 @@ const NOBODY: f64 = 1e-4;
 
 /// The share of those a clinic reaches that is vaccinated in a round.
 const VACCINATED: f64 = 0.05;
+/// The same if a laboratory tells clinics where to go first.
+const VACCINATED_EARLY: f64 = 0.08;
 /// More than this do not want to be, or are already immune.
 const MOST_VACCINATED: f64 = 0.6;
 pub const COST_PER_DOSE: f64 = 5.0;
+
+/// Schools and workplaces close while at least this share of the residents is ill.
+pub const CLOSES_AT: f64 = 0.02;
+/// The same with a laboratory, which finds the flu earlier.
+pub const CLOSES_EARLY_AT: f64 = 0.01;
+/// What a laboratory costs each month.
+pub const LABORATORY_PRICE: f64 = 800.0;
+/// How much of the usual risk is left at a closed school, as pupils still meet.
+const AT_CLOSED_SCHOOL: f64 = 0.1;
+/// How much is left at work and elsewhere if people keep their distance.
+const AT_DISTANT_WORK: f64 = 0.4;
+const ELSEWHERE_DISTANT: f64 = 0.6;
+/// For so many pupils who stay at home, a worker does too.
+const PUPILS_PER_PARENT: f64 = 4.0;
+/// The share of the work that nobody can do from home.
+const WORK_LOST: f64 = 0.15;
 
 /// Saved flu that cannot be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +90,8 @@ pub(crate) struct Household {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Flu {
     vaccinating: bool,
+    laboratory: bool,
+    distance: Distance,
     owed: f64,
     /// By cell. Those that are not there have nobody who is ill or immune.
     buildings: BTreeMap<usize, Outbreak>,
@@ -80,6 +101,9 @@ pub struct Flu {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FluReport {
     /// People.
+    pub people: f64,
+    pub workers: f64,
+    pub pupils: f64,
     pub sick: f64,
     pub immune: f64,
     /// Shares of the workers and pupils who are ill.
@@ -98,14 +122,14 @@ fn arrival(fate: Fate, year: u64) -> Option<u64> {
     Some(year * TICKS_PER_YEAR + ARRIVAL.start + offset)
 }
 
-/// When the flu comes that people know of. It has not come yet.
-pub fn coming(fate: impl Into<Fate>, tick: u64) -> Option<u64> {
+/// When the flu comes that people know of with this notice. It has not come yet.
+pub fn coming(fate: impl Into<Fate>, tick: u64, notice: u64) -> Option<u64> {
     let fate = fate.into();
     let year = tick / TICKS_PER_YEAR;
     let next = [year, year + 1]
         .into_iter()
         .filter_map(|it| arrival(fate, it));
-    let mut next = next.filter(|&it| it > tick && it - tick <= NOTICE);
+    let mut next = next.filter(|&it| it > tick && it - tick <= notice);
     next.next()
 }
 
@@ -136,6 +160,8 @@ impl Flu {
         }
         Ok(Self {
             vaccinating: saved.vaccinating,
+            laboratory: saved.laboratory,
+            distance: saved.distance,
             owed: saved.owed,
             buildings,
         })
@@ -153,6 +179,8 @@ impl Flu {
         });
         Some(SavedFlu {
             vaccinating: self.vaccinating,
+            laboratory: self.laboratory,
+            distance: self.distance,
             owed: self.owed,
             buildings: buildings.collect(),
         })
@@ -164,6 +192,75 @@ impl Flu {
 
     pub(crate) fn set_vaccinating(&mut self, vaccinating: bool) {
         self.vaccinating = vaccinating;
+    }
+
+    /// Whether a laboratory looks for the flu.
+    pub fn has_laboratory(&self) -> bool {
+        self.laboratory
+    }
+
+    pub(crate) fn run_laboratory(&mut self, runs: bool) {
+        self.laboratory = runs;
+    }
+
+    /// What the laboratory costs each month.
+    pub(crate) fn laboratory_cost(&self) -> f64 {
+        if self.laboratory {
+            LABORATORY_PRICE
+        } else {
+            0.0
+        }
+    }
+
+    /// How long before the flu comes people know of it.
+    pub fn notice(&self) -> u64 {
+        if self.laboratory {
+            EARLY_NOTICE
+        } else {
+            NOTICE
+        }
+    }
+
+    /// The share of residents who are ill from which on things close.
+    pub fn closes_at(&self) -> f64 {
+        if self.laboratory {
+            CLOSES_EARLY_AT
+        } else {
+            CLOSES_AT
+        }
+    }
+
+    /// What closes while many are ill.
+    pub fn distance(&self) -> Distance {
+        self.distance
+    }
+
+    pub(crate) fn keep_distance(&mut self, distance: Distance) {
+        self.distance = distance;
+    }
+
+    /// What is closed now, with these many who are ill.
+    pub(crate) fn closed(&self, report: &FluReport) -> Distance {
+        if report.sick > 0.0 && report.sick >= self.closes_at() * report.people {
+            self.distance
+        } else {
+            Distance::None
+        }
+    }
+
+    /// The share of the work that is not done because of what is closed.
+    pub(crate) fn lost_work(&self, report: &FluReport) -> f64 {
+        let closed = self.closed(report);
+        if closed == Distance::None || report.workers <= 0.0 {
+            return 0.0;
+        }
+        let parents = clamp01(report.pupils / PUPILS_PER_PARENT / report.workers);
+        if closed == Distance::Schools {
+            parents
+        } else {
+            // Those who work at home can look after their children.
+            f64::max(parents, WORK_LOST)
+        }
     }
 
     /// Whether anyone is ill.
@@ -187,21 +284,21 @@ impl Flu {
 
     pub(crate) fn report(&self, homes: &[Household]) -> FluReport {
         let mut report = FluReport::default();
-        let (mut workers, mut pupils) = (0.0, 0.0);
         for home in homes {
             let Outbreak { sick, immune } = self.at(home.cell);
             report.sick += home.people * sick;
             report.immune += home.people * immune;
             report.sick_workers += home.workers * sick;
             report.sick_pupils += home.pupils * sick;
-            workers += home.workers;
-            pupils += home.pupils;
+            report.people += home.people;
+            report.workers += home.workers;
+            report.pupils += home.pupils;
         }
-        if workers > 0.0 {
-            report.sick_workers /= workers;
+        if report.workers > 0.0 {
+            report.sick_workers /= report.workers;
         }
-        if pupils > 0.0 {
-            report.sick_pupils /= pupils;
+        if report.pupils > 0.0 {
+            report.sick_pupils /= report.pupils;
         }
         report
     }
@@ -232,13 +329,22 @@ impl Flu {
     /// Some recover, and others fall ill where they live, work or learn.
     fn spread(&mut self, season: f64, homes: &[Household]) {
         let report = self.report(homes);
+        let [at_school, at_work, elsewhere] = match self.closed(&report) {
+            Distance::None => [AT_SCHOOL, AT_WORK, ELSEWHERE],
+            Distance::Schools => [AT_SCHOOL * AT_CLOSED_SCHOOL, AT_WORK, ELSEWHERE],
+            Distance::SchoolsAndWork => [
+                AT_SCHOOL * AT_CLOSED_SCHOOL,
+                AT_WORK * AT_DISTANT_WORK,
+                ELSEWHERE * ELSEWHERE_DISTANT,
+            ],
+        };
         let all: f64 = homes.iter().map(|it| it.people).sum();
         for home in homes {
             let Outbreak { sick, immune } = self.at(home.cell);
             let risk = AT_HOME * sick
-                + AT_WORK * report.sick_workers * home.workers / home.people
-                + AT_SCHOOL * report.sick_pupils * home.pupils / home.people
-                + ELSEWHERE * report.sick / all;
+                + at_work * report.sick_workers * home.workers / home.people
+                + at_school * report.sick_pupils * home.pupils / home.people
+                + elsewhere * report.sick / all;
             let healthy = f64::max(0.0, 1.0 - sick - immune);
             let infected = healthy * clamp01(risk * season);
             let recovered = sick * RECOVERY;
@@ -267,10 +373,15 @@ impl Flu {
     }
 
     fn vaccinate(&mut self, homes: &[Household]) {
+        let speed = if self.laboratory {
+            VACCINATED_EARLY
+        } else {
+            VACCINATED
+        };
         for home in homes {
             let Outbreak { sick, immune } = self.at(home.cell);
             let left = f64::min(MOST_VACCINATED - immune, 1.0 - sick - immune);
-            let share = f64::min(VACCINATED * clamp01(home.care), left);
+            let share = f64::min(speed * clamp01(home.care), left);
             if share > 0.0 {
                 self.owed += share * home.people * COST_PER_DOSE;
                 self.set(home.cell, sick, immune + share);
@@ -332,10 +443,11 @@ mod tests {
         assert_eq!(arrival(7.into(), 0), None);
         for day in days {
             assert!(ARRIVAL.contains(&(day % TICKS_PER_YEAR)));
-            assert_eq!(coming(7, day - NOTICE), Some(day));
-            assert_eq!(coming(7, day - 1), Some(day));
-            assert_eq!(coming(7, day), None);
-            assert_eq!(coming(7, day - NOTICE - 1), None);
+            assert_eq!(coming(7, day - NOTICE, NOTICE), Some(day));
+            assert_eq!(coming(7, day - 1, NOTICE), Some(day));
+            assert_eq!(coming(7, day, NOTICE), None);
+            assert_eq!(coming(7, day - NOTICE - 1, NOTICE), None);
+            assert_eq!(coming(7, day - EARLY_NOTICE, EARLY_NOTICE), Some(day));
             assert!(is_season(day - NOTICE) && is_season(day));
         }
         assert!(!is_season(300) && is_season(450) && !is_season(150));
@@ -352,6 +464,30 @@ mod tests {
         // In summer all of that is forgotten.
         flu.advance(7, first(7) / 600 * 600 + 300, &homes);
         assert_eq!(flu, Flu::default());
+    }
+
+    #[test]
+    fn distance_stops_it_and_costs_work() {
+        let homes = town();
+        let rules = [Distance::None, Distance::Schools, Distance::SchoolsAndWork];
+        let [none, schools, both] = rules.map(|distance| {
+            let mut flu = Flu::default();
+            flu.keep_distance(distance);
+            winter(&mut flu, &homes, 0)
+        });
+        assert!(schools.0 < none.0 && both.0 < schools.0 / 1.5);
+        assert!(both.1 < schools.1 && schools.1 < none.1);
+        let lost = rules.map(|distance| {
+            let mut flu = Flu::default();
+            flu.keep_distance(distance);
+            let calm = flu.report(&homes);
+            assert_eq!(flu.lost_work(&calm), 0.0);
+            flu.set(0, 1.0, 0.0);
+            assert_eq!(flu.closed(&flu.report(&homes)), Distance::None);
+            flu.set(1, 1.0, 0.0);
+            flu.lost_work(&flu.report(&homes))
+        });
+        assert_eq!(lost, [0.0, 0.15, 0.15]);
     }
 
     #[test]
@@ -397,14 +533,15 @@ mod tests {
             report.sick > 5.0 && report.sick_workers > 0.02,
             "{report:?}"
         );
-        assert!((city.attendance() - (1.0 - report.sick_workers)).abs() < 1e-9);
-        let homes = city.residents().housed().keys();
+        let others = 1.0 - city.long_illness().lost_work();
+        assert!((city.attendance() - (1.0 - report.sick_workers) * others).abs() < 1e-9);
+        let homes = city.households().housed().keys();
         let worst = homes
             .map(|it| it.address.cell)
             .max_by(|&a, &b| city.flu().at(a).sick.total_cmp(&city.flu().at(b).sick))
             .unwrap();
         // A resident usually needs a hundredth of the care that a patient does.
-        let people = city.residents().housed().iter();
+        let people = city.households().housed().iter();
         let people = people.filter(|(home, _)| home.address.cell == worst);
         let people: f64 = people.map(|(_, count)| count).sum();
         let needs = city.needs_at(worst).unwrap().healthcare;

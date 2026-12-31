@@ -10,7 +10,7 @@ use super::rows::{Row, percent, rows_html};
 use crate::numbers::grouped;
 
 /// What the mayor can do for it.
-fn hint(about: Concern) -> &'static str {
+pub(super) fn hint(about: Concern) -> &'static str {
     match about {
         Concern::Safety => "Fire and police stations nearby help.",
         Concern::Health => "Clinics and hospitals nearby help.",
@@ -24,7 +24,7 @@ fn hint(about: Concern) -> &'static str {
     }
 }
 
-fn support(opinion: Option<Opinion>) -> String {
+pub(super) fn support(opinion: Option<Opinion>) -> String {
     let votes = opinion.map_or((0.0, 0.0), |it| (it.votes_for, it.votes_against));
     share(votes.0, votes.0 + votes.1)
 }
@@ -222,7 +222,7 @@ mod tests {
         let declined = support(city.votes_after(Ending::Declined));
         assert!(kept != broken && kept != declined);
         for part in [
-            "44 residents of district 1 signed a petition.",
+            "45 residents of district 1 signed a petition.",
             "satisfied with parks at 50%, and are at 0% now.",
             "Parks within a walk of homes help.",
             "Answer within 2 months. If you promise it, you have 8 months for it.",

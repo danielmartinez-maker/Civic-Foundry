@@ -15,6 +15,8 @@ const BUILDING_WEAR: f64 = 0.6;
 const FLEET_WEAR: f64 = 0.8;
 /// Per shift, at the normal budget.
 const MAINTENANCE: f64 = 0.75;
+/// What a facility still does without power, by hand and with what its own generator makes.
+const WITHOUT_POWER: f64 = 0.4;
 /// Below it, half of the vehicles stand still.
 const WORKING_FLEET_CONDITION: f64 = 40.0;
 const PUPILS_PER_CLASSROOM: f64 = 24.0;
@@ -33,6 +35,7 @@ pub enum Limit {
     Staff,
     Condition,
     Fleet,
+    Power,
     None,
 }
 
@@ -191,11 +194,22 @@ impl Service {
 
     /// How long vehicles need after each call.
     pub(crate) fn recovery_ticks(&self) -> f64 {
-        self.upkeep.recovery_ticks(self.definition)
+        self.upkeep.recovery_ticks(&self.plan())
     }
 
     pub fn operation(&self) -> Operation {
-        self.upkeep.operation(self.definition)
+        let mut operation = self.upkeep.operation(&self.plan());
+        if self.power >= 1.0 {
+            return operation;
+        }
+        let share = WITHOUT_POWER + (1.0 - WITHOUT_POWER) * self.power;
+        operation.effective_capacity = round3(operation.effective_capacity * share);
+        operation.effectiveness = round3(operation.effectiveness * share);
+        // What holds it back the most.
+        if share < 0.999 && share <= operation.staffing_ratio {
+            operation.limiting_factor = Limit::Power;
+        }
+        operation
     }
 
     /// `None` for vehicles that it does not have.
@@ -205,7 +219,7 @@ impl Service {
         /// Of the construction cost, to repair a building that is falling apart.
         const DEAREST_REPAIR: f64 = 0.5;
 
-        let definition = self.definition;
+        let definition = &self.plan();
         let mut renewed = self.upkeep;
         let (condition, threshold, price) = match asset {
             Asset::Building => {
@@ -242,6 +256,14 @@ impl Service {
 }
 
 impl Services {
+    /// Tells facilities which share of their power they get, by cell. Those that nobody
+    /// knows about get all.
+    pub(crate) fn power(&mut self, share: impl Fn(usize) -> Option<f64>) {
+        for service in &mut self.list {
+            service.power = share(service.cell).map_or(1.0, |it| it.clamp(0.0, 1.0));
+        }
+    }
+
     pub(crate) fn renew(&mut self, facility: usize, asset: Asset) {
         let upkeep = &mut self.list[facility].upkeep;
         match asset {
@@ -252,8 +274,7 @@ impl Services {
 
     /// Lays off residents if fewer than before are of working age. Then, if a
     /// shift is over, hires toward what the budget allows or lets one leave, wears
-    /// everything down and maintains it, and lets residents walk in. Returns
-    /// whether there was a shift.
+    /// everything down and maintains it. Returns whether there was a shift.
     pub fn advance_shift(&mut self, tick: u64, unemployed: u64, residents: u64) -> bool {
         let workforce = residents / 2;
         self.lay_off_residents(workforce);
@@ -266,11 +287,11 @@ impl Services {
         self.last_shift = Some(tick);
         let mut pool = unemployed.min(workforce.saturating_sub(self.resident_staff()));
         for at in self.by_name() {
-            let definition = self.list[at].definition;
-            let funding = self.funding(definition.department) / 100.0;
+            let definition = &self.list[at].plan();
+            let funding = self.funding_at(&self.list[at]) / 100.0;
             let paying = self.payment_ratio();
             let required = f64::from(definition.required_staff);
-            // Funding is at most 1.5 times the normal budget.
+            // More money than for that does not bring more staff.
             let target =
                 round((required * funding * paying).min(required * MOST_STAFF_RATIO)) as u64;
             let upkeep = &mut self.list[at].upkeep;
@@ -299,7 +320,6 @@ impl Services {
                 100.0
             };
         }
-        self.receive_walk_ins(tick, residents);
         true
     }
 
@@ -316,6 +336,14 @@ impl Services {
             upkeep.staff -= leaving;
             excess -= leaving;
         }
+    }
+
+    /// Residents who work in healthcare and at schools.
+    pub fn care_staff(&self) -> u64 {
+        let care = [Department::Healthcare, Department::Education];
+        let staff = self.list.iter();
+        let staff = staff.filter(|it| care.contains(&it.definition.department));
+        staff.map(|it| it.upkeep.resident_staff).sum()
     }
 
     /// Residents who work at any of the facilities.
@@ -370,5 +398,23 @@ mod tests {
         assert_eq!(upkeep.operation(station).vehicles_in_service, 2);
         upkeep.fleet_condition = 39.999;
         assert_eq!(upkeep.operation(station).vehicles_in_service, 1);
+    }
+
+    #[test]
+    fn a_facility_without_power_does_less() {
+        let mut city = crate::city::City::living().ok().unwrap();
+        for _ in 0..10 {
+            city.step().unwrap();
+        }
+        assert!(city.services().list().iter().all(|it| it.power > 0.99));
+        let mut service = city.services().list()[0].clone();
+        let usual = service.operation();
+        service.power = 0.0;
+        let dark = service.operation();
+        let share = dark.effective_capacity / usual.effective_capacity;
+        assert!((share - WITHOUT_POWER).abs() < 0.01, "{share}");
+        assert!(dark.effectiveness < usual.effectiveness);
+        assert_eq!(dark.vehicles_in_service, usual.vehicles_in_service);
+        assert_eq!(dark.limiting_factor, Limit::Power);
     }
 }

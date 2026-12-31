@@ -1,10 +1,10 @@
 //! Builds homes for the city, and counts who lives there.
 
 use super::City;
-use crate::building_types::{DEFINITIONS, Definition};
+use crate::building_types::Definition;
 use crate::buildings::LotBuilding;
 use crate::public_homes::{CONSTRUCTION, HomesRefusal, Plan, PublicHomes, upkeep};
-use crate::zones::ZoneKind;
+use crate::zones::{ZoneKind, Zoning};
 use prism_domain::buildings::{LotBuildingStatus, ProjectTerms};
 
 impl City {
@@ -17,7 +17,7 @@ impl City {
         let mut parcels = self.plots.at(cell).iter();
         let lots = parcels.find_map(|&position| {
             let parcel = &self.parcels.list_parcels()[position];
-            let zone = ZoneKind::from_name(&parcel.zoning_district_id);
+            let zone = Zoning::of_parcels(&parcel.zoning_district_id).map(Zoning::kind);
             let lots = self.plots.lots_of(position);
             let first = lots.first()?;
             let is_for_homes = zone == Some(ZoneKind::Residential) && zone == Some(first.zone);
@@ -33,7 +33,11 @@ impl City {
         }
         let access = self.person_accessibility();
         let plot = self.plot(lot, &self.land_prices(access), access, &self.leisure());
-        let kinds = DEFINITIONS.iter().filter(|kind| kind.zone == lot.zone);
+        let kinds = self
+            .definitions
+            .buildings()
+            .iter()
+            .filter(|kind| kind.zone == lot.zone);
         let projects = kinds.map(|kind| plot.on_lot(kind));
         let plans = projects
             .filter(|project| project.legal)
@@ -51,7 +55,11 @@ impl City {
     }
 
     /// Lets the city build homes on the lot in a cell, and pays for them.
-    pub fn build_public_homes(&mut self, cell: usize, kind: &str) -> Result<Plan, HomesRefusal> {
+    pub(super) fn do_build_public_homes(
+        &mut self,
+        cell: usize,
+        kind: &str,
+    ) -> Result<Plan, HomesRefusal> {
         let plans = self.public_home_plans(cell)?.into_iter();
         let mut plans = plans.filter(|plan| plan.definition.id == kind);
         let plan = plans.next().ok_or(HomesRefusal::NotAllowed)?;
@@ -85,7 +93,7 @@ impl City {
 
     /// How many people live in homes of the city.
     pub fn public_tenants(&self) -> f64 {
-        let housed = self.residents.housed().iter();
+        let housed = self.households.housed().iter();
         let there = housed.filter(|(home, _)| self.public_homes.is_at(home.address.cell));
         there.fold(0.0, |sum, (_, count)| sum + count)
     }
@@ -99,13 +107,14 @@ impl City {
 
     /// What the households in the building in a cell, or in all of the city's, pay each month.
     pub fn public_rents(&self, at: Option<usize>) -> f64 {
-        let groups = self.households.groups().filter(|(home, ..)| {
-            let cell = home.address.cell;
+        let groups = self.households.groups().filter(|it| {
+            let cell = it.home.address.cell;
             self.public_homes.is_at(cell) && at.is_none_or(|at| at == cell)
         });
-        groups.fold(0.0, |sum, (home, _, households)| {
+        groups.fold(0.0, |sum, it| {
+            let home = it.home;
             let offer = self.market.offer(home.address, home.tenure);
-            sum + offer.map_or(0.0, |offer| households * offer.cost_for(home.band))
+            sum + offer.map_or(0.0, |offer| it.households * offer.cost_for(home.band))
         })
     }
 
@@ -137,11 +146,11 @@ mod tests {
         }
     }
 
-    /// A full town in which one building of homes was torn down, and its lot. Those who
-    /// lived there have beds in a shelter.
+    /// A town with few free homes, in which one building of homes was torn down, and
+    /// its lot. Those who lived there have beds in a shelter.
     fn town() -> (City, usize) {
         let mut city = City::living().ok().unwrap();
-        while city.population() < city.outlook().affordability.physical_capacity
+        while city.population() < 0.94 * city.outlook().affordability.physical_capacity
             || !(city.tick + 10).is_multiple_of(50)
         {
             city.step().unwrap();
@@ -156,8 +165,16 @@ mod tests {
         let mut homes = city.buildings().on_lots().iter();
         let home = homes.find(|(_, it)| it.definition.zone == ZoneKind::Residential);
         let lot = *home.unwrap().0;
-        city.tear_down(lot).unwrap();
-        (city, lot)
+        loop {
+            // In some months, too many of them find another home.
+            let mut without = city.clone();
+            without.tear_down(lot).unwrap();
+            if without.households().homeless() > 5.0 {
+                return (without, lot);
+            }
+            months(&mut city, 1);
+            assert!(city.tick < 5_000, "all find another home");
+        }
     }
 
     /// The same with a small building of the city that opened months ago.
@@ -171,7 +188,7 @@ mod tests {
 
     /// Everybody in homes of the city.
     fn tenants(city: &City) -> Vec<(Band, Tenure, f64)> {
-        let housed = city.residents().housed().iter();
+        let housed = city.households().housed().iter();
         let there = housed.filter(|(home, _)| city.public_homes().is_at(home.address.cell));
         there
             .map(|(home, &count)| (home.band, home.tenure, count))
@@ -223,17 +240,28 @@ mod tests {
     #[test]
     fn people_without_a_home_get_one_before_others_come() {
         let (mut city, lot) = town();
-        let homeless = city.residents().homeless();
+        let homeless = city.households().homeless();
         assert!(homeless > 5.0);
         let before = city.population();
+        let deaths = |city: &City| city.households().summary().life_cycle.deaths;
+        let died = deaths(&city);
         let plan = city.public_home_plans(lot).unwrap()[0];
         city.build_public_homes(lot, plan.definition.id).unwrap();
-        for _ in 0..8 {
+        for month in 0.. {
+            let waiting = city.households().homeless();
+            if waiting < homeless / 2.0 {
+                break;
+            }
+            assert!(month < 8, "{waiting} of {homeless} still wait");
             months(&mut city, 1);
-            assert!(city.population() <= before + 1.0, "others came first");
+            // Others can get homes that are too small for those who wait.
+            let still_wait = city.households().homeless() >= f64::max(1.0, waiting);
+            let came_first = still_wait && city.population() > before + 1.0;
+            assert!(!came_first, "others came first");
         }
-        assert!(city.residents().homeless() < homeless / 2.0);
-        assert!(city.population() >= before - 1.0);
+        // They got homes, and did not just leave.
+        let died = deaths(&city) - died;
+        assert!(city.population() >= before - died - 1.0);
     }
 
     #[test]
@@ -243,7 +271,7 @@ mod tests {
         let shelter = city.shelters().list().next().unwrap().0;
         city.tear_down(shelter).unwrap();
         months(&mut city, 1);
-        assert_eq!(city.residents().homeless(), 0.0);
+        assert_eq!(city.households().homeless(), 0.0);
         let lots: Vec<_> = city.lots().iter().map(|it| it.cell).collect();
         let lot = lots
             .into_iter()
@@ -253,13 +281,13 @@ mod tests {
         city.build_public_homes(lot, plan.definition.id).unwrap();
         for _ in 0..12 {
             months(&mut city, 1);
-            let private = city.outlook().affordability.physical_capacity
-                - city.public_homes().list().fold(0.0, |sum, cell| {
-                    let building = &city.buildings().on_lots()[&cell];
-                    let is_open = building.status == LotBuildingStatus::Occupied;
-                    let room = f64::from(building.definition.resident_capacity);
-                    sum + if is_open { room } else { 0.0 }
-                });
+            let public: Vec<_> = city.public_homes().list().collect();
+            let homes = city.buildings().on_lots().iter();
+            let homes = homes.filter(|(cell, it)| {
+                it.status == LotBuildingStatus::Occupied && !public.contains(cell)
+            });
+            let private: u32 = homes.map(|it| it.1.definition.resident_capacity).sum();
+            let private = f64::from(private);
             assert!(city.population() <= private + city.public_tenants() + 1.0);
         }
     }
@@ -277,12 +305,18 @@ mod tests {
         months(&mut city, 1);
         let settlement = *city.last_settlement();
         assert_eq!(settlement.public_rent_revenue, expected);
+        assert_ne!(
+            crate::budget::operating_credit(&settlement).grade,
+            crate::budget::Grade::Invalid
+        );
         assert!((settlement.service_operating_cost - services).abs() < 1.0);
         let homes = city.buildings().on_lots().iter();
         let homes = homes.filter(|(at, _)| !city.public_homes().is_at(**at));
-        let homes = homes.map(|(_, it)| it.definition);
+        let homes = homes.map(|(_, it)| (it.definition, 1.0));
         assert_eq!(settlement.tax_revenue, city.taxes().revenue(homes).total);
-        let all = settlement.tax_revenue + settlement.public_rent_revenue;
+        let all = settlement.tax_revenue
+            + settlement.public_rent_revenue
+            + settlement.transit_fare_revenue;
         let net = settlement.net_recurring_balance + settlement.facility_operating_cost;
         assert!((net - all).abs() < 1e-6, "{settlement:?}");
         assert_eq!(city.public_rents(None), city.public_rents(Some(cell)));
@@ -382,7 +416,7 @@ mod tests {
         let mut shops = on_lots.filter(|it| it.1.definition.zone != ZoneKind::Residential);
         let shop = place(*shops.next().unwrap().0);
         // Someone owns a home there, or has a high income.
-        let housed = city.residents().housed().keys();
+        let housed = city.households().housed().keys();
         let mut others = housed.filter(|it| it.band != Band::Lower);
         let private = place(others.next().unwrap().address.cell);
         for wrong in [

@@ -24,17 +24,23 @@ pub struct Item {
 }
 
 /// What players can mute, by the names of alerts without what is only a forecast.
-const KINDS: [(&str, &str); 22] = [
+const KINDS: [(&str, &str); 33] = [
     ("missed-debt-service", "Unpaid debt"),
+    ("emergency", "Financial emergencies"),
     ("election-lost", "Lost elections"),
     ("referendum", "Referendums"),
     ("heat-wave", "Heat waves"),
     ("drought", "Droughts"),
     ("storm", "Storms"),
     ("fallen-trees", "Fallen trees"),
+    ("bad-air", "Bad air"),
+    ("earthquake", "Earthquakes"),
     ("flood", "Floods"),
-    ("flood-damage", "Flood damage"),
+    ("people-hurt", "People hurt by disasters"),
+    ("flood-damage", "Damage after disasters"),
     ("flu", "Flu"),
+    ("slump", "Bad times in the region"),
+    ("shortage", "Scarce goods in the region"),
     ("power-breakdown", "Power breakdowns"),
     ("water-breakdown", "Water breakdowns"),
     ("waiting-jobs", "Waiting calls"),
@@ -46,6 +52,11 @@ const KINDS: [(&str, &str); 22] = [
     ("transit-reliability", "Late transit"),
     ("grant-offer", "Offers of grants"),
     ("petition", "Petitions"),
+    ("appeal", "Petitions of firms"),
+    ("leaving", "People who leave"),
+    ("protest", "Protests"),
+    ("scandal", "Scandals in city hall"),
+    ("opponent", "Opponents in elections"),
     (CRASH, "Crashes"),
 ];
 /// What all crashes are together. Each has a name of its own.

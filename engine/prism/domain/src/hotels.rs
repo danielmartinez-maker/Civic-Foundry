@@ -26,4 +26,10 @@ pub struct SavedHotels {
     pub buildings: Vec<SavedHotel>,
     /// Tax that the treasury has not got yet.
     pub collected: f64,
+    /// What a guest pays each round, in dollars. Absent if it is the usual tax.
+    #[serde(default, rename = "roomTax", skip_serializing_if = "Option::is_none")]
+    pub room_tax: Option<u32>,
+    /// How many percent of their rooms hotels rent out at most. Absent for all.
+    #[serde(default, rename = "roomLimit", skip_serializing_if = "Option::is_none")]
+    pub room_limit: Option<u32>,
 }

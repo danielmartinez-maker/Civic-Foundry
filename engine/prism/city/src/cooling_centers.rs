@@ -103,6 +103,7 @@ impl CoolingCenters {
 pub fn places(kind: ServiceKind) -> f64 {
     match kind {
         ServiceKind::ElementarySchool => 60.0,
+        ServiceKind::HighSchool => 90.0,
         ServiceKind::FireStation | ServiceKind::PoliceStation => 20.0,
         ServiceKind::Clinic
         | ServiceKind::Hospital
@@ -124,17 +125,16 @@ impl CoolingCenter {
 
 impl Refuge {
     /// Those at the highest risk go first, each to the centers that are open to them in the
-    /// order of the list. `power` is the share of the power that arrives.
+    /// order of the list. Each service comes with the share of its power that it gets.
     pub(crate) fn find(
-        services: impl Iterator<Item = (usize, ServiceKind)>,
+        services: impl Iterator<Item = (usize, ServiceKind, f64)>,
         homes: &[Home],
         streets: Streets,
-        power: f64,
     ) -> Self {
         let mut refuge = Self::default();
         // The centers that can be reached from each junction, by their positions.
         let mut near: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-        for (cell, kind) in services.filter(|&(_, kind)| places(kind) > 0.0) {
+        for (cell, kind, power) in services.filter(|&(_, kind, _)| places(kind) > 0.0) {
             for junction in within(streets, cell, REACH) {
                 near.entry(junction).or_default().push(refuge.centers.len());
             }
@@ -207,7 +207,6 @@ mod tests {
             .iter()
             .find(|it| it.definition.is_school)
             .expect("the town has a school");
-        let at = [(school.cell, school.definition.kind)];
         let everyone: Vec<_> = city.heat_risks().keys().copied().collect();
         let homes = |risk: fn(usize) -> f64| -> Vec<_> {
             let homes = everyone.iter().enumerate();
@@ -219,8 +218,10 @@ mod tests {
                 })
                 .collect()
         };
-        let find =
-            |homes: &[Home], power| Refuge::find(at.iter().copied(), homes, city.streets(), power);
+        let find = |homes: &[Home], power| {
+            let at = [(school.cell, school.definition.kind, power)];
+            Refuge::find(at.into_iter(), homes, city.streets())
+        };
         let first = find(&homes(|at| 1.0 / (at + 1) as f64), 1.0);
         assert_eq!(first.visitors(), 60.0);
         assert_eq!(first.cost(), 30.0);

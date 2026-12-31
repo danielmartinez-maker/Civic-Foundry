@@ -20,7 +20,7 @@ impl City {
     }
 
     /// Has crews stand by in this and all later storms.
-    pub fn put_crews_on_call(&mut self, on_call: bool) {
+    pub(super) fn do_put_crews_on_call(&mut self, on_call: bool) {
         self.storm_crews.set_on_call(on_call);
     }
 

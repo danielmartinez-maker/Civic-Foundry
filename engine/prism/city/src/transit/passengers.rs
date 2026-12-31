@@ -2,7 +2,7 @@
 
 use prism_domain::transit::Direction;
 
-use crate::economy::names::Number;
+use crate::economy::names::{LineNumber, StopNumber};
 
 pub(super) const SPLIT: &str = "passenger-split:";
 const TOLERANCE: f64 = 1e-9;
@@ -10,10 +10,10 @@ const TOLERANCE: f64 = 1e-9;
 /// A ride on one line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Leg {
-    pub line: Number,
+    pub line: LineNumber,
     pub direction: Direction,
-    pub boarding: Number,
-    pub alighting: Number,
+    pub boarding: StopNumber,
+    pub alighting: StopNumber,
 }
 
 /// People who travel together.
@@ -60,8 +60,8 @@ pub(super) fn name_order(name: &str) -> impl Ord + '_ {
 /// Where people wait for a line in one direction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Platform {
-    pub stop: Number,
-    pub line: Number,
+    pub stop: StopNumber,
+    pub line: LineNumber,
     pub direction: Direction,
 }
 
@@ -143,8 +143,21 @@ impl Queues {
         boarded
     }
 
+    /// Lets those go who came before a tick. `latest` tells it for each line.
+    pub(super) fn give_up(&mut self, latest: impl Fn(LineNumber) -> u64) {
+        for queue in &mut self.list {
+            let latest = latest(queue.platform.line);
+            // Those who came first are first.
+            let gone = queue
+                .cohorts
+                .partition_point(|it| it.waiting_since < latest);
+            queue.cohorts.drain(..gone);
+        }
+        self.list.retain(|queue| !queue.cohorts.is_empty());
+    }
+
     /// Who waits for a line at a stop, in both directions.
-    pub fn waiting_for(&self, line: Number, stop: Number) -> f64 {
+    pub fn waiting_for(&self, line: LineNumber, stop: StopNumber) -> f64 {
         let mut queues: Vec<_> = self.list.iter().collect();
         queues.retain(|queue| queue.platform.line == line && queue.platform.stop == stop);
         queues.sort_by_cached_key(|queue| queue.platform.name());
@@ -154,7 +167,7 @@ impl Queues {
     }
 
     /// Who waits at a stop, by platform in the order of the game's names.
-    pub fn at_stop(&self, stop: Number) -> Vec<&[Cohort]> {
+    pub fn at_stop(&self, stop: StopNumber) -> Vec<&[Cohort]> {
         let mut queues: Vec<_> = self.list.iter().collect();
         queues.retain(|queue| queue.platform.stop == stop);
         queues.sort_by_cached_key(|queue| queue.platform.name());
@@ -168,22 +181,35 @@ impl Queues {
     }
 
     /// Changes the plans of everyone who waits, and returns those who give up, in
-    /// the order they came. Nobody goes to another platform.
+    /// the order they came. A changed boarding direction changes platforms.
     pub(super) fn replan(&mut self, mut replan: impl FnMut(&mut Cohort) -> bool) -> Vec<Cohort> {
         // The game goes on with the queues in this order.
         self.list.sort_by_cached_key(|queue| queue.platform.name());
         let mut stranded = Vec::new();
+        let mut moved = Vec::new();
         for queue in &mut self.list {
-            stranded.extend(queue.cohorts.extract_if(.., |cohort| !replan(cohort)));
+            let platform = queue.platform;
+            for mut cohort in std::mem::take(&mut queue.cohorts) {
+                if !replan(&mut cohort) {
+                    stranded.push(cohort);
+                } else if Platform::of(&cohort.leg) == platform {
+                    queue.cohorts.push(cohort);
+                } else {
+                    moved.push(cohort);
+                }
+            }
         }
         self.list.retain(|queue| !queue.cohorts.is_empty());
+        for cohort in moved {
+            self.add(cohort);
+        }
         stranded.sort_by(|a, b| a.order().cmp(&b.order()));
         stranded
     }
 }
 
 /// All people, added up in this order.
-pub(super) fn weight(cohorts: &[Cohort]) -> f64 {
+pub(crate) fn weight(cohorts: &[Cohort]) -> f64 {
     cohorts.iter().fold(0.0, |sum, cohort| sum + cohort.weight)
 }
 

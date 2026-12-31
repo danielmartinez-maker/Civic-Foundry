@@ -10,7 +10,7 @@ use prism_domain::parking::{
 };
 use prism_world::drainage::Grid;
 
-use crate::building_types::{Definition, Intensity, Typology};
+use crate::building_types::{Definition, Intensity};
 use crate::economy::names::Place;
 use crate::economy::trucks::Bay;
 use crate::lots::{lot_cell, lot_id};
@@ -89,6 +89,8 @@ impl Facility {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Reservation {
     spot: Spot,
+    /// How many places it takes, as a trip can stand for several cars.
+    spaces: u64,
     /// When the vehicle leaves, once it has arrived.
     release_tick: Option<u64>,
 }
@@ -175,10 +177,12 @@ impl Parking {
         for saved in saved.reservations {
             let spot = read_spot(&saved.facility_id, grid).ok_or(InvalidParking)?;
             let is_valid = !saved.vehicle_id.is_empty()
+                && (1..=MAX_SAFE_INTEGER as u64).contains(&saved.spaces)
                 && parking.facilities.contains_key(&spot)
                 && saved.release_tick.is_none_or(is_count);
             let reservation = Reservation {
                 spot,
+                spaces: saved.spaces,
                 release_tick: saved.release_tick,
             };
             let before = parking.reservations.insert(saved.vehicle_id, reservation);
@@ -214,6 +218,7 @@ impl Parking {
                     vehicle_id: vehicle.clone(),
                     facility_id: spot_id(&reservation.spot, width),
                     release_tick: reservation.release_tick,
+                    spaces: reservation.spaces,
                 })
                 .collect(),
         }
@@ -269,16 +274,14 @@ impl Parking {
         on_road: impl FnOnce() -> HashSet<&'a str>,
     ) {
         for Ended { trip, dwell_ticks } in ended {
-            let vehicle = car(trip);
-            let Some(reservation) = self.reservations.get_mut(&vehicle) else {
-                continue;
-            };
-            if reservation.release_tick.is_some() {
-                continue;
-            }
-            match dwell_ticks {
-                Some(ticks) => reservation.release_tick = Some(tick + ticks),
-                None => self.release(&vehicle),
+            for vehicle in (0..).map(|part| cars(trip, part)) {
+                let Some(reservation) = self.reservations.get_mut(&vehicle) else {
+                    break;
+                };
+                if reservation.release_tick.is_none() {
+                    // Those who do not arrive leave their places at once.
+                    reservation.release_tick = Some(tick + dwell_ticks.unwrap_or(0));
+                }
             }
         }
         self.release_where(|_, reservation| reservation.release_tick.is_some_and(|at| at <= tick));
@@ -286,6 +289,7 @@ impl Parking {
             let on_road = on_road();
             self.release_where(|vehicle, reservation| {
                 let trip = vehicle.strip_prefix(CAR);
+                let trip = trip.map(|it| it.split(PART).next().unwrap_or(it));
                 reservation.release_tick.is_none() && trip.is_some_and(|it| !on_road.contains(it))
             });
         }
@@ -342,7 +346,7 @@ impl Parking {
             .collect();
         let capacity: u64 = legal.iter().map(|it| it.capacity).sum();
         let occupied: u64 = legal.iter().map(|it| it.occupied).sum();
-        let prices = legal.iter().map(|it| it.price);
+        let prices = legal.iter().filter(|it| it.has_room()).map(|it| it.price);
         let (mut search_ticks, mut full) = (0.0, 1.0);
         if capacity > 0 {
             let total = legal
@@ -358,29 +362,40 @@ impl Parking {
         })
     }
 
-    /// Keeps the cheapest place at a building for a car on this trip. Returns false if
-    /// all are taken. Buildings without places have no limits.
-    pub fn reserve(&mut self, cell: usize, width: usize, trip: &str) -> bool {
-        let vehicle = car(trip);
-        if self.reservations.contains_key(&vehicle) {
+    /// How many cars can still park at a building. `None` if there are no limits, as at
+    /// buildings without places.
+    pub fn room(&self, cell: usize, width: usize) -> Option<u64> {
+        self.supply(cell, width).map(|it| it.available)
+    }
+
+    /// Keeps the cheapest places at a building for so many cars on this trip. Returns false if
+    /// there are too few. Buildings without places have no limits.
+    pub fn reserve(&mut self, cell: usize, width: usize, trip: &str, count: u64) -> bool {
+        if self.reservations.contains_key(&cars(trip, 0)) {
             return true;
         }
-        let place = Place::of(cell, width);
-        if self.at(place).next().is_none() {
+        let Some(room) = self.room(cell, width) else {
             return true;
+        };
+        if room < count {
+            return false;
         }
-        let free = self
-            .at(place)
-            .filter(|(_, it)| it.is_for_cars() && it.has_room());
-        // The first of those that tie.
-        let best = free.min_by(|(_, a), (_, b)| {
+        let free = self.at(Place::of(cell, width));
+        let free = free.filter(|(_, it)| it.is_for_cars() && it.has_room());
+        let mut free: Vec<_> = free.collect();
+        // Those that tie stay in the order of their names.
+        free.sort_by(|(_, a), (_, b)| {
             let by_price = a.price.total_cmp(&b.price);
             by_price.then(a.search_ticks.total_cmp(&b.search_ticks))
         });
-        let Some((spot, _)) = best else {
-            return false;
-        };
-        self.take(vehicle, spot, None);
+        let mut left = count;
+        for (part, (spot, facility)) in free.into_iter().enumerate() {
+            let taken = left.min(facility.capacity - facility.occupied);
+            if taken > 0 {
+                self.take(cars(trip, part), spot, taken, None);
+            }
+            left -= taken;
+        }
         true
     }
 
@@ -398,28 +413,29 @@ impl Parking {
         let Some(&(spot, _)) = bays.iter().find(|(_, it)| it.has_room()) else {
             return Bay::Full;
         };
-        self.take(truck.to_owned(), spot, Some(tick + UNLOADING_TICKS));
+        self.take(truck.to_owned(), spot, 1, Some(tick + UNLOADING_TICKS));
         Bay::Free
     }
 
-    fn take(&mut self, vehicle: String, spot: Spot, release_tick: Option<u64>) {
+    fn take(&mut self, vehicle: String, spot: Spot, spaces: u64, release_tick: Option<u64>) {
         if let Some(facility) = self.facilities.get_mut(&spot) {
-            facility.occupied += 1;
-            self.reservations
-                .insert(vehicle, Reservation { spot, release_tick });
+            facility.occupied += spaces;
+            let reservation = Reservation {
+                spot,
+                spaces,
+                release_tick,
+            };
+            self.reservations.insert(vehicle, reservation);
         }
-    }
-
-    fn release(&mut self, vehicle: &str) {
-        self.release_where(|it, _| it == vehicle);
     }
 
     fn release_where(&mut self, is_leaving: impl Fn(&str, &Reservation) -> bool) {
         let facilities = &mut self.facilities;
         self.reservations.retain(|vehicle, reservation| {
             let leaves = is_leaving(vehicle, reservation);
-            if let (true, Some(facility)) = (leaves, facilities.get_mut(&reservation.spot)) {
-                facility.occupied -= 1;
+            // Most stay, and to look up where takes long.
+            if leaves && let Some(facility) = facilities.get_mut(&reservation.spot) {
+                facility.occupied -= reservation.spaces;
             }
             !leaves
         });
@@ -441,7 +457,8 @@ impl Parking {
     fn held(&self) -> BTreeMap<Spot, u64> {
         let mut held = BTreeMap::new();
         for reservation in self.reservations.values() {
-            *held.entry(reservation.spot).or_default() += 1;
+            let count: &mut u64 = held.entry(reservation.spot).or_default();
+            *count = count.saturating_add(reservation.spaces);
         }
         held
     }
@@ -493,9 +510,15 @@ fn facility(capacity: u64, price: f64, search_ticks: f64, rule: CurbRule) -> Fac
 }
 
 const CAR: &str = "trip:";
+const PART: char = '+';
 
-fn car(trip: &str) -> String {
-    format!("{CAR}{trip}")
+/// What the cars of a trip are called in reservations. Those that park elsewhere than the
+/// first are other parts.
+fn cars(trip: &str, part: usize) -> String {
+    match part {
+        0 => format!("{CAR}{trip}"),
+        _ => format!("{CAR}{trip}{PART}{part}"),
+    }
 }
 
 fn check_curb(roads: &[Option<RoadKind>], cell: usize) -> Result<(), CurbRefusal> {
@@ -510,7 +533,7 @@ fn check_curb(roads: &[Option<RoadKind>], cell: usize) -> Result<(), CurbRefusal
 fn usual_rule(definition: &Definition) -> CurbRule {
     let is_low = definition.intensity == Intensity::Low;
     match definition.zone {
-        ZoneKind::Commercial if !is_low || Typology::of(definition).primary_use == Use::Retail => {
+        ZoneKind::Commercial if !is_low || definition.typology.primary_use == Use::Retail => {
             CurbRule::Metered
         }
         ZoneKind::Industrial => CurbRule::TimeLimited,

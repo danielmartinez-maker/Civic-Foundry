@@ -2,8 +2,13 @@
 
 use std::collections::BTreeMap;
 
+use super::local::Around;
+use super::nearness::Usual;
+use super::surroundings::Surroundings;
 use super::{City, PlaceRefusal};
+use crate::air::Air;
 use crate::festivals::{Draw, audience};
+use crate::heritage::HeritageAccess;
 use crate::libraries::{
     CONSTRUCTION_COST, Hours, LABEL, Libraries, LibraryAccess, NoLibrary, VISITING,
 };
@@ -15,6 +20,11 @@ use crate::travel::Gathering;
 pub struct Leisure {
     pub parks: ParkAccess,
     pub libraries: LibraryAccess,
+    pub heritage: HeritageAccess,
+    pub air: Air,
+    pub nearness: Usual,
+    pub around: Around,
+    pub surroundings: Surroundings,
 }
 
 impl City {
@@ -28,16 +38,21 @@ impl City {
         LibraryAccess::of(&self.libraries, self.streets(), upkeep)
     }
 
-    /// Who has which parks and libraries nearby now.
+    /// Who has which parks, libraries and protected buildings nearby now.
     pub fn leisure(&self) -> Leisure {
         Leisure {
             parks: self.park_access(),
             libraries: self.library_access(),
+            heritage: self.heritage_access(),
+            air: self.air(),
+            nearness: self.usual_nearness(),
+            around: self.around(),
+            surroundings: self.surroundings(),
         }
     }
 
     /// Builds one at these coordinates and pays for it.
-    pub fn place_library(&mut self, x: f64, y: f64) -> Result<(), PlaceRefusal> {
+    pub(super) fn do_place_library(&mut self, x: f64, y: f64) -> Result<(), PlaceRefusal> {
         let cell = self.free_cell(x, y)?;
         self.treasury
             .try_debit(CONSTRUCTION_COST, format!("Build {LABEL}"))
@@ -47,7 +62,11 @@ impl City {
     }
 
     /// Changes how long the library in a cell is open.
-    pub fn set_library_hours(&mut self, cell: usize, hours: Hours) -> Result<(), NoLibrary> {
+    pub(super) fn do_set_library_hours(
+        &mut self,
+        cell: usize,
+        hours: Hours,
+    ) -> Result<(), NoLibrary> {
         self.libraries.set_hours(cell, hours)
     }
 

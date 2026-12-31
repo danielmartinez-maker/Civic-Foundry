@@ -4,6 +4,7 @@ use js_sys::futures::{JsFuture, spawn_local};
 use js_sys::{Array, Function, JsString, Reflect, Uint8Array};
 use prism_city::city::{City, CityError};
 use prism_game::news::Muted;
+use prism_game::panels::mods;
 use prism_game::reading::{Contrast, Size};
 use prism_game::scene::palette::Colors;
 use prism_game::sound::{GROUPS, Group, Levels, Volume};
@@ -27,7 +28,7 @@ const CONTRAST: &str = "civic-foundry-contrast";
 const MUTED_NEWS: &str = "civic-foundry-muted-news";
 pub const ALWAYS_DAY: &str = "always-day";
 const VOLUME: &str = "civic-foundry-volume";
-const PREFIX: &str = "civic-gzip:";
+pub(super) const PREFIX: &str = "civic-gzip:";
 /// Shorter saves are kept as they are.
 const LEAST_TO_PACK: usize = 900_000;
 /// How many bytes become text at once.
@@ -78,6 +79,11 @@ impl Storage {
         self.recovery = None;
     }
 
+    /// Gives every asynchronous load path the same cancellation token.
+    pub fn load_token(&self) -> (u32, u32) {
+        (self.loads, self.saves)
+    }
+
     pub fn can_recover(&self) -> bool {
         self.recovery.is_some()
     }
@@ -93,6 +99,44 @@ fn browser() -> Option<BrowserStorage> {
 
 fn kept(name: &str) -> Option<String> {
     browser()?.get_item(name).ok().flatten()
+}
+
+/// Keyboard preferences belong to this browser profile, never a saved city.
+const BINDINGS: &str = "civic-foundry-keybindings-v1";
+
+pub fn bindings() -> prism_game::keys::bindings::Bindings {
+    kept(BINDINGS)
+        .filter(|s| s.len() <= 16_384)
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .map(prism_game::keys::bindings::Bindings::from_choices)
+        .unwrap_or_default()
+}
+
+pub fn keep_bindings(bindings: &prism_game::keys::bindings::Bindings) -> bool {
+    let Some(storage) = browser() else {
+        return false;
+    };
+    if bindings.choices().is_empty() {
+        return storage.remove_item(BINDINGS).is_ok();
+    }
+    serde_json::to_string(bindings.choices())
+        .ok()
+        .is_some_and(|text| storage.set_item(BINDINGS, &text).is_ok())
+}
+
+/// Reads at most three persistent keys, stopping at the first present value. A read
+/// error must not make a lower priority copy look like the requested quicksave.
+pub fn quicksave_for_backup(choice: &str) -> Result<Option<(&'static str, String)>, JsValue> {
+    const ORDER: &[(&str, &str)] = &[(PACKED, "compressed"), (PLAIN, "plain"), (OLD, "legacy")];
+    let browser = browser().ok_or("no storage")?;
+    for &(key, label) in ORDER {
+        if (choice == "first" || choice == label)
+            && let Some(raw) = browser.get_item(key)?
+        {
+            return Ok(Some((label, raw)));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether the player wants that it is always day.
@@ -232,7 +276,9 @@ fn pipe(bytes: &[u8], stream: &str) -> Result<ReadableStream, JsValue> {
     let global = js_sys::global();
     let maker: Function = Reflect::get(&global, &stream.into())?.dyn_into()?;
     let stream = Reflect::construct(&maker, &Array::of1(&"gzip".into()))?;
-    let source = web_sys::Response::new_with_opt_u8_array(Some(&mut bytes.to_vec()))?;
+    // Browsers need not take bytes from memory that a thread shares.
+    let bytes = Uint8Array::from(bytes);
+    let source = web_sys::Response::new_with_opt_buffer_source(Some(&bytes))?;
     let body = source.body().ok_or("no bytes")?;
     let pipe: Function = Reflect::get(&body, &"pipeThrough".into())?.dyn_into()?;
     let out = pipe.call1(&body, &stream)?;
@@ -274,6 +320,9 @@ pub fn save(app: &Shared) {
     let Ok(mut state) = app.try_borrow_mut() else {
         return;
     };
+    if state.is_choosing_city() {
+        return;
+    }
     if state.is_broken {
         state.say(
             "Save was kept unchanged. Use Load to recover from the simulation error.",
@@ -286,6 +335,7 @@ pub fn save(app: &Shared) {
         return;
     };
     let (tick, moment) = (state.city.tick, state.moment());
+    state.reset_slots();
     state.storage.recovery = None;
     state.storage.saves += 1;
     let own = state.storage.saves;
@@ -320,7 +370,8 @@ pub fn load_error(error: &CityError) -> String {
     match error {
         CityError::Newer => "This city was saved by a newer version of Civic Foundry.".to_owned(),
         CityError::Save => "This save cannot be opened.".to_owned(),
-        _ => format!("This save is damaged: {error:?}."),
+        _ => mods::why_save_fails(error)
+            .unwrap_or_else(|| format!("This save is damaged: {error:?}.")),
     }
 }
 
@@ -329,9 +380,9 @@ pub fn load(app: &Shared) {
         return;
     };
     state.forget_weather();
-    state.storage.loads += 1;
-    state.storage.recovery = None;
-    let (own, saves) = (state.storage.loads, state.storage.saves);
+    state.reset_slots();
+    state.storage.forget_loads();
+    let token = state.storage.load_token();
     let mut text = state.storage.last.clone();
     let mut slot = Slot::Memory;
     if !state.storage.is_only_here {
@@ -354,7 +405,7 @@ pub fn load(app: &Shared) {
         let Ok(mut state) = app.try_borrow_mut() else {
             return;
         };
-        if (own, saves) != (state.storage.loads, state.storage.saves) {
+        if token != state.storage.load_token() {
             return;
         }
         let json = json.map_err(|error| {
@@ -400,8 +451,9 @@ pub fn recover(app: &Shared) {
         state.say("No save recovery is pending.", Mood::Bad);
         return;
     };
+    state.reset_slots();
     state.storage.loads += 1;
-    let (own, saves) = (state.storage.loads, state.storage.saves);
+    let token = state.storage.load_token();
     drop(state);
     let app = app.clone();
     spawn_local(async move {
@@ -411,7 +463,7 @@ pub fn recover(app: &Shared) {
             let Ok(mut state) = app.try_borrow_mut() else {
                 return;
             };
-            if (own, saves) != (state.storage.loads, state.storage.saves) {
+            if token != state.storage.load_token() {
                 return;
             }
             let Ok(json) = decoded else { continue };
@@ -431,7 +483,7 @@ pub fn recover(app: &Shared) {
         let Ok(mut state) = app.try_borrow_mut() else {
             return;
         };
-        if (own, saves) == (state.storage.loads, state.storage.saves) {
+        if token == state.storage.load_token() {
             state.say("No other stored copy could be opened. Your current city and stored saves were kept.", Mood::Bad);
         }
     });

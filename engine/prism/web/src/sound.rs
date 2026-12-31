@@ -1,5 +1,6 @@
 //! Plays what the city sounds like.
 
+use js_sys::Float32Array;
 use prism_game::scene::camera::Point;
 use prism_game::sound::synth::{LENGTH, RATE, round_of};
 use prism_game::sound::{GROUPS, Group, LAYERS, Levels, Mix, Volume, mix, sources};
@@ -30,7 +31,9 @@ impl Speaker {
         let context = AudioContext::new()?;
         let channels = LAYERS.iter().map(|&layer| {
             let buffer = context.create_buffer(1, LENGTH as u32, RATE as f32)?;
-            buffer.copy_to_channel(&round_of(layer), 0)?;
+            // Browsers take no samples from memory that a thread shares.
+            let samples = Float32Array::from(round_of(layer).as_slice());
+            buffer.copy_to_channel_with_f32_array(&samples, 0)?;
             let source = context.create_buffer_source()?;
             source.set_buffer(Some(&buffer));
             source.set_loop(true);

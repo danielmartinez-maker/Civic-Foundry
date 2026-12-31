@@ -10,11 +10,11 @@ impl City {
     }
 
     /// Promises what the open petition asks for.
-    pub fn promise_petition(&mut self) -> Result<Petition, NothingToAnswer> {
+    pub(super) fn do_promise_petition(&mut self) -> Result<Petition, NothingToAnswer> {
         self.petitions.promise(self.tick)
     }
 
-    pub fn decline_petition(&mut self) -> Result<Petition, NothingToAnswer> {
+    pub(super) fn do_decline_petition(&mut self) -> Result<Petition, NothingToAnswer> {
         self.petitions.decline(self.tick)
     }
 
@@ -23,8 +23,8 @@ impl City {
     pub fn votes_after(&self, ending: Ending) -> Option<Opinion> {
         self.petitions.open()?;
         let petitions = self.petitions.after(ending, self.tick);
-        let topic = self.elections.campaign().map(|it| it.topic);
-        self.opinion_with(topic, &petitions).city
+        self.opinion_with(self.topics(), &self.swings(&petitions, &self.protests))
+            .city
     }
 
     /// Residents see whether the mayor kept a promise, or ask for something.

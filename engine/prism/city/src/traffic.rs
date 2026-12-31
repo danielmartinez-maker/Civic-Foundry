@@ -1,6 +1,7 @@
 //! Cars on their way.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Arc, OnceLock};
 
 use prism_domain::cadastre::id_order::compare_ids;
 use prism_domain::compat::city_save::{
@@ -12,7 +13,7 @@ use crate::congestion::{Congestion, TrafficReport};
 use crate::junctions::{Junctions, Queued};
 use crate::network::Network;
 use crate::obstructions::Effect;
-use crate::planner::{Mover, Plan, Planner, Start};
+use crate::planner::{Mover, Plan, Planner, STREETS_FORESEEN, Start};
 use crate::records::given_number;
 
 const TOLERANCE: f64 = 1e-9;
@@ -20,7 +21,7 @@ const RECENT_OUTCOMES: usize = 128;
 /// Vehicles wait their turn where more streets than this leave.
 pub(crate) const STREETS_WITHOUT_QUEUE: usize = 2;
 /// Each driver only looks for a better way every so many times that some do.
-const LOOKS_PER_TURN: u64 = 3;
+const LOOKS_PER_TURN: u64 = 30;
 const EPOCH_TICKS: u64 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,11 +31,11 @@ pub enum Purpose {
 }
 
 impl Purpose {
-    /// How long a car stays parked.
+    /// How long a car stays parked. Commuters are gone when they come the next time.
     pub(crate) fn parking_ticks(self) -> u64 {
         match self {
-            Self::Commute => 480,
-            Self::Shopping => 120,
+            Self::Commute => 60,
+            Self::Shopping => 25,
         }
     }
 
@@ -115,8 +116,12 @@ impl Vehicle {
 
     /// The carriageways after the one it is on.
     fn ahead(&self, network: &Network) -> Vec<usize> {
+        self.streets_ahead(network).collect()
+    }
+
+    fn streets_ahead(&self, network: &Network) -> impl Iterator<Item = usize> {
         let cells = self.cells[self.at + 1..].windows(2);
-        cells.map(|cells| way(network, cells)).collect()
+        cells.map(|cells| way(network, cells))
     }
 
     /// Goes another way after the street it is on.
@@ -209,11 +214,27 @@ pub struct Surroundings<'a> {
 }
 
 impl Surroundings<'_> {
+    fn closed_to_cars(&self, way: usize) -> bool {
+        let effect = self.effects[way];
+        effect.is_closed() || effect.has_no_lanes
+    }
+
     /// What a vehicle pays when it leaves a carriageway.
     fn toll(&self, way: usize, vehicle: &Vehicle) -> f64 {
         self.tolls
             .get(way)
             .map_or(0.0, |toll| toll * vehicle.trip.weight)
+    }
+}
+
+/// The carriageway and the weight of each vehicle, in their order. Many ask for them in the
+/// same tick. Every change of vehicles forgets them, and copies need not be alike in having them.
+#[derive(Clone, Debug, Default)]
+struct Ways(OnceLock<Arc<[(usize, f64)]>>);
+
+impl PartialEq for Ways {
+    fn eq(&self, _: &Self) -> bool {
+        true
     }
 }
 
@@ -231,6 +252,7 @@ pub struct Traffic {
     epoch: u64,
     /// One per carriageway.
     streets: Vec<Congestion>,
+    ways: Ways,
 }
 
 impl Traffic {
@@ -247,6 +269,7 @@ impl Traffic {
             failed: whole(saved.failed_trips),
             epoch: whole(saved.congestion_epoch),
             streets: Vec::new(),
+            ways: Ways::default(),
         };
         let mut names = HashSet::new();
         for saved in saved.vehicles {
@@ -288,6 +311,7 @@ impl Traffic {
         route: &[usize],
         tick: u64,
     ) -> Result<(), TripRefusal> {
+        self.ways = Ways::default();
         // Also if it is not a number, unlike the game.
         if trip.weight.is_nan() || trip.weight <= 0.0 {
             return Ok(());
@@ -346,8 +370,20 @@ impl Traffic {
         tick: u64,
         around: &Surroundings,
     ) -> f64 {
+        self.ways = Ways::default();
         self.fail_lost(junctions, tick);
         for vehicle in &mut self.vehicles {
+            if vehicle.is_queued {
+                // A closure may have begun since this vehicle joined the queue.
+                // Withdraw its turn request before the junction can release it.
+                // It waits on its current carriageway and may divert or rejoin
+                // the queue when a way opens.
+                let next = way(network, &vehicle.cells[vehicle.at + 1..]);
+                if around.closed_to_cars(next) {
+                    junctions.remove(&vehicle.id);
+                    vehicle.is_queued = false;
+                }
+            }
             vehicle.delay += u64::from(vehicle.is_queued);
         }
         let mut tolls = self.pass_junctions(network, junctions, tick, around);
@@ -382,8 +418,18 @@ impl Traffic {
                 arrived.push(index);
                 continue;
             };
+            let next_way = network
+                .way_through([vehicle.through(), next])
+                .expect("the route follows existing streets");
+            if around.closed_to_cars(next_way) || junctions.is_full(next_way) {
+                // Do not cross into a closed street or pay the exit toll yet.
+                vehicle.progress = ticks;
+                vehicle.delay += 1;
+                continue;
+            }
             if network.leaving(to).len() <= STREETS_WITHOUT_QUEUE {
                 tolls += around.toll(way, vehicle);
+                junctions.enter(next_way, vehicle.trip.weight);
                 vehicle.move_on();
                 continue;
             }
@@ -445,6 +491,7 @@ impl Traffic {
                 if vehicle.is_queued {
                     tolls += around.toll(vehicle.way(network), vehicle);
                     vehicle.move_on();
+                    junctions.enter(vehicle.way(network), vehicle.trip.weight);
                     junctions.remove(&name);
                 }
             }
@@ -454,6 +501,7 @@ impl Traffic {
 
     /// Works out how full streets are. `loads` is as in `Surroundings`, or empty.
     pub fn refresh(&mut self, network: &Network, loads: &[f64]) {
+        self.ways = Ways::default();
         let mut weights = vec![0.0; network.carriageways().len()];
         for vehicle in &self.vehicles {
             weights[vehicle.way(network)] += vehicle.trip.weight;
@@ -469,16 +517,19 @@ impl Traffic {
     }
 
     /// Tells a planner about all cars on their way. Returns where they are and their plans,
-    /// in the order of their names.
+    /// in the order of their names, as far as others have to know them.
     pub(crate) fn forecast(&self, planner: &mut Planner, network: &Network) -> Vec<(Start, Plan)> {
-        self.forecast_without(planner, network, &[])
+        self.forecast_without(planner, network, &[], |_| false)
     }
 
+    /// The plans of cars that are `left_out` are empty, and those for which `is_whole` is true
+    /// go on to their end.
     fn forecast_without(
         &self,
         planner: &mut Planner,
         network: &Network,
         left_out: &[usize],
+        is_whole: impl Fn(&Vehicle) -> bool,
     ) -> Vec<(Start, Plan)> {
         let mut weights = vec![0.0; network.carriageways().len()];
         for vehicle in &self.vehicles {
@@ -502,7 +553,13 @@ impl Traffic {
                 return (start, Plan::default());
             }
             let weight = vehicle.trip.weight;
-            let plan = planner.follow(start, &vehicle.ahead(network), Mover::car(weight));
+            let mover = Mover::car(weight);
+            let plan = if is_whole(vehicle) {
+                planner.follow(start, &vehicle.ahead(network), mover)
+            } else {
+                let soon = vehicle.streets_ahead(network).take(STREETS_FORESEEN);
+                planner.foresee(start, &soon.collect::<Vec<_>>(), mover)
+            };
             planner.add(&plan, weight);
             (start, plan)
         });
@@ -514,11 +571,15 @@ impl Traffic {
     ///
     /// Not everyone looks at the same time: in a large city that would take too long for one
     /// tick, and all would choose the same streets. `look` counts the times that some did.
+    /// Afterwards the planner knows where all cars go.
     pub(crate) fn divert(&mut self, planner: &mut Planner, network: &Network, look: u64) {
-        let plans = self.forecast(planner, network);
+        self.ways = Ways::default();
+        let looks = |vehicle: &Vehicle| {
+            !vehicle.is_queued && (vehicle.number() + look).is_multiple_of(LOOKS_PER_TURN)
+        };
+        let plans = self.forecast_without(planner, network, &[], looks);
         for (vehicle, (start, plan)) in self.vehicles.iter_mut().zip(plans) {
-            let looks = (vehicle.number() + look).is_multiple_of(LOOKS_PER_TURN);
-            if !looks || vehicle.is_queued || !planner.is_held_up(&plan) {
+            if !looks(vehicle) || !planner.is_held_up(&plan) {
                 continue;
             }
             let weight = vehicle.trip.weight;
@@ -544,6 +605,7 @@ impl Traffic {
         others: Vec<f64>,
         tick: u64,
     ) {
+        self.ways = Ways::default();
         let is_gone = |&cell: &usize| network.junction_at(cell).is_none();
         let mut stranded = Vec::new();
         for (index, vehicle) in self.vehicles.iter_mut().enumerate() {
@@ -561,7 +623,7 @@ impl Traffic {
             return;
         }
         let mut planner = Planner::new(network, junctions, effects, others, tick).with_tolls(tolls);
-        let plans = self.forecast_without(&mut planner, network, &stranded);
+        let plans = self.forecast_without(&mut planner, network, &stranded, |_| false);
         let mut lost = Vec::new();
         for index in stranded {
             let vehicle = &mut self.vehicles[index];
@@ -644,6 +706,7 @@ impl Traffic {
     /// Keeps what was measured on streets when their numbers change. `before` has the ends
     /// of each until now. New streets are empty.
     pub(crate) fn follow_streets(&mut self, before: &[[usize; 2]], network: &Network) {
+        self.ways = Ways::default();
         let known: HashMap<_, _> = before.iter().zip(&self.streets).collect();
         let ways = 0..network.carriageways().len();
         let streets = ways.map(|way| {
@@ -656,6 +719,26 @@ impl Traffic {
     /// How full each carriageway was when that was last measured.
     pub fn streets(&self) -> &[Congestion] {
         &self.streets
+    }
+
+    /// Which carriageway each car and truck is on, and for how many it stands.
+    pub(crate) fn on_the_road(&self, network: &Network) -> impl Iterator<Item = (usize, f64)> {
+        let find = || {
+            let vehicles = self.vehicles.iter();
+            vehicles
+                .map(|it| (it.way(network), it.trip.weight))
+                .collect()
+        };
+        self.ways.0.get_or_init(find).iter().copied()
+    }
+
+    /// Makes each vehicle stand for so many times more.
+    #[cfg(test)]
+    pub(crate) fn jam(&mut self, times: f64) {
+        self.ways = Ways::default();
+        for vehicle in &mut self.vehicles {
+            vehicle.trip.weight *= times;
+        }
     }
 
     pub fn report(&self, network: &Network) -> TrafficReport {
@@ -807,6 +890,78 @@ mod tests {
             };
             traffic.step(network, junctions, tick, &around);
         }
+    }
+
+    #[test]
+    fn congested_link_refuses_inflow_and_queue_spills_back() {
+        let network = street();
+        let mut traffic = empty(&network);
+        let mut junctions = Junctions::default();
+        // Cars that stand on the last cells, and others that want to get there.
+        let room = RoadKind::Local.room();
+        let blocked = way(&network, &[3, 4]);
+        let mut effects = Obstructions::default().effects(&network, 0);
+        effects[blocked].open_share = 0.0;
+        for _ in 0..80 {
+            send(&mut traffic, &network, &[0, 1, 2, 3, 4]);
+        }
+        let on = |traffic: &Traffic, ends: [usize; 2]| {
+            traffic.streets()[way(&network, &ends)].weighted_vehicles
+        };
+        for tick in 1..600 {
+            let around = Surroundings {
+                loads: &[],
+                effects: &effects,
+                crossings: &HashSet::new(),
+                tolls: &[],
+            };
+            junctions.see_streets(traffic.streets(), &network, tick);
+            traffic.step(&network, &mut junctions, tick, &around);
+        }
+        assert!(on(&traffic, [2, 3]) >= room);
+        assert!(
+            on(&traffic, [1, 2]) >= room,
+            "it reaches back over the junction"
+        );
+        assert_eq!(traffic.completed, 0);
+        effects[blocked].open_share = 1.0;
+        for tick in 600..12_000 {
+            let around = Surroundings {
+                loads: &[],
+                effects: &effects,
+                crossings: &HashSet::new(),
+                tolls: &[],
+            };
+            junctions.see_streets(traffic.streets(), &network, tick);
+            traffic.step(&network, &mut junctions, tick, &around);
+        }
+        assert_eq!(traffic.completed, 80, "the queue ends with its reason");
+    }
+
+    #[test]
+    fn a_ring_of_full_streets_does_not_lock_up() {
+        let network = block(&[]);
+        let mut traffic = empty(&network);
+        let mut junctions = Junctions::default();
+        let ring = [0, 1, 2, 3, 4, 9, 14, 13, 12, 11, 10, 5];
+        for start in 0..ring.len() {
+            let way: Vec<_> = (0..8).map(|at| ring[(start + at) % ring.len()]).collect();
+            for _ in 0..25 {
+                send(&mut traffic, &network, &way);
+            }
+        }
+        let effects = Obstructions::default().effects(&network, 0);
+        for tick in 1..40_000 {
+            let around = Surroundings {
+                loads: &[],
+                effects: &effects,
+                crossings: &HashSet::new(),
+                tolls: &[],
+            };
+            junctions.see_streets(traffic.streets(), &network, tick);
+            traffic.step(&network, &mut junctions, tick, &around);
+        }
+        assert_eq!(traffic.vehicles.len(), 0);
     }
 
     #[test]
@@ -965,7 +1120,7 @@ mod tests {
         // One in so many looks is that of this driver.
         let mut looks = (0..LOOKS_PER_TURN).map(|look| divert(others.clone(), look));
         let turned_off = looks.position(|cells| cells != [0, 1, 2, 3, 4]);
-        assert_eq!(turned_off.map(|look| look as u64), Some(2));
+        assert_eq!(turned_off.map(|look| look as u64), Some(LOOKS_PER_TURN - 1));
         let cells = divert(others.clone(), 0);
         assert_eq!((cells[1], cells.last()), (1, Some(&4)));
         assert!(!cells.windows(2).any(|cells| cells == [2, 3]));

@@ -168,7 +168,8 @@ impl Payoff {
 }
 
 /// A loan that could replace another, in cents and millionths.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NewLoan {
     pub rate: i64,
     pub payment: i64,
@@ -179,7 +180,8 @@ pub struct NewLoan {
 }
 
 /// Why a loan cannot be replaced.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum NoOffer {
     NoMarket,
     TooLarge,
@@ -191,7 +193,8 @@ pub enum NoOffer {
 }
 
 /// A loan, and what could replace it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LoanOffer {
     pub number: i64,
     pub balance: i64,

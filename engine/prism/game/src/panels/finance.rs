@@ -453,7 +453,7 @@ fn calendar_html(city: &City, projects: &[SavedFinancing]) -> String {
             };
             Some(format!(
                 r#"<div class="economy-row" data-testid="construction-calendar-project"><span>{} · ({}, {})</span><strong>{end} tick {} · Lender schedule tick {} · Equity release tick {}{delay}</strong></div>"#,
-                escape(&building_name(building.definition.id)),
+                escape(building.definition.name),
                 stake.cell % width,
                 stake.cell / width,
                 building.completion_tick,
@@ -468,12 +468,6 @@ fn calendar_html(city: &City, projects: &[SavedFinancing]) -> String {
     format!(
         r#"<h4 class="dashboard-heading">Construction calendar</h4><p>Up to eight open projects, longest financed delays first. Occupancy and lender dates can differ.</p><div class="economy-grid" data-testid="construction-calendar">{entries}</div>"#
     )
-}
-
-/// `mixed_use_block` as `Mixed Use Block`.
-fn building_name(id: &str) -> String {
-    let words: Vec<_> = id.split(['_', '-']).map(capitalized).collect();
-    words.join(" ")
 }
 
 /// Who owns land for others.

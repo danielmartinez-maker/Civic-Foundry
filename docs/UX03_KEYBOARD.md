@@ -23,4 +23,8 @@ To start an area at a certain cell, mark it with Inspect before you pick the zon
 
 **Who owns it.** `engine/prism/game/src/keys.rs` says what each key does and has the list for players. A test checks that each key in the list works. `engine/prism/web/src/map.rs` marks cells and uses the tools, through the same function as a click. The marked cell belongs to the page: it is never saved, and cities do not change because of it.
 
-**Not there yet.** Choosing keys yourself, gamepads, and going far in one step.
+**Change a shortcut.** Open **Show all keys → Change keyboard shortcuts**. Choose a tool, panel, map or time action, pick a letter, number or Shift + letter, and choose **Apply shortcut**. If a shortcut belongs to another action, change that action first or give it **No shortcut**. **Default shortcut** restores one action if its key is free; **Restore all defaults** clears the whole profile. Tab, Enter, Esc, Shift + arrows, save, undo and redo are fixed so you can always navigate and recover. A shifted letter may be assigned separately from its plain letter. Rebinding an action releases all its original aliases (including the Search aliases).
+
+These choices stay in the browser profile, across cities and reloads, and do not travel with exported city files. If storage is blocked, the editor says that changes last only for this session.
+
+**Not there yet.** Gamepads and further planning tools.

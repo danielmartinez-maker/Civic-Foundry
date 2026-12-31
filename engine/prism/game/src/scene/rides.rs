@@ -116,12 +116,14 @@ impl Spot {
         (share * count).round().rem_euclid(count) as usize % VEHICLE_ANGLES
     }
 
-    /// A place on the model of the vehicle: ahead of its middle, to its right and up.
-    fn on(self, [ahead, right, up]: [f64; 3], lay: Lay) -> Point {
+    /// Finds places on the model of the vehicle: ahead of its middle, to its right and up.
+    fn on(self, lay: Lay) -> impl Fn([f64; 3]) -> Point {
         let (sin, cos) = (sin(self.facing), cos(self.facing));
-        let [ahead, right, up] = [ahead, right, up].map(|it| it * VEHICLE);
-        let at = self.at + Point::new(cos * ahead - sin * right, sin * ahead + cos * right);
-        lay.logical(at) - Point::new(0.0, up * RISE)
+        move |place| {
+            let [ahead, right, up] = place.map(|it| it * VEHICLE);
+            let at = self.at + Point::new(cos * ahead - sin * right, sin * ahead + cos * right);
+            lay.logical(at) - Point::new(0.0, up * RISE)
+        }
     }
 }
 
@@ -193,13 +195,13 @@ impl Ride {
 
 /// The light of a vehicle on the street before it and behind it.
 pub fn headlights(spot: Spot, picture: Picture, lay: Lay) -> [Glow; 2] {
-    let rear = rear(picture);
+    let (rear, on) = (rear(picture), spot.on(lay));
     let glow = |ahead: f64, long: f64, wide: f64, color: u32, strength: f64| {
-        let at = spot.on([ahead, 0.0, 0.0], lay);
+        let at = on([ahead, 0.0, 0.0]);
         let reach = [[ahead + long, 0.0, 0.0], [ahead, wide, 0.0]];
         Glow {
             at,
-            reach: reach.map(|it| spot.on(it, lay) - at),
+            reach: reach.map(|it| on(it) - at),
             color,
             strength,
         }
@@ -212,12 +214,13 @@ pub fn headlights(spot: Spot, picture: Picture, lay: Lay) -> [Glow; 2] {
 
 pub fn brake_lights(spot: Spot, picture: Picture, lay: Lay, drawing: &mut Drawing) {
     // The lamps are hidden behind the vehicle if it comes closer.
-    let (behind, front) = (-rear(picture), spot.on([1.0, 0.0, 0.0], lay));
+    let on = spot.on(lay);
+    let (behind, front) = (-rear(picture), on([1.0, 0.0, 0.0]));
     if front.y > lay.logical(spot.at).y + 6.0 {
         return;
     }
     for side in [-0.062, 0.062] {
-        let at = spot.on([behind, side, 0.05], lay);
+        let at = on([behind, side, 0.05]);
         drawing.fill(Outline::circle(at, 1.4), see_through(0xff_321e, 0.35));
         drawing.fill(Outline::circle(at, 0.6), solid(0xff_5b42));
     }
@@ -241,8 +244,9 @@ pub fn beacon(
         Model::Ambulance => (0.09, 0.036, 0.212),
         _ => (0.2, 0.028, 0.186),
     };
+    let on = spot.on(lay);
     for (lobe, side) in beacon.lobes(frame).into_iter().zip([-side, side]) {
-        let at = spot.on([ahead, side, up], lay);
+        let at = on([ahead, side, up]);
         for (radius, share) in [(4.0, 0.22), (2.0, 0.4), (0.8, 1.0)] {
             let paint = see_through(lobe.color, lobe.opacity * share);
             drawing.fill(Outline::circle(at, radius), paint);

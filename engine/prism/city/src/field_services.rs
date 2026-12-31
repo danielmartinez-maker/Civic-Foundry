@@ -20,7 +20,7 @@ use crate::lots::{lot_cell, lot_id};
 use crate::network::Network;
 use crate::obstructions::{Crash, Obstructions};
 use crate::records::InvalidRecords;
-use crate::responders::{Event, Progress, Responders, scene_ticks};
+use crate::responders::{Event, Progress, Responders, scene_ticks, vehicle_name};
 use crate::service_demand::Site;
 use crate::services::Services;
 
@@ -104,7 +104,7 @@ impl FieldServices {
             saved.incident_rng_state,
             places,
         )?;
-        let field_services = Self {
+        let mut field_services = Self {
             responders: Responders::load(saved.vehicles, places)?,
             collection: Collection::load(saved.waste, places)?,
             lost_calls: emergencies.lost_calls(),
@@ -112,11 +112,30 @@ impl FieldServices {
             calls,
             emergencies,
         };
+        // Older versions kept the names of vehicles that were sold.
+        field_services.forget_vehicles(places.services);
         if field_services.is_consistent(buildings) {
             Ok(field_services)
         } else {
             Err(InvalidFieldServices)
         }
+    }
+
+    /// Lets calls forget the vehicles that facilities could have and do not.
+    fn forget_vehicles(&mut self, services: &Services) {
+        self.calls.forget_vehicles(|name| {
+            let mut facilities = services.list().iter();
+            facilities.any(|it| {
+                (it.vehicles + 1..=*it.fleet_sizes().end())
+                    .any(|number| name == vehicle_name(&it.id, number))
+            })
+        });
+    }
+
+    /// Gives a facility the vehicles that it has now. Those that go must be at home.
+    pub(crate) fn follow_fleet(&mut self, services: &Services, facility: usize) {
+        self.responders.sync_facility(services, facility);
+        self.forget_vehicles(services);
     }
 
     fn is_consistent(&self, buildings: &Buildings) -> bool {
@@ -177,14 +196,14 @@ impl FieldServices {
         &self.collection
     }
 
-    /// Moves vehicles on by a tick, with everything that follows. `used` has the
-    /// buildings in use.
+    /// Moves vehicles on by a tick, with everything that follows. `used` checks
+    /// whether a building is in use.
     pub(crate) fn step(
         &mut self,
         streets: Streets,
         junctions: &mut Junctions,
         services: &mut Services,
-        used: &HashSet<usize>,
+        used: impl Fn(usize) -> bool,
         obstructions: &mut Obstructions,
         tick: u64,
     ) {
@@ -258,6 +277,20 @@ impl FieldServices {
             }
             None => self.emergencies.miss(kind),
         }
+    }
+
+    /// Calls for help at a building and returns the name of the emergency, unless one of
+    /// this kind is open there.
+    pub(crate) fn report(
+        &mut self,
+        kind: EmergencyKind,
+        building: usize,
+        severity: f64,
+        tick: u64,
+    ) -> Option<String> {
+        let (emergencies, calls) = (&mut self.emergencies, &mut self.calls);
+        let is_new = !emergencies.is_at(kind, building);
+        is_new.then(|| emergencies.start(kind, building, severity, None, calls, tick))
     }
 
     /// Whether the crashes that calls are for are known, and each has one open call.

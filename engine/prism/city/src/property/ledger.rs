@@ -212,6 +212,16 @@ impl Ledger {
         self.balances.lenders += lenders;
     }
 
+    /// The city pays a registered owner, who first repays debts with it.
+    pub fn compensate(&mut self, id: &str, amount: i64) {
+        let mut lenders = 0;
+        let owner = self.owner(id);
+        owner.cash += amount;
+        owner.repay(&mut lenders);
+        self.balances.municipal -= amount;
+        self.balances.lenders += lenders;
+    }
+
     pub fn lend_to_households(&mut self, amount: i64) {
         self.balances.lenders -= amount;
         self.balances.households += amount;

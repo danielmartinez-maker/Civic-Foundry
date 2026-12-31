@@ -3,6 +3,8 @@
 
 use js_sys::Uint8Array;
 use js_sys::futures::{JsFuture, spawn_local};
+use prism_city::definitions::EXAMPLE;
+use prism_game::panels::mods::EXAMPLE_NAME;
 use prism_game::reading::{Contrast, Size};
 use prism_game::scene::palette::Colors;
 use prism_game::sound::Group;
@@ -15,6 +17,7 @@ use web_sys::{
 };
 
 use crate::app::{App, Shared};
+use crate::hud::Mood;
 use crate::layers;
 use crate::menu;
 use crate::page;
@@ -72,6 +75,10 @@ fn element_of(event: &Event) -> Option<Element> {
 
 pub fn wire(app: &Shared) -> Result<(), JsValue> {
     let canvas = app.borrow().canvas.clone();
+    let menu: Element = page::find("#city-menu").ok_or("no city chooser")?;
+    on(app, &menu, "cancel", |app: &mut App, _: &Event| {
+        app.start_preview_city()
+    })?;
     on(app, &canvas, "pointerdown", App::pointer_down)?;
     on(app, &canvas, "pointermove", App::pointer_move)?;
     on(app, &canvas, "pointerleave", App::pointer_left)?;
@@ -91,6 +98,16 @@ pub fn wire(app: &Shared) -> Result<(), JsValue> {
     })?;
     let keys = |app: &mut App, event: &KeyboardEvent| {
         let target = element_of(event);
+        // A held activation key must not answer a second slot question.
+        if event.repeat()
+            && matches!(event.key().as_str(), "Enter" | " ")
+            && target
+                .as_ref()
+                .is_some_and(|it| it.has_attribute("data-slot-do"))
+        {
+            event.prevent_default();
+            return;
+        }
         let dialog = target
             .as_ref()
             .and_then(|it| page::closest::<Element>(it, "dialog"));
@@ -159,6 +176,9 @@ pub fn wire(app: &Shared) -> Result<(), JsValue> {
         if let Some(field) = element_of(&event).filter(|it| it.id() == "city-file") {
             save_files::read(&picked, &field);
         }
+        if let Some(field) = element_of(&event).filter(|it| it.id() == "mod-file") {
+            save_files::read_mod(&picked, field);
+        }
     })?;
     on(app, &root, "input", |app: &mut App, event: &Event| {
         if let Some(field) = element_of(event) {
@@ -173,7 +193,7 @@ pub fn wire(app: &Shared) -> Result<(), JsValue> {
         if form.has_attribute("data-tax-scenario-form") {
             app.taxes_submitted();
         } else if !app.weather_submit(&form) {
-            app.inspector_submit(&form);
+            app.choose(&form, |app| app.inspector_submit(&form));
         }
     })?;
     on(app, &root, "toggle", |app: &mut App, event: &Event| {
@@ -202,7 +222,18 @@ fn click(app: &Shared, event: &MouseEvent) {
         "save" => return storage::save(app),
         "load" => return storage::load(app),
         "download-city" => return save_files::download(app),
-        "choose-city-file" => return save_files::choose(),
+        "backup-quicksave" => return crate::quicksave_backup::download(),
+        "download-recording" => return save_files::download_recording(app),
+        "choose-city-file" => return save_files::choose(save_files::CITY_FIELD),
+        "choose-mod-file" => return save_files::choose(save_files::MOD_FIELD),
+        "download-example-mod" => {
+            if save_files::hand_over(EXAMPLE_NAME, EXAMPLE.as_bytes()).is_err()
+                && let Ok(mut app) = app.try_borrow_mut()
+            {
+                app.say("The example could not be downloaded.", Mood::Bad);
+            }
+            return;
+        }
         "download-terrain-example" => {
             if let Err(error) = menu::download_example() {
                 web_sys::console::error_1(&error);
@@ -279,7 +310,7 @@ fn press(app: &mut App, button: &Element, action: &str, is_key: bool) {
     } else if button.has_attribute("data-use-selection") {
         app.use_selection();
     } else if page::closest::<Element>(button, INSPECTOR).is_some() {
-        app.inspector_click(button);
+        app.choose(button, |app| app.inspector_click(button));
     } else if page::closest::<Element>(button, "[data-road-access-audit]").is_some() {
         let cell = [get("data-x"), get("data-y")].map(|it| it?.parse().ok());
         if let [Some(x), Some(y)] = cell {
@@ -291,20 +322,26 @@ fn press(app: &mut App, button: &Element, action: &str, is_key: bool) {
         app.look_at_connection();
     } else {
         let name = get("data-testid").unwrap_or_default();
-        let _ = app.transit_click(action)
-            || app.bond_click(button, action)
-            || app.budget_click(action)
-            || app.city_click(action)
-            || app.housing_click(&name, action);
+        app.choose(button, |app| {
+            let _ = app.transit_click(action)
+                || app.bond_click(button, action)
+                || app.budget_click(action)
+                || app.city_click(action)
+                || app.housing_click(&name, action);
+        });
     }
 }
 
 fn change(app: &mut App, control: &Element) {
     if page::closest::<Element>(control, INSPECTOR).is_some() {
-        app.inspector_change(control);
+        app.choose(control, |app| app.inspector_change(control));
         return;
     }
     if let Some(list) = control.dyn_ref::<HtmlSelectElement>() {
+        if list.id() == "binding-action" {
+            app.show_current_binding();
+            return;
+        }
         if list.id() == "daylight" {
             app.is_always_day = list.value() == storage::ALWAYS_DAY;
             storage::keep_daylight(app.is_always_day);
@@ -361,7 +398,9 @@ fn change(app: &mut App, control: &Element) {
             return;
         }
     }
-    app.budget_change(control);
+    app.choose(control, |app| {
+        app.budget_change(control);
+    });
 }
 
 fn input(app: &mut App, field: &Element) {

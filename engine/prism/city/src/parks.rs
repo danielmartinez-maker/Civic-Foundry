@@ -20,7 +20,8 @@ pub const PARKS: [ParkKind; 3] = [
     ParkKind::SportsCourt,
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum ParkKind {
     PocketPark,
     Playground,
@@ -302,7 +303,7 @@ mod tests {
     use crate::city::{City, Cleared, PlaceRefusal};
     use crate::roads::RoadKind;
     use crate::utilities::UtilityKind;
-    use crate::zones::ZoneKind;
+    use crate::zones::{ZoneKind, Zoning};
     use prism_world::terrain_generator::Preset;
 
     const WIDTH: usize = 40;
@@ -329,9 +330,9 @@ mod tests {
     fn town() -> City {
         let mut city = plain();
         let homes: Vec<_> = (4..15).map(|x| (x as f64, 11.0)).collect();
-        assert_eq!(city.paint_zone(&homes, ZoneKind::Residential), Ok(11));
+        assert_eq!(city.paint_zone(&homes, Zoning::Residential), Ok(11));
         let shops: Vec<_> = (20..34).map(|x| (x as f64, 11.0)).collect();
-        assert_eq!(city.paint_zone(&shops, ZoneKind::Commercial), Ok(14));
+        assert_eq!(city.paint_zone(&shops, Zoning::Commercial), Ok(14));
         for (x, kind) in [
             (20.0, UtilityKind::Power),
             (22.0, UtilityKind::Power),
@@ -393,7 +394,7 @@ mod tests {
     #[test]
     fn a_park_that_is_refused_changes_nothing() {
         let mut city = plain();
-        city.paint_zone(&[(5.0, 11.0)], ZoneKind::Residential)
+        city.paint_zone(&[(5.0, 11.0)], Zoning::Residential)
             .unwrap();
         city.place_park(ParkKind::PocketPark, 10.0, 13.0).unwrap();
         let before = save(&city);
@@ -423,11 +424,8 @@ mod tests {
         let cash = city.treasury.balance();
         city.place_park(ParkKind::PocketPark, 10.0, 13.0).unwrap();
         assert_eq!(city.treasury.balance(), cash - 4_000.0);
-        assert!(!city.can_be_zoned(at));
-        assert_eq!(
-            city.paint_zone(&[(10.0, 13.0)], ZoneKind::Residential),
-            Ok(0)
-        );
+        assert!(!city.can_be_zoned(at, Zoning::Residential));
+        assert_eq!(city.paint_zone(&[(10.0, 13.0)], Zoning::Residential), Ok(0));
         assert!(
             city.place_utility(UtilityKind::Power, 10.0, 13.0).is_err(),
             "a park is there"
@@ -437,7 +435,7 @@ mod tests {
         assert!(city.tear_down(cell(10, ROAD)).is_err());
         assert_eq!(city.tear_down(at), Ok(Cleared::Park(ParkKind::PocketPark)));
         assert!(city.parks().at(at).is_none());
-        assert!(city.can_be_zoned(at));
+        assert!(city.can_be_zoned(at, Zoning::Residential));
         assert!(city.saved().city.parks.is_none());
     }
 
@@ -504,7 +502,7 @@ mod tests {
     #[test]
     fn saves_with_impossible_parks_are_refused() {
         let mut city = plain();
-        city.paint_zone(&[(5.0, 11.0)], ZoneKind::Residential)
+        city.paint_zone(&[(5.0, 11.0)], Zoning::Residential)
             .unwrap();
         city.place_utility(UtilityKind::Power, 20.0, 13.0).unwrap();
         city.place_park(ParkKind::PocketPark, 10.0, 13.0).unwrap();

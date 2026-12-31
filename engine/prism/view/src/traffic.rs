@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::TAU;
+use std::rc::Rc;
 
 use prism_city::city::City;
 use prism_game::scene::art::Catalog;
@@ -25,7 +26,7 @@ const MOST_TICKS: u64 = 4;
 const FARTHEST: f64 = 0.5;
 
 struct Vehicle {
-    key: String,
+    key: Rc<str>,
     ride: Ride,
     /// Where the city has it.
     goal: Spot,
@@ -67,7 +68,7 @@ impl Traffic {
             let found = shelf.find(it.picture)?;
             let cell = land.cell_at(on_ground(it.at.x, it.at.y));
             let road = cell.and_then(|(x, y)| city.roads().cells()[y * width + x]);
-            let goal = Spot::in_lane(it.at, it.heading, road, it.takes_outer_lane());
+            let goal = Spot::in_lane(it.at, it.heading, road, it.takes_outer_lane);
             let ride = match before.get(&it.key) {
                 Some(&(ride, last)) if is_same_tick && last.at == goal.at => ride,
                 Some((ride, _)) if is_next => {
@@ -138,7 +139,7 @@ mod tests {
         let (art, mut count) = (Catalog::rich(), 0);
         let shelf = Shelf::new(&art);
         for mut city in towns() {
-            for _ in 0..40 {
+            for _ in 0..60 {
                 city.step().expect("a good tick");
             }
             let before = serde_json::to_string(&city.saved()).expect("JSON");

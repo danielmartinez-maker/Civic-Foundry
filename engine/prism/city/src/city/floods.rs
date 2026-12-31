@@ -6,6 +6,11 @@ use super::City;
 use crate::floods::{DEEP, Flood, FloodBarriers, WORST, banks, barrier_cost, depths, has_water};
 use crate::wear::soak;
 
+/// Whether the water in a cell is too deep to drive or work in.
+pub(super) fn is_deep(flooded: &BTreeMap<usize, f64>, cell: usize) -> bool {
+    flooded.get(&cell).is_some_and(|&it| it > DEEP)
+}
+
 impl City {
     /// Whether there is a river or lake that can rise.
     pub fn is_by_water(&self) -> bool {
@@ -44,7 +49,7 @@ impl City {
 
     /// Whether the water in a cell is too deep to drive or work in.
     pub fn is_flooded(&self, cell: usize) -> bool {
-        self.flooded().get(&cell).is_some_and(|&it| it > DEEP)
+        is_deep(&self.flooded(), cell)
     }
 
     pub fn flood_barriers(&self) -> &FloodBarriers {
@@ -52,7 +57,7 @@ impl City {
     }
 
     /// Has crews put up barriers in this and all later floods.
-    pub fn put_up_flood_barriers(&mut self, on_call: bool) {
+    pub(super) fn do_put_up_flood_barriers(&mut self, on_call: bool) {
         self.flood_barriers.set_on_call(on_call);
     }
 
@@ -115,7 +120,7 @@ pub(super) mod tests {
     use super::*;
     use crate::roads::RoadKind;
     use crate::utilities::UtilityKind;
-    use crate::zones::ZoneKind;
+    use crate::zones::Zoning;
 
     const WIDTH: usize = 120;
 
@@ -150,7 +155,7 @@ pub(super) mod tests {
         city.place_utility(UtilityKind::Water, x + 1.0, y + 1.0)
             .unwrap();
         let homes: Vec<_> = (2..6).map(|it| (x + f64::from(it), y + 1.0)).collect();
-        city.paint_zone(&homes, ZoneKind::Residential).unwrap();
+        city.paint_zone(&homes, Zoning::Residential).unwrap();
         while city.population() <= 0.0 {
             assert!(city.tick < 3000, "nobody moves there");
             city.step().unwrap();
@@ -337,5 +342,34 @@ pub(super) mod tests {
         assert_eq!(after.age_ticks, before.age_ticks);
         let ruin = (0..1000).fold(before, |it, _| crate::wear::soak(&it, 3.0, 1.0));
         assert_eq!(ruin.condition, 0.0);
+    }
+}
+
+#[cfg(test)]
+mod dec26_audit_flood {
+    #[test]
+    fn non_round_ticks_retain_closures_without_recomputing_them() {
+        let mut city = super::tests::before_flood();
+        let tick = city.tick + 21;
+        city.prepare_streets(tick);
+        let old: Vec<_> = city
+            .obstructions
+            .list()
+            .iter()
+            .filter(|row| row.id.starts_with("flood"))
+            .cloned()
+            .collect();
+        assert!(!old.is_empty());
+        for at in tick + 1..tick + 10 {
+            city.prepare_streets(at);
+            let new: Vec<_> = city
+                .obstructions
+                .list()
+                .iter()
+                .filter(|row| row.id.starts_with("flood"))
+                .cloned()
+                .collect();
+            assert_eq!(old, new);
+        }
     }
 }

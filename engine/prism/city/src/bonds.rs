@@ -8,7 +8,9 @@ use prism_domain::compat::city_save::{SavedBond, Settlement};
 use prism_world::js_math::round;
 
 use crate::budget::interest_rate;
+use crate::credit_history::Terms;
 use crate::homes::level_payment;
+use crate::rescue::FORGIVEN;
 
 /// How many months a bond can run.
 pub const TERMS: [u32; 3] = [24, 60, 120];
@@ -26,6 +28,8 @@ const MONTHS_OF_INCOME: f64 = 24.0;
 const TERM_PREMIUMS: [f64; TERMS.len()] = [0.0, 0.005, 0.01];
 /// What the rate rises by if the city borrows all it can.
 const FULL_DEBT_PREMIUM: f64 = 0.03;
+/// What lenders ask to change the rate of a bond, as a share of what the city owes on it.
+const REFINANCING_FEE: f64 = 0.01;
 /// No city ever paid this much.
 const HIGHEST_RATE: f64 = 0.2;
 
@@ -64,11 +68,34 @@ pub enum BondRefusal {
     TooMany,
     /// The council allows none after a defeat in an election.
     Council,
+    /// The region allows none while the city owes it money.
+    Region,
+    /// The city did not pay its last bonds back, and nobody has forgotten that.
+    Defaulted,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RepayRefusal {
     NoBond,
+    InsufficientFunds,
+}
+
+/// What a lower rate for a bond would change.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Refinancing {
+    pub rate: f64,
+    pub fee: f64,
+    /// What the city pays less until the bond is paid back, after the fee.
+    pub saved: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefinancingRefusal {
+    NoBond,
+    /// Nobody would lend to the city.
+    Lenders(BondRefusal),
+    /// The fee is more than the city would save.
+    NotCheaper,
     InsufficientFunds,
 }
 
@@ -93,7 +120,7 @@ fn cents(amount: f64) -> f64 {
     round(amount * 100.0) / 100.0
 }
 
-/// The most that lenders let a city owe with what it earned in the last settlement.
+/// The most that lenders let a city owe that nobody knows, with what it earned in the last settlement.
 pub fn limit(settlement: &Settlement) -> f64 {
     let Settlement {
         tax_revenue,
@@ -129,6 +156,31 @@ impl Bond {
         let part = level_payment(self.balance, self.rate, f64::from(self.months_left));
         f64::min(cents(part), owed)
     }
+}
+
+/// What lenders ask of a city that will owe this much, for a bond with one of the `TERMS`.
+fn rate_of(
+    owed: f64,
+    months: u32,
+    settlement: &Settlement,
+    terms: Terms,
+) -> Result<f64, BondRefusal> {
+    let term = TERMS.iter().position(|&it| it == months);
+    let term = term.ok_or(BondRefusal::Term)?;
+    if settlement.unpaid_operating_cost > 0.0 || settlement.unpaid_debt_service > 0.0 {
+        return Err(BondRefusal::MissedPayments);
+    }
+    let share = owed / (limit(settlement) * terms.limit);
+    if share > 1.0 {
+        return Err(BondRefusal::Limit);
+    }
+    let premiums = TERM_PREMIUMS[term] + FULL_DEBT_PREMIUM * share + terms.premium;
+    Ok(interest_rate(settlement) + premiums)
+}
+
+/// What the city still owes on a bond after a default.
+fn kept(bond: &Bond) -> f64 {
+    cents(bond.balance * (1.0 - FORGIVEN))
 }
 
 impl Bonds {
@@ -176,6 +228,21 @@ impl Bonds {
         (!self.list.is_empty()).then(|| saved.collect())
     }
 
+    /// What the city would not have to pay after `forgive`.
+    pub(crate) fn relief(&self) -> f64 {
+        self.list
+            .iter()
+            .map(|it| it.balance - kept(it))
+            .fold(0.0, |sum, it| sum + it)
+    }
+
+    /// Lenders lose a part of what the city owes them.
+    pub(crate) fn forgive(&mut self) {
+        for bond in &mut self.list {
+            bond.balance = kept(bond);
+        }
+    }
+
     pub fn list(&self) -> &[Bond] {
         &self.list
     }
@@ -190,28 +257,20 @@ impl Bonds {
     }
 
     /// What lenders ask for a new bond, after the last settlement.
-    pub fn offer(
+    pub(crate) fn offer(
         &self,
         amount: f64,
         months: u32,
         settlement: &Settlement,
+        terms: Terms,
     ) -> Result<Offer, BondRefusal> {
         if !(amount >= LEAST && amount.is_finite() && amount.fract() == 0.0) {
             return Err(BondRefusal::Amount);
         }
-        let term = TERMS.iter().position(|&it| it == months);
-        let term = term.ok_or(BondRefusal::Term)?;
-        if settlement.unpaid_operating_cost > 0.0 || settlement.unpaid_debt_service > 0.0 {
-            return Err(BondRefusal::MissedPayments);
-        }
+        let rate = rate_of(self.owed() + amount, months, settlement, terms)?;
         if self.list.len() >= MOST_BONDS {
             return Err(BondRefusal::TooMany);
         }
-        let share = (self.owed() + amount) / limit(settlement);
-        if share > 1.0 {
-            return Err(BondRefusal::Limit);
-        }
-        let rate = interest_rate(settlement) + TERM_PREMIUMS[term] + FULL_DEBT_PREMIUM * share;
         let bond = Bond {
             number: 0,
             principal: amount,
@@ -237,6 +296,32 @@ impl Bonds {
             months: offer.months,
             months_left: offer.months,
         });
+    }
+
+    /// What it would change to give a bond the rate of today. The rest stays as it is.
+    pub(crate) fn refinancing(
+        &self,
+        number: u32,
+        settlement: &Settlement,
+        terms: Terms,
+    ) -> Result<Refinancing, RefinancingRefusal> {
+        let bond = self.list.iter().find(|it| it.number == number);
+        let bond = bond.ok_or(RefinancingRefusal::NoBond)?;
+        let rate = rate_of(self.owed(), bond.months, settlement, terms);
+        let rate = rate.map_err(RefinancingRefusal::Lenders)?;
+        let fee = cents(bond.balance * REFINANCING_FEE);
+        let less = bond.payment() - Bond { rate, ..*bond }.payment();
+        let saved = less * f64::from(bond.months_left) - fee;
+        if saved <= 0.0 {
+            return Err(RefinancingRefusal::NotCheaper);
+        }
+        Ok(Refinancing { rate, fee, saved })
+    }
+
+    pub(crate) fn refinance(&mut self, number: u32, offer: &Refinancing) {
+        for bond in self.list.iter_mut().filter(|it| it.number == number) {
+            bond.rate = offer.rate;
+        }
     }
 
     /// Forgets a bond that is paid back. Returns what the city owed on it.
@@ -271,6 +356,7 @@ mod tests {
     use super::*;
     use crate::budget::{Bill, settle};
     use crate::city::City;
+    use crate::credit_history::CreditHistory;
     use crate::treasury::Treasury;
 
     /// The books of a city that earns this much each month and owes no bills.
@@ -288,7 +374,14 @@ mod tests {
 
     fn with(amount: f64, months: u32) -> Bonds {
         let mut bonds = Bonds::default();
-        let offer = bonds.offer(amount, months, &earning(1e6)).unwrap();
+        let offer = bonds
+            .offer(
+                amount,
+                months,
+                &earning(1e6),
+                CreditHistory::default().terms(),
+            )
+            .unwrap();
         bonds.add(&offer);
         bonds
     }
@@ -340,7 +433,9 @@ mod tests {
         for cash in 0..400 {
             let mut bonds = with(24_000.0, 24);
             for amount in [13_333.0, 17_771.0] {
-                let offer = bonds.offer(amount, 60, &earning(1e6)).unwrap();
+                let offer = bonds
+                    .offer(amount, 60, &earning(1e6), CreditHistory::default().terms())
+                    .unwrap();
                 bonds.add(&offer);
             }
             let cash = f64::from(cash) * 5.37;
@@ -353,7 +448,14 @@ mod tests {
     #[test]
     fn the_oldest_bond_is_paid_first() {
         let mut bonds = with(24_000.0, 24);
-        let offer = bonds.offer(48_000.0, 60, &earning(1e6)).unwrap();
+        let offer = bonds
+            .offer(
+                48_000.0,
+                60,
+                &earning(1e6),
+                CreditHistory::default().terms(),
+            )
+            .unwrap();
         bonds.add(&offer);
         let first = bonds.list()[0].payment();
         let owed = bonds.list()[1].balance;
@@ -369,28 +471,38 @@ mod tests {
         let (poor, rich) = (earning(0.0), earning(10_000.0));
         assert_eq!(limit(&poor), 50_000.0);
         assert_eq!(limit(&rich), 290_000.0);
-        assert_eq!(none.offer(60_000.0, 24, &poor), Err(BondRefusal::Limit));
+        assert_eq!(
+            none.offer(60_000.0, 24, &poor, CreditHistory::default().terms()),
+            Err(BondRefusal::Limit)
+        );
         let rate = |bonds: &Bonds, amount, months| {
-            let offer = bonds.offer(amount, months, &rich).unwrap();
+            let offer = bonds
+                .offer(amount, months, &rich, CreditHistory::default().terms())
+                .unwrap();
             offer.rate
         };
         assert!(rate(&none, 20_000.0, 120) > rate(&none, 20_000.0, 24));
         assert!(rate(&none, 200_000.0, 24) > rate(&none, 20_000.0, 24));
         let indebted = with(200_000.0, 24);
         assert!(rate(&indebted, 20_000.0, 24) > rate(&none, 20_000.0, 24));
-        let more = indebted.offer(100_000.0, 24, &rich);
+        let more = indebted.offer(100_000.0, 24, &rich, CreditHistory::default().terms());
         assert_eq!(more, Err(BondRefusal::Limit));
         for amount in [0.0, -1e5, 9_999.0, 10_000.5, f64::NAN, f64::INFINITY] {
-            let result = none.offer(amount, 24, &rich);
+            let result = none.offer(amount, 24, &rich, CreditHistory::default().terms());
             assert!(result.is_err(), "{amount}");
         }
-        assert_eq!(none.offer(2e4, 25, &rich), Err(BondRefusal::Term));
+        assert_eq!(
+            none.offer(2e4, 25, &rich, CreditHistory::default().terms()),
+            Err(BondRefusal::Term)
+        );
         let mut many = Bonds::default();
         for _ in 0..MOST_BONDS {
-            let offer = many.offer(LEAST, 24, &earning(1e6)).unwrap();
+            let offer = many
+                .offer(LEAST, 24, &earning(1e6), CreditHistory::default().terms())
+                .unwrap();
             many.add(&offer);
         }
-        let result = many.offer(LEAST, 24, &earning(1e6));
+        let result = many.offer(LEAST, 24, &earning(1e6), CreditHistory::default().terms());
         assert_eq!(result, Err(BondRefusal::TooMany));
     }
 

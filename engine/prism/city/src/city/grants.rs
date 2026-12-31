@@ -1,7 +1,7 @@
 //! Grants from the region to a city.
 
 use super::City;
-use crate::grants::{Grant, Grants, NoOffer, PROJECTS, Project, Standing};
+use crate::grants::{Ask, BargainRefusal, Grant, Grants, NoOffer, PROJECTS, Project, Standing};
 use crate::zones::ZoneKind;
 
 impl City {
@@ -19,8 +19,21 @@ impl City {
         }
     }
 
+    /// What the region would offer if the mayor asked for this.
+    pub fn grant_after(&self, ask: Ask) -> Result<Grant, BargainRefusal> {
+        let offer = self.grants.can_ask(ask)?;
+        Ok(offer.changed(ask, self.grant_standing(offer.project)))
+    }
+
+    /// Asks the region to change its offer, once.
+    pub(super) fn do_bargain(&mut self, ask: Ask) -> Result<Grant, BargainRefusal> {
+        let offer = self.grants.can_ask(ask)?;
+        let now = self.grant_standing(offer.project);
+        self.grants.bargain(ask, now)
+    }
+
     /// Accepts the offer of the region, and gets the first half of the money.
-    pub fn accept_grant(&mut self) -> Result<Grant, NoOffer> {
+    pub(super) fn do_accept_grant(&mut self) -> Result<Grant, NoOffer> {
         self.grants.accept(self.tick, &mut self.treasury)
     }
 
@@ -30,7 +43,7 @@ impl City {
         } else {
             Standing::default()
         };
-        let residents = self.population;
+        let residents = self.population();
         self.grants
             .review(tick, residents, standing, &mut self.treasury);
     }

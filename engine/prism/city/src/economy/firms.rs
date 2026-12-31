@@ -3,16 +3,19 @@
 use prism_domain::economy::{
     Commodity, Financials, FirmKind, FirmStatus, FirmZone, Sector, Trouble,
 };
+use prism_domain::mods::{FlowFile, TradeFile};
 use prism_world::js_math::clamp01;
 
+use crate::building_types::{Definition, Intensity};
+use crate::definitions::Definitions;
 use crate::economy::accounts::Account;
-use crate::economy::names::Number;
+use crate::economy::clusters::PULL;
+use crate::economy::names::FirmNumber;
 use crate::economy::orders::Supplier;
 use crate::economy::sectors::{Profile, SKILLS};
-use crate::economy::stocks::Stocks;
+use crate::economy::stocks::{ByGood, GOODS, Goods, Stocks};
 use crate::zones::ZoneKind;
 
-pub const FIRM: &str = "firm:";
 pub const FIRST_HEALTH: f64 = 0.6;
 const DISTRESS_HEALTH: f64 = 0.28;
 const CLOSING_HEALTH: f64 = 0.08;
@@ -31,7 +34,10 @@ const SMALLEST_SCALE: f64 = 0.5;
 const LARGEST_SCALE: f64 = 2.0;
 
 const RETAIL_JOBS_PER_RESIDENT: f64 = 0.06;
+const OFFICE_JOBS_PER_RESIDENT: f64 = 0.1;
 const INDUSTRIAL_JOBS_PER_WORKER: f64 = 0.5;
+/// Jobs that even an empty city needs in shops, and in factories.
+const FIRST_JOBS: f64 = 8.0;
 /// The gap in a market that does not exist yet.
 const UNKNOWN_GAP: f64 = 0.3;
 const RETAILERS_PER_WHOLESALER: usize = 2;
@@ -39,80 +45,85 @@ const MARKET_GAP_WEIGHT: f64 = 0.5;
 const LABOR_FIT_WEIGHT: f64 = 0.5;
 
 /// Goods that are used or made in a cycle.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Flow {
     pub commodity: Commodity,
     pub units: f64,
 }
 
-#[derive(Debug)]
+/// A line of business.
+#[derive(Debug, PartialEq)]
 pub struct Trade {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub kind: FirmKind,
+    /// Whether it comes from a mod.
+    pub is_extra: bool,
+    /// The goods that it can deal in.
+    pub goods: Goods,
     pub jobs: u32,
     pub productivity: f64,
     pub storage: f64,
-    /// By commodity.
-    pub target_stock: [f64; 3],
+    pub target_stock: ByGood,
     pub consumes: Flow,
     /// Shops only sell.
     pub produces: Option<Flow>,
+    /// What customers pay in a cycle for the work of each job, besides goods.
+    pub fees: f64,
 }
 
 impl Trade {
+    /// The usual one for firms of a kind.
     pub fn of(kind: FirmKind) -> &'static Self {
-        use Commodity::{ConsumerGoods, IndustrialInputs, ManufacturedGoods};
-        const fn flow(commodity: Commodity, units: f64) -> Flow {
-            Flow { commodity, units }
+        let mut all = Definitions::stock().trades().iter();
+        all.find(|it| it.kind == kind)
+            .expect("every kind has a trade")
+    }
+
+    /// `None` if it mentions goods that there are not.
+    pub(crate) fn of_file(file: &TradeFile, goods: Goods, is_extra: bool) -> Option<Self> {
+        let flow = |it: &FlowFile| {
+            Some(Flow {
+                commodity: goods.find(&it.good)?,
+                units: it.units,
+            })
+        };
+        let mut target_stock = [0.0; GOODS];
+        for (id, units) in &file.stock {
+            target_stock[goods.find(id)? as usize] = *units;
         }
-        match kind {
-            FirmKind::RetailLocal => {
-                &const {
-                    Self {
-                        jobs: 8,
-                        productivity: 1.0,
-                        storage: 40.0,
-                        target_stock: [0.0, 0.0, 20.0],
-                        consumes: flow(ConsumerGoods, 2.0),
-                        produces: None,
-                    }
-                }
-            }
-            FirmKind::WholesaleLogistics => {
-                &const {
-                    Self {
-                        jobs: 8,
-                        productivity: 1.0,
-                        storage: 80.0,
-                        target_stock: [0.0, 30.0, 20.0],
-                        consumes: flow(ManufacturedGoods, 2.0),
-                        produces: Some(flow(ConsumerGoods, 2.0)),
-                    }
-                }
-            }
-            FirmKind::LightManufacturing => {
-                &const {
-                    Self {
-                        jobs: 14,
-                        productivity: 1.0,
-                        storage: 90.0,
-                        target_stock: [30.0, 15.0, 0.0],
-                        consumes: flow(IndustrialInputs, 2.0),
-                        produces: Some(flow(ManufacturedGoods, 2.0)),
-                    }
-                }
-            }
-            FirmKind::AssemblyManufacturing => {
-                &const {
-                    Self {
-                        jobs: 14,
-                        productivity: 1.2,
-                        storage: 120.0,
-                        target_stock: [40.0, 20.0, 0.0],
-                        consumes: flow(IndustrialInputs, 3.0),
-                        produces: Some(flow(ManufacturedGoods, 3.0)),
-                    }
-                }
-            }
-        }
+        let nothing = Flow {
+            commodity: Commodity::ConsumerGoods,
+            units: 0.0,
+        };
+        Some(Self {
+            id: file.id.clone().leak(),
+            name: file.name.clone().leak(),
+            kind: file.kind,
+            is_extra,
+            goods,
+            jobs: file.jobs,
+            productivity: file.productivity,
+            storage: file.storage,
+            target_stock,
+            consumes: file.uses.as_ref().map_or(Some(nothing), flow)?,
+            produces: match &file.makes {
+                Some(it) => Some(flow(it)?),
+                None => None,
+            },
+            fees: file.fees,
+        })
+    }
+
+    pub fn deals_in(&self, commodity: Commodity) -> bool {
+        self.consumes.commodity == commodity
+            || self.produces.is_some_and(|it| it.commodity == commodity)
+            || self.target_stock[commodity as usize] > 0.0
+    }
+
+    /// What it sells: what it makes, or what a shop has on its shelves.
+    pub fn sells(&self) -> Commodity {
+        self.produces.unwrap_or(self.consumes).commodity
     }
 
     /// The fewest and most jobs that such a firm can have.
@@ -124,7 +135,9 @@ impl Trade {
 
 pub fn zone_of(kind: FirmKind) -> FirmZone {
     match kind {
-        FirmKind::RetailLocal | FirmKind::WholesaleLogistics => FirmZone::Commercial,
+        FirmKind::RetailLocal | FirmKind::WholesaleLogistics | FirmKind::Office => {
+            FirmZone::Commercial
+        }
         FirmKind::LightManufacturing | FirmKind::AssemblyManufacturing => FirmZone::Industrial,
     }
 }
@@ -142,10 +155,11 @@ pub struct Premises {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Firm {
-    pub number: Number,
+    pub number: FirmNumber,
     /// Where its building is.
     pub cell: usize,
     pub kind: FirmKind,
+    pub(crate) trade: &'static Trade,
     pub status: FirmStatus,
     pub job_capacity: u32,
     pub filled_jobs: u32,
@@ -170,12 +184,17 @@ pub struct Firm {
 
 impl Firm {
     /// A founder who waits for a chance to open.
-    pub fn forming(number: Number, cell: usize, kind: FirmKind, tick: u64) -> Self {
-        let trade = Trade::of(kind);
+    pub fn forming(number: FirmNumber, cell: usize, kind: FirmKind, tick: u64) -> Self {
+        Self::forming_in(number, cell, Trade::of(kind), tick)
+    }
+
+    /// The same in a certain line of business.
+    pub fn forming_in(number: FirmNumber, cell: usize, trade: &'static Trade, tick: u64) -> Self {
         Self {
             number,
             cell,
-            kind,
+            kind: trade.kind,
+            trade,
             status: FirmStatus::Forming,
             job_capacity: trade.jobs,
             filled_jobs: 0,
@@ -204,7 +223,7 @@ impl Firm {
     }
 
     pub fn trade(&self) -> &'static Trade {
-        Trade::of(self.kind)
+        self.trade
     }
 
     pub fn sector(&self) -> Sector {
@@ -301,7 +320,7 @@ fn largest_cost(values: &Financials) -> Trouble {
         (Trouble::InputCost, values.input_cost),
         (Trouble::LogisticsCost, values.logistics_cost),
         (Trouble::ShortagePenalty, values.shortage_penalty),
-        (Trouble::TaxBurden, values.tax_cost),
+        (Trouble::TaxBurden, values.tax_cost + values.emission_cost),
         (
             Trouble::UtilityCost,
             values.utility_cost + values.water_cost + values.sewage_cost,
@@ -323,22 +342,72 @@ fn hash(text: &str, start: u32) -> u32 {
 
 const HASH_START: u32 = 2_166_136_261;
 
-/// The kind of firm that starts in a building.
-pub fn kind_for(building_id: &str, zone: FirmZone, seed: u32) -> FirmKind {
-    let choices = match zone {
-        FirmZone::Commercial => [FirmKind::RetailLocal, FirmKind::WholesaleLogistics],
-        FirmZone::Industrial => [
-            FirmKind::LightManufacturing,
-            FirmKind::AssemblyManufacturing,
-        ],
+/// The kind of firm that starts in a building. Large ones for shops are offices, and some of
+/// the others have one, too. Below homes there are no warehouses.
+pub fn kind_for(building_id: &str, building: &Definition, seed: u32) -> FirmKind {
+    use FirmKind::{
+        AssemblyManufacturing, LightManufacturing, Office, RetailLocal, WholesaleLogistics,
     };
-    choices[hash(building_id, HASH_START ^ seed) as usize % 2]
+    let choices: &[FirmKind] = match (building.zone, building.intensity) {
+        _ if building.is_mixed() => &[RetailLocal, Office],
+        (ZoneKind::Commercial, Intensity::Low) => &[RetailLocal, WholesaleLogistics],
+        (ZoneKind::Commercial, Intensity::Medium) => &[RetailLocal, WholesaleLogistics, Office],
+        (ZoneKind::Commercial, Intensity::High) => &[Office],
+        _ => &[LightManufacturing, AssemblyManufacturing],
+    };
+    choices[hash(building_id, HASH_START ^ seed) as usize % choices.len()]
+}
+
+/// The line of business of a firm of this kind that starts in a building.
+pub(crate) fn trade_for(
+    building_id: &str,
+    kind: FirmKind,
+    definitions: &Definitions,
+    seed: u32,
+) -> &'static Trade {
+    let all = definitions.trades().iter().copied();
+    let choices: Vec<_> = all.filter(|it| it.kind == kind).collect();
+    // The lowest bits decide the kind already, so each kind would always get the same trade.
+    let hash = hash(building_id, HASH_START ^ seed) >> 16;
+    choices[hash as usize % choices.len()]
+}
+
+/// Jobs that a city lacks in shops, warehouses and offices, and in factories, as shares of
+/// what it needs. Below zero if there are too many.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct JobGaps {
+    pub commercial: f64,
+    pub industrial: f64,
+}
+
+/// Counts firms that look for a chance to open, too, as their buildings are there already.
+pub fn job_gaps<'a>(firms: impl Iterator<Item = &'a Firm>, population: f64) -> JobGaps {
+    let (mut commercial, mut industrial) = (0, 0);
+    for firm in firms.filter(|firm| !firm.is_closed()) {
+        *match zone_of(firm.kind) {
+            FirmZone::Commercial => &mut commercial,
+            FirmZone::Industrial => &mut industrial,
+        } += firm.job_capacity;
+    }
+    let retail = RETAIL_JOBS_PER_RESIDENT * population;
+    let warehouses = retail / RETAILERS_PER_WHOLESALER as f64;
+    let shops = retail + warehouses + OFFICE_JOBS_PER_RESIDENT * population;
+    let factories = population * 0.5 * INDUSTRIAL_JOBS_PER_WORKER;
+    let gap = |needed: f64, there: u32| {
+        // A new city needs its first shops and factories before anyone comes.
+        let needed = f64::max(needed, FIRST_JOBS);
+        ((needed - f64::from(there)) / needed).clamp(-1.0, 1.0)
+    };
+    JobGaps {
+        commercial: gap(shops, commercial),
+        industrial: gap(factories, industrial),
+    }
 }
 
 /// The sector of a firm that has not chosen any.
-pub fn usual_sector(number: Number, kind: FirmKind) -> Sector {
+pub fn usual_sector(number: FirmNumber, kind: FirmKind) -> Sector {
     let choices: Vec<_> = Profile::open_to(kind).collect();
-    let hash = hash(&format!("{FIRM}{}", number.0), HASH_START);
+    let hash = hash(&number.to_string(), HASH_START);
     choices[hash as usize % choices.len()].sector
 }
 
@@ -353,6 +422,13 @@ pub struct Climate {
     pub tax_rate: f64,
     /// How much the tax on profits deters, from 0 to 1.
     pub profit_tax: f64,
+    /// How much money from the city draws founders of such a firm, from 0 to 1.
+    pub subsidy: f64,
+    /// How good the cluster is that the firm would join, or how well the city knows its
+    /// trade, from 0 to 1.
+    pub cluster: f64,
+    /// How much firms trust the mayor, from -1 to 1.
+    pub trust: f64,
 }
 
 /// How likely a firm is to do well, from 0 to 1.
@@ -365,26 +441,32 @@ pub fn opening_score(climate: &Climate, opportunity: f64) -> f64 {
             + 0.2 * clamp01(climate.local_demand)
             + 0.15 * clamp01(opportunity)
             - 0.15 * tax
-            - 0.1 * climate.profit_tax,
+            - 0.1 * climate.profit_tax
+            + 0.1 * climate.subsidy
+            + 0.1 * climate.cluster
+            + 0.1 * climate.trust,
     )
 }
 
 /// The sector whose jobs the people without work fit best, and how good the chance is.
-/// `idle` counts those people by skill.
+/// `idle` counts those people by skill. `cluster` says how good the cluster of a sector is
+/// there, from 0 to 1, which counts, too.
 pub fn opportunity<'a>(
     firm: &Firm,
     firms: impl Iterator<Item = &'a Firm>,
     idle: &[u64; SKILLS],
     population: f64,
+    cluster: impl Fn(Sector) -> f64,
 ) -> (Sector, f64) {
-    let mut best = (None, -1.0);
+    let mut best = (None, 0.0, -1.0);
     for profile in Profile::open_to(firm.kind) {
         let fit = labor_fit(profile, firm.job_capacity, idle);
-        if fit > best.1 + 1e-12 {
-            best = (Some(profile.sector), fit);
+        let score = fit + PULL * cluster(profile.sector);
+        if score > best.2 + 1e-12 {
+            best = (Some(profile.sector), fit, score);
         }
     }
-    let (sector, fit) = best;
+    let (sector, fit, _) = best;
     let gap = market_gap(firm.kind, firms, population);
     let chance = clamp01(MARKET_GAP_WEIGHT * gap + LABOR_FIT_WEIGHT * f64::max(0.0, fit));
     (sector.expect("a fit is never negative"), chance)
@@ -410,6 +492,15 @@ fn market_gap<'a>(kind: FirmKind, firms: impl Iterator<Item = &'a Firm>, populat
     match kind {
         FirmKind::RetailLocal => {
             let demand = population * RETAIL_JOBS_PER_RESIDENT;
+            let jobs = jobs(&mut open.filter(|firm| firm.kind == kind));
+            if demand <= 0.0 {
+                0.0
+            } else {
+                clamp01(1.0 - jobs / demand)
+            }
+        }
+        FirmKind::Office => {
+            let demand = population * OFFICE_JOBS_PER_RESIDENT;
             let jobs = jobs(&mut open.filter(|firm| firm.kind == kind));
             if demand <= 0.0 {
                 0.0
@@ -448,7 +539,7 @@ mod tests {
     fn shop(status: FirmStatus) -> Firm {
         Firm {
             status,
-            ..Firm::forming(Number(1), 5, FirmKind::RetailLocal, 0)
+            ..Firm::forming(FirmNumber::new(1), 5, FirmKind::RetailLocal, 0)
         }
     }
 
@@ -458,6 +549,48 @@ mod tests {
             wage_cost: 2.0,
             ..Financials::default()
         }
+    }
+
+    #[test]
+    fn a_city_lacks_the_jobs_that_nobody_offers() {
+        let shop = |number| {
+            Firm::forming(
+                FirmNumber::new(number),
+                number as usize,
+                FirmKind::RetailLocal,
+                0,
+            )
+        };
+        let gaps = |shops: u64, people| {
+            let firms: Vec<_> = (1..=shops).map(shop).collect();
+            job_gaps(firms.iter(), people)
+        };
+        assert_eq!(gaps(0, 0.0).commercial, 1.0);
+        assert_eq!(gaps(0, 1_000.0).industrial, 1.0);
+        let (few, many) = (gaps(5, 1_000.0), gaps(100, 1_000.0));
+        assert!(few.commercial > 0.5 && few.commercial < 1.0, "{few:?}");
+        assert_eq!(many.commercial, -1.0);
+        assert_eq!(many.industrial, 1.0);
+    }
+
+    #[test]
+    fn large_buildings_have_offices() {
+        let kinds = |id| {
+            let building = crate::definitions::Definitions::stock()
+                .building(id)
+                .unwrap();
+            let names = (0..60).map(|it| format!("building:{it}"));
+            let kinds = names.map(|name| kind_for(&name, building, 7));
+            kinds.collect::<Vec<_>>()
+        };
+        assert!(
+            kinds("commercial_office")
+                .iter()
+                .all(|it| *it == FirmKind::Office)
+        );
+        let some = kinds("commercial_block");
+        assert!(some.contains(&FirmKind::Office) && some.contains(&FirmKind::RetailLocal));
+        assert!(!kinds("commercial_shop").contains(&FirmKind::Office));
     }
 
     #[test]
@@ -494,9 +627,23 @@ mod tests {
     #[test]
     fn a_shop_has_no_chance_where_nobody_lives() {
         let firm = shop(FirmStatus::Forming);
-        let chance = |population, idle| opportunity(&firm, [].into_iter(), &idle, population).1;
+        let chance =
+            |population, idle| opportunity(&firm, [].into_iter(), &idle, population, |_| 0.0).1;
         assert_eq!(chance(0.0, [0; 3]), 0.0);
         assert_eq!(chance(1000.0, [20, 20, 20]), 1.0);
+    }
+
+    #[test]
+    fn founders_choose_the_trade_of_their_neighbors() {
+        let founder = Firm::forming(FirmNumber::new(1), 0, FirmKind::LightManufacturing, 0);
+        let choose = |near: Option<Sector>| {
+            let cluster = |sector| if Some(sector) == near { 1.0 } else { 0.0 };
+            opportunity(&founder, [].into_iter(), &[90, 90, 90], 1000.0, cluster).0
+        };
+        for profile in Profile::open_to(founder.kind) {
+            assert_eq!(choose(Some(profile.sector)), profile.sector);
+        }
+        assert_eq!(choose(Some(Sector::Retail)), choose(None));
     }
 
     /// The status after a settlement that changes the health to this.
@@ -535,7 +682,7 @@ mod tests {
         let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} is not {b}");
         let open = |kind| Firm {
             status: FirmStatus::Operating,
-            ..Firm::forming(Number(2), 6, kind, 0)
+            ..Firm::forming(FirmNumber::new(2), 6, kind, 0)
         };
         let firms = [
             open(FirmKind::RetailLocal),
@@ -559,7 +706,8 @@ mod tests {
     #[test]
     fn the_market_and_the_workforce_count_equally_for_a_founder() {
         let firm = shop(FirmStatus::Forming);
-        let chance = |population, idle| opportunity(&firm, [].into_iter(), &idle, population).1;
+        let chance =
+            |population, idle| opportunity(&firm, [].into_iter(), &idle, population, |_| 0.0).1;
         assert!((chance(0.0, [20; 3]) - 0.5).abs() < 1e-9);
         assert!((chance(1000.0, [0; 3]) - 0.5).abs() < 1e-9);
     }

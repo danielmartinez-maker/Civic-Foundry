@@ -3,9 +3,8 @@
 use std::collections::BTreeMap;
 
 use super::City;
-use crate::water_charges::{
-    InvalidWaterPrice, READINGS_PER_MONTH, WaterBill, WaterCharges, units_each,
-};
+use crate::utility_board::PriceRefusal;
+use crate::water_charges::{READINGS_PER_MONTH, WaterBill, WaterCharges, units_each};
 
 impl City {
     pub fn water_charges(&self) -> &WaterCharges {
@@ -13,8 +12,12 @@ impl City {
     }
 
     /// Sets what each unit of water costs, from the next reading on.
-    pub fn set_water_price(&mut self, price: f64) -> Result<(), InvalidWaterPrice> {
-        self.water_charges.set_price(price)
+    pub(super) fn do_set_water_price(&mut self, price: f64) -> Result<(), PriceRefusal> {
+        if self.utility_board.is_there() {
+            return Err(PriceRefusal::Board);
+        }
+        let result = self.water_charges.set_price(price);
+        result.map_err(|_| PriceRefusal::Price)
     }
 
     /// What the building in a cell pays. `None` if its meter was not read, or if roads or
@@ -23,10 +26,14 @@ impl City {
         let (_, water) = self.water_meter(cell)?;
         let firm = self.economy.firm_at(cell).filter(|firm| firm.is_open());
         let jobs = firm.map_or(0.0, |firm| f64::from(firm.filled_jobs));
-        let taken = self.households.people_at(cell) + jobs;
-        let units = units_each(water.delivered_units, self.places_at(cell), taken) * taken;
+        let people = self.households.people_at(cell);
+        let taken = people + jobs;
+        let units_each = units_each(water.delivered_units, self.places_at(cell), taken);
+        let units = units_each * taken;
+        // Firms can pay another price.
+        let paid = units_each * (people + jobs * self.water_charges.firm_share().value());
         Some(WaterBill {
-            monthly: units * self.water_charges.price() * READINGS_PER_MONTH,
+            monthly: paid * self.water_charges.price() * READINGS_PER_MONTH,
             paid_share: if water.delivered_units == 0 {
                 0.0
             } else {
@@ -63,8 +70,9 @@ impl City {
             })
             .collect();
         let price_at = |cell| prices.get(&cell).copied().unwrap_or(0.0);
-        let homes = self.households.pay_for_water(price_at);
-        let firms = self.economy.pay_for_water(price_at) as f64 / 100.0;
+        let homes = self.households.pay_for_each(price_at);
+        let share = self.water_charges.firm_share().value();
+        let firms = self.economy.pay_for_water(|cell| price_at(cell) * share) as f64 / 100.0;
         self.water_charges.collect(homes + firms);
     }
 }

@@ -5,7 +5,7 @@ use prism_world::js_math::{clamp, clamp01};
 use prism_world::survey::Rejection;
 use serde::Serialize;
 
-use crate::building_types::{Definition, Typology};
+use crate::building_types::Definition;
 use crate::land_prices::{LotConditions, LotPrices};
 use crate::massing::Candidate;
 use crate::policy::Policy;
@@ -69,6 +69,8 @@ pub struct Plot<'a> {
     pub policy: &'a Policy,
     /// How much more construction costs on this ground than on good ground.
     pub ground: f64,
+    /// The part of the rent of the market that homes there can bring.
+    pub rent_outlook: f64,
     pub rejections: Vec<Rejection>,
 }
 
@@ -142,6 +144,11 @@ impl Plot<'_> {
         };
         let rent = kind.base_rent * self.prices.market_rent_multiplier;
         let rent = rent * (1.0 - affordable_share * (1.0 - AFFORDABLE_RENT));
+        let rent = if kind.zone == ZoneKind::Residential {
+            rent * self.rent_outlook
+        } else {
+            rent
+        };
         let capacity = capacity_of(kind);
         let hard_cost = kind.base_construction_cost * self.cost_index() * kind.complexity_factor;
         let weakest = f64::min(
@@ -175,7 +182,7 @@ impl Plot<'_> {
     /// on a whole lot.
     pub fn on_parcel(&self, candidate: &Candidate, area_m2: f64, like: &Project) -> Project {
         let kind = like.definition;
-        let typology = Typology::of(kind);
+        let typology = kind.typology;
         let state = self.policy.state();
         let scale = area_m2 / CELL_AREA_M2;
 
@@ -183,6 +190,7 @@ impl Plot<'_> {
         let rent = kind.base_rent * self.prices.market_rent_multiplier * capacity_of(kind) * scale;
         let rent_per_m2 = rent / usable_area;
         let homes_factor = 1.0 - state.affordable_housing_share * (1.0 - AFFORDABLE_RENT);
+        let homes_factor = homes_factor * self.rent_outlook;
         let uses = candidate.floors.iter().flat_map(|floor| &floor.uses);
         let rent = uses.fold(0.0, |sum, part| {
             let is_home = part.kind == Use::Residential;

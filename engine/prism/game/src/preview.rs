@@ -5,7 +5,7 @@
 
 use prism_city::city::City;
 use prism_city::signals::Control;
-use prism_city::zones::ZoneKind;
+use prism_city::zones::{ZoneKind, Zoning};
 
 use crate::numbers::whole;
 use crate::panels::rows::money;
@@ -77,7 +77,7 @@ fn attempt(
 
 /// Names what is there after the edit and was not before, or the other way round.
 fn what(before: &City, after: &City, spec: &ToolSpec, cells: [usize; 2]) -> String {
-    let [_, at] = cells;
+    let [cells_start, at] = cells;
     let label = spec.label;
     let control = |city: &City| city.junction(at).map(|it| it.control);
     match spec.tool {
@@ -95,6 +95,13 @@ fn what(before: &City, after: &City, spec: &ToolSpec, cells: [usize; 2]) -> Stri
             match skipped {
                 0 => format!("{label}, {}", counted(new.len())),
                 _ => format!("{label}, {}, {skipped} skipped", counted(new.len())),
+            }
+        }
+        Tool::Area => {
+            let cells = tools::dragged(before, spec.tool, cells).map_or(0, |it| it.0.len());
+            match before.areas().at(cells_start) {
+                Some(number) => format!("{} more for policy area {number}", counted(cells)),
+                None => format!("New policy area, {}", counted(cells)),
             }
         }
         Tool::Toll if !after.tolls().is_at(at) => "Remove toll point".to_owned(),
@@ -124,10 +131,25 @@ fn what(before: &City, after: &City, spec: &ToolSpec, cells: [usize; 2]) -> Stri
             format!("{label}, {beds} beds")
         }
         Tool::Childcare => {
-            let places = after.childcare().at(at).unwrap_or(0);
+            let places = after.childcare().at(at).unwrap_or(20);
             format!("{label}, {places} places")
         }
-        Tool::Bulldoze => format!("Remove {}", removed(before, after, at)),
+        Tool::Cemetery(kind) => match kind.definition().graves {
+            Some(graves) => format!("{label}, {graves} graves"),
+            None => label.to_owned(),
+        },
+        Tool::HeatPlant => {
+            let heat = whole(prism_city::heating::CAPACITY);
+            format!("{label}, up to {heat} units of heat")
+        }
+        Tool::Bulldoze => {
+            let price = before.compensation(at).unwrap_or_default();
+            let parts = [(price.worth, "the owner"), (price.moving, "moving")];
+            let parts = parts.into_iter().filter(|it| it.0 > 0.0);
+            let parts = parts.map(|(amount, what)| format!(", {} for {what}", money(amount)));
+            let parts: String = parts.collect();
+            format!("Remove {}{parts}", removed(before, after, at))
+        }
         _ => label.to_owned(),
     }
 }
@@ -148,14 +170,20 @@ fn removed(before: &City, after: &City, cell: usize) -> String {
     };
     let building = |city: &City| {
         let building = city.buildings().on_lots().get(&cell);
-        building.map(|it| it.definition.zone)
+        building.map(|it| it.definition)
     };
     let [road, still_road] = [before, after].map(|it| it.roads().cells()[cell].is_some());
     if road && !still_road {
         return "road".to_owned();
     }
     if let (Some(kind), None) = (building(before), building(after)) {
-        return format!("{} building", use_of(kind));
+        return match kind.is_mixed() {
+            true => "building with homes and shops".to_owned(),
+            false => format!("{} building", use_of(kind.zone)),
+        };
+    }
+    if before.transit().stop_at(cell) != after.transit().stop_at(cell) {
+        return "transit stop".to_owned();
     }
     if let (Some(kind), None) = (before.parks().at(cell), after.parks().at(cell)) {
         return kind.definition().label.to_lowercase();
@@ -178,8 +206,16 @@ fn removed(before: &City, after: &City, cell: usize) -> String {
     if after.childcare().at(cell).is_none() && before.childcare().at(cell).is_some() {
         return "childcare".to_owned();
     }
+    if let (Some(it), None) = (before.funerals().at(cell), after.funerals().at(cell)) {
+        return it.kind.definition().label.to_lowercase();
+    }
+    if before.heating().is_at(cell) && !after.heating().is_at(cell) {
+        return "heating plant".to_owned();
+    }
     match before.zones().cells()[cell] {
-        Some(kind) => format!("{} zone", use_of(kind)),
+        Some(Zoning::Apartments) => "apartment zone".to_owned(),
+        Some(Zoning::Mixed) => "mixed-use zone".to_owned(),
+        Some(zoning) => format!("{} zone", use_of(zoning.kind())),
         None => "what is here".to_owned(),
     }
 }
@@ -282,14 +318,14 @@ mod tests {
         let start = format!("Local road, {cells} cells, {} on a bridge: $", wet.len());
         assert!(preview.text.starts_with(&start), "{}", preview.text);
         tools::drag(&mut city, spec("road-local"), ends).unwrap();
-        let lines = crate::inspect::cell(&mut city, wet[0]).lines;
+        let lines = crate::inspect::cell(&city, wet[0]).lines;
         assert!(lines.contains(&"Bridge over water".to_owned()));
         // Nothing else can stand on water.
         let mut others = 0..city.world.terrain().grid.len();
         let other = others.find(|&it| city.world.is_water(it) && !city.is_bridge(it));
         let other = other.unwrap();
         assert_eq!(text(&city, "power", other), "Unbuildable terrain");
-        let (cells, _) = tools::zone_area(&city, ZoneKind::Residential, [other, other]);
+        let (cells, _) = tools::zone_area(&city, Zoning::Residential, [other, other]);
         assert!(cells.is_empty());
     }
 
@@ -318,7 +354,7 @@ mod tests {
         let width = city.world.terrain().grid.width;
         let zone = place(&city, "zone-residential");
         let area = [zone, zone + width];
-        let (cells, skipped) = tools::zone_area(&city, ZoneKind::Residential, area);
+        let (cells, skipped) = tools::zone_area(&city, Zoning::Residential, area);
         let rest = match skipped {
             0 => String::new(),
             _ => format!(", {skipped} skipped"),
@@ -335,6 +371,14 @@ mod tests {
         tools::drag(&mut city, spec("park-pocket"), [park, park]).unwrap();
         assert_eq!(text(&city, "bulldoze", park), "Remove pocket park: free");
         let home = *city.buildings().on_lots().keys().next().unwrap();
-        assert!(text(&city, "bulldoze", home).ends_with(" building: free"));
+        let price = city.compensation(home).unwrap();
+        let shown = format!(
+            " building, {} for the owner, {} for moving: {}",
+            money(price.worth),
+            money(price.moving),
+            money(price.total())
+        );
+        let told = text(&city, "bulldoze", home);
+        assert!(told.ends_with(&shown), "{told}");
     }
 }

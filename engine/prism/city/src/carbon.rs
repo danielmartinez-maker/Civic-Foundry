@@ -7,6 +7,9 @@ use prism_domain::carbon::{SavedCarbon, SavedFootprint};
 
 /// Tonnes for each unit of power that is not clean, in a month.
 const TONNES_PER_UNIT: f64 = 0.5;
+/// Tonnes for each unit of heat from a heating plant, in a month. It burns gas, but loses less
+/// of it than a power station.
+const TONNES_PER_HEAT: f64 = 0.25;
 /// Tonnes for a vehicle that is on the road for one tick.
 const TONNES_PER_VEHICLE_TICK: f64 = 0.02;
 /// What each unit costs on top if all power is clean. The first units are the cheapest,
@@ -44,11 +47,13 @@ pub enum AgreementRefusal {
 pub struct Footprint {
     pub power: f64,
     pub driving: f64,
+    /// Of heating plants.
+    pub heating: f64,
 }
 
 impl Footprint {
     pub fn total(&self) -> f64 {
-        self.power + self.driving
+        self.power + self.driving + self.heating
     }
 
     /// What the region pays for it, or asks for if below zero.
@@ -88,14 +93,25 @@ impl Carbon {
         let is_valid = is_amount(saved.traffic)
             && (0.0..=1.0).contains(&saved.clean_share)
             && saved.joined.is_none_or(|tick| tick <= now)
-            && last.is_none_or(|it| is_amount(it.power) && is_amount(it.driving));
+            && last.is_none_or(|it| {
+                is_amount(it.power) && is_amount(it.driving) && is_amount(it.heating)
+            });
         is_valid
             .then_some(Self {
                 traffic: saved.traffic,
                 clean_share: saved.clean_share,
                 joined: saved.joined,
-                last_month: last
-                    .map(|SavedFootprint { power, driving }| Footprint { power, driving }),
+                last_month: last.map(
+                    |SavedFootprint {
+                         power,
+                         driving,
+                         heating,
+                     }| Footprint {
+                        power,
+                        driving,
+                        heating,
+                    },
+                ),
             })
             .ok_or(InvalidCarbon)
     }
@@ -105,9 +121,17 @@ impl Carbon {
             traffic: self.traffic,
             clean_share: self.clean_share,
             joined: self.joined,
-            last_month: self
-                .last_month
-                .map(|Footprint { power, driving }| SavedFootprint { power, driving }),
+            last_month: self.last_month.map(
+                |Footprint {
+                     power,
+                     driving,
+                     heating,
+                 }| SavedFootprint {
+                    power,
+                    driving,
+                    heating,
+                },
+            ),
         })
     }
 
@@ -158,11 +182,14 @@ impl Carbon {
         self.traffic += f64::max(0.0, vehicles);
     }
 
-    /// Ends a month in which stations supplied this much power.
-    pub(crate) fn settle(&mut self, power: f64, residents: f64) -> Month {
+    /// Ends a month in which stations supplied this much power, some of it from
+    /// wind and sun, and heating plants sent this much heat.
+    pub(crate) fn settle(&mut self, supplied: f64, own: f64, heat: f64, residents: f64) -> Month {
+        let power = f64::max(0.0, supplied - own);
         let footprint = Footprint {
             power: power * (1.0 - self.clean_share) * TONNES_PER_UNIT,
             driving: std::mem::take(&mut self.traffic) * TONNES_PER_VEHICLE_TICK,
+            heating: heat * TONNES_PER_HEAT,
         };
         self.last_month = Some(footprint);
         let payment = if self.is_in_agreement() {
@@ -188,12 +215,12 @@ mod tests {
         let mut carbon = Carbon::default();
         carbon.count_traffic(30.0);
         carbon.count_traffic(20.0);
-        assert_eq!(carbon.settle(100.0, 200.0), Month::default());
+        assert_eq!(carbon.settle(100.0, 0.0, 0.0, 200.0), Month::default());
         let dirty = carbon.last_month().unwrap();
         assert_eq!((dirty.power, dirty.driving), (50.0, 1.0));
         // The count starts again.
         carbon.set_clean_share(0.5).unwrap();
-        let month = carbon.settle(100.0, 200.0);
+        let month = carbon.settle(100.0, 0.0, 0.0, 200.0);
         let cleaner = carbon.last_month().unwrap();
         assert_eq!((cleaner.power, cleaner.driving), (25.0, 0.0));
         assert_eq!(month.clean_power, clean_power_cost(100.0, 0.5));
@@ -212,14 +239,14 @@ mod tests {
         carbon.join(50, 100.0).unwrap();
         assert_eq!(carbon.join(60, 100.0), Err(AgreementRefusal::Joined));
         // 200 tonnes, where 150 are allowed.
-        let above = carbon.settle(400.0, 100.0);
+        let above = carbon.settle(400.0, 0.0, 0.0, 100.0);
         assert_eq!((above.charge, above.revenue), (250.0, 0.0));
-        let below = carbon.settle(200.0, 100.0);
+        let below = carbon.settle(200.0, 0.0, 0.0, 100.0);
         assert_eq!((below.charge, below.revenue), (0.0, 250.0));
-        assert_eq!(carbon.settle(300.0, 100.0), Month::default());
+        assert_eq!(carbon.settle(300.0, 0.0, 0.0, 100.0), Month::default());
         assert_eq!(carbon.leave(649), Err(AgreementRefusal::TooEarly(1)));
         carbon.leave(650).unwrap();
-        assert_eq!(carbon.settle(400.0, 100.0), Month::default());
+        assert_eq!(carbon.settle(400.0, 0.0, 0.0, 100.0), Month::default());
     }
 
     #[test]
@@ -228,7 +255,10 @@ mod tests {
         let mut clean = City::living().ok().unwrap();
         clean.set_clean_power(0.5).unwrap();
         clean.join_climate_agreement().unwrap();
-        for _ in 0..100 {
+        let mut residents = 0.0;
+        while clean.tick < 200 {
+            // Others move in after a month was settled.
+            residents = clean.population();
             dirty.step().unwrap();
             clean.step().unwrap();
         }
@@ -240,11 +270,12 @@ mod tests {
         let extra = with.utility_operating_cost - without.utility_operating_cost;
         let cost = clean_power_cost(clean.supply().power.served, 0.5);
         assert!((extra - cost).abs() < 1e-6, "{extra} {cost}");
-        let payment = of(&clean).payment(clean.population());
+        let payment = of(&clean).payment(residents);
         assert!(payment > 0.0);
-        assert!((with.climate_revenue - payment).abs() < 10.0);
-        let paid = clean.treasury.postings().iter();
-        assert!(paid.clone().any(|it| it.reason == "Climate agreement"));
+        let paid = with.climate_revenue;
+        assert!((paid - payment).abs() < 1e-6, "{paid} {payment}");
+        let postings = clean.treasury.postings().iter();
+        assert!(postings.clone().any(|it| it.reason == "Climate agreement"));
         // Without policies nothing is paid.
         assert_eq!(
             (without.climate_revenue, without.climate_charge),
@@ -295,6 +326,7 @@ mod tests {
             last_month: Some(SavedFootprint {
                 power: 1.0,
                 driving: 2.0,
+                heating: 0.0,
             }),
         };
         assert_eq!(Carbon::load(Some(good), 10).unwrap().saved(), Some(good));
@@ -309,7 +341,8 @@ mod tests {
         assert!(is_bad(|it| it.joined = Some(11)));
         assert!(is_bad(|it| it.last_month = Some(SavedFootprint {
             power: -1.0,
-            driving: 0.0
+            driving: 0.0,
+            heating: 0.0
         })));
     }
 }

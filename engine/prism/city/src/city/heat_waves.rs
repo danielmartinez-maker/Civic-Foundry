@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use super::City;
 use crate::cooling_centers::{CoolingCenters, Home, Refuge};
 use crate::heat_waves::{HeatRisk, HeatWave, MIDSUMMER, USUAL};
-use crate::households::members;
 
 impl City {
     /// The heat wave that lasts now.
@@ -23,7 +22,7 @@ impl City {
     }
 
     /// Has public buildings take people in, in this and all later heat waves.
-    pub fn open_cooling_centers(&mut self, open: bool) {
+    pub(super) fn do_open_cooling_centers(&mut self, open: bool) {
         self.cooling_centers.set_open(open);
     }
 
@@ -33,18 +32,18 @@ impl City {
     }
 
     fn find_refuge(&self, risks: &BTreeMap<usize, HeatRisk>) -> Refuge {
+        let people = self.households.people_by_cell();
         let homes: Vec<_> = risks
             .iter()
             .map(|(&cell, risk)| Home {
                 cell,
-                people: self.households.people_at(cell),
+                people: people.get(&cell).copied().unwrap_or_default(),
                 risk: risk.score,
             })
             .collect();
         let services = self.services.list().iter();
-        let services = services.map(|it| (it.cell, it.definition.kind));
-        let power = self.supply.power.service_ratio;
-        Refuge::find(services, &homes, self.streets(), power)
+        let services = services.map(|it| (it.cell, it.definition.kind, it.power));
+        Refuge::find(services, &homes, self.streets())
     }
 
     /// How much those in each home suffer in the heat wave of now, or would in one at the
@@ -64,11 +63,10 @@ impl City {
     /// The same if nobody could go anywhere.
     fn risks_at_home(&self) -> BTreeMap<usize, HeatRisk> {
         let mut people: BTreeMap<usize, (f64, f64)> = BTreeMap::new();
-        for (home, kind, households) in self.households.groups() {
-            let who = members(kind);
-            let (all, seniors) = people.entry(home.address.cell).or_default();
-            *all += households * who.count();
-            *seniors += households * who.seniors;
+        for group in self.households.groups() {
+            let (all, seniors) = people.entry(group.home.address.cell).or_default();
+            *all += group.people.count();
+            *seniors += group.people.seniors;
         }
         let lived_in = people.into_iter().filter(|(_, (all, _))| *all > 0.0);
         let risks = lived_in.map(|(cell, (all, seniors))| {
@@ -109,5 +107,34 @@ impl City {
     #[cfg(test)]
     pub(crate) fn needs_at(&self, cell: usize) -> Option<&crate::service_demand::Needs> {
         self.needs.get(&cell)
+    }
+}
+
+#[cfg(test)]
+mod utility_audit_tests {
+    use super::*;
+    #[test]
+    fn refuge_matches_the_previous_per_home_lookup() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..50 {
+            city.step().unwrap();
+        }
+        let risks = city.risks_at_home();
+        assert!(!risks.is_empty());
+        let homes: Vec<_> = risks
+            .iter()
+            .map(|(&cell, risk)| Home {
+                cell,
+                people: city.households.people_at(cell),
+                risk: risk.score,
+            })
+            .collect();
+        let services = city
+            .services
+            .list()
+            .iter()
+            .map(|it| (it.cell, it.definition.kind, it.power));
+        let old = Refuge::find(services, &homes, city.streets());
+        assert_eq!(city.refuge(), old);
     }
 }

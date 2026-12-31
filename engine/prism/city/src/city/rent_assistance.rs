@@ -7,7 +7,7 @@ use crate::rent_assistance::{CITY_SHARE, Help, RentAssistance, aid};
 /// What help does in a month.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Aided {
-    /// Those who get some. It can be a fraction, as households are counted in groups.
+    /// Those who get some.
     pub households: f64,
     /// What they get.
     pub amount: f64,
@@ -35,19 +35,20 @@ impl City {
     }
 
     /// Changes the help between two ticks. That changes what homes cost people.
-    pub fn assist_renters(&mut self, help: Help) {
+    pub(super) fn do_assist_renters(&mut self, help: Help) {
         self.rent_assistance.choose(help);
         self.reprice_homes();
     }
 
     /// What help would do in a month, with the rents and the people as they are now.
     pub fn rent_aid(&self, help: Help) -> Aided {
-        let groups = self.households.groups();
+        let (groups, incomes) = (self.households.groups(), self.incomes());
         let renters =
-            groups.filter(|(home, ..)| home.band == Band::Lower && home.tenure == Tenure::Renter);
-        renters.fold(Aided::default(), |sum, (home, _, households)| {
+            groups.filter(|it| it.home.band == Band::Lower && it.home.tenure == Tenure::Renter);
+        renters.fold(Aided::default(), |sum, it| {
+            let (home, households) = (it.home, it.households);
             let offer = self.market.offer(home.address, home.tenure);
-            let aid = offer.map_or(0.0, |offer| aid(help, offer.monthly_cost));
+            let aid = offer.map_or(0.0, |offer| aid(help, offer.monthly_cost, incomes));
             if aid == 0.0 {
                 return sum;
             }
@@ -86,10 +87,7 @@ mod tests {
 
     /// What all households have, less what they owe, in dollars.
     fn wealth(city: &City) -> f64 {
-        let saved = city.households.saved();
-        let cohorts = saved.cohorts.iter();
-        let each = cohorts.map(|it| (it.savings - it.debt) * it.households);
-        each.sum::<f64>() / 100.0
+        city.households.wealth() as f64 / 100.0
     }
 
     #[test]
@@ -106,7 +104,7 @@ mod tests {
             let cost = rental.cost_for(Band::Lower);
             assert_eq!(
                 cost,
-                rental.monthly_cost - aid(Help::Full, rental.monthly_cost)
+                rental.monthly_cost - aid(Help::Full, rental.monthly_cost, city.incomes())
             );
             if rental.monthly_cost > fair {
                 assert!(cost < rental.monthly_cost);
@@ -141,20 +139,18 @@ mod tests {
         let mut without = again(&city);
         // The same homes and people, so that only the help differs.
         without.rent_assistance.choose(Help::None);
-        without.market = {
-            let mut plain = again(&without);
-            plain.reprice_homes();
-            plain.market
-        };
-        city.follow_residents();
+        without.market = city.market.clone().without_aid();
         let due = city.rent_aid(Help::Half);
         assert!(due.households > 0.0 && due.amount > 0.0);
         let tick = city.tick;
         let before = wealth(&city) - wealth(&without);
-        city.settle_households(tick, 0.9);
-        without.settle_households(tick, 0.9);
+        city.settle_households(tick);
+        without.settle_households(tick);
         let gain = wealth(&city) - wealth(&without) - before;
-        assert!((gain - due.amount).abs() < 0.01, "{gain} {due:?}");
+        assert!(
+            (gain - due.amount).abs() < 0.01 * due.households,
+            "{gain} {due:?}"
+        );
         let owed = city.rent_assistance.saved().unwrap().owed;
         assert_eq!(owed, due.amount * 0.1);
         assert!(without.rent_assistance.saved().is_none());
@@ -191,7 +187,7 @@ mod tests {
             assert_eq!(rental.cost_for(Band::Lower), rental.monthly_cost);
         }
         let tick = city.tick;
-        city.settle_households(tick, 0.9);
+        city.settle_households(tick);
         assert_eq!(city.rent_assistance.saved().unwrap().owed, 0.0);
 
         city.conditions.settlement.unpaid_operating_cost = 0.0;

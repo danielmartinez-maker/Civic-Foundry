@@ -56,7 +56,7 @@ impl HeatWave {
     fn of_year(fate: impl Into<Fate>, year: u64) -> Option<Self> {
         let fate = fate.into();
         let roll = |what| hash_unit(fate.seed, year, what);
-        if !fate.brings("heat-wave", year, FREQUENCY) {
+        if !fate.brings_weather("heat-wave", year, FREQUENCY) {
             return None;
         }
         let pick = |what, range: u64| (roll(what) * (range + 1) as f64) as u64;
@@ -65,6 +65,7 @@ impl HeatWave {
         let start = SUMMER.start + pick("heat-wave-start", latest);
         let start = year * TICKS_PER_YEAR + start;
         let degrees = MILDEST + roll("heat-wave-degrees") * (HOTTEST - MILDEST);
+        let degrees = degrees + fate.warmer(year);
         Some(Self {
             start,
             end: start + length,
@@ -162,7 +163,7 @@ mod tests {
     fn a_heat_wave_takes_power_and_makes_people_ill() {
         let (mut city, wave) = city_with_wave();
         let home = city
-            .residents()
+            .households()
             .housed()
             .keys()
             .next()
@@ -181,7 +182,7 @@ mod tests {
         assert_eq!(city.heat_wave(), None);
         assert_eq!(city.coming_heat_wave(), Some(wave));
         let sick = |city: &City| {
-            let homes = city.residents().housed().keys();
+            let homes = city.households().housed().keys();
             let mut cells: Vec<_> = homes.map(|it| it.address.cell).collect();
             cells.dedup();
             let needs = cells.iter().filter_map(|&cell| city.needs_at(cell));

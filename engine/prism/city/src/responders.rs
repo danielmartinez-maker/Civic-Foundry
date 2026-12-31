@@ -104,11 +104,16 @@ impl Department {
     }
 }
 
+/// What the save calls a vehicle of a facility. The first one is number one.
+pub(crate) fn vehicle_name(facility: &str, number: u32) -> String {
+    format!("service-vehicle:{facility}:{number}")
+}
+
 impl Responder {
     fn new(services: &Services, facility: usize, number: u32) -> Self {
         let service = &services.list()[facility];
         Self {
-            name: format!("service-vehicle:{}:{number}", service.id),
+            name: vehicle_name(&service.id, number),
             facility,
             number,
             department: service.definition.department,
@@ -294,9 +299,12 @@ impl Responders {
 
     pub(crate) fn sync_facility(&mut self, services: &Services, facility: usize) {
         let service = &services.list()[facility];
-        let Some(fleet) = service.definition.fleet else {
+        let Some(fleet) = service.plan().fleet else {
             return;
         };
+        // Those that were given away are at home.
+        self.0
+            .retain(|it| it.facility != facility || it.number <= fleet.size);
         let has = |number| {
             let mut list = self.0.iter();
             list.any(|vehicle| (vehicle.facility, vehicle.number) == (facility, number))
@@ -320,6 +328,15 @@ impl Responders {
                 };
             }
         }
+    }
+
+    /// Whether all vehicles of a facility after the first `kept` are at home and have no call.
+    pub(crate) fn are_home_after(&self, facility: usize, kept: u32) -> bool {
+        let mut gone = self.0.iter();
+        gone.all(|it| {
+            let is_home = matches!(it.duty, SavedDuty::Idle | SavedDuty::Unavailable);
+            it.facility != facility || it.number <= kept || is_home && it.call.is_none()
+        })
     }
 
     /// Forgets a facility and its vehicles, which must be at home.
@@ -681,8 +698,7 @@ fn load_responder(
     let facility = places
         .facility(&saved.facility_id)
         .ok_or(InvalidFieldServices)?;
-    let definition = places.services.list()[facility].definition;
-    let numbers = 1..=definition.fleet.map_or(0, |fleet| fleet.size);
+    let numbers = 1..=places.services.list()[facility].vehicles;
     let mut vehicle = numbers
         .map(|number| Responder::new(places.services, facility, number))
         .find(|vehicle| vehicle.name == saved.id)

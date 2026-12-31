@@ -18,6 +18,8 @@ The tax never turns a profit into a loss.
 
 **What players see.** The Budget panel says how many firms pay, how much that is if the next books are like the last, when that is, and how much came in so far. Without a tax it says what 10% would bring. The Inspector shows what a firm paid, and the Economy drawer the sum.
 
+The opposite are [subsidies](ECO04_SUBSIDIES.md).
+
 **Who owns it.** `ProfitTax` in `engine/prism/city/src/profit_tax.rs` owns the rate, the relief and what the treasury has not got yet. `Ledger` moves the money and has the sum, and `Treasury` gets it with the other income. See [the save format](SAVE_FORMAT.md).
 
-**Not there yet.** Other rates for single trades or firms, subsidies, a tax on wages, firms that hide profits or move away because of the tax, losses that lower the tax of later years, and competition with other cities.
+**Not there yet.** Other rates for single trades or firms, a tax on wages, firms that hide profits or move away because of the tax, losses that lower the tax of later years, and competition with other cities.

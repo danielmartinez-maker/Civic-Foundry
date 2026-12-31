@@ -7,28 +7,36 @@ use prism_domain::buildings::LotBuildingStatus;
 use prism_domain::compat::city_save::Issue;
 
 use super::ground::position;
-use super::{Inspection, business, ground, homes, project, public_homes};
+use super::{Inspection, business, ground, heating, heritage, homes, project, public_homes};
 use crate::numbers::{dollars, fixed, whole};
-use crate::panels::flu;
-use crate::panels::rows::capitalized;
+use crate::panels::rows::{capitalized, money};
 use crate::panels::weather;
+use crate::panels::{attendance, flu, long_illness};
 
 fn percent(share: f64) -> String {
     whole(share * 100.0) + "%"
 }
 
-pub fn building(city: &mut City, cell: usize) -> Inspection {
+pub fn building(city: &City, cell: usize) -> Inspection {
     let building = &city.buildings().on_lots()[&cell];
     let definition = building.definition;
     let zone = definition.zone;
     let is_used = building.status == LotBuildingStatus::Occupied;
-    let status = if is_used { "occupied" } else { "construction" };
+    let status = if !is_used {
+        "construction"
+    } else if city.abandoned().contains(&cell) {
+        "abandoned: nobody wanted it for years, and its owner gave it up"
+    } else {
+        "occupied"
+    };
 
     let mut lines = vec![format!("Status: {status}")];
     lines.extend(public_homes::owner(city, cell));
+    lines.extend(heritage::status(city, cell));
     lines.extend(project::lines(city, cell));
+    lines.extend(to_tear_down(city, cell));
     lines.extend(business::lines(city, cell));
-    if is_used && zone == ZoneKind::Residential {
+    if is_used && definition.has_homes() {
         lines.extend(homes::lines(city, cell, definition));
     }
     let (power, water) = city.supplied(cell);
@@ -37,6 +45,9 @@ pub fn building(city: &mut City, cell: usize) -> Inspection {
         format!("Jobs capacity: {}", definition.job_capacity),
         format!("Power service: {}", percent(power)),
     ]);
+    if city.power_lines().cut.binary_search(&cell).is_ok() {
+        lines.push("A power line on the way here is full. Widen the streets, connect them another way or build a power station nearby.".to_owned());
+    }
     lines.extend(ground::heat(&city.heat(cell)));
     if is_used {
         let risk = city.heat_risk_at(cell);
@@ -47,6 +58,8 @@ pub fn building(city: &mut City, cell: usize) -> Inspection {
         };
         lines.extend(risk.map(|it| format!("{when}: {}", weather::risk(&it))));
         lines.extend(flu::at_home(city.flu().at(cell)));
+        lines.extend(long_illness::at(city, cell));
+        lines.extend(attendance::at(city, cell));
         lines.extend(noise(city, cell));
         if zone != ZoneKind::Industrial {
             lines.push(format!(
@@ -54,6 +67,9 @@ pub fn building(city: &mut City, cell: usize) -> Inspection {
                 fixed(city.cooling_at(cell), 2)
             ));
         }
+    }
+    if is_used {
+        lines.extend(heating::at(city, cell));
     }
     lines.push(format!("Water service: {}", percent(water)));
     if is_used {
@@ -65,6 +81,13 @@ pub fn building(city: &mut City, cell: usize) -> Inspection {
         title: format!("{} building", capitalized(zone.name())),
         lines,
     }
+}
+
+/// What the city would pay the owner and those inside to be rid of the building.
+fn to_tear_down(city: &City, cell: usize) -> Option<String> {
+    let price = city.compensation(cell)?.total();
+    let is_possible = city.heritage().at(cell).is_none();
+    (is_possible && price > 0.0).then(|| format!("Tearing it down costs the city {}", money(price)))
 }
 
 fn noise(city: &City, cell: usize) -> Vec<String> {
@@ -102,6 +125,10 @@ fn water_meter(city: &City, cell: usize) -> Vec<String> {
         ),
     ]
     .into_iter()
+    .chain(water.is_cut.then(|| {
+        "A water pipe on the way here is full. Widen the streets, connect them another way or build a water plant nearby.".to_owned()
+    }))
+    .chain(ground::dirt(city, cell))
     .chain(water_bill(city, cell))
     .chain(sewage_bill(city, cell))
     .collect()
@@ -217,13 +244,13 @@ mod tests {
             .iter()
             .find(|it| city.households().people_at(it.cell) > 0.0);
         let home = home.unwrap().cell;
-        let bill = |city: &mut City| {
+        let bill = |city: &City| {
             let lines = building(city, home).lines;
             lines.into_iter().find(|it| it.starts_with("Water bill:"))
         };
-        assert_eq!(bill(&mut city), None);
+        assert_eq!(bill(&city), None);
         city.set_water_price(1.0).unwrap();
-        let line = bill(&mut city).unwrap();
+        let line = bill(&city).unwrap();
         let monthly = city.water_bill(home).unwrap().monthly;
         assert!(monthly > 0.0);
         assert!(line.contains(&dollars(monthly, 2)), "{line}");

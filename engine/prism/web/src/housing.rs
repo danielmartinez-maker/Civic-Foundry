@@ -1,11 +1,16 @@
 //! The panel for homes and those who live there.
 
+use prism_city::evictions::Rule;
 use prism_city::rent_assistance::Help;
+use prism_city::rent_limit::Rise;
 use prism_domain::compat::city_save::SavedPolicy;
 use prism_domain::js_math::round;
 use prism_game::numbers::plain;
 use prism_game::panels::housing::{self, Sample};
-use prism_game::panels::{finance, people, policy, rent_assistance};
+use prism_game::panels::{
+    evictions, family_allowance, finance, minimum_wage, mobility, people, policy, rent_assistance,
+    rent_limit, stress, wealth,
+};
 use web_sys::{Element, HtmlInputElement};
 
 use crate::app::App;
@@ -24,14 +29,90 @@ fn policy_field(name: &str) -> String {
 
 impl App {
     pub fn show_housing(&mut self) {
-        let html = housing::html(&mut self.city);
+        let html = housing::html(&self.city);
         page::write_html(r#"[data-testid="land-housing-panel"]"#, &html);
         let html = people::html(&self.city);
         page::write_html(r#"[data-testid="households-people-panel"]"#, &html);
+        let html = wealth::html(&self.city);
+        page::write_html("[data-wealth]", &html);
+        let html = mobility::html(&self.city);
+        page::write_html("[data-mobility]", &html);
+        let html = stress::html(&self.city);
+        page::write_html("[data-stress]", &html);
         let html = finance::html(&self.city);
         page::write_html(r#"[data-testid="real-estate-finance-panel"]"#, &html);
         page::write("[data-rent-status]", &rent_assistance::status(&self.city));
+        page::write("[data-rent-limit-status]", &rent_limit::status(&self.city));
+        let status = minimum_wage::status(&self.city);
+        page::write("[data-minimum-wage-status]", &status);
+        let html = minimum_wage::html(&self.city);
+        page::write_html("[data-minimum-wage-effects]", &html);
+        let status = family_allowance::status(&self.city);
+        page::write("[data-families-status]", &status);
+        let html = family_allowance::html(&self.city);
+        page::write_html("[data-families-effects]", &html);
+        page::write("[data-evictions-status]", &evictions::status(&self.city));
         self.compare_housing();
+    }
+
+    /// Changes how much rents may rise to what a field says.
+    pub fn limit_rents(&mut self, field: &Element) {
+        let rise = match page::value_of(field).as_str() {
+            "five" => Some(Rise::FivePercent),
+            "two" => Some(Rise::TwoPercent),
+            "frozen" => Some(Rise::None),
+            _ => None,
+        };
+        let text = rise.map_or("Owners can ask for any rent.".to_owned(), |rise| {
+            format!("Rents {}.", rent_limit::rule(rise))
+        });
+        self.city.limit_rents(rise);
+        self.edited();
+        self.show_housing();
+        self.say(&text, Mood::Good);
+    }
+
+    /// Changes what firms have to pay at least to what a field says.
+    pub fn set_minimum_wage(&mut self, field: &Element) {
+        let Some(wage) = minimum_wage::of_choice(&page::value_of(field)) else {
+            return;
+        };
+        self.city.set_minimum_wage(wage);
+        self.edited();
+        self.show_housing();
+        let text = minimum_wage::status(&self.city);
+        self.say(&text, Mood::Good);
+    }
+
+    /// Changes what families get for each child to what a field says.
+    pub fn support_families(&mut self, field: &Element) {
+        let Some(allowance) = family_allowance::of_choice(&page::value_of(field)) else {
+            return;
+        };
+        self.city.support_families(allowance);
+        self.edited();
+        self.show_housing();
+        let text = family_allowance::status(&self.city);
+        self.say(&text, Mood::Good);
+    }
+
+    /// Changes when owners can evict renters to what a field says.
+    pub fn rule_evictions(&mut self, field: &Element) {
+        let (rule, text) = match page::value_of(field).as_str() {
+            "six" => (
+                Some(Rule::SixMonths),
+                "Owners can evict those who owe 6 months of rent.",
+            ),
+            "three" => (
+                Some(Rule::ThreeMonths),
+                "Owners can evict those who owe 3 months of rent.",
+            ),
+            _ => (None, "Owners cannot evict anyone."),
+        };
+        self.city.rule_evictions(rule);
+        self.edited();
+        self.show_housing();
+        self.say(text, Mood::Good);
     }
 
     /// Changes the help with rents to what a field says.

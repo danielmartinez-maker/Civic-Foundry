@@ -3,6 +3,7 @@
 //! that happens; this only shows it.
 
 use std::f64::consts::TAU;
+use std::rc::Rc;
 
 use prism_domain::math::{cos, exp, sin};
 
@@ -393,7 +394,7 @@ pub enum Change {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Happening {
     /// Of the thing on the map.
-    pub key: String,
+    pub key: Rc<str>,
     pub at: Point,
     /// In the time of the page, as it goes on while the city is paused.
     pub since: f64,
@@ -581,7 +582,7 @@ mod tests {
     fn a_torn_down_building_sinks_into_the_ground() {
         let before = Shown::new(work().finished, Point::new(5.0, 7.0));
         let happening = Happening {
-            key: "a".to_owned(),
+            key: "a".into(),
             at: before.at,
             since: 100.0,
             change: Change::TornDown {

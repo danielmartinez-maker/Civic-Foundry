@@ -1,17 +1,24 @@
 //! What the Inspector says about something the player clicked.
 
+pub mod area;
 mod building;
 mod business;
+pub mod cemetery;
 pub mod childcare;
 pub mod college;
 pub mod controls;
 pub mod district;
 pub mod editors;
 pub mod festival;
-mod ground;
+pub mod fleet;
+pub(crate) mod ground;
+pub mod heating;
+pub mod heritage;
 mod homes;
 mod hotel;
+pub mod household;
 pub mod journey;
+pub mod land;
 pub mod library;
 pub mod parcel;
 mod park;
@@ -20,11 +27,12 @@ pub mod property;
 pub mod public_homes;
 mod service;
 pub mod shelter;
+pub mod source;
 pub mod stadium;
 pub mod transit;
 mod utility;
 
-use crate::panels::{flood_insurance, floods, reconstruction};
+use crate::panels::{air, earthquakes, flood_insurance, floods, inspections, reconstruction};
 use prism_city::city::City;
 
 pub use ground::season_name;
@@ -45,15 +53,18 @@ impl Inspection {
 }
 
 /// What is in a cell of the map.
-pub fn cell(city: &mut City, cell: usize) -> Inspection {
+pub fn cell(city: &City, cell: usize) -> Inspection {
     let mut inspection = describe(city, cell);
     inspection.lines.extend(floods::at(city, cell));
     inspection.lines.extend(flood_insurance::at(city, cell));
     inspection.lines.extend(reconstruction::at(city, cell));
+    inspection.lines.extend(inspections::at(city, cell));
+    inspection.lines.extend(earthquakes::at(city, cell));
+    inspection.lines.push(air::at(&city.air(), cell));
     inspection
 }
 
-fn describe(city: &mut City, cell: usize) -> Inspection {
+fn describe(city: &City, cell: usize) -> Inspection {
     let transit = city.transit();
     let mut depots = transit.fleet().depots().iter();
     if let Some((&number, depot)) = depots.find(|(_, it)| it.cell == cell) {
@@ -84,6 +95,12 @@ fn describe(city: &mut City, cell: usize) -> Inspection {
     }
     if let Some(it) = city.training().college().filter(|it| it.cell == cell) {
         return college::college(city, it);
+    }
+    if city.heating().is_at(cell) {
+        return heating::plant(city, cell);
+    }
+    if let Some(it) = city.funerals().at(cell) {
+        return cemetery::cemetery(city, cell, it);
     }
     if let Some(beds) = city.shelters().at(cell) {
         return shelter::shelter(city, cell, beds);

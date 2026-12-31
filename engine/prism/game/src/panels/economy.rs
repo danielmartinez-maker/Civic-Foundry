@@ -4,11 +4,14 @@ use prism_city::city::City;
 use prism_city::economy::accounts::{Ledger, profit};
 use prism_city::economy::firms::{FailureReason, Firm};
 use prism_city::economy::labor::LaborReport;
+use prism_city::economy::stocks::{ByGood, COMMODITIES};
 use prism_city::economy::{Economy, EconomyReport};
-use prism_domain::economy::{SavedUnemployment, Sector};
+use prism_domain::economy::Sector;
 use prism_world::js_math::clamp01;
 
 use super::escape;
+use super::shortages;
+use super::slumps;
 use crate::numbers::{fixed, whole};
 
 /// Advice that shows at once.
@@ -17,7 +20,7 @@ const START: &str = "Start here";
 const ATTENTION: &str = "Needs attention";
 const WATCH: &str = "Keep watching";
 
-const SECTORS: [(Sector, &str); 9] = [
+const SECTORS: [(Sector, &str); 10] = [
     (Sector::FoodProcessing, "Food processing"),
     (Sector::ConstructionMaterials, "Construction materials"),
     (Sector::SteelMetals, "Steel & metals"),
@@ -27,11 +30,27 @@ const SECTORS: [(Sector, &str); 9] = [
     (Sector::Wholesale, "Wholesale"),
     (Sector::Retail, "Retail"),
     (Sector::Hospitality, "Hospitality"),
+    (Sector::ProfessionalServices, "Professional services"),
 ];
 
 pub fn sector_name(sector: Sector) -> &'static str {
     let named = SECTORS.iter().find(|(it, _)| *it == sector);
     named.expect("every sector has a name").1
+}
+
+/// Reads the current rule without changing any shipment or booking a bay.
+pub fn receiving_status(city: &City) -> String {
+    let wait = city.economy().receiving_window().wait(city.tick);
+    if wait == 0 {
+        format!("Tick {}: receiving is open.", city.tick)
+    } else {
+        let units = if wait == 1 { "tick" } else { "ticks" };
+        format!(
+            "Tick {}: receiving is closed. Opens in {wait} {units} (tick {}).",
+            city.tick,
+            city.tick.saturating_add(wait)
+        )
+    }
 }
 
 fn percent(share: f64) -> String {
@@ -417,19 +436,25 @@ fn account_rows(economy: &Economy) -> Vec<Row> {
         ),
         ("Insolvencies", insolvencies.to_string()),
     ]);
+    if flows.subsidy > 0 {
+        rows.push(("Subsidies", format!("${}", cents(flows.subsidy))));
+    }
+    if flows.emission_tax > 0 {
+        rows.push((
+            "Tax on emissions",
+            format!("${}", cents(flows.emission_tax)),
+        ));
+    }
     if flows.profit_tax > 0 {
         rows.push(("Profit tax", format!("${}", cents(flows.profit_tax))));
     }
     rows
 }
 
-fn unemployment_row(unemployment: &SavedUnemployment) -> Row {
-    let Some(tick) = unemployment.last_tick else {
-        let text = "Awaiting first labor settlement".to_owned();
-        return ("Estimated unemployment duration", text);
-    };
+/// `waiting` has for how many ticks people have been without work, and how many people.
+fn unemployment_row(waiting: &[(u64, u64)]) -> Row {
     let mut bands = [0; 4];
-    for &(ticks, people) in &unemployment.cohorts {
+    for &(ticks, people) in waiting {
         let band = match ticks {
             0..200 => 0,
             200..600 => 1,
@@ -440,9 +465,9 @@ fn unemployment_row(unemployment: &SavedUnemployment) -> Row {
     }
     let [new, recent, long, longest] = bands;
     (
-        "Estimated unemployment duration",
+        "Time without work",
         format!(
-            "{new} under 200 ticks · {recent} at 200–599 · {long} at 600–1,199 · {longest} at 1,200+ (settlement tick {tick}; aggregate counts, not individual spells)"
+            "{new} under 200 ticks · {recent} at 200–599 · {long} at 600–1,199 · {longest} at 1,200+"
         ),
     )
 }
@@ -501,6 +526,42 @@ fn labor_rows(labor: &LaborReport) -> Vec<Row> {
     rows
 }
 
+/// What goods and work cost, compared to usual.
+fn price_rows(economy: &Economy) -> [Row; 3] {
+    let markets = economy.markets();
+    let extras = |prices: &ByGood| {
+        let all = economy.goods().list().skip(COMMODITIES.len());
+        let texts = all.map(|(commodity, good)| {
+            let price = whole(prices[commodity as usize] * 100.0);
+            format!(" · {} {price}%", good.name)
+        });
+        texts.collect::<String>()
+    };
+    let goods = |prices: ByGood| {
+        let [inputs, made, sold] = COMMODITIES.map(|it| prices[it as usize]);
+        let share = |price: f64| whole(price * 100.0) + "%";
+        format!(
+            "raw materials {} · factory goods {} · consumer goods {}{}",
+            share(inputs),
+            share(made),
+            share(sold),
+            extras(&prices)
+        )
+    };
+    let wages = markets.wages.map(|wage| whole(wage * 100.0) + "%");
+    [
+        ("Prices in the city", goods(markets.goods)),
+        ("Prices in the region", goods(markets.region)),
+        (
+            "Wages",
+            format!(
+                "low skills {} · mid skills {} · high skills {} of usual",
+                wages[0], wages[1], wages[2]
+            ),
+        ),
+    ]
+}
+
 fn capacity_row(economy: &Economy) -> Row {
     let open = || economy.firms().filter(|firm| firm.is_open());
     let usual = |firm: &Firm| firm.trade().jobs;
@@ -524,9 +585,10 @@ pub fn html(city: &City) -> String {
     let labor = economy.labor_report();
     let mut rows = activity_rows(&report);
     rows.extend(account_rows(economy));
-    rows.push(unemployment_row(&economy.saved_unemployment()));
+    rows.push(unemployment_row(&city.households().unemployment(city.tick)));
     rows.extend(labor.map(labor_rows).unwrap_or_default());
     rows.push(capacity_row(economy));
+    rows.extend(price_rows(economy));
     let rows: String = rows
         .iter()
         .map(|(label, value)| {
@@ -536,7 +598,9 @@ pub fn html(city: &City) -> String {
         })
         .collect();
     format!(
-        r#"{}<h3 class="dashboard-heading">Economic indicators</h3><div class="economy-grid">{rows}</div>"#,
+        r#"<p data-testid="region-trade">{}</p><p data-testid="region-prices">{}</p>{}<h3 class="dashboard-heading">Economic indicators</h3><div class="economy-grid">{rows}</div>"#,
+        slumps::status(city),
+        shortages::status(city),
         advice_html(&report, labor)
     )
 }

@@ -2,6 +2,7 @@
 //! names as texts.
 
 use std::cmp::Ordering;
+use std::fmt;
 
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 use prism_world::drainage::Grid;
@@ -28,9 +29,14 @@ impl Ord for Number {
             return self.0.cmp(&other.0);
         }
         let most = powers[0].max(powers[1]);
-        let padded =
-            |at: usize, number: &Self| u128::from(number.0) * 10_u128.pow(most - powers[at]);
-        let by_digits = padded(0, self).cmp(&padded(1, other));
+        let by_digits = if most < u64::MAX.ilog10() {
+            let padded = |at: usize, number: &Self| number.0 * 10_u64.pow(most - powers[at]);
+            padded(0, self).cmp(&padded(1, other))
+        } else {
+            let padded =
+                |at: usize, number: &Self| u128::from(number.0) * 10_u128.pow(most - powers[at]);
+            padded(0, self).cmp(&padded(1, other))
+        };
         by_digits.then(powers[0].cmp(&powers[1]))
     }
 }
@@ -39,6 +45,78 @@ impl PartialOrd for Number {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
+}
+
+/// A type for the numbers of each kind of thing, so that nobody takes one for another.
+/// They are in the order of their names, and no number is given out twice.
+macro_rules! numbers {
+    ($($(#[$doc:meta])* $name:ident $prefix:literal;)*) => {$(
+        $(#[$doc])*
+        #[derive(
+            Clone,
+            Copy,
+            Debug,
+            PartialEq,
+            Eq,
+            PartialOrd,
+            Ord,
+            Hash,
+            serde::Deserialize,
+            serde::Serialize,
+        )]
+        #[serde(from = "u64", into = "u64")]
+        pub struct $name(Number);
+
+        impl $name {
+            pub const fn new(number: u64) -> Self {
+                Self(Number(number))
+            }
+
+            pub fn get(self) -> u64 {
+                self.0.0
+            }
+
+            /// Reads a name that the game gave.
+            pub fn read(name: &str) -> Option<Self> {
+                Number::read($prefix, name).map(Self)
+            }
+        }
+
+        impl From<u64> for $name {
+            fn from(number: u64) -> Self {
+                Self::new(number)
+            }
+        }
+
+        impl From<$name> for u64 {
+            fn from(number: $name) -> Self {
+                number.get()
+            }
+        }
+
+        /// Its name in saves.
+        impl fmt::Display for $name {
+            fn fmt(&self, to: &mut fmt::Formatter) -> fmt::Result {
+                write!(to, "{}{}", $prefix, self.get())
+            }
+        }
+    )*};
+}
+
+numbers! {
+    FirmNumber "firm:";
+    OrderNumber "order:";
+    ShipmentNumber "shipment:";
+    /// A truck with goods.
+    TruckNumber "freight-vehicle:";
+    /// A stop of public transport.
+    StopNumber "transit-stop:";
+    /// A line of public transport.
+    LineNumber "transit-line:";
+    /// A run of a vehicle of public transport. The vehicle has another number.
+    VehicleNumber "transit-vehicle:";
+    /// A car on its way.
+    TripNumber "trip:";
 }
 
 /// A cell in the order of names that hold it as `x,y` or `x:y`.
@@ -81,12 +159,12 @@ impl Place {
 /// Who sends or gets goods.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Partner {
-    Firm(Number),
+    Firm(FirmNumber),
     Gateway(Place),
 }
 
 impl Partner {
-    pub fn firm(self) -> Option<Number> {
+    pub fn firm(self) -> Option<FirmNumber> {
         match self {
             Self::Firm(number) => Some(number),
             Self::Gateway(_) => None,
@@ -114,6 +192,18 @@ mod tests {
         let sorted: Vec<_> = numbers.iter().map(|number| number.0.to_string()).collect();
         assert_eq!(sorted, texts);
         assert!(Number(u64::MAX) > Number(10));
+        // All lengths, around where a number gets another digit.
+        let long = (0..20).flat_map(|digits| {
+            let power = 10_u64.pow(digits);
+            [power - 1, power, power + 1, 9 * (power / 10)].map(Number)
+        });
+        let long: Vec<_> = long.collect();
+        for a in &long {
+            for b in &long {
+                let expected = a.0.to_string().cmp(&b.0.to_string());
+                assert_eq!(a.cmp(b), expected, "{} and {}", a.0, b.0);
+            }
+        }
     }
 
     #[test]
@@ -137,5 +227,21 @@ mod tests {
         for name in ["gateway:1:1", "gateway:4:0", "gateway:03:1", "gateway:3"] {
             assert_eq!(Place::read_gateway(name, &grid), None, "{name}");
         }
+    }
+
+    #[test]
+    fn each_kind_reads_only_its_own_names() {
+        let stop = StopNumber::new(12);
+        assert_eq!(stop.to_string(), "transit-stop:12");
+        assert_eq!(StopNumber::read("transit-stop:12"), Some(stop));
+        assert_eq!(LineNumber::read("transit-stop:12"), None);
+        assert_eq!(StopNumber::read("transit-stop:012"), None);
+        assert!(
+            StopNumber::new(2) > stop,
+            "they are in the order of their names"
+        );
+        let saved = serde_json::to_string(&stop).unwrap();
+        assert_eq!(saved, "12");
+        assert_eq!(serde_json::from_str::<StopNumber>(&saved).unwrap(), stop);
     }
 }

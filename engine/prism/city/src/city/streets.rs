@@ -10,14 +10,13 @@ use crate::obstructions::{
     CrashMarker, Detour, Effect, Obstructions, Risks, WorkSite, WorksRefusal,
 };
 use crate::pavement::Resurfacing;
-use crate::planner::Planner;
 use crate::routing::StreetTime;
 use crate::storms::Storm;
+use crate::travel::USUAL_MONEY_WEIGHT;
 
-/// How often some of those who drive look for a better way, and when. They do so between two
-/// rounds of travelers, and not in a tick in which much else happens.
-const TICKS_PER_LOOK: u64 = 20;
-const LOOK_AT: u64 = 5;
+/// How much longer a street of a calm area seems to those who choose a way for a private car,
+/// of what it takes when it is empty.
+const CALM_DISLIKE: f64 = 2.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResurfaceRefusal {
@@ -34,6 +33,10 @@ impl City {
         self.tick = tick;
         let loads = self.other_loads();
         self.traffic.refresh(&self.network, &loads);
+        self.junctions
+            .see_streets(self.traffic.streets(), &self.network, tick);
+        // Travelers of this tick read it, and a city that was just loaded has the same.
+        self.traffic_report = self.traffic.report(&self.network);
         self.advance_parking(tick);
 
         let seed = self.world.climate().seed;
@@ -53,10 +56,16 @@ impl City {
         );
         self.obstructions
             .fell_trees(&self.network, seed, tick, storm, clearing);
-        let flooded = self.flooded();
-        self.obstructions.drown(&self.network, tick, &flooded);
-        self.measure_streets();
-        self.look_at_streets();
+        self.obstructions.expire_flood(tick);
+        if tick.is_multiple_of(crate::floods::TICKS_PER_ROUND) {
+            let flooded = self.flooded();
+            self.obstructions.drown(&self.network, tick, &flooded);
+        }
+        self.drop_rubble(tick);
+        let effects = self.obstructions.effects(&self.network, tick);
+        self.measure_streets(&effects);
+        self.look_at_streets(&effects);
+        drop(effects);
 
         self.field_services.forget_crashes(
             &self.obstructions,
@@ -78,23 +87,6 @@ impl City {
         }
     }
 
-    /// Lets everyone who drives and loses time look for a better way, now and then.
-    pub fn divert(&mut self, tick: u64) {
-        if tick % TICKS_PER_LOOK != LOOK_AT {
-            return;
-        }
-        let effects = self.obstructions.effects(&self.network, tick);
-        let others = self.other_loads();
-        let network = &self.network;
-        let tolls = self.tolls.prices(network);
-        let planner = Planner::new(network, &self.junctions, &effects, others, tick);
-        let mut planner = planner.with_tolls(&tolls);
-        self.traffic
-            .divert(&mut planner, network, tick / TICKS_PER_LOOK);
-        self.economy.divert_trucks(&planner, network);
-        self.field_services.responders.divert(&planner, network);
-    }
-
     /// What everything but cars adds to the traffic on each carriageway.
     pub(super) fn other_loads(&self) -> Vec<f64> {
         // The order matters for the sums.
@@ -105,25 +97,48 @@ impl City {
     }
 
     /// Works out how long streets take with the traffic of the last step.
-    pub(super) fn measure_streets(&mut self) {
-        let streets = self.traffic.streets().iter();
-        self.street_ticks = streets.map(|street| street.ticks).collect();
-        self.price_streets();
+    pub(super) fn measure_streets(&mut self, effects: &[Effect]) {
+        self.street_ticks.clear();
+        self.street_ticks
+            .extend(self.traffic.streets().iter().map(|street| street.ticks));
+        self.price_streets(effects);
     }
 
-    fn price_streets(&mut self) {
+    /// Prices streets again after one was closed or opened between two measurements.
+    pub(super) fn reprice_streets(&mut self) {
         let effects = self.obstructions.effects(&self.network, self.tick);
-        let ways = self.street_ticks.iter().zip(&effects).enumerate();
-        self.street_costs = ways
-            .map(|(way, (&ticks, effect))| cost(&self.network, way, ticks, effect))
-            .collect();
+        self.price_streets(&effects);
+    }
+
+    /// What keeps private cars from each carriageway, in dollars: tolls, and areas that do not
+    /// want through traffic. Nobody pays the latter, and it takes no time. For planners only.
+    pub(super) fn car_deterrents(&self) -> Vec<f64> {
+        let network = &self.network;
+        let mut deterrents = self.tolls.prices(network);
+        if self.areas.list().values().any(|it| it.rules.is_calm) {
+            deterrents.resize(network.carriageways().len(), 0.0);
+            let is_calm = |cell: usize| self.areas.rules_at(cell).is_calm;
+            for (way, deterrent) in deterrents.iter_mut().enumerate() {
+                if network.ends_of(way).into_iter().all(is_calm) {
+                    let ticks = CALM_DISLIKE * network.road_kind(way).free_flow_ticks();
+                    *deterrent += ticks / USUAL_MONEY_WEIGHT;
+                }
+            }
+        }
+        deterrents
+    }
+
+    fn price_streets(&mut self, effects: &[Effect]) {
+        let ways = self.street_ticks.iter().zip(effects).enumerate();
+        self.street_costs.clear();
+        self.street_costs
+            .extend(ways.map(|(way, (&ticks, effect))| cost(&self.network, way, ticks, effect)));
     }
 
     /// Notes for saves how long streets take now.
-    pub(super) fn look_at_streets(&mut self) {
+    pub(super) fn look_at_streets(&mut self, effects: &[Effect]) {
         let network = &self.network;
-        let effects = self.obstructions.effects(network, self.tick);
-        let ways = self.street_ticks.iter().zip(&effects).enumerate();
+        let ways = self.street_ticks.iter().zip(effects).enumerate();
         let times = ways.map(|(way, (&ticks, effect))| {
             let free = network.road_kind(way).free_flow_ticks();
             StreetTime {
@@ -164,7 +179,7 @@ impl City {
         let before: Vec<_> = (0..self.street_costs.len())
             .map(|way| self.network.ends_of(way))
             .collect();
-        self.network.rebuild(&self.roads);
+        self.network = self.network.rebuilt(&self.roads).into();
         self.traffic.follow_streets(&before, &self.network);
         self.obstructions.follow_roads(&self.network, self.tick);
         self.pavement.follow_roads(&self.network);
@@ -187,7 +202,7 @@ impl City {
     }
 
     /// Makes the streets at a cell as new and pays for it. Returns the cost.
-    pub fn resurface(&mut self, cell: usize) -> Result<u32, ResurfaceRefusal> {
+    pub(super) fn do_resurface(&mut self, cell: usize) -> Result<u32, ResurfaceRefusal> {
         let quote = self.resurfacing(cell).ok_or(ResurfaceRefusal::NoStreets)?;
         let cost = quote.cost;
         if cost == 0 {
@@ -206,7 +221,7 @@ impl City {
     }
 
     /// Starts road works between two cells for some ticks, or stops them.
-    pub fn set_road_works(
+    pub(super) fn do_set_road_works(
         &mut self,
         cells: [usize; 2],
         duration: Option<f64>,
@@ -218,8 +233,9 @@ impl City {
             Some(ticks) => self.obstructions.start_works(network, way, tick, ticks)?,
             None => self.obstructions.stop_works(network, way, tick)?,
         }
-        self.price_streets();
-        self.look_at_streets();
+        let effects = self.obstructions.effects(&self.network, tick);
+        self.price_streets(&effects);
+        self.look_at_streets(&effects);
         Ok(())
     }
 
@@ -269,5 +285,33 @@ fn cost(network: &Network, way: usize, ticks: f64, effect: &Effect) -> f64 {
         f64::INFINITY
     } else {
         f64::max(network.road_kind(way).free_flow_ticks(), ticks) + effect.delay
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Cars go on over small junctions after it was counted how full streets are, so a loaded
+    /// city finds them elsewhere.
+    #[test]
+    fn travelers_hear_of_the_same_traffic_after_loading() {
+        let mut city = City::living().ok().unwrap();
+        let mut moved = 0;
+        for _ in 0..300 {
+            city.step().unwrap();
+            let mut one = city.clone();
+            let save = serde_json::to_vec(&city.saved()).unwrap();
+            let mut again = City::load(&save).ok().unwrap();
+            moved += usize::from(one.traffic_report != again.traffic_report);
+            one.prepare_streets(city.tick + 1);
+            again.prepare_streets(city.tick + 1);
+            assert!(
+                one.traffic_report == again.traffic_report,
+                "tick {}",
+                city.tick
+            );
+        }
+        assert!(moved > 0, "no car went on");
     }
 }

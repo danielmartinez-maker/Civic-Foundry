@@ -4,6 +4,7 @@ use prism_domain::compat::city_save::{Issue, Quality};
 use prism_world::js_math::clamp01;
 use serde::{Deserialize, Serialize};
 
+use crate::building_types::Definition;
 use crate::coverage::Access;
 use crate::service_demand::Site;
 use crate::services::Department;
@@ -58,13 +59,13 @@ pub fn neighborhoods(
         .zip(access)
         .map(|(site, access)| quality(access, outcomes, waste(site.cell)))
         .collect();
-    let in_zone = |zone| {
+    let of = |counts: fn(&Definition) -> bool| {
         let pairs = sites.iter().zip(&buildings);
-        pairs.filter_map(move |(site, quality)| (site.definition.zone == zone).then_some(quality))
+        pairs.filter_map(move |(site, quality)| counts(site.definition).then_some(quality))
     };
     let all = average(buildings.iter().map(|quality| quality.combined)).unwrap_or(1.0);
-    let homes = in_zone(ZoneKind::Residential).map(|quality| quality.combined);
-    let shops = in_zone(ZoneKind::Commercial)
+    let homes = of(Definition::has_homes).map(|quality| quality.combined);
+    let shops = of(|kind| kind.zone == ZoneKind::Commercial)
         .map(|quality| (quality.police_safety + quality.garbage_cleanliness) / 2.0);
     Neighborhoods {
         homes: average(homes).unwrap_or(all),

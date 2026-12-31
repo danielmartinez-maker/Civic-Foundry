@@ -6,9 +6,9 @@ use prism_domain::buildings::{Building, BuildingStatus, Use};
 
 use super::City;
 use super::flood_insurance::{is_insured, missing};
-use crate::building_types::Typology;
+use crate::definitions::Definitions;
 use crate::reconstruction::{
-    CREWS, First, Reconstruction, STRONGER_LOSS, repair_cost, stronger_cost,
+    CREWS, First, Reconstruction, STRONGER_LOSS, SiteOrder, repair_cost, stronger_cost,
 };
 use crate::wear::restore;
 
@@ -20,6 +20,8 @@ pub struct Losses {
     pub repairs: f64,
     /// More, if all of them get stronger.
     pub stronger: f64,
+    /// Total ceiling of approved per-site additions, excluding ordinary repairs.
+    pub approved_extra: f64,
 }
 
 impl Losses {
@@ -28,8 +30,8 @@ impl Losses {
     }
 }
 
-fn is_home(building: &Building) -> bool {
-    let typology = Typology::by_id(&building.typology_id);
+fn is_home(definitions: &Definitions, building: &Building) -> bool {
+    let typology = definitions.typology(&building.typology_id);
     typology.is_some_and(|it| it.primary_use == Use::Residential)
 }
 
@@ -39,8 +41,50 @@ impl City {
     }
 
     /// Whether and how the city repairs what floods damaged, now and later.
-    pub fn plan_reconstruction(&mut self, first: Option<First>, stronger: bool) {
+    pub(super) fn do_plan_reconstruction(&mut self, first: Option<First>, stronger: bool) {
         self.reconstruction.plan(first, stronger);
+    }
+
+    /// What the player can approve or withdraw at this moment. An existing
+    /// order can be withdrawn even while the repair program is paused.
+    pub fn site_order_at(&self, cell: usize) -> Option<SiteOrder> {
+        let plan = &self.reconstruction;
+        let grid = &self.world.terrain().grid;
+        if plan.is_stronger() || plan.damage().is_empty() || cell >= grid.len() {
+            return None;
+        }
+        let (building, id) = self.buildings.identified_at(cell, grid.width)?;
+        if !plan.damage().contains_key(&building.id) || plan.has_strengthened(&building.id) {
+            return None;
+        }
+        let cap = plan.site_order(&building.id);
+        let price = cap.unwrap_or_else(|| stronger_cost(building.gross_floor_area_m2));
+        ((cap.is_some() || plan.first().is_some()) && price.is_finite() && price > 0.0).then_some(
+            SiteOrder {
+                identity: id.packed(),
+                price,
+                approved: cap.is_some(),
+            },
+        )
+    }
+
+    pub(super) fn do_set_site_order(
+        &mut self,
+        cell: usize,
+        identity: u64,
+        price: f64,
+        add: bool,
+    ) -> Option<()> {
+        let quote = self.site_order_at(cell)?;
+        if quote.identity != identity || quote.price != price || quote.approved == add {
+            return None;
+        }
+        let building = self
+            .buildings
+            .standing_at(cell, self.world.terrain().grid.width)?;
+        self.reconstruction
+            .set_site_order(&building.id, add.then_some(price));
+        Some(())
     }
 
     pub fn flood_losses(&self) -> Losses {
@@ -54,7 +98,8 @@ impl City {
                 continue;
             };
             let floor = building.gross_floor_area_m2;
-            if is_home(building) {
+            losses.approved_extra += self.reconstruction.site_order(&building.id).unwrap_or(0.0);
+            if is_home(self.definitions, building) {
                 losses.homes += 1;
             } else {
                 losses.others += 1;
@@ -108,7 +153,7 @@ impl City {
             it.status != BuildingStatus::Renovation && damage.contains_key(&it.id)
         });
         let mut waiting: Vec<_> = waiting
-            .map(|(at, it)| (is_home(it) != (first == First::Homes), at))
+            .map(|(at, it)| (is_home(self.definitions, it) != (first == First::Homes), at))
             .collect();
         waiting.sort_unstable();
         for (_, at) in waiting.into_iter().take(CREWS) {
@@ -149,6 +194,55 @@ mod tests {
         city.tick = tick;
         let end = Flood::coming(city.fate(), tick).unwrap().end;
         (at(city, end - 1), end)
+    }
+
+    #[test]
+    fn site_order_rejects_stale_prices_and_survives_save_reload() {
+        let (mut city, end) = after_flood(Cover::None);
+        city.plan_reconstruction(Some(First::Homes), false);
+        let cell = city
+            .buildings()
+            .on_lots()
+            .keys()
+            .copied()
+            .find(|&cell| {
+                city.standing_at(cell)
+                    .is_some_and(|b| city.reconstruction().damage().contains_key(&b.id))
+            })
+            .unwrap();
+        let id = city.standing_at(cell).unwrap().id.clone();
+        let key = city
+            .buildings()
+            .identified_at(cell, city.world.terrain().grid.width)
+            .unwrap()
+            .1
+            .packed();
+        let price = stronger_cost(city.standing_at(cell).unwrap().gross_floor_area_m2);
+        let command = |price: f64, key: u64, add: bool| {
+            serde_json::from_value::<crate::city::edits::Edit>(serde_json::json!({
+                "do":"setSiteOrder","cell":cell,"identity":key,"price":price,"add":add
+            }))
+            .expect("journal knows the change-order edit")
+        };
+        let before = save(&city);
+        assert!(!city.redo(&command(price + 1.0, key, true)));
+        assert!(!city.redo(&command(price, key + 1, true)));
+        assert_eq!(before, save(&city));
+        assert!(city.redo(&command(price, key, true)));
+        let ordered = save(&city);
+        assert!(!city.redo(&command(price, key, true)));
+        assert_eq!(save(&city), ordered);
+        let mut loaded = City::load(&ordered).ok().unwrap();
+        let mut withdrawn = loaded.clone();
+        assert!(withdrawn.redo(&command(price, key, false)));
+        assert!(!withdrawn.redo(&command(price, key, false)));
+        city = at(city, end + 250);
+        loaded = at(loaded, end + 250);
+        withdrawn = at(withdrawn, end + 250);
+        assert!(save(&city) == save(&loaded));
+        assert!(city.reconstruction().has_strengthened(&id));
+        assert!(!withdrawn.reconstruction().has_strengthened(&id));
+        assert!(!city.redo(&command(price, key, true)));
     }
 
     #[test]
@@ -210,7 +304,7 @@ mod tests {
             let left = city.reconstruction().damage();
             let standing = city.buildings().standing().iter();
             let done = standing.filter(|it| before.get(&it.id) != left.get(&it.id));
-            let done: Vec<_> = done.map(is_home).collect();
+            let done: Vec<_> = done.map(|it| is_home(Definitions::stock(), it)).collect();
             assert_eq!(done, [first == First::Homes; CREWS]);
         }
     }

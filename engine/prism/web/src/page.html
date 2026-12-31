@@ -82,7 +82,7 @@
       <canvas id="solid" data-testid="solid-canvas" aria-hidden="true" hidden></canvas>
       <canvas data-testid="land-housing-overlay-canvas" aria-hidden="true" style="position: absolute; inset: 0px; width: 100%; height: 100%; pointer-events: none;"></canvas>
       <div class="map-note" data-preview data-testid="edit-preview" aria-hidden="true" hidden></div>
-      <div class="canvas-hint"><kbd>Q</kbd><kbd>E</kbd> rotate <kbd>Wheel</kbd> zoom <kbd>Right drag</kbd> pan <span data-hint="solid" hidden><kbd>Middle drag</kbd> turn and tilt</span> <kbd>Space</kbd> pause <kbd>?</kbd> all keys</div>
+      <div class="canvas-hint"><kbd data-binding-hint="left-turn">Q</kbd><kbd data-binding-hint="right-turn">E</kbd> rotate <kbd>Wheel</kbd> zoom <kbd>Right drag</kbd> pan <span data-hint="solid" hidden><kbd>Middle drag</kbd> turn and tilt</span> <kbd data-binding-hint="pause">Space</kbd> pause <kbd data-binding-hint="help">?</kbd> all keys</div>
     </section>
     <nav class="rail" aria-label="City panels">
       <button class="rail-tab" data-dock-tab="city" data-testid="tab-city" aria-controls="dock-city" aria-expanded="false" aria-describedby="tab-help-city" data-tooltip="Open the City panel. Activate again to close it." data-tooltip-placement="right"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 21h18"/><path d="M5 21V10h4v11M10 21V4h5v17M16 21v-8h4v8"/></svg><span>City</span></button>
@@ -113,11 +113,31 @@
       <section class="dock-page" id="dock-news" data-dock="news" hidden>
         <h2>News</h2>
         <div data-news-list data-testid="news"></div>
+        <section class="economy-summary" aria-label="Newspapers"><h3>Newspapers</h3>
+          <div data-newspapers data-testid="newspapers"></div>
+          <div data-press-effects data-testid="press-effects"></div>
+          <label class="field-row">
+            <span>City books</span>
+            <select data-books data-testid="books">
+              <option value="kept" selected>Not public</option>
+              <option value="public">Public</option>
+            </select>
+          </label>
+          <p class="legend" data-books-status data-testid="books-status"></p>
+        </section>
       </section>
       <section class="dock-page" id="dock-city" data-dock="city" hidden>
         <h2>City</h2>
         <p class="legend" data-difficulty-status data-testid="difficulty-status"></p>
         <section class="economy-summary" aria-label="Public opinion"><h3>Public opinion</h3><div data-opinion data-testid="public-opinion"></div></section>
+        <section class="economy-summary" aria-label="Names of districts"><h3>Names of districts</h3>
+          <p class="legend">People prefer districts with a good name, and homes there cost more. Safety, doctors, schools, parks and clean streets make it, but slowly.</p>
+          <div data-reputation data-testid="reputation"></div>
+        </section>
+        <section class="economy-summary" aria-label="Mayoral charter"><h3>Mayoral charter</h3>
+          <p class="legend" id="term-charter-status" data-term-charter role="status"></p>
+          <button class="action-btn" type="button" data-action="adopt-term-limits" aria-describedby="term-charter-status">Adopt permanent two-term limit</button>
+        </section>
         <section class="economy-summary" aria-label="Election campaign"><h3>Election campaign</h3>
           <p class="legend">Pay to talk about one topic. People then care twice as much about it when they vote, so choose what the city does well.</p>
           <label class="field-row">
@@ -137,6 +157,8 @@
           </label>
           <p data-campaign-offer data-testid="campaign-offer"></p>
           <button class="action-btn" type="button" data-action="start-campaign">Start campaign</button>
+          <p data-promise-offer data-testid="promise-offer"></p>
+          <button class="action-btn" type="button" data-action="give-promise">Promise to improve it</button>
         </section>
         <section class="economy-summary" aria-label="Referendum" data-referendum data-testid="referendum"><h3>Referendum</h3>
           <p class="legend">After a lost election, ask voters to allow what the council forbids. It takes more yes than no, and lasts until the next election. People who miss services say yes more, and fewer do the more you ask for.</p>
@@ -153,6 +175,22 @@
           <p data-referendum-answers data-testid="referendum-answers"></p>
           <button class="action-btn" type="button" data-action="call-referendum">Call the vote</button>
         </section>
+        <section class="economy-summary" aria-label="City hall"><h3>City hall</h3>
+          <label class="field-row">
+            <span>Auditors</span>
+            <select data-auditors data-testid="auditors">
+              <option value="none" selected>None</option>
+              <option value="paid">Pay auditors</option>
+            </select>
+          </label>
+          <p data-oversight data-testid="oversight"></p>
+          <p data-reversals data-testid="reversals"></p>
+          <p data-scandal data-testid="scandal"></p>
+          <div data-scandal-answers hidden>
+            <button class="action-btn" type="button" data-action="admit-fraud">Admit it</button>
+            <button class="action-btn" type="button" data-action="deny-fraud">Deny it</button>
+          </div>
+        </section>
         <section class="economy-summary" aria-label="Petitions"><h3>Petitions</h3><p data-petitions data-testid="petitions"></p>
           <div data-petition-votes data-testid="petition-votes"></div>
           <div data-petition-answers hidden>
@@ -161,11 +199,92 @@
           </div>
           <p class="legend" data-past-petitions data-testid="past-petitions"></p>
         </section>
+        <section class="economy-summary" aria-label="Protests"><h3>Protests</h3><p data-protests data-testid="protests"></p>
+          <div data-protest-votes data-testid="protest-votes"></div>
+          <div data-protest-answers hidden>
+            <button class="action-btn" type="button" data-action="talk-with-protesters">Talk with them</button>
+            <button class="action-btn" type="button" data-action="clear-protest">Send the police</button>
+          </div>
+        </section>
+        <section class="economy-summary" aria-label="Public hearings"><h3>Public hearings</h3>
+          <label class="field-row">
+            <span>Hearings</span>
+            <select data-hearings data-testid="hearings">
+              <option value="none" selected>Not held</option>
+              <option value="held">Before all building</option>
+            </select>
+          </label>
+          <p class="legend" data-hearings-status data-testid="hearings-status"></p>
+          <label class="field-row">
+            <span>Permits</span>
+            <select data-deadlines data-testid="deadlines">
+              <option value="none" selected>No deadline</option>
+              <option value="half">In half of the time</option>
+            </select>
+          </label>
+          <p class="legend" data-deadlines-status data-testid="deadlines-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Parks at night"><h3>Parks at night</h3>
+          <label class="field-row">
+            <span>Light</span>
+            <select data-park-lights data-testid="park-lights">
+              <option value="none" selected>None</option>
+              <option value="lit">In all parks</option>
+            </select>
+          </label>
+          <p class="legend" data-park-lights-status data-testid="park-lights-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Trees along streets"><h3>Trees along streets</h3>
+          <p class="legend">Trees clean the air and give shade. They grow slowly, and die slowly without care.</p>
+          <label class="field-row">
+            <span>Trees</span>
+            <select data-street-trees data-testid="street-trees">
+              <option value="none" selected>None</option>
+              <option value="planted">Along all streets</option>
+            </select>
+          </label>
+          <p class="legend" data-street-trees-status data-testid="street-trees-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Ramps and lifts"><h3>Ramps and lifts</h3>
+          <p class="legend">With ramps, lifts and low curbs, more people who cannot use steps get to work.</p>
+          <label class="field-row">
+            <span>Access</span>
+            <select data-step-free data-testid="step-free">
+              <option value="none" selected>Nothing built</option>
+              <option value="built">Ramps and lifts</option>
+            </select>
+          </label>
+          <p class="legend" data-step-free-status data-testid="step-free-status"></p>
+        </section>
         <section class="economy-summary" aria-label="Goals"><h3>Goals</h3><div data-goals data-testid="goals"></div></section>
+        <section class="economy-summary" aria-label="Mods"><h3>Mods</h3><div data-mods data-testid="mods"></div><input id="mod-file" type="file" accept=".json,application/json" aria-label="File of a mod" hidden></section>
         <section class="economy-summary" aria-label="Grants"><h3>Grants from the region</h3><p data-grants data-testid="grants"></p>
+          <p class="legend" data-bargain data-testid="bargain"></p>
+          <button class="action-btn" type="button" data-action="ask-money" hidden>Ask for more money</button>
+          <button class="action-btn" type="button" data-action="ask-time" hidden>Ask for more time</button>
           <button class="action-btn" type="button" data-action="accept-grant" hidden>Accept the grant</button>
         </section>
-        <section class="economy-summary" aria-label="Carbon footprint"><h3>Carbon footprint</h3><p data-carbon data-testid="carbon"></p>
+        <section class="economy-summary" aria-label="Air"><h3>Air</h3><div data-air data-testid="air"></div>
+          <label class="field-row">
+            <span>Factories</span>
+            <select data-factory-filters data-testid="factory-filters">
+              <option value="none" selected>No rules</option>
+              <option value="filters">Have to use filters</option>
+            </select>
+          </label>
+          <p class="legend" data-filters-status data-testid="filters-status"></p>
+          <label class="field-row">
+            <span>Tax on dirt</span>
+            <select data-emission-tax data-testid="emission-tax">
+              <option value="none" selected>None</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select>
+          </label>
+          <p class="legend" data-emission-status data-testid="emission-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Carbon footprint"><h3>Carbon footprint</h3><p data-carbon data-testid="carbon"></p><p data-batteries data-testid="batteries"></p>
           <label class="field-row">
             <span>Clean power</span>
             <select data-clean-power data-testid="clean-power">
@@ -200,6 +319,14 @@
             </select>
           </label>
           <p class="legend" data-saving-status data-testid="saving-status"></p>
+          <label class="field-row">
+            <span>Wells</span>
+            <select data-wells data-testid="wells">
+              <option value="none" selected>No deep wells</option>
+              <option value="deep">Deep wells</option>
+            </select>
+          </label>
+          <p class="legend" data-wells-status data-testid="wells-status"></p>
         </section>
         <section class="economy-summary" aria-label="Storms"><h3>Storms</h3><div data-storms data-testid="storms"></div>
           <label class="field-row">
@@ -229,6 +356,45 @@
             </select>
           </label>
           <p class="legend" data-insurance-status data-testid="insurance-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Earthquakes"><h3>Earthquakes</h3><div data-earthquakes data-testid="earthquakes"></div>
+          <label class="field-row">
+            <span>Buildings</span>
+            <select data-safer-buildings data-testid="safer-buildings">
+              <option value="none" selected>Leave as they are</option>
+              <option value="safer">Make safer</option>
+            </select>
+          </label>
+          <p class="legend" data-safer-status data-testid="safer-status"></p>
+          <label class="field-row">
+            <span>New ones</span>
+            <select data-building-code data-testid="building-code">
+              <option value="none" selected>Built as before</option>
+              <option value="strict">Built stronger</option>
+            </select>
+          </label>
+          <p class="legend" data-code-status data-testid="code-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Inspections"><h3>Inspections</h3>
+          <label class="field-row">
+            <span>Inspectors</span>
+            <select data-inspections data-testid="inspections">
+              <option value="none" selected>None</option>
+              <option value="few">Few</option>
+              <option value="many">Many</option>
+            </select>
+          </label>
+          <label class="field-row">
+            <span>Rules</span>
+            <select data-strictness data-testid="strictness">
+              <option value="lenient">Lenient: 60% is enough</option>
+              <option value="normal" selected>Usual: 70%</option>
+              <option value="strict">Strict: 80%</option>
+            </select>
+          </label>
+          <p class="legend" data-inspections-status data-testid="inspections-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Rebuilding"><h3>Rebuilding</h3>
           <label class="field-row">
             <span>Rebuilding</span>
             <select data-rebuilding data-testid="rebuilding">
@@ -255,6 +421,139 @@
             </select>
           </label>
           <p class="legend" data-vaccination-status data-testid="vaccination-status"></p>
+          <label class="field-row">
+            <span>Warning</span>
+            <select data-laboratory data-testid="laboratory">
+              <option value="none" selected>No laboratory</option>
+              <option value="run">Laboratory</option>
+            </select>
+          </label>
+          <p class="legend" data-laboratory-status data-testid="laboratory-status"></p>
+          <label class="field-row">
+            <span>Rules</span>
+            <select data-flu-distance data-testid="flu-distance">
+              <option value="none" selected>Nothing closes</option>
+              <option value="schools">Close schools</option>
+              <option value="work">Close schools, work at home</option>
+            </select>
+          </label>
+          <p class="legend" data-distance-status data-testid="distance-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Schools"><h3>Schools</h3>
+          <p class="legend">Pupils who stay at home learn less. Fewer of them finish school, and fewer households rise.</p>
+          <div data-attendance data-testid="attendance"></div>
+          <label class="field-row">
+            <span>Meals</span>
+            <select data-meals data-testid="meals">
+              <option value="none" selected>Not offered</option>
+              <option value="offered">Free for all pupils</option>
+            </select>
+          </label>
+          <p class="legend" data-meals-status data-testid="meals-status"></p>
+          <label class="field-row">
+            <span>Buses</span>
+            <select data-school-buses data-testid="school-buses">
+              <option value="none" selected>None</option>
+              <option value="offered">To all schools</option>
+            </select>
+          </label>
+          <p class="legend" data-buses-status data-testid="buses-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Justice"><h3>Justice</h3>
+          <p class="legend">The police catch somebody in half of all crimes to which they come in time. What follows decides how much crime there is later.</p>
+          <label class="field-row">
+            <span>Sentence</span>
+            <select data-sentence data-testid="sentence">
+              <option value="warning" selected>A warning</option>
+              <option value="prison">Prison</option>
+              <option value="training">Work and training</option>
+            </select>
+          </label>
+          <p class="legend" data-sentence-status data-testid="sentence-status"></p>
+          <div data-justice data-testid="justice"></div>
+        </section>
+        <section class="economy-summary" aria-label="Long-term illness"><h3>Long-term illness</h3>
+          <p class="legend">Asthma, diabetes and weak hearts do not go away by themselves. Clean air, parks, less stress and doctors nearby help.</p>
+          <div data-long-illness data-testid="long-illness"></div>
+          <label class="field-row">
+            <span>Check-ups</span>
+            <select data-checkups data-testid="checkups">
+              <option value="none" selected>Not offered</option>
+              <option value="offered">For all residents</option>
+            </select>
+          </label>
+          <p class="legend" data-checkups-status data-testid="checkups-status"></p>
+          <label class="field-row">
+            <span>Medicine</span>
+            <select data-medicines data-testid="medicines">
+              <option value="none" selected>Not paid</option>
+              <option value="paid">Paid by the city</option>
+            </select>
+          </label>
+          <p class="legend" data-medicines-status data-testid="medicines-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Family doctors"><h3>Family doctors</h3>
+          <p class="legend">They treat many patients themselves, so that clinics and hospitals have room for the others.</p>
+          <label class="field-row">
+            <span>Doctors</span>
+            <select data-family-doctors data-testid="family-doctors">
+              <option value="none" selected>Not paid</option>
+              <option value="paid">Paid by the city</option>
+            </select>
+          </label>
+          <p class="legend" data-doctors-status data-testid="doctors-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Culture"><h3>Culture and traditions</h3>
+          <p class="legend">Clubs, choirs and theater groups bring people of a district together.</p>
+          <label class="field-row">
+            <span>Money</span>
+            <select data-culture data-testid="culture">
+              <option value="none" selected>None</option>
+              <option value="some">Some</option>
+              <option value="generous">Generous</option>
+            </select>
+          </label>
+          <p class="legend" data-culture-status data-testid="culture-status"></p>
+          <div data-traditions data-testid="traditions"></div>
+        </section>
+        <section class="economy-summary" aria-label="Opening hours"><h3>Nights out</h3>
+          <p class="legend">Shops, bars and restaurants that stay open late sell more, but not everyone can sleep near them.</p>
+          <label class="field-row">
+            <span>Open</span>
+            <select data-opening-hours data-testid="opening-hours">
+              <option value="usual-hours" selected>Until the evening</option>
+              <option value="late">Until midnight</option>
+              <option value="all-night">All night</option>
+            </select>
+          </label>
+          <p class="legend" data-opening-hours-status data-testid="opening-hours-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Chronicle"><h3>Chronicle</h3>
+          <p class="legend">What happened in the city, the newest year first.</p>
+          <div data-chronicle data-testid="chronicle"></div>
+        </section>
+        <section class="economy-summary" aria-label="Counselors"><h3>Counselors</h3>
+          <p class="legend">People under stress talk to counselors in clinics and hospitals near them. Then fewer fall ill, and fewer leave the city.</p>
+          <label class="field-row">
+            <span>Counselors</span>
+            <select data-counselors data-testid="counselors">
+              <option value="none" selected>Not offered</option>
+              <option value="offered">For all residents</option>
+            </select>
+          </label>
+          <p class="legend" data-counselors-status data-testid="counselors-status"></p>
+        </section>
+        <section class="economy-summary" aria-label="Groups of neighbors"><h3>Groups of neighbors</h3>
+          <p class="legend">Clubs and groups of neighbors help each other, so that money and debts weigh less on people.</p>
+          <label class="field-row">
+            <span>Groups</span>
+            <select data-community data-testid="community">
+              <option value="none" selected>No help</option>
+              <option value="rooms">Free rooms</option>
+              <option value="staff">Rooms and staff</option>
+            </select>
+          </label>
+          <p class="legend" data-community-status data-testid="community-status"></p>
         </section>
         <details class="panel-section">
           <summary data-testid="climate-scenario-toggle">Climate scenario</summary>
@@ -459,6 +758,10 @@
           </select>
         </label>
         <button class="action-btn ghost" data-action="remove-transit-stop" data-testid="remove-transit-stop">Remove stop</button>
+        <div data-transit-tunnels data-testid="transit-tunnels" hidden>
+          <p class="legend" data-transit-tunnels-help></p>
+          <button class="action-btn" data-action="dig-metro-tunnels" data-testid="dig-metro-tunnels">Dig tunnels</button>
+        </div>
         <h3>Service</h3>
         <div class="transit-config">
           <label>
@@ -479,9 +782,10 @@
           <span>Line running</span>
         </label>
         <button class="action-btn" data-action="apply-transit-config" data-testid="apply-transit-config">Apply service settings</button>
+        <button class="action-btn ghost" data-action="delete-transit-line" data-testid="delete-transit-line" disabled>Delete line</button>
         <div class="transit-inspect-actions">
           <button class="action-btn ghost" data-action="inspect-transit-line" data-testid="inspect-transit-line">Inspect line</button>
-          <select data-transit-vehicle data-testid="transit-vehicle">
+          <select data-transit-vehicle data-testid="transit-vehicle" aria-label="Vehicle">
           </select>
           <button class="action-btn ghost" data-action="inspect-transit-vehicle" data-testid="inspect-transit-vehicle">Inspect vehicle</button>
         </div>
@@ -495,6 +799,57 @@
       <section class="dock-page" id="dock-economy" data-dock="economy" hidden>
         <h2>Economy</h2>
         <div data-economy-summary data-testid="economy-panel" class="economy-summary"></div>
+        <section class="economy-summary" aria-label="Freight receiving windows">
+          <h3>Freight receiving windows</h3>
+          <label class="field-row"><span>When firms accept deliveries</span>
+            <select data-receiving-window data-testid="receiving-window">
+              <option value="anytime">At any tick</option>
+              <option value="early">First half of each 50-tick cycle (0–24)</option>
+              <option value="late">Second half (25–49)</option>
+            </select>
+          </label>
+          <p class="legend" data-receiving-status data-testid="receiving-status"></p>
+          <p class="legend">Outside the window, trucks keep their cargo and fleet slot until firms reopen. Exports through gateways are unaffected.</p>
+        </section>
+        <section class="economy-summary" aria-label="Petitions of firms"><h3>Petitions of firms</h3><p data-appeals data-testid="appeals"></p>
+          <div data-appeal-answers hidden>
+            <button class="action-btn" type="button" data-action="promise-appeal">Promise it</button>
+            <button class="action-btn" type="button" data-action="decline-appeal">Decline</button>
+          </div>
+          <p class="legend" data-firm-trust data-testid="firm-trust"></p></section>
+        <section class="economy-summary" aria-label="What the city is known for"><h3>What the city is known for</h3><div data-specialties data-testid="specialties"></div>
+        <label class="field-row">
+          <span>Promote</span>
+          <select data-promoted data-testid="promoted-trade">
+            <option value="none" selected>No trade</option>
+            <option value="0">Food processing</option>
+            <option value="1">Construction materials</option>
+            <option value="2">Steel &amp; metals</option>
+            <option value="3">Machinery</option>
+            <option value="4">Automotive manufacturing</option>
+            <option value="5">Logistics &amp; warehousing</option>
+            <option value="6">Wholesale</option>
+          </select>
+        </label>
+        <p data-promoted-status data-testid="promoted-status" role="status"></p></section>
+        <section class="economy-summary" aria-label="Skilled workers"><h3>Skilled workers</h3>
+        <label class="field-row">
+          <span>Moving</span>
+          <select data-recruiting data-testid="recruiting">
+            <option value="none" selected>No help</option>
+            <option value="help">The city helps</option>
+          </select>
+        </label>
+        <p data-recruiting-status data-testid="recruiting-status" role="status"></p>
+        <label class="field-row">
+          <span>Learning</span>
+          <select data-apprentices data-testid="apprentices">
+            <option value="none" selected>No apprentices</option>
+            <option value="paid">Apprentices in firms</option>
+          </select>
+        </label>
+        <p data-apprentices-status data-testid="apprentices-status" role="status"></p></section>
+        <section class="economy-summary" aria-label="Clusters of firms"><h3>Clusters of firms</h3><div data-clusters data-testid="clusters"></div></section>
       </section>
       <section class="dock-page" id="dock-housing" data-dock="housing" hidden>
         <h2>Housing</h2>
@@ -512,6 +867,58 @@
             </label>
             <p class="legend" data-rent-status data-testid="rent-status"></p>
           </section>
+          <section class="economy-summary" aria-label="Rent limit"><h3>Rent limit</h3>
+            <p class="legend">Private owners can only raise the rent of a home by so much. New buildings start with the rent of the market. Owners who earn less repair less, and developers expect less from new homes.</p>
+            <label class="field-row">
+              <span>Rents</span>
+              <select data-rent-limit data-testid="rent-limit">
+                <option value="none" selected>No limit</option>
+                <option value="five">May rise 5% a year</option>
+                <option value="two">May rise 2% a year</option>
+                <option value="frozen">May not rise</option>
+              </select>
+            </label>
+            <p class="legend" data-rent-limit-status data-testid="rent-limit-status"></p>
+          </section>
+          <section class="economy-summary" aria-label="Minimum wage"><h3>Minimum wage</h3>
+            <p class="legend">Firms pay people with low incomes at least so much more. They can pay for more homes and are poor less often. Weak firms may close, and then people lose their work.</p>
+            <label class="field-row">
+              <span>Wages</span>
+              <select data-minimum-wage data-testid="minimum-wage">
+                <option value="none" selected>Firms decide</option>
+                <option value="ten">10% more for low incomes</option>
+                <option value="twenty">20% more for low incomes</option>
+                <option value="thirty">30% more for low incomes</option>
+              </select>
+            </label>
+            <p class="legend" data-minimum-wage-status data-testid="minimum-wage-status"></p>
+            <div data-minimum-wage-effects data-testid="minimum-wage-effects"></div>
+          </section>
+          <section class="economy-summary" aria-label="Family allowance"><h3>Family allowance</h3>
+            <p class="legend">Families get money each month for each child. They are poor less often and can save more.</p>
+            <label class="field-row">
+              <span>Each child</span>
+              <select data-families data-testid="families">
+                <option value="none" selected>Nothing</option>
+                <option value="small">$60 a month</option>
+                <option value="large">$120 a month</option>
+              </select>
+            </label>
+            <p class="legend" data-families-status data-testid="families-status"></p>
+            <div data-families-effects data-testid="families-effects"></div>
+          </section>
+          <section class="economy-summary" aria-label="Evictions"><h3>Evictions</h3>
+            <p class="legend">Renters without savings fall behind with their rent. Courts decide a tenth of all cases each month. Those who lose their home need one that they can pay, or a bed in a shelter, or they leave the city.</p>
+            <label class="field-row">
+              <span>Allowed</span>
+              <select data-evictions data-testid="evictions">
+                <option value="none" selected>Never</option>
+                <option value="six">After 6 months of rent</option>
+                <option value="three">After 3 months of rent</option>
+              </select>
+            </label>
+            <p class="legend" data-evictions-status data-testid="evictions-status"></p>
+          </section>
           <section class="economy-summary" aria-label="Housing comparison">
             <h3>Housing comparison</h3>
             <button type="button" data-testid="pin-housing-baseline">Pin baseline</button>
@@ -520,6 +927,9 @@
             <div data-testid="housing-comparison"></div>
           </section>
           <div data-testid="households-people-panel" class="economy-summary"></div>
+          <div data-wealth data-testid="wealth-panel" class="economy-summary"></div>
+          <div data-mobility data-testid="mobility-panel" class="economy-summary"></div>
+          <div data-stress data-testid="stress-panel" class="economy-summary"></div>
           <div data-testid="real-estate-finance-panel" class="economy-summary"></div>
           <div data-policy-host></div>
         </div>
@@ -541,6 +951,7 @@
           <input data-tax="industrial" type="number" min="0" max="25" step="0.5" value="10">
           <b>%</b>
         </label>
+        <p class="legend" data-neighbors data-testid="neighbors"></p>
       </div> <details class="panel-section" data-tax-scenario>
         <summary>Compare tax rates before applying</summary>
         <p class="legend">Compare current and proposed rates on today's occupied properties. This is an assessment, not a forecast. Applying changes rates, not cash.</p>
@@ -609,6 +1020,100 @@
           </select>
         </label>
         <p data-profit-status data-testid="profit-status" role="status"></p>
+      </section> <section class="panel-section" aria-labelledby="pensions-heading">
+        <h3 id="pensions-heading">Pensions of city staff</h3>
+        <p class="legend">A promise makes staff work for less now. The city pays for it over many years, also if you end it.</p>
+        <label class="field-row">
+          <span>Pensions</span>
+          <select data-pensions data-testid="pensions">
+            <option value="none" selected>None</option>
+            <option value="promised">Promised to staff</option>
+          </select>
+        </label>
+        <label class="field-row">
+          <span>Set aside</span>
+          <select data-pension-fund data-testid="pension-fund">
+            <option value="nothing" selected>Nothing</option>
+            <option value="half">Half of what they earn</option>
+            <option value="all">All that they earn</option>
+          </select>
+        </label>
+        <p data-pension-status data-testid="pension-status" role="status"></p>
+      </section> <section class="panel-section" aria-labelledby="subsidies-heading">
+        <h3 id="subsidies-heading">Subsidies for firms</h3>
+        <p class="legend">The city pays a part of their wages every five months. Fewer firms close, and more people start one.</p>
+        <label class="field-row">
+          <span>Share of wages</span>
+          <select data-subsidy-share data-testid="subsidy-share">
+            <option value="0" selected>None</option>
+            <option value="0.1">10%</option>
+            <option value="0.2">20%</option>
+            <option value="0.3">30%</option>
+          </select>
+        </label>
+        <label class="field-row">
+          <span>For</span>
+          <select data-subsidy-trade data-testid="subsidy-trade">
+            <option value="all" selected>All firms</option>
+            <option value="shops">Shops</option>
+            <option value="warehouses">Wholesale and warehouses</option>
+            <option value="factories">Factories</option>
+          </select>
+        </label>
+        <p data-subsidy-status data-testid="subsidy-status" role="status"></p>
+      </section> <section class="panel-section" aria-labelledby="room-tax-heading">
+        <h3 id="room-tax-heading">Room tax</h3>
+        <p class="legend">Guests of hotels pay it each week. The higher it is, the fewer visitors want to come.</p>
+        <label class="field-row">
+          <span>Per guest</span>
+          <select data-room-tax data-testid="room-tax">
+            <option value="0">None</option>
+            <option value="1">$1</option>
+            <option value="2" selected>$2</option>
+            <option value="4">$4</option>
+            <option value="6">$6</option>
+            <option value="8">$8</option>
+          </select>
+        </label>
+        <p data-room-tax-status data-testid="room-tax-status" role="status"></p>
+        <label class="field-row">
+          <span>Rooms</span>
+          <select data-room-limit data-testid="room-limit">
+            <option value="100" selected>All can be rented</option>
+            <option value="75">75% at most</option>
+            <option value="50">50% at most</option>
+          </select>
+        </label>
+        <p data-crowds data-testid="crowds" role="status"></p>
+        <h4>Who wants to come</h4>
+        <div data-seasons data-testid="seasons"></div>
+        <label class="field-row">
+          <span>Winter market</span>
+          <select data-winter-market data-testid="winter-market">
+            <option value="none" selected>Not held</option>
+            <option value="held">Each winter</option>
+          </select>
+        </label>
+        <p data-winter-market-status data-testid="winter-market-status" role="status"></p>
+        <label class="field-row">
+          <span>Advertising</span>
+          <select data-advertising data-testid="advertising">
+            <option value="none" selected>None</option>
+            <option value="region">In the region</option>
+            <option value="country">In the whole country</option>
+          </select>
+        </label>
+        <p data-advertising-status data-testid="advertising-status" role="status"></p>
+      </section> <section class="panel-section" aria-labelledby="utility-board-heading">
+        <h3 id="utility-board-heading">Who sets water prices</h3>
+        <label class="field-row">
+          <span>Decides</span>
+          <select data-utility-board data-testid="utility-board">
+            <option value="mayor" selected>You</option>
+            <option value="board">A board of experts</option>
+          </select>
+        </label>
+        <p data-utility-board-status data-testid="utility-board-status" role="status"></p>
       </section> <section class="panel-section" aria-labelledby="water-heading">
         <h3 id="water-heading">Water charges</h3>
         <p class="legend">Residents and businesses pay for the water that their meter shows. Those who lack the money borrow it.</p>
@@ -623,6 +1128,15 @@
             <option value="1">$1.00</option>
           </select>
         </label>
+        <label class="field-row">
+          <span>Firms</span>
+          <select data-water-share data-testid="water-share">
+            <option value="0.5">Half the price of homes</option>
+            <option value="1" selected>Same as homes</option>
+            <option value="2">Twice the price of homes</option>
+          </select>
+        </label>
+        <p data-water-tariffs data-testid="water-tariffs" role="status"></p>
         <p data-water-status data-testid="water-status" role="status"></p>
       </section> <section class="panel-section" aria-labelledby="sewage-heading">
         <h3 id="sewage-heading">Sewage charges</h3>
@@ -638,11 +1152,34 @@
             <option value="1">$1.00</option>
           </select>
         </label>
+        <label class="field-row">
+          <span>Firms</span>
+          <select data-sewage-share data-testid="sewage-share">
+            <option value="0.5">Half the price of homes</option>
+            <option value="1" selected>Same as homes</option>
+            <option value="2">Twice the price of homes</option>
+          </select>
+        </label>
+        <p data-sewage-tariffs data-testid="sewage-tariffs" role="status"></p>
         <p data-sewage-status data-testid="sewage-status" role="status"></p>
+      </section> <section class="panel-section" aria-labelledby="reserve-fund-heading">
+        <h3 id="reserve-fund-heading">Reserve fund</h3>
+        <p class="legend">Half of what is left over each month goes into it until it is full. It pays bills that the city could not pay.</p>
+        <label class="field-row">
+          <span>Holds</span>
+          <select data-reserve-fund data-testid="reserve-fund">
+            <option value="0" selected>No fund</option>
+            <option value="1">Costs of 1 month</option>
+            <option value="3">Costs of 3 months</option>
+            <option value="6">Costs of 6 months</option>
+          </select>
+        </label>
+        <p data-reserve-fund-status data-testid="reserve-fund-status" role="status"></p>
       </section> <section class="panel-section" aria-labelledby="bonds-heading">
         <h3 id="bonds-heading">Bonds</h3>
         <p class="legend">Borrow money now and pay it back each month, with interest. Lenders look at income and debt.</p>
         <p data-bond-status data-testid="bond-status"></p>
+        <p class="legend" data-credit-history data-testid="credit-history"></p>
         <label class="field-row">
           <span>Amount</span>
           <select data-bond-amount data-testid="bond-amount">
@@ -666,6 +1203,9 @@
         <p data-bond-offer data-testid="bond-offer"></p>
         <button class="action-btn" type="button" data-action="issue-bond">Borrow</button>
         <div data-bond-list data-testid="bond-list"></div>
+      </section> <section class="panel-section" aria-labelledby="rescue-heading">
+        <h3 id="rescue-heading">Help from the region</h3>
+        <div data-rescue data-testid="rescue"></div>
       </section> <section class="panel-section" aria-labelledby="depot-reserve-heading"> <h3 id="depot-reserve-heading">Transit depot operating reserve</h3> <p class="legend">Applies only to new bus depots and rail yards. Protects one settlement of existing base utility and civic costs, not a forecast of total expenses.</p> <button class="action-btn" type="button" data-action="refresh-depot-reserve">Refresh depot reserve</button> <p role="status" data-depot-reserve data-testid="depot-operating-reserve"></p> </section> <section class="panel-section" aria-labelledby="recent-cash-audit-heading"> <h3 id="recent-cash-audit-heading">Recent cash audit</h3> <button class="action-btn" type="button" data-action="refresh-cash-audit">Refresh cash audit</button> <div data-cash-audit-result data-testid="recent-cash-audit"></div> <details data-testid="municipal-cash-statement">
         <summary>Municipal cash statement</summary>
         <div data-municipal-cash-statement></div>
@@ -783,7 +1323,15 @@
               <option value="parks">Parks within a walk</option>
               <option value="heat">Heat risk</option>
               <option value="flu">Flu</option>
+              <option value="illness">Long-term illness</option>
               <option value="floods">Flood risk</option>
+              <option value="earthquakes">Earthquake risk</option>
+              <option value="condition">Condition of buildings</option>
+              <option value="air">Dirty air</option>
+              <option value="power-lines">Power lines</option>
+              <option value="water-pipes">Water pipes</option>
+              <option value="heating">Heating</option>
+              <option value="dirty-ground">Dirty ground</option>
             </select>
           </label>
           <label class="layer-row">
@@ -813,6 +1361,8 @@
               <option value="logistics-delay">Logistics delay</option>
               <option value="gateways">Gateways</option>
               <option value="trade-flow">Trade flow</option>
+              <option value="clusters">Clusters of firms</option>
+              <option value="people-nearby">People nearby</option>
             </select>
           </label>
           <div data-dock-host="layers">
@@ -835,6 +1385,10 @@
                 <option value="relocation-pressure">Relocation pressure</option>
                 <option value="redevelopment-pressure">Redevelopment pressure</option>
                 <option value="approval">Approval of the city</option>
+                <option value="poverty">Poor households</option>
+                <option value="stress">Households under stress</option>
+                <option value="names">Names of districts</option>
+                <option value="jobs-nearby">Jobs nearby</option>
               </select>
             </label>
           </div>
@@ -891,21 +1445,29 @@
           <div class="tool-group-tiles">
             <button class="tool-tile" data-tool="zone-residential" data-group="zones" data-testid="tool-zone-residential" aria-label="Residential zone (1)" aria-describedby="tool-help-zone-residential" data-tooltip="Residential zone (1). Click or drag to zone. Shift + arrows to size, Enter to apply, Esc to cancel." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 11.5L12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-5.5h4V20"/></svg><kbd>1</kbd><span class="tool-label">Residential zone</span></button>
             <span id="tool-help-zone-residential" class="sr-only">Click or drag to zone. Shift + arrows to size, Enter to apply, Esc to cancel.</span>
+            <button class="tool-tile" data-tool="zone-apartments" data-group="zones" data-testid="tool-zone-apartments" aria-label="Apartment zone (;)" aria-describedby="tool-help-zone-apartments" data-tooltip="Apartment zone (;). Homes of up to eight stories. Click or drag to zone, also over houses. Shift + arrows to size, Enter to apply, Esc to cancel." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 21V3h12v18z"/><path d="M9.5 7h1M13.5 7h1M9.5 11h1M13.5 11h1M9.5 15h1M13.5 15h1M3 21h18"/></svg><kbd>;</kbd><span class="tool-label">Apartment zone</span></button>
+            <span id="tool-help-zone-apartments" class="sr-only">Homes of up to eight stories. Click or drag to zone, also over houses. Shift + arrows to size, Enter to apply, Esc to cancel.</span>
             <button class="tool-tile" data-tool="zone-commercial" data-group="zones" data-testid="tool-zone-commercial" aria-label="Commercial zone (2)" aria-describedby="tool-help-zone-commercial" data-tooltip="Commercial zone (2). Click or drag to zone. Shift + arrows to size, Enter to apply, Esc to cancel." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 9l2-5h14l2 5"/><path d="M3 9c0 1.7 1.3 2.6 3 2.6S9 10.7 9 9c0 1.7 1.3 2.6 3 2.6s3-.9 3-2.6c0 1.7 1.3 2.6 3 2.6S21 10.7 21 9"/><path d="M5 12v8h14v-8M10 20v-5h4v5"/></svg><kbd>2</kbd><span class="tool-label">Commercial zone</span></button>
             <span id="tool-help-zone-commercial" class="sr-only">Click or drag to zone. Shift + arrows to size, Enter to apply, Esc to cancel.</span>
+            <button class="tool-tile" data-tool="zone-mixed" data-group="zones" data-testid="tool-zone-mixed" aria-label="Mixed-use zone (`)" aria-describedby="tool-help-zone-mixed" data-tooltip="Mixed-use zone (`). Homes above shops and offices. Click or drag to zone, also over shops. Shift + arrows to size, Enter to apply, Esc to cancel." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 14V3h12v11"/><path d="M9.5 7h1M13.5 7h1M9.5 10.5h1M13.5 10.5h1"/><path d="M4 14h16v7H4z"/><path d="M10 21v-4h4v4"/></svg><kbd>`</kbd><span class="tool-label">Mixed-use zone</span></button>
+            <span id="tool-help-zone-mixed" class="sr-only">Homes above shops and offices. Click or drag to zone, also over shops. Shift + arrows to size, Enter to apply, Esc to cancel.</span>
             <button class="tool-tile" data-tool="zone-industrial" data-group="zones" data-testid="tool-zone-industrial" aria-label="Industrial zone (3)" aria-describedby="tool-help-zone-industrial" data-tooltip="Industrial zone (3). Click or drag to zone. Shift + arrows to size, Enter to apply, Esc to cancel." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 20V10l5 3V10l5 3V5h3v-2h3v17z"/><path d="M7 17h2M12 17h2"/></svg><kbd>3</kbd><span class="tool-label">Industrial zone</span></button>
             <span id="tool-help-zone-industrial" class="sr-only">Click or drag to zone. Shift + arrows to size, Enter to apply, Esc to cancel.</span>
+            <button class="tool-tile" data-tool="policy-area" data-group="zones" data-testid="tool-policy-area" aria-label="Policy area (:)" aria-describedby="tool-help-policy-area" data-tooltip="Policy area (:). Taxes, services, building sizes and traffic with rules of their own. Drag to draw, or from inside an area to add land. Shift + arrows to size, Enter to apply, Esc to cancel." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3M11 4h2M11 20h2M4 11v2M20 11v2"/><path d="M9 9h6M9 12h6M9 15h4"/></svg><kbd>:</kbd><span class="tool-label">Policy area</span></button>
+            <span id="tool-help-policy-area" class="sr-only">Taxes, services, building sizes and traffic with rules of their own. Drag to draw, or from inside an area to add land. Shift + arrows to size, Enter to apply, Esc to cancel.</span>
           </div>
           <span class="tool-group-label">Zones</span>
         </div>
         <div class="tool-group" data-group="utilities">
           <div class="tool-group-tiles">
-            <button class="tool-tile" data-tool="power" data-group="utilities" data-testid="tool-power" aria-label="Power plant (P)" aria-describedby="tool-help-power" data-tooltip="Power plant (P). Place on a road-connected cell to supply power." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13.5 2.5L5 13.5h6l-1.5 8 9-11.5h-6z"/></svg><kbd>P</kbd><span class="tool-label">Power plant</span></button>
-            <span id="tool-help-power" class="sr-only">Place on a road-connected cell to supply power.</span>
+            <button class="tool-tile" data-tool="power" data-group="utilities" data-testid="tool-power" aria-label="Power plant (P)" aria-describedby="tool-help-power" data-tooltip="Power plant (P). Place on a road-connected cell to supply power. In the Inspector, it can be rebuilt for wind or sun." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13.5 2.5L5 13.5h6l-1.5 8 9-11.5h-6z"/></svg><kbd>P</kbd><span class="tool-label">Power plant</span></button>
+            <span id="tool-help-power" class="sr-only">Place on a road-connected cell to supply power. In the Inspector, it can be rebuilt for wind or sun.</span>
             <button class="tool-tile" data-tool="water" data-group="utilities" data-testid="tool-water" aria-label="Water works (W)" aria-describedby="tool-help-water" data-tooltip="Water works (W). Place on a road-connected cell to supply water." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3s6.5 7.2 6.5 11.5a6.5 6.5 0 01-13 0C5.5 10.2 12 3 12 3z"/><path d="M9 15a3 3 0 003 3"/></svg><kbd>W</kbd><span class="tool-label">Water works</span></button>
             <span id="tool-help-water" class="sr-only">Place on a road-connected cell to supply water.</span>
             <button class="tool-tile" data-tool="landfill" data-group="utilities" data-testid="tool-landfill" aria-label="Landfill (G)" aria-describedby="tool-help-landfill" data-tooltip="Landfill (G). Place a legacy landfill for waste capacity." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 20c2.5-6 5-9 8-9 2.2 0 3.3 2.2 5 2.2 2.4 0 3.6-3.2 5-3.2.9 0 1.5 1.1 2 2.2V20z"/><path d="M8 7l1.5-2M12 6V3.5M15.5 7.5l1.6-1.8"/></svg><kbd>G</kbd><span class="tool-label">Landfill</span></button>
             <span id="tool-help-landfill" class="sr-only">Place a legacy landfill for waste capacity.</span>
+            <button class="tool-tile" data-tool="heat-plant" data-group="utilities" data-testid="tool-heat-plant" aria-label="Heating plant (')" aria-describedby="tool-help-heat-plant" data-tooltip="Heating plant ('). $14,000. Sends heat through pipes along the streets in cold months, so that buildings need less power." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 20V11l5 3v-3l5 3V5h4v15z"/><path d="M19.5 9c-1.4-1.4 1.4-2.6 0-4M2 20h20"/></svg><kbd>'</kbd><span class="tool-label">Heating plant</span></button>
+            <span id="tool-help-heat-plant" class="sr-only">$14,000. Sends heat through pipes along the streets in cold months, so that buildings need less power.</span>
           </div>
           <span class="tool-group-label">Utilities</span>
         </div>
@@ -921,6 +1483,8 @@
             <span id="tool-help-service-hospital" class="sr-only">Big healthcare campus: 80 beds and three ambulances, once it hires its 40 staff.</span>
             <button class="tool-tile" data-tool="service-school" data-group="services" data-testid="tool-service-school" aria-label="Elementary school (7)" aria-describedby="tool-help-service-school" data-tooltip="Elementary school (7). Adds school seats for nearby children." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.5 9L12 4.5 21.5 9 12 13.5z"/><path d="M6.5 11v5c1.5 1.6 3.5 2.4 5.5 2.4s4-.8 5.5-2.4v-5"/><path d="M21.5 9v6"/></svg><kbd>7</kbd><span class="tool-label">Elementary school</span></button>
             <span id="tool-help-service-school" class="sr-only">Adds school seats for nearby children.</span>
+            <button class="tool-tile" data-tool="service-high-school" data-group="services" data-testid="tool-service-high-school" aria-label="High school ([)" aria-describedby="tool-help-service-high-school" data-tooltip="High school ([). $32,000. Teaches children from 14 to 17 years, so that more of them finish school." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 20V10h18v10"/><path d="M8 10V6l4-2.5L16 6v4"/><path d="M10.500 20v-4.500h3V20"/><path d="M6 13.500v2M18 13.500v2"/></svg><kbd>[</kbd><span class="tool-label">High school</span></button>
+            <span id="tool-help-service-high-school" class="sr-only">$32,000. Teaches children from 14 to 17 years, so that more of them finish school.</span>
             <button class="tool-tile" data-tool="service-landfill" data-group="services" data-testid="tool-service-landfill" aria-label="Waste depot (8)" aria-describedby="tool-help-service-landfill" data-tooltip="Waste depot (8). Sends trucks to collect waste." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 16V8h11v8"/><path d="M13 11h4.5l3 3v2H13"/><circle cx="6" cy="17.5" r="2"/><circle cx="16.5" cy="17.5" r="2"/><path d="M5 5.5h5"/></svg><kbd>8</kbd><span class="tool-label">Waste depot</span></button>
             <span id="tool-help-service-landfill" class="sr-only">Sends trucks to collect waste.</span>
             <button class="tool-tile" data-tool="service-recycling" data-group="services" data-testid="tool-service-recycling" aria-label="Recycling center (9)" aria-describedby="tool-help-service-recycling" data-tooltip="Recycling center (9). Diverts waste from the landfill." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7.5 9.5L10 5h4l2 3.5"/><path d="M14.5 7.3l2 1.2 1.2-2"/><path d="M18.5 12.5l2 3.6-2 3.4H14"/><path d="M15.6 21l-1.6-1.5 1.6-1.6"/><path d="M9.5 19.5H5.6l-2-3.5 2.2-4"/><path d="M3.8 13.3l2-1.3 1.3 2"/></svg><kbd>9</kbd><span class="tool-label">Recycling center</span></button>
@@ -931,8 +1495,12 @@
             <span id="tool-help-library" class="sr-only">$35,000. People nearby read there, and homes are better to live in.</span>
             <button class="tool-tile" data-tool="shelter" data-group="services" data-testid="tool-shelter" aria-label="Shelter (Z)" aria-describedby="tool-help-shelter" data-tooltip="Shelter (Z). $25,000. People who lost their home stay in the city while they have a bed." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 10.5L12 4l9 6.5"/><path d="M5 20v-7M19 20v-3.5H5M8 16.5V14h5.5c2.5 0 4 1 4 2.5"/></svg><kbd>Z</kbd><span class="tool-label">Shelter</span></button>
             <span id="tool-help-shelter" class="sr-only">$25,000. People who lost their home stay in the city while they have a bed.</span>
-            <button class="tool-tile" data-tool="childcare" data-group="services" data-testid="tool-childcare" aria-label="Childcare ([)" aria-describedby="tool-help-childcare" data-tooltip="Childcare ([). $30,000. Children have a place, so a parent can look for work." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="2.4"/><circle cx="16" cy="8" r="2.4"/><path d="M4.5 19c.4-3.2 2.2-5 3.5-5s3.1 1.8 3.5 5"/><path d="M12.5 19c.4-3.2 2.2-5 3.5-5s3.1 1.8 3.5 5"/></svg><kbd>[</kbd><span class="tool-label">Childcare</span></button>
+            <button class="tool-tile" data-tool="childcare" data-group="services" data-testid="tool-childcare" aria-label="Childcare (})" aria-describedby="tool-help-childcare" data-tooltip="Childcare (}). $30,000. Children have a place, so a parent can look for work." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="2.4"/><circle cx="16" cy="8" r="2.4"/><path d="M4.5 19c.4-3.2 2.2-5 3.5-5s3.1 1.8 3.5 5"/><path d="M12.5 19c.4-3.2 2.2-5 3.5-5s3.1 1.8 3.5 5"/></svg><kbd>}</kbd><span class="tool-label">Childcare</span></button>
             <span id="tool-help-childcare" class="sr-only">$30,000. Children have a place, so a parent can look for work.</span>
+            <button class="tool-tile" data-tool="cemetery" data-group="services" data-testid="tool-cemetery" aria-label="Cemetery (])" aria-describedby="tool-help-cemetery" data-tooltip="Cemetery (]). $18,000. Hearses fetch those who died, until its 600 graves are taken." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 20v-9a5 5 0 0 1 10 0v9M4 20h16M12 9.5v6M9.8 11.700h4.400"/></svg><kbd>]</kbd><span class="tool-label">Cemetery</span></button>
+            <span id="tool-help-cemetery" class="sr-only">$18,000. Hearses fetch those who died, until its 600 graves are taken.</span>
+            <button class="tool-tile" data-tool="crematorium" data-group="services" data-testid="tool-crematorium" aria-label="Crematorium (\)" aria-describedby="tool-help-crematorium" data-tooltip="Crematorium (\). $48,000. Has more hearses than a cemetery and never fills up." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20V11l7-4.500V20M11 10h9v10M3 20h18M16 10V4.500h2V10M6.500 14.500h2M14 14.500h3"/></svg><kbd>\</kbd><span class="tool-label">Crematorium</span></button>
+            <span id="tool-help-crematorium" class="sr-only">$48,000. Has more hearses than a cemetery and never fills up.</span>
           </div>
           <span class="tool-group-label">Services</span>
         </div>
@@ -973,8 +1541,8 @@
         </div>
         <div class="tool-group" data-group="demolish">
           <div class="tool-group-tiles">
-            <button class="tool-tile" data-tool="bulldoze" data-group="demolish" data-testid="tool-bulldoze" aria-label="Bulldoze (B)" aria-describedby="tool-help-bulldoze" data-tooltip="Bulldoze (B). Click to clear a road, zone, building, park, hotel, stadium, college, library, shelter or childcare." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 15h9v-5H7l-2 3"/><path d="M12 12h3l5-5.5"/><path d="M17.5 4.5l4 3.5-2.5 2.6"/><rect x="2.5" y="15.5" width="11" height="4.5" rx="2.25"/></svg><kbd>B</kbd><span class="tool-label">Bulldoze</span></button>
-            <span id="tool-help-bulldoze" class="sr-only">Click to clear a road, zone, building, park, hotel, stadium, college, library, shelter or childcare.</span>
+            <button class="tool-tile" data-tool="bulldoze" data-group="demolish" data-testid="tool-bulldoze" aria-label="Bulldoze (B)" aria-describedby="tool-help-bulldoze" data-tooltip="Bulldoze (B). Click to clear a road, zone, building, transit stop, park, hotel, stadium, college, library, shelter, childcare, cemetery or heating plant. Owners of private buildings get money." aria-pressed="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 15h9v-5H7l-2 3"/><path d="M12 12h3l5-5.5"/><path d="M17.5 4.5l4 3.5-2.5 2.6"/><rect x="2.5" y="15.5" width="11" height="4.5" rx="2.25"/></svg><kbd>B</kbd><span class="tool-label">Bulldoze</span></button>
+            <span id="tool-help-bulldoze" class="sr-only">Click to clear a road, zone, building, transit stop, park, hotel, stadium, college, library, shelter, childcare, cemetery or heating plant. Owners of private buildings get money.</span>
           </div>
           <span class="tool-group-label">Clear</span>
         </div>
@@ -1012,6 +1580,15 @@
     <h2 id="keys-title">Keys</h2>
     <button type="button" data-do="close-keys" data-testid="close-keys">Close</button>
   </header>
+  <details class="binding-editor">
+    <summary>Change keyboard shortcuts</summary>
+    <p>Choose an action and a shortcut. Free an occupied key by changing its current action first. Tab, Enter, Esc, Shift + arrows and system shortcuts stay fixed.</p>
+    <label for="binding-action">Action</label> <select id="binding-action"></select>
+    <label for="binding-key">Shortcut</label> <select id="binding-key"></select>
+    <button type="button" data-do="apply-binding">Apply shortcut</button>
+    <button type="button" data-do="reset-bindings">Restore all defaults</button>
+    <p id="binding-result" role="status" aria-live="polite"></p>
+  </details>
   <div class="key-list" data-keys data-testid="key-list" tabindex="0" role="region" aria-labelledby="keys-title"></div>
 </dialog>
 <dialog id="city-menu" aria-labelledby="menu-title">
@@ -1044,9 +1621,22 @@
     <summary data-slots-count data-testid="slots">Saved cities</summary>
     <div class="city-files">
       <button type="button" data-action="download-city">Download this city</button>
+      <button type="button" data-action="download-recording">Download a recording</button>
       <button type="button" data-action="choose-city-file">Open a city file</button>
       <input id="city-file" type="file" accept=".json,.gz,application/json,application/gzip" aria-label="City file" hidden>
     </div>
+    <fieldset>
+      <legend>Before loading or upgrading</legend>
+      <p>Download what the Save button kept in this browser, without opening the city. Manual slots and the five-minute autosave have their own download buttons below.</p>
+      <label for="quicksave-copy">Quicksave copy</label>
+      <select id="quicksave-copy">
+        <option value="first">First stored copy in load order</option>
+        <option value="compressed">Compressed slot</option>
+        <option value="plain">Plain slot</option>
+        <option value="legacy">Legacy slot</option>
+      </select>
+      <button type="button" data-action="backup-quicksave">Back up stored quicksave</button>
+    </fieldset>
     <div data-file-question></div>
     <p data-slots-note role="status"></p>
     <ul data-slots></ul>

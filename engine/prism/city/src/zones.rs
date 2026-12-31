@@ -7,7 +7,7 @@ use prism_world::world::World;
 use crate::roads::Roads;
 
 /// Codes are shared with `scripts/prism/`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 #[repr(u8)]
 pub enum ZoneKind {
@@ -26,12 +26,6 @@ impl ZoneKind {
         }
     }
 
-    pub fn from_name(name: &str) -> Option<Self> {
-        [Self::Residential, Self::Commercial, Self::Industrial]
-            .into_iter()
-            .find(|kind| kind.name() == name)
-    }
-
     /// The value for buildings of this zone.
     pub fn pick(self, values: &ByZone) -> f64 {
         match self {
@@ -41,7 +35,6 @@ impl ZoneKind {
         }
     }
 
-    /// Also the zoning district of parcels made from such cells.
     pub fn name(self) -> &'static str {
         match self {
             Self::Residential => "residential",
@@ -71,14 +64,76 @@ impl From<ZoneKind> for SavedZoneKind {
     }
 }
 
-/// A saved zone on a road or where nothing can be built.
+/// What the city lets people build on a cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Zoning {
+    /// Homes of up to two stories.
+    Residential,
+    /// Homes of up to eight.
+    Apartments,
+    Commercial,
+    /// Homes above shops and offices.
+    Mixed,
+    Industrial,
+}
+
+impl Zoning {
+    const ALL: [Self; 5] = [
+        Self::Residential,
+        Self::Apartments,
+        Self::Commercial,
+        Self::Mixed,
+        Self::Industrial,
+    ];
+
+    /// Who can use it.
+    pub fn kind(self) -> ZoneKind {
+        match self {
+            Self::Residential | Self::Apartments => ZoneKind::Residential,
+            Self::Commercial | Self::Mixed => ZoneKind::Commercial,
+            Self::Industrial => ZoneKind::Industrial,
+        }
+    }
+
+    /// Whether the city wants more homes there than usual: apartments, or homes above shops.
+    pub fn is_dense(self) -> bool {
+        matches!(self, Self::Apartments | Self::Mixed)
+    }
+
+    /// The zoning district of parcels made from such cells.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Apartments => "R5",
+            Self::Mixed => "MU4",
+            _ => self.kind().name(),
+        }
+    }
+
+    /// The one with this name.
+    pub fn of_parcels(district: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|it| it.name() == district)
+    }
+}
+
+impl From<ZoneKind> for Zoning {
+    fn from(kind: ZoneKind) -> Self {
+        match kind {
+            ZoneKind::Residential => Self::Residential,
+            ZoneKind::Commercial => Self::Commercial,
+            ZoneKind::Industrial => Self::Industrial,
+        }
+    }
+}
+
+/// A saved zone on a road, where nothing can be built, or that cannot be dense.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MisplacedZone;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Zones {
     /// One per map cell.
-    cells: Vec<Option<ZoneKind>>,
+    cells: Vec<Option<Zoning>>,
 }
 
 impl Zones {
@@ -96,23 +151,28 @@ impl Zones {
                 .buildable_cell(zone.x, zone.y)
                 .filter(|&cell| roads.cells()[cell].is_none())
                 .ok_or(MisplacedZone)?;
-            zones.cells[cell] = Some(zone.zone.into());
+            zones.cells[cell] = Some(match (zone.zone, zone.is_dense) {
+                (SavedZoneKind::Residential, true) => Zoning::Apartments,
+                (SavedZoneKind::Commercial, true) => Zoning::Mixed,
+                (kind, false) => ZoneKind::from(kind).into(),
+                (SavedZoneKind::Industrial, true) => return Err(MisplacedZone),
+            });
         }
         Ok(zones)
     }
 
     /// Whether the cell can be zoned is for the caller to check.
-    pub fn paint(&mut self, cell: usize, kind: ZoneKind) {
-        self.cells[cell] = Some(kind);
+    pub fn paint(&mut self, cell: usize, zoning: Zoning) {
+        self.cells[cell] = Some(zoning);
     }
 
     /// Takes away the zone at a cell of the map, and says what it was.
-    pub fn clear(&mut self, cell: usize) -> Option<ZoneKind> {
+    pub fn clear(&mut self, cell: usize) -> Option<Zoning> {
         self.cells[cell].take()
     }
 
     /// The zone at each map cell, row by row.
-    pub fn cells(&self) -> &[Option<ZoneKind>] {
+    pub fn cells(&self) -> &[Option<Zoning>] {
         &self.cells
     }
 

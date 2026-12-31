@@ -4,15 +4,18 @@ use prism_domain::compat::city_save::ByZone;
 use prism_domain::economy::Employment;
 use prism_world::js_math::{clamp, clamp01};
 
+use crate::economy::firms::JobGaps;
+
 pub struct DemandInput<'a> {
     pub population: f64,
     /// Residents for whom there are homes that they can afford.
     pub affordable_room: f64,
     pub employment: &'a Employment,
-    /// Shares of the power, water and waste collection that buildings need.
-    pub power: f64,
-    pub water: f64,
-    pub waste: f64,
+    /// Jobs that shops, offices and factories lack.
+    pub gaps: JobGaps,
+    /// Shares of the power, water and waste collection that buildings of each kind need and
+    /// get, on average.
+    pub supplies: ByZone,
     pub tax_rates: &'a ByZone,
     pub person_accessibility: f64,
     /// How good services are for homes and for shops.
@@ -36,7 +39,7 @@ pub fn demand(input: &DemandInput) -> ByZone {
     let employed = input.employment.employed as f64;
     let jobs = input.employment.total_jobs as f64;
 
-    let supplies = clamp01((input.power + input.water + input.waste) / 3.0) * 2.0 - 1.0;
+    let supplies = |share: f64| clamp01(share) * 2.0 - 1.0;
     let home_shortage = if affordable_room <= 0.0 {
         1.0
     } else {
@@ -51,30 +54,26 @@ pub fn demand(input: &DemandInput) -> ByZone {
             clamp((jobs - workforce) / f64::max(4.0, workforce), -1.0, 1.0),
         )
     };
-    let shop_shortage = (population * 0.45 - jobs * 0.25) / f64::max(4.0, population);
-    let shop_shortage = clamp(shop_shortage, -1.0, 1.0);
     let homes_quality = clamp01(input.homes_quality);
     let shops_quality = clamp01(input.shops_quality);
     let homes_bonus = clamp((homes_quality - 0.7) * 0.5, -0.25, 0.15);
     let shops_bonus = clamp((shops_quality - 0.7) * 0.35, -0.2, 0.1);
-    let has_few_jobs = jobs < f64::max(6.0, population * 0.35);
-    let first_industry = if has_few_jobs { 0.8 } else { -0.1 };
     let access = clamp01(input.person_accessibility) * 2.0 - 1.0;
 
     let residential = 0.3 * home_shortage
         + 0.25 * employment
-        + 0.2 * supplies
+        + 0.2 * supplies(input.supplies.residential)
         + 0.15 * tax_signal(input.tax_rates.residential)
         + 0.1 * access
         + homes_bonus;
-    let commercial = 0.35 * shop_shortage
-        + 0.2 * supplies
+    let commercial = 0.35 * input.gaps.commercial
+        + 0.2 * supplies(input.supplies.commercial)
         + 0.15 * tax_signal(input.tax_rates.commercial)
         + 0.15 * employment
         + 0.15 * (input.person_accessibility * 2.0 - 1.0)
         + shops_bonus;
-    let industrial = 0.35 * first_industry
-        + 0.2 * supplies
+    let industrial = 0.35 * input.gaps.industrial
+        + 0.2 * supplies(input.supplies.industrial)
         + 0.15 * tax_signal(input.tax_rates.industrial)
         + 0.15 * spare_jobs
         + 0.15 * employment;
@@ -103,9 +102,15 @@ mod tests {
             population: 0.0,
             affordable_room: 0.0,
             employment: &employment,
-            power: 1.0,
-            water: 1.0,
-            waste: 1.0,
+            gaps: JobGaps {
+                commercial: 1.0,
+                industrial: 1.0,
+            },
+            supplies: ByZone {
+                residential: 1.0,
+                commercial: 1.0,
+                industrial: 1.0,
+            },
             tax_rates: &ByZone {
                 residential: 0.18,
                 commercial: 0.18,
@@ -117,7 +122,17 @@ mod tests {
         };
         let wanted = demand(&new);
         assert_eq!(wanted.residential, 0.3 + 0.25 * 0.5 + 0.2);
-        assert_eq!(wanted.commercial, 0.2 + 0.15 * 0.5);
-        assert!(wanted.industrial > wanted.commercial);
+        assert_eq!(wanted.commercial, 0.35 + 0.2 + 0.15 * 0.5);
+        assert!(wanted.industrial >= wanted.commercial);
+        // Enough shops and too many factories.
+        let there = demand(&DemandInput {
+            gaps: JobGaps {
+                commercial: 0.0,
+                industrial: -1.0,
+            },
+            ..new
+        });
+        assert!((wanted.commercial - there.commercial - 0.35).abs() < 1e-12);
+        assert!((wanted.industrial - there.industrial - 0.7).abs() < 1e-12);
     }
 }

@@ -1,6 +1,6 @@
 //! Water supply. Water is counted in whole units, and none appears or gets lost.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
 use prism_world::hydrology::Hydrology;
 use prism_world::js_math::round;
@@ -9,7 +9,11 @@ use prism_world::world::World;
 use serde::Serialize;
 
 use crate::droughts::yield_left;
+use crate::flow::Flow;
+use crate::lines::{Feed, LastFlow, Load};
 use crate::road_groups::{RoadGroups, largest};
+use crate::roads::Roads;
+use crate::soil::Soil;
 use crate::utilities::{Consumer, Utilities, UtilityKind, WATER_CAPACITY, WATER_STORAGE, by_name};
 
 /// How far a plant can reach for water, in cells.
@@ -44,6 +48,10 @@ pub struct Sources<'a> {
     world: &'a World,
     /// From 0 for a usual year to 1 for the worst drought.
     dryness: f64,
+    /// What deep wells add to each plant, in units.
+    wells: u64,
+    /// Where sewage soaked into the ground. `None` if that does not count.
+    soil: Option<&'a Soil>,
     has_channel: Vec<bool>,
 }
 
@@ -52,8 +60,30 @@ impl<'a> Sources<'a> {
         Self {
             world,
             dryness,
+            wells: 0,
+            soil: None,
             has_channel: channel_cells(world.hydrology()),
         }
+    }
+
+    /// The same, with so many units from deep wells at each plant.
+    #[must_use]
+    pub fn with_wells(self, wells: u64) -> Self {
+        Self { wells, ..self }
+    }
+
+    /// The same, where dirty ground and water take longer to clean.
+    #[must_use]
+    pub fn with_soil(self, soil: &'a Soil) -> Self {
+        Self {
+            soil: Some(soil),
+            ..self
+        }
+    }
+
+    /// The share of the water from a cell that plants can clean.
+    fn clean(&self, cell: usize) -> f64 {
+        self.soil.map_or(1.0, |soil| soil.clean(cell))
     }
 
     /// The best intake near a cell. Lakes and rivers come before channels, then
@@ -107,8 +137,9 @@ impl<'a> Sources<'a> {
             kind,
             cell: source,
             lift_meters,
-            source_yield_units: round(yielded.min(rated) * yield_left(Some(kind), self.dryness))
-                as u64,
+            source_yield_units: round(
+                yielded.min(rated) * yield_left(Some(kind), self.dryness) * self.clean(source),
+            ) as u64,
             pump_limit_units: (rated * strength.clamp(0.0, 1.0)).floor() as u64,
         })
     }
@@ -140,6 +171,9 @@ pub struct WaterPass {
     pub alternate_delivered_units: u64,
     pub unserved_units: u64,
     pub spilled_units: u64,
+    /// How full the pipes are, from 0 to 1, by cell. Only where something flows.
+    #[serde(skip)]
+    pub pipes: Vec<(usize, f64)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -151,6 +185,9 @@ pub struct BuildingWater {
     /// The part from a group of roads that is not its main one.
     pub alternate_delivered_units: u64,
     pub ratio: f64,
+    /// Whether it gets less because a pipe on the way is full.
+    #[serde(skip)]
+    pub is_cut: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -161,6 +198,8 @@ pub struct PlantWater {
     pub connected: bool,
     pub intake: Option<Intake>,
     pub production_units: u64,
+    /// The part of it from deep wells.
+    pub well_units: u64,
     pub delivered_units: u64,
     pub alternate_delivered_units: u64,
     pub spilled_units: u64,
@@ -170,6 +209,13 @@ pub struct PlantWater {
     pub zone_delivered_units: u64,
 }
 
+impl PlantWater {
+    /// What it took from its lake or river, or made without one.
+    pub fn intake_units(&self) -> u64 {
+        self.production_units - self.well_units
+    }
+}
+
 /// A building beside roads, and its share of the water so far.
 struct Customer {
     main: usize,
@@ -177,15 +223,17 @@ struct Customer {
     demand: u64,
     delivered: u64,
     backup: u64,
+    is_cut: bool,
 }
 
 /// What plants produce and hold and what buildings get in one pass. Storage only
 /// changes when the caller commits it.
 pub fn plan(
     utilities: &Utilities,
-    groups: &RoadGroups,
+    (roads, groups): (&Roads, &RoadGroups),
     sources: &Sources,
     consumers: &[Consumer],
+    last: &mut LastFlow,
 ) -> WaterPass {
     let consumers = by_name(consumers, sources.world.terrain().grid.width);
     let plants = utilities.of_kind(UtilityKind::Water);
@@ -194,25 +242,26 @@ pub fn plan(
     let mut available = vec![0; groups.count()];
     // Plants at the same source share what it yields.
     let mut left_at_source = BTreeMap::new();
-    let well = round(WATER_CAPACITY as f64 * yield_left(None, sources.dryness)) as u64;
+    let well = WATER_CAPACITY as f64 * yield_left(None, sources.dryness);
     let mut rows = Vec::with_capacity(plants.len());
     for plant in &plants {
         let group = groups.beside(plant.cell).first().copied();
         let intake = sources.best_near(plant.cell);
-        let mut made = 0;
+        let (mut made, mut wells) = (0, 0);
+        let clean = sources.clean(plant.cell);
         if let Some(group) = group {
-            made = if plant.health.is_broken() {
-                0
-            } else {
-                intake.map_or(well, |intake| {
-                    let left = left_at_source
-                        .entry(intake.cell)
-                        .or_insert(intake.source_yield_units);
-                    let made = intake.pump_limit_units.min(*left);
-                    *left -= made;
-                    made
-                })
-            };
+            if !plant.health.is_broken() {
+                wells = round(sources.wells as f64 * clean) as u64;
+                made = wells
+                    + intake.map_or(round(well * clean) as u64, |intake| {
+                        let left = left_at_source
+                            .entry(intake.cell)
+                            .or_insert(intake.source_yield_units);
+                        let made = intake.pump_limit_units.min(*left);
+                        *left -= made;
+                        made
+                    });
+            }
             production[group] += made;
             available[group] += plant.stored_water + made;
         }
@@ -221,6 +270,7 @@ pub fn plan(
             connected: group.is_some(),
             intake,
             production_units: made,
+            well_units: wells,
             storage_units: plant.stored_water,
             ..PlantWater::default()
         };
@@ -239,6 +289,7 @@ pub fn plan(
                 demand: consumer.water_demand,
                 delivered: 0,
                 backup: 0,
+                is_cut: false,
             })
         })
         .collect();
@@ -258,6 +309,37 @@ pub fn plan(
         for (customer, units) in own.iter_mut().zip(apportion(&demands, delivered[group])) {
             customer.delivered = units;
         }
+    }
+    let feeds: Vec<_> = plants
+        .iter()
+        .zip(&rows)
+        .filter_map(|(plant, (group, row))| {
+            Some(Feed {
+                cell: plant.cell,
+                group: (*group)?,
+                units: (row.storage_units + row.production_units) as f64,
+            })
+        })
+        .collect();
+    let loads: Vec<_> = consumers
+        .iter()
+        .zip(&customers)
+        .map(|(consumer, customer)| Load {
+            cell: consumer.cell,
+            group: customer.as_ref().map(|it| it.main),
+            units: customer.as_ref().map_or(0.0, |it| it.delivered as f64),
+            rank: 0,
+        })
+        .collect();
+    let carried = last.carry((roads, groups), feeds, &loads);
+    for (customer, share) in customers.iter_mut().zip(carried.shares) {
+        let Some(customer) = customer else { continue };
+        let arrived = round(customer.delivered as f64 * share) as u64;
+        let kept = customer.delivered - arrived;
+        customer.is_cut = kept > 0;
+        customer.delivered = arrived;
+        delivered[customer.main] -= kept;
+        available[customer.main] += kept;
     }
     let mut backup = send_backup(&mut customers, &available);
 
@@ -290,11 +372,13 @@ pub fn plan(
                 demand_units,
                 delivered_units,
                 alternate_delivered_units: backup,
-                ratio: match customer {
+                ratio: match &customer {
                     None => 0.0,
                     Some(_) if demand_units == 0 => 1.0,
                     Some(_) => delivered_units as f64 / demand_units as f64,
                 },
+                is_cut: customer.as_ref().is_some_and(|it| it.is_cut)
+                    && delivered_units < demand_units,
             }
         })
         .collect();
@@ -307,6 +391,7 @@ pub fn plan(
         alternate_delivered_units: buildings.iter().map(|b| b.alternate_delivered_units).sum(),
         unserved_units: demand_units - delivered_units,
         spilled_units: facilities.iter().map(|row| row.spilled_units).sum(),
+        pipes: carried.used,
         buildings,
         facilities,
     }
@@ -387,109 +472,14 @@ fn send_backup(customers: &mut [Option<Customer>], spare: &[u64]) -> Vec<u64> {
     sent
 }
 
-/// The largest flow through pipes, by Dinic's algorithm. Many ways of sending it
-/// can be equally good, so nodes and pipes must be added in the game's order.
-#[derive(Default)]
-struct Flow {
-    /// The pipes at each node, both ways.
-    nodes: Vec<Vec<usize>>,
-    /// A pipe and the same one backwards are next to each other.
-    pipes: Vec<Pipe>,
-}
-
-struct Pipe {
-    to: usize,
-    room: u64,
-}
-
-impl Flow {
-    fn add_node(&mut self) -> usize {
-        self.nodes.push(Vec::new());
-        self.nodes.len() - 1
-    }
-
-    fn connect(&mut self, from: usize, to: usize, units: u64) -> usize {
-        let pipe = self.pipes.len();
-        self.pipes.push(Pipe { to, room: units });
-        self.pipes.push(Pipe { to: from, room: 0 });
-        self.nodes[from].push(pipe);
-        self.nodes[to].push(pipe + 1);
-        pipe
-    }
-
-    /// What goes through a pipe once filled.
-    fn used(&self, pipe: usize) -> u64 {
-        self.pipes[pipe + 1].room
-    }
-
-    fn fill(&mut self, source: usize, sink: usize) {
-        loop {
-            let levels = self.levels(source);
-            if levels[sink].is_none() {
-                return;
-            }
-            let mut next = vec![0; self.nodes.len()];
-            while let Some(path) = self.find_path(source, sink, &levels, &mut next) {
-                let rooms = path.iter().map(|&pipe| self.pipes[pipe].room);
-                let units = rooms.min().unwrap_or(0);
-                for pipe in path {
-                    self.pipes[pipe].room -= units;
-                    self.pipes[pipe ^ 1].room += units;
-                }
-            }
-        }
-    }
-
-    /// The fewest pipes with room from the source to each node.
-    fn levels(&self, source: usize) -> Vec<Option<usize>> {
-        let mut levels = vec![None; self.nodes.len()];
-        levels[source] = Some(0);
-        let mut waiting = VecDeque::from([(source, 0)]);
-        while let Some((node, level)) = waiting.pop_front() {
-            for &pipe in &self.nodes[node] {
-                let Pipe { to, room } = self.pipes[pipe];
-                if room > 0 && levels[to].is_none() {
-                    levels[to] = Some(level + 1);
-                    waiting.push_back((to, level + 1));
-                }
-            }
-        }
-        levels
-    }
-
-    /// The pipes of a shortest path with room. `next` remembers which pipes of
-    /// each node lead nowhere.
-    fn find_path(
-        &self,
-        source: usize,
-        sink: usize,
-        levels: &[Option<usize>],
-        next: &mut [usize],
-    ) -> Option<Vec<usize>> {
-        let mut path: Vec<usize> = Vec::new();
-        let mut node = source;
-        while node != sink {
-            if let Some(&pipe) = self.nodes[node].get(next[node]) {
-                let Pipe { to, room } = self.pipes[pipe];
-                let is_onward = levels[node].is_some_and(|level| levels[to] == Some(level + 1));
-                if room > 0 && is_onward {
-                    path.push(pipe);
-                    node = to;
-                    continue;
-                }
-            } else {
-                let last = path.pop()?;
-                node = self.pipes[last ^ 1].to;
-            }
-            next[node] += 1;
-        }
-        Some(path)
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use prism_domain::compat::city_save::SavedUtilities;
+    use prism_world::drainage::Grid;
+
     use super::*;
+    use crate::roads::RoadKind;
+    use crate::utilities::User;
 
     #[test]
     fn units_left_after_rounding_go_to_the_largest_remainders() {
@@ -509,10 +499,135 @@ mod tests {
                 demand: 10,
                 delivered: 0,
                 backup: 0,
+                is_cut: false,
             })
         };
         let mut customers = [customer(&[0, 1]), customer(&[0])];
         assert_eq!(send_backup(&mut customers, &[10, 10, 0]), [10, 10, 0]);
         assert!(customers.iter().flatten().all(|c| c.backup == 10));
+    }
+
+    /// What `count` buildings get that need 50 units each, along a street with plants at its
+    /// west end that have so much in store.
+    fn along(
+        kind: RoadKind,
+        plants: usize,
+        count: usize,
+    ) -> (WaterPass, crate::sewage::SewagePass) {
+        let world = crate::city::City::starter().ok().unwrap().world;
+        let grid = world.terrain().grid;
+        let Grid { width, height } = grid;
+        let row = height / 2;
+        let cells = (0..grid.len()).map(|at| (at / width == row).then_some(kind));
+        let roads = Roads::from_cells(cells.collect());
+        let groups = RoadGroups::build(&roads, grid);
+        let saved = SavedUtilities {
+            facilities: vec![],
+            next_id: 1,
+            isolated_plants: vec![],
+            stored_water: None,
+            queued_sewage: None,
+            condition: vec![],
+        };
+        let mut utilities = Utilities::load(saved, &grid, 1).unwrap();
+        for at in 0..plants {
+            utilities.add(UtilityKind::Water, (row + 1) * width + at);
+        }
+        for plant in utilities.of_kind_mut(UtilityKind::Water) {
+            plant.stored_water = WATER_STORAGE;
+        }
+        let consumers: Vec<_> = (0..count)
+            .map(|at| Consumer {
+                cell: (row - 1) * width + 6 + at,
+                user: User::Building(crate::definitions::Definitions::stock().buildings()[0]),
+                power_demand: 0.0,
+                heat_demand: 0.0,
+                water_demand: 50,
+            })
+            .collect();
+        let streets = (&roads, &groups);
+        let last = &mut LastFlow::default();
+        let sources = Sources::of(&world, 0.0);
+        let water = plan(&utilities, streets, &sources, &consumers, last);
+        let sewage = crate::sewage::plan(&utilities, streets, &consumers, &water, width, last);
+        (water, sewage)
+    }
+
+    #[test]
+    fn pipes_carry_only_so_much_and_keep_the_rest_in_the_tanks() {
+        // Four plants hold twice as much as these need.
+        let (water, _) = along(RoadKind::Local, 4, 10);
+        assert_eq!(water.delivered_units, 300);
+        assert_eq!(water.unserved_units, 200);
+        let cut: Vec<_> = water.buildings.iter().filter(|it| it.is_cut).collect();
+        assert_eq!(
+            cut.iter()
+                .map(|it| it.demand_units - it.delivered_units)
+                .sum::<u64>(),
+            200
+        );
+        assert!(water.pipes.iter().any(|it| it.1 >= 1.0));
+        let held: u64 = water
+            .facilities
+            .iter()
+            .map(|it| it.storage_units + it.spilled_units)
+            .sum();
+        assert_eq!(held + 300, water.production_units + 4 * WATER_STORAGE);
+
+        let (water, _) = along(RoadKind::Collector, 4, 10);
+        assert_eq!(water.delivered_units, 500);
+        assert!(
+            water
+                .buildings
+                .iter()
+                .all(|it| !it.is_cut && it.ratio == 1.0)
+        );
+    }
+
+    #[test]
+    fn sewage_that_does_not_fit_stays_where_it_is() {
+        // Water comes with 4 plants through wide pipes, and sewers are as wide.
+        let (water, sewage) = along(RoadKind::Local, 4, 6);
+        assert_eq!(water.delivered_units, 300);
+        assert_eq!(sewage.inflow_units, 240);
+        assert_eq!(sewage.uncollected_units, 0);
+        for pass in [
+            along(RoadKind::Local, 4, 10).1,
+            along(RoadKind::Arterial, 4, 10).1,
+            sewage,
+        ] {
+            let of = |it: fn(&crate::sewage::BuildingSewage) -> u64| -> u64 {
+                pass.buildings.iter().map(it).sum()
+            };
+            assert_eq!(of(|it| it.collected_units), pass.collected_units);
+            assert_eq!(of(|it| it.inflow_units), pass.inflow_units);
+            assert_eq!(
+                pass.uncollected_units,
+                pass.inflow_units - pass.collected_units
+            );
+        }
+    }
+
+    #[test]
+    fn dirty_ground_makes_less_water() {
+        let city = crate::city::City::living().ok().unwrap();
+        // One dirty lake is no trouble if there is a clean one nearby.
+        let mut soil = Soil::default();
+        for cell in 0..city.world.terrain().grid.len() {
+            soil.soak(cell, 10_000);
+        }
+        let groups = RoadGroups::build(city.roads(), city.world.terrain().grid);
+        let made = |soil: &Soil| {
+            let sources = Sources::of(&city.world, 0.0).with_soil(soil);
+            plan(
+                city.utilities(),
+                (city.roads(), &groups),
+                &sources,
+                &[],
+                &mut LastFlow::default(),
+            )
+            .production_units
+        };
+        assert!(made(&soil) < made(&Soil::default()) / 2);
     }
 }

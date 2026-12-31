@@ -1,0 +1,68 @@
+{
+  "format": 1,
+  "id": "garden_city",
+  "name": "Garden city",
+  "version": "1.0",
+  "buildings": [
+    {
+      "id": "garden_city_terrace",
+      "name": "Garden terrace",
+      "zone": "residential",
+      "intensity": "medium",
+      "residentCapacity": 24,
+      "jobCapacity": 0,
+      "uses": [{ "use": "residential", "share": 1 }],
+      "stories": { "least": 2, "usual": 3, "most": 4 },
+      "constructionTicks": 60,
+      "baseConstructionCost": 60000,
+      "softCostRatio": 0.12,
+      "complexityFactor": 1,
+      "baseRent": 560,
+      "operatingExpenseRatio": 0.26,
+      "baseVacancy": 0.07,
+      "baseCapRate": 0.06,
+      "riskWeight": 0.3,
+      "taxBase": 260,
+      "powerDemand": 9,
+      "waterDemand": 12,
+      "garbageGeneration": 4,
+      "minimumAccess": 0.3,
+      "minimumUtilityRatio": 0.5,
+      "minimumServiceQuality": 0.3,
+      "efficiencyRatio": 0.86,
+      "conversionSuitability": 0.7
+    }
+  ],
+  "goods": [{ "id": "garden_city_flowers", "name": "Flowers", "price": 18 }],
+  "trades": [
+    {
+      "id": "garden_city_nursery",
+      "name": "Flower nursery",
+      "kind": "light_manufacturing",
+      "jobs": 12,
+      "productivity": 1,
+      "storage": 80,
+      "stock": { "industrial_inputs": 30, "garden_city_flowers": 15 },
+      "uses": { "good": "industrial_inputs", "units": 2 },
+      "makes": { "good": "garden_city_flowers", "units": 2 }
+    },
+    {
+      "id": "garden_city_florist",
+      "name": "Florist",
+      "kind": "retail_local",
+      "jobs": 6,
+      "productivity": 1,
+      "storage": 40,
+      "stock": { "garden_city_flowers": 20 },
+      "uses": { "good": "garden_city_flowers", "units": 2 }
+    }
+  ],
+  "policies": [
+    {
+      "id": "garden_city_village",
+      "name": "Garden village",
+      "about": "Low houses, quiet streets and better services.",
+      "rules": { "isCalm": true, "limit": "small", "funding": 25 }
+    }
+  ]
+}

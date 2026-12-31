@@ -6,6 +6,7 @@ use prism_domain::households::{Band, HouseholdKind};
 use prism_world::js_math::clamp01;
 
 use crate::elections::{HOMELESS_TURNOUT, turnout};
+use crate::opponents::{PULL, Topics};
 use crate::referendums::{NEED, Question, burden};
 use crate::taxes::HIGHEST_RATE;
 
@@ -161,21 +162,23 @@ impl Opinion {
 /// What people vote on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Ballot {
-    /// The mayor, who may campaign about something.
-    Mayor(Option<Concern>),
+    /// The mayor, with what the campaigns are about.
+    Mayor(Topics),
     Question(Question),
 }
 
 impl Default for Ballot {
     fn default() -> Self {
-        Self::Mayor(None)
+        Self::Mayor(Topics::default())
     }
 }
 
 /// Adds up what people think.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Tally {
     ballot: Ballot,
+    /// How much more people care about each concern, as they read about it.
+    salience: [f64; 10],
     /// The share of voters whom petitions won, or lost if it is below 0.
     swing: f64,
     pub adults: f64,
@@ -186,11 +189,28 @@ pub(crate) struct Tally {
     satisfied: [f64; 10],
 }
 
+impl Default for Tally {
+    fn default() -> Self {
+        Self {
+            ballot: Ballot::default(),
+            salience: [1.0; 10],
+            swing: 0.0,
+            adults: 0.0,
+            approving: 0.0,
+            votes_for: 0.0,
+            votes_against: 0.0,
+            importance: [0.0; 10],
+            satisfied: [0.0; 10],
+        }
+    }
+}
+
 impl Tally {
-    /// Of people who vote on something, and remember petitions.
-    pub fn during(ballot: Ballot, swing: f64) -> Self {
+    /// Of people who vote on something, remember petitions and read newspapers.
+    pub fn during(ballot: Ballot, swing: f64, salience: [f64; 10]) -> Self {
         Self {
             ballot,
+            salience,
             swing,
             ..Self::default()
         }
@@ -198,9 +218,11 @@ impl Tally {
 
     /// The share of people who vote for the mayor or say yes, if they would approve with this share.
     fn support(&self, weights: &[f64; 10], known: &Satisfaction, approves: f64) -> f64 {
-        let topic = match self.ballot {
-            Ballot::Mayor(None) => return clamp01(approves + self.swing),
-            Ballot::Mayor(Some(topic)) => topic,
+        let topics = match self.ballot {
+            Ballot::Mayor(topics) if topics == Topics::default() => {
+                return clamp01(approves + self.swing);
+            }
+            Ballot::Mayor(topics) => topics,
             Ballot::Question(question) => {
                 let gain = NEED * unmet_need(weights, known) - burden(question);
                 return clamp01(approves + gain + self.swing);
@@ -209,11 +231,13 @@ impl Tally {
         let (mut all, mut satisfied) = (0.0, 0.0);
         for (concern, (weight, it)) in CONCERNS.iter().zip(weights.iter().zip(known)) {
             if let Some(it) = it {
-                let weight = if *concern == topic {
-                    weight * CAMPAIGN
-                } else {
-                    *weight
-                };
+                let mut weight = *weight;
+                if topics.mayor == Some(*concern) {
+                    weight *= CAMPAIGN;
+                }
+                if topics.opponent == Some(*concern) {
+                    weight *= PULL;
+                }
                 all += weight;
                 satisfied += weight * clamp01(*it);
             }
@@ -223,7 +247,10 @@ impl Tally {
 
     /// Adds people of one kind in one place.
     pub fn add(&mut self, adults: f64, who: (Band, HouseholdKind), satisfaction: &Satisfaction) {
-        let weights = weights(who.0, who.1);
+        let mut weights = weights(who.0, who.1);
+        for (weight, more) in weights.iter_mut().zip(self.salience) {
+            *weight *= more;
+        }
         let known = || {
             let all = weights.iter().zip(satisfaction).enumerate();
             all.filter_map(|(at, (&weight, it))| Some((at, weight, clamp01((*it)?))))
@@ -464,7 +491,14 @@ mod tests {
         mixed[Concern::Taxes as usize] = Some(0.0);
         mixed[Concern::Waste as usize] = None;
         let share = |topic| {
-            let mut tally = Tally::during(Ballot::Mayor(topic), 0.0);
+            let mut tally = Tally::during(
+                Ballot::Mayor(Topics {
+                    mayor: topic,
+                    opponent: None,
+                }),
+                0.0,
+                [1.0; 10],
+            );
             tally.add(10.0, PARENT, &mixed);
             let it = tally.opinion().unwrap();
             assert_eq!(it.approval, super::tests::tally(PARENT, &mixed).approval);
@@ -483,7 +517,7 @@ mod tests {
             let mut known = [Some(0.6); 10];
             known[concern as usize] = Some(satisfaction);
             let vote = Ballot::Question(Question::Taxes { points: 5 });
-            let mut tally = Tally::during(vote, 0.0);
+            let mut tally = Tally::during(vote, 0.0, [1.0; 10]);
             tally.add(100.0, who, &known);
             let it = tally.opinion().unwrap();
             (
