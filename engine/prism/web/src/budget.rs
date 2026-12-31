@@ -624,7 +624,7 @@ impl App {
             let seasonal = match page::value_of(field).as_str() {
                 "fixed" => false,
                 "seasonal" => true,
-                _ => return,
+                _ => return false,
             };
             self.city.set_seasonal_pricing(seasonal);
             self.edited();
