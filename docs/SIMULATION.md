@@ -17,6 +17,7 @@ How the parts of a city work on each other. [Architecture](ARCHITECTURE.md) says
 | `MidMonth`   | 50 ticks, 14 before the end of a month | Births and deaths, long illness, attendance at schools. They have a tick of their own so that none takes too long |
 | `MidRound`   | 10 ticks, first at 4                   | What is near each place, developers, visitors and renovations                                                     |
 | `LateRound`  | 10 ticks, first at 8                   | How well services reach each building                                                                             |
+| `LandValues` | 250 ticks, first at 222                | Homes get their prices, and land gets owners and values                                                           |
 | `LandMarket` | 250 ticks, first at 226                | Renovation, other uses, replacing and abandoning buildings                                                        |
 
 Some systems of `Tick` do more in some ticks. New emergencies break out every 100 ticks, first at 30. Patients come to clinics by themselves at 22 and 46 of each month. Parking places are counted every 20 ticks, first at 2.
