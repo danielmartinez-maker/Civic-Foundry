@@ -92,13 +92,28 @@
 
 **Result**, in ms, the fastest of 25 copies in a grown city of 40,000 people, four times in turns: 23.9 to 25.5 before, 9.8 to 10.1 after. That is only just what was asked for.
 
+## Phase 3 — KRN-12: Households
+
+- [x] `Numbered`: entities in the order of numbers that are never used again. Whoever goes leaves a hole, and `tidy` closes holes when there are many. A test compares it with a map.
+- [x] `Households` is `Numbered`. A change of one household copies its block and nothing else.
+- [x] `Residences` is a kept list in place of `Index`: who lives in which homes, groups, who works where, people, needs and pupils by building. It counts only buildings where somebody changed.
+- [x] `Shown` lets an owner be asked while nobody may change it.
+- [x] The invariant "everyone is counted once" compares the kept counts with new ones in every city that tests play.
+
+**What became different:**
+
+- Households and people have no slots with generations. Their numbers are saved and never used again, so they are identities already, and the game goes through households in this order. A second identity would be a second source of truth.
+- People stay inside their household. Nearly everything that reads people goes through whole households, and a table of their own would be slower for it.
+- There are no lists by band or employer. In 100 ticks of a city of 40,000, nobody was laid off, so nothing would have used them. What was asked most often was people by building, 119 times, and that is kept.
+
+**Result:** saves are the same, byte for byte. Counts that took about 300 ms in 100 ticks take about 70. All ticks together are 1 to 2% faster with 40,000 people, and as fast as before with 10,000. The copy of the city and dropping the old one take 1.3 ms more per tick, though households take no time to copy. Why is not known.
+
 ## Later phases
 
 Each gets its tasks in this document when it is claimed, from what the phase before found out.
 
 | Phase | What moves | Done when |
 | --- | --- | --- |
-| 3, KRN-12 | Households, and people as entities of their own, with lists by building, band and employer | A change of one household updates its groups only; the old `Index` is gone |
 | 4, KRN-13 | Buildings and firms | One table each; order of firms kept by a list |
 | 5, KRN-14 | Vehicles, trips, trucks and calls | A copy with 40,000 people takes under 3 ms |
 | 6, KRN-15 | Workers: blocks of a system, then systems side by side | Same saves with 1, 2, 4 and 8 workers, and in the browser; ends of months faster with 4 |

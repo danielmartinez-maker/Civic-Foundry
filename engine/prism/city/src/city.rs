@@ -2848,7 +2848,8 @@ impl City {
 
     /// How many live in each cell, in the order of the cells.
     fn residents_by_cell(&self) -> Vec<(usize, f64)> {
-        self.households.people_by_cell().into_iter().collect()
+        let people = self.households.people_by_cell().iter();
+        people.map(|(&cell, &count)| (cell, count)).collect()
     }
 
     /// What parks nearby are worth to people who live in a cell, from 0 to 1.

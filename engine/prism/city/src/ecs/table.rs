@@ -16,7 +16,7 @@
 /// column must go through `entries`, or not mind.
 #[cfg_attr(
     not(test),
-    expect(unused_macros, reason = "KRN-12 has the first table")
+    expect(unused_macros, reason = "KRN-14 has the first table")
 )]
 macro_rules! table {
     (
@@ -118,7 +118,7 @@ macro_rules! table {
 
 #[cfg_attr(
     not(test),
-    expect(unused_imports, reason = "KRN-12 has the first table")
+    expect(unused_imports, reason = "KRN-14 has the first table")
 )]
 #[cfg(test)]
 pub(super) mod tests {

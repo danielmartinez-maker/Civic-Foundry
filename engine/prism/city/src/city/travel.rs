@@ -161,25 +161,25 @@ impl City {
             .map(|firm| (firm.number.get(), firm.cell))
             .collect();
         let mut work: BTreeMap<(usize, usize), f64> = BTreeMap::new();
-        let today = self.households.today();
-        for (home, household) in self.households.at_home() {
-            let cell = home.address.cell;
+        for (cell, jobs) in self.households.jobs() {
             if !leaving.has(cell) {
                 continue;
             }
-            let here = homes.entry(cell).or_insert_with(|| Home {
+            let people = self.households.people_at(cell);
+            let home = Home {
                 cell,
+                people,
                 ..Home::default()
-            });
-            here.people += household.size();
-            for person in household.members.iter().filter(|it| it.is_worker(today)) {
-                let at = match person.job {
-                    Some(Job::Firm(number)) => firms.get(&number).copied(),
+            };
+            homes.insert(cell, home);
+            for &(person, job) in jobs {
+                let at = match job {
+                    Job::Firm(number) => firms.get(&number).copied(),
                     // The city does not say who works where, but nobody changes places.
-                    Some(Job::City) if !offices.is_empty() => {
-                        Some(offices[person.number as usize % offices.len()])
+                    Job::City if !offices.is_empty() => {
+                        Some(offices[person as usize % offices.len()])
                     }
-                    _ => None,
+                    Job::City => None,
                 };
                 if let Some(at) = at {
                     *work.entry((cell, at)).or_default() += 1.0;

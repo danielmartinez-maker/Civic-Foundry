@@ -52,8 +52,8 @@ fn household_bankruptcy_has_consequences_without_money_creation() {
     let owns = |it: &&mut crate::people::Household| {
         it.tenure == Tenure::Owner && matches!(it.place, Place::Home(_))
     };
-    let all = city.households.change();
-    let household = all.iter_mut().find(owns).expect("someone owns a home");
+    let household = city.households.change_all().find(owns);
+    let household = household.expect("someone owns a home");
     let (number, had) = (household.number, household.savings - household.debt);
     (household.savings, household.debt) = (0, 100_000_000);
     let spent = had + 100_000_000;

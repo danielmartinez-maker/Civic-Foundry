@@ -4,13 +4,16 @@
 //! known about them. Copies of a city share columns, block by block, until one of them changes.
 //! Columns write down what changed, and lists that are kept up to date read only that.
 //!
-//! Everything is in the order of slots. What has to be in another order is a kept list.
+//! Everything is in the order of slots. What has to be in another order is a kept list. Kinds whose
+//! numbers are saved and never used again are `Numbered`, in the order of these numbers.
 
 pub mod changes;
 pub mod column;
 pub mod kept;
+pub mod numbered;
 pub mod table;
 
 pub use changes::{Changes, Mark};
 pub use column::Column;
-pub use kept::{Groups, Keep, Kept};
+pub use kept::{Groups, Keep, Kept, Shown};
+pub use numbered::Numbered;

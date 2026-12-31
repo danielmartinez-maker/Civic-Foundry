@@ -5,8 +5,6 @@
 //! there are, and of what kind, is counted from them.
 
 use std::collections::BTreeMap;
-use std::ops::Range;
-use std::sync::{Arc, OnceLock};
 
 pub use prism_domain::households::HouseholdKind;
 use prism_domain::households::{LifeEvents, Relocations};
@@ -19,6 +17,7 @@ use prism_world::drainage::Grid;
 use serde::Serialize;
 
 use crate::economy::labor::Worker;
+use crate::ecs::{Changes, Numbered, Shown};
 use crate::homes::{Address, BANDS, Band, BandProfile, Home, Incomes, Room, TENURES, Tenure};
 use prism_domain::people::Month;
 
@@ -26,10 +25,11 @@ use crate::household_books::{Books, Party};
 use crate::life::OLDEST;
 use crate::mobility::{Chances, above, below};
 use crate::people::{
-    Age, Ages, CAR, ELEMENTARY_SCHOOL, Education, Event, HIGH_SCHOOL, Household, Job, MOST_MEMBERS,
-    Members, Person, Place, REACH, TICKS_PER_YEAR, draw, happens,
+    Age, Ages, CAR, Education, Event, Household, Job, MOST_MEMBERS, Members, Person, Place, REACH,
+    TICKS_PER_YEAR, draw, happens,
 };
-use crate::service_demand::{Residents, frailty};
+use crate::residences::Residences;
+use crate::service_demand::Residents;
 
 /// In the order in which they move to the city.
 pub(crate) const KINDS: [HouseholdKind; 7] = [
@@ -174,7 +174,7 @@ pub(crate) struct Search {
 }
 
 impl Search {
-    fn of(household: &Household) -> Option<Self> {
+    pub(crate) fn of(household: &Household) -> Option<Self> {
         match household.place {
             Place::Home(_) => None,
             Place::Searching { lost } => Some(Self {
@@ -193,51 +193,6 @@ pub(crate) struct Mover {
     pub falling: f64,
 }
 
-/// Counts that follow from the households. They are made when somebody asks.
-#[derive(Debug, Default)]
-struct Index {
-    /// Where in the list those with a home are, in the order of the homes, of the kinds and
-    /// of their numbers.
-    at_home: Vec<u32>,
-    /// The parts of that list by cell.
-    cells: BTreeMap<usize, (u32, u32)>,
-    housed: BTreeMap<Home, f64>,
-    people: u32,
-    homeless: u32,
-    /// By band.
-    evicted: [u32; 3],
-    workers: u32,
-}
-
-impl Index {
-    fn of(all: &[Household], today: i64) -> Self {
-        let mut index = Self::default();
-        let mut at_home = Vec::with_capacity(all.len());
-        for (at, household) in (0..).zip(all) {
-            let size = household.members.len() as u32;
-            index.people += size;
-            index.workers += household.workers(today).0;
-            if let Some(home) = household.home() {
-                at_home.push(((home, household.kind), at));
-            } else {
-                index.homeless += size;
-                if Search::of(household).is_some_and(|it| it.is_evicted) {
-                    index.evicted[household.band as usize] += size;
-                }
-            }
-        }
-        // The list is in the order of the numbers.
-        at_home.sort_unstable();
-        for (position, &((home, _), at)) in (0..).zip(&at_home) {
-            *index.housed.entry(home).or_default() += all[at as usize].size();
-            let part = index.cells.entry(home.address.cell);
-            part.or_insert((position, position)).1 = position + 1;
-        }
-        index.at_home = at_home.into_iter().map(|(_, at)| at).collect();
-        index
-    }
-}
-
 /// Saved households that cannot be: with impossible people or money, in a home that has no
 /// room for them, or with numbers that are not in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -245,8 +200,11 @@ pub struct InvalidHouseholds;
 
 #[derive(Clone, Debug)]
 pub struct Households {
-    /// In the order of their numbers. Copies of a city share it until one changes.
-    all: Arc<Vec<Household>>,
+    /// In the order of their numbers.
+    all: Numbered<Household>,
+    /// Whose home, members or jobs changed. What they own is not counted by building.
+    lives: Changes,
+    residences: Shown<Residences>,
     pub(crate) next_household: u32,
     pub(crate) next_person: u32,
     /// People who are still to come, or to go if it is below zero.
@@ -262,13 +220,14 @@ pub struct Households {
     pub(crate) are_new: bool,
     /// Where the money of everyone comes from and goes to.
     pub(crate) books: Books,
-    index: OnceLock<Arc<Index>>,
 }
 
 impl Households {
     pub(crate) fn new(seed: u32) -> Self {
         Self {
-            all: Arc::default(),
+            all: Numbered::default(),
+            lives: Changes::default(),
+            residences: Shown::default(),
             next_household: 1,
             next_person: 1,
             flow: 0,
@@ -279,7 +238,6 @@ impl Households {
             seed,
             are_new: false,
             books: Books::default(),
-            index: OnceLock::new(),
         }
     }
 
@@ -348,7 +306,6 @@ impl Households {
                 && (!person.studies || person.age(today) == Age::Youth);
             is_valid.then_some(person).ok_or(InvalidHouseholds)
         };
-        let mut all = Vec::with_capacity(saved.households.len());
         let mut numbers = Vec::new();
         for it in &saved.households {
             let address = |name: &str| Address::parse(name, grid).ok_or(InvalidHouseholds);
@@ -376,13 +333,12 @@ impl Households {
             if !is_money(it.savings) || !is_money(it.debt) || !has_grown_ups || !is_whole {
                 return Err(InvalidHouseholds);
             }
-            all.push(household);
+            loaded.all.push(it.number, household);
         }
         numbers.sort_unstable();
         if !numbers.is_sorted_by(|a, b| a < b) {
             return Err(InvalidHouseholds);
         }
-        loaded.all = Arc::new(all);
         loaded.books =
             Books::load(saved.books.as_ref(), loaded.wealth()).map_err(|_| InvalidHouseholds)?;
         for home in loaded.housed().keys() {
@@ -453,93 +409,145 @@ impl Households {
         self.last_month_tick.max(0)
     }
 
-    fn index(&self) -> &Index {
-        let index = || Arc::new(Index::of(&self.all, self.today()));
-        self.index.get_or_init(index)
+    fn residences(&self) -> &Residences {
+        self.residences.of(self)
     }
 
-    /// For changes of who lives where, who they are or what they do.
-    pub(crate) fn change(&mut self) -> &mut Vec<Household> {
-        self.index = OnceLock::new();
-        Arc::make_mut(&mut self.all)
+    /// Whether what is known of the buildings is what a new count finds.
+    pub(crate) fn are_counted_right(&self) -> bool {
+        self.residences() == Shown::<Residences>::default().of(self)
+    }
+
+    pub(crate) fn lives(&self) -> &Changes {
+        &self.lives
+    }
+
+    /// How many places in the list there are. Some of them are empty.
+    pub(crate) fn entries(&self) -> usize {
+        self.all.entries()
+    }
+
+    pub(crate) fn at(&self, entry: usize) -> Option<&Household> {
+        self.all.get(entry)
+    }
+
+    /// The same as `all`, with where they are in the list.
+    pub(crate) fn enumerate(&self) -> impl Iterator<Item = (usize, &Household)> {
+        self.all.enumerate()
+    }
+
+    fn note(&mut self, entry: usize) {
+        self.lives.note(entry, self.all.entries());
+        self.residences.outdate();
+    }
+
+    fn note_all(&mut self) {
+        self.lives.note_all();
+        self.residences.outdate();
+    }
+
+    /// For a change of where a household lives, who they are or what they do.
+    pub(crate) fn change(&mut self, entry: usize) -> Option<&mut Household> {
+        self.note(entry);
+        self.all.edit(entry)
+    }
+
+    /// The same for most of them.
+    pub(crate) fn change_all(&mut self) -> impl Iterator<Item = &mut Household> {
+        self.note_all();
+        self.money()
     }
 
     /// For changes of what they own and owe, which nothing is counted from.
-    fn money(&mut self) -> &mut Vec<Household> {
-        Arc::make_mut(&mut self.all)
+    fn money(&mut self) -> impl Iterator<Item = &mut Household> {
+        self.all.edit_all().map(|(_, it)| it)
+    }
+
+    /// Adds a household with a number that is higher than all others.
+    pub(crate) fn add(&mut self, household: Household) {
+        let entry = self.all.push(household.number, household);
+        self.note(entry);
+    }
+
+    pub(crate) fn remove(&mut self, entry: usize) -> Option<Household> {
+        self.note(entry);
+        self.all.remove(entry)
+    }
+
+    /// Closes gaps in the list, so that households can be elsewhere in it.
+    pub(crate) fn tidy(&mut self) {
+        if self.all.tidy() {
+            self.note_all();
+        }
     }
 
     /// In the order of their numbers.
-    pub fn all(&self) -> &[Household] {
-        &self.all
+    pub fn all(&self) -> impl Iterator<Item = &Household> + Clone {
+        self.all.iter()
+    }
+
+    /// How many households there are.
+    pub fn count(&self) -> usize {
+        self.all.count()
     }
 
     pub fn find(&self, number: u32) -> Option<&Household> {
-        let at = self.all.binary_search_by_key(&number, |it| it.number);
-        at.ok().map(|at| &self.all[at])
+        self.all.get(self.all.entry_of(number)?)
     }
 
     /// Those with a home, in the order of the homes. In the same homes, those of the same
     /// kind come one after another.
     pub fn at_home(&self) -> impl Iterator<Item = (Home, &Household)> {
-        self.these(&self.index().at_home)
+        self.these(self.residences().at_home())
     }
 
     /// Those who live in a building.
     pub fn living_at(&self, cell: usize) -> impl Iterator<Item = (Home, &Household)> {
-        let index = self.index();
-        let part = index.cells.get(&cell).copied().unwrap_or_default();
-        self.these(&index.at_home[part.0 as usize..part.1 as usize])
+        self.these(self.residences().living_at(cell))
     }
 
-    fn these<'a>(&'a self, places: &'a [u32]) -> impl Iterator<Item = (Home, &'a Household)> {
-        let households = places.iter().map(|&at| &self.all[at as usize]);
-        households.filter_map(|it| Some((it.home()?, it)))
+    fn these(
+        &self,
+        entries: impl Iterator<Item = usize>,
+    ) -> impl Iterator<Item = (Home, &Household)> {
+        entries.filter_map(|entry| {
+            let household = self.at(entry)?;
+            Some((household.home()?, household))
+        })
     }
 
     /// Those with a home, together with others of the same kind in the same homes.
     pub fn groups(&self) -> impl Iterator<Item = Group> {
-        let mut households = self.at_home().peekable();
-        std::iter::from_fn(move || {
-            let (home, first) = households.next()?;
-            let mut group = Group {
-                home,
-                kind: first.kind,
-                households: 1.0,
-                people: first.ages,
-            };
-            while let Some((_, more)) =
-                households.next_if(|(other, it)| *other == home && it.kind == group.kind)
-            {
-                group.households += 1.0;
-                group.people.add(&more.ages);
-            }
-            Some(group)
-        })
+        self.residences().groups()
+    }
+
+    /// Everyone with a home and a job: their number and job, by the cell where they live.
+    pub(crate) fn jobs(&self) -> impl Iterator<Item = (usize, &[(u32, Job)])> {
+        self.residences().jobs()
     }
 
     /// Everyone in the city.
     pub fn people(&self) -> f64 {
-        f64::from(self.index().people)
+        f64::from(self.residences().people)
     }
 
     pub fn homeless(&self) -> f64 {
-        f64::from(self.index().homeless)
+        f64::from(self.residences().homeless)
     }
 
     /// How many people work or look for work.
     pub fn workforce(&self) -> u64 {
-        u64::from(self.index().workers)
+        u64::from(self.residences().workers)
     }
 
     /// How many people live in which homes, in the order of the homes.
     pub fn housed(&self) -> &BTreeMap<Home, f64> {
-        &self.index().housed
+        &self.residences().housed
     }
 
     /// How many people of a band lost their home because of their rent and have none yet.
     pub fn evicted(&self, band: Band) -> f64 {
-        f64::from(self.index().evicted[band as usize])
+        f64::from(self.residences().evicted[band as usize])
     }
 
     /// How many without a home are in each band.
@@ -582,66 +590,27 @@ impl Households {
 
     /// How many people live in a building.
     pub fn people_at(&self, cell: usize) -> f64 {
-        self.living_at(cell)
-            .fold(0.0, |sum, (_, it)| sum + it.size())
+        self.people_by_cell().get(&cell).copied().unwrap_or(0.0)
     }
 
     /// How many people live in each building.
-    pub(crate) fn people_by_cell(&self) -> BTreeMap<usize, f64> {
-        let mut people = BTreeMap::new();
-        for (home, count) in self.housed() {
-            *people.entry(home.address.cell).or_default() += count;
-        }
-        people
+    pub(crate) fn people_by_cell(&self) -> &BTreeMap<usize, f64> {
+        &self.residences().by_cell
     }
 
     /// What decides how much help residents need, by cell.
-    pub(crate) fn needy(&self) -> BTreeMap<usize, Residents> {
-        let today = self.today();
-        let mut cells: BTreeMap<usize, (Residents, [f64; 2])> = BTreeMap::new();
-        for (home, it) in self.at_home() {
-            let (residents, [workers, jobless]) = cells.entry(home.address.cell).or_default();
-            for person in it.members.iter() {
-                residents.count += 1.0;
-                residents.frailty += frailty(person.health);
-                if person.is_worker(today) {
-                    *workers += 1.0;
-                    *jobless += f64::from(u8::from(person.job.is_none()));
-                }
-            }
-        }
-        let cells = cells.into_iter();
-        let cells = cells.map(|(cell, (mut residents, [workers, jobless]))| {
-            residents.unemployment = jobless / f64::max(1.0, workers);
-            (cell, residents)
-        });
-        cells.collect()
+    pub(crate) fn needy(&self) -> &BTreeMap<usize, Residents> {
+        &self.residences().needy
     }
 
     /// Children who go to elementary school, by cell.
-    pub fn pupils(&self) -> BTreeMap<usize, f64> {
-        self.children_of(ELEMENTARY_SCHOOL)
+    pub fn pupils(&self) -> &BTreeMap<usize, f64> {
+        &self.residences().pupils
     }
 
     /// Children who are old enough for a high school, by cell.
-    pub fn teenagers(&self) -> BTreeMap<usize, f64> {
-        self.children_of(HIGH_SCHOOL)
-    }
-
-    /// Children of an age in years, by cell.
-    fn children_of(&self, years: Range<i64>) -> BTreeMap<usize, f64> {
-        let today = self.today();
-        let mut children = BTreeMap::new();
-        for (home, it) in self.at_home() {
-            if it.ages.children > 0.0 {
-                let people = it.members.iter();
-                let count = people.filter(|it| years.contains(&it.years(today))).count();
-                if count > 0 {
-                    *children.entry(home.address.cell).or_insert(0.0) += count as f64;
-                }
-            }
-        }
-        children
+    pub fn teenagers(&self) -> &BTreeMap<usize, f64> {
+        &self.residences().teenagers
     }
 
     /// Adds a household with people of these ages in years. Without a home, they look for one
@@ -666,7 +635,7 @@ impl Households {
         });
         let who = home.map_or((Band::Lower, Tenure::Renter), |it| (it.band, it.tenure));
         let household = Household::new(number, who, place, members, today);
-        self.change().push(household);
+        self.add(household);
         number
     }
 
@@ -678,7 +647,7 @@ impl Households {
     /// Money that comes from nowhere.
     #[cfg(test)]
     pub(crate) fn plant_savings(&mut self, cents: i64) {
-        self.money()[0].savings += cents;
+        self.money().next().unwrap().savings += cents;
     }
 
     /// Lets nobody owe anything.
@@ -693,7 +662,7 @@ impl Households {
     /// them what they found. `place` gives the column and row of a building.
     pub(crate) fn workers(&self, place: impl Fn(usize) -> (usize, usize)) -> Vec<Worker> {
         let today = self.today();
-        let mut workers = Vec::with_capacity(self.index().workers as usize);
+        let mut workers = Vec::with_capacity(self.residences().workers as usize);
         for household in self.all.iter() {
             let home = household.home().map(|it| place(it.address.cell));
             for person in household.members.iter().filter(|it| it.is_worker(today)) {
@@ -727,12 +696,23 @@ impl Households {
     /// Gives the workers these jobs, in the order of `workers`.
     pub(crate) fn hire(&mut self, jobs: &[Option<Job>], tick: u64) {
         let today = self.today();
-        // Who has a job changes no count.
-        let people = self.money().iter_mut().flat_map(|it| it.members.iter_mut());
-        for (person, &job) in people.filter(|it| it.is_worker(today)).zip(jobs) {
-            if person.job != job {
-                person.job = job;
-                person.since = tick;
+        let mut jobs = jobs.iter();
+        for entry in 0..self.all.entries() {
+            let Some(household) = self.all.get(entry) else {
+                continue;
+            };
+            let mut members = household.members;
+            let workers = members.iter_mut().filter(|it| it.is_worker(today));
+            for (person, &job) in workers.zip(&mut jobs) {
+                if person.job != job {
+                    person.job = job;
+                    person.since = tick;
+                }
+            }
+            if members != household.members
+                && let Some(household) = self.change(entry)
+            {
+                household.members = members;
             }
         }
     }
@@ -741,14 +721,17 @@ impl Households {
     pub(crate) fn dismiss(&mut self, tick: u64, is_gone: impl Fn(u64) -> bool) {
         let works_there =
             |it: &Person| matches!(it.job, Some(Job::Firm(number)) if is_gone(number));
-        let mut people = self.all.iter().flat_map(|it| it.members.iter());
-        if !people.any(works_there) {
-            return;
-        }
-        let people = self.money().iter_mut().flat_map(|it| it.members.iter_mut());
-        for person in people.filter(|it| works_there(it)) {
-            person.job = None;
-            person.since = tick;
+        let losers = self.all.enumerate();
+        let losers = losers.filter(|(_, it)| it.members.iter().any(works_there));
+        let losers: Vec<_> = losers.map(|(entry, _)| entry).collect();
+        for entry in losers {
+            let Some(household) = self.change(entry) else {
+                continue;
+            };
+            for person in household.members.iter_mut().filter(|it| works_there(it)) {
+                person.job = None;
+                person.since = tick;
+            }
         }
     }
 
@@ -861,12 +844,15 @@ impl Households {
             let year = BandProfile::of(home.band).monthly_income * MONTHS_OF_CREDIT;
             (household.debt > cents(year)).then_some(home)
         };
-        if self.all.iter().all(|it| owes_too_much(it).is_none()) {
+        let failed = self.all.enumerate();
+        let failed = failed.filter_map(|(entry, it)| Some((entry, owes_too_much(it)?)));
+        let failed: Vec<_> = failed.collect();
+        if failed.is_empty() {
             return lost;
         }
         let (mut written_off, mut count) = (0, 0);
-        for household in self.change() {
-            let Some(home) = owes_too_much(household) else {
+        for (entry, home) in failed {
+            let Some(household) = self.change(entry) else {
                 continue;
             };
             *lost.entry(home).or_default() += household.size();
@@ -907,14 +893,16 @@ impl Households {
         is_case: impl Fn(Home, f64) -> bool,
         share: f64,
     ) -> BTreeMap<Home, f64> {
-        let seed = self.seed;
+        let evicted = self.all.enumerate().filter_map(|(entry, it)| {
+            let home = it.home()?;
+            let is_evicted = is_case(home, it.debt as f64 / 100.0)
+                && happens(self.seed, it.number, tick, Event::Eviction, share);
+            is_evicted.then_some((entry, home))
+        });
+        let evicted: Vec<_> = evicted.collect();
         let mut lost = BTreeMap::new();
-        for household in self.change() {
-            let Some(home) = household.home() else {
-                continue;
-            };
-            let is_case = is_case(home, household.debt as f64 / 100.0);
-            if is_case && happens(seed, household.number, tick, Event::Eviction, share) {
+        for (entry, home) in evicted {
+            if let Some(household) = self.change(entry) {
                 *lost.entry(home).or_default() += household.size();
                 household.place = Place::Searching {
                     lost: Some((home.address, true)),
@@ -928,9 +916,10 @@ impl Households {
     /// they were, if anyone lived there.
     pub(crate) fn displace(&mut self, cell: usize) -> Option<(Address, f64)> {
         let address = self.living_at(cell).next()?.0.address;
+        let residents: Vec<_> = self.residences().living_at(cell).collect();
         let mut people = 0.0;
-        for household in self.change() {
-            if household.place == Place::Home(address) {
+        for entry in residents {
+            if let Some(household) = self.change(entry) {
                 people += household.size();
                 household.place = Place::Searching {
                     lost: Some((address, false)),
@@ -943,25 +932,20 @@ impl Households {
     /// Makes households leave the city until so many people did, those first that come
     /// first in `order`. Returns how many people left.
     pub(crate) fn send_away(&mut self, people: f64, order: impl Iterator<Item = u32>) -> f64 {
-        let mut gone = Vec::new();
         let mut left = 0.0;
         let mut taken = 0;
         for number in order {
             if left >= people {
                 break;
             }
-            if let Some(household) = self.find(number) {
+            let entry = self.all.entry_of(number);
+            if let Some(household) = entry.and_then(|it| self.remove(it)) {
                 left += household.size();
                 taken += household.savings - household.debt;
-                gone.push(number);
             }
         }
         self.books.post(Party::Households, Party::Elsewhere, taken);
-        if !gone.is_empty() {
-            gone.sort_unstable();
-            self.change()
-                .retain(|it| gone.binary_search(&it.number).is_err());
-        }
+        self.tidy();
         left
     }
 
@@ -999,23 +983,21 @@ impl Households {
         are_for_low_incomes: impl Fn(Home) -> bool,
     ) -> SavedMoves {
         let mut moves = SavedMoves::default();
-        let mut changes = BTreeMap::new();
+        let mut changes = Vec::new();
         for it in self.movers(chances, are_for_low_incomes) {
             let does = |event, chance| happens(self.seed, it.number, tick, event, chance * MONTH);
             if does(Event::Rise, it.rising) {
                 moves.risen += 1.0;
-                changes.insert(it.number, true);
+                changes.push((it.number, above as fn(Band) -> Band));
             } else if does(Event::Fall, it.falling) {
                 moves.fallen += 1.0;
-                changes.insert(it.number, false);
+                changes.push((it.number, below));
             }
         }
-        if !changes.is_empty() {
-            for household in self.change() {
-                if let Some(&rises) = changes.get(&household.number) {
-                    let step = if rises { above } else { below };
-                    household.band = step(household.band);
-                }
+        for (number, step) in changes {
+            let entry = self.all.entry_of(number);
+            if let Some(household) = entry.and_then(|it| self.change(it)) {
+                household.band = step(household.band);
             }
         }
         moves
@@ -1327,12 +1309,12 @@ mod tests {
     fn derived_cohorts_equal_agent_counts() {
         let mut arrived = Households::new(5);
         arrived.arrive(5_000, 0);
-        for household in arrived.change() {
+        for household in arrived.change_all() {
             let cell = household.number as usize % 97;
             household.place = Place::Home(Address::new(cell, 10));
         }
         for households in [some(), arrived] {
-            let everyone = || households.all().iter();
+            let everyone = || households.all();
             let size = |it: &Household| it.members.len() as f64;
             assert_eq!(households.people(), everyone().map(size).sum::<f64>());
             let at_home = || everyone().filter(|it| it.home().is_some());
@@ -1354,8 +1336,8 @@ mod tests {
             assert_eq!(summary.people, people.count());
             assert_eq!(summary.by_age.child, people.children);
             assert_eq!(summary.people + households.homeless(), households.people());
-            let by_cell = households.people_by_cell().into_iter();
-            assert_eq!(by_cell.fold(0.0, |sum, it| sum + it.1), summary.people);
+            let by_cell = households.people_by_cell().values();
+            assert_eq!(by_cell.fold(0.0, |sum, it| sum + it), summary.people);
             let doing = &summary.by_status;
             let doing = [doing.student, doing.employed, doing.unemployed]
                 .into_iter()
@@ -1374,8 +1356,8 @@ mod tests {
         assert_eq!(households.people_at(3), 8.0);
         assert_eq!(households.living_at(3).count(), 3);
         // One is nine years old, one seventeen, and one not old enough for a school.
-        assert_eq!(households.pupils(), BTreeMap::from([(3, 1.0)]));
-        assert_eq!(households.teenagers(), BTreeMap::from([(3, 1.0)]));
+        assert_eq!(*households.pupils(), BTreeMap::from([(3, 1.0)]));
+        assert_eq!(*households.teenagers(), BTreeMap::from([(3, 1.0)]));
         let (address, people) = households.displace(3).unwrap();
         assert_eq!((address.cell, people), (3, 8.0));
         assert_eq!(
@@ -1444,7 +1426,7 @@ mod tests {
         let mut before = Households::new(3);
         before.arrive(300, 0);
         let place = Address::new(12, 10);
-        for (at, household) in before.change().iter_mut().enumerate() {
+        for (at, household) in before.change_all().enumerate() {
             household.place = match at % 4 {
                 0 => Place::Searching { lost: None },
                 1 => Place::Searching {
@@ -1453,7 +1435,7 @@ mod tests {
                 _ => Place::Home(place),
             };
         }
-        before.money().iter_mut().for_each(|it| it.debt = 77);
+        before.money().for_each(|it| it.debt = 77);
         let jobs: Vec<_> = (0..before.workforce())
             .map(|it| [None, Some(Job::City), Some(Job::Firm(it))][it as usize % 3])
             .collect();
@@ -1467,7 +1449,7 @@ mod tests {
             Households::load(saved, 3, &grid, 50, |_| Some(room), |it| it < 1_000)
         };
         let after = load(&saved).unwrap();
-        assert_eq!(after.all(), before.all());
+        assert!(after.all().eq(before.all()));
         assert_eq!(after.saved(Relocations::default()), saved);
         let text = serde_json::to_string(&saved).unwrap();
         assert_eq!(

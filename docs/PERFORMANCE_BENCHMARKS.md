@@ -173,3 +173,16 @@ On 2026-12-31, two grown cities before and after KRN-11. The background worker c
 | 10,000 people, after | 210 | 3,086 / 3,139 | 14.3 / 14.3 | 58 / 60 | 0 / 0 |
 | 40,000 people, before | 110 | 13,915 / 13,849 | 128 / 128 | 270 / 266 | 22 / 23 |
 | 40,000 people, after | 110 | 11,857 / 11,651 | 113 / 110 | 259 / 250 | 6 / 5 |
+
+### Counts by building that are kept
+
+On 2026-12-31, before and after KRN-12, with a copy of the city for each tick. Milliseconds for 100 ticks of a grown city of 40,000 people and 200 of one of 10,000, the fastest of seven runs for each system and tick, twice in turns:
+
+| | 40,000 before | 40,000 after | 10,000 before | 10,000 after |
+| --- | --- | --- | --- | --- |
+| All | 9,111 / 9,383 | 9,024 / 9,219 | 2,506 / 2,522 | 2,491 / 2,562 |
+| Reach of services | 955 / 972 | 870 / 894 | | |
+| Economy | 315 / 324 | 271 / 276 | | |
+| Developers | 486 / 495 | 447 / 457 | | |
+| Needs for services | 143 / 147 | 111 / 114 | | |
+| Copy, and dropping the old city | 1,465 / 1,516 | 1,607 / 1,638 | | |

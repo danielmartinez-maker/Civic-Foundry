@@ -212,7 +212,7 @@ impl Residents {
 
         let mut vacancies = Vacancies::of(households, market);
         place(households, &mut vacancies, &mut round);
-        let settled = households.all().len();
+        let settled = households.entries();
         welcome(households, &mut vacancies, tick);
         let moved = flee_costs(households, settled, &mut vacancies, &mut round);
         if is_free {
@@ -515,10 +515,13 @@ fn vacate(households: &mut Households, market: &Market) {
     if homes.all(|it| market.place_of(it.address, it.tenure).is_some()) {
         return;
     }
-    for household in households.change() {
-        if let Place::Home(address) = household.place
-            && market.place_of(address, household.tenure).is_none()
-        {
+    let without = households.enumerate().filter(|(_, it)| {
+        let home = it.home();
+        home.is_some_and(|it| market.place_of(it.address, it.tenure).is_none())
+    });
+    let without: Vec<_> = without.map(|(at, _)| at).collect();
+    for at in without {
+        if let Some(household) = households.change(at) {
             household.place = Place::Searching { lost: None };
         }
     }
@@ -529,7 +532,6 @@ fn vacate(households: &mut Households, market: &Market) {
 fn leaving(households: &Households, market: &Market) -> Vec<u32> {
     let mut leaving: Vec<_> = households
         .all()
-        .iter()
         .map(|it| {
             let (has_home, score) = match it.home() {
                 None => (
@@ -560,17 +562,18 @@ fn place(households: &mut Households, vacancies: &mut Vacancies, round: &mut Rou
     if households.homeless() == 0.0 {
         return;
     }
-    let all = households.change();
-    let mut queue: Vec<_> = (0..)
-        .zip(&*all)
-        .filter_map(|(at, it): (usize, _)| match it.place {
+    let mut queue: Vec<_> = households
+        .enumerate()
+        .filter_map(|(at, it)| match it.place {
             Place::Home(_) => None,
             Place::Searching { lost } => Some((lost.is_none(), at)),
         })
         .collect();
     queue.sort_unstable();
     for (is_new, at) in queue {
-        let household = &mut all[at];
+        let Some(household) = households.at(at) else {
+            continue;
+        };
         let who = (household.band, household.tenure, household.members.len());
         let found = vacancies.best(who, |_| true, |offer| can_get(household, offer));
         let Some(found) = found else {
@@ -578,14 +581,14 @@ fn place(households: &mut Households, vacancies: &mut Vacancies, round: &mut Rou
             continue;
         };
         let offer = vacancies.market.offers()[found];
-        household.place = Place::Home(offer.address);
-        household.tenure = offer.tenure;
-        vacancies.take(found, household.size());
+        let size = household.size();
+        vacancies.take(found, size);
         if !is_new {
-            round.rehoused += household.size();
-            round.moved += household.size();
-            note(&mut round.moved_in, offer.address, household.size());
+            round.rehoused += size;
+            round.moved += size;
+            note(&mut round.moved_in, offer.address, size);
         }
+        move_to(households, at, offer);
     }
 }
 
@@ -617,10 +620,9 @@ fn flee_costs(
     round: &mut Round,
 ) -> Vec<bool> {
     let market = vacancies.market;
-    let all = households.change();
-    let mut moved = vec![false; all.len()];
-    for (household, moved) in all.iter_mut().zip(&mut moved).take(settled) {
-        let Some(home) = household.home() else {
+    let mut moved = vec![false; households.entries()];
+    for (at, moved) in moved.iter_mut().enumerate().take(settled) {
+        let Some(home) = households.at(at).and_then(|it| it.home()) else {
             continue;
         };
         let Some(offer) = market.offer(home.address, home.tenure) else {
@@ -628,7 +630,13 @@ fn flee_costs(
         };
         if offer.burden(home.band) > 2.0 * BandProfile::of(home.band).fair_burden {
             let score = offer.score(home.band, home.tenure);
-            *moved = move_to_better(household, |other| other > score + ALIKE, vacancies, round);
+            *moved = move_to_better(
+                households,
+                at,
+                |other| other > score + ALIKE,
+                vacancies,
+                round,
+            );
         }
     }
     // Those who just came like where they are.
@@ -645,12 +653,10 @@ fn move_by_choice(
     round: &mut Round,
 ) {
     let market = vacancies.market;
-    let all = households.change();
-    let mut unhappy: Vec<_> = (0..)
-        .zip(&*all)
-        .zip(moved)
-        .filter(|&(_, &moved)| !moved)
-        .filter_map(|((at, it), _): ((usize, _), _)| Some((score_of(&it.home()?, market), at)))
+    let mut unhappy: Vec<_> = households
+        .enumerate()
+        .filter(|&(at, _)| !moved[at])
+        .filter_map(|(at, it)| Some((score_of(&it.home()?, market), at)))
         .collect();
     unhappy.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     let mut budget = budget;
@@ -659,19 +665,23 @@ fn move_by_choice(
             break;
         }
         let is_better = |other: f64| other + ALIKE >= score + WORTH_MOVING;
-        if move_to_better(&mut all[at], is_better, vacancies, round) {
-            budget -= all[at].size();
+        if move_to_better(households, at, is_better, vacancies, round) {
+            budget -= households.at(at).map_or(0.0, Household::size);
         }
     }
 }
 
 /// Moves a household to the best home that is better. Returns whether there was one.
 fn move_to_better(
-    household: &mut Household,
+    households: &mut Households,
+    at: usize,
     is_better: impl Fn(f64) -> bool,
     vacancies: &mut Vacancies,
     round: &mut Round,
 ) -> bool {
+    let Some(household) = households.at(at) else {
+        return false;
+    };
     let who = (household.band, household.tenure, household.members.len());
     let Place::Home(from) = household.place else {
         return false;
@@ -686,12 +696,18 @@ fn move_to_better(
     }
     let offer = vacancies.market.offers()[found];
     vacancies.take(found, size);
-    household.place = Place::Home(offer.address);
-    household.tenure = offer.tenure;
+    move_to(households, at, offer);
     round.moved += size;
     note(&mut round.moved_out, from, size);
     note(&mut round.moved_in, offer.address, size);
     true
+}
+
+fn move_to(households: &mut Households, at: usize, offer: Offer) {
+    if let Some(household) = households.change(at) {
+        household.place = Place::Home(offer.address);
+        household.tenure = offer.tenure;
+    }
 }
 
 /// How many of these people are in each band.
