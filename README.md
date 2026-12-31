@@ -6,6 +6,8 @@ Start with the [Civic Foundry Wiki](docs/wiki/Home.md) for product orientation. 
 
 ## Your first city
 
+Choose **Español** under **Tutorial language** in the city menu to read all six First city lessons in Spanish. The rest of the game stays in English; the tutorial uses the tool names printed on the toolbar. You can switch back without restarting your city.
+
 Choose **Start tutorial** to explore the starter roads with time paused. Each lesson can select the tool for you. Click the map to inspect a site, zone homes, then place a power plant and water works on separate empty sites beside connected roads. Accepted actions advance the guide. Use **Back** or **Next** to review or skip a step. Start the clock at **1x** when ready.
 
 Choose **Play starter city** to explore on your own. **Menu** pauses play and lets you restart the tutorial in your current city. Changes made in the tutorial are real. **Save** replaces the previous local save, and **Load saved city** restores it in place of unsaved work.

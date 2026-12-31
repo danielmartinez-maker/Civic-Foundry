@@ -12,6 +12,7 @@ use crate::app::App;
 use crate::page;
 use crate::storage;
 use crate::transit::chosen_line;
+use crate::tutorial_language::Language;
 
 const GUIDE: &str = ".city-guide:not(.panel-guide)";
 const COACH: &str = ".panel-guide";
@@ -22,6 +23,11 @@ const APPLY_RATES: &str = r#"[data-action="apply-tax-scenario"]"#;
 struct Lesson {
     /// What the player does to finish it.
     goal: &'static str,
+    english: LessonText,
+    spanish: LessonText,
+}
+
+struct LessonText {
     title: &'static str,
     text: &'static str,
     button: &'static str,
@@ -30,39 +36,81 @@ struct Lesson {
 const LESSONS: [Lesson; 6] = [
     Lesson {
         goal: "inspect",
-        title: "Explore a block",
-        text: "Right-drag to pan and scroll to zoom. Click land beside a road and read the Inspector. Look for a dry, empty site.",
-        button: "Select Inspect",
+        english: LessonText {
+            title: "Explore a block",
+            text: "Right-drag to pan and scroll to zoom. Click land beside a road and read the Inspector. Look for a dry, empty site.",
+            button: "Select Inspect",
+        },
+        spanish: LessonText {
+            title: "Explora una manzana",
+            text: "Arrastra con el botón derecho para mover el mapa y usa la rueda para acercarte. Haz clic en un terreno junto a una calle y consulta el Inspector. Busca un solar seco y vacío.",
+            button: "Seleccionar Inspect",
+        },
     },
     Lesson {
         goal: "zone-residential",
-        title: "Make room for homes",
-        text: "Choose Residential zone and drag over a few empty cells beside a road. Leave space for utilities. Zoning sets aside land. Homes grow over time.",
-        button: "Select Residential zone",
+        english: LessonText {
+            title: "Make room for homes",
+            text: "Choose Residential zone and drag over a few empty cells beside a road. Leave space for utilities. Zoning sets aside land. Homes grow over time.",
+            button: "Select Residential zone",
+        },
+        spanish: LessonText {
+            title: "Reserva terreno para viviendas",
+            text: "Elige Residential zone y arrastra sobre varias casillas vacías junto a una calle. Deja espacio para los servicios. La zonificación reserva el suelo; las viviendas se construyen con el tiempo.",
+            button: "Seleccionar Residential zone",
+        },
     },
     Lesson {
         goal: "power",
-        title: "Supply electricity",
-        text: "Choose Power plant and click an empty site beside a connected road. Construction costs money. Watch Treasury as you build.",
-        button: "Select Power plant",
+        english: LessonText {
+            title: "Supply electricity",
+            text: "Choose Power plant and click an empty site beside a connected road. Construction costs money. Watch Treasury as you build.",
+            button: "Select Power plant",
+        },
+        spanish: LessonText {
+            title: "Suministra electricidad",
+            text: "Elige Power plant y haz clic en un solar vacío junto a una calle conectada. Construir cuesta dinero: fíjate en el saldo de Treasury.",
+            button: "Seleccionar Power plant",
+        },
     },
     Lesson {
         goal: "water",
-        title: "Supply water",
-        text: "Place Water works on another empty roadside site. If placement fails, check the message and try a different block.",
-        button: "Select Water works",
+        english: LessonText {
+            title: "Supply water",
+            text: "Place Water works on another empty roadside site. If placement fails, check the message and try a different block.",
+            button: "Select Water works",
+        },
+        spanish: LessonText {
+            title: "Abastece de agua a la ciudad",
+            text: "Coloca Water works en otro solar vacío junto a una calle. Si no puedes construir ahí, lee el aviso y prueba en otra manzana.",
+            button: "Seleccionar Water works",
+        },
     },
     Lesson {
         goal: "play",
-        title: "Let the city grow",
-        text: "Start time at 1×. Watch Citizens and Treasury. If homes stay empty, inspect the site for access and utility problems. The pause button stops time again.",
-        button: "Play at 1×",
+        english: LessonText {
+            title: "Let the city grow",
+            text: "Start time at 1×. Watch Citizens and Treasury. If homes stay empty, inspect the site for access and utility problems. The pause button stops time again.",
+            button: "Play at 1×",
+        },
+        spanish: LessonText {
+            title: "Deja que crezca la ciudad",
+            text: "Pon el tiempo a 1×. Observa la población en Citizens y el dinero en Treasury. Si las viviendas siguen vacías, revisa los accesos y los servicios. Pulsa pausa para detener el tiempo.",
+            button: "Reanudar a 1×",
+        },
     },
     Lesson {
         goal: "finish",
-        title: "Plan your next block",
-        text: "Use Zones to add shops and jobs near roads. R, C and I show demand for homes, commerce and industry. Save before leaving. Save replaces the city that you saved with it before. The menu has slots for more cities.",
-        button: "Select Inspect",
+        english: LessonText {
+            title: "Plan your next block",
+            text: "Use Zones to add shops and jobs near roads. R, C and I show demand for homes, commerce and industry. Save before leaving. Save replaces the city that you saved with it before. The menu has slots for more cities.",
+            button: "Select Inspect",
+        },
+        spanish: LessonText {
+            title: "Planea la siguiente manzana",
+            text: "Usa Zones para añadir comercios y empleos cerca de las calles. R, C e I indican la demanda de vivienda, comercio e industria. Guarda la ciudad antes de salir: Save reemplaza la partida anterior. El menú tiene más espacios para guardar.",
+            button: "Seleccionar Inspect",
+        },
     },
 ];
 
@@ -88,6 +136,16 @@ pub struct Guide {
     /// The lesson that shows.
     lesson: Option<usize>,
     coach: Option<Topic>,
+    language: Language,
+}
+
+impl Guide {
+    pub fn kept() -> Self {
+        Self {
+            language: storage::tutorial_language(),
+            ..Self::default()
+        }
+    }
 }
 
 /// One step of a guide beside a panel.
@@ -154,12 +212,7 @@ impl App {
                 "Resume city"
             },
         );
-        let label = if self.guide.lesson.is_none() {
-            "Start tutorial"
-        } else {
-            "Restart tutorial"
-        };
-        page::write(tour, label);
+        self.show_tutorial_language();
         if let Some(menu) = page::find::<HtmlDialogElement>(MENU) {
             // Fails if it is open already.
             let _ = menu.show_modal();
@@ -169,6 +222,30 @@ impl App {
             (true, false) => tour,
             (false, _) => play,
         });
+    }
+
+    fn show_tutorial_language(&self) {
+        let language = self.guide.language;
+        let tour = r#"#city-menu [data-do="tutorial"]"#;
+        let label = if self.guide.lesson.is_none() {
+            language.pick("Start tutorial", "Iniciar tutorial")
+        } else {
+            language.pick("Restart tutorial", "Reiniciar tutorial")
+        };
+        page::set_value("#tutorial-language", language.id());
+        if let Some(button) = page::find::<Element>(tour) {
+            page::set_attribute(&button, "lang", language.id());
+        }
+        page::write(tour, label);
+    }
+
+    pub fn choose_tutorial_language(&mut self, id: &str) {
+        self.guide.language = Language::from_id(id);
+        storage::keep_tutorial_language(self.guide.language);
+        self.show_tutorial_language();
+        if let Some(at) = self.guide.lesson {
+            self.show_lesson(Some(at));
+        }
     }
 
     /// The starter is only a preview until the player starts or loads a city.
@@ -312,14 +389,39 @@ impl App {
         let Some(at) = lesson else { return };
         let lesson = &LESSONS[at];
         let count = LESSONS.len();
-        let label = format!("First city · {} of {count}", at + 1);
+        let language = self.guide.language;
+        let (copy, label) = match language {
+            Language::English => (&lesson.english, format!("First city · {} of {count}", at + 1)),
+            Language::Spanish => (
+                &lesson.spanish,
+                format!("Primera ciudad · {} de {count}", at + 1),
+            ),
+        };
+        if let Some(section) = page::find::<Element>(GUIDE) {
+            page::set_attribute(&section, "lang", language.id());
+            page::set_attribute(
+                &section,
+                "aria-label",
+                language.pick("First city tutorial", "Tutorial de tu primera ciudad"),
+            );
+        }
         part(GUIDE, ".guide-label", &label);
-        part(GUIDE, "h2", lesson.title);
-        part(GUIDE, "p", lesson.text);
-        part(GUIDE, r#"[data-do="lesson"]"#, lesson.button);
+        part(GUIDE, "h2", copy.title);
+        part(GUIDE, "p", copy.text);
+        part(GUIDE, r#"[data-do="lesson"]"#, copy.button);
         let back = format!(r#"{GUIDE} [data-do="lesson-back"]"#);
         page::set_disabled(&back, at == 0);
-        let next = if at + 1 == count { "Finish" } else { "Next" };
+        page::write(&back, language.pick("Back", "Atrás"));
+        let next = if at + 1 == count {
+            language.pick("Finish", "Finalizar")
+        } else {
+            language.pick("Next", "Siguiente")
+        };
+        part(
+            GUIDE,
+            r#"[data-do="lesson-end"]"#,
+            language.pick("End tutorial", "Salir del tutorial"),
+        );
         part(GUIDE, r#"[data-do="lesson-next"]"#, next);
     }
 
