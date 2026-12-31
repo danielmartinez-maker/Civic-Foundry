@@ -14,6 +14,7 @@ use crate::service_demand::Site;
 use crate::services::{Department, ServiceKind};
 use crate::travel::{
     Demand, Gathering, Home, Leaving, Places, Scene, StreetJourney, Travel, TravelReport,
+    calm_groups,
 };
 use crate::zones::ZoneKind;
 
@@ -101,6 +102,7 @@ impl City {
                 responders.divert(&planner, &self.network);
             }
         }
+        let calm = calm_groups(&self.network, &car_costs);
         let scene = Scene {
             groups: &self.road_groups,
             streets: Streets {
@@ -109,6 +111,7 @@ impl City {
                 costs: &self.street_costs,
             },
             car_costs: &car_costs,
+            calm: &calm,
             planner: &mut planner,
             terrain,
             junctions: &self.junctions,
@@ -318,6 +321,8 @@ mod tests {
     use prism_domain::travel::TravelMode;
 
     use super::*;
+    use crate::network::BICYCLE;
+    use crate::roads::RoadKind;
     use crate::traffic::{Purpose, Traffic};
 
     /// All homes, if nobody is on the road yet.
@@ -330,6 +335,35 @@ mod tests {
         let groups = 0..50;
         let groups = groups.flat_map(|group| city.leaving_homes(Leaving::Homes(group), &sites));
         groups.collect()
+    }
+
+    #[test]
+    fn people_cycle_only_between_places_that_calm_streets_connect() {
+        let mut city = City::living().ok().unwrap();
+        city.step().unwrap();
+        let network = &city.network;
+        let mut costs = city.car_costs();
+        // A few streets are closed, one each way.
+        costs
+            .iter_mut()
+            .step_by(9)
+            .for_each(|it| *it = f64::INFINITY);
+        let calm = calm_groups(network, &costs);
+        let is_open = |way: usize| {
+            let ends = network.carriageways()[way];
+            let is_calm = |at: usize| network.junctions()[at].kind != RoadKind::Arterial;
+            costs[way].is_finite() && is_calm(ends.from) && is_calm(ends.to)
+        };
+        let (mut connected, mut apart) = (0, 0);
+        for start in (0..calm.len()).step_by(3) {
+            for end in (0..calm.len()).filter(|&end| end != start) {
+                let way = network.cells_with_turns_within(1_000.0, start, end, BICYCLE, is_open);
+                connected += usize::from(way.is_some());
+                apart += usize::from(calm[start] != calm[end]);
+                assert!(way.is_none() || calm[start] == calm[end], "{start} {end}");
+            }
+        }
+        assert!(connected > 100 && apart > 100, "{connected} {apart}");
     }
 
     #[test]

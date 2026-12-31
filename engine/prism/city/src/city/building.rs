@@ -346,7 +346,12 @@ impl City {
     pub fn redevelopment(&self, person_accessibility: f64) -> Redevelopment {
         let affordability = self.residents.affordability(&self.households, &self.market);
         let prices = self.land_prices(person_accessibility);
-        self.redevelopment_at(&prices, &affordability, person_accessibility)
+        self.redevelopment_at(
+            &prices,
+            &affordability,
+            person_accessibility,
+            &self.leisure(),
+        )
     }
 
     pub(super) fn redevelopment_at(
@@ -354,14 +359,14 @@ impl City {
         prices: &LandPrices,
         affordability: &Affordability,
         person_accessibility: f64,
+        leisure: &Leisure,
     ) -> Redevelopment {
         let width = self.world.terrain().grid.width;
-        let leisure = self.leisure();
         let in_use = affordability.by_building.iter();
         let homes = in_use.filter_map(|state| {
             let building = self.buildings.on_lots().get(&state.cell)?;
             let lot = self.plots.lot_at(state.cell)?;
-            let plot = self.plot(lot, prices, person_accessibility, &leisure);
+            let plot = self.plot(lot, prices, person_accessibility, leisure);
             let now = building.definition;
             let is_larger = |kind: &&Definition| lot.takes(kind) && kind.intensity > now.intensity;
             let options: Vec<Project> = self
