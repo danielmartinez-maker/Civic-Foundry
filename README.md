@@ -234,6 +234,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Housing: **rent limit** — choose how much private owners may raise rents in a year. They repair and build less for it. See [Limits on rents](docs/SOC05_RENT_LIMIT.md).
 - Housing: **minimum wage** — make firms pay people with low incomes more. Fewer are poor, but weak firms close sooner. See [Minimum wages](docs/SOC01_MINIMUM_WAGE.md).
 - Buildings: **heritage** — protect old buildings from being replaced. The city pays for a part of their repairs. See [Heritage](docs/LAW04_HERITAGE.md).
+- Buildings: **construction openings**. See which sites open next, how many residents and jobs they can hold and whether their loan has a different milestone. Open City → Inspections → Inspect construction openings. See [Construction openings](docs/BLD05_CONSTRUCTION_OPENINGS.md).
 - Law: **inspections** — inspectors look at private buildings and make owners repair those that are run down, or pay a fine. See [Inspections of buildings](docs/LAW04_INSPECTIONS.md).
 - Housing: **evictions** — see who is behind with the rent, and choose when owners can evict them. See [Rent arrears and evictions](docs/REA02_EVICTIONS.md).
 - People: **social mobility** — work, good schools and a college let households rise to higher incomes; missing work and debts let them fall. See [Social mobility](docs/SOC04_MOBILITY.md).

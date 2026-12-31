@@ -295,6 +295,10 @@ fn press(app: &mut App, button: &Element, action: &str, is_key: bool) {
         app.mute_news(&kind, true);
     } else if let Some(kind) = get("data-hear") {
         app.mute_news(&kind, false);
+    } else if let Some(page) = get("data-commission-page").and_then(|it| it.parse().ok()) {
+        let html = prism_game::panels::commissioning::html(&app.city, page);
+        page::write_html("#commissioning-report", &html);
+        page::focus("[data-commission-heading]");
     } else if let Some(at) = get("data-found").and_then(|it| it.parse().ok()) {
         app.go_to_found(at);
     } else if let Some(name) = get("data-tool") {
