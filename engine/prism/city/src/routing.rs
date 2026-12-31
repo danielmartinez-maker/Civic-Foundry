@@ -1,15 +1,14 @@
 //! How long streets took when the game last looked. Only saves and players see it.
 
+use std::sync::Arc;
+
 use prism_domain::compat::city_save::{SavedRouting, SavedStreetTimes};
 
 use crate::network::Network;
 
-/// How long a carriageway takes, in ticks.
+/// How much longer a carriageway takes than when it is empty, in ticks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StreetTime {
-    /// The cells it goes from and to.
-    pub ends: [usize; 2],
-    pub free: f64,
     /// More because of traffic.
     pub congestion: f64,
     /// More because of what is in the way.
@@ -28,24 +27,24 @@ pub struct Routing {
 enum Times {
     /// From a save, until the first look.
     Saved(SavedStreetTimes),
-    /// Always in the same order for the same streets.
-    Seen(Vec<StreetTime>),
+    /// By carriageway of a network. Streets may have changed since then.
+    Seen(Arc<Network>, Vec<StreetTime>),
 }
 
 impl Times {
-    fn saved(&self, network: &Network) -> SavedStreetTimes {
-        let times = match self {
+    fn saved(&self) -> SavedStreetTimes {
+        let (network, times) = match self {
             Self::Saved(times) => return times.clone(),
-            Self::Seen(times) => times,
+            Self::Seen(network, times) => (network, times),
         };
         let mut saved = SavedStreetTimes::default();
-        for time in times {
-            let name = network.name_between(time.ends);
+        for (way, time) in times.iter().enumerate() {
+            let name = network.name_between(network.ends_of(way));
             if time.is_blocked {
                 saved.blocked_carriageway_ids.push(name.clone());
             }
             let free = &mut saved.travel_time_ticks_by_carriageway;
-            free.insert(name.clone(), time.free);
+            free.insert(name.clone(), network.road_kind(way).free_flow_ticks());
             let congestion = &mut saved.congestion_penalty_ticks_by_carriageway;
             congestion.insert(name.clone(), time.congestion);
             let obstructions = &mut saved.incident_penalty_ticks_by_carriageway;
@@ -64,21 +63,32 @@ impl Routing {
         }
     }
 
-    pub fn saved(&self, network: &Network) -> SavedRouting {
+    pub fn saved(&self) -> SavedRouting {
         SavedRouting {
             cost_epoch: self.epoch,
-            state: self.times.saved(network),
+            state: self.times.saved(),
         }
     }
 
     /// Notes how long all streets take now.
-    pub fn look(&mut self, network: &Network, seen: Vec<StreetTime>) {
-        let seen = Times::Seen(seen);
-        let is_same = match (&self.times, &seen) {
-            (Times::Seen(before), Times::Seen(now)) => before == now,
-            (before, now) => before.saved(network) == now.saved(network),
+    pub fn look(&mut self, network: &Arc<Network>, seen: impl Iterator<Item = StreetTime>) {
+        let is_same = match &mut self.times {
+            // Every tick looks at all streets, so this takes no new memory.
+            Times::Seen(before, times) if Arc::ptr_eq(before, network) => {
+                let mut is_same = true;
+                for (time, now) in times.iter_mut().zip(seen) {
+                    is_same &= *time == now;
+                    *time = now;
+                }
+                is_same
+            }
+            times => {
+                let now = Times::Seen(network.clone(), seen.collect());
+                let is_same = times.saved() == now.saved();
+                *times = now;
+                is_same
+            }
         };
         self.epoch += u64::from(!is_same);
-        self.times = seen;
     }
 }

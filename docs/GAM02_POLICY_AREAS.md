@@ -15,10 +15,13 @@
 | Money for its services | the same steps | Stations, clinics and schools that stand there get that much of the budget of their department, and cost as much. |
 | New buildings | like the city, no taller than blocks and rows, only houses and small shops | Nothing larger is built there. What stands there stays. |
 | Through traffic | open to all, or drivers avoid its streets | For people who choose a way for their car, a street there counts two more times the time that it takes when empty. They go around if that is worth it. Buses, trucks and fire engines drive as before. |
+| Traffic in a large city | like the city, or watched closely | From 30,000 people on, drivers know how full streets are now, but not where each car will be. In an area that is watched closely, they foresee each car, as in a small city. In smaller cities it changes nothing. |
 
 - A cell belongs to one area at most. An area without land is gone.
 - An area without rules changes nothing.
 - Areas cannot get around the city's limits: while the region sets a least tax, lower taxes have no effect, and while the council limits taxes, higher ones have none.
+- All areas together can watch 4,000 junctions. An area that would be more than that is not watched, and those with lower numbers come first. Its form and its streets say so. That follows from the streets, not from how fast a computer is, so the same city goes on in the same way everywhere.
+- The Inspector of a street says what drivers know there and why, and so does the map view **What drivers know** for the whole city. What a player looks at never changes it.
 - The districts of reports, petitions and marches stay as they are. They come from the map, not from players.
 
 ## Tools step by step
@@ -33,11 +36,11 @@ For each goal that takes a year, players choose one thing: $20 for each resident
 
 ## Saves
 
-`areas` has the `number`, the `cells` and the rules that differ from the city: `taxes`, `funding`, `isCalm` and `limit`. `goals` can have `stepByStep` and `rewards`. All are absent by default, so the format stays 2. A save is refused if two areas have the same cell or number, if a cell is not on the map, if a rule is not one of the choices, or if a reward is for a goal that was not reached.
+`areas` has the `number`, the `cells` and the rules that differ from the city: `taxes`, `funding`, `isCalm`, `isWatched` and `limit`. `goals` can have `stepByStep` and `rewards`. All are absent by default, so the format stays 2. A save is refused if two areas have the same cell or number, if a cell is not on the map, if a rule is not one of the choices, or if a reward is for a goal that was not reached.
 
 ## Where it is
 
-`Areas` in `engine/prism/city/src/areas.rs` owns the areas, and `city/src/city/areas.rs` has the edits. `Goals` in `city/src/goals.rs` owns steps and rewards. The form is in `game/src/inspect/area.rs`.
+`Areas` in `engine/prism/city/src/areas.rs` owns the areas, and `city/src/city/areas.rs` has the edits. `Goals` in `city/src/goals.rs` owns steps and rewards. `Levels` in `city/src/levels.rs` says which level each street has. The form is in `game/src/inspect/area.rs`.
 
 ## Not yet
 

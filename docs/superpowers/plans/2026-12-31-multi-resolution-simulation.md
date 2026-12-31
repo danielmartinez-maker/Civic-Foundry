@@ -36,31 +36,33 @@
 
 ## Phase 2 — SIM-02: Flows
 
-**Files:** Create `city/src/flows.rs`. Modify `city/src/traffic.rs`, `city/src/planner.rs`, `city/src/city/travel.rs`, `city/src/city/on_street.rs`, `city/src/invariants.rs`.
+**Files:** `city/src/planner.rs`, `city/src/traffic.rs`, `city/src/city/travel.rs`, `city/src/city/visitors.rs`, `city/src/city.rs`.
 
-**Interfaces:** Produces `Flows` with `ticks(way) -> f64`, `queue(way) -> f64`, `step(&Network, &Junctions, ...)`, and `Level { Cars, Flow }`.
+**Interfaces:** Produces `Knowledge { Cars, Flows }` with `Knowledge::of_city(people)`, and `Planner::see(way, next, weight)`.
 
-- [ ] Tests: a street lets out its capacity and no more; a queue grows backwards and dissolves; a ring of full streets moves again; weights add up after 2,000 ticks with random edits of streets.
-- [ ] Packets move by the time and the queue of streets. Drivers look for ways with the times of flows.
-- [ ] Compare with cars in the grown cities by the limits of the design. Correct the model until it holds.
-- [ ] The map shows packets as cars, and the traffic overlay and the Inspector say which level a street has.
+The design said that packets would move through flows. Moving them turned out to be cheap, and foreseeing them expensive, so only the latter changed. See decision 2 of the design.
+
+- [x] Tests: drivers avoid what is full now, expect queues to get shorter, cars find another way when a street goes and turn off before a jam with either knowledge.
+- [x] Compare with cars in the grown cities by the limits of the design. The first model kept queues as long as they are and missed two limits with 10,000 people (trips not made +5.7 points, on foot or by bicycle -6.1). Queues that get shorter by half a tick for each tick are within all that were measured.
+- [x] The map and the Inspector say what drivers know. Done with SIM-01.
 
 ## Phase 3 — SIM-06b: Ways over long distances
 
 The next two were part of phase 1. They come here because flows change how much of this work is left.
 
-- [ ] Shops: homes in the same place of the grid share what they like. Test: the same trips as with the old rule in random towns, to the last bit.
-- [ ] The map of transit and the calm streets are kept until streets, lines or terrain change. Test: after each such edit it equals a new one.
-- [ ] A coarser network of areas and the best ways between their edges, renewed area by area when streets or times change. Test: no way costs more than 10 % above the best in random towns, and the share within 1 % is reported.
-- [ ] People choose with it if the end is far; near the end they use streets.
+- [x] Shops: a shop pulls half as much for each few cells, so what a column of the map does to a row is summed up once for all homes there. In cities with flows only, because it draws other shops than before. Test: `all_shops_are_as_likely_as_people_like_them`, against each shop's exact share.
+- [x] Calm streets are kept until streets change. Test: `calm_streets_that_are_kept_are_as_if_new`. The map of transit is not kept, because the ticks of streets on it change all the time. Instead it only has places near stops, and there is none without stops.
+- [x] With flows, nobody has to know what others choose in the same tick, so all cores look for ways and for better ways at once.
+- [x] Cars keep the carriageway that they are on; crossings, street times, the traffic report and news of waste no longer go over long lists; searches around a place have a smaller queue. Tests: `those_who_look_around_find_the_same_as_others`, and saves of three cities that are the same as before.
+- [ ] A coarser network for long ways. Not built: a search takes 0.11 ms on average with 400,000 people, and other work in the same ticks takes far longer. In towns whose streets are a grid, the ways between the edges of an area are also about as many as its streets, so little would be gained. Decide again with phase 8.
 
 ## Phase 4 — SIM-01: Levels
 
 **Files:** Create `city/src/levels.rs`, `city/src/city/levels.rs`.
 
-- [ ] One owner says which level each area has and why: size of the city, a marked area, or no time left. The last follows from counts, never from a clock.
-- [ ] Edit to mark and unmark an area; optional field in saves; overlay and text of the reason.
-- [ ] Changing a level keeps all weights. Test: 500 random changes.
+- [x] One owner says which level each area has and why: size of the city, a marked area, or no time left. The last follows from counts, never from a clock.
+- [x] Edit to mark and unmark an area; optional field in saves; overlay and text of the reason. Areas with rules were there already, so watching one is a rule of it.
+- [x] Changing a level keeps all weights. Test: `nobody_gets_lost_when_levels_change`, with 500 random changes. Cars that leave in the same tick do not know of each other in a watched area, unlike in a small city, so that all cores can look for ways at once.
 
 ## Phase 5 — SIM-05: Matching
 

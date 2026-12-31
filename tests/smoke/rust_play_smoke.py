@@ -2216,10 +2216,13 @@ def check_policy_areas() -> None:
         page.get_by_test_id("area-taxes").select_option("-25")
         page.get_by_test_id("area-limit").select_option("small")
         page.get_by_test_id("area-traffic").select_option("calm")
+        page.get_by_test_id("area-detail-level").select_option("watched")
         page.get_by_test_id("area-set-rules").click()
         expect(message).to_contain_text("Policy area 1 has new rules.")
         area = game.save()["areas"][0]
         assert (area["taxes"], area["limit"], area["isCalm"]) == (-25, "small", True), area
+        assert area["isWatched"], area
+        expect(inspector).to_contain_text("as long as the city is small")
         expect(page.get_by_test_id("area-taxes")).to_have_value("-25")
         page.get_by_test_id("area-remove").click()
         expect(message).to_contain_text("Policy area 1 is gone.")

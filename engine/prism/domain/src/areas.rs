@@ -26,6 +26,9 @@ pub struct AreaRules {
     /// Whether drivers are kept from using its streets as a shortcut.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_calm: bool,
+    /// Whether a large city foresees where each car will be on its streets.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_watched: bool,
     /// Absent if buildings can be as large as elsewhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<Limit>,

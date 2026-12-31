@@ -218,6 +218,7 @@ pub mod insight;
 mod inspections;
 mod justice;
 mod leaving;
+mod levels;
 mod libraries;
 mod local;
 mod long_illness;
@@ -1376,6 +1377,8 @@ pub struct City {
     property: Shared<Property>,
     /// The homes in all buildings, and the tick when they were counted.
     units: Option<(u64, Vec<Units>)>,
+    /// Not saved.
+    calm: Option<travel::CalmGroups>,
 }
 
 impl City {
@@ -1696,6 +1699,7 @@ impl City {
             }),
             property: property.into(),
             units: None,
+            calm: None,
             needs: needs.into(),
             access: access.into(),
             quality: by_cell(quality.collect(), grid).into(),
@@ -3311,12 +3315,13 @@ impl City {
             let others = self.other_loads();
             let effects = self.obstructions.effects(&self.network, self.tick);
             let tolls = self.car_deterrents();
+            let levels = self.levels();
             self.traffic.repair(
                 &self.network,
                 &mut self.junctions,
                 (&effects, &tolls),
                 others,
-                self.tick + 1,
+                (self.tick + 1, &levels),
             );
             self.transit.follow_roads(&self.network, self.tick + 1);
             self.travel.follow_roads(&self.network);

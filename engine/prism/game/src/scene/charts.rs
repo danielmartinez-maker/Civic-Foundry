@@ -380,6 +380,9 @@ fn traffic(
         let (degrees, width, good) = match view {
             TrafficView::Bottlenecks if mark.value <= 0.0 => continue,
             TrafficView::Bottlenecks => (None, 4.0, 0.0),
+            // Neither is better.
+            TrafficView::Detail if mark.value > 0.0 => (Some(200.0), 4.0, 1.0),
+            TrafficView::Detail => (Some(265.0), 2.0, 1.0),
             TrafficView::Speed => {
                 let share = share(fastest);
                 (Some(28.0 + 170.0 * share), 2.7, share)

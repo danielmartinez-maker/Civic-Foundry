@@ -249,6 +249,11 @@ impl Calls {
         patients.min_by(|a, b| a.order(b, tick))
     }
 
+    /// In no order that means anything.
+    pub(crate) fn unordered(&self) -> impl Iterator<Item = &Call> {
+        self.0.all()
+    }
+
     pub(crate) fn all(&self) -> Vec<&Call> {
         self.0.all_by_name()
     }
