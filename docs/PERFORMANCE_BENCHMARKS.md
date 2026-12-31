@@ -239,3 +239,27 @@ On 2026-12-31, before and after the first part of SIM-06. Each facility used to 
 | 101,885 | 5,092 | 2,903 |
 
 All three cities were the same to the last bit at the end. In the smallest, the difference is within what other systems varied between the two runs.
+
+### Drivers who know flows
+
+On 2026-12-31, before and after SIM-02 and the part of SIM-06 above. "Journeys and better ways" in 60 ticks, in ms, one run each, without helpers, from a build without link-time optimization:
+
+| People at the start | Before | After |
+| --- | --- | --- |
+| About 10,000 | 1,286 | 1,194 |
+| About 48,000 | 10,050 | 4,208 |
+| About 102,000 | 7,603 | 3,861 |
+
+The city of 102,000 is new and has fewer cars on its streets than the grown one of 48,000. Small cities do not use flows, so their difference is chance.
+
+What it does to grown cities, as means after the first third of 1,800 ticks (10,000 people) and 600 ticks (48,000), one run each. The smaller city was made to use flows for this:
+
+| | 10,000: cars | flows | 48,000: cars | flows |
+| --- | --- | --- | --- | --- |
+| Trips not made | 29.6% | 31.3% | 33.4% | 32.4% |
+| By car | 19.3% | 21.3% | 16.5% | 18.6% |
+| On foot or by bicycle | 51.1% | 47.4% | 50.1% | 49.0% |
+| Median commute, ticks | 432 | 448 | 532 | 496 |
+| People without work | 4,031 | 4,014 | 15,822 | 16,265 |
+
+The design's limits are 5 points for the first three, 15% for the commute and 5% for people with a job, of which those without work are a sign.

@@ -14,7 +14,7 @@ use crate::ecs::Shared;
 use crate::junctions::{Junctions, Queued};
 use crate::network::Network;
 use crate::obstructions::Effect;
-use crate::planner::{Mover, Plan, Planner, STREETS_FORESEEN, Start};
+use crate::planner::{Knowledge, Mover, Plan, Planner, STREETS_FORESEEN, Start};
 use crate::records::given_number;
 
 const TOLERANCE: f64 = 1e-9;
@@ -542,6 +542,9 @@ impl Traffic {
         left_out: &[usize],
         is_whole: impl Fn(&Vehicle) -> bool,
     ) -> Vec<(Start, Plan)> {
+        if planner.knows_flows() {
+            return self.see_flows(planner, network, left_out, is_whole);
+        }
         let mut weights = vec![0.0; network.carriageways().len()];
         for vehicle in &self.vehicles {
             if let Some(way) = network.way_through([vehicle.from(), vehicle.through()]) {
@@ -572,6 +575,50 @@ impl Traffic {
                 planner.foresee(start, &soon.collect::<Vec<_>>(), mover)
             };
             planner.add(&plan, weight);
+            (start, plan)
+        });
+        plans.collect()
+    }
+
+    /// The same with flows: tells where all cars are now. Only plans for which `is_whole` is
+    /// true are worked out, once all are known.
+    fn see_flows(
+        &self,
+        planner: &mut Planner,
+        network: &Network,
+        left_out: &[usize],
+        is_whole: impl Fn(&Vehicle) -> bool,
+    ) -> Vec<(Start, Plan)> {
+        let ways: Vec<_> = self
+            .vehicles
+            .iter()
+            .map(|vehicle| network.way_through([vehicle.from(), vehicle.through()]))
+            .collect();
+        for (index, (vehicle, way)) in self.vehicles.iter().zip(&ways).enumerate() {
+            let Some(way) = *way else { continue };
+            // Those that look for a new way wait for nothing yet.
+            let waits = vehicle.is_queued && !left_out.contains(&index);
+            let next = waits.then(|| self.vehicles[index].streets_ahead(network).next());
+            planner.see(way, next.flatten(), vehicle.trip.weight);
+        }
+        let plans = self.vehicles.iter().zip(ways).map(|(vehicle, way)| {
+            let Some(way) = way else {
+                return (Start::Junction(0), Plan::default());
+            };
+            if vehicle.is_queued {
+                return (Start::Along(way, 0.0), Plan::default());
+            }
+            let ticks = planner.ticks_with(way, planner.cars_on(way));
+            let start = Start::Along(way, f64::max(0.0, ticks - vehicle.progress));
+            let plan = if is_whole(vehicle) {
+                planner.follow(
+                    start,
+                    &vehicle.ahead(network),
+                    Mover::car(vehicle.trip.weight),
+                )
+            } else {
+                Plan::default()
+            };
             (start, plan)
         });
         plans.collect()
@@ -614,7 +661,7 @@ impl Traffic {
         junctions: &mut Junctions,
         (effects, tolls): (&[Effect], &[f64]),
         others: Vec<f64>,
-        tick: u64,
+        (tick, knowledge): (u64, Knowledge),
     ) {
         self.ways = Ways::default();
         let is_gone = |&cell: &usize| network.junction_at(cell).is_none();
@@ -633,7 +680,8 @@ impl Traffic {
         if stranded.is_empty() {
             return;
         }
-        let mut planner = Planner::new(network, junctions, effects, others, tick).with_tolls(tolls);
+        let planner = Planner::new(network, junctions, effects, others, tick, knowledge);
+        let mut planner = planner.with_tolls(tolls);
         let plans = self.forecast_without(&mut planner, network, &stranded, |_| false);
         let mut lost = Vec::new();
         for index in stranded {
@@ -1052,25 +1100,27 @@ mod tests {
 
     #[test]
     fn a_trip_fails_if_its_street_goes() {
-        let network = street();
-        let mut traffic = empty(&network);
-        send(&mut traffic, &network, &[0, 1, 2, 3]);
-        send(&mut traffic, &network, &[0, 1]);
-        let cells = [0, 1, 2].map(|_| Some(RoadKind::Local));
-        let cells = cells.into_iter().chain([None; 7]).collect();
-        let network = Network::build(&Roads::from_cells(cells), 5);
-        let ways = network.carriageways().len();
-        let effects = vec![Effect::NONE; ways];
-        let others = vec![0.0; ways];
-        traffic.repair(
-            &network,
-            &mut Junctions::default(),
-            (&effects, &[]),
-            others,
-            9,
-        );
-        assert_eq!((traffic.failed, traffic.vehicles.len()), (1, 1));
-        assert_eq!(traffic.outcomes[0].actual_ticks, 10.0);
+        for knowledge in [Knowledge::Cars, Knowledge::Flows] {
+            let network = street();
+            let mut traffic = empty(&network);
+            send(&mut traffic, &network, &[0, 1, 2, 3]);
+            send(&mut traffic, &network, &[0, 1]);
+            let cells = [0, 1, 2].map(|_| Some(RoadKind::Local));
+            let cells = cells.into_iter().chain([None; 7]).collect();
+            let network = Network::build(&Roads::from_cells(cells), 5);
+            let ways = network.carriageways().len();
+            let effects = vec![Effect::NONE; ways];
+            let others = vec![0.0; ways];
+            traffic.repair(
+                &network,
+                &mut Junctions::default(),
+                (&effects, &[]),
+                others,
+                (9, knowledge),
+            );
+            assert_eq!((traffic.failed, traffic.vehicles.len()), (1, 1));
+            assert_eq!(traffic.outcomes[0].actual_ticks, 10.0);
+        }
     }
 
     /// A block of streets, 5 by 3 cells, with a street down the middle.
@@ -1091,49 +1141,54 @@ mod tests {
 
     #[test]
     fn cars_find_another_way_when_their_street_goes() {
-        let network = block(&[]);
-        let mut traffic = empty(&network);
-        send(&mut traffic, &network, &[0, 1, 2, 3, 4]);
-        let network = block(&[3]);
-        let ways = network.carriageways().len();
-        let effects = vec![Effect::NONE; ways];
-        let mut junctions = Junctions::default();
-        traffic.repair(
-            &network,
-            &mut junctions,
-            (&effects, &[]),
-            vec![0.0; ways],
-            9,
-        );
-        assert_eq!(traffic.failed, 0);
-        assert_eq!(cells_of(&traffic)[..2], [0, 1]);
-        assert_eq!(cells_of(&traffic).last(), Some(&4));
-        assert!(!cells_of(&traffic).contains(&3));
-        run(&mut traffic, &network, &mut junctions, &HashSet::new());
-        assert_eq!((traffic.completed, traffic.failed), (1, 0));
+        for knowledge in [Knowledge::Cars, Knowledge::Flows] {
+            let network = block(&[]);
+            let mut traffic = empty(&network);
+            send(&mut traffic, &network, &[0, 1, 2, 3, 4]);
+            let network = block(&[3]);
+            let ways = network.carriageways().len();
+            let effects = vec![Effect::NONE; ways];
+            let mut junctions = Junctions::default();
+            traffic.repair(
+                &network,
+                &mut junctions,
+                (&effects, &[]),
+                vec![0.0; ways],
+                (9, knowledge),
+            );
+            assert_eq!(traffic.failed, 0);
+            assert_eq!(cells_of(&traffic)[..2], [0, 1]);
+            assert_eq!(cells_of(&traffic).last(), Some(&4));
+            assert!(!cells_of(&traffic).contains(&3));
+            run(&mut traffic, &network, &mut junctions, &HashSet::new());
+            assert_eq!((traffic.completed, traffic.failed), (1, 0));
+        }
     }
 
     #[test]
     fn cars_turn_off_before_a_street_that_does_not_move() {
-        let network = block(&[]);
-        let junctions = Junctions::default();
-        let effects = vec![Effect::NONE; network.carriageways().len()];
-        let mut traffic = empty(&network);
-        send(&mut traffic, &network, &[0, 1, 2, 3, 4]);
-        let mut divert = |others: Vec<f64>, look: u64| {
-            let mut planner = Planner::new(&network, &junctions, &effects, others, 9);
-            traffic.divert(&mut planner, &network, look);
-            cells_of(&traffic).to_vec()
-        };
-        let mut others = vec![0.0; network.carriageways().len()];
-        assert_eq!(divert(others.clone(), 0), [0, 1, 2, 3, 4]);
-        others[network.way_through([2, 3]).unwrap()] = 120.0;
-        // One in so many looks is that of this driver.
-        let mut looks = (0..LOOKS_PER_TURN).map(|look| divert(others.clone(), look));
-        let turned_off = looks.position(|cells| cells != [0, 1, 2, 3, 4]);
-        assert_eq!(turned_off.map(|look| look as u64), Some(LOOKS_PER_TURN - 1));
-        let cells = divert(others.clone(), 0);
-        assert_eq!((cells[1], cells.last()), (1, Some(&4)));
-        assert!(!cells.windows(2).any(|cells| cells == [2, 3]));
+        for knowledge in [Knowledge::Cars, Knowledge::Flows] {
+            let network = block(&[]);
+            let junctions = Junctions::default();
+            let effects = vec![Effect::NONE; network.carriageways().len()];
+            let mut traffic = empty(&network);
+            send(&mut traffic, &network, &[0, 1, 2, 3, 4]);
+            let mut divert = |others: Vec<f64>, look: u64| {
+                let mut planner =
+                    Planner::new(&network, &junctions, &effects, others, 9, knowledge);
+                traffic.divert(&mut planner, &network, look);
+                cells_of(&traffic).to_vec()
+            };
+            let mut others = vec![0.0; network.carriageways().len()];
+            assert_eq!(divert(others.clone(), 0), [0, 1, 2, 3, 4]);
+            others[network.way_through([2, 3]).unwrap()] = 120.0;
+            // One in so many looks is that of this driver.
+            let mut looks = (0..LOOKS_PER_TURN).map(|look| divert(others.clone(), look));
+            let turned_off = looks.position(|cells| cells != [0, 1, 2, 3, 4]);
+            assert_eq!(turned_off.map(|look| look as u64), Some(LOOKS_PER_TURN - 1));
+            let cells = divert(others.clone(), 0);
+            assert_eq!((cells[1], cells.last()), (1, Some(&4)));
+            assert!(!cells.windows(2).any(|cells| cells == [2, 3]));
+        }
     }
 }

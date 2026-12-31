@@ -245,7 +245,7 @@ None of this is a part of the city, except how hard it is. Nothing here may be n
 
 ## Route planning
 
-`Planner` in `city/src/planner.rs` finds ways with the time in mind. It owns nothing: plans follow from what is on the streets, so a city that was opened comes to the same plans.
+`Planner` in `city/src/planner.rs` finds ways with the time in mind. It owns nothing: plans follow from what is on the streets, so a city that was opened comes to the same plans. What drivers know of each other is its `Knowledge`: in cities under 30,000 people where each car will be (`Cars`), and in larger ones how full streets and how long queues are now (`Flows`). That follows from the number of people alone and is not saved.
 
 - **Cars** know where other cars will be, in slots of ten ticks up to 200 ticks ahead, how long queues will be when they arrive, and when lights turn green. Trips that start together take each other into account, so they spread over streets before these are full.
 - **On the way**, some drivers look around now and then, and trucks and service vehicles too. They leave their way only if another one saves at least a fifth of the time that is left, and more than ten ticks. Whoever is in a queue stays there.
