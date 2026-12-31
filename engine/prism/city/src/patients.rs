@@ -362,6 +362,18 @@ mod tests {
     }
 
     #[test]
+    fn hlt01_specialist_referrals_use_staffed_hospital_beds_without_new_demand() {
+        let mut services = clinic();
+        services.add(ServiceKind::Hospital.definition(), 0);
+        assert!(services.beds(1) >= 25);
+        services.receive_walk_ins(22, 10_000);
+        assert_eq!(services.patients().waiting(), 30);
+        services.advance_patients(22);
+        assert_eq!(services.patients().at(0), (5, 0));
+        assert_eq!(services.patients().at(1), (25, 0));
+    }
+
+    #[test]
     fn patients_give_up_after_240_ticks_without_a_bed() {
         let mut services = clinic();
         let beds = services.beds(0);
