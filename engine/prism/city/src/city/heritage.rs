@@ -160,7 +160,7 @@ mod tests {
             assert!(city.tick < 3_000, "no developer built anything");
         }
         let cell = bound(&city).unwrap();
-        for building in city.buildings.standing_mut() {
+        for building in city.buildings.edit_all() {
             building.lifecycle.age_ticks = 9_000.0;
         }
         assert_eq!(city.protect(cell), Err(HeritageRefusal::Developer));

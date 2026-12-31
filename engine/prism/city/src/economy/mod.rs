@@ -2,6 +2,7 @@
 
 pub mod accounts;
 pub mod clusters;
+mod directory;
 pub mod firms;
 pub mod input_stock;
 pub mod labor;
@@ -29,6 +30,7 @@ use crate::college::know_how;
 use crate::definitions::Definitions;
 use crate::economy::accounts::{Account, Ledger, Verdict, WAGE_PER_JOB, profit, stocked};
 use crate::economy::clusters::Cluster;
+use crate::economy::directory::Directory;
 use crate::economy::firms::{
     Climate, FailureReason, Firm, JobGaps, OPENING_SCORE, Premises, Trade, is_manufacturer,
     kind_for, opening_score, opportunity, trade_for, zone_of,
@@ -195,7 +197,7 @@ pub struct Economy {
     grid: Grid,
     /// Decides which firms move into which buildings.
     seed: f64,
-    firms: BTreeMap<FirmNumber, Firm>,
+    firms: Directory,
     next_firm: u64,
     /// Where roads leave the map.
     gateways: BTreeSet<Place>,
@@ -288,7 +290,7 @@ impl Economy {
         let loaded = Self {
             grid,
             seed,
-            firms,
+            firms: firms.into_values().collect(),
             next_firm: economy.firms.next_id,
             gateways,
             road_revision: economy.last_graph_revision,
@@ -314,11 +316,11 @@ impl Economy {
     /// Whether each truck has its goods, and everyone in an order is there.
     fn are_shipments_consistent(&self, cargo: &[SavedCargo]) -> bool {
         let is_known = |partner: Partner| match partner {
-            Partner::Firm(number) => self.firms.contains_key(&number),
+            Partner::Firm(number) => self.firms.is_known(number),
             Partner::Gateway(place) => self.gateways.contains(&place),
         };
         let are_orders_known = self.orders.all().all(|order| {
-            let is_firm_known = |number: FirmNumber| self.firms.contains_key(&number);
+            let is_firm_known = |number: FirmNumber| self.firms.is_known(number);
             // Old orders can name a gateway that is gone.
             let is_history = !order.is_active() && order.destination.gateway().is_some();
             (is_history || is_known(order.destination)) && order.exporter.is_none_or(is_firm_known)
@@ -368,16 +370,12 @@ impl Economy {
         let totals = &self.totals;
         SavedEconomy {
             firms: SavedFirms {
-                firms: self
-                    .firms
-                    .values()
-                    .map(|firm| self.save_firm(firm))
-                    .collect(),
+                firms: self.firms.iter().map(|firm| self.save_firm(firm)).collect(),
                 next_id: self.next_firm,
                 seed: self.seed,
             },
             inventories: SavedInventories {
-                records: self.firms.values().flat_map(save_stocks).collect(),
+                records: self.firms.iter().flat_map(save_stocks).collect(),
                 cargo: self.saved_cargo(),
             },
             trade: SavedTrade {
@@ -397,7 +395,7 @@ impl Economy {
             last_graph_revision: self.road_revision,
             financials: self
                 .firms
-                .values()
+                .iter()
                 .filter_map(|firm| {
                     Some(SavedFinancials {
                         firm_id: firm_id(firm.number),
@@ -425,7 +423,7 @@ impl Economy {
     }
 
     pub fn saved_accounts(&self) -> SavedAccounts {
-        self.ledger.saved(self.firms.values())
+        self.ledger.saved(self.firms.iter())
     }
 
     fn save_firm(&self, firm: &Firm) -> SavedFirm {
@@ -459,7 +457,7 @@ impl Economy {
     #[cfg(test)]
     pub(crate) fn take_up(&mut self, trade: &str) {
         let trade = self.definitions.trade(trade).unwrap();
-        let mut firms = self.firms.values_mut();
+        let mut firms = self.firms.iter_mut();
         let firm = firms.find(|it| it.filled_jobs > 0 && it.kind == trade.kind);
         let firm = firm.unwrap();
         (firm.trade, firm.stocks) = (trade, Default::default());
@@ -468,7 +466,7 @@ impl Economy {
     /// All goods in stock and on trucks of firms, less what came from the region and plus what
     /// went there, in units. Only the work of firms and decay change it.
     pub(crate) fn goods_accounted(&self) -> f64 {
-        let stocks = self.firms.values().flat_map(|it| &it.stocks.0).flatten();
+        let stocks = self.firms.iter().flat_map(|it| &it.stocks.0).flatten();
         let stocks = stocks.fold(0.0, |sum, it| sum + it.on_hand);
         let sent = self.trucks.list().iter().map(|it| &it.shipment);
         let sent = sent.filter(|it| it.from.firm().is_some());
@@ -478,7 +476,7 @@ impl Economy {
 
     /// What all accounts add up to, in cents.
     pub(crate) fn money(&self) -> i64 {
-        let accounts = self.firms.values().filter_map(|it| it.account.as_ref());
+        let accounts = self.firms.iter().filter_map(|it| it.account.as_ref());
         accounts::sum(&self.ledger.balances) + accounts.map(|it| it.cash).sum::<i64>()
     }
 
@@ -489,7 +487,7 @@ impl Economy {
     /// Goods that come from nowhere.
     #[cfg(test)]
     pub(crate) fn plant_goods(&mut self, units: f64) {
-        let mut stocks = self.firms.values_mut().flat_map(|it| &mut it.stocks.0);
+        let mut stocks = self.firms.iter_mut().flat_map(|it| &mut it.stocks.0);
         let stock = stocks.find_map(Option::as_mut).unwrap();
         stock.on_hand += units;
     }
@@ -553,7 +551,7 @@ impl Economy {
 
     /// The firm in a building, unless it closed.
     pub fn firm_at(&self, cell: usize) -> Option<&Firm> {
-        self.firms().find(|it| it.cell == cell && !it.is_closed())
+        self.firms.at_cell(cell)
     }
 
     /// How many trucks are on their way to and from a firm.
@@ -568,7 +566,7 @@ impl Economy {
     }
 
     pub fn firms(&self) -> impl Iterator<Item = &Firm> {
-        self.firms.values()
+        self.firms.iter()
     }
 
     fn place(&self, firm: &Firm) -> clusters::Place {
@@ -583,7 +581,7 @@ impl Economy {
 
     /// Open firms whose trade can form clusters.
     fn places(&self) -> Vec<clusters::Place> {
-        let open = self.firms.values().filter(|it| it.is_open());
+        let open = self.firms.iter().filter(|it| it.is_open());
         let places = open.map(|it| self.place(it));
         places
             .filter(|it| clusters::can_cluster(it.sector))
@@ -604,7 +602,7 @@ impl Economy {
     /// cell. Returns the cents.
     pub(crate) fn pay_for_water(&mut self, price: impl Fn(usize) -> f64) -> i64 {
         let mut total = 0;
-        for firm in self.firms.values_mut().filter(|firm| firm.is_open()) {
+        for firm in self.firms.iter_mut().filter(|firm| firm.is_open()) {
             let due = price(firm.cell) * f64::from(firm.filled_jobs);
             total += self.ledger.pay_for_water(firm, due);
         }
@@ -615,7 +613,7 @@ impl Economy {
     /// cell. Returns the cents.
     pub(crate) fn pay_for_sewage(&mut self, price: impl Fn(usize) -> f64) -> i64 {
         let mut total = 0;
-        for firm in self.firms.values_mut().filter(|firm| firm.is_open()) {
+        for firm in self.firms.iter_mut().filter(|firm| firm.is_open()) {
             let due = price(firm.cell) * f64::from(firm.filled_jobs);
             total += self.ledger.pay_for_sewage(firm, due);
         }
@@ -679,7 +677,7 @@ impl Economy {
         let paid = self.ledger.flows.profit_tax;
         let is_shift = Self::changes_goods(tick);
         if is_shift {
-            self.firms.values_mut().for_each(Firm::spoil);
+            self.firms.iter_mut().for_each(Firm::spoil);
         }
         self.find_gateways(around.network, around.road_revision);
         self.move_trucks(tick, around, junctions, unload);
@@ -688,7 +686,7 @@ impl Economy {
             self.premises = premises(&sites);
             self.follow_buildings(&sites, tick);
             // Those that open now are settled next time.
-            let due = self.firms.values();
+            let due = self.firms.iter();
             let due = due.filter(|firm| firm.is_open() && firm.formation_tick < tick);
             let due = due.map(|firm| firm.number).collect();
             self.open_firms(input, around);
@@ -711,7 +709,7 @@ impl Economy {
 
     /// What firms would pay at this rate if their next books are like the last.
     pub(crate) fn forecast_profit_tax(&self, rate: ProfitRate) -> Forecast {
-        let accounts = self.firms.values().filter_map(|firm| firm.account.as_ref());
+        let accounts = self.firms.iter().filter_map(|firm| firm.account.as_ref());
         let settled = accounts.filter(|account| account.settlements > 0);
         let mut forecast = Forecast::default();
         for account in settled {
@@ -728,7 +726,7 @@ impl Economy {
     /// What firms would get with this support if their next books are like the last.
     pub(crate) fn forecast_subsidies(&self, support: Support) -> Outlook {
         let mut outlook = Outlook::default();
-        for firm in self.firms.values() {
+        for firm in self.firms.iter() {
             let Some(account) = firm.account.filter(|it| it.settlements > 0) else {
                 continue;
             };
@@ -757,15 +755,13 @@ impl Economy {
     /// Closes the firm in a building that is gone.
     pub fn forget_building(&mut self, cell: usize, tick: u64) {
         self.premises.remove(&cell);
-        let mut firms = self.firms.values();
-        let firm = firms.find(|firm| firm.cell == cell && !firm.is_closed());
-        if let Some(number) = firm.map(|firm| firm.number) {
+        if let Some(number) = self.firm_at(cell).map(|firm| firm.number) {
             self.evict(number, tick);
         }
     }
 
     fn evict(&mut self, number: FirmNumber, tick: u64) {
-        let Some(firm) = self.firms.get_mut(&number) else {
+        let Some(firm) = self.firms.get_mut(number) else {
             return;
         };
         let was_open = firm.is_open();
@@ -801,7 +797,7 @@ impl Economy {
     /// Goods go back to the firm that sent them.
     fn return_goods(&mut self, shipment: &Shipment) {
         let sender = shipment.from.firm();
-        if let Some(firm) = sender.and_then(|number| self.firms.get_mut(&number)) {
+        if let Some(firm) = sender.and_then(|number| self.firms.get_mut(number)) {
             firm.stocks.put(shipment.commodity, shipment.quantity);
         }
     }
@@ -815,7 +811,7 @@ impl Economy {
     ) {
         let firms = &self.firms;
         let arrive = |number, truck: TruckNumber| {
-            let firm = firms.get(&number).filter(|firm| !firm.is_closed());
+            let firm = firms.get(number).filter(|firm| !firm.is_closed());
             firm.map_or(Bay::None, |firm| unload(firm.cell, &truck_id(truck)))
         };
         let endings = (self.trucks).step(around.network, junctions, around.costs, tick, arrive);
@@ -850,7 +846,7 @@ impl Economy {
             }
             match shipment.from {
                 Partner::Firm(number) => {
-                    if let Some(firm) = self.firms.get_mut(&number) {
+                    if let Some(firm) = self.firms.get_mut(number) {
                         firm.book().revenue += value;
                     }
                 }
@@ -861,7 +857,7 @@ impl Economy {
             }
             match shipment.to {
                 Partner::Firm(number) => {
-                    if let Some(firm) = self.firms.get_mut(&number) {
+                    if let Some(firm) = self.firms.get_mut(number) {
                         firm.stocks.put(commodity, quantity);
                         firm.book().input_cost += value;
                     }
@@ -884,7 +880,7 @@ impl Economy {
         let cells: HashSet<_> = eligible.iter().map(|site| site.cell).collect();
         let mut taken = HashSet::new();
         let mut homeless = Vec::new();
-        for firm in self.firms.values() {
+        for firm in self.firms.iter() {
             if firm.is_closed() {
                 let premises = self.premises.get(&firm.cell);
                 let failure = firm.failure(tick);
@@ -909,7 +905,7 @@ impl Economy {
             let kind = kind_for(&name, site.definition, self.seed as i64 as u32);
             let trade = trade_for(&name, kind, self.definitions, self.seed as i64 as u32);
             let firm = Firm::forming_in(number, site.cell, trade, tick);
-            self.firms.insert(number, firm);
+            self.firms.add(firm);
         }
         for number in homeless {
             self.evict(number, tick);
@@ -936,7 +932,7 @@ impl Economy {
             cluster: 0.0,
             trust: around.trust,
         };
-        let founders = self.firms.values();
+        let founders = self.firms.iter();
         let founders = founders.filter(|firm| firm.status == FirmStatus::Forming);
         let founders: Vec<_> = founders.map(|firm| firm.number).collect();
         // Who is without work, until another firm opens.
@@ -944,7 +940,7 @@ impl Economy {
         let mut openings = None;
         let mut places = self.places();
         for number in founders {
-            let firm = &self.firms[&number];
+            let firm = &self.firms[number];
             let groups = around.groups.beside(firm.cell);
             if !groups.iter().any(|group| connected.contains(group)) {
                 continue;
@@ -957,11 +953,11 @@ impl Economy {
                 let openings = openings.get_or_insert_with(|| {
                     let workers = workers_of(input, around);
                     let place = |firm: &Firm| self.place_of(firm, around);
-                    Openings::new(self.firms.values(), &workers, civic(around), place)
+                    Openings::new(self.firms.iter(), &workers, civic(around), place)
                 });
                 openings.idle()
             });
-            let firms = self.firms.values();
+            let firms = self.firms.iter();
             let cluster = |sector| {
                 let us = clusters::Place {
                     sector,
@@ -987,7 +983,7 @@ impl Economy {
             if let Some(openings) = &mut openings {
                 openings.add(firm, self.place_of(firm, around));
             }
-            let Some(firm) = self.firms.get_mut(&number) else {
+            let Some(firm) = self.firms.get_mut(number) else {
                 continue;
             };
             firm.status = FirmStatus::Operating;
@@ -996,7 +992,7 @@ impl Economy {
             firm.financials = Some(Financials::default());
             firm.account = Some(Account::open(sector));
             self.totals.formations += 1;
-            let place = self.place(&self.firms[&number]);
+            let place = self.place(&self.firms[number]);
             if clusters::can_cluster(place.sector) {
                 let at = places.partition_point(|it| it.number < number);
                 places.insert(at, place);
@@ -1014,7 +1010,7 @@ impl Economy {
         let (profit_rate, support) = (&around.profit_rate, &around.support);
         let mut closed = HashSet::new();
         for number in due {
-            let Some(firm) = self.firms.get_mut(&number) else {
+            let Some(firm) = self.firms.get_mut(number) else {
                 continue;
             };
             let tax_rate = tax_rate * (around.tax_factor)(firm.cell);
@@ -1073,7 +1069,7 @@ impl Economy {
 
     /// Ends the business of a closed firm, but for its orders.
     fn wind_up(&mut self, number: FirmNumber, was_open: bool) {
-        if let Some(account) = self.firms.get_mut(&number).and_then(|it| it.account.take()) {
+        if let Some(account) = self.firms.get_mut(number).and_then(|it| it.account.take()) {
             self.ledger.close(account);
         }
         let us = Partner::Firm(number);
@@ -1084,7 +1080,7 @@ impl Economy {
             self.return_goods(&shipment);
             self.orders.cancel(shipment.order);
         }
-        if let Some(firm) = self.firms.get_mut(&number) {
+        if let Some(firm) = self.firms.get_mut(number) {
             firm.stocks = Default::default();
             firm.financials = None;
         }
@@ -1100,7 +1096,7 @@ impl Economy {
 
     /// Whether the firm with this number has workers.
     pub(crate) fn is_open(&self, number: u64) -> bool {
-        let firm = self.firms.get(&FirmNumber::new(number));
+        let firm = self.firms.get(FirmNumber::new(number));
         firm.is_some_and(Firm::is_open)
     }
 
@@ -1121,21 +1117,21 @@ impl Economy {
         place: impl Fn(usize) -> (usize, usize),
     ) -> Vec<Option<Job>> {
         let civic = self.civic_staff;
-        fill(self.firms.values(), workers, civic, |firm| {
+        fill(self.firms.iter(), workers, civic, |firm| {
             Some(place(firm.cell))
         })
     }
 
     fn fill_jobs(&mut self, tick: u64, input: &EconomyInput, around: &Surroundings) {
         let mut clearing = clear(
-            self.firms.values(),
+            self.firms.iter(),
             &workers_of(input, around),
             civic(around),
             |firm| self.place_of(firm, around),
             tick,
         );
         clearing.report.by_occupation.care_education = around.care_staff.min(civic(around));
-        for (number, hiring) in &clearing.firms {
+        for (&number, hiring) in &clearing.firms {
             if let Some(firm) = self.firms.get_mut(number) {
                 let filled = hiring.filled;
                 firm.filled_jobs = (filled.low + filled.mid + filled.high) as u32;
@@ -1151,7 +1147,7 @@ impl Economy {
     /// The shops that are open, counted in those of the usual size with all their staff.
     /// Nobody can buy much from the others.
     fn shops(&self) -> f64 {
-        let shops = self.firms.values();
+        let shops = self.firms.iter();
         let shops = shops.filter(|it| it.is_open() && it.kind == FirmKind::RetailLocal);
         shops
             .map(|it| f64::from(it.filled_jobs) / f64::from(it.trade().jobs))
@@ -1160,7 +1156,7 @@ impl Economy {
 
     /// How many jobs firms offer, compared to what the city needs.
     pub fn job_gaps(&self, population: f64) -> JobGaps {
-        firms::job_gaps(self.firms.values(), population)
+        firms::job_gaps(self.firms.iter(), population)
     }
 
     /// How much each shop can sell, compared to a small town. People buy less if it is dear.
@@ -1183,7 +1179,7 @@ impl Economy {
         let clusters = clusters::strengths(&self.places());
         let goods = self.markets.goods;
         let totals = &mut self.totals;
-        for firm in self.firms.values_mut().filter(|firm| firm.is_open()) {
+        for firm in self.firms.iter_mut().filter(|firm| firm.is_open()) {
             let strength = clusters.get(&firm.number).copied().unwrap_or(0.0);
             let research = match firms::zone_of(firm.kind) {
                 FirmZone::Industrial => around.research,
@@ -1236,7 +1232,7 @@ impl Economy {
     /// What firms hold of each good, and what they would like to.
     pub fn stock_levels(&self) -> [[f64; 2]; GOODS] {
         let mut stocks = [[0.0; 2]; GOODS];
-        for firm in self.firms.values().filter(|firm| firm.is_open()) {
+        for firm in self.firms.iter().filter(|firm| firm.is_open()) {
             for (commodity, sums) in Commodity::ALL.into_iter().zip(&mut stocks) {
                 let stock = firm.stocks.get(commodity);
                 sums[0] += f64::max(0.0, stock.on_hand);
@@ -1265,7 +1261,7 @@ impl Economy {
 
     fn order_supplies(&mut self, tick: u64) {
         let inbound = self.orders.inbound();
-        for firm in self.firms.values_mut().filter(|firm| firm.is_open()) {
+        for firm in self.firms.iter_mut().filter(|firm| firm.is_open()) {
             let trade = firm.trade();
             firm.stocks.prepare(trade);
             let commodity = trade.consumes.commodity;
@@ -1289,7 +1285,7 @@ impl Economy {
         let ends = self.gateways.iter();
         let ends = ends.filter_map(|gate| around.network.junction_at(gate.cell(self.grid.width)));
         let ends = around.network.ends(ends);
-        for firm in self.firms.values() {
+        for firm in self.firms.iter() {
             let commodity = firm.trade().sells();
             let stock = firm.stocks.get(commodity);
             let surplus = stock.on_hand - f64::max(SMALLEST_EXPORT, stock.target_stock);
@@ -1347,7 +1343,7 @@ impl Economy {
 
     fn doors_of(&self, partner: Partner, network: &Network) -> Vec<usize> {
         match partner {
-            Partner::Firm(number) => self.doors(self.firms[&number].cell, network),
+            Partner::Firm(number) => self.doors(self.firms[number].cell, network),
             Partner::Gateway(place) => {
                 let junction = network.junction_at(place.cell(self.grid.width));
                 junction.into_iter().collect()
@@ -1490,7 +1486,7 @@ impl Economy {
                 };
                 self.send(order, &offer, &route, way.time, network, tick);
                 if let Some(seller) = offer.from.firm() {
-                    suppliers.refresh(&self.firms[&seller], order.commodity);
+                    suppliers.refresh(&self.firms[seller], order.commodity);
                 }
                 if let Partner::Gateway(place) = offer.from
                     && let Some(left) = limits.get_mut(&place.cell(self.grid.width))
@@ -1511,7 +1507,7 @@ impl Economy {
     ) -> Vec<Offer> {
         let mut offers = Vec::new();
         if let Some(exporter) = order.exporter {
-            offers.push(Offer::by_firm(&self.firms[&exporter], order.commodity));
+            offers.push(Offer::by_firm(&self.firms[exporter], order.commodity));
         } else {
             if order.commodity != Commodity::IndustrialInputs {
                 offers = suppliers.offers(&self.firms, order);
@@ -1604,7 +1600,7 @@ impl Economy {
         };
         self.next_shipment += 1;
         let sender = offer.from.firm();
-        if let Some(firm) = sender.and_then(|number| self.firms.get_mut(&number)) {
+        if let Some(firm) = sender.and_then(|number| self.firms.get_mut(number)) {
             firm.stocks.take(order.commodity, order.quantity);
         }
         self.trucks.send(shipment, cells, route.cost, tick);
@@ -1612,7 +1608,7 @@ impl Economy {
         self.totals.logistics_cost += travel;
         self.totals.shipments += 1;
         let payer = order.destination.firm().or(order.exporter);
-        if let Some(firm) = payer.and_then(|number| self.firms.get_mut(&number)) {
+        if let Some(firm) = payer.and_then(|number| self.firms.get_mut(number)) {
             firm.book().logistics_cost += travel * BOOKED_ROUTE_SHARE;
             if order.exporter.is_none() {
                 firm.supplier = Some(Supplier::of(
@@ -1640,7 +1636,7 @@ struct SupplierIndex {
 }
 
 impl SupplierIndex {
-    fn new(firms: &BTreeMap<FirmNumber, Firm>, waiting: &[Order]) -> Self {
+    fn new(firms: &Directory, waiting: &[Order]) -> Self {
         let mut smallest = [f64::INFINITY; GOODS];
         let mut count = [0; GOODS];
         for order in waiting.iter().filter(|order| {
@@ -1655,9 +1651,9 @@ impl SupplierIndex {
             if count[at] < 2 {
                 return None;
             }
-            let limit = firms.len() / 4;
+            let limit = firms.count() / 4;
             let mut sellers = Vec::new();
-            for firm in firms.values() {
+            for firm in firms.iter() {
                 if firm.is_open() && firm.stocks.get(commodity).on_hand >= smallest[at] {
                     if sellers.len() == limit {
                         return None;
@@ -1668,7 +1664,7 @@ impl SupplierIndex {
             Some(
                 sellers
                     .into_iter()
-                    .map(|number| Offer::by_firm(&firms[&number], commodity))
+                    .map(|number| Offer::by_firm(&firms[number], commodity))
                     .collect(),
             )
         });
@@ -1684,7 +1680,7 @@ impl SupplierIndex {
         }
     }
 
-    fn offers(&self, firms: &BTreeMap<FirmNumber, Firm>, order: &Order) -> Vec<Offer> {
+    fn offers(&self, firms: &Directory, order: &Order) -> Vec<Offer> {
         let eligible = |firm: &&Firm| {
             firm.is_open()
                 && Partner::Firm(firm.number) != order.destination
@@ -1699,7 +1695,7 @@ impl SupplierIndex {
                     offer.from != order.destination && offer.available >= order.quantity
                 })
                 .collect(),
-            None => firms.values().filter(eligible).map(offer).collect(),
+            None => firms.iter().filter(eligible).map(offer).collect(),
         }
     }
 }
@@ -2007,7 +2003,7 @@ pub struct SupplierReport {
 
 impl Economy {
     pub fn report(&self, tick: u64) -> EconomyReport {
-        let firms = || self.firms.values();
+        let firms = || self.firms.iter();
         let open = || firms().filter(|firm| firm.is_open());
         let count = |status| firms().filter(|firm| firm.status == status).count();
         let sum = |of: fn(&Firm) -> f64| open().map(of).fold(0.0, |sum, it| sum + it);
@@ -2056,7 +2052,7 @@ impl Economy {
     fn turnover(&self, tick: u64) -> Turnover {
         let mut latest: Option<Exit> = None;
         let mut held: BTreeMap<usize, u64> = BTreeMap::new();
-        for firm in self.firms.values() {
+        for firm in self.firms.iter() {
             let Some(failure) = firm.failure(tick) else {
                 continue;
             };
@@ -2073,7 +2069,7 @@ impl Economy {
             }
         }
         // Older versions let others move in at once.
-        for firm in self.firms.values().filter(|firm| !firm.is_closed()) {
+        for firm in self.firms.iter().filter(|firm| !firm.is_closed()) {
             held.remove(&firm.cell);
         }
         Turnover {
@@ -2124,7 +2120,7 @@ mod supplier_index_tests {
     use super::*;
     use prism_domain::economy::{FirmKind, OrderStatus};
 
-    fn firms(count: u64) -> BTreeMap<FirmNumber, Firm> {
+    fn firms(count: u64) -> Directory {
         (1..=count)
             .map(|n| {
                 let mut firm = Firm::forming(FirmNumber::new(n), 0, FirmKind::RetailLocal, 0);
@@ -2139,7 +2135,7 @@ mod supplier_index_tests {
                 if n % 31 == 2 {
                     firm.stocks.put(Commodity::ManufacturedGoods, 3.0);
                 }
-                (firm.number, firm)
+                firm
             })
             .collect()
     }
@@ -2158,9 +2154,9 @@ mod supplier_index_tests {
         }
     }
 
-    fn scan(firms: &BTreeMap<FirmNumber, Firm>, order: &Order) -> Vec<Offer> {
+    fn scan(firms: &Directory, order: &Order) -> Vec<Offer> {
         firms
-            .values()
+            .iter()
             .filter(|f| {
                 f.is_open()
                     && Partner::Firm(f.number) != order.destination
@@ -2234,7 +2230,7 @@ mod supplier_index_tests {
                 values(scan(&firms, order), order)
             );
             // A successful dispatch may remove stock during the same round.
-            for firm in firms.values_mut() {
+            for firm in firms.iter_mut() {
                 let available = firm.stocks.get(order.commodity).on_hand;
                 firm.stocks.take(order.commodity, available.min(2.0));
                 index.refresh(firm, order.commodity);
@@ -2330,7 +2326,7 @@ mod supplier_index_tests {
         let indexed = Economy {
             grid,
             seed: 1.0,
-            firms,
+            firms: firms.into_values().collect(),
             next_firm: 41,
             gateways: BTreeSet::new(),
             road_revision: 0,
@@ -2401,14 +2397,14 @@ mod supplier_index_tests {
             );
             assert_eq!(indexed.orders.waiting().count(), 1);
             assert_eq!(
-                indexed.firms[&FirmNumber::new(1)]
+                indexed.firms[FirmNumber::new(1)]
                     .stocks
                     .get(Commodity::ConsumerGoods)
                     .on_hand,
                 0.0
             );
             assert_eq!(
-                indexed.firms[&FirmNumber::new(11)]
+                indexed.firms[FirmNumber::new(11)]
                     .stocks
                     .get(Commodity::ConsumerGoods)
                     .on_hand,
@@ -2456,7 +2452,7 @@ mod supplier_index_tests {
                     10.0
                 );
                 assert_eq!(economy.totals.deliveries, 0);
-                assert_eq!(economy.firms[&buyer].stocks.get(good).on_hand, 0.0);
+                assert_eq!(economy.firms[buyer].stocks.get(good).on_hand, 0.0);
             }
             let mut failed = economy.clone();
             let cargos = failed.trucks.remove_if(|_| true);
@@ -2474,7 +2470,7 @@ mod supplier_index_tests {
             assert_eq!(failed.totals.deliveries, 0);
             for n in [1, 11] {
                 assert_eq!(
-                    failed.firms[&FirmNumber::new(n)].stocks.get(good).on_hand,
+                    failed.firms[FirmNumber::new(n)].stocks.get(good).on_hand,
                     5.0
                 );
             }
@@ -2482,16 +2478,16 @@ mod supplier_index_tests {
                 economy.move_trucks(tick, around, &mut junctions, |_, _| Bay::Free);
             }
             assert!(economy.trucks.list().is_empty());
-            assert_eq!(economy.firms[&buyer].stocks.get(good).on_hand, 10.0);
+            assert_eq!(economy.firms[buyer].stocks.get(good).on_hand, 10.0);
             assert_eq!(economy.totals.deliveries, 2);
             assert_eq!(economy.orders.waiting().count(), 1);
-            let input = economy.firms.get_mut(&buyer).unwrap().book().input_cost;
+            let input = economy.firms.get_mut(buyer).unwrap().book().input_cost;
             let revenue: f64 = [1, 11]
                 .iter()
                 .map(|&n| {
                     economy
                         .firms
-                        .get_mut(&FirmNumber::new(n))
+                        .get_mut(FirmNumber::new(n))
                         .unwrap()
                         .book()
                         .revenue

@@ -111,7 +111,11 @@ fn buildings(city: &City, must: Must) {
     if buildings.is_unsettled() {
         return;
     }
-    for (cell, position) in buildings.by_cell() {
+    let width = city.world.terrain().grid.width;
+    must(BUILDINGS, buildings.are_found(width), &|| {
+        "a new search finds buildings elsewhere".into()
+    });
+    for (&cell, &position) in buildings.by_cell() {
         let (built, standing) = (&buildings.on_lots()[&cell], &buildings.standing()[position]);
         let is_so = built.construction_started_tick == standing.year_built
             && (built.status == LotBuildingStatus::Construction)

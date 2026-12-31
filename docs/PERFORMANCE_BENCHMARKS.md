@@ -186,3 +186,14 @@ On 2026-12-31, before and after KRN-12, with a copy of the city for each tick. M
 | Developers | 486 / 495 | 447 / 457 | | |
 | Needs for services | 143 / 147 | 111 / 114 | | |
 | Copy, and dropping the old city | 1,465 / 1,516 | 1,607 / 1,638 | | |
+
+### Finding buildings and firms
+
+On 2026-12-31, before and after KRN-13. Drawing a map of the city in the page, once, in ms:
+
+| Map | 10,000 before | 10,000 after | 40,000 before | 40,000 after |
+| --- | --- | --- | --- | --- |
+| Earthquakes | 82 | 5 | 1,672 | 27 to 29 |
+| Condition | 79 | 1.4 | 1,621 | 6 |
+
+100 ticks with 40,000 people, with a copy of the city for each, took 9,122 ms before and 8,977 after; 200 ticks with 10,000 took 2,745 and 2,617. That is the fastest of six runs for each system and tick.

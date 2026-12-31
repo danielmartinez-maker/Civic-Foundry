@@ -349,7 +349,7 @@ impl City {
             zoning_v2: ParcelZoning {
                 parcel_assignments: self.parcel_rules.values().cloned().collect(),
             },
-            buildings_v2: self.buildings.standing().to_vec(),
+            buildings_v2: self.buildings.standing().iter().cloned().collect(),
             property_market: land,
             real_estate: ledger,
             property_markets: home_market,

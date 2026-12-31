@@ -111,7 +111,7 @@ mod tests {
             .iter()
             .find(|(cell, _)| city.buildings.in_use(**cell) && !city.public_homes.is_at(**cell))
             .unwrap();
-        city.buildings.standing_mut()[at].lifecycle.condition = 40.0;
+        city.buildings.edit(at).lifecycle.condition = 40.0;
         (city, cell)
     }
 
@@ -155,7 +155,7 @@ mod tests {
     fn healthy_property_and_empty_land_cannot_receive_an_abatement() {
         let (mut city, cell) = worn();
         let at = city.buildings.by_cell()[&cell];
-        city.buildings.standing_mut()[at].lifecycle.condition = 95.0;
+        city.buildings.edit(at).lifecycle.condition = 95.0;
         let before = city.save_file().unwrap();
         assert!(city.review_assessment(cell).is_err());
         assert!(city.review_assessment(usize::MAX).is_err());

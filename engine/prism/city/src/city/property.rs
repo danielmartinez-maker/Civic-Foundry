@@ -174,7 +174,7 @@ impl City {
             .map(String::from)
             .collect();
         let units = self.units();
-        let standing = self.buildings.by_cell();
+        let standing = self.buildings.by_cell().clone();
         let cells = self.cells_of_parcels(&standing);
         let kinds = strangers.iter();
         let kinds: Vec<_> = kinds.map(|id| self.classify(id, &cells, &units)).collect();

@@ -108,13 +108,24 @@
 
 **Result:** saves are the same, byte for byte. Counts that took about 300 ms in 100 ticks take about 70. All ticks together are 1 to 2% faster with 40,000 people, and as fast as before with 10,000. The copy of the city and dropping the old one take 1.3 ms more per tick, though households take no time to copy. Why is not known.
 
+## Phase 4 — KRN-13: Buildings and firms
+
+- [x] Firms are `Numbered`, in the order in which they were founded. `Directory` keeps the order of their names, where 12 comes before 2, as rules go through them in that order. It finds the firm in a building without a search.
+- [x] Buildings that stand are in a `Column`. A change copies one block.
+- [x] `Buildings` remembers which building stands in which cell and which are near a cell, until one is built, removed or replaced.
+- [x] Renovations and flood insurance change only buildings that they are about.
+- [x] The invariant "what stands on a lot is what was built there" also compares what is remembered with a new search.
+
+**What became different:** buildings have no table of their own. They have identities already (KRN-05), and what stands is stored in the order of names that saves have. A second order by slot would have to be kept in step for nothing.
+
+**Result:** saves are the same, byte for byte. The maps of earthquakes and of the condition of buildings stopped the page for 1.6 seconds each time they were drawn, with 40,000 people. Now it is 29 ms and 6 ms, and it grows with the city and not with its square. Ticks with their copies are 2% faster with 40,000 people and 1 to 5% with 10,000.
+
 ## Later phases
 
 Each gets its tasks in this document when it is claimed, from what the phase before found out.
 
 | Phase | What moves | Done when |
 | --- | --- | --- |
-| 4, KRN-13 | Buildings and firms | One table each; order of firms kept by a list |
 | 5, KRN-14 | Vehicles, trips, trucks and calls | A copy with 40,000 people takes under 3 ms |
 | 6, KRN-15 | Workers: blocks of a system, then systems side by side | Same saves with 1, 2, 4 and 8 workers, and in the browser; ends of months faster with 4 |
 | 7, KRN-16 | One declaration for a system: time, access, saving, what must hold. Guide and skill for new systems | An existing system is declared in one file, and the skill says how |

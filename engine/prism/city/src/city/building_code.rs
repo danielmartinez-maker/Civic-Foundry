@@ -27,7 +27,7 @@ impl City {
             return;
         };
         self.settle_buildings();
-        for building in self.buildings.standing() {
+        for building in self.buildings.standing().iter() {
             if is_insured(building) && building.entitlement.approval_tick >= since {
                 self.reconstruction.note_strong(&building.id);
             }
@@ -79,7 +79,7 @@ mod tests {
         assert_eq!(city.reconstruction().strengthened(), 0);
         let old = city.buildings.standing()[0].id.clone();
         let new = city.buildings.standing()[1].id.clone();
-        city.buildings.standing_mut()[1].entitlement.approval_tick = city.tick;
+        city.buildings.edit(1).entitlement.approval_tick = city.tick;
         city.check_new_buildings();
         assert!(city.reconstruction().has_strengthened(&new));
         assert!(!city.reconstruction().has_strengthened(&old));
