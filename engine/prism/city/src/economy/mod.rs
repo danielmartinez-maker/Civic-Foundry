@@ -64,6 +64,9 @@ const TICKS_PER_ORDERS: u64 = 100;
 /// that are odd.
 const ORDERS_AT: u64 = 12;
 const TICKS_PER_SETTLEMENT: u64 = 250;
+/// Shifts and settlements come shortly before a month ends, so that all is made, sold and paid
+/// when it does, and in a tick in which little else happens.
+const BEFORE_MONTH_ENDS: u64 = 8;
 
 /// What shops sell to those who pass by, however many there are.
 const LEAST_DEMAND: f64 = 0.1;
@@ -644,12 +647,22 @@ impl Economy {
 
     /// Whether goods are made, sold and spoiled in this tick, and not only moved.
     pub(crate) fn changes_goods(tick: u64) -> bool {
-        tick.is_multiple_of(TICKS_PER_SHIFT)
+        (tick + BEFORE_MONTH_ENDS).is_multiple_of(TICKS_PER_SHIFT)
+    }
+
+    /// Whether firms settle their books in this tick.
+    pub(crate) fn settles_books(tick: u64) -> bool {
+        (tick + BEFORE_MONTH_ENDS).is_multiple_of(TICKS_PER_SETTLEMENT)
+    }
+
+    /// In how many ticks they do that again.
+    pub fn ticks_to_settlement(tick: u64) -> u64 {
+        TICKS_PER_SETTLEMENT - (tick + BEFORE_MONTH_ENDS) % TICKS_PER_SETTLEMENT
     }
 
     /// Whether it matters in this tick what single firms find where they are.
     pub fn asks_about_places(tick: u64) -> bool {
-        tick.is_multiple_of(TICKS_PER_SHIFT)
+        Self::changes_goods(tick)
     }
 
     /// Everything that happens in a tick. Trucks wait their turn at `junctions`.
@@ -664,13 +677,13 @@ impl Economy {
         unload: impl FnMut(usize, &str) -> Bay,
     ) -> i64 {
         let paid = self.ledger.flows.profit_tax;
-        let is_shift = tick.is_multiple_of(TICKS_PER_SHIFT);
-        if is_shift && tick > 0 {
+        let is_shift = Self::changes_goods(tick);
+        if is_shift {
             self.firms.values_mut().for_each(Firm::spoil);
         }
         self.find_gateways(around.network, around.road_revision);
         self.move_trucks(tick, around, junctions, unload);
-        if tick.is_multiple_of(TICKS_PER_SETTLEMENT) {
+        if Self::settles_books(tick) {
             let sites = (around.sites)();
             self.premises = premises(&sites);
             self.follow_buildings(&sites, tick);
@@ -2179,7 +2192,7 @@ mod supplier_index_tests {
         let mut winners = 0;
         while city.tick < 2_500 {
             city.step().unwrap();
-            if !city.tick.is_multiple_of(TICKS_PER_SETTLEMENT) {
+            if !Economy::settles_books(city.tick) {
                 continue;
             }
             let shops = city.economy().firms();
