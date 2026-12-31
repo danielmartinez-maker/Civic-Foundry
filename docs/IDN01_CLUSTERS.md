@@ -16,4 +16,14 @@ Factories and warehouses of one trade that are near each other learn from each o
 
 **Who owns it.** Nobody keeps clusters: `engine/prism/city/src/economy/clusters.rs` finds them from the open firms each time. Saves have nothing new.
 
-**Not there yet.** Workers who carry know-how from firm to firm, universities that help a trade, and clusters that lose their lead. The numbers are first guesses.
+## College partnerships
+
+Place a college near a cluster, set its research funding in the college Inspector, and select the cluster's trade under **Economy → What the city is known for**. The promotion status shows whether research has started, a staffed cluster is still missing, or the college is working with local firms. It shows how many firms and staffed jobs qualify, all staffed jobs in that trade in the city, and the learning rate.
+
+A firm counts if it is open, staffed, in the promoted sector, less than 10 cells from the college, and less than 10 cells from another qualifying staffed firm. Distances are straight-line between cell centers. Count a firm's jobs once even when several neighbors qualify. Closed, unstaffed, isolated and more distant firms do not contribute to the local share; all staffed jobs in open firms of that sector still count toward its citywide denominator.
+
+During the existing monthly specialties settlement, research increases the gaining trade's learning pace from 2 to at most 3 times normal. The extra pace is the current accumulated research knowledge (0 to 1) multiplied by the fraction of that trade's staffed jobs in the nearby cluster. A college at half knowledge with one quarter of the trade in reach gives a 2.125-times pace. It does not raise the amount the trade can eventually learn, slow ordinary forgetting or add a direct output multiplier. Research continues to use the separate citywide factory benefit. No additional bill, jobs, goods or save fields are created.
+
+Stopping research or shifting the promotion ends this month's partnership eligibility. Removing the campus or losing the cluster also ends eligibility; acquired trade knowledge continues under the same specialties rules. Research spent this month is applied to college knowledge after specialties settle, so the partnership uses knowledge the college already has. Save format 2 still stores only the existing college, research, firms and specialties.
+
+**Not there yet.** Workers who carry know-how from firm to firm, and how clusters lose their lead to competing regions.

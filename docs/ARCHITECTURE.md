@@ -97,7 +97,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | What goods and work cost | `Markets` in `city/src/economy/markets.rs` | [Prices and wages](ECO08_PRICES.md) |
 | Homes above shops | `Definition::has_homes`; the zone does not say it | [Mixed use](ECO08_MIXED_USE.md) |
 | Clusters of firms | nobody: `city/src/economy/clusters.rs` | [Clusters](IDN01_CLUSTERS.md) |
-| What a city is known for | `Specialties` in `city/src/specialties.rs` | [Specialties](IDN04_SPECIALTIES.md) |
+| What a city is known for | `Specialties` in `city/src/specialties.rs`; its monthly learning reads the college, funded research and staffed cluster through `City::college_partnership` | [Specialties](IDN04_SPECIALTIES.md), [college partnerships](IDN01_CLUSTERS.md#college-partnerships) |
 | Minimum wage, family allowance | `City` and `FamilyAllowance`; `Incomes` in `city/src/homes.rs` applies both | [Minimum wage](SOC01_MINIMUM_WAGE.md), [allowance](SOC01_FAMILY_ALLOWANCE.md) |
 | Who rises and falls in income | `Mobility` in `city/src/mobility.rs` | [Mobility](SOC04_MOBILITY.md) |
 | Who is poor | nobody: `City::wealth`; `WealthYears` keeps earlier years | [Poverty](SOC01_POVERTY.md) |

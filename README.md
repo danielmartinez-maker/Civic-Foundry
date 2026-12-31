@@ -46,6 +46,8 @@ Inspect an operating shop, warehouse or factory to see its input stock outlook. 
 
 Open **Economy** for an **Economy advisor** briefing above the detailed figures. It highlights up to three current priorities, explains the evidence, suggests a next step, and tells you what outcome to watch. It distinguishes first businesses, supply shortages, struggling firms, missing skills and commuting limits. [Economy guidance](docs/UX07_ECONOMY_ADVISOR.md) explains its scope and update timing.
 
+Place a college beside a staffed cluster, fund research in its Inspector, and promote the nearby firms’ trade in **Economy**. The existing promotion can build trade know-how faster with a [college partnership](docs/IDN01_CLUSTERS.md#college-partnerships).
+
 In **Inspect**, select a vacant zoned parcel and open **Subdivision survey**. It compares two centerline cuts against the district’s lot area and current street frontage requirements. It shows the proposed cut and both lots without changing the city.
 
 At a transit stop, select **Check boarding capacity** to see whether waiting riders lack an open vehicle, seats in their direction, or platform throughput. [Reading the stop report](docs/MOB08_TERMINAL_CAPACITY.md).

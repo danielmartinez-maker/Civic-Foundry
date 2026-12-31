@@ -284,7 +284,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="specialties"></a>
 
-**What a city is known for.** `specialties` has how well the city knows each trade, `known`, as numbers above 0 and up to 1, and the trade that it has `promoted`. Trades have the names that firms have in saves, but `retail` and `hospitality` make a save invalid here. The field is absent if it would be empty, and an older city starts without it. See [What a city is known for](IDN04_SPECIALTIES.md).
+**What a city is known for.** `specialties` has how well the city knows each trade, `known`, as numbers above 0 and up to 1, and the trade that it has `promoted`. Trades have the names that firms have in saves, but `retail` and `hospitality` make a save invalid here. The field is absent if it would be empty, and an older city starts without it. See [What a city is known for](IDN04_SPECIALTIES.md). [College-industry partnerships](IDN01_CLUSTERS.md#college-partnerships) are derived from the existing college, research, specialties and firm jobs; there is no new saved partnership state.
 
 <a id="reputations"></a>
 
