@@ -39,11 +39,20 @@ impl Purpose {
         }
     }
 
-    /// Trips that take this long are of no use.
+    /// A place that is this far away, with the time at junctions, is as good as out of reach.
     pub(crate) fn longest_ticks(self) -> f64 {
         match self {
-            Self::Commute => 240.0,
-            Self::Shopping => 180.0,
+            Self::Commute => 360.0,
+            Self::Shopping => 270.0,
+        }
+    }
+
+    /// Nobody leaves home if every way takes this long. A bad way to work is no reason to give
+    /// up a job at once, while shopping can wait.
+    pub(crate) fn most_ticks(self) -> f64 {
+        match self {
+            Self::Commute => 720.0,
+            Self::Shopping => 405.0,
         }
     }
 }
