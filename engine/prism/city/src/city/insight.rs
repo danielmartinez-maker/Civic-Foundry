@@ -26,7 +26,7 @@ use crate::property::land::LandMarket;
 use crate::property::mortgages::{HomeLoans, LoanOffer, LoanOffers, LoanRefusal};
 use crate::redevelopment::{Pressure, Verdict};
 use crate::roads::RoadKind;
-use crate::routes::Route;
+use crate::routes::{Board, Route};
 use crate::service_demand::FireRisk;
 use crate::service_reports::{
     ClosingRefusal, LandfillReadiness, ReplacementCapacity, assess_landfill, closable_landfill,
@@ -616,7 +616,7 @@ impl City {
         let streets = self.streets();
         let map = TransitMap::of(&self.transit, &streets, self.world.terrain());
         let map = map.with_strolls(&streets);
-        map.search(&self.transit, starts, ends, false)
+        map.search(&mut Board::default(), &self.transit, (starts, ends), false)
     }
 
     /// The quickest way by bicycle from any of these junctions to any of those.

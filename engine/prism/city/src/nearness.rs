@@ -10,6 +10,7 @@ use prism_world::drainage::Grid;
 use prism_world::js_math::clamp01;
 
 use crate::coverage::Streets;
+use crate::routes::Board;
 
 /// How many cells wide a block is.
 pub(crate) const BLOCK: usize = 8;
@@ -175,6 +176,7 @@ impl Nearness {
         let is_there = |at: &usize| by_door.iter().any(|it| it[*at] > 0.0) || gateways.contains(at);
         let places: Vec<_> = (0..junctions.len()).filter(is_there).collect();
         let ends = streets.network.ends(places.iter().copied());
+        let mut board = Board::default();
         for (block, starts) in in_block.iter().enumerate() {
             if !is_first && block % TURNS != round as usize % TURNS {
                 continue;
@@ -183,7 +185,9 @@ impl Nearness {
                 [None; 3]
             } else {
                 let cost = |way: usize| streets.costs[way];
-                let costs = streets.network.costs_from(starts, &ends, FAR, cost);
+                let costs = streets
+                    .network
+                    .costs_from(&mut board, starts, &ends, FAR, cost);
                 let [jobs, people] = [0, 1].map(|of| {
                     let near = places.iter().filter_map(|&at| {
                         let nearness = 1.0 - costs[at]? / FAR;

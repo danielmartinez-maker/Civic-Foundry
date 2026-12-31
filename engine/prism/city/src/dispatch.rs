@@ -9,7 +9,7 @@ use crate::calls::{Call, CallKind, Calls};
 use crate::coverage::Streets;
 use crate::network::Network;
 use crate::responders::{Responders, Trip};
-use crate::routes::Route;
+use crate::routes::{Board, Route};
 use crate::services::{Department, Services};
 
 const TOLERANCE: f64 = 1e-9;
@@ -236,8 +236,9 @@ fn nearest(
     let preparations = ready.iter().map(|it| preparation(it.facility));
     let shortest = preparations.min_by(f64::total_cmp)?;
     let mut limit = FIRST_SEARCH;
+    let mut board = Board::default();
     loop {
-        let costs = network.costs_to(ends, &homes, limit, &cost);
+        let costs = network.costs_to(&mut board, ends, &homes, limit, &cost);
         let time = |ready: &Ready, home: usize| Some(costs[home]? + preparation(ready.facility));
         let times = ready.iter().flat_map(|it| {
             let homes = it.homes.iter();

@@ -1,8 +1,7 @@
 //! Finding the best journey by transit. People walk to a stop, ride, maybe change, and walk
 //! on.
 
-use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use prism_domain::transit::Direction;
 use prism_world::terrain::Terrain;
@@ -11,6 +10,7 @@ use crate::coverage::Streets;
 use crate::economy::names::{LineNumber, StopNumber};
 use crate::network::Network;
 use crate::road_groups::RoadGroups;
+use crate::routes::{Board, Candidate};
 use crate::transit::Transit;
 use crate::transit::passengers::Leg;
 
@@ -60,6 +60,15 @@ enum StepKind {
     /// Between a stop and a road beside it, or a little farther.
     Walk,
 }
+
+/// By number.
+const KINDS: [StepKind; 5] = [
+    StepKind::Alight,
+    StepKind::Board,
+    StepKind::Ride,
+    StepKind::Stroll,
+    StepKind::Walk,
+];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Step {
@@ -251,9 +260,9 @@ impl TransitMap {
     /// The journey between two junctions that costs the least time and money.
     pub fn plan(
         &self,
+        board: &mut Board,
         transit: &Transit,
-        start: usize,
-        end: usize,
+        [start, end]: [usize; 2],
         avoids_slopes: bool,
     ) -> Option<Journey> {
         // Most junctions are not by a stop. Reject impossible trips before
@@ -265,14 +274,19 @@ impl TransitMap {
         if start != end && (cannot_start || cannot_end) {
             return None;
         }
-        self.search(transit, &[start], &[end], avoids_slopes)
+        self.search(board, transit, (&[start], &[end]), avoids_slopes)
     }
 
     /// The rides of the best journey from a stop to a road. None if there is no such journey,
     /// or if it is best to walk.
     pub fn rides_from(&self, transit: &Transit, stop: StopNumber, junction: usize) -> Vec<Leg> {
         let start = self.at(Node::Stop(stop));
-        let journey = self.search(transit, &[start], &[junction], false);
+        let journey = self.search(
+            &mut Board::default(),
+            transit,
+            (&[start], &[junction]),
+            false,
+        );
         journey.map_or_else(Vec::new, |it| it.rides)
     }
 
@@ -344,28 +358,33 @@ impl TransitMap {
         avoids_slopes: bool,
     ) -> Option<Journey> {
         let [start, end] = stops.map(|stop| self.at(Node::Stop(stop)));
-        self.search(transit, &[start], &[end], avoids_slopes)
+        self.search(
+            &mut Board::default(),
+            transit,
+            (&[start], &[end]),
+            avoids_slopes,
+        )
     }
 
     /// The best journey from any of the starts to any of the ends. They are positions in
     /// `nodes`, which are the same as those of junctions.
     pub fn search(
         &self,
+        board: &mut Board,
         transit: &Transit,
-        starts: &[usize],
-        ends: &[usize],
+        (starts, ends): (&[usize], &[usize]),
         avoids_slopes: bool,
     ) -> Option<Journey> {
         let state = |node: usize, boardings: usize| node * (MOST_BOARDINGS + 1) + boardings;
         let states = state(self.nodes.len(), 0);
-        let mut best = vec![f64::INFINITY; states];
-        // From where a state was reached, and the kind of step.
-        let mut previous: Vec<Option<(usize, StepKind)>> = vec![None; states];
-        let mut queue = BinaryHeap::new();
+        // From where a state was reached and by which kind of step, as one number. Of steps to the
+        // same place, the names go by kind and then by start, and so do these numbers.
+        let name = |from: usize, kind: StepKind| kind as usize * states + from;
+        board.begin(states);
         for &start in starts {
             let state = state(start, 0);
-            best[state] = 0.0;
-            queue.push(Candidate { state, cost: 0.0 });
+            board.set(state, 0.0, None);
+            board.queue.push(Candidate::new(state, 0.0, 0.0));
         }
         // From which stops people can walk to an end.
         let last = ends.iter().flat_map(|&end| {
@@ -374,24 +393,24 @@ impl TransitMap {
         });
         let mut last: Vec<_> = last.collect();
         last.sort_unstable_by_key(|(stop, step)| (*stop, step.to));
-        let mut found: Option<Candidate> = None;
-        while let Some(current) = queue.pop() {
-            if current.cost > best[current.state] + TOLERANCE {
+        let mut found: Option<(usize, f64)> = None;
+        while let Some(current) = board.queue.pop() {
+            let (at, cost) = (current.place, current.cost());
+            if cost > board.cost(at) + TOLERANCE {
                 continue;
             }
-            let node = current.state / (MOST_BOARDINGS + 1);
-            let boardings = current.state % (MOST_BOARDINGS + 1);
-            let is_better = found.is_none_or(|found| {
-                current.cost < found.cost - TOLERANCE
-                    || (current.cost - found.cost).abs() <= TOLERANCE && current.state < found.state
+            let node = at / (MOST_BOARDINGS + 1);
+            let boardings = at % (MOST_BOARDINGS + 1);
+            let is_better = found.is_none_or(|(state, least)| {
+                cost < least - TOLERANCE || (cost - least).abs() <= TOLERANCE && at < state
             });
             if ends.contains(&node) {
                 if is_better {
-                    found = Some(current);
+                    found = Some((at, cost));
                 }
                 continue;
             }
-            if found.is_some_and(|found| current.cost >= found.cost) {
+            if found.is_some_and(|(_, least)| cost >= least) {
                 continue;
             }
             // Nobody walks to a stop only to go on from there on foot.
@@ -417,27 +436,25 @@ impl TransitMap {
                     }
                 }
                 let next = state(step.to, boardings_then);
-                let cost = current.cost + ticks;
-                let known = best[next];
-                // Of steps to the same place, the names go by kind and then by start.
-                let name = |(from, kind): (usize, StepKind)| (kind, from);
+                let cost = cost + ticks;
+                let known = board.cost(next);
+                let name = name(at, step.kind);
                 let is_better = cost < known - TOLERANCE
                     || (cost - known).abs() <= TOLERANCE
-                        && previous[next]
-                            .is_none_or(|before| name((current.state, step.kind)) < name(before));
+                        && board.from(next).is_none_or(|before| name < before);
                 if is_better {
-                    best[next] = cost;
-                    previous[next] = Some((current.state, step.kind));
-                    queue.push(Candidate { state: next, cost });
+                    board.set(next, cost, Some(name));
+                    board.queue.push(Candidate::new(next, cost, cost));
                 }
             }
         }
 
-        let mut at = found?.state;
+        let (mut at, _) = found?;
         let mut path = Vec::new();
         let is_start = |at: usize| starts.iter().any(|&start| state(start, 0) == at);
         while !is_start(at) {
-            let (from, kind) = previous[at]?;
+            let name = board.from(at)?;
+            let (from, kind) = (name % states, KINDS[name / states]);
             let [from_node, node] = [from, at].map(|state| state / (MOST_BOARDINGS + 1));
             let steps = self.steps[from_node].iter().chain(self.walks_at(from_node));
             let mut steps = steps.filter(|step| step.kind == kind);
@@ -494,28 +511,6 @@ fn journey(path: &[(Node, Node, Step)], transit: &Transit) -> Journey {
         fare: path.iter().fold(0.0, |sum, (.., step)| sum + step.fare),
         rides,
         is_steep: path.iter().any(|(.., step)| step.is_steep),
-    }
-}
-
-/// The greatest one is the one to look at first.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Candidate {
-    state: usize,
-    cost: f64,
-}
-
-impl Eq for Candidate {}
-
-impl Ord for Candidate {
-    fn cmp(&self, other: &Self) -> Ordering {
-        let by_cost = other.cost.total_cmp(&self.cost);
-        by_cost.then_with(|| other.state.cmp(&self.state))
-    }
-}
-
-impl PartialOrd for Candidate {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
     }
 }
 
@@ -600,14 +595,21 @@ mod tests {
         let transit = city.transit();
         let map = TransitMap::of(transit, &streets, city.world.terrain());
         let way = streets.network.carriageways()[0];
-        assert!(map.plan(transit, way.from, way.to, false).is_none());
+        assert!(
+            map.plan(&mut Board::default(), transit, [way.from, way.to], false)
+                .is_none()
+        );
         assert_eq!(
-            map.plan(transit, way.from, way.from, true).unwrap().ticks,
+            map.plan(&mut Board::default(), transit, [way.from, way.from], true)
+                .unwrap()
+                .ticks,
             0.0
         );
         let map = map.with_strolls(&streets);
         assert_eq!(
-            map.plan(transit, way.from, way.to, false).unwrap().walking,
+            map.plan(&mut Board::default(), transit, [way.from, way.to], false)
+                .unwrap()
+                .walking,
             WALK_TICKS as f64
         );
     }
@@ -635,7 +637,7 @@ mod tests {
         for end in 1..=2000 {
             assert!(
                 black_box(&map)
-                    .plan(transit, 0, black_box(end), false)
+                    .plan(&mut Board::default(), transit, [0, black_box(end)], false)
                     .is_none()
             );
         }
@@ -662,12 +664,19 @@ mod tests {
         let near: Vec<_> = near.collect();
         assert!(!near.is_empty());
         for start in near {
-            assert!(door.plan(transit, start, ends[1], false).is_none());
-            let journey = map.plan(transit, start, ends[1], false).unwrap();
+            assert!(
+                door.plan(&mut Board::default(), transit, [start, ends[1]], false)
+                    .is_none()
+            );
+            let journey = map
+                .plan(&mut Board::default(), transit, [start, ends[1]], false)
+                .unwrap();
             assert!(!journey.rides.is_empty(), "nobody walks through a stop");
             let least = DOOR_TICKS + WALK_TICKS as f64;
             assert!(journey.walking >= least, "{journey:?}");
-            let back = map.plan(transit, ends[1], start, false).unwrap();
+            let back = map
+                .plan(&mut Board::default(), transit, [ends[1], start], false)
+                .unwrap();
             assert!(!back.rides.is_empty() && back.walking >= least);
         }
         // Without stops nearby nobody rides.

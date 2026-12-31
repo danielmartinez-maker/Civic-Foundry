@@ -9,6 +9,7 @@ use prism_world::js_math::clamp01;
 use serde::Serialize;
 
 use crate::network::Network;
+use crate::routes::Board;
 use crate::school_runs::SchoolRun;
 use crate::service_demand::{Needs, Site};
 use crate::services::{DEPARTMENTS, Department, Service, ServiceKind, Services};
@@ -294,13 +295,16 @@ pub fn access(
                 fleet.map_or(0.0, |fleet| fleet.turnaround_ticks) / effectiveness
             })
             .collect();
+        let mut board = Board::default();
         let costs: Vec<_> = facilities
             .iter()
             .map(|&at| {
                 let starts = streets.doors(list[at].cell);
                 let cost = |way: usize| streets.costs[way];
                 let limit = department.longest_ticks();
-                streets.network.costs_from(&starts, &ends, limit, cost)
+                streets
+                    .network
+                    .costs_from(&mut board, &starts, &ends, limit, cost)
             })
             .collect();
         let travels = Travels::new(facilities.len(), sites.len(), |facility, site| {
@@ -367,6 +371,7 @@ pub fn schooling(
     let doors: Vec<_> = sites.iter().map(|site| streets.doors(site.cell)).collect();
     let starts = streets.network.ends(doors.iter().flatten().copied());
     // There are fewer schools than homes, so ways are looked for from the schools.
+    let mut board = Board::default();
     let ways: Vec<_> = schools
         .iter()
         .map(|school| {
@@ -374,7 +379,7 @@ pub fn schooling(
             let ends = streets.doors(school.cell);
             streets
                 .network
-                .costs_to(&ends, &starts, f64::INFINITY, cost)
+                .costs_to(&mut board, &ends, &starts, f64::INFINITY, cost)
         })
         .collect();
     let travels = Travels::new(schools.len(), sites.len(), |school, site| {

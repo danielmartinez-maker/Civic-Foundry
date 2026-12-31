@@ -1105,11 +1105,13 @@ fn find_ways(
     } else {
         None
     };
-    let best = map.plan(scene.transit, start, end, false);
+    let mut notes = scene.planner.notes();
+    let board = &mut notes.board;
+    let best = map.plan(board, scene.transit, [start, end], false);
     let needs_gentle = best.as_ref().is_some_and(|best| best.is_steep)
         && segments.iter().any(|segment| segment.is_reduced);
     let gentle = if needs_gentle {
-        map.plan(scene.transit, start, end, true)
+        map.plan(board, scene.transit, [start, end], true)
     } else {
         None
     };
@@ -1128,14 +1130,15 @@ fn find_ways(
         && scene.calm[start] == scene.calm[end]
         && segments.iter().any(|segment| !segment.is_reduced);
     let shortest_walk = is_near
-        .then(|| network.cells_within(LONGEST_WALK, start, end, can_walk))
+        .then(|| network.cells_within(board, LONGEST_WALK, start, end, can_walk))
         .flatten();
     let shortest_ride = can_cycle
         .then(|| {
             let limit = LONGEST_RIDE as f64;
-            network.cells_with_turns_within(limit, start, end, BICYCLE, can_cycle_on)
+            network.cells_with_turns_within(board, limit, [start, end], BICYCLE, can_cycle_on)
         })
         .flatten();
+    drop(notes);
     let ends = [start, end];
     Ways {
         walk: shortest_walk
