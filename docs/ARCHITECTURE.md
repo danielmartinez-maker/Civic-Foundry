@@ -50,6 +50,7 @@ The seed, the edits and their ticks are therefore all that is needed to play a c
 - **What can be worked out is not kept.** Stress, public opinion, air, poverty and the weather have no owner. If working something out takes long, a cache may keep it, which is never saved and never decides anything.
 - **Money moves by posting.** `Treasury` has the money of the city, `accounts.rs` that of firms, the property `Ledger` that of owners and lenders, and `Books` that of households. Whoever pays says who gets it.
 - **Buildings have an identity** that is never used again: `BuildingId`, from the `Store` in `city/src/kernel/`. A map cell is a place and not a building. Other things have numbers that their owners never give out twice, with a type for each kind, such as `StopNumber` in `city/src/economy/names.rs`. See [ADR 0008](adr/0008-kernel-authority.md) and [Entity counters](KRN01_ENTITY_COUNTERS.md).
+- **Tables of entities** are being built in `city/src/ecs/` ([ADR 0010](adr/0010-entity-component-system.md)). A `Column` shares blocks between copies of a city and notes what changed, `table!` gives a kind of entity identities and columns, and a `Kept` list reads only what changed. No system uses them yet, so today's owners stay the authority.
 
 ## Where things are
 

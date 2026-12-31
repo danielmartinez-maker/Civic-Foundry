@@ -6,7 +6,8 @@ cd engine/prism && cargo run --release -p prism-game --example pace
 
 This builds a town, a city and a metropolis, each on a new map, puts a building on every lot, lets
 2,000, 10,000 and 40,000 people move in, runs them for a while and times ticks, pictures, saving
-and loading. A number at the end times only that many of the three. Every tenth
+and loading. A number at the end times only that many of the three. `pace -- grow 100000` builds and
+times one city of that many people instead. Every tenth
 tick is a round, and every fiftieth a month. They do more work than other ticks, and the player
 waits for them.
 
@@ -140,3 +141,24 @@ The metropolis was played once each, with persons and the faster search for ways
 So the month in which 4,428 firms open takes 1.8 s instead of the 7.9 s above, with about 18% more people. All three cities ended the same with both.
 
 Older results were for cities without people, so they cannot be compared.
+
+### Up to 400,000 people
+
+On 2026-12-31, new cities of `pace -- grow`, one run each, with the [faster way to the nearest vehicle](PRF03_GROWN_CITIES.md#the-nearest-vehicle). Milliseconds, median and largest of 100 ticks. The memory is the most that the program ever used, also to save and to load the city again:
+
+| People | Map | Copy | Tick | Round | Month | Save | Memory |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 40,933 | 161 × 161 | 5 / 11 | 73 / 112 | 49 / 88 | 120 | 77 MB | 0.4 GB |
+| 102,497 | 257 × 257 | 27 / 34 | 336 / 669 | 154 / 398 | 402 | 198 MB | 1.1 GB |
+| 204,914 | 361 × 361 | 65 / 83 | 1,020 / 2,995 | 381 / 1,223 | 949 | 395 MB | 2.3 GB |
+| 409,843 | 509 × 509 | 133 / 186 | 3,648 / 16,434 | 952 / 4,179 | 3,419 | 789 MB | 4.5 GB |
+
+The game holds together with 400,000 people, but it is far too slow to play. These cities are new: grown ones have more calls, deals and history, and take longer to copy. A program in a browser can use no more than 4 GB, so saving and loading the largest would need less memory there.
+
+Two systems take most of the time in the largest city, and both grow faster than the city:
+
+| All 100 ticks, in seconds | 40,933 people | 409,843 people | Times |
+| --- | --- | --- | --- |
+| Journeys and better ways | 3.1 | 194.0 | 63 |
+| Reach of services | 1.0 | 134.3 | 138 |
+| Everything else | 3.0 | 60.4 | 20 |
