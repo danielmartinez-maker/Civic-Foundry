@@ -97,6 +97,21 @@ pub fn buses(city: &City) -> String {
     )
 }
 
+/// Catch-up teaching buys back some instruction; it does not count as attendance.
+pub fn catch_up(city: &City) -> String {
+    let school = city.school_attendance();
+    let policy = if school.has_catch_up() {
+        "Funded"
+    } else {
+        "Not funded"
+    };
+    let price = money(prism_city::attendance::CATCH_UP_COST);
+    format!(
+        "{policy}. Extra lessons can recover a quarter of missed teaching for pupils with seats who can attend. No lessons during school closures. Last school round: {} of a full month recovered per pupil. The city pays {price} per full pupil-month taught.",
+        percent(school.recovered())
+    )
+}
+
 /// What the Inspector says of a building where pupils live.
 pub(crate) fn at(city: &City, cell: usize) -> Option<String> {
     let homes = city.absence_at_home();

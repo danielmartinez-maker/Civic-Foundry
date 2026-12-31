@@ -276,6 +276,8 @@
 
 **Group of neighbors** — a club or other group whose members help each other, so that money and debts weigh less on them.
 
+**Catch-up lessons**: extra teaching for enrolled pupils who missed school. It can improve graduation without changing recorded attendance.
+
 **School bus** — a bus of the city that halves the time pupils need to get to school.
 
 **Family doctor** — a doctor who treats many patients of a neighborhood, so that these do not need a clinic.

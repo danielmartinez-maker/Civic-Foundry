@@ -209,6 +209,7 @@ impl App {
         page::write_html("[data-flu]", &flu::html(&self.city));
         page::write_html("[data-attendance]", &attendance::html(&self.city));
         page::write("[data-meals-status]", &attendance::meals(&self.city));
+        page::write("[data-catch-up-status]", &attendance::catch_up(&self.city));
         page::write("[data-buses-status]", &attendance::buses(&self.city));
         page::write_html("[data-justice]", &justice::html(&self.city));
         page::write("[data-sentence-status]", &justice::status(&self.city));

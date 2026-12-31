@@ -297,6 +297,7 @@ edits! {
     RuleEvictions rule_evictions do_rule_evictions(rule: Option<Rule>) -> ();
     RemoveArea remove_area do_remove_area(area: u32) -> Result<(), AreaRefusal>;
     RunLaboratory run_laboratory do_run_laboratory(runs: bool) -> ();
+    OfferCatchUp offer_catch_up do_offer_catch_up(offered: bool) -> ();
     RunSchoolBuses run_school_buses do_run_school_buses(has_buses: bool) -> ();
     RushRepair rush_repair do_rush_repair(cell: usize) -> Result<f64, CareRefusal>;
     SaveForPensions save_for_pensions do_save_for_pensions(set_aside: SetAside) -> ();

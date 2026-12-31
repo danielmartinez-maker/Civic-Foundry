@@ -219,6 +219,14 @@ impl App {
         );
         let has_meals = self.city.school_attendance().has_meals();
         page::set_value("[data-meals]", if has_meals { OFFERED } else { "none" });
+        page::set_value(
+            "[data-catch-up]",
+            if self.city.school_attendance().has_catch_up() {
+                OFFERED
+            } else {
+                "none"
+            },
+        );
         let has_buses = self.city.school_attendance().has_buses();
         page::set_value(
             "[data-school-buses]",
@@ -612,6 +620,19 @@ impl App {
             self.run_laboratory(field);
         } else if field.has_attribute("data-vaccinations") {
             self.set_vaccinations(field);
+        } else if field.has_attribute("data-catch-up") {
+            let offered = page::value_of(field) == OFFERED;
+            self.city.offer_catch_up(offered);
+            self.edited();
+            self.show_mood();
+            self.say(
+                if offered {
+                    "Schools will offer catch-up lessons."
+                } else {
+                    "Schools will stop offering catch-up lessons."
+                },
+                Mood::Good,
+            );
         } else if field.has_attribute("data-school-buses") {
             self.run_school_buses(field);
         } else if field.has_attribute("data-meals") {
