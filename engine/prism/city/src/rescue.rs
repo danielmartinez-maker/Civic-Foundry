@@ -254,6 +254,7 @@ mod tests {
         let mut treasury = Treasury::from(SavedTreasury {
             balance: cash,
             transactions: Vec::new(),
+            road_appropriation: None,
         });
         let bill = Bill {
             taxes,

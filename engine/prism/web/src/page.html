@@ -1218,6 +1218,16 @@
         <p data-reuse-reading data-testid="reuse-reading" role="status"></p>
         <p data-sewage-tariffs data-testid="sewage-tariffs" role="status"></p>
         <p data-sewage-status data-testid="sewage-status" role="status"></p>
+      </section> <section class="panel-section" aria-labelledby="road-appropriation-heading">
+        <h3 id="road-appropriation-heading">Road construction budget</h3>
+        <p class="legend" id="road-appropriation-help">Monthly limit for new roads and bridges. Blank means no limit; 0 blocks construction. This does not set aside cash or limit maintenance. The limit locks once it pays for work.</p>
+        <label class="field-row">
+          <span>Monthly limit ($)</span>
+          <input type="text" inputmode="decimal" maxlength="12" data-road-appropriation data-testid="road-appropriation" aria-describedby="road-appropriation-help road-appropriation-reading">
+        </label>
+        <button class="action-btn" type="button" data-action="apply-road-appropriation" data-testid="apply-road-appropriation">Apply road limit</button>
+        <p id="road-appropriation-reading" data-road-appropriation-status data-testid="road-appropriation-status"></p>
+        <p data-road-appropriation-feedback data-testid="road-appropriation-feedback" role="status"></p>
       </section> <section class="panel-section" aria-labelledby="reserve-fund-heading">
         <h3 id="reserve-fund-heading">Reserve fund</h3>
         <p class="legend">Half of what is left over each month goes into it until it is full. It pays bills that the city could not pay.</p>

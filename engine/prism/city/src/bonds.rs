@@ -368,6 +368,7 @@ mod tests {
         let mut treasury = Treasury::from(SavedTreasury {
             balance: 0.0,
             transactions: Vec::new(),
+            road_appropriation: None,
         });
         settle(&mut treasury, &bill, &mut Bonds::default())
     }

@@ -22,7 +22,7 @@ const LATE_ROUND: u64 = 8;
 /// The tick of a month in which people live their lives, between two rounds.
 const MID_MONTH: u64 = 36;
 /// Taxes, bills, moves, sales and what else happens in a month.
-pub(crate) const TICKS_PER_MONTH: u64 = 50;
+pub(crate) const TICKS_PER_MONTH: u64 = prism_domain::compat::city_save::MUNICIPAL_MONTH_TICKS;
 /// The tick of a month for what can happen at any time in it. Few other systems run here.
 const EARLY_MONTH: u64 = 16;
 /// The tick of a month in which people move, as many as its end found out that want to.
