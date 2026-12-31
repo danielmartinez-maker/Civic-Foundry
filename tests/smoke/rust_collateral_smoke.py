@@ -30,11 +30,20 @@ def with_book(city):
     return city
 
 
+def open_housing(page):
+    """Housing is a toggle, not an unconditional navigation button."""
+    tab = page.get_by_test_id("tab-housing")
+    if tab.get_attribute("aria-expanded") != "true":
+        tab.click()
+    expect(tab).to_have_attribute("aria-expanded", "true")
+    expect(page.get_by_label("Appraisal scenario")).to_be_visible()
+
+
 def check(game):
     game.call("setSpeed", 0)
     clean = game.save()
     page = game.page
-    page.get_by_test_id("tab-housing").click()
+    open_housing(page)
     case = page.get_by_label("Appraisal scenario")
     result = page.get_by_test_id("mortgage-stress-results")
     expect(case).to_have_value("off")
@@ -43,7 +52,10 @@ def check(game):
     seeded = with_book(clean)
     game.load(seeded)
     game.call("setSpeed", 0)
-    page.get_by_test_id("tab-housing").click()
+    open_housing(page)
+    # A city replacement while Housing is open must refresh the same view.
+    expect(result).to_contain_text("$1,031,000.00")
+    expect(case).to_have_value("current")
     before = game.call("save")
     citywide = result.locator(".economy-grid").first
     shortfalls = []
@@ -62,8 +74,9 @@ def check(game):
     shown = result.inner_text()
     game.load(game.save())
     game.call("setSpeed", 0)
-    page.get_by_test_id("tab-housing").click()
-    case.select_option("down20")
+    open_housing(page)
+    expect(case).to_have_value("down20")
+    expect(result).to_contain_text("$1,031,000.00")
     assert result.inner_text() == shown
     case.select_option("off")
     expect(result).to_be_empty()
