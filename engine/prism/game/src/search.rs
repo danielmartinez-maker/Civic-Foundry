@@ -104,7 +104,7 @@ const TOOL_WORDS: [(&str, &str); 41] = [
 ];
 
 /// The title, the panel, the part of it and other words.
-const PANELS: [(&str, &str, Option<&str>, &str); 89] = [
+const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
     ("City", "city", None, "overview"),
     (
         "Difficulty",
@@ -946,7 +946,7 @@ pub fn search(city: &City, news: &News, typed: &str) -> Results {
         let target = Target::Tool(spec.id);
         offer("Tool", spec.label, tool_words(spec.label), target);
     }
-    for (title, panel, part, other) in PANELS {
+    for &(title, panel, part, other) in PANELS {
         let target = Target::Go(Remedy::Panel(panel, part));
         offer("Panel", title, other, target);
     }
@@ -1084,7 +1084,7 @@ mod tests {
             .iter()
             .map(|it| (it.label, Target::Tool(it.id)))
             .collect();
-        for (title, panel, part, _) in PANELS {
+        for &(title, panel, part, _) in PANELS {
             assert!(PAGE.contains(&format!(r#"data-dock="{panel}""#)), "{panel}");
             if let Some(part) = part {
                 let has = |end| PAGE.contains(&format!(" data-{part}{end}"));
