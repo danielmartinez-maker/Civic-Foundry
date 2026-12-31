@@ -65,7 +65,11 @@ impl City {
     }
 
     pub(super) fn spread_flu(&mut self, tick: u64) {
-        let homes = self.flu_homes();
+        let homes = if self.flu.asks_about_homes(self.fate(), tick) {
+            self.flu_homes()
+        } else {
+            Vec::new()
+        };
         self.flu.advance(self.fate(), tick, &homes);
     }
 

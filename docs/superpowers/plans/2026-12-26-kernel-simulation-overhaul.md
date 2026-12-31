@@ -47,7 +47,7 @@ New packages use collision-free IDs from the current register maxima (KRN→05, 
 
 Dependency order is strict for Phases 1–4 (identity → journal/scheduler → performance → agents); Phases 5–11 depend on 4 and may reorder among themselves if claims and file overlap allow, except 6 before 10 (fields before district policies that read them) and 9 after 4 (ledger needs household agents).
 
-**State (2026-12-30): all twelve phases are built and merged.** A ticked step does not mean that it was built as written: each phase says below what changed and why. Two goals for a city of 40,000 people are not quite met: ends of months can take up to 180 ms instead of 150, and it plays at normal speed and not at speed 4.
+**State (2026-12-30): all twelve phases are built and merged.** A ticked step does not mean that it was built as written: each phase says below what changed and why. Two goals for a city of 40,000 people are not quite met: some ticks take more than 150 ms, how many depends on the machine, and it plays at about normal speed and not at speed 4.
 
 ### Phase 1 — KRN-05: Typed identity and single authorities
 
@@ -107,7 +107,7 @@ What was measured is in [the benchmarks](../../PERFORMANCE_BENCHMARKS.md).
 
 **Later that day:** in the optimized build, the slowest ticks with 10,000 people take 131 to 154 ms, which is about the goal for that size. With 40,000 people the longest takes about 740 ms, at the end of a month in which firms settle; rounds of services take about 350 ms and journeys 150 to 260 ms. Only some parts of the end of a month can run in other ticks, see [What can leave the end of a month](../../PRF03_GROWN_CITIES.md#what-can-leave-the-end-of-a-month).
 
-**On 2026-12-31:** with 40,000 people, 2 to 5 of 330 ticks take more than 150 ms: the first land market after a city was loaded, and some ends of months with up to 180 ms. A tick takes about 95 ms on average, so that the city plays 10 ticks a second. Speed 4 would be 40. See [What is left](../../PRF03_GROWN_CITIES.md#what-is-left).
+**On 2026-12-31:** with 40,000 people, 2 to 5 of 330 ticks took more than 150 ms while the machine was quiet, and 8 to 206 in later runs of the same build while it was not. The goal is not met. A tick takes 92 to 159 ms on average, so that the city plays 6 to 11 ticks a second. Speed 4 would be 40. See [What is left](../../PRF03_GROWN_CITIES.md#what-is-left).
 
 ### Phase 4 — PER-05: Household agents and person records
 

@@ -85,7 +85,7 @@ impl City {
         let was = |is_so: &dyn Fn(u64) -> bool| {
             (tick.saturating_sub(TICKS_PER_MONTH - 1)..=tick).any(is_so)
         };
-        let is_sick = self.flu_report().sick > SICK * self.population();
+        let is_sick = self.flu.is_there() && self.flu_report().sick > SICK * self.population();
         let others = [
             (Event::Fraud, self.has_new_scandal(tick)),
             (Event::Hurt, self.has_many_hurt(tick)),
