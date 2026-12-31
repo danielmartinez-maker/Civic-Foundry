@@ -275,10 +275,12 @@ mod storms;
 mod street_trees;
 pub mod streets;
 mod stress;
+pub mod subdivision;
 mod subsidies;
 mod surroundings;
 mod tariffs;
 mod tick;
+pub(crate) use tick::TICKS_PER_MONTH;
 pub mod transit;
 mod travel;
 mod utility_board;
@@ -1600,6 +1602,12 @@ impl City {
         let emission_tax = EmissionTax::load(saved.emission_tax)?;
         let long_illness = LongIllness::load(saved.long_illness, &world)?;
         let goals = Goals::load(saved.goals, saved.land.tick)?;
+        if goals.market_street_won_at.is_some()
+            && saved.land.mirror.world.snapshot().scenario_id.as_deref()
+                != Some(crate::goals::MARKET_STREET_ID)
+        {
+            return Err(CityError::Goals);
+        }
         let grants = Grants::load(saved.grants, saved.land.tick)?;
         let festivals = Festivals::load(saved.festivals, &parks, &world, saved.land.tick)?;
         let tolls = Tolls::load(saved.tolls, grid, roads.cells())?;

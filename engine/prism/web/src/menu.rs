@@ -129,7 +129,7 @@ impl App {
         );
         page::set_hidden("[data-menu-level]", !is_first);
         self.show_difficulty();
-        for start in ["play-living", "play-valley"] {
+        for start in ["play-living", "play-valley", "play-market-charter"] {
             page::set_hidden(&format!(r#"#city-menu [data-do="{start}"]"#), !is_first);
         }
         let intro = if is_first {
@@ -243,6 +243,17 @@ impl App {
                 } else {
                     let text = "Could not prepare the populated city. Try the starter city or load a save.";
                     page::write("#city-menu small", text);
+                }
+            }
+            "play-market-charter" => {
+                if self.start_market_charter() {
+                    close_menu();
+                    focus_map();
+                } else {
+                    page::write(
+                        "#city-menu small",
+                        "Could not prepare Market Street. Your current city has not changed.",
+                    );
                 }
             }
             "play-valley" => {

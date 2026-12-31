@@ -8,6 +8,8 @@
 
 **Battery** — stores spare power of wind parks and solar parks for calm and dark times.
 
+**Hospital bed review**: the [estimate for the next intake](../INS02_HOSPITAL_BED_REVIEW.md) at one clinic or hospital, based on its staffed beds, scheduled releases and existing waiting groups.
+
 **Derived state** — caches, indexes, rendering geometry, heatmaps, or other data computed from authoritative state and normally safe to rebuild.
 
 **Compatibility facade** — API/read model that keeps older callers working while a newer system becomes authoritative.
@@ -413,6 +415,8 @@
 **Grant** — money from the region for something the city lacks. Half comes when the mayor accepts, half when the city has done it. If it is late, it pays the first half back.
 
 **Marked cell** — the cell that players without a mouse chose with Shift and the arrow keys. Enter uses the tool there.
+
+**Market Street charter:** A fictional bus restoration challenge. A qualifying line must finish passenger trips, not simply board people. See [Market Street, 1954](../MOD02_MARKET_STREET.md).
 
 **Open mayoral seat:** under the optional two-term charter the incumbent sits out. Residents choose a continuity candidate or a challenger; either result starts a new first term.
 
