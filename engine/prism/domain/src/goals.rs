@@ -29,6 +29,9 @@ pub struct SavedGoals {
     /// What players took for goals. Absent if nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rewards: Vec<SavedReward>,
+    /// First successful month-end in the authored Market Street charter; absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub market_street_won_at: Option<u64>,
 }
 
 /// What a player can take for a goal that took a year.
