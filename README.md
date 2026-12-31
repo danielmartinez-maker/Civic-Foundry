@@ -98,6 +98,10 @@ In some years it hardly rains for months, and water plants make less: at small s
 
 In some autumns and winters, a storm breaks worn power stations and water plants and throws trees onto streets. Players hear of it before, and can overhaul what is worn or pay for crews that stand by. See [Storms](docs/RSK01_STORMS.md).
 
+## Stormwater detention preview
+
+Inspect a dry tile and open City → Stormwater detention. Compare the same storm with no basin and with your proposed storage. The report shows how much runoff the basin can hold and what still reaches the outlet. It does not build anything or change the save. See [Stormwater detention](docs/UTL01_STORMWATER_DETENTION.md).
+
 ## Floods
 
 In some springs, rivers and lakes rise and low ground beside them goes under water. That closes streets, stops power stations and water plants, and wears down buildings. Players hear of it before, see on the map what is at risk, and can build higher up, raise the ground or pay for barriers. See [Floods](docs/RSK01_FLOODS.md).

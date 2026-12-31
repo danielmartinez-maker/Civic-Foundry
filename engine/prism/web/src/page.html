@@ -618,7 +618,7 @@
           <summary>Storm surface impact</summary>
           <p class="legend">Compare one tile's surface against the same storm and current drainage. Nothing is built or flooded.</p>
           <form class="transit-panel" aria-label="Storm impact comparison">
-            <button class="action-btn" type="button" data-use-selection>Use inspected tile</button>
+            <button class="action-btn" type="button" data-use-selection="surface">Use inspected tile</button>
             <label class="field-row">Tile X<input name="x" type="number" min="0" value="0" required></label>
             <label class="field-row">Tile Y<input name="y" type="number" min="0" value="0" required></label>
             <label class="field-row">Rainfall (mm)<input name="rain" type="number" min="0" max="300" value="50" required></label>
@@ -627,6 +627,20 @@
             <button class="action-btn" type="submit">Compare surfaces</button>
           </form>
           <div class="legend" role="status" aria-atomic="true" data-testid="storm-surface-result"></div>
+        </details>
+        <details class="panel-section">
+          <summary data-testid="storm-detention-toggle">Stormwater detention</summary>
+          <p class="legend">Try an empty basin on one unpaved tile. See how much runoff it would hold and what still reaches its drainage outlet. Nothing is built.</p>
+          <form class="transit-panel" aria-label="Stormwater detention comparison">
+            <button class="action-btn" type="button" data-use-selection="detention">Use inspected tile</button>
+            <label class="field-row">Tile X<input name="x" type="number" min="0" step="1" value="0" required></label>
+            <label class="field-row">Tile Y<input name="y" type="number" min="0" step="1" value="0" required></label>
+            <label class="field-row">Rainfall (mm)<input name="rain" type="number" min="0" max="300" step="1" value="50" required></label>
+            <label class="field-row">Duration (hours)<input name="hours" type="number" min="1" max="24" step="1" value="2" required></label>
+            <label class="field-row">Storage capacity (m³)<input name="capacity" type="number" min="0" max="100000" step="1" value="250" required></label>
+            <button class="action-btn" type="submit">Compare detention</button>
+          </form>
+          <div class="legend" role="status" aria-atomic="true" data-testid="storm-detention-result"></div>
         </details>
         <section class="panel-section">
           <h3>On the streets</h3>
