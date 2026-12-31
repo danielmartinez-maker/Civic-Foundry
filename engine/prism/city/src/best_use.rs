@@ -14,6 +14,7 @@ use serde::Serialize;
 
 use crate::building_types::Typology;
 use crate::definitions::Definitions;
+use crate::ecs::Column;
 use crate::property::land::LandMarket;
 use crate::renovation::LEAST_RETURN;
 use crate::wear::rent_factor;
@@ -242,7 +243,7 @@ impl<'a> Assembler<'a> {
         known: &'a mut Rooms,
         parcels: &'a CadastralGraph,
         land: &'a LandMarket,
-        standing: &'a [Building],
+        standing: &'a Column<Building>,
         definitions: &Definitions,
     ) -> Self {
         let mut demolitions: HashMap<_, Vec<_>> = HashMap::new();
@@ -493,11 +494,12 @@ mod tests {
 
         let whole = city.parcels();
         let mut known = Rooms::default();
+        let nothing = Column::default();
         let mut assembler = Assembler::new(
             &mut known,
             whole,
             &city.property().land,
-            &[],
+            &nothing,
             Definitions::stock(),
         );
         let (mut joined, mut refused) = (0, 0);

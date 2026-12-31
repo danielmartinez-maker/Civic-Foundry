@@ -610,10 +610,10 @@ mod tests {
         assert!(std::ptr::eq(shown.parcels(), worker.parcels()));
         assert!(std::ptr::eq(shown.lots(), worker.lots()));
         assert!(std::ptr::eq(shown.network(), worker.network()));
-        assert!(std::ptr::eq(
-            shown.buildings().standing(),
-            worker.buildings().standing()
-        ));
+        let standing = [&shown, &worker].map(|it| it.buildings().standing());
+        let blocks = standing[0].blocks().len();
+        assert!(blocks > 0);
+        assert_eq!(standing[0].shared_blocks(standing[1]), blocks);
 
         let turn = shown
             .network()

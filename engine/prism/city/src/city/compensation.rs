@@ -156,7 +156,7 @@ mod tests {
         let mut city = town();
         let home = building(&city, ZoneKind::Residential);
         let before = city.compensation(home).unwrap();
-        for building in city.buildings.standing_mut() {
+        for building in city.buildings.edit_all() {
             building.lifecycle.condition = 5.0;
             building.lifecycle.maintenance_backlog += 500.0;
         }

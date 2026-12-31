@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::mem;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use prism_domain::buildings::{
     Building, BuildingStatus, Entitlement, Floor, Lifecycle, LotBuildingStatus, ProjectTerms,
@@ -22,6 +22,7 @@ use prism_world::drainage::Grid;
 
 use crate::building_types::Definition;
 use crate::definitions::Definitions;
+use crate::ecs::Column;
 use crate::kernel::id::Building as BuildingKind;
 use crate::kernel::{BuildingId, Store};
 use crate::lots::{CELL_METERS, Plots, lot_id};
@@ -64,7 +65,7 @@ pub struct Buildings {
     /// Index from map cell to identity, kept in step with `identity`.
     id_at_cell: BTreeMap<usize, BuildingId>,
     /// In order of their identifiers.
-    standing: Arc<Vec<Building>>,
+    standing: Column<Building>,
     /// Which building each of `standing` is. `None` until a city that was opened has
     /// found out.
     standing_ids: Vec<Option<BuildingId>>,
@@ -72,6 +73,24 @@ pub struct Buildings {
     gone: Vec<String>,
     /// Whether a building on a lot changed since `settle`.
     is_unsettled: bool,
+    /// Where to find what stands. Made when somebody asks.
+    positions: Positions,
+}
+
+/// Which building stands where. This follows from the buildings, so two cities with the same
+/// buildings are the same whether somebody asked or not.
+#[derive(Clone, Debug, Default)]
+struct Positions {
+    /// By the cells of lots.
+    of_cells: OnceLock<Arc<BTreeMap<usize, usize>>>,
+    /// Those that could touch each cell.
+    near_cells: OnceLock<Arc<HashMap<usize, Vec<usize>>>>,
+}
+
+impl PartialEq for Positions {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 impl Buildings {
@@ -142,9 +161,10 @@ impl Buildings {
             identity,
             id_at_cell,
             standing_ids: vec![None; standing.len()],
-            standing: Arc::new(standing),
+            standing: standing.into_iter().collect(),
             gone: Vec::new(),
             is_unsettled: true,
+            positions: Positions::default(),
         })
     }
 
@@ -160,24 +180,36 @@ impl Buildings {
     }
 
     /// The same buildings as they stand on parcels, in order of their identifiers.
-    pub fn standing(&self) -> &[Building] {
+    pub fn standing(&self) -> &Column<Building> {
         &self.standing
     }
 
-    /// Their names, parcels and order must not change, and no construction can begin.
-    pub fn standing_mut(&mut self) -> &mut [Building] {
-        Arc::make_mut(&mut self.standing).as_mut_slice()
+    /// Its name, parcels, footprint and place in the order must not change, and no construction
+    /// can begin.
+    ///
+    /// # Panics
+    ///
+    /// If there is no such building.
+    pub fn edit(&mut self, position: usize) -> &mut Building {
+        self.standing.edit(position)
+    }
+
+    /// The same for most of them.
+    pub fn edit_all(&mut self) -> impl Iterator<Item = &mut Building> {
+        self.standing.edit_all()
     }
 
     /// Positions in `standing` of the buildings that could touch each map cell, in order.
-    pub fn near_cells(&self, map_width: usize) -> HashMap<usize, Vec<usize>> {
-        let mut near: HashMap<_, Vec<_>> = HashMap::new();
-        for (position, building) in self.standing.iter().enumerate() {
-            for cell in cells_near(&building.footprint, map_width) {
-                near.entry(cell).or_default().push(position);
+    pub fn near_cells(&self, map_width: usize) -> &HashMap<usize, Vec<usize>> {
+        self.positions.near_cells.get_or_init(|| {
+            let mut near: HashMap<_, Vec<_>> = HashMap::new();
+            for (position, building) in self.standing.iter().enumerate() {
+                for cell in cells_near(&building.footprint, map_width) {
+                    near.entry(cell).or_default().push(position);
+                }
             }
-        }
-        near
+            Arc::new(near)
+        })
     }
 
     /// The first building that stands in a cell.
@@ -192,24 +224,34 @@ impl Buildings {
         map_width: usize,
     ) -> Option<(&Building, BuildingId)> {
         let pos = self.standing_index_at(cell, map_width)?;
-        let id = self.standing_ids[pos]?;
+        let id = (*self.standing_ids.get(pos)?)?;
         self.cell_of(id)?;
         Some((&self.standing[pos], id))
     }
 
     fn standing_index_at(&self, cell: usize, map_width: usize) -> Option<usize> {
         let ground = ground(cell, map_width);
-        self.standing.iter().position(|it| {
-            cells_near(&it.footprint, map_width).any(|near| near == cell)
-                && is_on(&it.footprint, &ground)
-        })
+        let near = self.near_cells(map_width).get(&cell)?;
+        let mut near = near.iter().copied();
+        near.find(|&at| is_on(&self.standing[at].footprint, &ground))
     }
 
     /// Positions in `standing` of the buildings on lots, by map cell.
-    pub fn by_cell(&self) -> BTreeMap<usize, usize> {
-        let ids = self.standing_ids.iter().enumerate();
-        let cells = ids.filter_map(|(position, &id)| Some((self.cell_of(id?)?, position)));
-        cells.collect()
+    pub fn by_cell(&self) -> &BTreeMap<usize, usize> {
+        self.positions.of_cells.get_or_init(|| {
+            let ids = self.standing_ids.iter().enumerate();
+            let cells = ids.filter_map(|(position, &id)| Some((self.cell_of(id?)?, position)));
+            Arc::new(cells.collect())
+        })
+    }
+
+    /// Whether buildings are found where a new search finds them.
+    pub(crate) fn are_found(&self, map_width: usize) -> bool {
+        let new = Self {
+            positions: Positions::default(),
+            ..self.clone()
+        };
+        self.by_cell() == new.by_cell() && self.near_cells(map_width) == new.near_cells(map_width)
     }
 
     /// Finds out which building on a lot each standing one is, after a city was opened.
@@ -231,6 +273,7 @@ impl Buildings {
                 id.copied().flatten()
             })
             .collect();
+        self.positions = Positions::default();
         Ok(())
     }
 
@@ -281,15 +324,15 @@ impl Buildings {
 
     /// Match the surveyed structure to its actual identity, not an overlapping footprint.
     pub(crate) fn surveyed(&self, cell: usize) -> Option<&Building> {
-        let id = self.id_at(cell)?;
-        let at = self.standing_ids.iter().position(|it| *it == Some(id))?;
-        self.standing.get(at)
+        self.standing.get(*self.by_cell().get(&cell)?)
     }
 
     /// Removes the building on a lot. It still stands until `settle`.
     pub fn remove(&mut self, cell: usize) -> Option<LotBuilding> {
         self.assessments.remove(&cell);
         self.is_unsettled = true;
+        // What stands stays where it is until `settle`.
+        self.positions.of_cells = OnceLock::new();
         if let Some(id) = self.id_at_cell.remove(&cell) {
             self.identity.remove(id);
         }
@@ -326,6 +369,7 @@ impl Buildings {
     pub fn put(&mut self, cell: usize, building: LotBuilding) -> Option<LotBuilding> {
         self.assessments.remove(&cell);
         self.is_unsettled = true;
+        self.positions.of_cells = OnceLock::new();
         // Replacing a building demolishes the old identity first, so the
         // new building can never inherit a stale reference.
         if let Some(old) = self.id_at_cell.remove(&cell) {
@@ -446,8 +490,9 @@ impl Buildings {
         let gone = before.into_iter().flatten().map(|it| it.id.clone());
         let gone: Vec<_> = gone.collect();
         self.gone.extend(gone);
-        self.standing = Arc::new(standing);
+        self.standing = standing.into_iter().collect();
         self.standing_ids = ids;
+        self.positions = Positions::default();
         self.is_unsettled = false;
         Ok(())
     }
@@ -529,7 +574,7 @@ fn still_standing(known: &Building, status: LotBuildingStatus) -> Building {
 }
 
 /// The corners of a map cell.
-fn ground(cell: usize, map_width: usize) -> [WorldPoint; 4] {
+pub(crate) fn ground(cell: usize, map_width: usize) -> [WorldPoint; 4] {
     let west = (cell % map_width) as f64 * CELL_METERS;
     let north = (cell / map_width) as f64 * CELL_METERS;
     let (east, south) = (west + CELL_METERS, north + CELL_METERS);
@@ -554,7 +599,7 @@ fn cells_near(footprint: &[WorldPoint], map_width: usize) -> impl Iterator<Item 
     })
 }
 
-fn is_on(footprint: &[WorldPoint], ground: &[WorldPoint; 4]) -> bool {
+pub(crate) fn is_on(footprint: &[WorldPoint], ground: &[WorldPoint; 4]) -> bool {
     let [low, _, high, _] = ground;
     let extent = |side: fn(&WorldPoint) -> f64| {
         let sides = footprint.iter().map(side);

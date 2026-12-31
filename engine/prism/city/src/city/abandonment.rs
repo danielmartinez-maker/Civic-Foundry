@@ -54,10 +54,10 @@ impl City {
             return Vec::new();
         }
         let by_cell = self.buildings.by_cell();
-        let abandoned = by_cell.into_iter();
+        let abandoned = by_cell.iter();
         abandoned
-            .filter(|&(_, position)| is_abandoned(&self.buildings.standing()[position]))
-            .map(|(cell, _)| cell)
+            .filter(|&(_, &position)| is_abandoned(&self.buildings.standing()[position]))
+            .map(|(&cell, _)| cell)
             .collect()
     }
 }
@@ -82,7 +82,7 @@ mod tests {
         let mut shops = shops.filter(|it| it.1.definition.zone == ZoneKind::Commercial);
         let cell = *shops.find(|it| !is_open(*it.0)).unwrap().0;
         let position = position_of(&city, cell);
-        let lifecycle = &mut city.buildings.standing_mut()[position].lifecycle;
+        let lifecycle = &mut city.buildings.edit(position).lifecycle;
         lifecycle.vacancy_duration_ticks = years * TICKS_PER_YEAR;
         lifecycle.distress_score = 70.0;
         lifecycle.condition = 30.0;
@@ -115,7 +115,7 @@ mod tests {
         while later.tick < 260 {
             // Somebody could buy it in the land market before the firms look for places.
             if later.tick == 241 {
-                later.buildings.standing_mut()[position].status = BuildingStatus::Abandoned;
+                later.buildings.edit(position).status = BuildingStatus::Abandoned;
                 settled = true;
             }
             later.step().unwrap();
@@ -129,7 +129,7 @@ mod tests {
 
         // Later it costs little, and firms look for shops.
         let position = position_of(&city, cell);
-        let old = &mut city.buildings.standing_mut()[position].lifecycle;
+        let old = &mut city.buildings.edit(position).lifecycle;
         old.vacancy_duration_ticks = 12.0 * TICKS_PER_YEAR;
         market(&mut city, 0.8);
         assert!(city.abandoned().is_empty());

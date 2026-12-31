@@ -1,5 +1,8 @@
 //! Entities whose numbers are never used again, and that are gone through in that order.
 
+use std::fmt::Debug;
+
+use super::changes::Changes;
 use super::column::Column;
 
 /// Holes are closed once there are so many of them, and they are one entry in `HOLES`.
@@ -9,14 +12,14 @@ const HOLES: usize = 4;
 /// Each has a higher number than the one before. Who goes away leaves a hole, so the others
 /// stay where they are until `tidy`.
 #[derive(Clone, Debug)]
-pub struct Numbered<T> {
+pub struct Numbered<T, N = u32> {
     /// The numbers of all entries, also of holes.
-    numbers: Column<u32>,
+    numbers: Column<N>,
     rows: Column<Option<T>>,
     count: usize,
 }
 
-impl<T> Default for Numbered<T> {
+impl<T, N> Default for Numbered<T, N> {
     fn default() -> Self {
         Self {
             numbers: Column::default(),
@@ -26,7 +29,7 @@ impl<T> Default for Numbered<T> {
     }
 }
 
-impl<T> Numbered<T> {
+impl<T, N: Copy + Ord> Numbered<T, N> {
     /// How many there are, without holes.
     pub fn count(&self) -> usize {
         self.count
@@ -37,12 +40,17 @@ impl<T> Numbered<T> {
         self.rows.len()
     }
 
+    /// Which entries changed. `tidy` makes this another list, for new readers.
+    pub fn changes(&self) -> &Changes {
+        self.rows.changes()
+    }
+
     pub fn get(&self, entry: usize) -> Option<&T> {
         self.rows.get(entry)?.as_ref()
     }
 
     /// Where the one with this number is.
-    pub fn entry_of(&self, number: u32) -> Option<usize> {
+    pub fn entry_of(&self, number: N) -> Option<usize> {
         let (mut first, mut end) = (0, self.numbers.len());
         while first < end {
             let middle = first.midpoint(end);
@@ -68,15 +76,15 @@ impl<T> Numbered<T> {
     }
 }
 
-impl<T: Clone> Numbered<T> {
+impl<T: Clone, N: Copy + Debug + Ord> Numbered<T, N> {
     /// Adds one after all others, and returns where it is.
     ///
     /// # Panics
     ///
     /// If its number is not the highest yet.
-    pub fn push(&mut self, number: u32, value: T) -> usize {
+    pub fn push(&mut self, number: N, value: T) -> usize {
         let is_next = self.numbers.last().is_none_or(|&last| last < number);
-        assert!(is_next, "number {number} was used before");
+        assert!(is_next, "number {number:?} was used before");
         self.numbers.push(number);
         self.rows.push(Some(value));
         self.count += 1;
@@ -110,7 +118,7 @@ impl<T: Clone> Numbered<T> {
         }
         let there = self.numbers.iter().zip(self.rows.iter());
         let there = there.filter(|(_, it)| it.is_some());
-        let (numbers, rows): (Vec<u32>, Vec<Option<T>>) =
+        let (numbers, rows): (Vec<N>, Vec<Option<T>>) =
             there.map(|(&number, it)| (number, it.clone())).unzip();
         self.numbers = numbers.into_iter().collect();
         self.rows = rows.into_iter().collect();
@@ -119,7 +127,7 @@ impl<T: Clone> Numbered<T> {
 }
 
 /// Where the holes are makes no difference.
-impl<T: PartialEq> PartialEq for Numbered<T> {
+impl<T: PartialEq, N: Copy + Ord> PartialEq for Numbered<T, N> {
     fn eq(&self, other: &Self) -> bool {
         self.iter().eq(other.iter())
     }
@@ -133,7 +141,7 @@ mod tests {
 
     #[test]
     fn a_numbered_list_is_the_same_as_a_map() {
-        let mut list = Numbered::default();
+        let mut list = Numbered::<_>::default();
         let mut map = BTreeMap::new();
         let mut tidied = 0;
         for step in 0..5_000_u32 {
@@ -174,7 +182,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "used before")]
     fn a_number_is_used_only_once() {
-        let mut list = Numbered::default();
+        let mut list = Numbered::<_>::default();
         let entry = list.push(4, ());
         list.remove(entry);
         list.push(4, ());
