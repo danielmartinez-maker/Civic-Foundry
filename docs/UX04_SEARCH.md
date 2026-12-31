@@ -21,3 +21,7 @@ The **Search** button at the left, or the key `/`, opens a field that finds thin
 **Who owns it.** `engine/prism/game/src/search.rs` has the names and the words, and only reads the city. Tests check that each tool, part and layer in it is in the page, and that no layer is missing. `engine/prism/web/src/search.rs` is the panel. Nothing is saved.
 
 **While the city runs.** The list does not change by itself. It changes when players type or open the panel again.
+
+## Street directory
+
+Every east–west stretch of at least two adjacent road cells takes its row’s street name. North–south stretches take their column’s avenue name. At a corner or crossing the Inspector gives both. For example, type **Alder Street & Birch Avenue** when both meet in your city. A named street result shows the endpoints of one continuous stretch and takes you to its middle. If a street has gaps, the pieces appear separately. Search **street directory** to browse. A single isolated road cell has no street name yet. These are automatically assigned grid names, not player-renamed streets; they don’t affect traffic or property values.

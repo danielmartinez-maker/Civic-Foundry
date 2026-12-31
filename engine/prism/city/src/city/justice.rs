@@ -8,6 +8,10 @@ impl City {
         &self.justice
     }
 
+    pub(super) fn do_staff_court(&mut self, bench: crate::justice::Bench) {
+        self.justice.staff(bench);
+    }
+
     /// Decides what follows for those who are caught from now on.
     pub(super) fn do_choose_sentence(&mut self, sentence: Sentence) {
         self.justice.choose(sentence);

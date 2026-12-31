@@ -2272,6 +2272,11 @@ def check_search() -> None:
         field.fill("power plant 1")
         results.get_by_role("button").first.click()
         expect(page.locator("#inspector-content")).to_contain_text("Power facility")
+        # (56, 31) is a real junction in the Living City fixture.
+        crossing = "Lower Willow Street & Ivy Avenue 4"
+        field.fill(crossing)
+        results.get_by_role("button", name=f"{crossing} Cross streets", exact=True).click()
+        expect(page.locator("#inspector-content")).to_contain_text(f"Street directory: {crossing}")
         field.fill("zzz")
         expect(page.get_by_test_id("search-summary")).to_contain_text("Nothing found")
         # Letters in the field pick no tools, and searching changes nothing in the city.
@@ -2815,6 +2820,23 @@ def check_seasons() -> None:
         expect(market).to_have_value("held")
         market.select_option("none")
         assert "winterMarket" not in game.save()
+        rates = page.get_by_test_id("hotel-pricing")
+        quotes = page.get_by_test_id("seasons")
+        expect(rates).to_have_value("fixed")
+        expect(page.locator("#hotel-pricing-help")).to_contain_text("$100")
+        before = quotes.text_content()
+        before_html = quotes.inner_html()
+        rates.select_option("seasonal")
+        expect(quotes).to_contain_text("$80")
+        expect(quotes).to_contain_text("$120")
+        snap = game.save()
+        assert snap["hotels"]["seasonalPricing"] is True
+        game.load(snap)
+        expect(rates).to_have_value("seasonal")
+        rates.select_option("fixed")
+        assert "seasonalPricing" not in game.save().get("hotels", {})
+        expect(quotes).to_have_text(before)
+        assert quotes.inner_html() == before_html
 
 
 def check_culture() -> None:
