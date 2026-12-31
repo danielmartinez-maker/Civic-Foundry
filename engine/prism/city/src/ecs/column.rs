@@ -40,7 +40,17 @@ impl<T> Column<T> {
         self.blocks.get(entry / BLOCK)?.get(entry % BLOCK)
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &T> {
+    pub fn last(&self) -> Option<&T> {
+        self.blocks.last()?.last()
+    }
+
+    /// The last ones, or all if there are fewer.
+    pub fn tail(&self, count: usize) -> impl ExactSizeIterator<Item = &T> {
+        let len = self.len();
+        (len.saturating_sub(count)..len).map(|entry| &self[entry])
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &T> + Clone {
         self.blocks.iter().flat_map(|block| block.iter())
     }
 
@@ -62,6 +72,11 @@ impl<T> Column<T> {
 }
 
 impl<T: Clone> Column<T> {
+    /// Adds an entry after the last.
+    pub fn push(&mut self, value: T) {
+        self.put(self.len(), value);
+    }
+
     /// Sets an entry, or adds it if it is the one after the last.
     ///
     /// # Panics
@@ -97,6 +112,13 @@ impl<T: Clone> Column<T> {
         self.changes.note_all();
         let blocks = self.blocks.iter_mut();
         blocks.flat_map(|block| Arc::make_mut(block).iter_mut())
+    }
+}
+
+/// What changed when makes no difference.
+impl<T: PartialEq> PartialEq for Column<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.iter().eq(other.iter())
     }
 }
 
@@ -165,6 +187,9 @@ mod tests {
         assert!(column.iter().eq(&list));
         assert!(column.blocks().flatten().eq(&list));
         assert_eq!(column.get(list.len()), None);
+        assert_eq!(column.last(), list.last());
+        assert!(column.tail(300).eq(&list[list.len() - 300..]));
+        assert_eq!(column.tail(list.len() + 9).len(), list.len());
         column.edit_all().for_each(|it| *it += 1);
         assert!(column.iter().copied().eq(list.iter().map(|it| it + 1)));
     }

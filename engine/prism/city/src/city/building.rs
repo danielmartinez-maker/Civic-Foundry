@@ -1,6 +1,7 @@
 //! How developers build in a city.
 
 use std::mem;
+use std::sync::Arc;
 
 use prism_domain::buildings::LotBuildingStatus;
 use prism_domain::cadastre::id_order::id_key;
@@ -77,7 +78,8 @@ impl City {
         self.drafts = drafts;
         let mut opportunities = opportunities?;
         self.review_homes(person_accessibility);
-        let replaced = mem::take(&mut self.outlook.redevelopment.projects).into_iter();
+        let redevelopment = Arc::make_mut(&mut self.outlook.redevelopment);
+        let replaced = mem::take(&mut redevelopment.projects).into_iter();
         opportunities.extend(replaced.map(|(cell, place, project)| Opportunity {
             cell,
             place,
