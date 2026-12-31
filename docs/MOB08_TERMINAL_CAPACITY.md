@@ -17,7 +17,7 @@ has no waiting passengers.
 The projection uses the dispatcher's vehicle-ID order. Only already-serviced vehicles
 dwelling here qualify. In-transit vehicles and newly arrived vehicles that still have to
 let passengers off do not count. Unused seats do not carry over between directions, and
-unmatched queues never consume the stop budget. Up to eight line-directions are displayed;
+unmatched queues never consume the stop budget. Up to eight line-directions are displayed, largest held queue first;
 the totals include them all. Passenger counts can be fractional and are displayed to one
 decimal place, so rounded subtotals may not add exactly.
 

@@ -44,6 +44,8 @@ Open **Economy** for an **Economy advisor** briefing above the detailed figures.
 
 In **Inspect**, select a vacant zoned parcel and open **Subdivision survey**. It compares two centerline cuts against the district’s lot area and current street frontage requirements. It shows the proposed cut and both lots without changing the city.
 
+At a transit stop, select **Check boarding capacity** to see whether waiting riders lack an open vehicle, seats in their direction, or platform throughput. [Reading the stop report](docs/MOB08_TERMINAL_CAPACITY.md).
+
 ## Geological materials and watersheds
 
 Terrain inspection reports the actual upper soil material, in-place volume, groundwater/bedrock limits on dry excavation, upstream contributing area, basin size and downstream outlet/channel lengths. Surveys follow edits and reloads without adding saved state or inventing mining reserves. See [WLD-02 surveys](docs/WLD02_GEOLOGY_WATERSHEDS.md).

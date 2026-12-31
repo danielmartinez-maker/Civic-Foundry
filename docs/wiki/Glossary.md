@@ -134,6 +134,8 @@
 
 **Traveler segment** — a weighted slice of a trip's travelers (5R) with its own income band, car access and mobility needs; each segment picks its own mode, and their weights always add back to the trip.
 
+**Terminal boarding capacity**: How many people in a stop’s current directional queues could board with doors already open and the physical stop’s one-tick boarding budget. See [Terminal boarding capacity](../MOB08_TERMINAL_CAPACITY.md).
+
 **Transit depot** — a bus depot or rail yard (5R) that stores a line's owned vehicle units and maintains them in bays; without one, a contract operator lends a few units at a cost premium.
 
 **Civic institution** — a service facility run as an operating institution (4R): its output depends on hired staff, building condition and fleet condition, not just funding.

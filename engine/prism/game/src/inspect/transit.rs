@@ -429,7 +429,15 @@ pub fn terminal_capacity(city: &City, stop: StopNumber) -> Vec<String> {
             n(platform)
         ));
     }
-    for ((line, direction), lane) in sample.lanes.iter().take(8) {
+    // Show the most riders left waiting first; this display order never controls boarding.
+    let mut ranked: Vec<_> = sample.lanes.iter().collect();
+    ranked.sort_by(|(key_a, a), (key_b, b)| {
+        (b.waiting - b.can_board)
+            .total_cmp(&(a.waiting - a.can_board))
+            .then_with(|| b.waiting.total_cmp(&a.waiting))
+            .then_with(|| key_a.cmp(key_b))
+    });
+    for ((line, direction), lane) in ranked.into_iter().take(8) {
         rows.push(format!(
             "{} · {}: {} waiting, {} open vehicles, {} free seats, {} can board.",
             city.transit().lines()[line].name,
