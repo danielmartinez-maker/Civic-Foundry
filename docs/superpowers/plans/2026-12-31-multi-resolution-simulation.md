@@ -44,7 +44,7 @@ The design said that packets would move through flows. Moving them turned out to
 
 - [x] Tests: drivers avoid what is full now, expect queues to get shorter, cars find another way when a street goes and turn off before a jam with either knowledge.
 - [x] Compare with cars in the grown cities by the limits of the design. The first model kept queues as long as they are and missed two limits with 10,000 people (trips not made +5.7 points, on foot or by bicycle -6.1). Queues that get shorter by half a tick for each tick are within all that were measured.
-- [ ] The map or the Inspector says what drivers know. With SIM-01.
+- [x] The map and the Inspector say what drivers know. Done with SIM-01.
 
 ## Phase 3 — SIM-06b: Ways over long distances
 
@@ -60,9 +60,9 @@ The next two were part of phase 1. They come here because flows change how much 
 
 **Files:** Create `city/src/levels.rs`, `city/src/city/levels.rs`.
 
-- [ ] One owner says which level each area has and why: size of the city, a marked area, or no time left. The last follows from counts, never from a clock.
-- [ ] Edit to mark and unmark an area; optional field in saves; overlay and text of the reason.
-- [ ] Changing a level keeps all weights. Test: 500 random changes.
+- [x] One owner says which level each area has and why: size of the city, a marked area, or no time left. The last follows from counts, never from a clock.
+- [x] Edit to mark and unmark an area; optional field in saves; overlay and text of the reason. Areas with rules were there already, so watching one is a rule of it.
+- [x] Changing a level keeps all weights. Test: `nobody_gets_lost_when_levels_change`, with 500 random changes. Cars that leave in the same tick do not know of each other in a watched area, unlike in a small city, so that all cores can look for ways at once.
 
 ## Phase 5 — SIM-05: Matching
 

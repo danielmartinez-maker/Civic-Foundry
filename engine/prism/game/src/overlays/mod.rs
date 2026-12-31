@@ -30,7 +30,7 @@ pub enum View {
 }
 
 /// All views and what the page calls them within their kind. The position is the code.
-const VIEWS: [(&str, View); 53] = [
+const VIEWS: [(&str, View); 54] = [
     ("congestion", View::Traffic(TrafficView::Congestion)),
     ("speed", View::Traffic(TrafficView::Speed)),
     ("volume", View::Traffic(TrafficView::Volume)),
@@ -93,6 +93,7 @@ const VIEWS: [(&str, View); 53] = [
     ("water-pipes", View::Service(ServiceView::WaterPipes)),
     ("heating", View::Service(ServiceView::Heating)),
     ("dirty-ground", View::Service(ServiceView::DirtyGround)),
+    ("detail", View::Traffic(TrafficView::Detail)),
 ];
 
 /// What the player chooses a view from.
@@ -110,15 +111,17 @@ impl View {
     pub fn has_live_legend(self) -> bool {
         matches!(
             self,
-            Self::Service(
-                ServiceView::Landfills
-                    | ServiceView::Parks
-                    | ServiceView::Heat
-                    | ServiceView::Flu
-                    | ServiceView::PowerLines
-                    | ServiceView::WaterPipes
-                    | ServiceView::Heating
-            ) | Self::Housing(HousingView::Approval)
+            Self::Traffic(TrafficView::Detail)
+                | Self::Service(
+                    ServiceView::Landfills
+                        | ServiceView::Parks
+                        | ServiceView::Heat
+                        | ServiceView::Flu
+                        | ServiceView::PowerLines
+                        | ServiceView::WaterPipes
+                        | ServiceView::Heating
+                )
+                | Self::Housing(HousingView::Approval)
                 | Self::Transit(
                     TransitView::Wait
                         | TransitView::Ridership

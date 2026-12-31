@@ -1,5 +1,6 @@
 //! What the map shows on top of the city.
 
+use prism_city::city::City;
 use prism_game::numbers::fixed;
 use prism_game::overlays::{Layer, Overlay, Place, TrafficView, View};
 use prism_game::scene::camera::{Lay, Point};
@@ -45,13 +46,15 @@ fn named_fabric(name: &str) -> Option<Fabric> {
 }
 
 /// Longer than the legend that comes with the marks.
-fn traffic_legend(view: TrafficView) -> &'static str {
-    match view {
+fn traffic_legend(city: &City, view: TrafficView) -> String {
+    let legend = match view {
         TrafficView::Congestion => "Congestion: numeric road delay, 0% free-flow → 100% severe.",
         TrafficView::Speed => "Speed: actual cells/second; lower is slower.",
         TrafficView::Volume => "Volume: weighted vehicles currently on each edge.",
         TrafficView::Bottlenecks => "Bottlenecks: highest congestion × traffic-volume edges.",
-    }
+        TrafficView::Detail => return Overlay::of(city, View::Traffic(view)).legend,
+    };
+    legend.to_owned()
 }
 
 /// What the picture of homes was drawn from.
@@ -146,7 +149,7 @@ impl App {
         let legend = match (self.view, self.fabric) {
             (Some(shown), _) => {
                 let legend = match shown {
-                    View::Traffic(view) => traffic_legend(view).to_owned(),
+                    View::Traffic(view) => traffic_legend(&self.city, view),
                     _ => Overlay::of(&self.city, shown).legend,
                 };
                 self.colors.legend(shown, legend)

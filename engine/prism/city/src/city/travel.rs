@@ -8,9 +8,10 @@ use prism_domain::travel::SavedTravel;
 use super::{City, Streets, sites};
 use crate::coverage::schooling;
 use crate::homes::Address;
+use crate::levels::Level;
 use crate::network::Network;
 use crate::people::Job;
-use crate::planner::{Knowledge, Planner};
+use crate::planner::Planner;
 use crate::school_runs::SchoolRun;
 use crate::service_demand::Site;
 use crate::services::{Department, ServiceKind};
@@ -52,11 +53,6 @@ impl City {
             self.send_travelers(leaving);
         }
         self.travel_report = self.travel.report(&self.transit, |_| true);
-    }
-
-    /// What drivers know of each other.
-    pub(super) fn knowledge(&self) -> Knowledge {
-        Knowledge::of_city(self.households.people())
     }
 
     /// See `calm_groups`. They only change with streets and which of them are closed.
@@ -130,14 +126,14 @@ impl City {
         let others = self.other_loads();
         let junctions = &self.junctions;
         let tolls = self.tolls.prices(&self.network);
-        let knowledge = self.knowledge();
+        let levels = self.levels();
         let planner = Planner::new(
             &self.network,
             junctions,
             &effects,
             others,
             self.tick,
-            knowledge,
+            &levels,
         );
         let deterrents = self.car_deterrents();
         let mut planner = planner.with_tolls(&deterrents);
@@ -145,7 +141,7 @@ impl City {
         // those who look for a better way. Guests take the streets as they are now, and look
         // again soon.
         // With flows, that is quick enough to do it for guests too.
-        if is_for_guests && knowledge == Knowledge::Flows {
+        if is_for_guests && levels.usual() == Level::Flows {
             self.traffic.forecast(&mut planner, &self.network);
         }
         if !is_for_guests {

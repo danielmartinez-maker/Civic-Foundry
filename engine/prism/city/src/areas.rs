@@ -230,6 +230,7 @@ mod tests {
             taxes: -25,
             funding: 50,
             is_calm: true,
+            is_watched: true,
             limit: Some(Limit::Small),
         };
         areas.set_rules(1, rules).unwrap();
