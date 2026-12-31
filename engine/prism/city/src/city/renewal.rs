@@ -27,10 +27,11 @@ use crate::heritage::CITY_PART;
 use crate::land_prices::{Influence, LandPart, LandPrices};
 use crate::lots::{CELL_METERS, Lot, lot_id};
 use crate::projects::{Project, usual_land_value};
+use crate::redevelopment::Redevelopment;
 use crate::renovation::{self, GUT, LIGHT, MAJOR, Quote};
 use crate::wear::{self, Care};
 use crate::zones::{ZoneKind, Zoning};
-use crate::zoning_rules::{District, Envelope, provided_parking, required_parking};
+use crate::zoning_rules::{District, frontage_meters, provided_parking, required_parking};
 
 /// Added to the risk of a renovation if the building is for something else after it.
 const NEW_USE_RISK: f64 = 0.1;
@@ -199,7 +200,7 @@ impl City {
         self.value_land(&tenancies, &land_use);
 
         let mut replacements = HashMap::new();
-        for (cell, _, project) in self.redevelopment(person_accessibility).projects {
+        for (cell, _, project) in self.redevelopment_for(&land_use).projects {
             replacements.insert(cell, project);
         }
         let mut reports = Vec::new();
@@ -429,6 +430,12 @@ impl City {
         })
     }
 
+    fn redevelopment_for(&self, land_use: &LandUse) -> Redevelopment {
+        let affordability = self.residents.affordability(&self.households, &self.market);
+        let access = land_use.person_accessibility;
+        self.redevelopment_at(&land_use.prices, &affordability, access, &land_use.leisure)
+    }
+
     fn place_of(
         &self,
         building: &Building,
@@ -471,15 +478,16 @@ impl City {
         if rent <= 0.0 || suitability <= 0.0 {
             return Ok(None);
         }
-        let envelope = Envelope::of(parcel, &self.parcels, District::of(zoning))?;
+        // What else could be built here does not matter, and takes long to find out.
+        let district = District::of(zoning);
+        let frontage = frontage_meters(parcel, &self.parcels)?;
         let footprint = polygon_area(&building.footprint)?;
-        let parking =
-            provided_parking(envelope.parcel_area_m2, footprint, envelope.frontage_meters);
+        let parking = provided_parking(parcel.area_m2, footprint, frontage);
         let condition = GUT.condition_of(building);
         let backlog = GUT.backlog_of(building, typology);
         let renovated = value(building, typology, place, condition, backlog);
         let mut best = None;
-        for &destination in envelope.permitted_uses {
+        for &destination in district.permitted_uses {
             let uses = building.floors.iter().flat_map(|floor| &floor.uses);
             let is_known = uses.into_iter().any(|part| part.kind == destination)
                 || building.entitlement.approved_uses.contains(&destination);
@@ -488,7 +496,7 @@ impl City {
             };
             let after = renovated * max(0.0, 1.0 + suitability * (new_rent / rent - 1.0));
             let area = building.gross_floor_area_m2;
-            let needed = required_parking(area, &[destination], &envelope.parking_per_100_m2);
+            let needed = required_parking(area, &[destination], &district.parking_per_100_m2);
             let quote = GUT.quote(building, typology, now, after, place.interest_rate);
             let Some(quote) = quote.filter(|_| parking >= needed) else {
                 continue;

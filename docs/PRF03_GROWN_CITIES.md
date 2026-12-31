@@ -236,9 +236,17 @@ With 40,000 people, ends of months take 165 to 215 ms instead of 230 to 350.
 
 The shift of the firms, about 30 ms, stays at the end of a month. If it came 8 ticks earlier, people would still work at firms that close, and loaded cities went on differently.
 
+## Work that was not needed
+
+- **Ways by bicycle.** People do not cycle along arterials. If calm streets do not lead from one place to another, a search looked at all streets within reach before it gave up. Now it is known beforehand which junctions calm streets connect.
+- **Other uses for empty buildings.** What could be built anew on the lot was drawn with all its setbacks, though only the area, the street front and the zone matter.
+- **Homes that make way for others.** Prices of land and what is around each home were found out twice in the tick of the land market.
+
+The game does not change. With 40,000 people, journeys take about 10 ms less in a tick, and about five of six ticks take no more than 150 ms.
+
 ## What is left
 
-The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. In the optimized build, ends of months take 165 to 215 ms, ticks with journeys 125 to 180 (mostly less than 150), rounds 60 to 100, and the land market, every 250 ticks, 200 to 290. Ticks run on [a thread of their own](PRF03_BACKGROUND_TICKS.md) where a browser allows it, so the page goes on drawing meanwhile.
+The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. In the optimized build, ends of months take 165 to 215 ms, ticks with journeys 110 to 180 (mostly less than 150), rounds 60 to 110, and the land market, every 250 ticks, 200 to 270. Ticks run on [a thread of their own](PRF03_BACKGROUND_TICKS.md) where a browser allows it, so the page goes on drawing meanwhile.
 
 The rest of this section is from before journeys were spread over more ticks. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes. Since then they do so in smaller parts, see [Smaller groups](#smaller-groups).
 Where the time goes in a tick with journeys, in one run of 100 ticks with about 48,000 cars. Such a tick took about 1,000 ms:
