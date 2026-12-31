@@ -297,7 +297,7 @@ fn replayed_session_matches_played_session_byte_for_byte() {
 /// Exercise the opt-in policy on a real session without reassigning existing random edits.
 #[test]
 fn catch_up_policy_replays_at_the_same_school_round() {
-    let mut city = City::living().expect("living city");
+    let mut city = City::living().unwrap_or_else(|reason| panic!("{}", reason.0));
     for _ in 0..100 {
         city.step().expect("ready schools");
     }
