@@ -167,6 +167,8 @@ enum Mode {
 struct Card {
     /// Exact contents of this context's array buffer. A restored card starts empty.
     vertices: Vec<u8>,
+    runs: Vec<(Option<i32>, Range<usize>)>,
+    batches: Vec<Batch>,
     legacy: Program,
     batched: Option<Program>,
     mode: Cell<Mode>,
@@ -257,7 +259,9 @@ impl Painter {
         let gl = &self.gl;
         gl.viewport(0, 0, width as i32, height as i32);
         let data = bytes(mesh);
-        match upload(&mut self.card.vertices, data) {
+        let change = upload(&mut self.card.vertices, data);
+        let prefix = change.unchanged_vertices(mesh);
+        match change {
             Upload::Replace => {
                 gl.buffer_data_with_u8_array(Gl::ARRAY_BUFFER, data, Gl::DYNAMIC_DRAW)
             }
@@ -269,6 +273,11 @@ impl Painter {
                 );
             }
             Upload::Keep => {}
+        }
+        if self.card.mode.get() == Mode::Batched {
+            update_batches(&mut self.card.batches, mesh, prefix);
+        } else {
+            update_runs(&mut self.card.runs, mesh, prefix);
         }
         self.card
             .draw(gl, mesh, camera, daylight, size, (width, height));
@@ -430,6 +439,8 @@ impl Card {
         }
         Ok(Self {
             vertices: Vec::new(),
+            runs: Vec::new(),
+            batches: Vec::new(),
             legacy,
             batched,
             mode: Cell::new(mode),
@@ -504,31 +515,31 @@ impl Card {
             .as_ref()
             .filter(|_| self.mode.get() != Mode::Legacy)
         else {
-            self.draw_legacy(gl, camera, light, size, &runs(mesh));
+            self.draw_legacy(gl, camera, light, size, &self.runs);
             return;
         };
         if self.mode.get() == Mode::Batched {
-            self.draw_batched(gl, program, camera, light, size, &batches(mesh));
+            self.draw_batched(gl, program, camera, light, size, &self.batches);
             return;
         }
-        let old = runs(mesh);
+        let old = &self.runs;
         if !calibration_scene(old.len(), mesh.0.len(), physical.0, physical.1) {
-            self.draw_legacy(gl, camera, light, size, &old);
+            self.draw_legacy(gl, camera, light, size, old);
             return;
         }
         let Some(clock) = web_sys::window().and_then(|it| it.performance()) else {
             self.mode.set(Mode::Legacy);
-            self.draw_legacy(gl, camera, light, size, &old);
+            self.draw_legacy(gl, camera, light, size, old);
             return;
         };
         let grouped = batches(mesh);
         if grouped.len().saturating_mul(4) > old.len() {
-            self.draw_legacy(gl, camera, light, size, &old);
+            self.draw_legacy(gl, camera, light, size, old);
             return;
         }
         // A busy or lost GPU should not leave a queue of calibration frames.
         gl.finish();
-        let old_draw = || self.draw_legacy(gl, camera, light, size, &old);
+        let old_draw = || self.draw_legacy(gl, camera, light, size, old);
         let new_draw = || self.draw_batched(gl, program, camera, light, size, &grouped);
         let time = |draw: &dyn Fn()| {
             let start = clock.now();
@@ -609,11 +620,13 @@ fn best_mode(single: f64, batch: f64) -> Mode {
     }
 }
 
-/// Original one-atlas draw path, now visiting one vertex per triangle instead of three.
-fn runs(mesh: &Mesh) -> Vec<(Option<i32>, Range<usize>)> {
-    let mut result: Vec<(Option<i32>, Range<usize>)> = Vec::new();
-    for (i, triangle) in mesh.0.as_chunks::<3>().0.iter().enumerate() {
-        let start = i * 3;
+/// Original one-atlas draw path. A run crossing the edited boundary can
+/// owe its sheet to a changed triangle, so rebuild from that run's start.
+fn update_runs(result: &mut Vec<(Option<i32>, Range<usize>)>, mesh: &Mesh, prefix: usize) {
+    result.truncate(result.partition_point(|(_, range)| range.end <= prefix));
+    let resume = result.last().map_or(0, |(_, range)| range.end);
+    for (i, triangle) in mesh.0[resume..].as_chunks::<3>().0.iter().enumerate() {
+        let start = resume + i * 3;
         let sheet = (triangle[0].sheet != NO_SHEET).then_some(triangle[0].sheet as i32);
         match result.last_mut() {
             Some((own, corners)) if sheet.is_none() || own.is_none() || *own == sheet => {
@@ -623,7 +636,6 @@ fn runs(mesh: &Mesh) -> Vec<(Option<i32>, Range<usize>)> {
             _ => result.push((sheet, start..start + 3)),
         }
     }
-    result
 }
 
 /// A consecutive run of triangles whose atlases fit in the texture units.
@@ -651,10 +663,21 @@ impl Batch {
 
 fn batches(mesh: &Mesh) -> Vec<Batch> {
     let mut result = Vec::new();
-    let mut batch = Batch::new(0);
+    update_batches(&mut result, mesh, 0);
+    result
+}
+
+fn update_batches(result: &mut Vec<Batch>, mesh: &Mesh, prefix: usize) {
+    result.truncate(result.partition_point(|batch| batch.corners.end <= prefix));
+    let resume = result.last().map_or(0, |batch| batch.corners.end);
+    if resume == mesh.0.len() {
+        return;
+    }
+    // Continue the last complete batch. The new suffix may still fit in it.
+    let mut batch = result.pop().unwrap_or_else(|| Batch::new(0));
     // Every triangle has a single atlas ID; plain colors and glows have none.
-    for (triangle, corners) in mesh.0.as_chunks::<3>().0.iter().enumerate() {
-        let first = triangle * 3;
+    for (triangle, corners) in mesh.0[resume..].as_chunks::<3>().0.iter().enumerate() {
+        let first = resume + triangle * 3;
         let sheet = corners[0].sheet;
         if sheet != NO_SHEET {
             let sheet = sheet as usize;
@@ -671,7 +694,6 @@ fn batches(mesh: &Mesh) -> Vec<Batch> {
     if !batch.corners.is_empty() {
         result.push(batch);
     }
-    result
 }
 
 impl Card {
@@ -737,6 +759,16 @@ enum Upload {
     Keep,
 }
 
+impl Upload {
+    fn unchanged_vertices(&self, mesh: &Mesh) -> usize {
+        match self {
+            Self::Keep => mesh.0.len(),
+            Self::Replace => 0,
+            Self::Update(range) => range.start / size_of::<Vertex>(),
+        }
+    }
+}
+
 /// The buffer may be longer than the frame. Only the current mesh determines
 /// draw ranges. Keep the unused tail in the mirror too, in case the view grows.
 fn upload(previous: &mut Vec<u8>, frame: &[u8]) -> Upload {
@@ -752,11 +784,11 @@ fn upload(previous: &mut Vec<u8>, frame: &[u8]) -> Upload {
     let mut blocks = previous[..frame.len()]
         .chunks(BLOCK)
         .zip(frame.chunks(BLOCK));
-    let Some(first) = blocks.position(|(old, new)| old != new) else {
+    let Some(first) = blocks.position(|(old, new)| different(old, new)) else {
         return Upload::Keep;
     };
     let last = blocks
-        .rposition(|(old, new)| old != new)
+        .rposition(|(old, new)| different(old, new))
         .map_or(first, |i| first + 1 + i);
     let changed = first * BLOCK..((last + 1) * BLOCK).min(frame.len());
     previous[changed.clone()].copy_from_slice(&frame[changed.clone()]);
@@ -765,6 +797,21 @@ fn upload(previous: &mut Vec<u8>, frame: &[u8]) -> Upload {
     } else {
         Upload::Update(changed)
     }
+}
+
+/// The WebAssembly byte comparison can take longer than a full upload.
+/// Compare four unaligned words at a time, then the short tail.
+fn different(old: &[u8], new: &[u8]) -> bool {
+    debug_assert_eq!(old.len(), new.len());
+    let (a, last_a) = old.as_chunks::<32>();
+    let (b, last_b) = new.as_chunks::<32>();
+    a.iter().zip(b).any(|(x, y)| {
+        let x = x.as_chunks::<8>().0;
+        let y = y.as_chunks::<8>().0;
+        (0..4).fold(0, |bits, i| {
+            bits | (u64::from_ne_bytes(x[i]) ^ u64::from_ne_bytes(y[i]))
+        }) != 0
+    }) || last_a != last_b
 }
 
 fn bytes(mesh: &Mesh) -> &[u8] {
@@ -837,6 +884,53 @@ mod tests {
                 })
                 .collect(),
         )
+    }
+
+    fn runs(mesh: &Mesh) -> Vec<(Option<i32>, Range<usize>)> {
+        let mut result = Vec::new();
+        update_runs(&mut result, mesh, 0);
+        result
+    }
+
+    #[test]
+    fn reused_draw_ranges_match_a_fresh_pass_after_edits_and_resizing() {
+        let mut previous = Vec::new();
+        let mut single = Vec::new();
+        let mut grouped = Vec::new();
+        let mut data = mesh((0..1300).map(|i| i % 12 - 1));
+        for (index, sheet, len) in [
+            (0, -1, 1300),
+            (900, 1, 1300),
+            (123, -1, 1299),
+            (400, 3, 451),
+            (401, 7, 451),
+            (401, 7, 451),
+            (500, 2, 520),
+            (1100, -1, 1300),
+            (0, -1, 0),
+            (0, 3, 1300),
+        ] {
+            for vertex in &mut data.0[index * 3..][..3] {
+                vertex.sheet = sheet as f32;
+            }
+            let frame = Mesh(data.0[..len * 3].to_vec());
+            let prefix = upload(&mut previous, bytes(&frame)).unchanged_vertices(&frame);
+            update_runs(&mut single, &frame, prefix);
+            update_batches(&mut grouped, &frame, prefix);
+            assert_eq!(single, runs(&frame));
+            assert_eq!(grouped, batches(&frame));
+        }
+    }
+
+    #[test]
+    fn a_change_in_any_byte_of_a_block_is_visible() {
+        let mut frame = vec![0; 4096 + 84];
+        let mut previous = frame.clone();
+        for i in 0..frame.len() {
+            frame[i] = 1;
+            assert_ne!(upload(&mut previous, &frame), Upload::Keep);
+            assert_eq!(previous, frame);
+        }
     }
 
     fn check(original: &Mesh, expected_batches: usize) {
