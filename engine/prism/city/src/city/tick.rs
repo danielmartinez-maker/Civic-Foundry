@@ -295,7 +295,8 @@ impl City {
     /// well, and are there. Without pupils there are no schools to learn at.
     pub(super) fn graduates(&self) -> f64 {
         if self.schooling.pupils > 0.0 {
-            self.schooling.quality * self.school_attendance.present()
+            self.schooling.quality
+                * (self.school_attendance.present() + self.school_attendance.recovered())
         } else {
             0.0
         }

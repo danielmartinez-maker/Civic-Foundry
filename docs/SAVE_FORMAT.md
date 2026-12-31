@@ -308,6 +308,8 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="attendance"></a>
 
+**Catch-up lessons.** Optional format-2 fields inside `attendance`: `catchUp` (bool, default false) and `recovered` (number, default 0). The latter is instruction earned per enrolled pupil in the last school round, separate from physical attendance. It must be finite and between zero and one quarter of the lesser of attendance and its complement. Disabling future lessons does not erase earned instruction. The existing `owed` balance includes their cost.
+
 **Going to school.** `attendance` has `present`, the share of all pupils who were at school on a usual day of the last month, from 0 to 1. `meals` is there if the city pays for free meals at schools, `buses` if it runs [school buses](EDU06_SCHOOL_BUSES.md), and `owed` has the dollars for both that it has not paid yet. A save is invalid if `present` is not from 0 to 1, or `owed` is not a number or below 0. Without the field, all pupils are there until the next month ends. See [Going to school](EDU01_ATTENDANCE.md).
 
 <a id="justice"></a>

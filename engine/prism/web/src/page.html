@@ -468,6 +468,14 @@
             </select>
           </label>
           <p class="legend" data-buses-status data-testid="buses-status"></p>
+          <label class="field-row">
+            <span>Catch-up lessons</span>
+            <select data-catch-up data-testid="catch-up" aria-describedby="catch-up-help">
+              <option value="none" selected>Not funded</option>
+              <option value="offered">Fund extra lessons</option>
+            </select>
+          </label>
+          <p id="catch-up-help" class="legend" data-catch-up-status data-testid="catch-up-status"></p>
         </section>
         <section class="economy-summary" aria-label="Justice"><h3>Justice</h3>
           <p class="legend">The police catch somebody in half of all crimes to which they come in time. What follows decides how much crime there is later.</p>

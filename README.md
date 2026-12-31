@@ -215,6 +215,8 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Water: **ground water** — deep wells give water plants more water, also in droughts, until the ground is empty. See [Ground water](docs/ENV03_GROUNDWATER.md).
 - Residents: **ramps and lifts** — the city builds them for years, so that more people get to work. See [Ramps and lifts](docs/SOC03_STEP_FREE.md).
 - Residents: **groups of neighbors** — the city helps them with rooms and staff, and money and debts weigh less on their members. See [Groups of neighbors](docs/SOC06_COMMUNITY.md).
+- Schools: [catch-up lessons](docs/EDU06_CATCH_UP.md) let pupils make up missed instruction. The city pays for the lessons actually taught.
+
 - Schools: **school buses** — they halve the way to school, so that schools far from home teach better. See [School buses](docs/EDU06_SCHOOL_BUSES.md).
 - Health: **family doctors** — they treat many patients themselves, so that clinics have more room. See [Family doctors](docs/HLT01_FAMILY_DOCTORS.md).
 - Elections: **promises** — the mayor promises to improve something, which wins votes now and costs more later if it is not kept. See [Promises](docs/POL08_PROMISES.md).
