@@ -12,9 +12,10 @@ use prism_domain::js_math::MAX_SAFE_INTEGER;
 use crate::congestion::{Congestion, TrafficReport};
 use crate::ecs::{Shared, Workers};
 use crate::junctions::{Junctions, Queued};
+use crate::levels::Levels;
 use crate::network::Network;
 use crate::obstructions::Effect;
-use crate::planner::{Knowledge, Mover, Plan, Planner, STREETS_FORESEEN, Start};
+use crate::planner::{Mover, Plan, Planner, STREETS_FORESEEN, Start};
 use crate::records::given_number;
 
 const TOLERANCE: f64 = 1e-9;
@@ -150,6 +151,14 @@ impl Vehicle {
     fn streets_ahead(&self, network: &Network) -> impl Iterator<Item = usize> {
         let cells = self.cells[self.at + 1..].windows(2);
         cells.map(|cells| way(network, cells))
+    }
+
+    /// Whether its way soon leads to a junction where cars are foreseen. For cities that
+    /// know flows.
+    fn is_foreseen(&self, planner: &Planner, network: &Network) -> bool {
+        let soon = self.cells[self.at..].iter().take(STREETS_FORESEEN + 2);
+        let mut junctions = soon.filter_map(|&cell| network.junction_at(cell));
+        junctions.any(|junction| planner.is_watched(junction))
     }
 
     /// Goes another way after the street it is on.
@@ -601,8 +610,9 @@ impl Traffic {
         plans.collect()
     }
 
-    /// The same with flows: tells where all cars are now. Only plans for which `is_whole` is
-    /// true are worked out, once all are known.
+    /// The same with flows: tells where all cars are now. Plans are worked out once all are
+    /// known, and only for cars whose way leads to where someone watches, one after the other.
+    /// Those are the only ones that others foresee.
     fn see_flows(
         &self,
         planner: &mut Planner,
@@ -618,24 +628,30 @@ impl Traffic {
             let next = waits.then(|| self.vehicles[index].streets_ahead(network).next());
             planner.see(way, next.flatten(), vehicle.trip.weight);
         }
-        let plans = self.vehicles.iter().zip(ways).map(|(vehicle, way)| {
+        let has_watched = planner.has_watched();
+        let plans = self.vehicles.iter().zip(ways).enumerate();
+        let plans = plans.map(|(index, (vehicle, way))| {
             let Some(way) = way else {
                 return (Start::Junction(0), Plan::default());
             };
-            if vehicle.is_queued {
-                return (Start::Along(way, 0.0), Plan::default());
-            }
-            let ticks = planner.ticks_with(way, planner.cars_on(way));
-            let start = Start::Along(way, f64::max(0.0, ticks - vehicle.progress));
-            let plan = if is_whole(vehicle) {
-                planner.follow(
-                    start,
-                    &vehicle.ahead(network),
-                    Mover::car(vehicle.trip.weight),
-                )
+            let start = if vehicle.is_queued {
+                Start::Along(way, 0.0)
             } else {
-                Plan::default()
+                let ticks = planner.ticks_with(way, planner.cars_on(way));
+                Start::Along(way, f64::max(0.0, ticks - vehicle.progress))
             };
+            if !has_watched || left_out.contains(&index) || !vehicle.is_foreseen(planner, network) {
+                return (start, Plan::default());
+            }
+            let weight = vehicle.trip.weight;
+            let mover = Mover::car(weight);
+            let plan = if is_whole(vehicle) {
+                planner.follow(start, &vehicle.ahead(network), mover)
+            } else {
+                let soon = vehicle.streets_ahead(network).take(STREETS_FORESEEN);
+                planner.foresee(start, &soon.collect::<Vec<_>>(), mover)
+            };
+            planner.announce(&plan, weight);
             (start, plan)
         });
         plans.collect()
@@ -659,11 +675,29 @@ impl Traffic {
             !vehicle.is_queued && (vehicle.number() + look).is_multiple_of(LOOKS_PER_TURN)
         };
         if planner.knows_flows() {
-            // Where they go from here changes nothing that others know, so all look at once.
-            let starts = self.forecast_without(planner, network, &[], |_| false);
-            let vehicles = self.vehicles.iter().zip(starts).enumerate();
-            let looking = vehicles.filter(|(_, (vehicle, _))| looks(vehicle));
-            let looking: Vec<_> = looking.map(|(at, (_, (start, _)))| (at, start)).collect();
+            let plans = self.forecast_without(planner, network, &[], |_| false);
+            // Where they go from here changes nothing that others know, unless someone watches
+            // there. So the others look at once.
+            let (mut looking, mut foreseen) = (Vec::new(), Vec::new());
+            for (at, (vehicle, (start, plan))) in self.vehicles.iter().zip(plans).enumerate() {
+                if looks(vehicle) && plan == Plan::default() {
+                    looking.push((at, start));
+                } else if looks(vehicle) {
+                    foreseen.push((at, start, plan));
+                }
+            }
+            for (at, start, plan) in foreseen {
+                let vehicle = &mut self.vehicles[at];
+                let weight = vehicle.trip.weight;
+                let mover = Mover::car(weight);
+                planner.withdraw(&plan, weight);
+                let ways = planner.diversion(start, &vehicle.ahead(network), mover);
+                if let Some(ways) = &ways {
+                    vehicle.turn_off(network, ways);
+                }
+                let plan = ways.map_or(plan, |ways| planner.follow(start, &ways, mover));
+                planner.announce(&plan, weight);
+            }
             let planner = &*planner;
             let ways = cores.each(&looking, |&(at, start)| {
                 let vehicle = &self.vehicles[at];
@@ -703,7 +737,7 @@ impl Traffic {
         junctions: &mut Junctions,
         (effects, tolls): (&[Effect], &[f64]),
         others: Vec<f64>,
-        (tick, knowledge): (u64, Knowledge),
+        (tick, levels): (u64, &Levels),
     ) {
         self.ways = Ways::default();
         let is_gone = |&cell: &usize| network.junction_at(cell).is_none();
@@ -723,7 +757,7 @@ impl Traffic {
         if stranded.is_empty() {
             return;
         }
-        let planner = Planner::new(network, junctions, effects, others, tick, knowledge);
+        let planner = Planner::new(network, junctions, effects, others, tick, levels);
         let mut planner = planner.with_tolls(tolls);
         let plans = self.forecast_without(&mut planner, network, &stranded, |_| false);
         let mut lost = Vec::new();
@@ -945,8 +979,11 @@ fn whole(value: f64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::areas::{AreaRules, Areas};
+    use crate::levels::Level;
     use crate::obstructions::Obstructions;
     use crate::roads::{RoadKind, Roads};
+    use prism_world::random::SeededRandom;
 
     /// A street of cells 0 to 4 with one more road off its middle.
     fn street() -> Network {
@@ -1146,7 +1183,7 @@ mod tests {
 
     #[test]
     fn a_trip_fails_if_its_street_goes() {
-        for knowledge in [Knowledge::Cars, Knowledge::Flows] {
+        for levels in [Level::Cars, Level::Flows].map(Levels::all) {
             let network = street();
             let mut traffic = empty(&network);
             send(&mut traffic, &network, &[0, 1, 2, 3]);
@@ -1162,11 +1199,95 @@ mod tests {
                 &mut Junctions::default(),
                 (&effects, &[]),
                 others,
-                (9, knowledge),
+                (9, &levels),
             );
             assert_eq!((traffic.failed, traffic.vehicles.len()), (1, 1));
             assert_eq!(traffic.outcomes[0].actual_ticks, 10.0);
         }
+    }
+
+    #[test]
+    fn nobody_gets_lost_when_levels_change() {
+        const WIDTH: usize = 12;
+        let has_street =
+            |cell: usize| (cell % WIDTH).is_multiple_of(3) || (cell / WIDTH).is_multiple_of(3);
+        let cells = (0..WIDTH * 10).map(|cell| has_street(cell).then_some(RoadKind::Local));
+        let network = Network::build(&Roads::from_cells(cells.collect()), WIDTH);
+        let mut traffic = empty(&network);
+        let mut junctions = Junctions::default();
+        let effects = vec![Effect::NONE; network.carriageways().len()];
+        let mut random = SeededRandom::new(5);
+        let mut areas = Areas::default();
+        let (mut sent, mut turned, mut seen) = (0, 0, HashSet::new());
+        for tick in 1..=500 {
+            // Someone watches here or there, or nowhere.
+            let cells: Vec<_> = (0..30)
+                .map(|_| random.next_below(WIDTH as u32 * 10))
+                .collect();
+            let number = areas.list().keys().next().copied();
+            let number = areas.draw(number, &cells).unwrap();
+            let rules = AreaRules {
+                is_watched: random.next_below(3) > 0,
+                ..AreaRules::default()
+            };
+            areas.set_rules(number, rules).unwrap();
+            let people = [1_000.0, 400_000.0, 400_000.0][random.next_below(3)];
+            let levels = Levels::of(people, &areas, &network);
+            seen.insert((levels.usual() == Level::Cars, levels.has_watched()));
+            // Jams come and go.
+            let ways = 0..network.carriageways().len();
+            let jam = |_| {
+                if random.next_below(6) == 0 {
+                    120.0
+                } else {
+                    0.0
+                }
+            };
+            let others: Vec<_> = ways.map(jam).collect();
+            let planner = Planner::new(&network, &junctions, &effects, others, tick, &levels);
+            let mut planner = planner;
+            let before = traffic.vehicles.clone();
+            traffic.divert(&mut planner, &network, tick, &Workers::default());
+            let ways = before.iter().zip(&*traffic.vehicles);
+            turned += ways
+                .filter(|(before, now)| before.cells != now.cells)
+                .count();
+            let [start, end] = [0; 2].map(|_| random.next_below(network.junctions().len() as u32));
+            let car = Mover::car(1.0);
+            let from = Start::Junction(start);
+            if start != end
+                && tick % 4 == 0
+                && let Some(ways) = planner.best_way(from, end, car)
+            {
+                planner.add(&planner.follow(from, &ways, car), 1.0);
+                let trip = Trip {
+                    id: format!("trip:{tick}"),
+                    purpose: Purpose::Commute,
+                    weight: 1.0,
+                    origin: "a".into(),
+                    destination: "b".into(),
+                };
+                traffic.submit(&network, trip, &ways, tick).unwrap();
+                sent += 1;
+            }
+            let around = Surroundings {
+                loads: &[],
+                effects: &effects,
+                crossings: &HashSet::new(),
+                tolls: &[],
+            };
+            traffic.step(&network, &mut junctions, tick, &around);
+            let [arrived, failed] = traffic.finished();
+            assert_eq!(arrived + failed + traffic.vehicles.len() as u64, sent);
+            let weight: f64 = traffic.trips().map(|trip| trip.weight).sum();
+            assert_eq!(weight, traffic.vehicles.len() as f64);
+        }
+        assert_eq!(seen.len(), 3, "all levels were there");
+        let arrived = traffic.finished()[0];
+        assert!(
+            turned > 10 && arrived > 50,
+            "{turned} turned, {arrived} arrived"
+        );
     }
 
     /// A block of streets, 5 by 3 cells, with a street down the middle.
@@ -1187,7 +1308,7 @@ mod tests {
 
     #[test]
     fn cars_find_another_way_when_their_street_goes() {
-        for knowledge in [Knowledge::Cars, Knowledge::Flows] {
+        for levels in [Level::Cars, Level::Flows].map(Levels::all) {
             let network = block(&[]);
             let mut traffic = empty(&network);
             send(&mut traffic, &network, &[0, 1, 2, 3, 4]);
@@ -1200,7 +1321,7 @@ mod tests {
                 &mut junctions,
                 (&effects, &[]),
                 vec![0.0; ways],
-                (9, knowledge),
+                (9, &levels),
             );
             assert_eq!(traffic.failed, 0);
             assert_eq!(cells_of(&traffic)[..2], [0, 1]);
@@ -1213,15 +1334,14 @@ mod tests {
 
     #[test]
     fn cars_turn_off_before_a_street_that_does_not_move() {
-        for knowledge in [Knowledge::Cars, Knowledge::Flows] {
+        for levels in [Level::Cars, Level::Flows].map(Levels::all) {
             let network = block(&[]);
             let junctions = Junctions::default();
             let effects = vec![Effect::NONE; network.carriageways().len()];
             let mut traffic = empty(&network);
             send(&mut traffic, &network, &[0, 1, 2, 3, 4]);
             let mut divert = |others: Vec<f64>, look: u64| {
-                let mut planner =
-                    Planner::new(&network, &junctions, &effects, others, 9, knowledge);
+                let mut planner = Planner::new(&network, &junctions, &effects, others, 9, &levels);
                 traffic.divert(&mut planner, &network, look, &Workers::default());
                 cells_of(&traffic).to_vec()
             };

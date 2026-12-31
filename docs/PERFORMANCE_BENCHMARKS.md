@@ -277,3 +277,14 @@ On 2026-12-31, before and after the second part of SIM-06, both with the two par
 So such a city is not playable yet: the target is 150 ms for every tick. The slowest ticks are those in which services are measured, developers build and people move. A search for a car's way takes 0.11 ms on average there.
 
 In a city of 48,000, where each home used to look at every shop, travel stays as it was: trips not made 39.9% (39.5% before), by car 16.0% (16.4%), on foot or by bicycle 44.1% (44.2%), median commute 503 ticks (488), and 16,559 people without work (16,167). These are means of the last two thirds of 240 ticks, one run each. Cities below 30,000 people develop as before, to the last bit.
+
+### Areas that are watched closely
+
+On 2026-12-31, for SIM-01. The city of 405,000 people from above with 113,920 junctions, 24 ticks, four threads, one run each. The watched junctions are those around the busiest street:
+
+| Watched junctions | None | 1,000 | 4,000 |
+| --- | --- | --- | --- |
+| Median tick, ms | 596 | 604 | 579 |
+| Mean tick, ms | 765 | 767 | 759 |
+
+The differences are chance. So 4,000 junctions can be watched. More were not measured.

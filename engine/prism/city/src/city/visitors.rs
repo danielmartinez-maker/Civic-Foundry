@@ -182,8 +182,8 @@ impl City {
         let others = self.other_loads();
         let deterrents = self.car_deterrents();
         let network = &self.network;
-        let knowledge = self.knowledge();
-        let planner = Planner::new(network, &self.junctions, &effects, others, tick, knowledge);
+        let levels = self.levels();
+        let planner = Planner::new(network, &self.junctions, &effects, others, tick, &levels);
         let mut planner = planner.with_tolls(&deterrents);
         self.traffic.forecast(&mut planner, network);
         for &(hotel, [from, to], people, is_coming) in drives {

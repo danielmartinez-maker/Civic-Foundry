@@ -582,7 +582,7 @@ const PANELS: [(&str, &str, Option<&str>, &str); 89] = [
 ];
 
 /// The title as the page has it, the kind of layer, the name of the view and other words.
-const LAYERS: [(&str, Layer, &str, &str); 52] = [
+const LAYERS: [(&str, Layer, &str, &str); 53] = [
     (
         "Congestion",
         Layer::Traffic,
@@ -592,6 +592,12 @@ const LAYERS: [(&str, Layer, &str, &str); 52] = [
     ("Speed", Layer::Traffic, "speed", "traffic cars"),
     ("Volume", Layer::Traffic, "volume", "traffic cars"),
     ("Bottlenecks", Layer::Traffic, "bottlenecks", "traffic jam"),
+    (
+        "What drivers know",
+        Layer::Traffic,
+        "detail",
+        "traffic detail level watch flows cars",
+    ),
     ("Combined quality", Layer::Service, "quality", "services"),
     ("Fire", Layer::Service, "fire", "service station"),
     ("Police", Layer::Service, "police", "service crime safety"),

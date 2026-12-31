@@ -112,6 +112,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Streets and turns | `Network` in `city/src/network.rs`, built from the roads | [Turn bans](TRN02_TURN_RESTRICTIONS.md) |
 | Stops, signals, roundabouts, and who waits there | `Junctions` in `city/src/junctions.rs` | [Roundabouts](TRN03_ROUNDABOUTS.md), [full streets](TRN08_STREETS.md) |
 | Cars on their way | `Traffic` in `city/src/traffic.rs` | [Route planning](#route-planning) |
+| How exactly traffic is worked out on each street, and why. It follows from people, areas and streets, and is not saved | `Levels` in `city/src/levels.rs` | [Policy areas](GAM02_POLICY_AREAS.md) |
 | Who travels where and how, and how well that went | `Travel` in `city/src/travel/mod.rs` | [Journeys](TRN08_JOURNEYS.md), [access](TRN08_ACCESS.md) |
 | Places to park | `Parking` in `city/src/parking.rs` | [Loading](TRN05_LOADING_CURBS.md) |
 | Lines, stops, depots, vehicles, passengers, tunnels | `Transit` in `city/src/transit/mod.rs` | [Fleets](MOB06_FLEET_INDEX.md), [boarding](MOB07_PLATFORM_BOARDING.md) |
@@ -245,7 +246,7 @@ None of this is a part of the city, except how hard it is. Nothing here may be n
 
 ## Route planning
 
-`Planner` in `city/src/planner.rs` finds ways with the time in mind. It owns nothing: plans follow from what is on the streets, so a city that was opened comes to the same plans. What drivers know of each other is its `Knowledge`: in cities under 30,000 people where each car will be (`Cars`), and in larger ones how full streets and how long queues are now (`Flows`). That follows from the number of people alone and is not saved.
+`Planner` in `city/src/planner.rs` finds ways with the time in mind. It owns nothing: plans follow from what is on the streets, so a city that was opened comes to the same plans. What drivers know of each other is the `Level` of a street, which `Levels` decides: in cities under 30,000 people where each car will be (`Cars`), and in larger ones how full streets and how long queues are now (`Flows`), except in areas that a player watches closely. Cars drive one by one at every level, so nobody is lost when it changes.
 
 - **Cars** know where other cars will be, in slots of ten ticks up to 200 ticks ahead, how long queues will be when they arrive, and when lights turn green. Trips that start together take each other into account, so they spread over streets before these are full.
 - **On the way**, some drivers look around now and then, and trucks and service vehicles too. They leave their way only if another one saves at least a fifth of the time that is left, and more than ten ticks. Whoever is in a queue stays there.

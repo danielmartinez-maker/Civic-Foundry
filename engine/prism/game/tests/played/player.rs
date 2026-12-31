@@ -604,12 +604,16 @@ fn set_area_rules(city: &mut City, random: &mut SeededRandom, _: usize) -> Outco
     if random.next_below(6) == 0 {
         return city.remove_area(number).map_err(refusal);
     }
-    let rules = AreaRules {
+    let mut rules = AreaRules {
         taxes: TAX_STEPS[random.next_below(5)],
         funding: FUNDING_STEPS[random.next_below(5)],
         limit: [None, Some(Limit::Small), Some(Limit::Medium)][random.next_below(3)],
-        is_calm: random.next_below(2) == 0,
+        is_calm: false,
+        is_watched: false,
     };
+    // One number for both, so that players go on as they did before areas could be watched.
+    let traffic = random.next_below(4);
+    (rules.is_calm, rules.is_watched) = (traffic < 2, traffic % 2 == 1);
     city.set_area_rules(number, rules).map_err(refusal)
 }
 
