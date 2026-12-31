@@ -1,6 +1,7 @@
 //! Where cars park and trucks unload.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
+use std::sync::Arc;
 
 use prism_domain::buildings::Use;
 use prism_domain::cadastre::id_order::id_key;
@@ -13,7 +14,9 @@ use prism_world::drainage::Grid;
 use crate::building_types::{Definition, Intensity};
 use crate::economy::names::Place;
 use crate::economy::trucks::Bay;
+use crate::ecs::Lookup;
 use crate::lots::{lot_cell, lot_id};
+use crate::records::given_number;
 use crate::roads::RoadKind;
 use crate::zones::ZoneKind;
 
@@ -24,6 +27,8 @@ const HIGHEST_METER_RATE: f64 = 4.0;
 const TICKS_PER_SWEEP: u64 = 100;
 /// How often places to park follow the buildings.
 const TICKS_PER_SURVEY: u64 = 20;
+/// Not in a round, as much happens then.
+const SURVEY_AT: u64 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Kind {
@@ -67,7 +72,6 @@ impl PartialOrd for Spot {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Facility {
     capacity: u64,
-    occupied: u64,
     /// Not if it is gone, and only those who are there may stay.
     is_legal: bool,
     price: f64,
@@ -80,10 +84,143 @@ impl Facility {
     fn is_for_cars(&self) -> bool {
         self.is_legal && !matches!(self.rule, CurbRule::NoParking | CurbRule::Loading)
     }
+}
 
-    fn has_room(&self) -> bool {
-        self.occupied < self.capacity
+/// Copies share what stays the same between surveys.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Facilities {
+    /// With their positions in `occupied`, which are in the same order.
+    all: Arc<BTreeMap<Spot, (Facility, usize)>>,
+    /// How many places are taken in each.
+    occupied: Vec<u64>,
+}
+
+impl Facilities {
+    fn get(&self, spot: &Spot) -> Option<Found> {
+        let &(facility, at) = self.all.get(spot)?;
+        Some(self.found(*spot, facility, at))
     }
+
+    fn found(&self, spot: Spot, facility: Facility, at: usize) -> Found {
+        let occupied = self.occupied[at];
+        Found {
+            spot,
+            facility,
+            occupied,
+        }
+    }
+
+    /// In the order of their names.
+    fn iter(&self) -> impl Iterator<Item = Found> {
+        let all = self.all.iter();
+        all.map(|(&spot, &(facility, at))| self.found(spot, facility, at))
+    }
+
+    /// Those at a building, in the order of their names.
+    fn at(&self, place: Place) -> impl Iterator<Item = Found> {
+        let last = Kind::Curb(Some(CurbRule::TimeLimited));
+        let spot = |kind| Spot { place, kind };
+        let curbs = self.all.range(spot(Kind::Curb(None))..=spot(last));
+        let others = [Kind::Garage, Kind::Lot].map(spot);
+        let others = others
+            .into_iter()
+            .filter_map(|it| self.all.get_key_value(&it));
+        let all = curbs.chain(others);
+        all.map(|(&spot, &(facility, at))| self.found(spot, facility, at))
+    }
+
+    fn occupied_mut(&mut self, spot: &Spot) -> Option<&mut u64> {
+        self.occupied.get_mut(self.all.get(spot)?.1)
+    }
+}
+
+/// With how many places are taken in each.
+impl From<BTreeMap<Spot, (Facility, u64)>> for Facilities {
+    fn from(all: BTreeMap<Spot, (Facility, u64)>) -> Self {
+        let occupied = all.values().map(|it| it.1).collect();
+        let all = all.into_iter().enumerate();
+        let all = all.map(|(at, (spot, (facility, _)))| (spot, (facility, at)));
+        let all = Arc::new(all.collect());
+        Self { all, occupied }
+    }
+}
+
+/// A facility as it is now.
+#[derive(Clone, Copy, Debug)]
+struct Found {
+    spot: Spot,
+    facility: Facility,
+    occupied: u64,
+}
+
+impl Found {
+    fn has_room(&self) -> bool {
+        self.occupied < self.facility.capacity
+    }
+}
+
+/// Who has a place. Names that the game made take no memory of their own, as big cities have
+/// tens of thousands of them.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Vehicle {
+    /// The cars of a trip. Those that park elsewhere than the first are other parts.
+    Cars {
+        trip: u64,
+        part: u32,
+    },
+    Truck(u64),
+    /// Only old saves have others.
+    Other(Arc<str>),
+}
+
+impl Vehicle {
+    fn cars(trip: &str, part: u32) -> Self {
+        match number(TRIP, trip) {
+            Some(trip) => Self::Cars { trip, part },
+            None if part == 0 => Self::Other(format!("{CAR}{trip}").into()),
+            None => Self::Other(format!("{CAR}{trip}{PART}{part}").into()),
+        }
+    }
+
+    fn read(name: &str) -> Self {
+        if let Some(number) = number(TRUCK, name) {
+            return Self::Truck(number);
+        }
+        let known = name.strip_prefix(CAR).and_then(|trip| {
+            let (trip, part) = match trip.split_once(PART) {
+                Some((trip, part)) => (trip, number("", part)?.try_into().ok()?),
+                None => (trip, 0),
+            };
+            let trip = number(TRIP, trip)?;
+            Some(Self::Cars { trip, part })
+        });
+        known.unwrap_or_else(|| Self::Other(name.into()))
+    }
+
+    fn name(&self) -> String {
+        match self {
+            Self::Cars { trip, part: 0 } => format!("{CAR}{TRIP}{trip}"),
+            Self::Cars { trip, part } => format!("{CAR}{TRIP}{trip}{PART}{part}"),
+            Self::Truck(number) => format!("{TRUCK}{number}"),
+            Self::Other(name) => name.to_string(),
+        }
+    }
+
+    /// The name of its trip, unless it is a truck.
+    fn trip(&self) -> Option<String> {
+        let name = match self {
+            Self::Cars { trip, .. } => return Some(format!("{TRIP}{trip}")),
+            Self::Truck(_) => return None,
+            Self::Other(name) => name.strip_prefix(CAR)?,
+        };
+        Some(name.split(PART).next().unwrap_or(name).to_owned())
+    }
+}
+
+/// The number in a name that the game made.
+fn number(prefix: &str, name: &str) -> Option<u64> {
+    given_number(prefix, name)?;
+    name[prefix.len()..].parse().ok()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -137,9 +274,8 @@ pub struct Ended<'a> {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Parking {
-    facilities: BTreeMap<Spot, Facility>,
-    /// By vehicle.
-    reservations: HashMap<String, Reservation>,
+    facilities: Facilities,
+    reservations: Lookup<Vehicle, Reservation>,
     /// Multiplies all prices.
     meter_rate: f64,
     /// What the player chose, by road cell.
@@ -153,8 +289,8 @@ impl Parking {
         roads: &[Option<RoadKind>],
     ) -> Result<Self, InvalidParking> {
         let mut parking = Self {
-            facilities: BTreeMap::new(),
-            reservations: HashMap::new(),
+            facilities: Facilities::default(),
+            reservations: Lookup::default(),
             meter_rate: 1.0,
             curb_rules: BTreeMap::new(),
         };
@@ -168,36 +304,44 @@ impl Parking {
                 return Err(InvalidParking);
             }
         }
+        let mut facilities = BTreeMap::new();
         for saved in saved.facilities {
             let (spot, facility) = load_facility(&saved, grid).ok_or(InvalidParking)?;
-            if parking.facilities.insert(spot, facility).is_some() {
+            if (facilities.insert(spot, (facility, saved.occupied))).is_some() {
                 return Err(InvalidParking);
             }
         }
+        parking.facilities = facilities.into();
         for saved in saved.reservations {
             let spot = read_spot(&saved.facility_id, grid).ok_or(InvalidParking)?;
             let is_valid = !saved.vehicle_id.is_empty()
                 && (1..=MAX_SAFE_INTEGER as u64).contains(&saved.spaces)
-                && parking.facilities.contains_key(&spot)
+                && parking.facilities.get(&spot).is_some()
                 && saved.release_tick.is_none_or(is_count);
             let reservation = Reservation {
                 spot,
                 spaces: saved.spaces,
                 release_tick: saved.release_tick,
             };
-            let before = parking.reservations.insert(saved.vehicle_id, reservation);
+            let before = parking
+                .reservations
+                .insert(Vehicle::read(&saved.vehicle_id), reservation);
             if !is_valid || before.is_some() {
                 return Err(InvalidParking);
             }
         }
         let held = parking.held();
-        let fits = |(spot, &count): (&Spot, &u64)| count <= parking.facilities[spot].occupied;
+        let fits = |(spot, &count): (&Spot, &u64)| {
+            let there = parking.facilities.get(spot);
+            there.is_some_and(|it| count <= it.occupied)
+        };
         held.iter().all(fits).then_some(()).ok_or(InvalidParking)?;
         Ok(parking)
     }
 
     pub fn saved(&self, width: usize) -> SavedParking {
-        let mut vehicles: Vec<_> = self.reservations.iter().collect();
+        let vehicles = self.reservations.iter();
+        let mut vehicles: Vec<_> = vehicles.map(|(it, held)| (it.name(), held)).collect();
         vehicles.sort_by_cached_key(|(vehicle, _)| id_key(vehicle));
         let rules = self.curb_rules.iter();
         let rules = rules.map(|(place, &regulation)| SavedCurbRule {
@@ -210,12 +354,12 @@ impl Parking {
             facilities: self
                 .facilities
                 .iter()
-                .map(|(spot, facility)| save_facility(spot, facility, width))
+                .map(|it| save_facility(&it, width))
                 .collect(),
             reservations: vehicles
                 .into_iter()
                 .map(|(vehicle, reservation)| SavedReservation {
-                    vehicle_id: vehicle.clone(),
+                    vehicle_id: vehicle,
                     facility_id: spot_id(&reservation.spot, width),
                     release_tick: reservation.release_tick,
                     spaces: reservation.spaces,
@@ -274,7 +418,7 @@ impl Parking {
         on_road: impl FnOnce() -> HashSet<&'a str>,
     ) {
         for Ended { trip, dwell_ticks } in ended {
-            for vehicle in (0..).map(|part| cars(trip, part)) {
+            for vehicle in (0..).map(|part| Vehicle::cars(trip, part)) {
                 let Some(reservation) = self.reservations.get_mut(&vehicle) else {
                     break;
                 };
@@ -288,17 +432,16 @@ impl Parking {
         if tick.is_multiple_of(TICKS_PER_SWEEP) {
             let on_road = on_road();
             self.release_where(|vehicle, reservation| {
-                let trip = vehicle.strip_prefix(CAR);
-                let trip = trip.map(|it| it.split(PART).next().unwrap_or(it));
-                reservation.release_tick.is_none() && trip.is_some_and(|it| !on_road.contains(it))
+                let is_gone = |trip: String| !on_road.contains(&*trip);
+                reservation.release_tick.is_none() && vehicle.trip().is_some_and(is_gone)
             });
         }
     }
 
     /// The share of all places that are taken. Places that are gone do not count.
     pub fn occupancy(&self) -> f64 {
-        let legal = || self.facilities.values().filter(|it| it.is_legal);
-        let places: u64 = legal().map(|it| it.capacity).sum();
+        let legal = || self.facilities.iter().filter(|it| it.facility.is_legal);
+        let places: u64 = legal().map(|it| it.facility.capacity).sum();
         let taken: u64 = legal().map(|it| it.occupied).sum();
         if places == 0 {
             0.0
@@ -308,7 +451,7 @@ impl Parking {
     }
 
     pub fn is_survey_due(tick: u64) -> bool {
-        tick.is_multiple_of(TICKS_PER_SURVEY)
+        tick % TICKS_PER_SURVEY == SURVEY_AT
     }
 
     /// Makes the places to park those of these buildings. Where some have parked, they
@@ -318,40 +461,39 @@ impl Parking {
         let mut facilities = BTreeMap::new();
         for destination in destinations {
             for (spot, mut facility) in self.places_at(destination, width) {
-                facility.occupied = held.remove(&spot).unwrap_or(0);
-                facility.capacity = facility.capacity.max(facility.occupied);
-                facilities.insert(spot, facility);
+                let occupied = held.remove(&spot).unwrap_or(0);
+                facility.capacity = facility.capacity.max(occupied);
+                facilities.insert(spot, (facility, occupied));
             }
         }
         for (spot, count) in held {
-            let gone = Facility {
-                capacity: count,
-                occupied: count,
-                is_legal: false,
-                ..self.facilities[&spot]
-            };
-            facilities.insert(spot, gone);
+            // Whoever holds a place holds one of a facility that is known.
+            if let Some(Found { facility, .. }) = self.facilities.get(&spot) {
+                let gone = Facility {
+                    capacity: count,
+                    is_legal: false,
+                    ..facility
+                };
+                facilities.insert(spot, (gone, count));
+            }
         }
-        self.facilities = facilities;
+        self.facilities = facilities.into();
     }
 
     /// What there is at a building, or `None` if it has no places at all.
     pub fn supply(&self, cell: usize, width: usize) -> Option<Supply> {
         let place = Place::of(cell, width);
-        let mut all = self.at(place).peekable();
+        let mut all = self.facilities.at(place).peekable();
         all.peek()?;
-        let legal: Vec<_> = all
-            .map(|(_, it)| it)
-            .filter(|it| it.is_for_cars())
-            .collect();
-        let capacity: u64 = legal.iter().map(|it| it.capacity).sum();
+        let legal: Vec<_> = all.filter(|it| it.facility.is_for_cars()).collect();
+        let capacity: u64 = legal.iter().map(|it| it.facility.capacity).sum();
         let occupied: u64 = legal.iter().map(|it| it.occupied).sum();
-        let prices = legal.iter().filter(|it| it.has_room()).map(|it| it.price);
+        let prices = legal.iter().filter(|it| it.has_room());
+        let prices = prices.map(|it| it.facility.price);
         let (mut search_ticks, mut full) = (0.0, 1.0);
         if capacity > 0 {
-            let total = legal
-                .iter()
-                .fold(0.0, |sum, it| sum + it.search_ticks * it.capacity as f64);
+            let total = legal.iter().map(|it| &it.facility);
+            let total = total.fold(0.0, |sum, it| sum + it.search_ticks * it.capacity as f64);
             search_ticks = total / capacity as f64;
             full = occupied as f64 / capacity as f64;
         }
@@ -371,7 +513,7 @@ impl Parking {
     /// Keeps the cheapest places at a building for so many cars on this trip. Returns false if
     /// there are too few. Buildings without places have no limits.
     pub fn reserve(&mut self, cell: usize, width: usize, trip: &str, count: u64) -> bool {
-        if self.reservations.contains_key(&cars(trip, 0)) {
+        if self.reservations.contains_key(&Vehicle::cars(trip, 0)) {
             return true;
         }
         let Some(room) = self.room(cell, width) else {
@@ -380,19 +522,20 @@ impl Parking {
         if room < count {
             return false;
         }
-        let free = self.at(Place::of(cell, width));
-        let free = free.filter(|(_, it)| it.is_for_cars() && it.has_room());
+        let free = self.facilities.at(Place::of(cell, width));
+        let free = free.filter(|it| it.facility.is_for_cars() && it.has_room());
         let mut free: Vec<_> = free.collect();
         // Those that tie stay in the order of their names.
-        free.sort_by(|(_, a), (_, b)| {
+        free.sort_by(|a, b| {
+            let (a, b) = (&a.facility, &b.facility);
             let by_price = a.price.total_cmp(&b.price);
             by_price.then(a.search_ticks.total_cmp(&b.search_ticks))
         });
         let mut left = count;
-        for (part, (spot, facility)) in free.into_iter().enumerate() {
-            let taken = left.min(facility.capacity - facility.occupied);
+        for (part, it) in (0..).zip(free) {
+            let taken = left.min(it.facility.capacity - it.occupied);
             if taken > 0 {
-                self.take(cars(trip, part), spot, taken, None);
+                self.take(Vehicle::cars(trip, part), it.spot, taken, None);
             }
             left -= taken;
         }
@@ -401,25 +544,26 @@ impl Parking {
 
     /// Lets a truck unload at a building, if a bay is free.
     pub fn unload(&mut self, cell: usize, width: usize, truck: &str, tick: u64) -> Bay {
-        if self.reservations.contains_key(truck) {
+        let truck = Vehicle::read(truck);
+        if self.reservations.contains_key(&truck) {
             return Bay::Free;
         }
         let is_bay = |it: &Facility| it.is_legal && it.rule == CurbRule::Loading;
-        let bays = self.at(Place::of(cell, width));
-        let bays: Vec<_> = bays.filter(|(_, it)| is_bay(it)).collect();
+        let bays = self.facilities.at(Place::of(cell, width));
+        let bays: Vec<_> = bays.filter(|it| is_bay(&it.facility)).collect();
         if bays.is_empty() {
             return Bay::None;
         }
-        let Some(&(spot, _)) = bays.iter().find(|(_, it)| it.has_room()) else {
+        let Some(&Found { spot, .. }) = bays.iter().find(|it| it.has_room()) else {
             return Bay::Full;
         };
-        self.take(truck.to_owned(), spot, 1, Some(tick + UNLOADING_TICKS));
+        self.take(truck, spot, 1, Some(tick + UNLOADING_TICKS));
         Bay::Free
     }
 
-    fn take(&mut self, vehicle: String, spot: Spot, spaces: u64, release_tick: Option<u64>) {
-        if let Some(facility) = self.facilities.get_mut(&spot) {
-            facility.occupied += spaces;
+    fn take(&mut self, vehicle: Vehicle, spot: Spot, spaces: u64, release_tick: Option<u64>) {
+        if let Some(occupied) = self.facilities.occupied_mut(&spot) {
+            *occupied += spaces;
             let reservation = Reservation {
                 spot,
                 spaces,
@@ -429,28 +573,16 @@ impl Parking {
         }
     }
 
-    fn release_where(&mut self, is_leaving: impl Fn(&str, &Reservation) -> bool) {
+    fn release_where(&mut self, is_leaving: impl Fn(&Vehicle, &Reservation) -> bool) {
         let facilities = &mut self.facilities;
         self.reservations.retain(|vehicle, reservation| {
             let leaves = is_leaving(vehicle, reservation);
             // Most stay, and to look up where takes long.
-            if leaves && let Some(facility) = facilities.get_mut(&reservation.spot) {
-                facility.occupied -= reservation.spaces;
+            if leaves && let Some(occupied) = facilities.occupied_mut(&reservation.spot) {
+                *occupied -= reservation.spaces;
             }
             !leaves
         });
-    }
-
-    /// The facilities at a building, in the order of their names.
-    fn at(&self, place: Place) -> impl Iterator<Item = (Spot, Facility)> {
-        let last = Kind::Curb(Some(CurbRule::TimeLimited));
-        let spot = |kind| Spot { place, kind };
-        let curbs = self.facilities.range(spot(Kind::Curb(None))..=spot(last));
-        let others = [Kind::Garage, Kind::Lot].map(spot);
-        let others = others
-            .into_iter()
-            .filter_map(|spot| self.facilities.get_key_value(&spot));
-        curbs.chain(others).map(|(&spot, &it)| (spot, it))
     }
 
     /// How many vehicles have a place where.
@@ -501,7 +633,6 @@ impl Parking {
 fn facility(capacity: u64, price: f64, search_ticks: f64, rule: CurbRule) -> Facility {
     Facility {
         capacity,
-        occupied: 0,
         is_legal: true,
         price,
         search_ticks,
@@ -511,15 +642,9 @@ fn facility(capacity: u64, price: f64, search_ticks: f64, rule: CurbRule) -> Fac
 
 const CAR: &str = "trip:";
 const PART: char = '+';
-
-/// What the cars of a trip are called in reservations. Those that park elsewhere than the
-/// first are other parts.
-fn cars(trip: &str, part: usize) -> String {
-    match part {
-        0 => format!("{CAR}{trip}"),
-        _ => format!("{CAR}{trip}{PART}{part}"),
-    }
-}
+/// Before the numbers of trips and trucks.
+const TRIP: &str = "trip:";
+const TRUCK: &str = "freight-vehicle:";
 
 fn check_curb(roads: &[Option<RoadKind>], cell: usize) -> Result<(), CurbRefusal> {
     match roads[cell] {
@@ -615,7 +740,6 @@ fn load_facility(saved: &SavedFacility, grid: &Grid) -> Option<(Spot, Facility)>
         && is_amount(saved.price_per_trip)
         && is_amount(saved.base_search_ticks);
     let facility = Facility {
-        occupied: saved.occupied,
         is_legal: saved.legal,
         ..facility(
             saved.capacity,
@@ -627,15 +751,79 @@ fn load_facility(saved: &SavedFacility, grid: &Grid) -> Option<(Spot, Facility)>
     is_valid.then_some((spot, facility))
 }
 
-fn save_facility(spot: &Spot, facility: &Facility, width: usize) -> SavedFacility {
+fn save_facility(found: &Found, width: usize) -> SavedFacility {
+    let (spot, facility) = (&found.spot, &found.facility);
     SavedFacility {
         id: spot_id(spot, width),
         destination_id: building_id(spot, width),
         capacity: facility.capacity,
-        occupied: facility.occupied,
+        occupied: found.occupied,
         legal: facility.is_legal,
         price_per_trip: facility.price,
         base_search_ticks: facility.search_ticks,
         curb_regulation: facility.rule,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vehicles_keep_their_names() {
+        let known = ["trip:trip:7", "trip:trip:7+12", "freight-vehicle:31"];
+        for name in known {
+            assert!(!matches!(Vehicle::read(name), Vehicle::Other(_)), "{name}");
+        }
+        let odd = [
+            "trip:trip:07",
+            "trip:trip:7+0",
+            "trip:trip:7+",
+            "trip:trip:7+1+2",
+            "trip:trip:7+99999999999",
+            "trip:commute",
+            "trip:commute+2",
+            "freight-vehicle:",
+            "freight-vehicle:0",
+            "a car",
+        ];
+        for name in known.iter().chain(&odd) {
+            assert_eq!(Vehicle::read(name).name(), *name);
+        }
+        for (trip, part) in [("trip:7", 0), ("trip:7", 3), ("commute", 0), ("commute", 2)] {
+            let vehicle = Vehicle::cars(trip, part);
+            assert_eq!(Vehicle::read(&vehicle.name()), vehicle);
+            assert_eq!(vehicle.trip().as_deref(), Some(trip));
+        }
+        assert_eq!(Vehicle::Truck(3).trip(), None);
+    }
+
+    #[test]
+    fn copies_count_their_own_cars() {
+        let spot = |x| Spot {
+            place: Place::of(x, 9),
+            kind: Kind::Lot,
+        };
+        let lot = facility(4, 1.0, 1.0, CurbRule::None);
+        let facilities = BTreeMap::from([(spot(2), (lot, 0)), (spot(5), (lot, 0))]);
+        let mut first = Parking {
+            facilities: facilities.into(),
+            reservations: Lookup::default(),
+            meter_rate: 1.0,
+            curb_rules: BTreeMap::new(),
+        };
+        assert!(first.reserve(2, 9, "trip:1", 3));
+        let mut second = first.clone();
+        assert!(!second.reserve(2, 9, "trip:2", 2));
+        assert!(second.reserve(5, 9, "trip:2", 2));
+        let ended = Ended {
+            trip: "trip:1",
+            dwell_ticks: None,
+        };
+        second.advance(7, [ended].into_iter(), HashSet::new);
+        let rooms = |parking: &Parking| [2, 5].map(|cell| parking.room(cell, 9));
+        assert_eq!(rooms(&first), [Some(1), Some(4)]);
+        assert_eq!(rooms(&second), [Some(4), Some(2)]);
+        assert!(Arc::ptr_eq(&first.facilities.all, &second.facilities.all));
     }
 }

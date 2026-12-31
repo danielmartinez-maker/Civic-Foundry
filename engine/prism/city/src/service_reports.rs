@@ -269,6 +269,37 @@ pub(crate) fn closable_landfill(
     field_services: &FieldServices,
     streets: Streets,
 ) -> Result<usize, ClosingRefusal> {
+    let (at, replacement) = assess_landfill(name, services, field_services, streets)?;
+    replacement.check()?;
+    Ok(at)
+}
+
+/// Effective capacity elsewhere and the first obstacle at each excluded landfill.
+#[derive(Default, Debug)]
+pub struct ReplacementCapacity {
+    pub needed: f64,
+    pub available: f64,
+    pub full: usize,
+    pub inactive: usize,
+    pub disconnected: usize,
+}
+
+impl ReplacementCapacity {
+    pub fn check(&self) -> Result<(), ClosingRefusal> {
+        if self.available <= 0.0 || self.available + TOLERANCE < self.needed {
+            return Err(ClosingRefusal::NoReplacement);
+        }
+        Ok(())
+    }
+}
+
+/// Only empty sites without outstanding duties reach the capacity check.
+pub(crate) fn assess_landfill(
+    name: &str,
+    services: &Services,
+    field_services: &FieldServices,
+    streets: Streets,
+) -> Result<(usize, ReplacementCapacity), ClosingRefusal> {
     let landfill = ServiceKind::Landfill.definition();
     let at = services
         .find(name)
@@ -305,26 +336,29 @@ pub(crate) fn closable_landfill(
             others.any(|&to| leads(from, to) && leads(to, from))
         })
     };
-    let mut replacement = 0.0;
+    let mut replacement = ReplacementCapacity {
+        needed: services.list()[at].operation().effective_capacity,
+        ..Default::default()
+    };
     for other in services.of(Department::Garbage) {
         let service = &services.list()[other];
+        if other == at || service.definition != landfill {
+            continue;
+        }
         let operation = service.operation();
         let waste = services.waste().site(other).copied().unwrap_or_default();
         let room = LANDFILL_VOLUME - waste.buried - waste.intake - waste.residue;
-        let can_help = other != at
-            && service.definition == landfill
-            && operation.effective_capacity > 0.0
-            && operation.vehicles_in_service > 0
-            && room > 0.0;
-        if can_help && is_reached(service.cell) {
-            replacement += operation.effective_capacity;
+        if room <= 0.0 {
+            replacement.full += 1;
+        } else if operation.effective_capacity <= 0.0 || operation.vehicles_in_service == 0 {
+            replacement.inactive += 1;
+        } else if !is_reached(service.cell) {
+            replacement.disconnected += 1;
+        } else {
+            replacement.available += operation.effective_capacity;
         }
     }
-    let needed = services.list()[at].operation().effective_capacity;
-    if replacement <= 0.0 || replacement + TOLERANCE < needed {
-        return Err(ClosingRefusal::NoReplacement);
-    }
-    Ok(at)
+    Ok((at, replacement))
 }
 
 #[cfg(test)]

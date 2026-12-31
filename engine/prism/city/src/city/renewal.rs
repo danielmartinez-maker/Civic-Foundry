@@ -9,7 +9,7 @@ use prism_domain::cadastre::types::WorldPoint;
 use prism_domain::error::P2AError;
 use prism_domain::js_math::round;
 use prism_world::js_math::{clamp, max, min};
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 
 use super::City;
 use super::abandonment::{DARK, is_abandoned, is_hopeless, price_left};
@@ -27,10 +27,11 @@ use crate::heritage::CITY_PART;
 use crate::land_prices::{Influence, LandPart, LandPrices};
 use crate::lots::{CELL_METERS, Lot, lot_id};
 use crate::projects::{Project, usual_land_value};
+use crate::redevelopment::Redevelopment;
 use crate::renovation::{self, GUT, LIGHT, MAJOR, Quote};
 use crate::wear::{self, Care};
 use crate::zones::{ZoneKind, Zoning};
-use crate::zoning_rules::{District, Envelope, provided_parking, required_parking};
+use crate::zoning_rules::{District, frontage_meters, provided_parking, required_parking};
 
 /// Added to the risk of a renovation if the building is for something else after it.
 const NEW_USE_RISK: f64 = 0.1;
@@ -55,7 +56,12 @@ pub struct RenewalReport {
     pub holdings_registered: usize,
     pub holdings_released: usize,
     /// For each building that is in use.
-    pub highest_best_use: Vec<BestUse>,
+    #[serde(serialize_with = "as_list")]
+    pub highest_best_use: Arc<Vec<BestUse>>,
+}
+
+fn as_list<S: Serializer>(uses: &Arc<Vec<BestUse>>, to: S) -> Result<S::Ok, S::Error> {
+    uses.as_slice().serialize(to)
 }
 
 /// Who is in a standing building.
@@ -127,8 +133,11 @@ impl City {
     /// Goes on with renovations.
     pub fn advance_renovations(&mut self, tick: u64) {
         self.tick = tick;
-        for building in self.buildings.standing_mut() {
-            if renovation::advance(building, tick as f64) {
+        let standing = self.buildings.standing().iter().enumerate();
+        let renovated = standing.filter(|(_, it)| it.status == BuildingStatus::Renovation);
+        let renovated: Vec<_> = renovated.map(|(at, _)| at).collect();
+        for at in renovated {
+            if renovation::advance(self.buildings.edit(at), tick as f64) {
                 self.renewal.renovations_completed += 1;
             }
         }
@@ -176,7 +185,7 @@ impl City {
                 service_stress: self.service_stress(building, &around),
             };
             let lifecycle = wear::age(building, typology, &care);
-            self.buildings.standing_mut()[position].lifecycle = lifecycle;
+            self.buildings.edit(position).lifecycle = lifecycle;
             aged += 1;
         }
         self.renewal.aged_buildings = aged;
@@ -184,8 +193,18 @@ impl City {
         Ok(())
     }
 
-    /// A year of the land market. Land gets owners and values, and buildings are
-    /// renovated or converted if nothing else would be better.
+    /// The first half of a year of the land market: land gets owners and values.
+    pub fn appraise_land(&mut self, tick: u64, person_accessibility: f64) -> Result<(), P2AError> {
+        self.tick = tick;
+        self.settle_buildings();
+        self.price_homes(person_accessibility);
+        let tenancies = self.tenancies()?;
+        let land_use = self.land_use(person_accessibility)?;
+        self.value_land(&tenancies, &land_use);
+        Ok(())
+    }
+
+    /// The other half: buildings are renovated or converted if nothing else would be better.
     pub fn run_land_market(
         &mut self,
         tick: u64,
@@ -193,13 +212,11 @@ impl City {
     ) -> Result<(), P2AError> {
         self.tick = tick;
         self.settle_buildings();
-        self.price_homes(person_accessibility);
         let tenancies = self.tenancies()?;
         let land_use = self.land_use(person_accessibility)?;
-        self.value_land(&tenancies, &land_use);
 
         let mut replacements = HashMap::new();
-        for (cell, _, project) in self.redevelopment(person_accessibility).projects {
+        for (cell, _, project) in self.redevelopment_for(&land_use).projects {
             replacements.insert(cell, project);
         }
         let mut reports = Vec::new();
@@ -292,10 +309,10 @@ impl City {
 
         self.renewal.given_up += given_up.len();
         for position in given_up {
-            self.buildings.standing_mut()[position].status = BuildingStatus::Abandoned;
+            self.buildings.edit(position).status = BuildingStatus::Abandoned;
         }
         for (position, change) in changes {
-            let building = &mut self.buildings.standing_mut()[position];
+            let building = self.buildings.edit(position);
             self.renewal.taken_over += usize::from(is_abandoned(building));
             change
                 .quote
@@ -307,7 +324,7 @@ impl City {
             }
         }
         self.renewal.assembly_candidates = assemblies;
-        self.renewal.highest_best_use = reports;
+        self.renewal.highest_best_use = Arc::new(reports);
         self.renewal.last_market_tick = Some(tick);
         Ok(())
     }
@@ -429,6 +446,12 @@ impl City {
         })
     }
 
+    fn redevelopment_for(&self, land_use: &LandUse) -> Redevelopment {
+        let affordability = self.residents.affordability(&self.households, &self.market);
+        let access = land_use.person_accessibility;
+        self.redevelopment_at(&land_use.prices, &affordability, access, &land_use.leisure)
+    }
+
     fn place_of(
         &self,
         building: &Building,
@@ -471,15 +494,16 @@ impl City {
         if rent <= 0.0 || suitability <= 0.0 {
             return Ok(None);
         }
-        let envelope = Envelope::of(parcel, &self.parcels, District::of(zoning))?;
+        // What else could be built here does not matter, and takes long to find out.
+        let district = District::of(zoning);
+        let frontage = frontage_meters(parcel, &self.parcels)?;
         let footprint = polygon_area(&building.footprint)?;
-        let parking =
-            provided_parking(envelope.parcel_area_m2, footprint, envelope.frontage_meters);
+        let parking = provided_parking(parcel.area_m2, footprint, frontage);
         let condition = GUT.condition_of(building);
         let backlog = GUT.backlog_of(building, typology);
         let renovated = value(building, typology, place, condition, backlog);
         let mut best = None;
-        for &destination in envelope.permitted_uses {
+        for &destination in district.permitted_uses {
             let uses = building.floors.iter().flat_map(|floor| &floor.uses);
             let is_known = uses.into_iter().any(|part| part.kind == destination)
                 || building.entitlement.approved_uses.contains(&destination);
@@ -488,7 +512,7 @@ impl City {
             };
             let after = renovated * max(0.0, 1.0 + suitability * (new_rent / rent - 1.0));
             let area = building.gross_floor_area_m2;
-            let needed = required_parking(area, &[destination], &envelope.parking_per_100_m2);
+            let needed = required_parking(area, &[destination], &district.parking_per_100_m2);
             let quote = GUT.quote(building, typology, now, after, place.interest_rate);
             let Some(quote) = quote.filter(|_| parking >= needed) else {
                 continue;

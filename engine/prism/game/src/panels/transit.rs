@@ -208,7 +208,7 @@ pub fn fare_settlement(city: &City) -> String {
     let net = lines.fold(0.0, |sum, line| sum + line.ledger.fare_revenue);
     let credited = city.fares_credited();
     let postings = city.treasury.postings();
-    let recent = &postings[postings.len().saturating_sub(RECENT_POSTINGS)..];
+    let recent = Vec::from_iter(postings.tail(RECENT_POSTINGS));
     let credits: Vec<_> = recent
         .iter()
         .filter(|posting| posting.reason == "Transit fare revenue" && posting.amount > 0.0)

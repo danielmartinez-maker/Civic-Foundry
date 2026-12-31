@@ -43,6 +43,9 @@ pub struct BuildingSewage {
 #[serde(rename_all = "camelCase")]
 pub struct PlantSewage {
     pub facility_id: String,
+    /// Part of treated_units stored locally once the pass commits, never fresh production.
+    #[serde(skip)]
+    pub reclaimed_units: u64,
     pub collected_units: u64,
     pub treated_units: u64,
     pub pending_units: u64,
@@ -50,6 +53,11 @@ pub struct PlantSewage {
     pub zone_inflow_units: u64,
     pub zone_collected_units: u64,
     pub zone_treated_units: u64,
+}
+
+/// Half the treated effluent survives advanced treatment, rounded down. A full tank accepts none.
+pub(crate) fn reclaim(treated: u64, stored: u64) -> u64 {
+    (treated / 2).min(crate::utilities::WATER_STORAGE.saturating_sub(stored))
 }
 
 /// What plants collect, treat and keep waiting in one pass. Queues only change

@@ -88,7 +88,7 @@ impl City {
             })
             .collect();
         for (at, depth, weakness) in wet {
-            let building = &mut self.buildings.standing_mut()[at];
+            let building = self.buildings.edit(at);
             let after = soak(&building.lifecycle, depth, weakness);
             let before = std::mem::replace(&mut building.lifecycle, after);
             self.report_flood_damage(at, &before);

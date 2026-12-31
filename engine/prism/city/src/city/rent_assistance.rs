@@ -63,7 +63,7 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::homes::BandProfile;
+    use crate::homes::{BandProfile, Market};
 
     /// A town in which some renters with low incomes pay more than they can afford.
     fn town() -> City {
@@ -139,7 +139,7 @@ mod tests {
         let mut without = again(&city);
         // The same homes and people, so that only the help differs.
         without.rent_assistance.choose(Help::None);
-        without.market = city.market.clone().without_aid();
+        without.market = Market::clone(&city.market).without_aid().into();
         let due = city.rent_aid(Help::Half);
         assert!(due.households > 0.0 && due.amount > 0.0);
         let tick = city.tick;

@@ -175,6 +175,8 @@ pub(crate) struct Scene<'a, 'b> {
     pub groups: &'a crate::road_groups::RoadGroups,
     /// How long they take for cars.
     pub car_costs: &'a [f64],
+    /// See `calm_groups`.
+    pub calm: &'a [usize],
     /// Knows of all cars on their way.
     pub planner: &'a mut Planner<'b>,
     pub terrain: &'a Terrain,
@@ -1047,6 +1049,36 @@ fn has_crossing(network: &Network, cell: usize) -> bool {
     junction.is_some_and(|junction| network.leaving(junction).len() >= STREETS_WITH_CROSSING)
 }
 
+/// Whether people cycle here at all if the way is open.
+fn is_calm(network: &Network, way: usize) -> bool {
+    let ends = network.carriageways()[way];
+    let is_calm = |junction: usize| network.junctions()[junction].kind != RoadKind::Arterial;
+    is_calm(ends.from) && is_calm(ends.to)
+}
+
+/// A number for each junction. If those of two junctions differ, nobody can cycle from one to
+/// the other. `car_costs` tells which carriageways are open.
+pub(crate) fn calm_groups(network: &Network, car_costs: &[f64]) -> Vec<usize> {
+    fn first_of(groups: &mut [usize], mut junction: usize) -> usize {
+        while groups[junction] != junction {
+            groups[junction] = groups[groups[junction]];
+            junction = groups[junction];
+        }
+        junction
+    }
+    let mut groups: Vec<_> = (0..network.junctions().len()).collect();
+    for (way, ends) in network.carriageways().iter().enumerate() {
+        if car_costs[way].is_finite() && is_calm(network, way) {
+            let [from, to] = [ends.from, ends.to].map(|end| first_of(&mut groups, end));
+            groups[from.max(to)] = from.min(to);
+        }
+    }
+    for junction in 0..groups.len() {
+        groups[junction] = first_of(&mut groups, junction);
+    }
+    groups
+}
+
 fn find_ways(
     trip: &PersonTrip,
     [start, end]: [usize; 2],
@@ -1095,13 +1127,11 @@ fn find_ways(
     let [from, to] = [start, end].map(|junction| network.position(junction));
     let is_near = from.0.abs_diff(to.0) + from.1.abs_diff(to.1) <= LONGEST_RIDE;
     let can_walk = |way: usize| costs[way].is_finite();
-    let is_calm = |junction: usize| network.junctions()[junction].kind != RoadKind::Arterial;
-    let can_cycle_on = |way: usize| {
-        let ends = network.carriageways()[way];
-        let is_open = scene.car_costs[way].is_finite();
-        is_open && is_calm(ends.from) && is_calm(ends.to)
-    };
-    let can_cycle = is_near && segments.iter().any(|segment| !segment.is_reduced);
+    let can_cycle_on = |way: usize| scene.car_costs[way].is_finite() && is_calm(network, way);
+    // To search for a way that does not exist takes longest.
+    let can_cycle = is_near
+        && scene.calm[start] == scene.calm[end]
+        && segments.iter().any(|segment| !segment.is_reduced);
     let shortest_walk = is_near
         .then(|| network.cells_within(LONGEST_WALK, start, end, can_walk))
         .flatten();

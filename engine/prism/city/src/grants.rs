@@ -63,6 +63,16 @@ pub enum BargainRefusal {
     Failed,
 }
 
+/// Why the region will not issue terms for the chosen project.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ApplicationRefusal {
+    ExistingBusiness,
+    TooSmall,
+    RecentlySettled,
+    NoShortfall,
+    NoFutureDeadline,
+}
+
 /// How well a city does what the region pays for, in the order of `PROJECTS`.
 pub type Standing = [f64; 4];
 
@@ -219,17 +229,22 @@ fn offer(tick: u64, residents: f64, standing: Standing, last: Option<Project>) -
         if is_better { it } else { best }
     });
     let (project, now) = most?;
+    Some(terms(project, now, residents, tick + OFFER_TICKS))
+}
+
+/// Both the scheduled offer and a mayor's application use the same award schedule.
+fn terms(project: Project, now: f64, residents: f64, until: u64) -> Grant {
     let step = if project == Project::Work { 0.1 } else { 0.2 };
     // Whole percents, as players see them. The small part is for sums such as 0.1 + 0.2.
     let target = ((now + step) * 100.0 - 1e-6).ceil() / 100.0;
     let amount = BASE_AMOUNT + PER_RESIDENT * residents;
-    Some(Grant {
+    Grant {
         project,
         target: f64::min(target, enough(project)),
         amount: f64::min((amount / 1_000.0).round() * 1_000.0, MOST),
-        until: tick + OFFER_TICKS,
+        until,
         asked: None,
-    })
+    }
 }
 
 impl Grants {
@@ -292,6 +307,38 @@ impl Grants {
 
     pub fn last(&self) -> Option<Outcome> {
         self.last
+    }
+
+    /// Applying only creates terms. No money moves until the mayor accepts them.
+    pub(crate) fn apply(
+        &mut self,
+        tick: u64,
+        residents: f64,
+        project: Project,
+        now: f64,
+    ) -> Result<Grant, ApplicationRefusal> {
+        if self.stage != Stage::None {
+            return Err(ApplicationRefusal::ExistingBusiness);
+        }
+        if residents < LEAST_RESIDENTS {
+            return Err(ApplicationRefusal::TooSmall);
+        }
+        if self
+            .last
+            .is_some_and(|it| tick.saturating_sub(it.tick) < TICKS_PER_OFFER)
+        {
+            return Err(ApplicationRefusal::RecentlySettled);
+        }
+        if enough(project) - now < LEAST_GAP {
+            return Err(ApplicationRefusal::NoShortfall);
+        }
+        // As with any offer, the deadline is a month end within the next 100 ticks.
+        let until = (tick - tick % TICKS_PER_MONTH)
+            .checked_add(OFFER_TICKS)
+            .ok_or(ApplicationRefusal::NoFutureDeadline)?;
+        let grant = terms(project, now, residents, until);
+        self.stage = Stage::Offered(grant);
+        Ok(grant)
     }
 
     /// Whether the region would change its offer.
@@ -590,6 +637,88 @@ mod tests {
         let last = |tick: u64| serde_json::json!({ "last": { "project": "work", "tick": tick, "isDone": true } });
         assert_eq!(load(last(tick)), Ok(()));
         assert_eq!(load(last(tick + 1)), refused, "in the future");
+    }
+
+    #[test]
+    fn applications_fund_the_chosen_shortfall_only_after_acceptance() {
+        let mut grants = Grants::default();
+        let mut cash = treasury(25_000.0);
+        let offered = grants.apply(117, 200.0, Project::Health, 0.42).unwrap();
+        assert_eq!(offered.project, Project::Health);
+        assert_eq!(
+            (offered.target, offered.amount, offered.until),
+            (0.62, 18_000.0, 200)
+        );
+        let saved = grants.saved();
+        assert_eq!(Grants::load(saved, 117).unwrap(), grants);
+        let before = grants.clone();
+        assert!(grants.apply(118, 200.0, Project::Parks, 0.0).is_err());
+        assert_eq!(grants, before);
+        assert_eq!(cash.balance(), 25_000.0);
+        grants.accept(120, &mut cash).unwrap();
+        assert_eq!(cash.balance(), 34_000.0);
+        assert!(grants.accept(121, &mut cash).is_err());
+        grants.review(150, 200.0, [0.0, 0.0, 0.62, 0.0], &mut cash);
+        assert_eq!(cash.balance(), 43_000.0);
+        assert!(grants.apply(449, 200.0, Project::Health, 0.12).is_err());
+        assert!(grants.apply(450, 200.0, Project::Health, 0.12).is_ok());
+    }
+
+    #[test]
+    fn applications_replay_named_terms_and_resume_an_accepted_living_city() {
+        use crate::recording::Recording;
+        let mut city = City::living().ok().unwrap();
+        let before = city.treasury.balance();
+        let grant = PROJECTS
+            .into_iter()
+            .find_map(|project| city.apply_for_grant(project).ok())
+            .expect("a real shortfall in the living city");
+        let edits = city.journal().entries().len();
+        assert_eq!(
+            city.apply_for_grant(grant.project),
+            Err(ApplicationRefusal::ExistingBusiness)
+        );
+        assert_eq!(city.journal().entries().len(), edits);
+        assert_eq!(city.treasury.balance(), before);
+        let reopened = City::load(&city.save_file().unwrap()).unwrap();
+        assert_eq!(reopened.grants().stage(), &Stage::Offered(grant));
+        let accepted = city.accept_grant().unwrap();
+        assert_eq!(accepted.project, grant.project);
+        assert_eq!(city.treasury.balance(), before + grant.half());
+        let mut resumed = City::load(&city.save_file().unwrap()).unwrap();
+        for _ in 0..51 {
+            city.step().unwrap();
+            resumed.step().unwrap();
+        }
+        let expected = city.save_file().unwrap();
+        assert!(
+            resumed.save_file().unwrap() == expected,
+            "save continuation"
+        );
+        let recording = Recording::of(&city).unwrap().file().unwrap();
+        let replayed = Recording::open(&recording).unwrap().play(|_| {}).unwrap();
+        assert!(
+            replayed.save_file().unwrap() == expected,
+            "named application and acceptance replay"
+        );
+    }
+
+    #[test]
+    fn applications_refuse_ineligible_cities_without_mutation() {
+        for (mut grants, residents, standing) in [
+            (Grants::default(), 99.0, 0.1),
+            (Grants::default(), 100.0, 0.69),
+            (with(Stage::Owing(500.0)), 100.0, 0.1),
+            (with(Stage::Accepted(first_offer())), 100.0, 0.1),
+        ] {
+            let before = grants.clone();
+            assert!(
+                grants
+                    .apply(110, residents, Project::Health, standing)
+                    .is_err()
+            );
+            assert_eq!(grants, before);
+        }
     }
 
     fn first_offer() -> Grant {

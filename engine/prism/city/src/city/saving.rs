@@ -211,6 +211,7 @@ impl City {
             carbon: self.carbon.saved(),
             cooling_centers: self.cooling_centers.saved(),
             difficulty: self.difficulty,
+            water_reuse: self.water_reuse,
             is_saving_water: self.is_saving_water,
             has_factory_filters: self.has_factory_filters,
             minimum_wage: self.minimum_wage,
@@ -349,7 +350,7 @@ impl City {
             zoning_v2: ParcelZoning {
                 parcel_assignments: self.parcel_rules.values().cloned().collect(),
             },
-            buildings_v2: self.buildings.standing().to_vec(),
+            buildings_v2: self.buildings.standing().iter().cloned().collect(),
             property_market: land,
             real_estate: ledger,
             property_markets: home_market,

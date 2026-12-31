@@ -11,6 +11,7 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import expect
 
 from readable import PANELS, covers_close, low_contrast, out_of_reach
+from rust_construction_openings_smoke import check as check_construction_openings
 from rust_game import ROOT, open_game
 
 ROAD = '[data-testid="tool-road-local"]'
@@ -562,11 +563,10 @@ def check_protests() -> None:
         expect(talk).to_be_hidden()
         game.step(200 - game.save()["clock"]["tick"])
         page.locator('[data-action="promise-petition"]').click()
-        # People who are content would forgive the mayor. With childcare, a
-        # residential tax of 25% leaves district 1 angry enough to march.
+        # People who are content would forgive the mayor.
         page.get_by_test_id("tab-budget").click()
         tax = page.locator('[data-tax="residential"]')
-        tax.fill("25")
+        tax.fill("20")
         tax.press("Enter")
         page.get_by_test_id("tab-city").click()
         game.step(400)
@@ -3635,6 +3635,8 @@ def main() -> None:
     check_city_homes()
     check_scandal()
     check_inspections()
+    for size in [(1600, 1000), (1024, 650)]:
+        check_construction_openings(*size)
     check_heritage()
     check_rescue()
     check_newspapers()

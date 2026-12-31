@@ -154,7 +154,7 @@ pub fn care(households: &Households, places: f64) -> Care {
     let mut left = places.max(0.0);
     let mut care = Care::default();
     let housed = households.at_home().map(|(_, household)| household);
-    let homeless = households.all().iter().filter(|it| it.home().is_none());
+    let homeless = households.all().filter(|it| it.home().is_none());
     for household in housed.chain(homeless) {
         look_after(household, today, &mut left, &mut care);
     }

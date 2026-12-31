@@ -88,7 +88,7 @@ impl City {
         }
         let without_bed = self.households.homeless() - self.sheltered();
         let people = leaving(f64::min(evicted, without_bed));
-        let evicted: Vec<_> = (self.households.all().iter())
+        let evicted: Vec<_> = (self.households.all())
             .filter(|it| it.is_evicted())
             .map(|it| it.number)
             .collect();
@@ -96,12 +96,13 @@ impl City {
     }
 
     /// Lets courts decide the cases of a month. Those who lose their home look for another
-    /// from the next month on.
-    pub(super) fn hold_court(&mut self) {
+    /// from the next month on. Returns whether someone did, and residents are to be counted.
+    #[must_use]
+    pub(super) fn hold_court(&mut self) -> bool {
         self.leave_without_bed();
         let Some(limit) = self.evictions.limit(self.tick) else {
             self.evictions.note(0.0);
-            return;
+            return false;
         };
         let rents: BTreeMap<_, _> = self
             .households
@@ -115,8 +116,8 @@ impl City {
             .note(lost.values().fold(0.0, |sum, people| sum + people));
         if !lost.is_empty() {
             self.residents.note_evicted(&lost);
-            self.residents.recount(&self.households, &self.market);
         }
+        !lost.is_empty()
     }
 }
 
@@ -212,7 +213,7 @@ mod tests {
         /// Whether a rental home that they can or cannot pay has room for the smallest
         /// household that looks for one.
         fn is_free(city: &City, affordable: bool) -> bool {
-            let all = city.households.all().iter().filter(|it| it.is_evicted());
+            let all = city.households.all().filter(|it| it.is_evicted());
             let least = all.map(|it| it.size()).fold(f64::INFINITY, f64::min);
             let offers = city.market().offers().iter();
             let mut offers = offers.filter(|it| {
@@ -265,8 +266,8 @@ mod tests {
             housed.open_beds()
         );
         let before = city.population();
-        city.hold_court();
-        housed.hold_court();
+        let _ = city.hold_court();
+        let _ = housed.hold_court();
         // Households leave as a whole.
         let gone = before - city.population();
         assert!(
@@ -285,7 +286,7 @@ mod tests {
         evict(&mut city, 4.0);
         let owed = |city: &City| {
             let debts = |of_evicted| {
-                let all = city.households.all().iter();
+                let all = city.households.all();
                 let these = all.filter(|it| it.is_evicted() == of_evicted);
                 these.map(|it| it.debt).sum::<i64>() as f64
             };
@@ -331,7 +332,7 @@ mod tests {
         let mut city = town();
         pass(&mut city, 12);
         // Others may be without a home for a while, if they found none.
-        assert!(!city.households.all().iter().any(|it| it.is_evicted()));
+        assert!(!city.households.all().any(|it| it.is_evicted()));
         let home = |city: &City| {
             let mut homes = city.households.at_home();
             let home = homes.find(|(home, it)| home.tenure == Tenure::Renter && it.debt > 100_000);
@@ -352,7 +353,7 @@ mod tests {
         let mut evicted = 0.0;
         for _ in 0..12 {
             city.tick += 50;
-            city.hold_court();
+            let _ = city.hold_court();
             evicted += city.evictions().evicted();
         }
         assert!(evicted > 0.0);
@@ -383,7 +384,7 @@ mod tests {
         let save = serde_json::to_value(city.saved()).unwrap();
         let opens = |save: &serde_json::Value| City::load(save.to_string().as_bytes()).is_ok();
         assert!(opens(&save));
-        let evicted = city.households.all().iter();
+        let evicted = city.households.all();
         let evicted = evicted.clone().position(|it| it.is_evicted()).unwrap();
         let evicted = format!("/residents/households/{evicted}");
         for (field, value) in [

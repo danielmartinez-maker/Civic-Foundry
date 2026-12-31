@@ -304,6 +304,9 @@ pub struct SavedCity {
     /// Absent at the usual level.
     #[serde(default, skip_serializing_if = "Difficulty::is_usual")]
     pub difficulty: Difficulty,
+    /// Advanced treatment is opt-in; false or absent means all effluent is discharged.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub water_reuse: bool,
     /// Whether everyone has to save water. Absent if not.
     #[serde(
         default,
@@ -1768,6 +1771,7 @@ pub struct ImportedCity {
     pub sewage_charges: Option<SavedSewageCharges>,
     pub cooling_centers: Option<SavedCoolingCenters>,
     pub difficulty: Difficulty,
+    pub water_reuse: bool,
     pub is_saving_water: bool,
     pub has_factory_filters: bool,
     pub minimum_wage: Option<MinimumWage>,
@@ -2142,6 +2146,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         sewage_charges: save.sewage_charges,
         cooling_centers: save.cooling_centers,
         difficulty: save.difficulty,
+        water_reuse: save.water_reuse,
         is_saving_water: save.is_saving_water,
         has_factory_filters: save.has_factory_filters,
         minimum_wage: save.minimum_wage,

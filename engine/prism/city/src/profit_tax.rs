@@ -132,17 +132,18 @@ impl ProfitTax {
 mod tests {
     use super::*;
     use crate::city::City;
+    use crate::economy::Economy;
 
     fn rate(share: f64) -> ProfitRate {
         ProfitRate::new(share, false).unwrap()
     }
 
-    /// The same city with and without the tax, after the first settlement in which a firm
-    /// has a profit.
+    /// The same city with and without the tax, at the end of the month of the first settlement
+    /// in which a firm has a profit.
     fn both() -> [City; 2] {
         let mut free = City::living().ok().unwrap();
         loop {
-            while !(free.tick + 1).is_multiple_of(250) {
+            while !Economy::settles_books(free.tick + 1) {
                 free.step().unwrap();
             }
             let mut taxed = again(&free);
@@ -151,6 +152,11 @@ mod tests {
             let books = free.economy().firms().filter_map(|firm| firm.account);
             if books.map(|account| profit(&account.last)).any(|it| it > 0) {
                 taxed.step().unwrap();
+                // The city gets the tax when the month ends.
+                while !free.tick.is_multiple_of(50) {
+                    free.step().unwrap();
+                    taxed.step().unwrap();
+                }
                 return [taxed, free];
             }
             assert!(free.tick < 3_000, "no firm has a profit");

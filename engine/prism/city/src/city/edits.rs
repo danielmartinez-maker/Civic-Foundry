@@ -59,7 +59,7 @@ use crate::elections::CampaignRefusal;
 use crate::festivals::FestivalRefusal;
 use crate::funerals::Kind as PlaceOfRest;
 use crate::grants::NoOffer as NothingOffered;
-use crate::grants::{BargainRefusal, Grant};
+use crate::grants::{ApplicationRefusal, BargainRefusal, Grant, Project as GrantProject};
 use crate::heritage::HeritageRefusal;
 use crate::hotels::{HotelKind, NoSuchLimit, NoSuchTax};
 use crate::journal::Journal;
@@ -204,6 +204,7 @@ enum Change {
 
 edits! {
     AddMod add_mod do_add_mod(file: &ModFile => ModFile) -> Result<(), ModError>;
+    ApplyForGrant apply_for_grant do_apply_for_grant(project: GrantProject) -> Result<Grant, ApplicationRefusal>;
     AcceptGrant accept_grant do_accept_grant() -> Result<Grant, NothingOffered>;
     AcceptLoan accept_loan do_accept_loan(cell: usize, offer: &LoanOffer => LoanOffer) -> Result<(), LoanRefusal>;
     AcceptRescue accept_rescue do_accept_rescue() -> Result<f64, RescueRefusal>;
@@ -301,6 +302,7 @@ edits! {
     RunSchoolBuses run_school_buses do_run_school_buses(has_buses: bool) -> ();
     RushRepair rush_repair do_rush_repair(cell: usize) -> Result<f64, CareRefusal>;
     SaveForPensions save_for_pensions do_save_for_pensions(set_aside: SetAside) -> ();
+    SetWaterReuse set_water_reuse do_set_water_reuse(reuse: bool) -> ();
     SaveWater save_water do_save_water(saves: bool) -> ();
     Sculpt sculpt do_sculpt(#[serde(with = "WorkOnGround")] work: Earthworks) -> Result<Quote, EarthworksRefusal>;
     SetCleanPower set_clean_power do_set_clean_power(share: f64) -> Result<(), InvalidShare>;
@@ -379,7 +381,7 @@ mod tests {
     use super::*;
 
     /// What changes a city, but only as a part of a tick, or on its own page.
-    const NO_EDITS: [&str; 35] = [
+    const NO_EDITS: [&str; 36] = [
         "advance_parking",
         "advance_projects",
         "advance_renovations",
@@ -394,6 +396,7 @@ mod tests {
         "rehome",
         "run_city_round",
         "run_economy",
+        "appraise_land",
         "run_land_market",
         "run_life_cycle",
         "run_property_month",

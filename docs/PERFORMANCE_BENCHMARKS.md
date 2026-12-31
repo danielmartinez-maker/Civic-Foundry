@@ -6,7 +6,8 @@ cd engine/prism && cargo run --release -p prism-game --example pace
 
 This builds a town, a city and a metropolis, each on a new map, puts a building on every lot, lets
 2,000, 10,000 and 40,000 people move in, runs them for a while and times ticks, pictures, saving
-and loading. A number at the end times only that many of the three. Every tenth
+and loading. A number at the end times only that many of the three. `pace -- grow 100000` builds and
+times one city of that many people instead. Every tenth
 tick is a round, and every fiftieth a month. They do more work than other ticks, and the player
 waits for them.
 
@@ -58,7 +59,7 @@ The long ticks are shorter, but all together take 13% longer, as where cars go i
 Then the work of a month was spread over several ticks, and less of it done twice:
 
 - Births and deaths, long illness and attendance at schools come 20 ticks before the end of a month. That is the tick of a round, as only rounds measure what they read.
-- Firms order supplies and send trucks 17 ticks after a shift ends, and not in the same tick.
+- Firms order supplies and send trucks 20 ticks after a shift ends, and not in the same tick.
 - Guests of hotels, and people who go to events, set off without a forecast of all traffic. Their cars look for a better way soon afterwards.
 - How stressed people are is found once for illness and attendance, and what a home costs once for all who live there.
 
@@ -81,7 +82,7 @@ Then large cities got their turn. Four things took most of the time there:
 
 - **Ways across the city.** Whoever plans a way no longer weighs every street in between: the longer they look, the more they prefer streets that lead on to the end. Compared with the best way, that made ways 1.5% longer with 10,000 people and 6% with 40,000.
 - **Better ways.** Drivers who are held up look for a way around the next 40 streets and then go on as before, unless a street further on is closed.
-- **Where cars go.** The planner knew how full streets will be for the next 400 ticks, but followed every car to its end and put it in the queue of each junction. Now it stops there too.
+- **Where cars go.** The planner knew how full streets will be for the next 400 ticks, but followed every car to its end and put it in the queue of each junction. Now it stops there too. (Since December 31 it is 200 ticks, see [Grown cities](PRF03_GROWN_CITIES.md#not-so-far-ahead).)
 - **How well services reach homes.** There was a search through the whole city from each door of each service. Now there is one for each service, and it ends where that is of no use.
 
 Two runs each, in turns:
@@ -140,3 +141,72 @@ The metropolis was played once each, with persons and the faster search for ways
 So the month in which 4,428 firms open takes 1.8 s instead of the 7.9 s above, with about 18% more people. All three cities ended the same with both.
 
 Older results were for cities without people, so they cannot be compared.
+
+### Up to 400,000 people
+
+On 2026-12-31, new cities of `pace -- grow`, one run each, with the [faster way to the nearest vehicle](PRF03_GROWN_CITIES.md#the-nearest-vehicle). Milliseconds, median and largest of 100 ticks. The memory is the most that the program ever used, also to save and to load the city again:
+
+| People | Map | Copy | Tick | Round | Month | Save | Memory |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 40,933 | 161 × 161 | 5 / 11 | 73 / 112 | 49 / 88 | 120 | 77 MB | 0.4 GB |
+| 102,497 | 257 × 257 | 27 / 34 | 336 / 669 | 154 / 398 | 402 | 198 MB | 1.1 GB |
+| 204,914 | 361 × 361 | 65 / 83 | 1,020 / 2,995 | 381 / 1,223 | 949 | 395 MB | 2.3 GB |
+| 409,843 | 509 × 509 | 133 / 186 | 3,648 / 16,434 | 952 / 4,179 | 3,419 | 789 MB | 4.5 GB |
+
+The game holds together with 400,000 people, but it is far too slow to play. These cities are new: grown ones have more calls, deals and history, and take longer to copy. A program in a browser can use no more than 4 GB, so saving and loading the largest would need less memory there.
+
+Two systems take most of the time in the largest city, and both grow faster than the city:
+
+| All 100 ticks, in seconds | 40,933 people | 409,843 people | Times |
+| --- | --- | --- | --- |
+| Journeys and better ways | 3.1 | 194.0 | 63 |
+| Reach of services | 1.0 | 134.3 | 138 |
+| Everything else | 3.0 | 60.4 | 20 |
+
+### Copies that share what did not change
+
+On 2026-12-31, two grown cities before and after KRN-11. The background worker copies the city, runs a tick on the copy and drops the old one. Milliseconds, the faster of two runs for each tick, twice in turns:
+
+| City | Ticks | All | Median | Largest | Over 150 ms |
+| --- | --- | --- | --- | --- | --- |
+| 10,000 people, before | 210 | 3,712 / 3,566 | 16.9 / 16.6 | 62 / 63 | 0 / 0 |
+| 10,000 people, after | 210 | 3,086 / 3,139 | 14.3 / 14.3 | 58 / 60 | 0 / 0 |
+| 40,000 people, before | 110 | 13,915 / 13,849 | 128 / 128 | 270 / 266 | 22 / 23 |
+| 40,000 people, after | 110 | 11,857 / 11,651 | 113 / 110 | 259 / 250 | 6 / 5 |
+
+### Counts by building that are kept
+
+On 2026-12-31, before and after KRN-12, with a copy of the city for each tick. Milliseconds for 100 ticks of a grown city of 40,000 people and 200 of one of 10,000, the fastest of seven runs for each system and tick, twice in turns:
+
+| | 40,000 before | 40,000 after | 10,000 before | 10,000 after |
+| --- | --- | --- | --- | --- |
+| All | 9,111 / 9,383 | 9,024 / 9,219 | 2,506 / 2,522 | 2,491 / 2,562 |
+| Reach of services | 955 / 972 | 870 / 894 | | |
+| Economy | 315 / 324 | 271 / 276 | | |
+| Developers | 486 / 495 | 447 / 457 | | |
+| Needs for services | 143 / 147 | 111 / 114 | | |
+| Copy, and dropping the old city | 1,465 / 1,516 | 1,607 / 1,638 | | |
+
+### Finding buildings and firms
+
+On 2026-12-31, before and after KRN-13. Drawing a map of the city in the page, once, in ms:
+
+| Map | 10,000 before | 10,000 after | 40,000 before | 40,000 after |
+| --- | --- | --- | --- | --- |
+| Earthquakes | 82 | 5 | 1,672 | 27 to 29 |
+| Condition | 79 | 1.4 | 1,621 | 6 |
+
+100 ticks with 40,000 people, with a copy of the city for each, took 9,122 ms before and 8,977 after; 200 ticks with 10,000 took 2,745 and 2,617. That is the fastest of six runs for each system and tick.
+
+### What a tick pays for its copy
+
+On 2026-12-31, before and after KRN-14, in ms:
+
+| | 10,000 before | 10,000 after | 40,000 before | 40,000 after |
+| --- | --- | --- | --- | --- |
+| Copy and drop, nothing changed | 0.88 | 0.10 | 4.8 to 8.3 | 0.61 |
+| Copy in a tick | 2.2 | 0.4 | 11.2 | 2.3 |
+| Drop of the old city in a tick | 1.1 | 0.5 | 5.3 | 2.2 |
+| A tick with both | 15.3 | 13.1 | 98.8 | 90.3 |
+
+The last three are the means of 60 ticks (200 with 10,000 people), of which each is the fastest of five runs.
