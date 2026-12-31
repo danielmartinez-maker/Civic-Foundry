@@ -69,6 +69,7 @@ features = [
     "MediaQueryList",
     "MessageEvent",
     "MouseEvent",
+    "Navigator",
     "Node",
     "NodeList",
     "Performance",
