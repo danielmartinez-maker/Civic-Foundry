@@ -227,3 +227,15 @@ On 2026-12-31, before and after KRN-15, on a machine with four processors. A cop
 So most of the gain needs no second core: searches for ways no longer clear lists as long as the city. In single runs, ticks still go over 150 ms. With 10,000 people, 200 ticks took 2,849 ms before, 2,650 with one worker and 2,580 with four.
 
 In a browser on the same machine, which also draws the page, 110 ticks took 10.5 to 13.3 s without helpers (median 11.5) and 9.6 to 11.6 s with two (median 11.0), in five runs each. More processors were not measured.
+
+### Who a service reaches
+
+On 2026-12-31, before and after the first part of SIM-06. Each facility used to note how far every junction of the city is, and then every building every facility. Now a facility only notes the buildings that it reaches, and schools are looked for farther out only while someone still needs a seat. "Reach of services" in 60 ticks, in ms, one run each, without helpers, from a build without link-time optimization:
+
+| People at the end | Before | After |
+| --- | --- | --- |
+| 10,155 | 87 | 106 |
+| 47,929 | 1,049 | 860 |
+| 101,885 | 5,092 | 2,903 |
+
+All three cities were the same to the last bit at the end. In the smallest, the difference is within what other systems varied between the two runs.

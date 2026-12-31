@@ -283,6 +283,42 @@ impl Network {
         self.costs_along(board, ends, starts, limit, steps)
     }
 
+    /// Calls `found` with the ends that are no more than `limit` from any of the starts, or to
+    /// them if `is_back`, and with what that costs. It tells whether that
+    /// one is new, as some come twice, and only the first cost counts. Returns whether the limit kept it from looking farther. Unlike `costs_from`,
+    /// the work does not grow with the size of the city.
+    pub(crate) fn near(
+        &self,
+        board: &mut Board,
+        (starts, is_back): (&[usize], bool),
+        ends: &Ends,
+        limit: f64,
+        cost: impl Fn(usize) -> f64,
+        mut found: impl FnMut(usize, f64) -> bool,
+    ) -> bool {
+        let mut left = ends.count;
+        if left == 0 {
+            return false;
+        }
+        let steps = |junction: usize, step: &mut dyn FnMut(usize, f64)| {
+            let ways = if is_back {
+                self.arriving(junction)
+            } else {
+                self.leaving(junction)
+            };
+            for &way in ways {
+                let ends = self.carriageways()[way];
+                step(if is_back { ends.from } else { ends.to }, cost(way));
+            }
+        };
+        let arrive = |junction: usize, cost, _: &Board| {
+            left -= usize::from(ends.contains[junction] && found(junction, cost));
+            left == 0
+        };
+        let count = self.junctions().len();
+        explore(board, count, starts, limit, |_| 0.0, steps, arrive)
+    }
+
     /// The cost to each end. The board then has the junction before each.
     fn costs_along(
         &self,
@@ -520,7 +556,7 @@ fn explore(
     estimate: impl Fn(usize) -> f64,
     steps: impl Fn(usize, &mut dyn FnMut(usize, f64)),
     mut reach: impl FnMut(usize, f64, &Board) -> bool,
-) {
+) -> bool {
     board.begin(places);
     for &start in starts {
         board.set(start, 0.0, None);
@@ -530,7 +566,7 @@ fn explore(
 
     while let Some(candidate) = board.queue.pop() {
         if candidate.expected() > limit {
-            break;
+            return true;
         }
         let (place, cost) = (candidate.place, candidate.cost());
         let known = board.cost(place);
@@ -556,6 +592,7 @@ fn explore(
             }
         });
     }
+    false
 }
 
 fn is_open(cost: f64) -> bool {

@@ -31,10 +31,8 @@
 
 **Files:** `city/src/coverage.rs`, `city/src/travel/mod.rs`, `city/src/travel/journeys.rs`, `city/src/city/travel.rs`.
 
-- [ ] Services: each facility gives the sites that it reaches with the ticks, and sites turn to the nearest. No table of facilities × sites. Test: `it_is_as_with_a_table`, 300 random towns against the old rule.
-- [ ] Shops: homes in the same place of the grid share what they like. Test: the same trips as with the old rule in random towns, to the last bit.
-- [ ] The map of transit and the calm streets are kept until streets, lines or terrain change. Test: after each such edit it equals a new one.
-- [ ] `futures.txt` unchanged; time 100,000 and 400,000 people before and after.
+- [x] Services: each facility gives the sites that it reaches with the ticks, and sites turn to the nearest. No table of facilities × sites. Tests: `facilities_that_are_full_need_not_be_asked_again` (300 random cases) and `seats_are_found_as_if_everyone_knew_all_schools` (120 random towns), both against the old rule.
+- [x] `futures.txt` unchanged; time 10,000, 40,000 and 100,000 people before and after.
 
 ## Phase 2 — SIM-02: Flows
 
@@ -49,6 +47,10 @@
 
 ## Phase 3 — SIM-06b: Ways over long distances
 
+The next two were part of phase 1. They come here because flows change how much of this work is left.
+
+- [ ] Shops: homes in the same place of the grid share what they like. Test: the same trips as with the old rule in random towns, to the last bit.
+- [ ] The map of transit and the calm streets are kept until streets, lines or terrain change. Test: after each such edit it equals a new one.
 - [ ] A coarser network of areas and the best ways between their edges, renewed area by area when streets or times change. Test: no way costs more than 10 % above the best in random towns, and the share within 1 % is reported.
 - [ ] People choose with it if the end is far; near the end they use streets.
 
