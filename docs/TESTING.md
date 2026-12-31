@@ -89,3 +89,5 @@ The POL-07 charter tests run with `cargo test -p prism-city charter_` and `cargo
 **Construction change orders (BLD-04).** From `engine/prism/`, run `cargo test -p prism-city reconstruction`. After building, run `python tests/smoke/rust_site_change_order_smoke.py` from the repository root for keyboard approval, withdrawal, and save reload in the real Inspector at two viewport sizes.
 
 Freight receiving windows (LOG-03): the freight-window tests exercise the interval boundary, closed-door waiting without settlement, retained cargo and fleet capacity, cancellation, a reload while waiting, unrestricted legacy saves, invalid policies and unaffected exports. After building, run `python tests/smoke/rust_receiving_windows_smoke.py` for the Economy control and save/reopen at two viewport sizes.
+
+For the Housing mortgage collateral report, run `python tests/smoke/rust_collateral_smoke.py` against the built game. It uses two screen sizes, three seeded loans (including an unpriced address), three scenarios, and save/reload. The independent Rust tests cover exact cents, no cross-loan netting, unpriced exposure, empty books and portfolio totals larger than i64.

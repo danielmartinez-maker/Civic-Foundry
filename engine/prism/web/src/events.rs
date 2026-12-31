@@ -377,6 +377,10 @@ fn change(app: &mut App, control: &Element) {
             app.show_legend();
             return;
         }
+        if list.has_attribute("data-mortgage-case") {
+            app.show_mortgage_collateral();
+            return;
+        }
         if app.layer_change(list) {
             return;
         }

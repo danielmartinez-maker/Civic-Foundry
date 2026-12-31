@@ -873,6 +873,7 @@ mortgages: {
 }
 ```
 
+- **Collateral scenarios.** The Housing report reads these balances and the existing per-home appraisal. Price scenarios and report results are not serialized; choosing one never edits or posts to the city.
 - **Underwriting (7R.5).** Each home sale is split across buyer income bands in proportion to the city's owner-occupiers.
   - A buyer seeks its band's target loan-to-value: 96.5% for lower-income, 90% for middle-income and 80% for upper-income households.
   - The housing payment, which is debt service plus property tax, insurance and maintenance, may not exceed 36% of the band's monthly income. When it would, the loan shrinks.

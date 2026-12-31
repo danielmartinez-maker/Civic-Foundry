@@ -931,6 +931,19 @@
           <div data-mobility data-testid="mobility-panel" class="economy-summary"></div>
           <div data-stress data-testid="stress-panel" class="economy-summary"></div>
           <div data-testid="real-estate-finance-panel" class="economy-summary"></div>
+          <section class="economy-summary" aria-labelledby="mortgage-stress-heading">
+            <h3 id="mortgage-stress-heading">Mortgage collateral</h3>
+            <label>Appraisal scenario
+              <select data-mortgage-case>
+                <option value="off">Off</option>
+                <option value="current">Current appraisals</option>
+                <option value="down10">Prices down 10%</option>
+                <option value="down20">Prices down 20%</option>
+              </select>
+            </label>
+            <p class="legend">Compare what borrowers owe with what their homes would be worth. Exploring a price change does not change the city.</p>
+            <div data-testid="mortgage-stress-results"></div>
+          </section>
           <div data-policy-host></div>
         </div>
       </section>
