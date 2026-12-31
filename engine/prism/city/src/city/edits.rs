@@ -58,7 +58,7 @@ use crate::elections::CampaignRefusal;
 use crate::festivals::FestivalRefusal;
 use crate::funerals::Kind as PlaceOfRest;
 use crate::grants::NoOffer as NothingOffered;
-use crate::grants::{BargainRefusal, Grant};
+use crate::grants::{ApplicationRefusal, BargainRefusal, Grant, Project as GrantProject};
 use crate::heritage::HeritageRefusal;
 use crate::hotels::{HotelKind, NoSuchLimit, NoSuchTax};
 use crate::journal::Journal;
@@ -203,6 +203,7 @@ enum Change {
 
 edits! {
     AddMod add_mod do_add_mod(file: &ModFile => ModFile) -> Result<(), ModError>;
+    ApplyForGrant apply_for_grant do_apply_for_grant(project: GrantProject) -> Result<Grant, ApplicationRefusal>;
     AcceptGrant accept_grant do_accept_grant() -> Result<Grant, NothingOffered>;
     AcceptLoan accept_loan do_accept_loan(cell: usize, offer: &LoanOffer => LoanOffer) -> Result<(), LoanRefusal>;
     AcceptRescue accept_rescue do_accept_rescue() -> Result<f64, RescueRefusal>;

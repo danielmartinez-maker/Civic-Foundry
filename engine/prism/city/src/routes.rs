@@ -185,11 +185,13 @@ impl Network {
         self.costs_along(starts, ends, limit, steps).0
     }
 
-    /// The least that it costs to get from each of these starts to any of the ends.
+    /// The least that it costs to get from each of these starts to any of the ends, if that is
+    /// no more than `limit`.
     pub fn costs_to(
         &self,
         ends: &[usize],
         starts: &Ends,
+        limit: f64,
         cost: impl Fn(usize) -> f64,
     ) -> Vec<Option<f64>> {
         let steps = |junction: usize, step: &mut dyn FnMut(usize, f64)| {
@@ -197,7 +199,7 @@ impl Network {
                 step(self.carriageways()[way].from, cost(way));
             }
         };
-        self.costs_along(ends, starts, f64::INFINITY, steps).0
+        self.costs_along(ends, starts, limit, steps).0
     }
 
     /// The cost to each end, and the junction before each.
@@ -576,7 +578,7 @@ mod tests {
             assert_eq!(near[end], nearest.filter(|&cost| cost <= 1.5));
             let one = network.ends([end]);
             let back = starts.map(|start| network.costs_from(&[start], &one, 9.0, cost)[end]);
-            let to = network.costs_to(&[end], &network.ends(starts), cost);
+            let to = network.costs_to(&[end], &network.ends(starts), f64::INFINITY, cost);
             assert_eq!(
                 starts.map(|start| to[start].map(round)),
                 back.map(|it| it.map(round))

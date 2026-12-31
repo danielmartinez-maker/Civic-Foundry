@@ -28,6 +28,7 @@ mod sound;
 mod storage;
 mod ticks;
 mod transit;
+mod tutorial_language;
 
 use prism_city::city::City;
 use wasm_bindgen::JsValue;

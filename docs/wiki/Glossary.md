@@ -414,6 +414,8 @@
 
 **Protest** — residents of a service district who march against the mayor and close a street. They remember until the next election how the mayor answered.
 
+**Grant application** — a request for a named project. If eligible, the region offers terms. Applying does not pay an advance.
+
 **Grant** — money from the region for something the city lacks. Half comes when the mayor accepts, half when the city has done it. If it is late, it pays the first half back.
 
 **Marked cell** — the cell that players without a mouse chose with Shift and the arrow keys. Enter uses the tool there.
