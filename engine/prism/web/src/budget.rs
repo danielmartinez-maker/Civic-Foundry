@@ -224,6 +224,7 @@ impl App {
             "[data-school-buses]",
             if has_buses { OFFERED } else { "none" },
         );
+        page::set_value("[data-court-bench]", justice::bench_choice(&self.city));
         page::set_value("[data-sentence]", justice::choice(&self.city));
         let is_offered = self.city.long_illness().has_checkups();
         page::set_value("[data-checkups]", if is_offered { OFFERED } else { "none" });
@@ -616,6 +617,13 @@ impl App {
             self.run_school_buses(field);
         } else if field.has_attribute("data-meals") {
             self.set_meals(field);
+        } else if field.has_attribute("data-court-bench") {
+            if let Some(bench) = justice::parse_bench(&page::value_of(field)) {
+                self.city.staff_court(bench);
+                self.edited();
+                self.show_mood();
+                self.say(&justice::court_status(&self.city), Mood::Good);
+            }
         } else if field.has_attribute("data-sentence") {
             self.set_sentence(field);
         } else if field.has_attribute("data-checkups") {

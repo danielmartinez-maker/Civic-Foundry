@@ -427,3 +427,5 @@
 **Site change order:** local approval to strengthen one damaged building as its municipal repairs finish. The city pays for the completed addition up to the approved ceiling. [Rules](../BLD04_SITE_CHANGE_ORDERS.md).
 
 **Receiving window:** The part of a 50-tick cycle when firms accept freight. Early is ticks 0–24, late is 25–49, and unrestricted is the default. This controls unloading at firms, not dispatch or gateway exports.
+
+**Criminal hearing bench:** One judge hears four weighted people per month. Waiting referrals keep their original prison or training disposition.

@@ -13,11 +13,36 @@ pub enum Sentence {
     Training,
 }
 
+/// Staffing for criminal hearings. Direct retains immediate sentencing for new referrals.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Bench {
+    #[default]
+    Direct,
+    One,
+    Two,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SavedCourt {
+    pub bench: Bench,
+    /// Open police referrals in half-person units, prison first and training second.
+    pub waiting: [u16; 2],
+}
+impl SavedCourt {
+    fn unused(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// Numbers of people, and dollars. They are not checked here.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedJustice {
     pub sentence: Sentence,
+    #[serde(default, skip_serializing_if = "SavedCourt::unused")]
+    pub court: SavedCourt,
     /// In prison now.
     pub held: f64,
     /// At work and in training now.

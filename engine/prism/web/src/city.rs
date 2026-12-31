@@ -211,6 +211,7 @@ impl App {
         page::write("[data-meals-status]", &attendance::meals(&self.city));
         page::write("[data-buses-status]", &attendance::buses(&self.city));
         page::write_html("[data-justice]", &justice::html(&self.city));
+        page::write("[data-court-status]", &justice::court_status(&self.city));
         page::write("[data-sentence-status]", &justice::status(&self.city));
         page::write_html("[data-chronicle]", &chronicle::html(&self.city));
         page::write("[data-hearings-status]", &hearings::status(&self.city));

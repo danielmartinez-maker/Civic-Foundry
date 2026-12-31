@@ -478,6 +478,15 @@
               <option value="training">Work and training</option>
             </select>
           </label>
+          <label class="field-row">
+            <span>Criminal court staffing</span>
+            <select data-court-bench data-testid="court-bench">
+              <option value="direct" selected>No new hearings</option>
+              <option value="one">One judge</option>
+              <option value="two">Two judges</option>
+            </select>
+          </label>
+          <p class="legend" data-court-status data-testid="court-status"></p>
           <p class="legend" data-sentence-status data-testid="sentence-status"></p>
           <div data-justice data-testid="justice"></div>
         </section>

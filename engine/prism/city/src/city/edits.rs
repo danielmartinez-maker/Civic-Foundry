@@ -22,7 +22,7 @@ use prism_domain::flood_insurance::Cover;
 use prism_domain::flu::Distance;
 use prism_domain::grants::Ask;
 use prism_domain::inspections::{Strictness, Visits};
-use prism_domain::justice::Sentence;
+use prism_domain::justice::{Bench, Sentence};
 use prism_domain::minimum_wage::MinimumWage;
 use prism_domain::mods::ModFile;
 use prism_domain::nightlife::OpeningHours;
@@ -220,6 +220,7 @@ edits! {
     ChangePolicy change_policy do_change_policy(policy: SavedPolicy) -> Result<(), InvalidPolicy>;
     ChangeSource change_source do_change_source(cell: usize, source: Source) -> Result<(), SourceRefusal>;
     ChooseReward choose_reward do_choose_reward(reward: Reward) -> Result<Goal, RewardRefusal>;
+    StaffCourt staff_court do_staff_court(bench: Bench) -> ();
     ChooseSentence choose_sentence do_choose_sentence(sentence: Sentence) -> ();
     ClearProtest clear_protest do_clear_protest() -> Result<March, ProtestRefusal>;
     CloseLandfill close_landfill do_close_landfill(name: &str => String) -> Result<(), ClosingRefusal>;

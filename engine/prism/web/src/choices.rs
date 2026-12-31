@@ -71,6 +71,7 @@ const FIELDS: &[(&str, &str)] = &[
     ("[data-wells]", "Deep wells"),
     ("[data-deadlines]", "Deadlines for permits"),
     ("[data-park-lights]", "Lights in parks"),
+    ("[data-court-bench]", "Criminal court staffing"),
     ("[data-sentence]", "Sentence"),
     ("[data-meals]", "Free school meals"),
     ("[data-school-buses]", "School buses"),
