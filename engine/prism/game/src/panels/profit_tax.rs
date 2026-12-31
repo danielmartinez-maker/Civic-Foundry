@@ -83,7 +83,7 @@ mod tests {
         assert!(status(&city).ends_with("New firms pay nothing for 10 months."));
 
         city.set_profit_tax(ProfitRate::new(0.2, false).unwrap());
-        while city.economy().ledger().flows.profit_tax == 0 && city.tick < 4_000 {
+        while city.economy().ledger().flows.profit_tax == 0 && city.tick < 6_000 {
             city.step().unwrap();
         }
         assert!(status(&city).contains(" Paid so far: $"));

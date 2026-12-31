@@ -84,11 +84,31 @@ Two cities whose streets were emptied first, one run each:
 | Cars on the streets              | 25,742  | 21,012  |
 | Mean time for journeys in a tick | 91 ms   | 70 ms   |
 
-### What drivers do not know
+### What drivers did not know
 
-People choose between a car and other ways by how long the streets take, without the queues at junctions. In the city of 10,000 people they expected 52 ticks where 127 were needed (medians). What the planner of ways foresees is close: 119 ticks. And they leave even if a trip takes longer than it is of use.
+People chose between a car and other ways by how long the streets take, without the queues at junctions. In the city of 10,000 people they expected 52 ticks where 127 were needed (medians). What the planner of ways foresees is close: 119 ticks. And they leave even if a trip takes longer than it is of use.
 
-With both put right, 40,000 people had 4,333 cars instead of 25,742, and slightly more trips ended. But jobs, prices and firms are tuned to the times that people expect now. In the city of 10,000 people, 1,225 had a job instead of 2,454. So this is not in the game yet. It needs those numbers to be tuned again.
+Both are put right now: the time of a car is what the planner foresees, with the queues, and nobody leaves if every way takes too long.
+
+- **Access.** It is measured by the times that people expect, which are longer now. So its scale changed with them: a job is as good as out of reach from 360 ticks on instead of 240, and a shop from 270 instead of 180. Among scales of 1.5, 2, 2.5, 3 and 4 times the old one, 1.5 keeps access as it was.
+- **Patience.** People go to work through a bad jam, but not to the shops. Workers stay at home from 720 ticks on and shoppers from 405. If both gave up at 360 and 270, 45% of the ways to work were not made in the city of 40,000 people.
+
+Means after the first third of 3,000 ticks (10,000 people) and 2,400 ticks (40,000), one run each:
+
+|                        | Before | 360 and 270 | 720 and 405 |
+| ---------------------- | ------ | ----------- | ----------- |
+| 10,000 people          |        |             |             |
+| People with a job      | 2,162  | 2,285       | 2,370       |
+| Ways to work not made  | 30%    | 37%         | 19%         |
+| Ways to shops not made | 36%    | 50%         | 40%         |
+| Ways to work by car    | 40%    | 25%         | 30%         |
+| 40,000 people          |        |             |             |
+| People with a job      | 8,126  | 8,500       | 9,580       |
+| Ways to work not made  | 28%    | 45%         | 28%         |
+| Ways to shops not made | 39%    | 47%         | 38%         |
+| Ways to work by car    | 41%    | 20%         | 19%         |
+
+Those who do not drive walk or cycle. Nobody rides public transport in these cities, so where it is too far for that, people without a car have no way, before as after.
 
 ## Who serves whom
 

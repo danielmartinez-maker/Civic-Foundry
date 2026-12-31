@@ -175,14 +175,16 @@ mod tests {
         assert!(is_closed(&city, street));
         let began = city.tick;
         assert!(city.has_new_march(began + 50) && !city.has_new_march(began + 100));
-        let before = city.public_opinion().city.unwrap();
         run(&mut city, march.until - 1);
         assert_eq!(city.march_street(), Some(street));
+        // Compared in the same tick, as other people live here later.
+        let votes = city.public_opinion().city.unwrap().votes_for;
+        let waited = city.votes_after_march(Outcome::Waited).unwrap();
+        assert!(waited.votes_for < votes);
         run(&mut city, march.until);
         assert_eq!((city.protests().march(), city.march_street()), (None, None));
         assert!(!is_closed(&city, street));
         assert_eq!(city.protests().remembered()[0].outcome, Outcome::Waited);
-        assert!(city.public_opinion().city.unwrap().votes_for < before.votes_for);
     }
 
     #[test]
