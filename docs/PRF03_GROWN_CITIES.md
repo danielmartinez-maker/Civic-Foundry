@@ -199,9 +199,13 @@ Two more lists are made faster: which cells around a building are built on, for 
 
 With 40,000 people, rounds took 140 to 170 ms and take 80 to 120 now, which is below the goal of 150. Ends of months take 20 to 90 ms less.
 
+## Calls that nobody can answer yet
+
+In each round, every call that waited asked every facility of its department whether one of all vehicles was free there. Often none is, and then nothing can change. Now it is found out once which facilities have a free vehicle, and calls of a department without any keep waiting without more work. With 40,000 people, rounds take 60 to 90 ms instead of 80 to 120, and ends of months 230 to 325 if no firms settle. The game does not change.
+
 ## What is left
 
-The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. In the optimized build, ends of months take 260 to 390 ms, rounds 80 to 120, the land market about 280 to 330 and ticks with journeys 150 to 280. Ticks run on [a thread of their own](PRF03_BACKGROUND_TICKS.md) where a browser allows it, so the page goes on drawing meanwhile.
+The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. In the optimized build, ends of months take 230 to 325 ms, and up to 350 if firms settle, rounds 60 to 90, the land market about 280 to 330 and ticks with journeys 150 to 280. Ticks run on [a thread of their own](PRF03_BACKGROUND_TICKS.md) where a browser allows it, so the page goes on drawing meanwhile.
 
 The rest of this section is from before journeys were spread over more ticks. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes. Since then they do so in smaller parts, see [Smaller groups](#smaller-groups).
 Where the time goes in a tick with journeys, in one run of 100 ticks with about 48,000 cars. Such a tick took about 1,000 ms:
