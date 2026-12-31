@@ -41,7 +41,7 @@ Use small Conventional Commit messages, for example:
 - `test: enforce rendering authority boundary`
 - `chore: pin engineering toolchain`
 
-Link pull requests to the relevant issue, design, or implementation plan when one exists. Every merge requires substantive diff review and green required CI. Under the owner's standing autonomous integration authorization in AGENTS.md, agents may merge their own or other agents' valid in-scope PRs without separate human approval, including claim and implementation PRs. Mandatory GitHub reviews and protections still apply. Do not merge a draft, bypass a failing/pending required gate, or integrate conflicting or unverified work.
+Link pull requests to the relevant issue, design, or implementation plan when one exists. Every merge requires substantive diff review and green required CI. Only claim-only and [plan-only](docs/MASTER_SPEC_AND_ROADMAP.md#plan-only-pull-requests) pull requests merge without waiting for CI. Under the owner's standing autonomous integration authorization in AGENTS.md, agents may merge their own or other agents' valid in-scope PRs without separate human approval, including claim and implementation PRs. Mandatory GitHub reviews and protections still apply. Do not merge a draft, bypass a failing/pending required gate that applies, or integrate conflicting or unverified work.
 
 ## Required verification
 

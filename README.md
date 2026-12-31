@@ -6,11 +6,15 @@ Start with the [Civic Foundry Wiki](docs/wiki/Home.md) for product orientation. 
 
 ## Your first city
 
+Choose **Español** under **Tutorial language** in the city menu to read all six First city lessons in Spanish. The rest of the game stays in English; the tutorial uses the tool names printed on the toolbar. You can switch back without restarting your city.
+
 Choose **Start tutorial** to explore the starter roads with time paused. Each lesson can select the tool for you. Click the map to inspect a site, zone homes, then place a power plant and water works on separate empty sites beside connected roads. Accepted actions advance the guide. Use **Back** or **Next** to review or skip a step. Start the clock at **1x** when ready.
 
 Choose **Play starter city** to explore on your own. **Menu** pauses play and lets you restart the tutorial in your current city. Changes made in the tutorial are real. **Save** replaces the previous local save, and **Load saved city** restores it in place of unsaved work.
 
 Inspect an occupied private building to review its property assessment. Worn buildings can qualify for a one-bill reduction. See [Property assessment appeals](docs/REA04_ASSESSMENT_APPEALS.md).
+
+In **Budget → Sewage charges**, choose **Reclaim for plant tanks** to store part of the treated wastewater for the next delivery. Inspect a water plant to see how much it recovered. See [Water reuse](docs/UTL05_WATER_REUSE.md).
 
 Before opening an older city, go to **Menu → Saved cities → Back up stored quicksave** to keep the original file. See [Saves as files](docs/GAM01_SAVE_FILES.md).
 
@@ -43,6 +47,10 @@ Inspect an operating shop, warehouse or factory to see its input stock outlook. 
 Open **Economy** for an **Economy advisor** briefing above the detailed figures. It highlights up to three current priorities, explains the evidence, suggests a next step, and tells you what outcome to watch. It distinguishes first businesses, supply shortages, struggling firms, missing skills and commuting limits. [Economy guidance](docs/UX07_ECONOMY_ADVISOR.md) explains its scope and update timing.
 
 In **Inspect**, select a vacant zoned parcel and open **Subdivision survey**. It compares two centerline cuts against the district’s lot area and current street frontage requirements. It shows the proposed cut and both lots without changing the city.
+
+### Closing an empty landfill
+
+Inspect the site and look for **Decommission empty landfill**. If the other landfills cannot take over, the inspector compares their combined usable capacity with what this site provides. Check for room, working trucks and a road route there and back. Use **Waste depot** under **Services** for replacement capacity. The legacy **Landfill** tool provides utility capacity only. A site with waste or outstanding service obligations must stay open.
 
 ## Geological materials and watersheds
 
@@ -132,7 +140,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Municipal finance: **bonds** — the city borrows for 2, 5 or 10 years at a rate that follows its finances, and pays back each month or early. See [Municipal bonds](docs/GOV02_BONDS.md).
 - Municipal finance: **lower rates for old bonds** — a city that lenders trust more can lower the rate of a bond for a fee. See [Lower rates for old bonds](docs/GOV02_REFINANCING.md).
 - Municipal finance: **cities without money** — a city that cannot pay its bills for months gets help from the region, which then sets the lowest taxes, or refuses to pay its bonds. See [Cities without money](docs/GOV06_RESCUE.md).
-- Regional money: **grants** — the region offers money for what the city lacks. Half comes at once and half when it is done, or the city pays the first half back. See [Grants](docs/GOV03_GRANTS.md).
+- Regional money: **grants** — the region offers money for what the city lacks, or the mayor can apply for a specific project. Half comes at once and half when it is done, or the city pays the first half back. See [Grants](docs/GOV03_GRANTS.md).
 - Public space: **first parks** — pocket parks, playgrounds and sports courts with upkeep, a walking distance and limited room, which make homes nearby worth more. See [Parks](docs/PUB01_PARKS.md).
 - Tourism: **first hotels** — visitors drive in from outside the city if there is enough to see and streets and utilities work, stay in hotels, spend money in shops and pay a room tax that players set. See [Hotels and visitors](docs/TOU01_HOTELS.md).
 - Events: **festivals** — hold a festival in a park for a date and a ticket price that you choose. Residents and guests of hotels travel there and buy tickets, and hotels fill up before it. See [Festivals in parks](docs/TOU03_FESTIVALS.md).
@@ -226,6 +234,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Housing: **rent limit** — choose how much private owners may raise rents in a year. They repair and build less for it. See [Limits on rents](docs/SOC05_RENT_LIMIT.md).
 - Housing: **minimum wage** — make firms pay people with low incomes more. Fewer are poor, but weak firms close sooner. See [Minimum wages](docs/SOC01_MINIMUM_WAGE.md).
 - Buildings: **heritage** — protect old buildings from being replaced. The city pays for a part of their repairs. See [Heritage](docs/LAW04_HERITAGE.md).
+- Buildings: **construction openings**. See which sites open next, how many residents and jobs they can hold and whether their loan has a different milestone. Open City → Inspections → Inspect construction openings. See [Construction openings](docs/BLD05_CONSTRUCTION_OPENINGS.md).
 - Law: **inspections** — inspectors look at private buildings and make owners repair those that are run down, or pay a fine. See [Inspections of buildings](docs/LAW04_INSPECTIONS.md).
 - Housing: **evictions** — see who is behind with the rent, and choose when owners can evict them. See [Rent arrears and evictions](docs/REA02_EVICTIONS.md).
 - People: **social mobility** — work, good schools and a college let households rise to higher incomes; missing work and debts let them fall. See [Social mobility](docs/SOC04_MOBILITY.md).

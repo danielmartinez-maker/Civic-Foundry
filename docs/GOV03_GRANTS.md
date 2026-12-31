@@ -13,6 +13,8 @@ The region helps cities that lack something. Every 300 ticks, half a year, it lo
 
 **What the mayor does.** Accepting pays half of the amount at once. The city then has 600 ticks, a year, up to the end of the month. At the end of each month the region looks. As soon as the city has reached the target, it pays the other half. The money is the city's to spend as it likes.
 
+**Applying.** Between scheduled offers the mayor can choose employment, services, healthcare or parks in City → Grants and apply for that project. The normal thresholds still apply: at least 100 residents, and a shortfall of at least five percentage points in the named measure. An open offer, active project or unpaid debt blocks a new application. Wait at least 300 ticks after the last project ended before applying again. A successful application opens terms through the end of the following month; no cash is booked until acceptance. The award, negotiation, settlement and repayment rules are the same as for an unsolicited offer.
+
 **Another offer.** The mayor can ask once for [more money or more time](POL07_BARGAINING.md).
 
 **If it is not done in time.** The city pays the first half back at once. If it has too little cash, it pays what it has, and the rest at the end of each month as it can. Until that is paid, the region offers nothing new. There is no interest.
@@ -23,4 +25,4 @@ The region helps cities that lack something. Every 300 ticks, half a year, it lo
 
 **Saves.** An optional field, without a new format. See [the save format](SAVE_FORMAT.md#grants).
 
-**Not there yet.** The mayor cannot apply for grants or choose the project. A city has one grant at a time. There are no grants for homes, transit, schools or roads, no regular transfers from the region, and no other governments to deal with.
+**Not there yet.** A city has one grant at a time. There are no grants for homes, transit, schools or roads, no regular transfers from the region, and no other governments to deal with.

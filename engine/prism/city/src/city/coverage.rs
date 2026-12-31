@@ -2,6 +2,7 @@
 
 use super::City;
 use crate::coverage::{access, schooling};
+use crate::ecs::Workers;
 use prism_domain::compat::city_save::SavedCallStatus;
 
 use crate::services::{DEPARTMENTS, Department, FleetRefusal, ServiceKind};
@@ -70,6 +71,7 @@ fn twice_the_need_is_served_worse_and_never_better() {
         let busy = vec![0.0; city.services.list().len()];
         let schools = vec![0.0; sites.len()];
         access(
+            &Workers::default(),
             city.streets(),
             &city.services,
             &sites,
@@ -270,7 +272,15 @@ fn older_children_go_to_high_schools_as_far_as_there_are_seats() {
     });
     let wants: Vec<_> = homes.collect();
     let kind = ServiceKind::HighSchool;
-    let many = schooling(city.streets(), &city.services, kind, &sites, &wants, 1.0);
+    let many = schooling(
+        &Workers::default(),
+        city.streets(),
+        &city.services,
+        kind,
+        &sites,
+        &wants,
+        1.0,
+    );
     assert!(many.report.enrolled <= many.report.effective_seats);
     assert!(many.report.without_seat > 0.0);
     let left_out = many.access.iter().zip(&wants);

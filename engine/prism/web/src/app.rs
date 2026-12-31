@@ -202,7 +202,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
         found: [0; 6],
         raster: None,
         imports: 0,
-        guide: Guide::default(),
+        guide: Guide::kept(),
         has_opened_taxes: false,
     };
     let app = Rc::new(RefCell::new(app));

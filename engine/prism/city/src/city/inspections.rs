@@ -69,7 +69,7 @@ impl City {
         self.inspections.keep(|id| checked.contains_key(id));
         for id in self.inspections.due(tick) {
             let at = checked[&id];
-            let building = &mut self.buildings.standing_mut()[at];
+            let building = self.buildings.edit(at);
             if building.lifecycle.condition >= least {
                 self.inspections.close(&id, false);
             } else if earning[at] >= ENOUGH {
@@ -113,7 +113,7 @@ mod tests {
         let mut city = City::living().ok().unwrap();
         city.treasury.credit(1e6, "Test".to_owned());
         city.settle_buildings();
-        for building in city.buildings.standing_mut() {
+        for building in city.buildings.edit_all() {
             let lifecycle = &mut building.lifecycle;
             lifecycle.condition = condition;
             lifecycle.structural_condition = condition;

@@ -65,9 +65,17 @@ For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlo
 
 `cargo test -p prism-city --lib sewage_charges` checks the price limits, who pays for collected sewage, monthly settlement, firm costs, save round trips and refused saves. `cargo test -p prism-game --lib sewage` checks the Budget text and the Inspector bill. The play smoke sets a sewage price, steps the city and reloads it.
 
+## Desktop failure reports
+
 Run `node --test tests/build_script.test.mjs` for desktop failure reports. The Electron stand-in checks the exact preview and copied text, unknown reasons, cancellation, clipboard exceptions and silent smoke exits. On Windows, check Escape with existing clipboard text and compare a copied report with the preview.
 
+## Landfill closure guidance
+
+From `engine/prism`, run `cargo test -p prism-game --lib landfill_guidance`. Check a lone site, disconnected roads, restored access, worn equipment and equal capacity. The button must agree with the city's decision. Inspecting a site and trying a refused closure must leave the same save bytes, and reloading must give the same advice.
+
 ## Browser smokes
+
+Run `python tests/smoke/rust_tutorial_language_smoke.py` against the packaged game. It exercises the six Spanish lessons, working zoning shortcut, backward and forward navigation, English fallback and reload at two viewport sizes.
 
 The smokes play in Chromium: they press the buttons, use the tools, and compare saves and
 pictures. Run `npm run build` before them. A smoke that fails leaves pictures in `test-artifacts/`.
@@ -93,3 +101,5 @@ Freight receiving windows (LOG-03): the freight-window tests exercise the interv
 ## Street directory
 
 Run `cargo test -p prism-game street_directory` in `engine/prism`. Tests cover disconnected runs, map edges, isolated road cells, stable axis names, exact cross-street navigation, the Inspector and unchanged saves after search/reload.
+
+GOV-03 grant applications: `cargo test -p prism-city applications_` checks the award, refusals, settlement and reapplication boundary. `python tests/smoke/rust_grant_application_smoke.py` opens the City panel, applies, accepts and reloads at two viewport sizes.

@@ -2,7 +2,8 @@
 
 use prism_city::city::City;
 use prism_city::grants::{
-    Ask, BargainRefusal, Grant, LEAST_RESIDENTS, Project, Stage, TICKS_PER_OFFER,
+    ApplicationRefusal, Ask, BargainRefusal, Grant, LEAST_RESIDENTS, Project, Stage,
+    TICKS_PER_OFFER,
 };
 
 use super::elections::months;
@@ -73,6 +74,20 @@ pub fn status(city: &City) -> String {
                 left(next)
             )
         }
+    }
+}
+
+pub fn application_refusal(refusal: ApplicationRefusal) -> &'static str {
+    match refusal {
+        ApplicationRefusal::ExistingBusiness => "An offer, project or repayment is already open.",
+        ApplicationRefusal::TooSmall => "A city needs at least 100 residents to apply.",
+        ApplicationRefusal::RecentlySettled => {
+            "Wait six months after the last grant ended to apply again."
+        }
+        ApplicationRefusal::NoShortfall => {
+            "This project is less than five percentage points below the regional standard."
+        }
+        ApplicationRefusal::NoFutureDeadline => "There is no later review date available.",
     }
 }
 

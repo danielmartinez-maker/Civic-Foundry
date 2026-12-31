@@ -93,7 +93,7 @@ impl City {
         if known.is_empty() {
             return losses;
         }
-        for building in self.buildings.standing() {
+        for building in self.buildings.standing().iter() {
             let Some(damage) = known.get(&building.id) else {
                 continue;
             };
@@ -157,7 +157,7 @@ impl City {
             .collect();
         waiting.sort_unstable();
         for (_, at) in waiting.into_iter().take(CREWS) {
-            let building = &mut self.buildings.standing_mut()[at];
+            let building = self.buildings.edit(at);
             let floor = building.gross_floor_area_m2;
             let work = self
                 .reconstruction
@@ -296,7 +296,7 @@ mod tests {
             }
             let before = city.reconstruction().damage().clone();
             // There is no work on what is as new.
-            for building in city.buildings.standing_mut() {
+            for building in city.buildings.edit_all() {
                 building.lifecycle = crate::wear::soak(&building.lifecycle, 1.0, 1.0);
             }
             city.plan_reconstruction(Some(first), false);

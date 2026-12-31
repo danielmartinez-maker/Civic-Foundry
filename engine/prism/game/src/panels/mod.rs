@@ -13,6 +13,7 @@ pub mod casualties;
 pub mod chronicle;
 pub mod climate;
 pub mod clusters;
+pub mod commissioning;
 pub mod community;
 pub mod counselors;
 pub mod credit_history;

@@ -15,6 +15,7 @@ use prism_domain::compat::city_save::{
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 
 use crate::congestion::Congestion;
+use crate::ecs::Lookup;
 use crate::network::{Network, Turn, TurnCells};
 use crate::roads::RoadKind;
 use crate::signals::{Control, InvalidTiming, Light, SignalTiming};
@@ -154,7 +155,7 @@ pub struct Junctions {
     /// saved.
     room_left: Vec<f64>,
     /// How many travelers a turn may still let through.
-    credits: HashMap<TurnCells, f64>,
+    credits: Lookup<TurnCells, f64>,
     last_steps: HashMap<usize, u64>,
     /// Everyone in `queues` and `released`, with their turn.
     vehicles: HashMap<String, TurnCells>,
@@ -678,7 +679,7 @@ impl Junctions {
 
     fn add_credit(&mut self, turn: TurnCells, per_tick: f64, elapsed: f64) {
         let most = f64::max(1.0, per_tick * MOST_CREDIT_TICKS);
-        let credit = self.credits.entry(turn).or_default();
+        let credit = self.credits.get_or_default(turn);
         *credit = most.min(*credit + per_tick * elapsed);
     }
 
@@ -700,7 +701,7 @@ impl Junctions {
         let Some(queue) = self.queues.get_mut(&turn) else {
             return;
         };
-        let credit = self.credits.entry(turn).or_default();
+        let credit = self.credits.get_or_default(turn);
         let mut gone = 0;
         while gone < queue.len() && *credit > TOLERANCE {
             let first = &mut queue[gone];

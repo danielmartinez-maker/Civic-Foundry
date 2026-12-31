@@ -16,7 +16,7 @@ A tick of a large city takes longer than a frame, and one at the end of a month 
 - The build has two modules: `dist/game/` as before, and `dist/game/threads/`. `web/start.js` takes the second where memory can be shared, and the first one otherwise or if the second does not start.
 - Browsers share memory only on pages with two headers, `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. `npm run dev` sends them with `scripts/serve.mjs`. The Windows app opens its page from a file, where headers do not exist, so it has the Chromium switch `SharedArrayBuffer`. A scheme of its own would also work, but cities are kept under the address of the page and players would lose them.
 - The module with threads has a small allocator of its own, `web/src/memory.rs`. The one of the standard library lets in one thread at a time, and ticks and pictures both ask for many small pieces. Now each thread keeps free pieces and changes them in batches.
-- `unsafe` code for threads is only in these two files.
+- `unsafe` code for threads is only in these two files, and in `web/src/crew.rs` for those who help the thread.
 
 ## Consequences
 
@@ -27,4 +27,4 @@ A tick of a large city takes longer than a frame, and one at the end of a month 
 - Browsers refuse shared memory in some calls, such as `copyToChannel` for sound. Such data must be copied to memory of its own first.
 - If the thread fails, the game pauses with a message. The city can be saved and played on, on the page.
 - The page must not end a thread that is playing a tick. If it had a lock on the memory, the page would wait forever.
-- One tick still runs on one thread. Its own length only holds up the city now, not the picture.
+- The length of a tick only holds up the city now, not the picture. Since [ADR 0010](0010-entity-component-system.md), other Web Workers do parts of a tick, see `web/src/crew.rs`. They start with the same script and wait in the shared memory. If one fails, that tick fails like any other. When the page lets the thread go, they end by themselves, for the same reason that it must not end a thread that is playing.

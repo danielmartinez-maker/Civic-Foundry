@@ -145,7 +145,7 @@ impl Emergencies {
     ) -> String {
         let severity = severity.clamp(0.0, 1.0);
         let call = calls.add(call_kind(kind), building, tick, severity, crash.clone());
-        self.records.add(|name| Emergency {
+        let emergency = self.records.add(|name| Emergency {
             name,
             kind,
             building,
@@ -158,10 +158,11 @@ impl Emergencies {
             },
             damage: 0.0,
             is_over: false,
-            call,
+            call: call.text(),
             has_spread: false,
             crash,
-        })
+        });
+        emergency.text()
     }
 
     /// Whether something of a kind goes on at a building.

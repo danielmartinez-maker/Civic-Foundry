@@ -69,6 +69,7 @@ pub struct Event {
 }
 
 /// Ways to a call and back, as cells. Both are empty if it is at the door.
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Trip {
     pub home: usize,
     pub destination: usize,
