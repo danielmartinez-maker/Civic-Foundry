@@ -48,6 +48,11 @@ impl City {
         self.schooling().enrolled * BUSES_COST
     }
 
+    /// Fund catch-up lessons for pupils with seats from the next school round.
+    pub(super) fn do_offer_catch_up(&mut self, offered: bool) {
+        self.school_attendance.offer_catch_up(offered);
+    }
+
     /// The end of a month.
     pub(super) fn follow_attendance(&mut self, stress: &BTreeMap<usize, Stress>) {
         let homes = self.homes_of_pupils(stress);
@@ -146,6 +151,43 @@ mod tests {
         city.follow_attendance(&city.stress().1);
         let more = city.school_attendance().owed() - owed;
         assert!((more - city.school_buses_cost()).abs() < 1e-9 && more > 0.0);
+    }
+
+    #[test]
+    fn catch_up_changes_graduation_not_attendance_and_survives_reload() {
+        let mut city = town(100);
+        let mut control = city.clone();
+        city.offer_catch_up(true);
+        // Editing the switch cannot award learning or debit the city.
+        assert_eq!(city.graduates(), control.graduates());
+        let stress = city.stress().1;
+        city.follow_attendance(&stress);
+        control.follow_attendance(&stress);
+        assert_eq!(
+            city.school_attendance().present(),
+            control.school_attendance().present()
+        );
+        assert!(city.graduates() > control.graduates());
+        assert!(city.school_attendance().owed() > control.school_attendance().owed());
+        let learned = city.graduates();
+        city.offer_catch_up(false);
+        assert_eq!(city.graduates(), learned);
+        let bytes = serde_json::to_vec(&city.saved()).unwrap();
+        let mut restored = City::load(&bytes).ok().unwrap();
+        assert_eq!(restored.graduates(), learned);
+        pass(&mut city, 51);
+        pass(&mut restored, 51);
+        assert_eq!(
+            serde_json::to_vec(&city.saved()).unwrap(),
+            serde_json::to_vec(&restored.saved()).unwrap()
+        );
+        assert_eq!(city.school_attendance().recovered(), 0.0);
+        let mut invalid = serde_json::from_slice::<serde_json::Value>(&bytes).unwrap();
+        invalid["attendance"]["recovered"] = 0.26.into();
+        assert_eq!(
+            City::load(&serde_json::to_vec(&invalid).unwrap()).err(),
+            Some(CityError::Attendance)
+        );
     }
 
     #[test]

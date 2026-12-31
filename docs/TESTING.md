@@ -89,3 +89,5 @@ The POL-07 charter tests run with `cargo test -p prism-city charter_` and `cargo
 **Construction change orders (BLD-04).** From `engine/prism/`, run `cargo test -p prism-city reconstruction`. After building, run `python tests/smoke/rust_site_change_order_smoke.py` from the repository root for keyboard approval, withdrawal, and save reload in the real Inspector at two viewport sizes.
 
 Freight receiving windows (LOG-03): the freight-window tests exercise the interval boundary, closed-door waiting without settlement, retained cargo and fleet capacity, cancellation, a reload while waiting, unrestricted legacy saves, invalid policies and unaffected exports. After building, run `python tests/smoke/rust_receiving_windows_smoke.py` for the Economy control and save/reopen at two viewport sizes.
+
+School catch-up lessons: `cargo test -p prism-city catch_up` checks earned lessons, charges, closures, save refusal and continuation. Run `python3 tests/smoke/rust_school_catch_up_smoke.py` on the packaged game to exercise the City control, persistence and stop/restart behavior at two sizes.

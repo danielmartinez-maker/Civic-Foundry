@@ -13,8 +13,18 @@ pub struct SavedAttendance {
     /// Whether the city runs school buses.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub buses: bool,
+    /// Whether the city offers catch-up lessons.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub catch_up: bool,
+    /// Share of a month of lessons actually recovered per enrolled pupil.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub recovered: f64,
     /// The share of the pupils who were at school on a usual day of the last month.
     pub present: f64,
     /// What meals and buses cost since the treasury last paid.
     pub owed: f64,
+}
+
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
 }

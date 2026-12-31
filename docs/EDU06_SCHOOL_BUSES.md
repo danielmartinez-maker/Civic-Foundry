@@ -18,4 +18,4 @@ Buses do not bring more seats. They do not help pupils whose home has no way to 
 
 **Saves.** The optional `buses` in [`attendance`](SAVE_FORMAT.md#attendance).
 
-**Not there yet.** Buses on the map, buses for single schools, and help for pupils who learn slowly. The numbers are first guesses.
+**Not there yet.** Buses on the map and buses for single schools. [Catch-up lessons](EDU06_CATCH_UP.md) are separate. The numbers are first guesses.
