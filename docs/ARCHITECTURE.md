@@ -128,6 +128,8 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Family doctors, counselors | `FamilyDoctors`, `Counselors` | [Doctors](HLT01_FAMILY_DOCTORS.md), [counselors](HLT05_COUNSELORS.md) |
 | Prison, and work and training instead | `Justice` in `city/src/justice.rs` | [Justice](LAW05_JUSTICE.md) |
 
+The landfill inspector and the close command share the assessment in `city/src/service_reports.rs`. Waste, trucks away from home and service references take precedence. Each other operating landfill with room, a truck and a round trip contributes its effective capacity once, even when several roads serve it. The sum must be positive and cover the closing site within the existing tolerance. The inspector reads the assessment on demand. No tick or save field changes.
+
 ### Power, water and air
 
 | What | Owner | More |
