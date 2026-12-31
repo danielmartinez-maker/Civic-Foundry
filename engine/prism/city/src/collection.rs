@@ -7,6 +7,7 @@ use prism_domain::cadastre::id_order::id_key;
 use prism_domain::compat::city_save::{SavedBuildingWaste, SavedCallStatus, SavedCollection};
 
 use crate::calls::{Call, CallKind, Calls};
+use crate::ecs::Lookup;
 use crate::field_services::{InvalidFieldServices, Places};
 use crate::records::Name;
 use crate::service_demand::Site;
@@ -35,10 +36,10 @@ struct BuildingWaste {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Collection {
     /// By cell.
-    buildings: HashMap<usize, BuildingWaste>,
+    buildings: Lookup<usize, BuildingWaste>,
     next_number: u64,
     /// The calls for buildings, by cell.
-    calls: HashMap<usize, Name<Call>>,
+    calls: Lookup<usize, Name<Call>>,
     /// What trucks carry, by call.
     cargo: HashMap<Name<Call>, f64>,
     /// Waste that belongs to no facility.
@@ -58,9 +59,9 @@ impl Collection {
             return Err(InvalidFieldServices);
         }
         let mut collection = Self {
-            buildings: HashMap::new(),
+            buildings: Lookup::default(),
             next_number: 0,
-            calls: HashMap::new(),
+            calls: Lookup::default(),
             cargo: HashMap::new(),
             queue: saved.processing_queue,
             processed: saved.processed_total,
@@ -152,7 +153,7 @@ impl Collection {
                 self.add(site.cell, waste);
             }
         }
-        if self.buildings.len() > sites.len() {
+        if self.buildings.count() > sites.len() {
             let used: BTreeSet<_> = sites.iter().map(|site| site.cell).collect();
             self.buildings.retain(|cell, _| used.contains(cell));
             self.calls.retain(|cell, _| used.contains(cell));

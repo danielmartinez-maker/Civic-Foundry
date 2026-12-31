@@ -120,13 +120,25 @@
 
 **Result:** saves are the same, byte for byte. The maps of earthquakes and of the condition of buildings stopped the page for 1.6 seconds each time they were drawn, with 40,000 people. Now it is 29 ms and 6 ms, and it grows with the city and not with its square. Ticks with their copies are 2% faster with 40,000 people and 1 to 5% with 10,000.
 
+## Phase 5 — KRN-14: Vehicles, trips, trucks and calls
+
+- [x] Measured what a tick pays for its copy, part by part, with cold caches: 11.5 ms to copy and 5.8 ms to drop the old city, with 40,000 people.
+- [x] `Lookup`: a map in small parts that copies share. Cars that park (27,000), waste of buildings, orders, credits of turns and names of calls are in one.
+- [x] Places to park (19,000) are shared, and only how many are taken is copied.
+- [x] `Shared`: state that stays the same in most ticks. 24 parts of the city are.
+- [x] The way and trip of a car are shared, and only where it is changes.
+- [x] A test checks that a tick does not copy what it does not change.
+
+**What became different:** vehicles, trips and calls have no `table!`. Rules go through them in the order of names that saves have, and only what is copied cost time. So what stays the same on a trip is shared instead. `table!` waits for a new kind of entity in KRN-16, or goes.
+
+**Result:** saves are the same, byte for byte. A copy that nothing changed in takes 0.6 ms with 40,000 people, where it took 5 to 8. In ticks it takes 2 to 3 ms, where it took 11 to 12, and dropping the old city 2 to 3 ms and not 5. Ticks with their copies are 9% faster with 40,000 people and 14% with 10,000. Most systems are 3 to 5% slower than before, probably because the copy used to bring the city into the caches of the processor before they ran.
+
 ## Later phases
 
 Each gets its tasks in this document when it is claimed, from what the phase before found out.
 
 | Phase | What moves | Done when |
 | --- | --- | --- |
-| 5, KRN-14 | Vehicles, trips, trucks and calls | A copy with 40,000 people takes under 3 ms |
 | 6, KRN-15 | Workers: blocks of a system, then systems side by side | Same saves with 1, 2, 4 and 8 workers, and in the browser; ends of months faster with 4 |
 | 7, KRN-16 | One declaration for a system: time, access, saving, what must hold. Guide and skill for new systems | An existing system is declared in one file, and the skill says how |
 

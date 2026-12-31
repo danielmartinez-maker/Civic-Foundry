@@ -2,7 +2,7 @@
 //! history afterwards, in blocks that copies of a city share.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -10,7 +10,7 @@ use std::sync::Arc;
 use prism_domain::cadastre::id_order::{compare_ids, id_key};
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 
-use crate::ecs::Column;
+use crate::ecs::{Column, Lookup};
 
 pub(crate) trait Record {
     /// Before the number in every name.
@@ -121,7 +121,7 @@ pub(crate) struct Records<T> {
     entries: Column<Option<T>>,
     /// Entries without a record.
     free: Vec<u32>,
-    by_name: HashMap<Name<T>, u32>,
+    by_name: Lookup<Name<T>, u32>,
     open: BTreeMap<Name<T>, u32>,
     next_number: u64,
 }
@@ -137,7 +137,7 @@ impl<T: Record + Clone> Records<T> {
         let mut records = Self {
             entries: Column::default(),
             free: Vec::new(),
-            by_name: HashMap::new(),
+            by_name: Lookup::default(),
             open: BTreeMap::new(),
             next_number,
         };
@@ -250,7 +250,7 @@ impl<T: Record + Clone + PartialEq> PartialEq for Records<T> {
     fn eq(&self, other: &Self) -> bool {
         let mut names = self.by_name.keys();
         self.next_number == other.next_number
-            && self.by_name.len() == other.by_name.len()
+            && self.by_name.count() == other.by_name.count()
             && names.all(|name| self.named(name) == other.named(name))
             && self.open.keys().eq(other.open.keys())
     }

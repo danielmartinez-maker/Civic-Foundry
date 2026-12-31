@@ -48,7 +48,7 @@ impl City {
     pub(super) fn recall_prices(&mut self, market: Market) {
         let person_accessibility = self.person_accessibility();
         self.outlook.prices = self.land_prices(person_accessibility);
-        self.market = market;
+        self.market = market.into();
         self.residents.recount(&self.households, &self.market);
         self.review_homes(person_accessibility);
     }

@@ -1,6 +1,6 @@
 //! Who wants which goods, and what they cost at the door.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 
 use prism_domain::economy::{Commodity, OrderStatus, PartnerKind, SavedOrder, SavedOrders};
 use prism_domain::js_math::MAX_SAFE_INTEGER;
@@ -10,6 +10,7 @@ use serde::Serialize;
 use crate::economy::firms::Firm;
 use crate::economy::names::{FirmNumber, OrderNumber, Partner, Place, ShipmentNumber};
 use crate::economy::stocks::Goods;
+use crate::ecs::Lookup;
 
 const HANDLING_PER_UNIT: f64 = 0.4;
 const IMPORT_MULTIPLIER: f64 = 1.15;
@@ -52,7 +53,7 @@ pub struct InvalidOrders;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Orders {
-    all: BTreeMap<OrderNumber, Order>,
+    all: Lookup<OrderNumber, Order>,
     active: BTreeSet<OrderNumber>,
     next: u64,
 }
@@ -64,7 +65,7 @@ impl Orders {
             return Err(InvalidOrders);
         }
         let mut orders = Self {
-            all: BTreeMap::new(),
+            all: Lookup::default(),
             active: BTreeSet::new(),
             next,
         };
@@ -82,12 +83,15 @@ impl Orders {
     }
 
     pub fn saved(&self) -> SavedOrders {
+        let mut orders: Vec<_> = self.all.values().collect();
+        orders.sort_unstable_by_key(|it| it.number);
         SavedOrders {
-            orders: self.all.values().map(save_order).collect(),
+            orders: orders.into_iter().map(save_order).collect(),
             next_order_id: self.next,
         }
     }
 
+    /// In no order that means anything.
     pub fn all(&self) -> impl Iterator<Item = &Order> {
         self.all.values()
     }
@@ -98,7 +102,8 @@ impl Orders {
 
     /// Those that wait or are on their way, in the order of their names.
     pub fn active(&self) -> impl Iterator<Item = &Order> {
-        self.active.iter().map(|number| &self.all[number])
+        let active = self.active.iter();
+        active.filter_map(|number| self.all.get(number))
     }
 
     pub fn waiting(&self) -> impl Iterator<Item = &Order> {
@@ -369,7 +374,7 @@ mod tests {
     #[test]
     fn low_stock_and_long_ways_cost_more() {
         let mut orders = Orders {
-            all: BTreeMap::new(),
+            all: Lookup::default(),
             active: BTreeSet::new(),
             next: 9,
         };

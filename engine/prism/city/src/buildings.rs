@@ -54,21 +54,21 @@ pub struct InvalidBuilding;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Buildings {
     /// By map cell.
-    on_lots: BTreeMap<usize, LotBuilding>,
+    on_lots: Arc<BTreeMap<usize, LotBuilding>>,
     /// Only approved, uncollected assessment corrections, keyed by the same lot.
     /// Removed with the building so a replacement cannot inherit the decision.
     assessments: BTreeMap<usize, u8>,
     /// The one identity authority (KRN-05): slot -> map cell. A demolished
     /// building's ID is freed here and never resolves again; rebuilding on
     /// the same lot mints a new generation. The cell map below is an index.
-    identity: Store<BuildingKind, usize>,
+    identity: Arc<Store<BuildingKind, usize>>,
     /// Index from map cell to identity, kept in step with `identity`.
-    id_at_cell: BTreeMap<usize, BuildingId>,
+    id_at_cell: Arc<BTreeMap<usize, BuildingId>>,
     /// In order of their identifiers.
     standing: Column<Building>,
     /// Which building each of `standing` is. `None` until a city that was opened has
     /// found out.
-    standing_ids: Vec<Option<BuildingId>>,
+    standing_ids: Arc<Vec<Option<BuildingId>>>,
     /// Names of what stood before and is gone.
     gone: Vec<String>,
     /// Whether a building on a lot changed since `settle`.
@@ -156,11 +156,11 @@ impl Buildings {
         }
         standing.sort_by_cached_key(|building| id_key(&building.id));
         Ok(Self {
-            on_lots,
+            on_lots: Arc::new(on_lots),
             assessments,
-            identity,
-            id_at_cell,
-            standing_ids: vec![None; standing.len()],
+            identity: identity.into(),
+            id_at_cell: id_at_cell.into(),
+            standing_ids: vec![None; standing.len()].into(),
             standing: standing.into_iter().collect(),
             gone: Vec::new(),
             is_unsettled: true,
@@ -265,14 +265,15 @@ impl Buildings {
         settled.settle(parcels, plots, map_width)?;
         let named = settled.standing.iter();
         let named = named.map(|it| (it.id.as_str(), it.year_built));
-        let ids: HashMap<_, _> = named.zip(settled.standing_ids).collect();
+        let ids: HashMap<_, _> = named.zip(settled.standing_ids.iter().copied()).collect();
         let standing = self.standing.iter();
         self.standing_ids = standing
             .map(|it| {
                 let id = ids.get(&(it.id.as_str(), it.year_built));
                 id.copied().flatten()
             })
-            .collect();
+            .collect::<Vec<_>>()
+            .into();
         self.positions = Positions::default();
         Ok(())
     }
@@ -333,10 +334,10 @@ impl Buildings {
         self.is_unsettled = true;
         // What stands stays where it is until `settle`.
         self.positions.of_cells = OnceLock::new();
-        if let Some(id) = self.id_at_cell.remove(&cell) {
-            self.identity.remove(id);
+        if let Some(id) = Arc::make_mut(&mut self.id_at_cell).remove(&cell) {
+            Arc::make_mut(&mut self.identity).remove(id);
         }
-        self.on_lots.remove(&cell)
+        Arc::make_mut(&mut self.on_lots).remove(&cell)
     }
 
     /// The kernel identity of the building on a lot, if any.
@@ -372,21 +373,27 @@ impl Buildings {
         self.positions.of_cells = OnceLock::new();
         // Replacing a building demolishes the old identity first, so the
         // new building can never inherit a stale reference.
-        if let Some(old) = self.id_at_cell.remove(&cell) {
-            self.identity.remove(old);
+        let (ids, identity) = (&mut self.id_at_cell, &mut self.identity);
+        let (ids, identity) = (Arc::make_mut(ids), Arc::make_mut(identity));
+        if let Some(old) = ids.remove(&cell) {
+            identity.remove(old);
         }
-        self.id_at_cell.insert(cell, self.identity.insert(cell));
-        self.on_lots.insert(cell, building)
+        ids.insert(cell, identity.insert(cell));
+        Arc::make_mut(&mut self.on_lots).insert(cell, building)
     }
 
     /// Opens buildings that are finished.
     pub fn open(&mut self, tick: u64) {
-        for building in self.on_lots.values_mut() {
-            let is_built = building.status == LotBuildingStatus::Construction;
-            if is_built && tick >= building.completion_tick {
-                building.status = LotBuildingStatus::Occupied;
-                self.is_unsettled = true;
-            }
+        let is_built = |it: &LotBuilding| {
+            it.status == LotBuildingStatus::Construction && tick >= it.completion_tick
+        };
+        if !self.on_lots.values().any(is_built) {
+            return;
+        }
+        self.is_unsettled = true;
+        let on_lots = Arc::make_mut(&mut self.on_lots).values_mut();
+        for building in on_lots.filter(|it| is_built(it)) {
+            building.status = LotBuildingStatus::Occupied;
         }
     }
 
@@ -420,7 +427,8 @@ impl Buildings {
         let mut names = HashSet::new();
         // Those of a city that was just opened.
         let mut unknown = HashMap::new();
-        for (position, (building, id)) in self.standing.iter().zip(&self.standing_ids).enumerate() {
+        for (position, (building, id)) in self.standing.iter().zip(&*self.standing_ids).enumerate()
+        {
             if let Some(id) = known(id) {
                 by_id.insert(id, position);
                 names.insert(building.id.as_str());
@@ -461,7 +469,7 @@ impl Buildings {
                 known = match named.filter(|&at| before[at].is_some_and(|it| same(&it))) {
                     Some(position) => Some(position),
                     None => {
-                        let free = before.iter().zip(&self.standing_ids);
+                        let free = before.iter().zip(&*self.standing_ids);
                         let free = free.map(|(it, id)| it.filter(|it| id.is_none() && same(it)));
                         let free: Vec<_> = free.collect();
                         find_alike(&free, parcel, building.definition, cell, map_width)?
@@ -491,7 +499,7 @@ impl Buildings {
         let gone: Vec<_> = gone.collect();
         self.gone.extend(gone);
         self.standing = standing.into_iter().collect();
-        self.standing_ids = ids;
+        self.standing_ids = ids.into();
         self.positions = Positions::default();
         self.is_unsettled = false;
         Ok(())

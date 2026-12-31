@@ -53,7 +53,7 @@ impl City {
     }
 
     fn trading_owners(&self) -> impl Iterator<Item = &str> {
-        let Property { land, ledger, .. } = &self.property;
+        let Property { land, ledger, .. } = &*self.property;
         let deals = ledger.pending(land.deals()).iter();
         let traders = deals.flat_map(|deal| [deal.buyer_id.as_str(), deal.seller_id.as_str()]);
         land.owners().chain(traders)
@@ -201,7 +201,7 @@ impl City {
             construction,
             permits,
             ..
-        } = property;
+        } = &mut **property;
         let tick = tick as i64;
         ledger.post_deals(land.deals());
         let awards = developers.awards();
