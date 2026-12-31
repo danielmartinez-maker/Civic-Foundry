@@ -73,6 +73,50 @@ pub(crate) fn at(cells: &[Option<RoadKind>], width: usize, cell: usize) -> Optio
     })
 }
 
+/// Explicit paired names have stronger semantics than a bag-of-words search.
+pub(crate) enum Pair {
+    Fuzzy,
+    Absent,
+    Found { title: String, cell: usize },
+}
+
+pub(crate) fn pair(cells: &[Option<RoadKind>], width: usize, query: &str) -> Pair {
+    let folded = query.to_ascii_lowercase();
+    let Some((left, right)) = ["&", " at ", " and "]
+        .iter()
+        .find_map(|s| folded.split_once(s))
+    else {
+        return Pair::Fuzzy;
+    };
+    let norm = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (left, right) = (norm(left), norm(right));
+    let has = |s: &str, k: &str| s.split_whitespace().any(|word| word == k);
+    let (street, avenue) = if has(&left, "street") && has(&right, "avenue") {
+        (left, right)
+    } else if has(&right, "street") && has(&left, "avenue") {
+        (right, left)
+    } else {
+        return Pair::Fuzzy;
+    };
+    if width == 0 {
+        return Pair::Absent;
+    }
+    let x = (0..width.min(cells.len())).find(|&i| axis_name(i, true).eq_ignore_ascii_case(&avenue));
+    let y = (0..cells.len().div_ceil(width))
+        .find(|&i| axis_name(i, false).eq_ignore_ascii_case(&street));
+    let (Some(x), Some(y)) = (x, y) else {
+        return Pair::Absent;
+    };
+    let cell = y * width + x;
+    match Neighbors::of(cells, width, cell) {
+        Some(n) if n.horizontal() && n.vertical() => Pair::Found {
+            title: format!("{} & {}", axis_name(y, false), axis_name(x, true)),
+            cell,
+        },
+        _ => Pair::Absent,
+    }
+}
+
 /// One result for each contiguous straight stretch (its midpoint is the target),
 /// and one precise target per meeting of two named streets. Never bridges a gap.
 pub(crate) fn visit(
