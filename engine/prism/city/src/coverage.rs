@@ -372,7 +372,9 @@ pub fn schooling(
         .map(|school| {
             let cost = |way: usize| streets.costs[way];
             let ends = streets.doors(school.cell);
-            streets.network.costs_to(&ends, &starts, cost)
+            streets
+                .network
+                .costs_to(&ends, &starts, f64::INFINITY, cost)
         })
         .collect();
     let travels = Travels::new(schools.len(), sites.len(), |school, site| {
