@@ -34,6 +34,14 @@ pub(super) struct CalmGroups {
     groups: Arc<[usize]>,
 }
 
+/// Those from one home who are in a car.
+#[derive(Default)]
+struct Away<'a> {
+    people: f64,
+    /// By the building where they go.
+    to: HashMap<&'a str, f64>,
+}
+
 impl City {
     /// Moves the clock to a tick, then runs transit, and lets those travel who leave now.
     /// Some of those who drive look for a better way then.
@@ -239,31 +247,32 @@ impl City {
         // Workers leave as whole people, so that no car has a part of somebody in it. How many
         // pupils go to school is a share.
         let width = self.world.terrain().grid.width;
-        let mut on_road: HashMap<&str, HashMap<&str, f64>> = HashMap::new();
+        // By home, how many are away, and where they go.
+        let names = homes.keys();
+        let names = names.map(|&cell| (Address::new(cell, width).building_id(), Away::default()));
+        let mut away: HashMap<String, Away> = names.collect();
         for trip in self.traffic.trips() {
-            let to = on_road.entry(&trip.origin).or_default();
-            *to.entry(&trip.destination).or_default() += trip.weight;
-        }
-        let mut away: HashMap<&str, f64> = HashMap::new();
-        for trip in self.traffic.trips() {
-            *away.entry(&trip.origin).or_default() += trip.weight;
+            if let Some(away) = away.get_mut(&trip.origin) {
+                away.people += trip.weight;
+                *away.to.entry(&trip.destination).or_default() += trip.weight;
+            }
         }
         // How many of each home could still go to work or school.
         let mut there = HashMap::new();
         for home in homes.values_mut() {
             let name = Address::new(home.cell, width).building_id();
-            let away = away.get(name.as_str()).copied().unwrap_or(0.0);
-            home.people = f64::max(0.0, home.people - away);
-            there.insert(home.cell, (on_road.get(name.as_str()), home.people));
+            let away = &away[&name];
+            home.people = f64::max(0.0, home.people - away.people);
+            there.insert(home.cell, (away, home.people));
         }
         // Takes those who go somewhere now, of all who go there.
         let mut take = |home: usize, at: usize, all: f64, are_whole: bool| {
-            let Some((on_road, there)) = there.get_mut(&home) else {
+            let Some((away, there)) = there.get_mut(&home) else {
                 return 0.0;
             };
             let name = Address::new(at, width).building_id();
-            let on_way = on_road.and_then(|to| to.get(name.as_str()));
-            let people = all - on_way.copied().unwrap_or(0.0);
+            let on_way = away.to.get(name.as_str()).copied().unwrap_or(0.0);
+            let people = all - on_way;
             let people = people.min(*there).max(0.0);
             let people = if are_whole { people.round() } else { people };
             *there = f64::max(0.0, *there - people);

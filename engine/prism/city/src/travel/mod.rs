@@ -95,11 +95,45 @@ const MOST_SLOPE: f64 = 18.0;
 const STREETS_WITH_CROSSING: usize = 3;
 
 /// When people cross at a junction, up to but not including the end.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Crossing {
     cell: usize,
     start: u64,
     end: u64,
+}
+
+/// Each only once, in the order in which people planned them.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Crossings {
+    list: Vec<Crossing>,
+    known: HashSet<Crossing>,
+}
+
+impl Crossings {
+    fn add(&mut self, crossing: Crossing) {
+        if self.known.insert(crossing) {
+            self.list.push(crossing);
+        }
+    }
+
+    fn retain(&mut self, is_kept: impl Fn(&Crossing) -> bool) {
+        self.list.retain(|crossing| {
+            let is_kept = is_kept(crossing);
+            if !is_kept {
+                self.known.remove(crossing);
+            }
+            is_kept
+        });
+    }
+}
+
+impl From<Vec<Crossing>> for Crossings {
+    fn from(list: Vec<Crossing>) -> Self {
+        Self {
+            known: list.iter().copied().collect(),
+            list,
+        }
+    }
 }
 
 /// Someone's way on foot or by bicycle, to show on the map.
@@ -164,7 +198,7 @@ pub struct Travel {
     /// What the city has paid and got for transit so far.
     paid: f64,
     earned: f64,
-    crossings: Vec<Crossing>,
+    crossings: Crossings,
     reached: Reached,
     /// Not saved. The last ones, oldest first.
     journeys: VecDeque<StreetJourney>,
@@ -548,7 +582,7 @@ impl Travel {
                 && seen.insert((cell, start, end));
             is_valid.then_some(Crossing { cell, start, end })
         });
-        let crossings: Option<_> = crossings.collect();
+        let crossings: Option<Vec<_>> = crossings.collect();
         let travel = Self {
             random: SeededRandom::new(rng_state),
             next_trip: next_trip_id,
@@ -556,7 +590,7 @@ impl Travel {
             crowding: choices.crowding_penalty_ticks,
             paid: choices.fiscal_operating_cursor,
             earned: choices.fiscal_fare_cursor,
-            crossings: crossings.ok_or(InvalidTravel)?,
+            crossings: crossings.ok_or(InvalidTravel)?.into(),
             reached,
             journeys: VecDeque::new(),
         };
@@ -564,7 +598,7 @@ impl Travel {
     }
 
     pub(crate) fn saved(&self, network: &Network) -> SavedTravel {
-        let crossings = self.crossings.iter().map(|crossing| SavedCrossing {
+        let crossings = self.crossings.list.iter().map(|crossing| SavedCrossing {
             node: network.node_name(crossing.cell),
             start: crossing.start,
             end: crossing.end,
@@ -605,7 +639,7 @@ impl Travel {
 
     /// The cells where people cross now.
     pub fn crossings(&self, tick: u64) -> impl Iterator<Item = usize> {
-        let crossings = self.crossings.iter();
+        let crossings = self.crossings.list.iter();
         crossings
             .filter(move |crossing| crossing.start <= tick && tick < crossing.end)
             .map(|crossing| crossing.cell)
@@ -1070,9 +1104,7 @@ impl Travel {
                     start,
                     end: start + step,
                 };
-                if !self.crossings.contains(&crossing) {
-                    self.crossings.push(crossing);
-                }
+                self.crossings.add(crossing);
             }
             at += step as f64;
         }

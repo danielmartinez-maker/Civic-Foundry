@@ -72,13 +72,24 @@ impl Routing {
     }
 
     /// Notes how long all streets take now.
-    pub fn look(&mut self, network: &Network, seen: Vec<StreetTime>) {
-        let seen = Times::Seen(seen);
-        let is_same = match (&self.times, &seen) {
-            (Times::Seen(before), Times::Seen(now)) => before == now,
-            (before, now) => before.saved(network) == now.saved(network),
+    pub fn look(&mut self, network: &Network, seen: impl ExactSizeIterator<Item = StreetTime>) {
+        let is_same = match &mut self.times {
+            // Every tick looks at all streets, so this takes no new memory.
+            Times::Seen(times) if times.len() == seen.len() => {
+                let mut is_same = true;
+                for (time, now) in times.iter_mut().zip(seen) {
+                    is_same &= *time == now;
+                    *time = now;
+                }
+                is_same
+            }
+            times => {
+                let now = Times::Seen(seen.collect());
+                let is_same = times.saved(network) == now.saved(network);
+                *times = now;
+                is_same
+            }
         };
         self.epoch += u64::from(!is_same);
-        self.times = seen;
     }
 }

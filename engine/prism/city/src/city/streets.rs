@@ -151,7 +151,6 @@ impl City {
                 is_blocked: effect.is_closed() || effect.has_no_lanes,
             }
         });
-        let times = times.collect();
         self.routing.look(network, times);
     }
 
