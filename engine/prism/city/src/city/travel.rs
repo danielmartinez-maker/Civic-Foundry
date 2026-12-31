@@ -380,6 +380,35 @@ mod tests {
     use crate::routes::Board;
     use crate::traffic::{Purpose, Traffic};
 
+    #[test]
+    fn calm_streets_that_are_kept_are_as_if_new() {
+        let mut city = City::living().ok().unwrap();
+        city.step().unwrap();
+        let costs = city.car_costs();
+        let mut fewer = costs.clone();
+        fewer
+            .iter_mut()
+            .step_by(9)
+            .for_each(|it| *it = f64::INFINITY);
+        let mut kept = None;
+        let mut before: Option<Arc<[usize]>> = None;
+        let mut check = |city: &City, costs: &[f64], is_kept: bool| {
+            let calm = City::calm_groups(&mut kept, &city.network, costs);
+            assert_eq!(calm[..], calm_groups(&city.network, costs)[..]);
+            let is_same = before.as_ref().is_some_and(|it| Arc::ptr_eq(it, &calm));
+            assert_eq!(is_same, is_kept);
+            before = Some(calm);
+        };
+        check(&city, &costs, false);
+        // It does not matter how slow streets are, only whether they are open.
+        let slower: Vec<_> = costs.iter().map(|cost| cost * 2.0).collect();
+        check(&city, &slower, true);
+        check(&city, &fewer, false);
+        check(&city, &costs, false);
+        city.network = Arc::new((*city.network).clone());
+        check(&city, &costs, false);
+    }
+
     /// All homes, if nobody is on the road yet.
     fn homes(city: &City) -> Vec<Home> {
         let mut city = city.clone();
