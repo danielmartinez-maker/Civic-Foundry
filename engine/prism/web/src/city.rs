@@ -807,6 +807,7 @@ impl App {
         self.cancel_gesture();
         self.show.close();
         self.city.replace(city);
+        page::write_html("#commissioning-report", "");
         self.edited();
         self.found = Default::default();
         self.round = None;
