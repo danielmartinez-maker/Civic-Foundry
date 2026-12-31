@@ -1,12 +1,14 @@
 //! How people get around in the city.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 
 use prism_domain::travel::SavedTravel;
 
 use super::{City, Streets, sites};
 use crate::coverage::schooling;
 use crate::homes::Address;
+use crate::network::Network;
 use crate::people::Job;
 use crate::planner::{Knowledge, Planner};
 use crate::school_runs::SchoolRun;
@@ -24,6 +26,14 @@ const TICKS_PER_LOOK: u64 = 2;
 const TICKS_PER_FLEET_LOOK: u64 = 20;
 const FLEET_LOOKS_AT: u64 = 5;
 
+/// What `calm_groups` found, and for which streets.
+#[derive(Clone, Debug)]
+pub(super) struct CalmGroups {
+    network: Arc<Network>,
+    closed: Vec<usize>,
+    groups: Arc<[usize]>,
+}
+
 impl City {
     /// Moves the clock to a tick, then runs transit, and lets those travel who leave now.
     /// Some of those who drive look for a better way then.
@@ -39,6 +49,27 @@ impl City {
     /// What drivers know of each other.
     pub(super) fn knowledge(&self) -> Knowledge {
         Knowledge::of_city(self.households.people())
+    }
+
+    /// See `calm_groups`. They only change with streets and which of them are closed.
+    fn calm_groups(
+        known: &mut Option<CalmGroups>,
+        network: &Arc<Network>,
+        car_costs: &[f64],
+    ) -> Arc<[usize]> {
+        let closed = car_costs.iter().enumerate().filter(|it| !it.1.is_finite());
+        let closed: Vec<_> = closed.map(|it| it.0).collect();
+        let is_known = |it: &&CalmGroups| Arc::ptr_eq(&it.network, network) && it.closed == closed;
+        if let Some(known) = known.as_ref().filter(is_known) {
+            return known.groups.clone();
+        }
+        let groups: Arc<[usize]> = calm_groups(network, car_costs).into();
+        *known = Some(CalmGroups {
+            network: network.clone(),
+            closed,
+            groups: groups.clone(),
+        });
+        groups
     }
 
     fn send_travelers(&mut self, leaving: Leaving) {
@@ -119,7 +150,7 @@ impl City {
                 responders.divert(&planner, &self.network);
             }
         }
-        let calm = calm_groups(&self.network, &car_costs);
+        let calm = Self::calm_groups(&mut self.calm, &self.network, &car_costs);
         let scene = Scene {
             groups: &self.road_groups,
             streets: Streets {

@@ -8,8 +8,9 @@
 //! street is and how long each queue is now, as a map with live traffic would tell them. They
 //! expect that streets stay as full and queues get shorter. See `Knowledge`.
 
-use std::cell::{Cell, RefCell, RefMut};
+use std::cell::Cell;
 use std::collections::BinaryHeap;
+use std::sync::{Mutex, PoisonError};
 
 use crate::congestion::Congestion;
 use crate::junctions::{Junctions, STOP_SHARE, TICKS_PER_MINUTE, entry_share};
@@ -247,7 +248,8 @@ pub(crate) struct Planner<'a> {
     /// after those, who gets to a roundabout on each carriageway, in the order of time. With
     /// flows, those who are there now.
     arrivals: Vec<Queue>,
-    notes: RefCell<Notes>,
+    /// Those that no search uses now. Several may look for ways at the same time.
+    notes: Mutex<Vec<Notes>>,
 }
 
 /// What a search notes down. Others use it again, as making it takes long.
@@ -333,7 +335,7 @@ impl<'a> Planner<'a> {
             cars: vec![0.0; others.len() * knowledge.slots()],
             others,
             arrivals: vec![Queue::default(); places],
-            notes: RefCell::default(),
+            notes: Mutex::default(),
         }
     }
 
@@ -343,9 +345,14 @@ impl<'a> Planner<'a> {
         self
     }
 
-    /// For searches of others.
-    pub(crate) fn notes(&self) -> RefMut<'_, Notes> {
-        self.notes.borrow_mut()
+    /// Lets a search use notes. What it finds must not depend on what is in them.
+    pub(crate) fn with_notes<T>(&self, search: impl FnOnce(&mut Notes) -> T) -> T {
+        // Nobody panics while they hold this.
+        let free = || self.notes.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut notes = free().pop().unwrap_or_default();
+        let found = search(&mut notes);
+        free().push(notes);
+        found
     }
 
     /// What someone pays at the end of a carriageway, in ticks.
@@ -611,16 +618,11 @@ impl<'a> Planner<'a> {
         };
         // Nobody is faster than on an empty road.
         let least = |way| self.network.road_kind(way).free_flow_ticks();
-        let mut notes = self.notes();
         let way = (start, end);
-        let found = search(
-            self.network,
-            way,
-            (FASTEST_CELL, least),
-            (limit, patience),
-            step,
-            &mut notes,
-        );
+        let found = self.with_notes(|notes| {
+            let fastest = (FASTEST_CELL, least);
+            search(self.network, way, fastest, (limit, patience), step, notes)
+        });
         found.map(|(ways, _)| ways)
     }
 

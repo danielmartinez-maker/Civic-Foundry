@@ -36,9 +36,11 @@ use demand::Segment;
 pub(crate) use demand::{Demand, USUAL_MONEY_WEIGHT};
 pub(crate) use journeys::TransitMap;
 use journeys::{CHANGE_TICKS, Journey};
+use shops::Pull;
 
 mod demand;
 pub mod journeys;
+mod shops;
 
 /// People travel this often.
 pub(crate) const TICKS_PER_ROUND: u64 = 100;
@@ -166,6 +168,14 @@ pub struct Travel {
     reached: Reached,
     /// Not saved. The last ones, oldest first.
     journeys: VecDeque<StreetJourney>,
+}
+
+/// Where people from one place go.
+enum To<'a> {
+    /// With how many go there.
+    These(&'a [(usize, f64)]),
+    /// So many go to any shop.
+    Shops(&'a Pull, f64),
 }
 
 /// Everyone and everything that travelers depend on. They only fill cars, transit
@@ -479,12 +489,17 @@ fn split(choices: Vec<Choice>, people: f64) -> Vec<(Choice, f64)> {
     picks
 }
 
+/// How many trips stand for so many people.
+fn trips_for(people: f64) -> f64 {
+    (people / PEOPLE_PER_TRIP).ceil().clamp(1.0, MOST_TRIPS)
+}
+
 /// Puts people who go to these places into a few trips. If there are too many places, some
 /// stand for the others; `luck` from 0 to 1 decides who. All places are as likely as people go
 /// there.
 fn bundles(places: &[(usize, f64)], luck: f64) -> Vec<(usize, f64)> {
     let all = places.iter().fold(0.0, |sum, it| sum + it.1);
-    let count = (all / PEOPLE_PER_TRIP).ceil().clamp(1.0, MOST_TRIPS);
+    let count = trips_for(all);
     if places.len() as f64 <= count {
         return places.iter().copied().filter(|it| it.1 > 0.0).collect();
     }
@@ -710,20 +725,27 @@ impl Travel {
             self.reached.fade();
         }
         let mut arrived = vec![0.0; places.events.len()];
-        let trips = self.trips((tick, leaving), places, demand, scene.streets.grid);
+        let knows_flows = scene.planner.knows_flows();
+        let grid = scene.streets.grid;
+        let trips = self.trips((tick, leaving), places, demand, (grid, knows_flows));
         if trips.is_empty() {
             return arrived;
         }
-        let map = TransitMap::of(scene.transit, &scene.streets, scene.terrain).with_walks(
-            scene.transit,
-            &scene.streets,
-            scene.terrain,
-        );
+        // Without stops there is no journey, and a map of all junctions takes long.
+        let map = (!scene.transit.stops().is_empty()).then(|| {
+            let (transit, streets, terrain) = (&*scene.transit, &scene.streets, scene.terrain);
+            TransitMap::of(transit, streets, terrain).with_walks(transit, streets, terrain)
+        });
         // Those who set off are in the way of others, so they choose one after another. What does
-        // not depend on traffic can be found out for all at once.
+        // not depend on traffic can be found out for all at once. With flows, nobody knows what
+        // the others of this tick choose, so that is so for their ways too.
         let around = Around::of(&scene);
         let prospects = scene.cores.map(trips.len(), Board::default, |board, at| {
-            Prospect::of(&trips[at], demand, &map, &around, board)
+            let mut prospect = Prospect::of(&trips[at], demand, map.as_ref(), &around, board);
+            if knows_flows {
+                prospect.ways = prospect.find_ways(&trips[at], &scene);
+            }
+            prospect
         });
         for (trip, prospect) in trips.into_iter().zip(prospects) {
             let count = self.travel(trip, prospect, &mut scene);
@@ -741,12 +763,16 @@ impl Travel {
         (tick, leaving): (u64, Leaving),
         places: &Places,
         demand: &Demand,
-        grid: Grid,
+        (grid, knows_flows): (Grid, bool),
     ) -> Vec<PersonTrip> {
         let mut trips = Vec::new();
-        let mut add = |this: &mut Self, origin, to: &[(usize, f64)], purpose, occasion| {
+        let mut add = |this: &mut Self, origin, to: &To, purpose, occasion| {
             let luck = this.random.next_f64();
-            for (destination, weight) in bundles(to, luck) {
+            let to = match *to {
+                To::These(places) => bundles(places, luck),
+                To::Shops(pull, people) => pull.trips(origin, people, luck),
+            };
+            for (destination, weight) in to {
                 // The game stops here when it runs out of numbers.
                 if this.next_trip >= MAX_SAFE_INTEGER as u64 {
                     return;
@@ -779,25 +805,38 @@ impl Travel {
             }
             liking
         };
+        let pull = knows_flows.then(|| Pull::of(grid, &places.shops));
+        let add_shoppers = |add: &mut dyn FnMut(&mut Self, usize, &To, Purpose, Occasion),
+                            this: &mut Self,
+                            from,
+                            people,
+                            occasion| {
+            let liked;
+            let to = if let Some(pull) = &pull {
+                To::Shops(pull, people)
+            } else {
+                liked = shops(from, people);
+                To::These(&liked)
+            };
+            add(this, from, &to, Purpose::Shopping, occasion);
+        };
         for home in &places.homes {
             let everyday = Occasion::Everyday;
-            if !home.work.is_empty() {
-                add(self, home.cell, &home.work, Purpose::Commute, everyday);
-            }
-            if !home.schools.is_empty() {
-                add(self, home.cell, &home.schools, Purpose::Commute, everyday);
+            for places in [&home.work, &home.schools] {
+                if !places.is_empty() {
+                    let to = To::These(places);
+                    add(self, home.cell, &to, Purpose::Commute, everyday);
+                }
             }
             let shoppers = home.people * SHOPPERS * demand.shopping(home.cell);
             if !places.shops.is_empty() && shoppers > 0.0 {
-                let shops = shops(home.cell, shoppers);
-                add(self, home.cell, &shops, Purpose::Shopping, everyday);
+                add_shoppers(&mut add, self, home.cell, shoppers, everyday);
             }
         }
         if leaving == Leaving::Guests && !places.shops.is_empty() {
             for &(hotel, guests) in &places.hotels {
                 if guests > 0.0 {
-                    let shops = shops(hotel, guests);
-                    add(self, hotel, &shops, Purpose::Shopping, Occasion::Visit);
+                    add_shoppers(&mut add, self, hotel, guests, Occasion::Visit);
                 }
             }
         }
@@ -823,7 +862,7 @@ impl Travel {
     }
 
     /// Returns how many of them find a way.
-    fn travel(&mut self, trip: PersonTrip, prospect: Prospect, scene: &mut Scene) -> f64 {
+    fn travel(&mut self, trip: PersonTrip, mut prospect: Prospect, scene: &mut Scene) -> f64 {
         let mut decide = |mode, cost| {
             self.note(
                 &trip,
@@ -845,13 +884,13 @@ impl Travel {
             return trip.weight;
         }
 
+        let ways = prospect.ways.take();
+        let Some(ways) = ways.or_else(|| prospect.find_ways(&trip, scene)) else {
+            return 0.0;
+        };
         let Prospect {
-            segments,
-            weights,
-            known,
-            ..
+            segments, weights, ..
         } = prospect;
-        let ways = find_ways(&trip, [start, end], (&segments, &weights), known, scene);
         let choices = self.choices(&trip, &segments, &ways, scene);
         let picks = ways.settle(&trip, &choices, &weights, scene);
 
@@ -1082,6 +1121,8 @@ struct Prospect {
     segments: Vec<Segment>,
     weights: Vec<f64>,
     known: Known,
+    /// If they do not depend on what others choose who set off in the same tick.
+    ways: Option<Ways>,
 }
 
 /// The ways that do not depend on traffic.
@@ -1120,7 +1161,7 @@ impl Prospect {
     fn of(
         trip: &PersonTrip,
         demand: &Demand,
-        map: &TransitMap,
+        map: Option<&TransitMap>,
         around: &Around,
         board: &mut Board,
     ) -> Self {
@@ -1135,7 +1176,16 @@ impl Prospect {
             weights: weights(trip.weight, &segments),
             segments,
             known: known.unwrap_or_default(),
+            ways: None,
         }
+    }
+
+    /// All ways for the trip, once. `None` if it leads nowhere.
+    fn find_ways(&mut self, trip: &PersonTrip, scene: &Scene) -> Option<Ways> {
+        let ends = self.ends.filter(|[start, end]| start != end)?;
+        let known = std::mem::take(&mut self.known);
+        let travelers = (&self.segments[..], &self.weights[..]);
+        Some(find_ways(trip, ends, travelers, known, scene))
     }
 }
 
@@ -1143,20 +1193,19 @@ impl Known {
     fn of(
         [start, end]: [usize; 2],
         segments: &[Segment],
-        map: &TransitMap,
+        map: Option<&TransitMap>,
         around: &Around,
         board: &mut Board,
     ) -> Self {
         let network = around.streets.network;
         let costs = around.streets.costs;
-        let best = map.plan(board, around.transit, [start, end], false);
+        let mut plan = |avoids_slopes| {
+            map.and_then(|it| it.plan(board, around.transit, [start, end], avoids_slopes))
+        };
+        let best = plan(false);
         let needs_gentle = best.as_ref().is_some_and(|best| best.is_steep)
             && segments.iter().any(|segment| segment.is_reduced);
-        let gentle = if needs_gentle {
-            map.plan(board, around.transit, [start, end], true)
-        } else {
-            None
-        };
+        let gentle = if needs_gentle { plan(true) } else { None };
         let gentle_at = if needs_gentle {
             gentle.is_some().then_some(1)
         } else {
@@ -1287,15 +1336,17 @@ fn stroll(
         Some((at + wait + ticks, dislike(way, at)))
     };
     // The first carriageway only takes half as long.
-    let (ways, _) = search(
-        network,
-        (Start::Junction(start), end),
-        // They only go half of the first one.
-        (ticks, |_| ticks),
-        (f64::INFINITY, f64::INFINITY),
-        step,
-        &mut scene.planner.notes(),
-    )?;
+    let (ways, _) = scene.planner.with_notes(|notes| {
+        search(
+            network,
+            (Start::Junction(start), end),
+            // They only go half of the first one.
+            (ticks, |_| ticks),
+            (f64::INFINITY, f64::INFINITY),
+            step,
+            notes,
+        )
+    })?;
     let ends = ways.iter().map(|&way| network.ends_of(way)[1]);
     let first = network.junctions()[start].cell;
     Some(Stroll {
