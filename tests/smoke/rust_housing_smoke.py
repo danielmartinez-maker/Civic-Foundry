@@ -7,6 +7,7 @@ import re
 from playwright.sync_api import expect
 
 from rust_game import open_game
+from rust_subdivision_smoke import check_subdivision
 
 LAYERS = [
     "traffic-overlay", "service-overlay", "transit-overlay",
@@ -272,6 +273,7 @@ def main() -> None:
         check_baseline(game)
         check_eviction(game)
         check_projects(game)
+        check_subdivision(game)
     print("RUST_HOUSING_SMOKE_PASS", {"tick": save["clock"]["tick"]})
 
 

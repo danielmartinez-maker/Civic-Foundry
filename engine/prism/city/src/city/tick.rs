@@ -21,7 +21,7 @@ const LATE_ROUND: u64 = 8;
 /// The tick of a month in which people live their lives, between two rounds.
 const MID_MONTH: u64 = 36;
 /// Taxes, bills, moves, sales and what else happens in a month.
-const TICKS_PER_MONTH: u64 = 50;
+pub(crate) const TICKS_PER_MONTH: u64 = 50;
 /// The tick of a month for what can happen at any time in it. Few other systems run here.
 const EARLY_MONTH: u64 = 16;
 /// The tick of a month in which people move, as many as its end found out that want to.
@@ -172,6 +172,7 @@ impl City {
         Month "promises" => |city, _| city.review_promise();
         Month "elections" => |city, tick| city.hold_election(tick);
         Month "referendums" => |city, tick| city.hold_referendum(tick);
+        Month "Market Street charter" => |city, tick| city.review_market_street(tick);
         EarlyMonth "goals" => |city, tick| city.review_goals(tick);
         Month "grants" => |city, tick| city.review_grants(tick);
         Month "petitions" => |city, tick| city.review_petitions(tick);

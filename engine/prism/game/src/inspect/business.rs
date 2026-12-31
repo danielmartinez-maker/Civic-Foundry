@@ -20,6 +20,9 @@ pub fn lines(city: &City, cell: usize) -> Vec<String> {
     };
     let report = economy.firm_report(firm);
     let mut lines = overview(firm, &report.id, economy.shipments_of(firm));
+    if let Some(outlook) = stock_outlook(city, firm) {
+        lines.extend(outlook);
+    }
     if let Some(account) = &firm.account {
         lines.extend(money(firm, account));
         if is_manufacturer(firm.kind) {
@@ -46,6 +49,46 @@ pub fn lines(city: &City, cell: usize) -> Vec<String> {
         lines.extend(staff(&hiring, Profile::of(account.sector).occupation()));
     }
     lines
+}
+
+/// Numbers are goods, not orders or vehicles. A pending request is not a delivery.
+fn stock_outlook(city: &City, firm: &Firm) -> Option<[String; 3]> {
+    let view = city.economy().input_stock_outlook(firm, city.tick)?;
+    let good = firm.trade().goods.get(view.commodity)?;
+    let units = |value: f64| {
+        if value > 0.0 && value < 0.05 {
+            "less than 0.1".to_owned()
+        } else {
+            fixed(value, 1)
+        }
+    };
+    let gap = view.short_after_delivery();
+    let outcome = if view.on_hand >= view.target {
+        "Stock on hand already covers the target.".to_owned()
+    } else if gap == 0.0 {
+        "Dispatched cargo would cover the target if it arrives before further use.".to_owned()
+    } else {
+        format!(
+            "{} units short of target even if all dispatched cargo arrives before further use.",
+            units(gap)
+        )
+    };
+    let ticks = view.ticks_to_review;
+    let when = if ticks == 1 { "tick" } else { "ticks" };
+    Some([
+        format!(
+            "Stock outlook ({}): {} on hand / {} target.",
+            good.name,
+            units(view.on_hand),
+            units(view.target)
+        ),
+        format!(
+            "Input orders: {} in transit / {} awaiting dispatch.",
+            units(view.dispatched),
+            units(view.waiting)
+        ),
+        format!("{outcome} Next order review in {ticks} {when}."),
+    ])
 }
 
 fn overview(firm: &Firm, id: &str, (arriving, leaving): (usize, usize)) -> Vec<String> {
