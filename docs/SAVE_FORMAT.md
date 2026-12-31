@@ -1287,3 +1287,7 @@ Municipal operating credit is computed when read from the existing settlement. N
 ### Freight receiving windows
 
 In format 2, `economyDomain.freightVehicles.receivingWindow` is an optional enum. Missing means unrestricted, exactly the prior rule. `early` allows firm deliveries on ticks 0 through 24 modulo 50; `late` allows 25 through 49. The default (`anytime`) is omitted when writing, and an unknown value is rejected when reading a city. A waiting shipment already has an owner, position, order reference and delay in the fleet; no second copy of its cargo or timer is persisted. No version bump or conversion is required.
+
+## Street directory
+
+Street and avenue names are derived from row and column; all occupied cells and road classes come from existing saved roads. There is no new save field, format change, migration or second road network.

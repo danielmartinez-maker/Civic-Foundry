@@ -1001,6 +1001,17 @@ pub fn search(city: &City, news: &News, typed: &str) -> Results {
         let target = Target::Go(Remedy::Place(cell));
         offer("Street", &title, "street", target);
     }
+    if crate::street_directory::requested(&typed) {
+        let grid = &city.world.terrain().grid;
+        crate::street_directory::visit(city.roads().cells(), grid.width, |kind, title, cell| {
+            let hints = if kind == "Cross streets" {
+                "cross streets crossing junction intersection directory at and"
+            } else {
+                "named street directory"
+            };
+            offer(kind, &title, hints, Target::Go(Remedy::Place(cell)));
+        });
+    }
     for (cell, person) in city.named_people() {
         let title = format!(
             "{} {}, {} {}",
@@ -1273,5 +1284,37 @@ mod tests {
             (empty.summary(), empty.html()),
             (String::new(), String::new())
         );
+    }
+}
+
+#[cfg(test)]
+mod street_directory_tests {
+    use super::*;
+
+    #[test]
+    fn actual_named_junction_is_searchable_inspectable_and_read_only() {
+        let city = City::living().ok().unwrap();
+        let news = News::default();
+        let before = serde_json::to_vec(&city.saved()).unwrap();
+        let cell = (0..city.roads().cells().len())
+            .find(|&at| city.junction(at).is_some())
+            .unwrap();
+        let width = city.world.terrain().grid.width;
+        let names = crate::street_directory::at(city.roads().cells(), width, cell).unwrap();
+        let spoken = names.caption();
+        let target = Target::Go(Remedy::Place(cell));
+        let results = search(&city, &news, &spoken);
+        assert!(
+            results
+                .shown
+                .iter()
+                .any(|it| it.kind == "Cross streets" && it.target == target),
+            "{spoken}"
+        );
+        let inspect = crate::inspect::cell(&city, cell);
+        assert!(inspect.lines.iter().any(|it| it.contains(&spoken)));
+        assert_eq!(before, serde_json::to_vec(&city.saved()).unwrap());
+        let loaded = City::load(&before).unwrap();
+        assert_eq!(results, search(&loaded, &news, &spoken));
     }
 }

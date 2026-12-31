@@ -260,3 +260,7 @@ Planned times decide which streets people take. Whether and how they travel depe
 ### Freight receiving windows (LOG-03)
 
 The freight fleet owns the citywide receiving rule. A journaled city edit changes it; orders, stocks, settlement and the loading bays keep their existing owners. At a firm's door a closed window makes the truck spend one tick waiting, without allocating a bay, booking income, delivering inventory, or acquiring another truck. On reopening, normal bay competition and settlement resume. Earlier road legs and export gateways are unaffected. Closing a road or a firm continues through the normal cancellation/return path. Waiting runs on the city's integer tick and uses a constant-time phase check; it does not advance a second clock.
+
+## Street directory
+
+The game crate derives east–west street names and north–south avenue names from the existing road grid. Search groups contiguous runs and targets a real midpoint or intersection. The Inspector uses the same naming function, including at transit stops on roads. No directory is stored or rebuilt during city ticks.

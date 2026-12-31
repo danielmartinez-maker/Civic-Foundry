@@ -2264,6 +2264,11 @@ def check_search() -> None:
         field.fill("power plant 1")
         results.get_by_role("button").first.click()
         expect(page.locator("#inspector-content")).to_contain_text("Power facility")
+        # (56, 31) is a real junction in the Living City fixture.
+        crossing = "Lower Willow Street & Ivy Avenue 4"
+        field.fill(crossing)
+        results.get_by_role("button", name=f"{crossing} Cross streets", exact=True).click()
+        expect(page.locator("#inspector-content")).to_contain_text(f"Street directory: {crossing}")
         field.fill("zzz")
         expect(page.get_by_test_id("search-summary")).to_contain_text("Nothing found")
         # Letters in the field pick no tools, and searching changes nothing in the city.
