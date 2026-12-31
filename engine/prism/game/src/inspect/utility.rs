@@ -142,10 +142,17 @@ fn plant(city: &City, name: &str) -> Vec<String> {
     ));
     if let Some(sewage) = plant.sewage {
         let treated = sewage.treated_units;
+        let reclaimed = sewage.reclaimed_units;
+        let discharged = treated - reclaimed;
         lines.push(format!(
-            "Wastewater collected: {} units · Treated: {treated} units · Discharged: {treated} units",
+            "Wastewater collected: {} units · Treated: {treated} units · Discharged: {discharged} units",
             sewage.collected_units
         ));
+        if reclaimed > 0 || city.reuses_water() {
+            lines.push(format!(
+                "Advanced treatment: {reclaimed} units returned to this tank in the last pass."
+            ));
+        }
         lines.push(format!(
             "Zone wastewater inflow: {} units · Zone treated: {} units",
             sewage.zone_inflow_units, sewage.zone_treated_units

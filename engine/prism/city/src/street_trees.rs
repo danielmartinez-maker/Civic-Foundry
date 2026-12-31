@@ -2,6 +2,8 @@
 
 use prism_domain::street_trees::SavedStreetTrees;
 
+use crate::features::Feature;
+
 /// What planting costs in a month for each cell of a street, until all have trees.
 const PLANTING: f64 = 4.0;
 /// What care costs in a month for each cell once all have big trees.
@@ -17,10 +19,6 @@ pub(crate) const SHADE: f64 = 1.5;
 /// Many small steps never add up exactly.
 const CLOSE: f64 = 1e-9;
 
-/// Saved trees that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidStreetTrees;
-
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StreetTrees {
     are_planted: bool,
@@ -28,21 +26,44 @@ pub struct StreetTrees {
     grown: f64,
 }
 
-impl StreetTrees {
-    pub(crate) fn load(saved: Option<SavedStreetTrees>) -> Result<Self, InvalidStreetTrees> {
-        let Some(SavedStreetTrees { are_planted, grown }) = saved else {
-            return Ok(Self::default());
-        };
-        let loaded = Self { are_planted, grown };
-        let is_valid = (0.0..=1.0).contains(&grown) && loaded != Self::default();
-        is_valid.then_some(loaded).ok_or(InvalidStreetTrees)
+impl Feature for StreetTrees {
+    type Saved = SavedStreetTrees;
+    /// Cells of streets with room for trees.
+    type Reads = f64;
+
+    fn of_saved(saved: Self::Saved) -> Self {
+        let SavedStreetTrees { are_planted, grown } = saved;
+        Self { are_planted, grown }
     }
 
-    pub(crate) fn saved(&self) -> Option<SavedStreetTrees> {
+    fn to_saved(&self) -> Self::Saved {
         let Self { are_planted, grown } = *self;
-        (*self != Self::default()).then_some(SavedStreetTrees { are_planted, grown })
+        SavedStreetTrees { are_planted, grown }
     }
 
+    fn can_be(&self, _: u64) -> bool {
+        (0.0..=1.0).contains(&self.grown)
+    }
+
+    fn pass_month(&mut self, cells: f64) -> f64 {
+        let (cost, change) = if self.are_planted {
+            (self.cost(cells), GROWTH)
+        } else {
+            (0.0, -DECAY)
+        };
+        let grown = (self.grown + change).clamp(0.0, 1.0);
+        self.grown = if grown > 1.0 - CLOSE {
+            1.0
+        } else if grown < CLOSE {
+            0.0
+        } else {
+            grown
+        };
+        cost
+    }
+}
+
+impl StreetTrees {
     /// Whether the city plants them and cares for them.
     pub fn are_planted(&self) -> bool {
         self.are_planted
@@ -67,29 +88,12 @@ impl StreetTrees {
     pub fn months_left(&self) -> f64 {
         ((1.0 - self.grown) / GROWTH - CLOSE).ceil().max(0.0)
     }
-
-    /// The end of a month. Returns what it cost.
-    pub(crate) fn pass_month(&mut self, cells: f64) -> f64 {
-        let (cost, change) = if self.are_planted {
-            (self.cost(cells), GROWTH)
-        } else {
-            (0.0, -DECAY)
-        };
-        let grown = (self.grown + change).clamp(0.0, 1.0);
-        self.grown = if grown > 1.0 - CLOSE {
-            1.0
-        } else if grown < CLOSE {
-            0.0
-        } else {
-            grown
-        };
-        cost
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::Refused;
 
     #[test]
     fn they_grow_for_years_and_need_care() {
@@ -114,14 +118,15 @@ mod tests {
 
     #[test]
     fn saves_only_have_what_can_be() {
-        let load =
-            |are_planted, grown| StreetTrees::load(Some(SavedStreetTrees { are_planted, grown }));
+        let load = |are_planted, grown| {
+            StreetTrees::load(Some(SavedStreetTrees { are_planted, grown }), 0)
+        };
         for grown in [-0.1, 1.1, f64::NAN] {
-            assert_eq!(load(true, grown), Err(InvalidStreetTrees));
+            assert_eq!(load(true, grown), Err(Refused));
         }
-        assert_eq!(load(false, 0.0), Err(InvalidStreetTrees));
+        assert_eq!(load(false, 0.0), Err(Refused));
         let trees = load(false, 0.4).unwrap();
-        assert_eq!(StreetTrees::load(trees.saved()), Ok(trees));
+        assert_eq!(StreetTrees::load(trees.saved(), 0), Ok(trees));
         assert_eq!(StreetTrees::default().saved(), None);
     }
 }

@@ -3,6 +3,7 @@
 use prism_domain::groundwater::SavedGroundwater;
 use prism_world::js_math::{clamp01, round};
 
+use crate::features::Feature;
 use crate::utilities::WATER_CAPACITY;
 
 /// What the wells of a plant cost in a month.
@@ -16,15 +17,19 @@ const TAKEN: f64 = 0.01;
 /// What rain brings back in a month of a usual year.
 const RAIN: f64 = 0.01;
 
-/// Saved ground water that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidGroundwater;
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Groundwater {
     has_wells: bool,
     /// From 0 for none left to 1.
     level: f64,
+}
+
+/// The water plants of a city.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Plants {
+    pub count: usize,
+    /// From 0 for a usual year to 1 for the worst drought.
+    pub dryness: f64,
 }
 
 impl Default for Groundwater {
@@ -36,21 +41,32 @@ impl Default for Groundwater {
     }
 }
 
-impl Groundwater {
-    pub(crate) fn load(saved: Option<SavedGroundwater>) -> Result<Self, InvalidGroundwater> {
-        let Some(SavedGroundwater { has_wells, level }) = saved else {
-            return Ok(Self::default());
-        };
-        let loaded = Self { has_wells, level };
-        let is_valid = (0.0..=1.0).contains(&level) && loaded != Self::default();
-        is_valid.then_some(loaded).ok_or(InvalidGroundwater)
+impl Feature for Groundwater {
+    type Saved = SavedGroundwater;
+    type Reads = Plants;
+
+    fn of_saved(saved: Self::Saved) -> Self {
+        let SavedGroundwater { has_wells, level } = saved;
+        Self { has_wells, level }
     }
 
-    pub(crate) fn saved(&self) -> Option<SavedGroundwater> {
+    fn to_saved(&self) -> Self::Saved {
         let Self { has_wells, level } = *self;
-        (*self != Self::default()).then_some(SavedGroundwater { has_wells, level })
+        SavedGroundwater { has_wells, level }
     }
 
+    fn can_be(&self, _: u64) -> bool {
+        (0.0..=1.0).contains(&self.level)
+    }
+
+    fn pass_month(&mut self, plants: Plants) -> f64 {
+        let pumping = if self.has_wells { plants.count } else { 0 };
+        self.level = clamp01(self.level + self.change(pumping, plants.dryness));
+        PRICE * pumping as f64
+    }
+}
+
+impl Groundwater {
     pub fn has_wells(&self) -> bool {
         self.has_wells
     }
@@ -78,41 +94,39 @@ impl Groundwater {
     pub fn change(&self, plants: usize, dryness: f64) -> f64 {
         RAIN * (1.0 - clamp01(dryness)) - TAKEN * plants as f64 * self.yielded()
     }
-
-    /// A month goes by with so many plants. Returns what their wells cost.
-    pub(crate) fn pass_month(&mut self, plants: usize, dryness: f64) -> f64 {
-        let pumping = if self.has_wells { plants } else { 0 };
-        self.level = clamp01(self.level + self.change(pumping, dryness));
-        PRICE * pumping as f64
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::Refused;
+
+    fn plants(count: usize, dryness: f64) -> Plants {
+        Plants { count, dryness }
+    }
 
     #[test]
     fn wells_empty_the_ground_and_rain_fills_it() {
         let mut water = Groundwater::default();
-        assert_eq!(water.pass_month(3, 0.0), 0.0);
+        assert_eq!(water.pass_month(plants(3, 0.0)), 0.0);
         assert_eq!(water, Groundwater::default());
         water.drill(true);
         assert_eq!(water.units(), 60);
-        assert_eq!(water.pass_month(3, 0.0), 3.0 * PRICE);
+        assert_eq!(water.pass_month(plants(3, 0.0)), 3.0 * PRICE);
         assert!(water.level() < 1.0);
         for _ in 0..600 {
-            water.pass_month(3, 0.0);
+            water.pass_month(plants(3, 0.0));
         }
         // Three plants get no more than rain brings back.
         assert!((water.yielded() - 1.0 / 3.0).abs() < 1e-6, "{water:?}");
         assert_eq!(water.units(), 20);
         for _ in 0..60 {
-            water.pass_month(3, 1.0);
+            water.pass_month(plants(3, 1.0));
         }
         assert!(water.units() < 10, "{water:?}");
         water.drill(false);
         for _ in 0..101 {
-            water.pass_month(3, 0.0);
+            water.pass_month(plants(3, 0.0));
         }
         assert_eq!(water, Groundwater::default());
     }
@@ -122,7 +136,7 @@ mod tests {
         let mut water = Groundwater::default();
         water.drill(true);
         for _ in 0..100 {
-            water.pass_month(1, 0.0);
+            water.pass_month(plants(1, 0.0));
         }
         assert_eq!(water.level(), 1.0);
     }
@@ -130,13 +144,13 @@ mod tests {
     #[test]
     fn saves_only_have_what_can_be() {
         let load =
-            |has_wells, level| Groundwater::load(Some(SavedGroundwater { has_wells, level }));
+            |has_wells, level| Groundwater::load(Some(SavedGroundwater { has_wells, level }), 0);
         for level in [-0.1, 1.1, f64::NAN] {
-            assert_eq!(load(true, level), Err(InvalidGroundwater));
+            assert_eq!(load(true, level), Err(Refused));
         }
-        assert_eq!(load(false, 1.0), Err(InvalidGroundwater));
+        assert_eq!(load(false, 1.0), Err(Refused));
         let water = load(false, 0.4).unwrap();
-        assert_eq!(Groundwater::load(water.saved()), Ok(water));
+        assert_eq!(Groundwater::load(water.saved(), 0), Ok(water));
         assert_eq!(Groundwater::default().saved(), None);
     }
 }

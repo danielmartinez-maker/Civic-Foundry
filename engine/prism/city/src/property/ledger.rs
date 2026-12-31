@@ -2,6 +2,7 @@
 //! accounts always sum to zero.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use prism_domain::cadastre::id_order::id_key;
 use prism_domain::property::{Balances, OwnerKind, SavedDeal, SavedOwner, SavedPropertyLedger};
@@ -54,7 +55,8 @@ impl Owner {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Ledger {
-    owners: BTreeMap<String, Owner>,
+    /// Copies share it until somebody pays.
+    owners: Arc<BTreeMap<String, Owner>>,
     balances: Balances,
     /// How many sales of land are in the ledger.
     last_posted: i64,
@@ -110,7 +112,7 @@ impl Ledger {
             return Err(InvalidProperty);
         }
         Ok(Self {
-            owners,
+            owners: Arc::new(owners),
             balances: saved.balances,
             last_posted: saved.last_posted_transaction,
             transfers: saved.transfers,
@@ -158,7 +160,7 @@ impl Ledger {
                 purchases: 0,
                 sales: 0,
             };
-            self.owners.insert(id.into(), owner);
+            Arc::make_mut(&mut self.owners).insert(id.into(), owner);
         }
     }
 
@@ -191,7 +193,8 @@ impl Ledger {
     }
 
     fn owner(&mut self, id: &str) -> &mut Owner {
-        self.owners.get_mut(id).expect("the owner is registered")
+        let owners = Arc::make_mut(&mut self.owners);
+        owners.get_mut(id).expect("the owner is registered")
     }
 
     /// Residents pay a registered owner, who first repays debts with it.

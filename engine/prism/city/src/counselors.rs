@@ -3,14 +3,12 @@
 use prism_domain::counselors::SavedCounselors;
 use prism_world::js_math::clamp01;
 
+use crate::features::{Feature, is_money};
+
 /// What they take away of all that weighs on a household that doctors reach best.
 pub const COUNSELORS_HELP: f64 = 0.2;
 /// What they cost in a month for each resident whom clinics reach.
 pub const COST_PER_HEAD: f64 = 0.4;
-
-/// Saved numbers that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidCounselors;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Counselors {
@@ -24,27 +22,37 @@ pub(crate) fn help(care: f64) -> f64 {
     COUNSELORS_HELP * clamp01(care)
 }
 
-impl Counselors {
-    pub(crate) fn load(saved: Option<SavedCounselors>) -> Result<Self, InvalidCounselors> {
-        let Some(SavedCounselors { paid, owed }) = saved else {
-            return Ok(Self::default());
-        };
-        let counselors = Self {
+impl Feature for Counselors {
+    type Saved = SavedCounselors;
+    type Reads = ();
+
+    fn of_saved(saved: Self::Saved) -> Self {
+        let SavedCounselors { paid, owed } = saved;
+        Self {
             is_paid: paid,
             owed,
-        };
-        let is_valid = owed.is_finite() && owed >= 0.0 && counselors != Self::default();
-        is_valid.then_some(counselors).ok_or(InvalidCounselors)
+        }
     }
 
-    pub(crate) fn saved(&self) -> Option<SavedCounselors> {
+    fn to_saved(&self) -> Self::Saved {
         let Self { is_paid, owed } = *self;
-        (*self != Self::default()).then_some(SavedCounselors {
+        SavedCounselors {
             paid: is_paid,
             owed,
-        })
+        }
     }
 
+    fn can_be(&self, _: u64) -> bool {
+        is_money(self.owed)
+    }
+
+    /// Hands over the bill.
+    fn pass_month(&mut self, (): ()) -> f64 {
+        std::mem::take(&mut self.owed)
+    }
+}
+
+impl Counselors {
     pub fn is_paid(&self) -> bool {
         self.is_paid
     }
@@ -61,16 +69,12 @@ impl Counselors {
     pub(crate) fn owe(&mut self, dollars: f64) {
         self.owed += dollars;
     }
-
-    /// Hands over the bill.
-    pub(crate) fn settle(&mut self) -> f64 {
-        std::mem::take(&mut self.owed)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::Refused;
 
     #[test]
     fn they_help_more_where_doctors_are_near() {
@@ -81,15 +85,15 @@ mod tests {
 
     #[test]
     fn saves_only_have_what_can_be() {
-        let load = |paid, owed| Counselors::load(Some(SavedCounselors { paid, owed }));
+        let load = |paid, owed| Counselors::load(Some(SavedCounselors { paid, owed }), 0);
         for (paid, owed) in [(true, 0.0), (true, 4.5), (false, 4.5)] {
             let counselors = load(paid, owed).unwrap();
-            assert_eq!(Counselors::load(counselors.saved()), Ok(counselors));
+            assert_eq!(Counselors::load(counselors.saved(), 0), Ok(counselors));
         }
-        assert_eq!(Counselors::load(None), Ok(Counselors::default()));
+        assert_eq!(Counselors::load(None, 0), Ok(Counselors::default()));
         assert_eq!(Counselors::default().saved(), None);
         for (paid, owed) in [(false, 0.0), (true, -1.0), (true, f64::NAN)] {
-            assert_eq!(load(paid, owed), Err(InvalidCounselors));
+            assert_eq!(load(paid, owed), Err(Refused));
         }
     }
 }

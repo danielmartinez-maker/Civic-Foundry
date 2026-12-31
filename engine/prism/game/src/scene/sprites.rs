@@ -420,8 +420,8 @@ impl Stand<'_> {
         if !self.art.is_rich() || !standing.iter().any(is_renovated) {
             return HashMap::new();
         }
-        let by_cell = self.city.buildings().by_cell().into_iter();
-        let renovations = by_cell.filter_map(|(cell, position)| {
+        let by_cell = self.city.buildings().by_cell().iter();
+        let renovations = by_cell.filter_map(|(&cell, &position)| {
             let building = &standing[position];
             let project = building
                 .project

@@ -213,6 +213,15 @@ pub struct Envelope {
     pub limiting_rules: Vec<Rule>,
 }
 
+/// How long a parcel is along streets.
+pub(crate) fn frontage_meters(parcel: &Parcel, parcels: &CadastralGraph) -> Result<f64, P2AError> {
+    let mut meters = 0.0;
+    for edge in &parcel.frontage_edge_ids {
+        meters += side_length(side(parcels, edge)?);
+    }
+    Ok(meters)
+}
+
 impl Envelope {
     pub fn of(
         parcel: &Parcel,
@@ -220,10 +229,7 @@ impl Envelope {
         district: &'static District,
     ) -> Result<Self, P2AError> {
         let ring = parcels.parcel_polygon(&parcel.id)?;
-        let mut frontage_meters = 0.0;
-        for edge in &parcel.frontage_edge_ids {
-            frontage_meters += side_length(side(parcels, edge)?);
-        }
+        let frontage_meters = frontage_meters(parcel, parcels)?;
 
         let mut limiting_rules = Vec::new();
         let mut limit = |applies: bool, rule: Rule| {

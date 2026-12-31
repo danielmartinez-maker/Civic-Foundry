@@ -1,5 +1,6 @@
 //! The city's money.
 
+use crate::ecs::Column;
 use prism_domain::compat::city_save::{SavedPosting, SavedTreasury};
 
 /// One payment in or out. Money out is negative.
@@ -69,7 +70,7 @@ pub struct InsufficientFunds;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Treasury {
     balance: f64,
-    postings: Vec<Posting>,
+    postings: Column<Posting>,
 }
 
 impl Treasury {
@@ -96,14 +97,15 @@ impl Treasury {
     }
 
     /// Every payment so far, oldest first.
-    pub fn postings(&self) -> &[Posting] {
+    pub fn postings(&self) -> &Column<Posting> {
         &self.postings
     }
 
     pub fn audit(&self) -> CashAudit<'_> {
         let from = self.postings.len().saturating_sub(AUDITED);
-        let (before, recent) = self.postings.split_at(from);
-        let mut balance = before.last().map(|it| it.balance_after);
+        let recent: Vec<_> = self.postings.tail(AUDITED).collect();
+        let before = from.checked_sub(1).map(|at| &self.postings[at]);
+        let mut balance = before.map(|it| it.balance_after);
         let first = recent.first().map(|it| it.balance_after - it.amount);
         let mut audit = CashAudit {
             total: self.postings.len(),
@@ -130,11 +132,12 @@ impl Treasury {
     }
 
     fn post(&mut self, amount: f64, reason: String) {
-        self.postings.push(Posting {
+        let posting = Posting {
             amount,
             reason,
             balance_after: self.balance,
-        });
+        };
+        self.postings.push(posting);
     }
 }
 
@@ -177,7 +180,7 @@ mod tests {
             treasury.try_debit(100.01, "Too much".into()),
             Err(InsufficientFunds)
         );
-        assert_eq!(treasury.postings(), []);
+        assert!(treasury.postings().is_empty());
 
         treasury.try_debit(100.0, "All of it".into()).unwrap();
         treasury.credit(5.5, "Taxes".into());
@@ -210,7 +213,7 @@ mod tests {
         assert!(audit.is_current());
         assert_eq!(audit.mistakes(), 0);
 
-        treasury.postings[1].balance_after = 60.0;
+        treasury.postings.edit(1).balance_after = 60.0;
         let audit = treasury.audit();
         assert!(!audit.is_current());
         assert_eq!(audit.mistakes(), 1);

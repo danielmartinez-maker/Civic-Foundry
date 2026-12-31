@@ -2,12 +2,10 @@
 
 use prism_domain::deadlines::SavedDeadlines;
 
+use crate::features::{Feature, is_money};
+
 /// What the extra staff for one project costs.
 pub const PRICE: f64 = 250.0;
-
-/// Saved deadlines that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidDeadlines;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Deadlines {
@@ -15,21 +13,31 @@ pub struct Deadlines {
     owed: f64,
 }
 
-impl Deadlines {
-    pub(crate) fn load(saved: Option<SavedDeadlines>) -> Result<Self, InvalidDeadlines> {
-        let Some(SavedDeadlines { are_set, owed }) = saved else {
-            return Ok(Self::default());
-        };
-        let deadlines = Self { are_set, owed };
-        let is_valid = owed.is_finite() && owed >= 0.0 && deadlines != Self::default();
-        is_valid.then_some(deadlines).ok_or(InvalidDeadlines)
+impl Feature for Deadlines {
+    type Saved = SavedDeadlines;
+    type Reads = ();
+
+    fn of_saved(saved: Self::Saved) -> Self {
+        let SavedDeadlines { are_set, owed } = saved;
+        Self { are_set, owed }
     }
 
-    pub(crate) fn saved(&self) -> Option<SavedDeadlines> {
+    fn to_saved(&self) -> Self::Saved {
         let Self { are_set, owed } = *self;
-        (*self != Self::default()).then_some(SavedDeadlines { are_set, owed })
+        SavedDeadlines { are_set, owed }
     }
 
+    fn can_be(&self, _: u64) -> bool {
+        is_money(self.owed)
+    }
+
+    /// Hands over the bill.
+    fn pass_month(&mut self, (): ()) -> f64 {
+        std::mem::take(&mut self.owed)
+    }
+}
+
+impl Deadlines {
     pub fn are_set(&self) -> bool {
         self.are_set
     }
@@ -46,30 +54,26 @@ impl Deadlines {
     pub(crate) fn charge(&mut self) {
         self.owed += PRICE;
     }
-
-    /// Hands over the bill.
-    pub(crate) fn settle(&mut self) -> f64 {
-        std::mem::take(&mut self.owed)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::Refused;
 
     #[test]
     fn saves_only_have_what_can_be() {
         let mut deadlines = Deadlines::default();
         assert_eq!(deadlines.saved(), None);
-        assert_eq!(Deadlines::load(None), Ok(deadlines));
+        assert_eq!(Deadlines::load(None, 0), Ok(deadlines));
         deadlines.set(true);
         deadlines.charge();
-        assert_eq!(Deadlines::load(deadlines.saved()), Ok(deadlines));
-        assert_eq!(deadlines.settle(), PRICE);
-        assert_eq!(Deadlines::load(deadlines.saved()), Ok(deadlines));
+        assert_eq!(Deadlines::load(deadlines.saved(), 0), Ok(deadlines));
+        assert_eq!(deadlines.pass_month(()), PRICE);
+        assert_eq!(Deadlines::load(deadlines.saved(), 0), Ok(deadlines));
         for (are_set, owed) in [(false, 0.0), (true, -1.0), (true, f64::NAN)] {
             let saved = Some(SavedDeadlines { are_set, owed });
-            assert_eq!(Deadlines::load(saved), Err(InvalidDeadlines));
+            assert_eq!(Deadlines::load(saved, 0), Err(Refused));
         }
     }
 }

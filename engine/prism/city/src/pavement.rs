@@ -63,12 +63,13 @@ impl Pavement {
         rows
     }
 
-    /// Lets the traffic on each carriageway wear the streets, once it is time for that.
-    /// Rain makes it worse.
+    pub(crate) fn is_wear_due(tick: u64) -> bool {
+        tick != 0 && tick.is_multiple_of(TICKS_PER_WEAR)
+    }
+
+    /// Lets the traffic on each carriageway wear the streets, when `is_wear_due`. Rain makes it
+    /// worse.
     pub(crate) fn wear(&mut self, network: &Network, traffic: &[Congestion], seed: u32, tick: u64) {
-        if tick == 0 || !tick.is_multiple_of(TICKS_PER_WEAR) {
-            return;
-        }
         let rain = 1.0 + wetness(seed, tick) * 0.75;
         for (at, ways) in traffic.chunks(2).enumerate() {
             let loads = ways

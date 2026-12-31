@@ -92,10 +92,10 @@ mod tests {
     #[test]
     fn nobody_gets_lost_and_everyone_keeps_the_home_and_the_money() {
         let mut city = town();
-        let wealth = |city: &City| (city.households().all().len(), city.households().wealth());
-        let places = |city: &City| city.households().people_by_cell();
+        let wealth = |city: &City| (city.households().count(), city.households().wealth());
+        let places = |city: &City| city.households().people_by_cell().clone();
         let bands = |city: &City| {
-            let all = city.households().all().iter();
+            let all = city.households().all();
             all.map(|it| it.band).collect::<Vec<_>>()
         };
         let bands_before = bands(&city);

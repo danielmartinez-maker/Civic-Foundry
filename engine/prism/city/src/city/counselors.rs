@@ -1,17 +1,24 @@
 //! What counselors do in a city, and what they cost.
 
-use super::City;
+use super::features::InCity;
+use super::{City, CityError};
 use crate::counselors::{COST_PER_HEAD, Counselors, help};
 use crate::stress::Stress;
 
+impl InCity for Counselors {
+    const REFUSED: CityError = CityError::Counselors;
+
+    fn read(&self, _: &City) {}
+}
+
 impl City {
     pub fn counselors(&self) -> &Counselors {
-        &self.counselors
+        &self.features.counselors
     }
 
     /// Has the city pay for counselors from now on, or no longer.
     pub(super) fn do_pay_counselors(&mut self, is_paid: bool) {
-        self.counselors.pay(is_paid);
+        self.features.counselors.pay(is_paid);
     }
 
     /// How well healthcare reaches a building, from 0 to 1.
@@ -27,8 +34,10 @@ impl City {
 
     /// How many residents counselors reach, with the people and clinics of now.
     pub fn reached_by_counselors(&self) -> f64 {
-        let people = self.households.people_by_cell().into_iter();
-        people.fold(0.0, |sum, (cell, people)| sum + people * self.care_at(cell))
+        let people = self.households.people_by_cell().iter();
+        people.fold(0.0, |sum, (&cell, people)| {
+            sum + people * self.care_at(cell)
+        })
     }
 
     /// What they cost in a month.
@@ -47,8 +56,8 @@ impl City {
 
     /// The end of a month.
     pub(super) fn charge_for_counselors(&mut self) {
-        if self.counselors.is_paid() {
-            self.counselors.owe(self.counselors_cost());
+        if self.features.counselors.is_paid() {
+            self.features.counselors.owe(self.counselors_cost());
         }
     }
 }
@@ -56,7 +65,6 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::city::CityError;
 
     fn pass(city: &mut City, ticks: u64) {
         for _ in 0..ticks {
@@ -106,7 +114,7 @@ mod tests {
         let owed = city.counselors().owed();
         assert!(owed > 1.0);
         let (mut free, mut paid) = (City::load(&save(&city)).unwrap(), city);
-        free.counselors.settle();
+        free.pass_month_of::<Counselors>();
         // The bill comes with the next settlement.
         pass(&mut free, 50);
         pass(&mut paid, 50);

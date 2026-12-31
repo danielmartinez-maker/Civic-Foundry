@@ -1,26 +1,35 @@
 //! Ramps and lifts in a city, and who gets to work because of them.
 
-use super::City;
+use super::features::InCity;
+use super::{City, CityError};
 use crate::step_free::StepFree;
+
+impl InCity for StepFree {
+    const REFUSED: CityError = CityError::StepFree;
+
+    fn read(&self, city: &City) -> f64 {
+        city.population()
+    }
+}
 
 impl City {
     pub fn step_free(&self) -> &StepFree {
-        &self.step_free
+        &self.features.step_free
     }
 
     /// Builds and maintains ramps and lifts from now on, or no longer.
     pub(super) fn do_build_step_free(&mut self, is_built: bool) {
-        self.step_free.build(is_built);
+        self.features.step_free.build(is_built);
     }
 
     /// What ramps and lifts cost this month, if the city cares for them.
     pub fn step_free_cost(&self) -> f64 {
-        self.step_free.cost(self.population())
+        self.features.step_free.cost(self.population())
     }
 
     /// The share of the workers who get to work, from 0 to 1.
     pub fn way_to_work(&self) -> f64 {
-        self.step_free.helped(self.person_accessibility())
+        self.features.step_free.helped(self.person_accessibility())
     }
 
     /// The same if all of the city had ramps and lifts, or none.
@@ -28,17 +37,11 @@ impl City {
         let access = self.person_accessibility();
         [access, StepFree::finished().helped(access)]
     }
-
-    /// The end of a month. Returns what it cost.
-    pub(super) fn settle_step_free(&mut self) -> f64 {
-        self.step_free.pass_month(self.population())
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::city::CityError;
 
     fn pass(city: &mut City, ticks: u64) {
         for _ in 0..ticks {
@@ -57,13 +60,13 @@ mod tests {
         let [without, with] = city.ways_to_work();
         assert!(without < with && with <= 1.0, "{without} {with}");
         assert_eq!(city.way_to_work(), without);
-        assert_eq!(city.settle_step_free(), 0.0);
+        assert_eq!(city.pass_month_of::<StepFree>(), 0.0);
         city.build_step_free(true);
         let price = city.step_free_cost();
         assert!(price > 0.0);
-        assert_eq!(city.settle_step_free(), price);
+        assert_eq!(city.pass_month_of::<StepFree>(), price);
         for _ in 0..40 {
-            city.settle_step_free();
+            city.pass_month_of::<StepFree>();
         }
         assert_eq!(city.way_to_work(), with);
         assert_eq!(city.economy_input().person_accessibility, with);

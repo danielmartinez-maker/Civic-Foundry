@@ -33,7 +33,7 @@ impl City {
 
     /// Sends heat, and has all others heat with electricity.
     pub(super) fn send_heat(&mut self, consumers: &[Consumer]) -> Vec<Consumer> {
-        let streets = (&self.roads, &self.road_groups);
+        let streets = (&*self.roads, &*self.road_groups);
         let paid = self.services.payment_ratio();
         self.heat_pass = self.heating.send(streets, consumers, paid);
         let heated = consumers.iter().map(|it| {

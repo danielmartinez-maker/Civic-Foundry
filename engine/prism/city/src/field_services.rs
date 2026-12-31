@@ -14,6 +14,7 @@ use crate::buildings::Buildings;
 use crate::calls::{Call, CallKind, Calls, CrashSite};
 use crate::collection::Collection;
 use crate::coverage::Streets;
+use crate::ecs::Shared;
 use crate::emergencies::{Emergencies, EmergencyKind};
 use crate::junctions::Junctions;
 use crate::lots::{lot_cell, lot_id};
@@ -71,7 +72,7 @@ pub struct FieldServices {
     pub(crate) responders: Responders,
     pub(crate) emergencies: Emergencies,
     pub(crate) collection: Collection,
-    pub(crate) districts: Districts,
+    pub(crate) districts: Shared<Districts>,
     /// Calls for fires in old saves that had nothing left to save. They end with
     /// the first step.
     lost_calls: Vec<String>,
@@ -108,7 +109,7 @@ impl FieldServices {
             responders: Responders::load(saved.vehicles, places)?,
             collection: Collection::load(saved.waste, places)?,
             lost_calls: emergencies.lost_calls(),
-            districts: Districts::of(places.grid, mirror),
+            districts: Districts::of(places.grid, mirror).into(),
             calls,
             emergencies,
         };
@@ -162,7 +163,7 @@ impl FieldServices {
             && self
                 .collection
                 .known_calls()
-                .all(|name| self.calls.get(name).is_some())
+                .all(|name| self.calls.named(name).is_some())
     }
 
     pub(crate) fn saved(&self, places: &Places) -> SavedFieldServices {

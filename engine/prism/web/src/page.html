@@ -259,6 +259,13 @@
         <section class="economy-summary" aria-label="Goals"><h3>Goals</h3><div data-goals data-testid="goals"></div></section>
         <section class="economy-summary" aria-label="Mods"><h3>Mods</h3><div data-mods data-testid="mods"></div><input id="mod-file" type="file" accept=".json,application/json" aria-label="File of a mod" hidden></section>
         <section class="economy-summary" aria-label="Grants"><h3>Grants from the region</h3><p data-grants data-testid="grants"></p>
+          <div data-grant-application>
+            <label class="field-row"><span>Project to request</span>
+              <select data-grant-project><option value="work">Employment</option><option value="services">Neighborhood services</option><option value="health">Healthcare access</option><option value="parks">Park access</option></select>
+            </label>
+            <p class="legend">Apply for a project at least five percentage points below its regional standard. Review the terms before accepting any money.</p>
+            <button class="action-btn" type="button" data-action="apply-for-grant">Apply for a grant</button>
+          </div>
           <p class="legend" data-bargain data-testid="bargain"></p>
           <button class="action-btn" type="button" data-action="ask-money" hidden>Ask for more money</button>
           <button class="action-btn" type="button" data-action="ask-time" hidden>Ask for more time</button>
@@ -393,6 +400,8 @@
             </select>
           </label>
           <p class="legend" data-inspections-status data-testid="inspections-status"></p>
+          <button type="button" class="action-btn" data-commission-page="0" aria-controls="commissioning-report">Inspect construction openings</button>
+          <div id="commissioning-report" data-testid="commissioning-report"></div>
         </section>
         <section class="economy-summary" aria-label="Rebuilding"><h3>Rebuilding</h3>
           <label class="field-row">
@@ -1160,6 +1169,15 @@
             <option value="2">Twice the price of homes</option>
           </select>
         </label>
+        <label class="field-row">
+          <span>Treated wastewater</span>
+          <select data-water-reuse data-testid="water-reuse" aria-describedby="water-reuse-help">
+            <option value="discharge" selected>Discharge all</option>
+            <option value="reclaim">Reclaim for plant tanks</option>
+          </select>
+        </label>
+        <p class="legend" id="water-reuse-help">Advanced treatment returns up to half of treated water to each plant’s tank for its next delivery. Full tanks take none.</p>
+        <p data-reuse-reading data-testid="reuse-reading" role="status"></p>
         <p data-sewage-tariffs data-testid="sewage-tariffs" role="status"></p>
         <p data-sewage-status data-testid="sewage-status" role="status"></p>
       </section> <section class="panel-section" aria-labelledby="reserve-fund-heading">
@@ -1602,6 +1620,14 @@
       <option value="hard">Hard</option>
     </select>
     <p id="difficulty-hint" data-difficulty-hint aria-live="polite"></p>
+  </div>
+  <div class="menu-level">
+    <label for="tutorial-language">Tutorial language / <span lang="es">Idioma del tutorial</span></label>
+    <select id="tutorial-language" aria-describedby="tutorial-language-hint">
+      <option value="en" lang="en" selected>English</option>
+      <option value="es" lang="es">Español</option>
+    </select>
+    <p id="tutorial-language-hint">First city tutorial only. <span lang="es">El resto del juego está en inglés.</span></p>
   </div>
   <div class="menu-actions">
     <button type="button" data-do="tutorial">Start tutorial</button>

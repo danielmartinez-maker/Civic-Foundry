@@ -24,3 +24,13 @@ decimal place, so rounded subtotals may not add exactly.
 This is a point-in-time comparison, not a prediction of the next dispatch. Vehicles may
 arrive, leave or drop transferring passengers before the next boarding round. No action
 in this report changes the timetable, fare ledger, queues or save.
+
+### Played-city regression
+
+Against main `81e888f3`, 21 scenarios produced all 490 expected checkpoint keys. All
+save, panel, overlay and picture hashes stayed identical. Raw Inspector text changed at
+25 checkpoints: 26 insertions of the exact button and result-region markup, and three
+previous-stop vehicle counts with their three associated onboard load/capacity lines.
+The latter only decreased because the moving vehicles had already left. Removing those
+specific differences reproduced the baseline cell texts. No gameplay fingerprints
+were re-recorded.

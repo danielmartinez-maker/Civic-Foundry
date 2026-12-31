@@ -88,13 +88,15 @@ impl City {
         if self.flood_insurance.claims() == 0 || self.flood().is_some() {
             return;
         }
-        for building in self.buildings.standing_mut() {
+        for at in 0..self.buildings.standing().len() {
+            let building = &self.buildings.standing()[at];
             // Those who renovate a building are in the way, too.
             if building.status == BuildingStatus::Renovation {
                 continue;
             }
             let repaired = self.flood_insurance.repair(&building.id, missing(building));
             if repaired != [0.0; 3] {
+                let building = self.buildings.edit(at);
                 building.lifecycle = restore(&building.lifecycle, repaired);
             }
         }

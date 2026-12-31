@@ -65,8 +65,13 @@ impl City {
     }
 
     pub(super) fn spread_flu(&mut self, tick: u64) {
-        let homes = self.flu_homes();
-        self.flu.advance(self.fate(), tick, &homes);
+        let homes = if self.flu.asks_about_homes(self.fate(), tick) {
+            self.flu_homes()
+        } else {
+            Vec::new()
+        };
+        let fate = self.fate();
+        self.flu.advance(fate, tick, &homes);
     }
 
     /// In the order of their cells.

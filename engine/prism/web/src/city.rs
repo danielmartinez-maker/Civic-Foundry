@@ -5,7 +5,7 @@ use prism_city::city::City;
 use prism_city::city::sights::StormTest;
 use prism_city::difficulty::Difficulty;
 use prism_city::goals::Reward;
-use prism_city::grants::Ask;
+use prism_city::grants::{Ask, Project, Stage};
 use prism_city::maps::{VALLEY_ROAD, VALLEY_ROAD_END};
 use prism_city::opinion::Concern;
 use prism_city::referendums::Question;
@@ -159,6 +159,10 @@ impl App {
         page::write_html("[data-mods]", &mods::html(&self.city));
         self.show_locks();
         self.show_carbon();
+        page::set_hidden(
+            "[data-grant-application]",
+            !matches!(self.city.grants().stage(), Stage::None),
+        );
         page::write("[data-grants]", &grants::status(&self.city));
         page::set_hidden(ACCEPT_GRANT, !grants::is_offered(&self.city));
         page::write("[data-bargain]", &grants::bargain(&self.city));
@@ -371,6 +375,29 @@ impl App {
         }
     }
 
+    fn apply_for_grant(&mut self) {
+        let Some(field) = page::find::<Element>("[data-grant-project]") else {
+            return;
+        };
+        let project = match page::value_of(&field).as_str() {
+            "work" => Project::Work,
+            "services" => Project::Services,
+            "health" => Project::Health,
+            "parks" => Project::Parks,
+            _ => return,
+        };
+        match self.city.apply_for_grant(project) {
+            Ok(_) => {
+                self.tell(Ok::<_, &str>(
+                    "Application approved. Review the offer before accepting.".to_owned(),
+                ));
+                self.edited();
+                self.show_mood();
+            }
+            Err(reason) => self.tell(Err::<String, _>(grants::application_refusal(reason))),
+        }
+    }
+
     fn accept_grant(&mut self) {
         let result = self.city.accept_grant();
         let result = result.map(|grant| grants::accepted(&grant));
@@ -530,6 +557,7 @@ impl App {
             "start-campaign" => self.start_campaign(),
             "give-promise" => self.give_promise(),
             "call-referendum" => self.call_referendum(),
+            "apply-for-grant" => self.apply_for_grant(),
             "accept-grant" => self.accept_grant(),
             "reward-money" => self.take_reward(Reward::Money),
             "reward-tools" => self.take_reward(Reward::Tools),
@@ -807,6 +835,7 @@ impl App {
         self.cancel_gesture();
         self.show.close();
         self.city.replace(city);
+        page::write_html("#commissioning-report", "");
         self.edited();
         self.found = Default::default();
         self.round = None;

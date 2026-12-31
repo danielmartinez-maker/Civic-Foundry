@@ -147,7 +147,7 @@ struct Building {
 
 /// Travelers who choose in the same way.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Segment {
+pub(crate) struct Segment {
     pub share: f64,
     /// See the function of the same name.
     pub money_weight: f64,
@@ -167,11 +167,13 @@ pub(crate) struct Demand {
 }
 
 impl Demand {
-    pub fn of(households: &Households) -> Self {
+    /// Knows how people travel from the cells for which `leaves` is true. In a large city that
+    /// is few of all in a tick.
+    pub fn of(households: &Households, leaves: impl Fn(usize) -> bool) -> Self {
         let bands = BANDS.map(BandHabits::of);
-        let (mixes, city_mix) = mixes(households);
+        let (mixes, city_mix) = mixes(households, &leaves);
         Self {
-            buildings: buildings(households, &bands),
+            buildings: buildings(households, &bands, &leaves),
             bands,
             mixes,
             city_mix,
@@ -179,13 +181,13 @@ impl Demand {
     }
 
     /// How much more than others the people in a building shop.
-    pub(super) fn shopping(&self, cell: usize) -> f64 {
+    pub(crate) fn shopping(&self, cell: usize) -> f64 {
         let building = self.buildings.get(&cell);
         building.map_or(1.0, |building| building.shopping)
     }
 
     /// The travelers from a building. Their shares may not add up to exactly 1.
-    pub(super) fn segments(&self, cell: usize) -> Vec<Segment> {
+    pub(crate) fn segments(&self, cell: usize) -> Vec<Segment> {
         let mix = self.mixes.get(&cell).unwrap_or(&self.city_mix);
         match self.buildings.get(&cell) {
             Some(building) if !self.is_usual(building, mix) => self.segments_of(building),
@@ -271,7 +273,11 @@ fn usual_segments(mix: &[f64; 3]) -> Vec<Segment> {
     segments
 }
 
-fn buildings(households: &Households, bands: &[BandHabits; 3]) -> BTreeMap<usize, Building> {
+fn buildings(
+    households: &Households,
+    bands: &[BandHabits; 3],
+    leaves: impl Fn(usize) -> bool,
+) -> BTreeMap<usize, Building> {
     /// Trips by the people in a building, and by as many of the usual kinds.
     #[derive(Default)]
     struct Trips {
@@ -280,7 +286,8 @@ fn buildings(households: &Households, bands: &[BandHabits; 3]) -> BTreeMap<usize
         usual_shopping: f64,
         groups: Vec<Group>,
     }
-    let mut groups: Vec<_> = households.groups().collect();
+    let groups = households.groups();
+    let mut groups: Vec<_> = groups.filter(|it| leaves(it.home.address.cell)).collect();
     // Only the order within a building matters.
     groups.sort_by_key(|it| {
         let home = it.home;
@@ -323,15 +330,25 @@ fn buildings(households: &Households, bands: &[BandHabits; 3]) -> BTreeMap<usize
         .collect()
 }
 
-fn mixes(households: &Households) -> (BTreeMap<usize, [f64; 3]>, [f64; 3]) {
-    let mut homes: Vec<_> = households.housed().iter().collect();
+/// Of the buildings for which `leaves` is true, and of the whole city.
+fn mixes(
+    households: &Households,
+    leaves: impl Fn(usize) -> bool,
+) -> (BTreeMap<usize, [f64; 3]>, [f64; 3]) {
+    let mut city = [0.0; 3];
+    // These are whole people, so that their order does not matter.
+    for (home, residents) in households.housed() {
+        city[home.band as usize] += residents;
+    }
+    let homes = households.housed().iter();
+    let mut homes: Vec<_> = homes
+        .filter(|(home, _)| leaves(home.address.cell))
+        .collect();
     homes.sort_by_key(|(home, _)| (home.address, home.band, owner_first(home.tenure)));
     let mut by_building: BTreeMap<usize, [f64; 3]> = BTreeMap::new();
-    let mut city = [0.0; 3];
     for (home, residents) in homes {
         let building = by_building.entry(home.address.cell).or_insert([0.0; 3]);
         building[home.band as usize] += residents;
-        city[home.band as usize] += residents;
     }
     let mixes = by_building.into_iter();
     let mixes = mixes.filter_map(|(cell, people)| Some((cell, mix(people)?)));
