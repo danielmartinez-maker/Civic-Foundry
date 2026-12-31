@@ -1,7 +1,7 @@
 //! Waste that waits at buildings and is on its way. `waste_sites` has what is at landfills
 //! and recycling centers.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use prism_domain::cadastre::id_order::id_key;
 use prism_domain::compat::city_save::{SavedBuildingWaste, SavedCallStatus, SavedCollection};
@@ -200,11 +200,10 @@ impl Collection {
             );
             call.kind == CallKind::Garbage && has_news
         };
-        let known = self.known_calls();
-        let known: BTreeSet<_> = known
-            .filter(|name| calls.named(name).is_some_and(needs_work))
-            .cloned()
-            .collect();
+        let news = calls.unordered().filter(|call| needs_work(call));
+        let news: HashSet<_> = news.map(|call| Name::new(&call.name)).collect();
+        let known = self.known_calls().filter(|_| !news.is_empty());
+        let known: BTreeSet<_> = known.filter(|name| news.contains(name)).cloned().collect();
         for name in known {
             let Some(call) = calls.named(&name) else {
                 continue;

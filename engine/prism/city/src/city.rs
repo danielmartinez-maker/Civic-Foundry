@@ -1376,6 +1376,8 @@ pub struct City {
     property: Shared<Property>,
     /// The homes in all buildings, and the tick when they were counted.
     units: Option<(u64, Vec<Units>)>,
+    /// Not saved.
+    calm: Option<travel::CalmGroups>,
 }
 
 impl City {
@@ -1696,6 +1698,7 @@ impl City {
             }),
             property: property.into(),
             units: None,
+            calm: None,
             needs: needs.into(),
             access: access.into(),
             quality: by_cell(quality.collect(), grid).into(),

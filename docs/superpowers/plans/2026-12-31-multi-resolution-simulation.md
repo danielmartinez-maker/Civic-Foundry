@@ -50,10 +50,11 @@ The design said that packets would move through flows. Moving them turned out to
 
 The next two were part of phase 1. They come here because flows change how much of this work is left.
 
-- [ ] Shops: homes in the same place of the grid share what they like. Test: the same trips as with the old rule in random towns, to the last bit.
-- [ ] The map of transit and the calm streets are kept until streets, lines or terrain change. Test: after each such edit it equals a new one.
-- [ ] A coarser network of areas and the best ways between their edges, renewed area by area when streets or times change. Test: no way costs more than 10 % above the best in random towns, and the share within 1 % is reported.
-- [ ] People choose with it if the end is far; near the end they use streets.
+- [x] Shops: a shop pulls half as much for each few cells, so what a column of the map does to a row is summed up once for all homes there. In cities with flows only, because it draws other shops than before. Test: `all_shops_are_as_likely_as_people_like_them`, against each shop's exact share.
+- [x] Calm streets are kept until streets change. Test: `calm_streets_that_are_kept_are_as_if_new`. The map of transit is not kept, because the ticks of streets on it change all the time. Instead it only has places near stops, and there is none without stops.
+- [x] With flows, nobody has to know what others choose in the same tick, so all cores look for ways and for better ways at once.
+- [x] Cars keep the carriageway that they are on; crossings, street times, the traffic report and news of waste no longer go over long lists; searches around a place have a smaller queue. Tests: `those_who_look_around_find_the_same_as_others`, and saves of three cities that are the same as before.
+- [ ] A coarser network for long ways. Not built: a search takes 0.11 ms on average with 400,000 people, and other work in the same ticks takes far longer. In towns whose streets are a grid, the ways between the edges of an area are also about as many as its streets, so little would be gained. Decide again with phase 8.
 
 ## Phase 4 — SIM-01: Levels
 

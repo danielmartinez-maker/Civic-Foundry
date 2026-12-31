@@ -1,12 +1,14 @@
 //! How people get around in the city.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 
 use prism_domain::travel::SavedTravel;
 
 use super::{City, Streets, sites};
 use crate::coverage::schooling;
 use crate::homes::Address;
+use crate::network::Network;
 use crate::people::Job;
 use crate::planner::{Knowledge, Planner};
 use crate::school_runs::SchoolRun;
@@ -24,6 +26,22 @@ const TICKS_PER_LOOK: u64 = 2;
 const TICKS_PER_FLEET_LOOK: u64 = 20;
 const FLEET_LOOKS_AT: u64 = 5;
 
+/// What `calm_groups` found, and for which streets.
+#[derive(Clone, Debug)]
+pub(super) struct CalmGroups {
+    network: Arc<Network>,
+    closed: Vec<usize>,
+    groups: Arc<[usize]>,
+}
+
+/// Those from one home who are in a car.
+#[derive(Default)]
+struct Away<'a> {
+    people: f64,
+    /// By the building where they go.
+    to: HashMap<&'a str, f64>,
+}
+
 impl City {
     /// Moves the clock to a tick, then runs transit, and lets those travel who leave now.
     /// Some of those who drive look for a better way then.
@@ -39,6 +57,27 @@ impl City {
     /// What drivers know of each other.
     pub(super) fn knowledge(&self) -> Knowledge {
         Knowledge::of_city(self.households.people())
+    }
+
+    /// See `calm_groups`. They only change with streets and which of them are closed.
+    fn calm_groups(
+        known: &mut Option<CalmGroups>,
+        network: &Arc<Network>,
+        car_costs: &[f64],
+    ) -> Arc<[usize]> {
+        let closed = car_costs.iter().enumerate().filter(|it| !it.1.is_finite());
+        let closed: Vec<_> = closed.map(|it| it.0).collect();
+        let is_known = |it: &&CalmGroups| Arc::ptr_eq(&it.network, network) && it.closed == closed;
+        if let Some(known) = known.as_ref().filter(is_known) {
+            return known.groups.clone();
+        }
+        let groups: Arc<[usize]> = calm_groups(network, car_costs).into();
+        *known = Some(CalmGroups {
+            network: network.clone(),
+            closed,
+            groups: groups.clone(),
+        });
+        groups
     }
 
     fn send_travelers(&mut self, leaving: Leaving) {
@@ -111,7 +150,8 @@ impl City {
         }
         if !is_for_guests {
             let look = self.tick / TICKS_PER_LOOK;
-            self.traffic.divert(&mut planner, &self.network, look);
+            self.traffic
+                .divert(&mut planner, &self.network, look, &self.cores);
             if self.tick % TICKS_PER_FLEET_LOOK == FLEET_LOOKS_AT {
                 self.economy
                     .divert_trucks(&planner, &self.network, junctions);
@@ -119,7 +159,7 @@ impl City {
                 responders.divert(&planner, &self.network);
             }
         }
-        let calm = calm_groups(&self.network, &car_costs);
+        let calm = Self::calm_groups(&mut self.calm, &self.network, &car_costs);
         let scene = Scene {
             groups: &self.road_groups,
             streets: Streets {
@@ -208,31 +248,32 @@ impl City {
         // Workers leave as whole people, so that no car has a part of somebody in it. How many
         // pupils go to school is a share.
         let width = self.world.terrain().grid.width;
-        let mut on_road: HashMap<&str, HashMap<&str, f64>> = HashMap::new();
+        // By home, how many are away, and where they go.
+        let names = homes.keys();
+        let names = names.map(|&cell| (Address::new(cell, width).building_id(), Away::default()));
+        let mut away: HashMap<String, Away> = names.collect();
         for trip in self.traffic.trips() {
-            let to = on_road.entry(&trip.origin).or_default();
-            *to.entry(&trip.destination).or_default() += trip.weight;
-        }
-        let mut away: HashMap<&str, f64> = HashMap::new();
-        for trip in self.traffic.trips() {
-            *away.entry(&trip.origin).or_default() += trip.weight;
+            if let Some(away) = away.get_mut(&trip.origin) {
+                away.people += trip.weight;
+                *away.to.entry(&trip.destination).or_default() += trip.weight;
+            }
         }
         // How many of each home could still go to work or school.
         let mut there = HashMap::new();
         for home in homes.values_mut() {
             let name = Address::new(home.cell, width).building_id();
-            let away = away.get(name.as_str()).copied().unwrap_or(0.0);
-            home.people = f64::max(0.0, home.people - away);
-            there.insert(home.cell, (on_road.get(name.as_str()), home.people));
+            let away = &away[&name];
+            home.people = f64::max(0.0, home.people - away.people);
+            there.insert(home.cell, (away, home.people));
         }
         // Takes those who go somewhere now, of all who go there.
         let mut take = |home: usize, at: usize, all: f64, are_whole: bool| {
-            let Some((on_road, there)) = there.get_mut(&home) else {
+            let Some((away, there)) = there.get_mut(&home) else {
                 return 0.0;
             };
             let name = Address::new(at, width).building_id();
-            let on_way = on_road.and_then(|to| to.get(name.as_str()));
-            let people = all - on_way.copied().unwrap_or(0.0);
+            let on_way = away.to.get(name.as_str()).copied().unwrap_or(0.0);
+            let people = all - on_way;
             let people = people.min(*there).max(0.0);
             let people = if are_whole { people.round() } else { people };
             *there = f64::max(0.0, *there - people);
@@ -348,6 +389,35 @@ mod tests {
     use crate::roads::RoadKind;
     use crate::routes::Board;
     use crate::traffic::{Purpose, Traffic};
+
+    #[test]
+    fn calm_streets_that_are_kept_are_as_if_new() {
+        let mut city = City::living().ok().unwrap();
+        city.step().unwrap();
+        let costs = city.car_costs();
+        let mut fewer = costs.clone();
+        fewer
+            .iter_mut()
+            .step_by(9)
+            .for_each(|it| *it = f64::INFINITY);
+        let mut kept = None;
+        let mut before: Option<Arc<[usize]>> = None;
+        let mut check = |city: &City, costs: &[f64], is_kept: bool| {
+            let calm = City::calm_groups(&mut kept, &city.network, costs);
+            assert_eq!(calm[..], calm_groups(&city.network, costs)[..]);
+            let is_same = before.as_ref().is_some_and(|it| Arc::ptr_eq(it, &calm));
+            assert_eq!(is_same, is_kept);
+            before = Some(calm);
+        };
+        check(&city, &costs, false);
+        // It does not matter how slow streets are, only whether they are open.
+        let slower: Vec<_> = costs.iter().map(|cost| cost * 2.0).collect();
+        check(&city, &slower, true);
+        check(&city, &fewer, false);
+        check(&city, &costs, false);
+        city.network = Arc::new((*city.network).clone());
+        check(&city, &costs, false);
+    }
 
     /// All homes, if nobody is on the road yet.
     fn homes(city: &City) -> Vec<Home> {
