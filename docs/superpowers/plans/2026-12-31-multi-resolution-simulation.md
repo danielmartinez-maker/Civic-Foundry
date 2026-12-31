@@ -36,14 +36,15 @@
 
 ## Phase 2 — SIM-02: Flows
 
-**Files:** Create `city/src/flows.rs`. Modify `city/src/traffic.rs`, `city/src/planner.rs`, `city/src/city/travel.rs`, `city/src/city/on_street.rs`, `city/src/invariants.rs`.
+**Files:** `city/src/planner.rs`, `city/src/traffic.rs`, `city/src/city/travel.rs`, `city/src/city/visitors.rs`, `city/src/city.rs`.
 
-**Interfaces:** Produces `Flows` with `ticks(way) -> f64`, `queue(way) -> f64`, `step(&Network, &Junctions, ...)`, and `Level { Cars, Flow }`.
+**Interfaces:** Produces `Knowledge { Cars, Flows }` with `Knowledge::of_city(people)`, and `Planner::see(way, next, weight)`.
 
-- [ ] Tests: a street lets out its capacity and no more; a queue grows backwards and dissolves; a ring of full streets moves again; weights add up after 2,000 ticks with random edits of streets.
-- [ ] Packets move by the time and the queue of streets. Drivers look for ways with the times of flows.
-- [ ] Compare with cars in the grown cities by the limits of the design. Correct the model until it holds.
-- [ ] The map shows packets as cars, and the traffic overlay and the Inspector say which level a street has.
+The design said that packets would move through flows. Moving them turned out to be cheap, and foreseeing them expensive, so only the latter changed. See decision 2 of the design.
+
+- [x] Tests: drivers avoid what is full now, expect queues to get shorter, cars find another way when a street goes and turn off before a jam with either knowledge.
+- [x] Compare with cars in the grown cities by the limits of the design. The first model kept queues as long as they are and missed two limits with 10,000 people (trips not made +5.7 points, on foot or by bicycle -6.1). Queues that get shorter by half a tick for each tick are within all that were measured.
+- [ ] The map or the Inspector says what drivers know. With SIM-01.
 
 ## Phase 3 — SIM-06b: Ways over long distances
 

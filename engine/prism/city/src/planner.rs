@@ -3,6 +3,10 @@
 //! Whoever plans a way knows where the cars that are on their way will be by then, how long
 //! queues at junctions will still be, and which lights will be green. Everything here follows
 //! from what is on the streets, so nothing of it is saved.
+//!
+//! In a large city nobody can know that of everyone. There, drivers know the flow: how full each
+//! street is and how long each queue is now, as a map with live traffic would tell them. They
+//! expect that streets stay as full and queues get shorter. See `Knowledge`.
 
 use std::cell::{Cell, RefCell, RefMut};
 use std::collections::BinaryHeap;
@@ -39,6 +43,41 @@ const WORTHWHILE_SHARE: f64 = 0.8;
 const WORTHWHILE_TICKS: f64 = 10.0;
 /// After how many streets another way leads back to the one that someone was on.
 const HORIZON: usize = 40;
+
+/// Cities with this many people know flows.
+const PEOPLE_WITH_FLOWS: f64 = 30_000.0;
+
+/// With flows, how many ticks shorter drivers expect a queue to be for each tick until they get
+/// there. At 0, more stayed at home than with `Knowledge::Cars`, and at 1 they drove into jams.
+const QUEUE_SHRINKS: f64 = 0.5;
+
+/// What drivers know of each other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Knowledge {
+    /// Where each of the others will be, for some time. That takes as long as there are cars
+    /// times streets ahead of them.
+    Cars,
+    /// How full streets and queues are now. That takes as long as there are streets.
+    Flows,
+}
+
+impl Knowledge {
+    /// It follows from the people in a city alone, so a loaded city has the same.
+    pub(crate) fn of_city(people: f64) -> Self {
+        if people < PEOPLE_WITH_FLOWS {
+            Self::Cars
+        } else {
+            Self::Flows
+        }
+    }
+
+    fn slots(self) -> usize {
+        match self {
+            Self::Cars => SLOTS,
+            Self::Flows => 1,
+        }
+    }
+}
 
 /// Who looks for a way.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -201,10 +240,12 @@ pub(crate) struct Planner<'a> {
     tolls: &'a [f64],
     /// What is on each carriageway besides cars.
     others: Vec<f64>,
-    /// The cars on each carriageway, slot by slot.
+    knowledge: Knowledge,
+    /// The cars on each carriageway, slot by slot. Flows have a single slot, which is now.
     cars: Vec<f64>,
     /// Who gets to each junction with stop signs, after those, who gets to each turn, and
-    /// after those, who gets to a roundabout on each carriageway, in the order of time.
+    /// after those, who gets to a roundabout on each carriageway, in the order of time. With
+    /// flows, those who are there now.
     arrivals: Vec<Queue>,
     notes: RefCell<Notes>,
 }
@@ -266,6 +307,7 @@ impl<'a> Planner<'a> {
         effects: &'a [Effect],
         others: Vec<f64>,
         now: u64,
+        knowledge: Knowledge,
     ) -> Self {
         let places = network.junctions().len() + network.turns().len() + others.len();
         let mut controls = Vec::with_capacity(network.junctions().len());
@@ -287,7 +329,8 @@ impl<'a> Planner<'a> {
             effects,
             now,
             tolls: &[],
-            cars: vec![0.0; others.len() * SLOTS],
+            knowledge,
+            cars: vec![0.0; others.len() * knowledge.slots()],
             others,
             arrivals: vec![Queue::default(); places],
             notes: RefCell::default(),
@@ -317,10 +360,10 @@ impl<'a> Planner<'a> {
     pub(crate) fn load(&self, way: usize, at: f64) -> f64 {
         // No time is before now, so this rounds down.
         let slot = (at / SLOT_TICKS) as usize;
-        let cars = if slot < SLOTS {
-            self.cars[way * SLOTS + slot]
-        } else {
-            0.0
+        let cars = match self.knowledge {
+            Knowledge::Flows => self.cars[way],
+            Knowledge::Cars if slot < SLOTS => self.cars[way * SLOTS + slot],
+            Knowledge::Cars => 0.0,
         };
         self.others[way] + f64::max(0.0, cars)
     }
@@ -380,15 +423,20 @@ impl<'a> Planner<'a> {
             at,
             work: mover.weight / rate,
         };
+        // With flows, everybody expects that the queue of now gets shorter until they are there.
+        let (seen, later) = match self.knowledge {
+            Knowledge::Cars => (at, 0.0),
+            Knowledge::Flows => (at * QUEUE_SHRINKS, at * (1.0 - QUEUE_SHRINKS)),
+        };
         let mut start = at;
         if !mover.has_siren {
             if control == Control::Stop {
                 // Streets take turns, and none makes up for what the others leave.
-                let (free, approaches) = self.arrivals[place].wait(from, at);
+                let (free, approaches) = self.arrivals[place].wait(from, seen);
                 arrival.work *= approaches as f64;
-                start = free;
+                start = free + later;
             } else {
-                start = self.arrivals[place].free_at(at);
+                start = self.arrivals[place].free_at(seen) + later;
             }
         }
         if control == Control::Stop {
@@ -396,7 +444,9 @@ impl<'a> Planner<'a> {
         }
         if control == Control::Roundabout {
             let is_busy = |&&way: &&usize| {
-                way != from && !mover.has_siren && self.arrivals[self.entry(way)].is_busy(start)
+                way != from
+                    && !mover.has_siren
+                    && self.arrivals[self.entry(way)].is_busy(start - later)
             };
             let others = network.arriving(junction).iter().filter(is_busy).count();
             arrival.work /= entry_share(others);
@@ -463,9 +513,32 @@ impl<'a> Planner<'a> {
         plan
     }
 
-    /// Lets others know of a car's plan.
+    /// The travelers in cars on a carriageway now. Only for flows.
+    pub(crate) fn cars_on(&self, way: usize) -> f64 {
+        self.cars[way]
+    }
+
+    pub(crate) fn knows_flows(&self) -> bool {
+        self.knowledge == Knowledge::Flows
+    }
+
+    /// Lets others know of a car that is on a carriageway now. If it waits at the end, `next` is
+    /// where it wants to go. Only for flows.
+    pub(crate) fn see(&mut self, way: usize, next: Option<usize>, weight: f64) {
+        self.cars[way] += weight;
+        let turn = next.and_then(|next| self.network.turn_between(way, next));
+        let waits = turn.and_then(|turn| self.pass(turn, 0.0, Mover::car(weight)).1);
+        if let Some((place, arrival)) = waits {
+            self.arrivals[place].insert(arrival);
+        }
+    }
+
+    /// Lets others know of a car's plan. With flows, only of where it is now.
     pub(crate) fn add(&mut self, plan: &Plan, weight: f64) {
         self.count(plan, weight);
+        if self.knows_flows() {
+            return;
+        }
         for &(place, arrival) in &plan.arrivals {
             self.arrivals[place].insert(arrival);
         }
@@ -474,6 +547,9 @@ impl<'a> Planner<'a> {
     /// Forgets a plan that was added.
     pub(crate) fn remove(&mut self, plan: &Plan, weight: f64) {
         self.count(plan, -weight);
+        if self.knows_flows() {
+            return;
+        }
         for (place, arrival) in &plan.arrivals {
             self.arrivals[*place].remove(arrival);
         }
@@ -481,6 +557,12 @@ impl<'a> Planner<'a> {
 
     /// Adds a weight to the slots of a plan, by how much of each it takes.
     fn count(&mut self, plan: &Plan, weight: f64) {
+        if self.knows_flows() {
+            if let Some(&(way, ..)) = plan.stays.first() {
+                self.cars[way] += weight;
+            }
+            return;
+        }
         for &(way, enter, leave) in &plan.stays {
             let leave = f64::min(leave, FORESIGHT);
             let mut from = enter;
@@ -744,7 +826,16 @@ mod tests {
         effects: &'a [Effect],
     ) -> Planner<'a> {
         let others = vec![0.0; network.carriageways().len()];
-        Planner::new(network, junctions, effects, others, 0)
+        Planner::new(network, junctions, effects, others, 0, Knowledge::Cars)
+    }
+
+    fn with_flows<'a>(
+        network: &'a Network,
+        junctions: &'a Junctions,
+        effects: &'a [Effect],
+    ) -> Planner<'a> {
+        let others = vec![0.0; network.carriageways().len()];
+        Planner::new(network, junctions, effects, others, 0, Knowledge::Flows)
     }
 
     fn open(network: &Network) -> Vec<Effect> {
@@ -776,6 +867,66 @@ mod tests {
         let second = planner.best_way(start, end, mover).unwrap();
         assert_eq!(first.len(), second.len());
         assert_ne!(passes(&network, &first, 3), passes(&network, &second, 3));
+    }
+
+    #[test]
+    fn large_cities_know_flows() {
+        assert_eq!(Knowledge::of_city(29_999.0), Knowledge::Cars);
+        assert_eq!(Knowledge::of_city(30_000.0), Knowledge::Flows);
+    }
+
+    #[test]
+    fn drivers_with_flows_avoid_streets_that_are_full_now() {
+        let network = ring(RoadKind::Local);
+        let (junctions, effects) = (Junctions::default(), open(&network));
+        let mut planner = with_flows(&network, &junctions, &effects);
+        let (start, end) = ends(&network);
+        let car = Mover::car(1.0);
+        let usual = planner.best_way(start, end, car).unwrap();
+        let free = planner.follow(start, &usual, car).ticks;
+        // Nobody says where they will be, only where they are.
+        planner.add(&planner.follow(start, &usual, Mover::car(40.0)), 40.0);
+        let middle = usual[usual.len() / 2];
+        assert_eq!(planner.load(usual[0], 0.0), 40.0);
+        assert_eq!(planner.load(middle, 0.0), 0.0);
+        planner.see(middle, None, 40.0);
+        // It is as full whenever someone gets there.
+        assert_eq!(planner.load(middle, 1_000.0), 40.0);
+        assert!(planner.follow(start, &usual, car).ticks > free);
+        let other = planner.best_way(start, end, car).unwrap();
+        assert!(!other.contains(&middle));
+    }
+
+    #[test]
+    fn drivers_with_flows_expect_that_queues_get_shorter() {
+        let network = ladder();
+        let (junctions, effects) = (Junctions::default(), open(&network));
+        let (start, end) = ends(&network);
+        let car = Mover::car(1.0);
+        let ticks = |queued: usize| {
+            let mut planner = with_flows(&network, &junctions, &effects);
+            let way = planner.best_way(start, end, car).unwrap();
+            let network = &network;
+            let is_stop = |pair: &&[usize]| {
+                let through = network.carriageways()[pair[0]].to;
+                network.leaving(through).len() > STREETS_WITHOUT_QUEUE
+            };
+            let [before, next] = *way.windows(2).find(is_stop).unwrap() else {
+                unreachable!()
+            };
+            for _ in 0..queued {
+                planner.see(before, Some(next), 5.0);
+            }
+            // What they take on the street itself does not count here.
+            planner.cars.fill(0.0);
+            planner.follow(start, &way, car).ticks
+        };
+        let [none, some, more, most] = [0, 8, 16, 32].map(ticks);
+        let each = (more - some) / 8.0;
+        assert!(each > 0.0);
+        assert!((most - more - 16.0 * each).abs() < 1e-6);
+        // It is a little shorter by the time that they are there.
+        assert!(some > none && some - none < 8.0 * each - 1.0);
     }
 
     #[test]

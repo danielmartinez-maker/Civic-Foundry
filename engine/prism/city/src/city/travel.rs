@@ -8,7 +8,7 @@ use super::{City, Streets, sites};
 use crate::coverage::schooling;
 use crate::homes::Address;
 use crate::people::Job;
-use crate::planner::Planner;
+use crate::planner::{Knowledge, Planner};
 use crate::school_runs::SchoolRun;
 use crate::service_demand::Site;
 use crate::services::{Department, ServiceKind};
@@ -34,6 +34,11 @@ impl City {
             self.send_travelers(leaving);
         }
         self.travel_report = self.travel.report(&self.transit, |_| true);
+    }
+
+    /// What drivers know of each other.
+    pub(super) fn knowledge(&self) -> Knowledge {
+        Knowledge::of_city(self.households.people())
     }
 
     fn send_travelers(&mut self, leaving: Leaving) {
@@ -86,12 +91,24 @@ impl City {
         let others = self.other_loads();
         let junctions = &self.junctions;
         let tolls = self.tolls.prices(&self.network);
-        let planner = Planner::new(&self.network, junctions, &effects, others, self.tick);
+        let knowledge = self.knowledge();
+        let planner = Planner::new(
+            &self.network,
+            junctions,
+            &effects,
+            others,
+            self.tick,
+            knowledge,
+        );
         let deterrents = self.car_deterrents();
         let mut planner = planner.with_tolls(&deterrents);
         // To foresee where all cars go takes long, so that is done once for those who leave and
         // those who look for a better way. Guests take the streets as they are now, and look
         // again soon.
+        // With flows, that is quick enough to do it for guests too.
+        if is_for_guests && knowledge == Knowledge::Flows {
+            self.traffic.forecast(&mut planner, &self.network);
+        }
         if !is_for_guests {
             let look = self.tick / TICKS_PER_LOOK;
             self.traffic.divert(&mut planner, &self.network, look);

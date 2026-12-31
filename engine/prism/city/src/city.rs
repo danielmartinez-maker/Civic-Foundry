@@ -3311,12 +3311,13 @@ impl City {
             let others = self.other_loads();
             let effects = self.obstructions.effects(&self.network, self.tick);
             let tolls = self.car_deterrents();
+            let knowledge = self.knowledge();
             self.traffic.repair(
                 &self.network,
                 &mut self.junctions,
                 (&effects, &tolls),
                 others,
-                self.tick + 1,
+                (self.tick + 1, knowledge),
             );
             self.transit.follow_roads(&self.network, self.tick + 1);
             self.travel.follow_roads(&self.network);
