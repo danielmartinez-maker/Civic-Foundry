@@ -115,3 +115,5 @@ School catch-up lessons: `cargo test -p prism-city catch_up` checks earned lesso
 For the Housing mortgage collateral report, run `python tests/smoke/rust_collateral_smoke.py` against the built game. It uses two screen sizes, three seeded loans (including an unpriced address), three scenarios, and save/reload. The independent Rust tests cover exact cents, no cross-loan netting, unpriced exposure, empty books and portfolio totals larger than i64.
 
 Criminal benches: `cargo test -p prism-city bench_tests`, `cargo test -p prism-game staffing_round_trips`, and `python tests/smoke/rust_court_bench_smoke.py` against the packaged runtime.
+
+School districts: `cargo test -p prism-city school_district_` checks funded seats and school trips on both sides of a boundary, area removal, and format-2 continuation. `python3 tests/smoke/rust_school_district_smoke.py` exercises the actual policy form and trips at both viewport sizes.

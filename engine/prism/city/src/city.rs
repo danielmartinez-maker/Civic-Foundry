@@ -44,7 +44,9 @@ use crate::chronicle::{Chronicle, InvalidChronicle};
 use crate::college::{InvalidTraining, Training};
 use crate::congestion::TrafficReport;
 use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
-use crate::coverage::{Access, Classes, Enrollment, Streets, Work, access, schooling};
+use crate::coverage::{
+    Access, Classes, Enrollment, SchoolAccess, Streets, Work, access, schooling,
+};
 use crate::credit_history::{CreditHistory, InvalidCreditHistory};
 use crate::culture::{Culture, InvalidCulture};
 use crate::definitions::{Definitions, ModError};
@@ -1437,9 +1439,14 @@ impl City {
         buildings.identify(&parcels, &plots, grid.width)?;
         let utilities = Utilities::load(saved.utilities, grid, saved.land.tick)?;
         let services = Services::load(saved.services, grid)?;
+        let areas = Areas::load(saved.areas, grid.len())?;
+        let check_school_boundary = areas.has_school_districts();
         let is_known = |home: usize, school: usize| {
+            let permitted = !check_school_boundary
+                || areas.school_district(home) == areas.school_district(school);
             let school = services.at(school).map(|at| &services.list()[at]);
-            buildings.on_lots().contains_key(&home)
+            permitted
+                && buildings.on_lots().contains_key(&home)
                 && school.is_some_and(|it| it.definition.department == Department::Education)
         };
         let school_runs = saved.school_runs.as_deref();
@@ -1784,7 +1791,7 @@ impl City {
             opening_hours: saved.opening_hours,
             reserve_fund: ReserveFund::load(saved.reserve_fund)?,
             soil: Soil::load(saved.soil, *grid)?,
-            areas: Areas::load(saved.areas, grid.len())?,
+            areas,
             definitions,
             promise: crate::promises::load(saved.promise, tick)?,
             family_allowance: FamilyAllowance::load(saved.family_allowance)?,
@@ -2404,7 +2411,7 @@ impl City {
             kind,
             sites,
             &pupils,
-            to_school,
+            SchoolAccess::new(to_school, &self.areas),
         );
         let high_schools = self.high_schools(sites);
         let schooling = enrollment.report;
@@ -3144,7 +3151,7 @@ impl City {
             kind,
             sites,
             &wants,
-            to_school,
+            SchoolAccess::new(to_school, &self.areas),
         )
     }
 

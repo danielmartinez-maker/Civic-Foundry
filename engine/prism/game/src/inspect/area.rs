@@ -47,6 +47,10 @@ pub fn rules(city: &City, cell: usize) -> String {
         option("usual", "Like the city", !rules.is_watched),
         option("watched", "Watched closely", rules.is_watched),
     ];
+    let schools = [
+        option("open", "Citywide", !rules.local_schools),
+        option("residents", "District residents only", rules.local_schools),
+    ];
     let selects = [
         ("Taxes", "area-taxes", steps(TAX_STEPS, rules.taxes)),
         (
@@ -60,6 +64,11 @@ pub fn rules(city: &City, cell: usize) -> String {
             "Traffic in a large city",
             "area-detail-level",
             detail.concat(),
+        ),
+        (
+            "School enrollment",
+            "area-school-enrollment",
+            schools.concat(),
         ),
     ];
     let selects = selects.map(|(label, name, options)| {
@@ -91,15 +100,20 @@ pub fn rules(city: &City, cell: usize) -> String {
         }
         (true, Level::Flows) => " Drivers foresee each car here, though the city is large.",
     };
+    let school_help = if rules.local_schools {
+        " No seats outside the district. Elementary and high schools inside reserve seats for local pupils, up to their funded capacity."
+    } else {
+        " District residents only limits pupils to elementary and high schools inside this area and reserves their seats."
+    };
     format!(
-        r#"<section class="facility-renewal-editor festival-editor" data-testid="area-rules" aria-labelledby="area-heading"><h4 id="area-heading" tabindex="-1">Policy area {number}</h4><p id="area-detail">{}. Rules that differ from the rest of the city. Drag the tool from inside the area to add land.{held}{watched}</p>{}<button type="button" class="plate-btn" data-testid="area-set-rules" aria-describedby="area-detail">Set rules</button> <button type="button" class="plate-btn" data-testid="area-remove">Remove area</button><p class="legend">Or take rules that go well together:</p>{sets}</section>"#,
+        r#"<section class="facility-renewal-editor festival-editor" data-testid="area-rules" aria-labelledby="area-heading"><h4 id="area-heading" tabindex="-1">Policy area {number}</h4><p id="area-detail">{}. Rules that differ from the rest of the city. Drag the tool from inside the area to add land.{held}{watched}{school_help}</p>{}<button type="button" class="plate-btn" data-testid="area-set-rules" aria-describedby="area-detail">Set rules</button> <button type="button" class="plate-btn" data-testid="area-remove">Remove area</button><p class="legend">Or take rules that go well together:</p>{sets}</section>"#,
         plural(size, "cell", "cells"),
         selects.concat()
     )
 }
 
 /// The rules that a player chose in the form.
-pub fn choice([taxes, funding, limit, traffic, detail]: [&str; 5]) -> Option<AreaRules> {
+pub fn choice([taxes, funding, limit, traffic, detail, schools]: [&str; 6]) -> Option<AreaRules> {
     let limit = LIMITS.into_iter().find(|it| it.1 == limit)?.0;
     Some(AreaRules {
         taxes: taxes.parse().ok()?,
@@ -107,6 +121,11 @@ pub fn choice([taxes, funding, limit, traffic, detail]: [&str; 5]) -> Option<Are
         limit,
         is_calm: traffic == "calm",
         is_watched: detail == "watched",
+        local_schools: match schools {
+            "open" => false,
+            "residents" => true,
+            _ => return None,
+        },
     })
 }
 
@@ -164,14 +183,19 @@ mod tests {
         let form = rules(&city, 41);
         assert!(form.contains("Policy area 1"), "{form}");
         assert!(form.contains("2 cells."), "{form}");
-        let chosen = choice(["-25", "50", "small", "calm", "watched"]).unwrap();
+        let chosen = choice(["-25", "50", "small", "calm", "watched", "residents"]).unwrap();
         city.set_area_rules(number, chosen).unwrap();
         let form = rules(&city, 41);
-        for name in ["-25", "50", "small", "calm", "watched"] {
+        for name in ["-25", "50", "small", "calm", "watched", "residents"] {
             let selected = format!(r#"value="{name}" selected"#);
             assert!(form.contains(&selected), "{name}: {form}");
         }
-        assert_eq!(choice(["-25", "50", "huge", "calm", "usual"]), None);
+        assert_eq!(choice(["-25", "50", "huge", "calm", "usual", "open"]), None);
+        assert_eq!(
+            choice(["-25", "50", "small", "calm", "usual", "unknown"]),
+            None
+        );
+        assert!(form.contains("No seats outside the district"), "{form}");
         assert!(form.contains(r#"data-policy="old_town""#), "{form}");
         let old_town = policy(&city, "old_town").unwrap();
         assert!(old_town.is_calm && old_town.limit == Some(Limit::Small));

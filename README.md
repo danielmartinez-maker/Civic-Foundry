@@ -200,6 +200,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Transport: **full streets and tunnels** — full streets hold others back, trucks queue like cars, metro lines need tunnels, and lines and stops can be removed. See [Full streets, tunnels and lines that end](docs/TRN08_STREETS.md).
 - Transport: **access by place** — journeys count where they begin and end, people walk to stops, and nobody waits for a bus forever. See [How good journeys are, place by place](docs/TRN08_ACCESS.md).
 - Services: **capacity that runs out** — a clinic, station or school helps only as many as it can, and players choose how many vehicles it has. See [Services that run out](docs/CIV06_SHARED_CAPACITY.md).
+- Education: **school districts** — reserve elementary and high-school seats for the residents of a drawn area. [School districts](docs/EDU01_SCHOOL_DISTRICTS.md).
 - Education: **high schools** — children from 14 to 17 need a seat of their own, and finish school more often with one nearby. See [High schools](docs/CIV06_HIGH_SCHOOLS.md).
 - Services: **cemeteries and crematoriums** — hearses fetch those who died. Who waits too long makes the people of that building ill. See [Cemeteries and hearses](docs/CIV06_FUNERALS.md).
 - Economy: **prices and wages that move** — what is scarce gets dearer, wages rise where workers lack, and every cent that households pay is a cent that someone gets. See [Prices, wages and the money of households](docs/ECO08_PRICES.md).

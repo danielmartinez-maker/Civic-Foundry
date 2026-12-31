@@ -69,7 +69,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Parcels, easements and their history | `CadastralGraph` in `domain/src/cadastre/graph.rs` | [Surveys](URB01_LINEAR_RESURVEY.md); the read-only [two-lot survey](URB03_SUBDIVISION_SURVEY.md) uses land, district and road records on demand. |
 | Which cell belongs to which parcel | `Plots`, worked out from the parcels | |
 | What cells are zoned for | `Zones` in `city/src/zones.rs`; what that allows is in `city/src/zoning_rules.rs` | [Apartments](URB06_APARTMENTS.md) |
-| Areas that players draw, and their rules | `Areas` in `city/src/areas.rs` | [Policy areas](GAM02_POLICY_AREAS.md) |
+| Areas that players draw, and their rules | `Areas` in `city/src/areas.rs` | [Policy areas](GAM02_POLICY_AREAS.md), [school districts](EDU01_SCHOOL_DISTRICTS.md) |
 | Buildings, their identity, wear and state | `Buildings` in `city/src/buildings.rs`; rules in `city/src/wear.rs` | [Abandoned](URB06_ABANDONED.md) |
 | Construction openings desk | Read-only: `Buildings::on_lots` is authoritative on opening status and date. `City::works_at` supplies a linked financing award, never a replacement opening date. | [Construction openings](BLD05_CONSTRUCTION_OPENINGS.md) |
 | Which buildings, goods, trades and sectors there are | `Definitions` in `city/src/definitions.rs` | [Mods](MOD07_MODS.md) |

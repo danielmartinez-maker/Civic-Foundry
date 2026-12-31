@@ -456,10 +456,11 @@ impl App {
                 "area-limit",
                 "area-traffic",
                 "area-detail-level",
+                "area-school-enrollment",
             ];
-            let [taxes, funding, limit, traffic, detail] =
+            let [taxes, funding, limit, traffic, detail, schools] =
                 fields.map(|it| page::value(&format!(r#"[data-testid="{it}"]"#)));
-            let rules = area::choice([&taxes, &funding, &limit, &traffic, &detail]);
+            let rules = area::choice([&taxes, &funding, &limit, &traffic, &detail, &schools]);
             let (Some(rules), Some(number)) = (rules, self.city.areas().at(at)) else {
                 return;
             };
