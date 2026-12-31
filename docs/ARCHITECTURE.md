@@ -43,6 +43,8 @@ The seed, the edits and their ticks are therefore all that is needed to play a c
 
 ## One owner for each piece of state
 
+The First city guide owns its presentation language. Each lesson has one action ID shared by both translations. Changing languages redraws the same lesson without issuing a command to the city or changing which tool is active.
+
 `City` in `city/src/city.rs` has a field for each owner. These rules hold for all of them:
 
 - **Only the owner changes its state.** Others call its methods. Two owners never keep the same fact.
@@ -66,6 +68,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | What cells are zoned for | `Zones` in `city/src/zones.rs`; what that allows is in `city/src/zoning_rules.rs` | [Apartments](URB06_APARTMENTS.md) |
 | Areas that players draw, and their rules | `Areas` in `city/src/areas.rs` | [Policy areas](GAM02_POLICY_AREAS.md) |
 | Buildings, their identity, wear and state | `Buildings` in `city/src/buildings.rs`; rules in `city/src/wear.rs` | [Abandoned](URB06_ABANDONED.md) |
+| Construction openings desk | Read-only: `Buildings::on_lots` is authoritative on opening status and date. `City::works_at` supplies a linked financing award, never a replacement opening date. | [Construction openings](BLD05_CONSTRUCTION_OPENINGS.md) |
 | Which buildings, goods, trades and sectors there are | `Definitions` in `city/src/definitions.rs` | [Mods](MOD07_MODS.md) |
 | What facilities, streets and vehicles cost and can do | `Numbers` in `city/src/numbers.rs` | [Mods](MOD07_MODS.md) |
 | Who may build what, and developers' money | `Developers` in `city/src/developers.rs` | [Competition](REA06_DEVELOPMENT_COMPETITION.md) |
@@ -169,7 +172,7 @@ Whether and when they come is worked out by `Fate` in `city/src/weather.rs` from
 | Bonds, and what lenders remember | `Bonds`, `CreditHistory` | [Bonds](GOV02_BONDS.md), [refinancing](GOV02_REFINANCING.md), [credit history](GOV05_CREDIT_HISTORY.md) |
 | Cities without money | `Rescue` in `city/src/rescue.rs` | [Rescue](GOV06_RESCUE.md) |
 | Money set aside, pensions | `ReserveFund`, `Pensions` | [Reserve](FIN02_RESERVE_FUND.md), [pensions](GOV04_PENSIONS.md) |
-| Grants from the region | `Grants` in `city/src/grants.rs` | [Grants](GOV03_GRANTS.md), [bargaining](POL07_BARGAINING.md) |
+| Grants from the region | `Grants` in `city/src/grants.rs` | [Offers and mayor-initiated applications](GOV03_GRANTS.md), [bargaining](POL07_BARGAINING.md) |
 | Good and bad years in the region | nobody: `city/src/slumps.rs` and `city/src/shortages.rs` | [Slumps](REG05_SLUMPS.md), [shortages](ECO07_SHORTAGES.md) |
 
 Whether the city is a good borrower is worked out in the Budget panel from the last settlement. It moves no money and is not saved.

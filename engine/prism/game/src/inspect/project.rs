@@ -50,7 +50,7 @@ fn displacement(case: &SavedDisplacement) -> String {
     )
 }
 
-fn company_name(id: &str) -> &str {
+pub(crate) fn company_name(id: &str) -> &str {
     match id {
         "lender:community_bank" => "Community bank",
         "lender:regional_bank" => "Regional bank",
