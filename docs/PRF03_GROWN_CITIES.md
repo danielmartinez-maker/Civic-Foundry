@@ -257,20 +257,30 @@ Shifts and settlements come together now, 8 ticks before a month ends. The city 
 - **How far traffic is foreseen.** Whoever plans a way by car knew how full streets will be in the next 400 ticks. Few trips take that long. Now it is 200 ticks, and ticks with journeys take about 10% less. Outlooks of 200, 280 and 400 ticks were compared, one run each. With 200, after 1,000 ticks with 40,000 people, 19% of the ways to work were not made instead of 27%, and 28.5% of those who went to work drove instead of 25.7%. With 10,000 people after 3,000 ticks it was 17.5% instead of 20.4%, and 31.3% instead of 33.4%. One run is not enough to say that ways got better, but they did not get worse.
 - **How people travel.** Who has a car and how much people shop was found out for all homes whenever a fiftieth of them left. Now it is found out for those who leave. That does not change the game, and ticks with journeys take another 10 to 15 ms less.
 
+## Asked only when needed
+
+- **Homes and the flu.** Every round listed all homes for the flu, also in summer and while nobody was ill. Now it does so only if someone is ill or immune, the flu arrives, or people get vaccinated. Newspapers ask who is ill only if someone is.
+- **Residents** are counted once after owners fail and courts decide, not after each of the two.
+
+That does not change the game. It saves about 5 ms at the end of a month and 2 in other rounds.
+
 ## What is left
 
-The goal of the overhaul, no tick over 150 ms with 40,000 people, is nearly met. All 330 ticks from 1,451 on, timed three times in the optimized build:
+The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. How near it is depends on the machine. The same build played the same 330 ticks from 1,451 on, on a machine that others use too:
 
-| Run    | Mean   | Ticks over 150 ms |
-| ------ | ------ | ----------------- |
-| First  | 92 ms  | 2                 |
-| Second | 100 ms | 5                 |
-| Third  | 94 ms  | 4                 |
+| Runs                     | Mean          | Ticks over 150 ms |
+| ------------------------ | ------------- | ----------------- |
+| Three, one after another | 92 to 100 ms  | 2 to 5            |
+| Six, up to an hour later | 107 to 159 ms | 8 to 206          |
+
+So times of single runs say little here. To compare two builds, play them in turns, take the fastest of several runs for each tick, and look at systems that did not change as well.
+
+In the first three runs:
 
 - **Just after loading.** The first land market took 223 to 239 ms in all three runs, and the first tick more than 150 in two. They find out what a city that goes on knows already.
 - **Ends of months** took 124 to 180 ms. All others over 150 were ends of months, one to three in each run, and not always the same ones.
 
-The other goal, speed 4, needs 40 ticks a second. A city of 10,000 people can do that with about 19 ms for a tick. One of 40,000 plays about 10 a second, which is normal speed. For more, several ticks of work must run at the same time, or people must travel less often.
+The other goal, speed 4, needs 40 ticks a second. A city of 10,000 people can do that with about 19 ms for a tick. One of 40,000 plays 6 to 11 a second, and 10 would be normal speed. For more, several ticks of work must run at the same time, or people must travel less often.
 
 Ticks run on [a thread of their own](PRF03_BACKGROUND_TICKS.md) where a browser allows it, so the page goes on drawing meanwhile.
 

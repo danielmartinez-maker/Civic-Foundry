@@ -3143,9 +3143,10 @@ impl City {
         let bankrupt = self.households.fail_owners();
         if !bankrupt.is_empty() {
             self.residents.note_evicted(&bankrupt);
+        }
+        if self.hold_court() || !bankrupt.is_empty() {
             self.residents.recount(&self.households, &self.market);
         }
-        self.hold_court();
         if WealthYears::ends_at(tick) {
             self.note_wealth();
         }

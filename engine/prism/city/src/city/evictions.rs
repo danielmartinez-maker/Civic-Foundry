@@ -96,12 +96,13 @@ impl City {
     }
 
     /// Lets courts decide the cases of a month. Those who lose their home look for another
-    /// from the next month on.
-    pub(super) fn hold_court(&mut self) {
+    /// from the next month on. Returns whether someone did, and residents are to be counted.
+    #[must_use]
+    pub(super) fn hold_court(&mut self) -> bool {
         self.leave_without_bed();
         let Some(limit) = self.evictions.limit(self.tick) else {
             self.evictions.note(0.0);
-            return;
+            return false;
         };
         let rents: BTreeMap<_, _> = self
             .households
@@ -115,8 +116,8 @@ impl City {
             .note(lost.values().fold(0.0, |sum, people| sum + people));
         if !lost.is_empty() {
             self.residents.note_evicted(&lost);
-            self.residents.recount(&self.households, &self.market);
         }
+        !lost.is_empty()
     }
 }
 
@@ -265,8 +266,8 @@ mod tests {
             housed.open_beds()
         );
         let before = city.population();
-        city.hold_court();
-        housed.hold_court();
+        let _ = city.hold_court();
+        let _ = housed.hold_court();
         // Households leave as a whole.
         let gone = before - city.population();
         assert!(
@@ -352,7 +353,7 @@ mod tests {
         let mut evicted = 0.0;
         for _ in 0..12 {
             city.tick += 50;
-            city.hold_court();
+            let _ = city.hold_court();
             evicted += city.evictions().evicted();
         }
         assert!(evicted > 0.0);
