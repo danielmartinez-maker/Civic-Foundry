@@ -76,7 +76,7 @@ use crate::groundwater::{Groundwater, InvalidGroundwater};
 use crate::hearings::{Hearings, InvalidHearings};
 use crate::heating::{HeatPass, Heating, InvalidHeating};
 use crate::heritage::{Heritage, HeritageAccess, InvalidHeritage};
-use crate::homes::{Address, Band, LivingQuality, Market, MinimumWage, Quote, Room};
+use crate::homes::{Address, Band, InvalidMarket, LivingQuality, Market, MinimumWage, Quote, Room};
 use crate::hotels::{HotelKind, Hotels, InvalidHotels, spending};
 use crate::households::{HouseholdMonth, Households, InvalidHouseholds};
 use crate::inspections::{Inspections, InvalidInspections};
@@ -89,6 +89,7 @@ use crate::land_prices::{Influence, LandPrices, LotConditions, MarketInput};
 use crate::leaving::{InvalidLeaving, Leaving};
 use crate::libraries::{InvalidLibraries, Libraries, LibraryAccess};
 use crate::life;
+use crate::lines::LastFlow;
 use crate::long_illness::{InvalidLongIllness, LongIllness};
 use crate::lots::{Lot, Plots, lot_cell};
 use crate::massing::Drafts;
@@ -175,6 +176,7 @@ pub mod air;
 mod appeals;
 pub mod apprentices;
 mod areas;
+pub mod assessment;
 mod attendance;
 mod batteries;
 mod breakdowns;
@@ -273,10 +275,12 @@ mod storms;
 mod street_trees;
 pub mod streets;
 mod stress;
+pub mod subdivision;
 mod subsidies;
 mod surroundings;
 mod tariffs;
 mod tick;
+pub(crate) use tick::TICKS_PER_MONTH;
 pub mod transit;
 mod travel;
 mod utility_board;
@@ -492,6 +496,8 @@ pub enum CityError {
     UnknownBuilding(String) = 94,
     /// Pupils from where nobody lives, or to where no school is.
     SchoolRuns = 95,
+    /// Prices of homes that are not there, or that are no prices.
+    HomePrices = 96,
 }
 
 impl From<P2AError> for CityError {
@@ -767,6 +773,12 @@ impl From<InvalidCarbon> for CityError {
 impl From<InvalidHeating> for CityError {
     fn from(_: InvalidHeating) -> Self {
         Self::Heating
+    }
+}
+
+impl From<InvalidMarket> for CityError {
+    fn from(_: InvalidMarket) -> Self {
+        Self::HomePrices
     }
 }
 
@@ -1357,6 +1369,9 @@ pub struct City {
     poll: Option<opinion::Poll>,
     /// What was planned when utilities were rated, until water flows.
     water_plan: Option<WaterPlan>,
+    /// So that the way of water and sewage is only looked for when something changed.
+    last_water: LastFlow,
+    last_sewage: LastFlow,
     /// Zoning rules that parcels have of their own, by parcel.
     parcel_rules: BTreeMap<String, SavedParcelRules>,
     /// Always built from `roads`, as are the groups.
@@ -1585,6 +1600,12 @@ impl City {
         let emission_tax = EmissionTax::load(saved.emission_tax)?;
         let long_illness = LongIllness::load(saved.long_illness, &world)?;
         let goals = Goals::load(saved.goals, saved.land.tick)?;
+        if goals.market_street_won_at.is_some()
+            && saved.land.mirror.world.snapshot().scenario_id.as_deref()
+                != Some(crate::goals::MARKET_STREET_ID)
+        {
+            return Err(CityError::Goals);
+        }
         let grants = Grants::load(saved.grants, saved.land.tick)?;
         let festivals = Festivals::load(saved.festivals, &parks, &world, saved.land.tick)?;
         let tolls = Tolls::load(saved.tolls, grid, roads.cells())?;
@@ -1634,6 +1655,9 @@ impl City {
             let building = buildings.on_lots().get(&cell);
             building.is_some_and(|it| it.definition.zone == ZoneKind::Residential)
         })?;
+        if buildings.assessments().any(|cell| public_homes.is_at(cell)) {
+            return Err(InvalidBuilding.into());
+        }
         let heritage = Heritage::load(saved.heritage, &world, saved.land.tick, |cell| {
             let building = buildings.on_lots().get(&cell);
             building.is_some_and(|it| it.status == LotBuildingStatus::Occupied)
@@ -1699,6 +1723,17 @@ impl City {
             tick,
             &taxes,
         )?;
+        let elections = elections.with_charter(saved.charter_adopted, tick)?;
+        if elections.open_seat_due()
+            && saved.promise.is_some_and(|p| {
+                elections
+                    .results()
+                    .last()
+                    .is_some_and(|last| p.tick >= last.tick)
+            })
+        {
+            return Err(InvalidPromise.into());
+        }
         let elections = elections.with_campaign(saved.campaign, saved.opponent, tick)?;
         let names = &field_services.districts.names;
         let reputations = Reputations::load(saved.reputations, names)?;
@@ -1829,6 +1864,8 @@ impl City {
             heat_pass: HeatPass::default(),
             poll: None,
             water_plan: None,
+            last_water: LastFlow::default(),
+            last_sewage: LastFlow::default(),
             parcel_rules,
             junctions,
             traffic,
@@ -1856,7 +1893,21 @@ impl City {
         if !city.has_known_owners() {
             return Err(CityError::Property);
         }
-        city.look_around();
+        let prices = saved.home_prices.as_ref();
+        let market = prices.map(|it| {
+            let home_at = |cell| {
+                let building = city.buildings.on_lots().get(&cell);
+                let definition = building.map(|it| it.definition);
+                definition.filter(|it| it.has_homes())
+            };
+            Market::load(it, city.world.terrain().grid, home_at, |cell| {
+                city.public_homes.is_at(cell)
+            })
+        });
+        match market.transpose()? {
+            Some(market) => city.recall_prices(market),
+            None => city.look_around(),
+        }
         if !has_ledger {
             // Everyone gets an account.
             city.run_property_month(tick);
@@ -2080,14 +2131,18 @@ impl City {
     }
 
     /// How much water plants would send to the buildings in use.
-    fn plan_water(&self, consumers: &[Consumer]) -> WaterPass {
+    fn plan_water(&mut self, consumers: &[Consumer]) -> WaterPass {
+        let mut last = std::mem::take(&mut self.last_water);
         let sources = self.sources(self.dryness());
-        water::plan(
+        let pass = water::plan(
             &self.utilities,
             (&self.roads, &self.road_groups),
             &sources,
             consumers,
-        )
+            &mut last,
+        );
+        self.last_water = last;
+        pass
     }
 
     /// Lets water flow, and what comes back.
@@ -2100,6 +2155,7 @@ impl City {
             consumers,
             &water,
             self.world.terrain().grid.width,
+            &mut self.last_sewage,
         );
         let plants = self.utilities.of_kind_mut(UtilityKind::Water);
         for ((plant, water), sewage) in plants
@@ -2563,6 +2619,13 @@ impl City {
         &self.households
     }
 
+    pub(super) fn do_set_receiving_window(
+        &mut self,
+        window: prism_domain::economy::ReceivingWindow,
+    ) {
+        self.economy.set_receiving_window(window);
+    }
+
     pub fn economy(&self) -> &Economy {
         &self.economy
     }
@@ -2898,7 +2961,8 @@ impl City {
     }
 
     /// What the city does every fifty ticks: collects taxes, pays its bills, finds out
-    /// what is missing, and lets people come, leave and move.
+    /// what is missing, and how many people want to come or leave. Homes cost what they did
+    /// when they were priced last.
     /// Who has power and water was found out before, for the services of the same tick.
     pub fn run_city_round(&mut self, tick: u64, input: &CityInput) {
         self.tick = tick;
@@ -2913,14 +2977,16 @@ impl City {
         let taxed = consumers.iter();
         let taxed = taxed.filter(|consumer| !self.public_homes.is_at(consumer.cell));
         let buildings = taxed.filter_map(|consumer| match consumer.user {
-            User::Building(definition) => Some((definition, self.tax_factor(consumer.cell))),
+            User::Building(definition) => Some((
+                definition.zone,
+                self.assessed_base(consumer.cell, definition),
+                self.tax_factor(consumer.cell),
+            )),
             User::Service(_) => None,
         });
-        self.conditions.revenue = self.taxes.revenue(buildings);
+        self.conditions.revenue = self.taxes.assessed_revenue(buildings);
+        self.buildings.close_assessments();
 
-        self.hear_of_districts();
-        self.price_homes(input.person_accessibility);
-        self.settle_residents(Moves::IfNeeded);
         let affordability = self.residents.affordability(&self.households, &self.market);
         let employment = *self.economy.employment();
         self.conditions.demand = demand(&DemandInput {
@@ -3027,9 +3093,15 @@ impl City {
             water_price: self.price_appeal(),
         };
         self.grow(appeal.attractiveness());
-        self.price_homes(input.person_accessibility);
+    }
+
+    /// Works out what homes cost, and lets people come and move who want to.
+    fn run_moves(&mut self, tick: u64, person_accessibility: f64) {
+        self.tick = tick;
+        self.hear_of_districts();
+        self.price_homes(person_accessibility);
         self.settle_residents(Moves::Free);
-        self.review_homes(input.person_accessibility);
+        self.review_homes(person_accessibility);
     }
 
     /// Lets people come, go and move, as many as `grow` and `moves` say.
@@ -3144,7 +3216,12 @@ impl City {
     /// were built. Hot weather adds to the power that buildings need.
     fn consumers(&self) -> Vec<Consumer> {
         let on_lots = self.buildings.on_lots();
-        let is_used = |cell| self.buildings.in_use(cell);
+        // Each is asked for by all of its neighbors.
+        let mut are_used = vec![false; self.world.terrain().grid.len()];
+        for &cell in on_lots.keys() {
+            are_used[cell] = self.buildings.in_use(cell);
+        }
+        let is_used = |cell: usize| are_used[cell];
         let (weather, _) = self.weather();
         // Those that are new have no age yet.
         let standing = self.buildings.by_cell();
@@ -3396,8 +3473,14 @@ impl City {
     pub fn compare_taxes(&self, draft: ByZone) -> Option<Comparison> {
         let used = used_lots(&self.buildings);
         let taxed = used.filter(|(cell, _)| !self.public_homes.is_at(*cell));
-        self.taxes.compare(
-            taxed.map(|(cell, it)| (it.definition, self.tax_factor(cell))),
+        self.taxes.compare_assessed(
+            taxed.map(|(cell, it)| {
+                (
+                    it.definition.zone,
+                    self.assessed_base(cell, it.definition),
+                    self.tax_factor(cell),
+                )
+            }),
             draft,
         )
     }

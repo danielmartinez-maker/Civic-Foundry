@@ -134,6 +134,10 @@
           <p class="legend">People prefer districts with a good name, and homes there cost more. Safety, doctors, schools, parks and clean streets make it, but slowly.</p>
           <div data-reputation data-testid="reputation"></div>
         </section>
+        <section class="economy-summary" aria-label="Mayoral charter"><h3>Mayoral charter</h3>
+          <p class="legend" id="term-charter-status" data-term-charter role="status"></p>
+          <button class="action-btn" type="button" data-action="adopt-term-limits" aria-describedby="term-charter-status">Adopt permanent two-term limit</button>
+        </section>
         <section class="economy-summary" aria-label="Election campaign"><h3>Election campaign</h3>
           <p class="legend">Pay to talk about one topic. People then care twice as much about it when they vote, so choose what the city does well.</p>
           <label class="field-row">
@@ -795,6 +799,18 @@
       <section class="dock-page" id="dock-economy" data-dock="economy" hidden>
         <h2>Economy</h2>
         <div data-economy-summary data-testid="economy-panel" class="economy-summary"></div>
+        <section class="economy-summary" aria-label="Freight receiving windows">
+          <h3>Freight receiving windows</h3>
+          <label class="field-row"><span>When firms accept deliveries</span>
+            <select data-receiving-window data-testid="receiving-window">
+              <option value="anytime">At any tick</option>
+              <option value="early">First half of each 50-tick cycle (0–24)</option>
+              <option value="late">Second half (25–49)</option>
+            </select>
+          </label>
+          <p class="legend" data-receiving-status data-testid="receiving-status"></p>
+          <p class="legend">Outside the window, trucks keep their cargo and fleet slot until firms reopen. Exports through gateways are unaffected.</p>
+        </section>
         <section class="economy-summary" aria-label="Petitions of firms"><h3>Petitions of firms</h3><p data-appeals data-testid="appeals"></p>
           <div data-appeal-answers hidden>
             <button class="action-btn" type="button" data-action="promise-appeal">Promise it</button>
@@ -1591,6 +1607,7 @@
     <button type="button" data-do="tutorial">Start tutorial</button>
     <button type="button" data-do="play-living">Play populated city</button>
     <button type="button" data-do="play" data-testid="start-city">Play starter city</button>
+    <button type="button" data-do="play-market-charter">Market Street, 1954: restore bus service</button>
     <button type="button" data-do="play-valley">Play Mountain Valley</button>
     <button type="button" data-do="load-saved" disabled>Load saved city</button>
     <button type="button" data-do="recover-saved" hidden>Recover another stored copy</button>
@@ -1607,6 +1624,18 @@
       <button type="button" data-action="choose-city-file">Open a city file</button>
       <input id="city-file" type="file" accept=".json,.gz,application/json,application/gzip" aria-label="City file" hidden>
     </div>
+    <fieldset>
+      <legend>Before loading or upgrading</legend>
+      <p>Download what the Save button kept in this browser, without opening the city. Manual slots and the five-minute autosave have their own download buttons below.</p>
+      <label for="quicksave-copy">Quicksave copy</label>
+      <select id="quicksave-copy">
+        <option value="first">First stored copy in load order</option>
+        <option value="compressed">Compressed slot</option>
+        <option value="plain">Plain slot</option>
+        <option value="legacy">Legacy slot</option>
+      </select>
+      <button type="button" data-action="backup-quicksave">Back up stored quicksave</button>
+    </fieldset>
     <div data-file-question></div>
     <p data-slots-note role="status"></p>
     <ul data-slots></ul>

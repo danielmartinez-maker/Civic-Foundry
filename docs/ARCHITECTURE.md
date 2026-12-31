@@ -9,6 +9,8 @@ Civic Foundry is one deterministic simulation of a city, and a page that shows i
 
 Paths below start in `engine/prism/`. How the old TypeScript game was built is in `git show 446e7270:docs/ARCHITECTURE.md`.
 
+Quicksave backups read persistent browser slots through `web/src/storage.rs` and use the existing file handoff. They never call the simulation or a storage write; see [Saves as files](GAM01_SAVE_FILES.md).
+
 ## What runs
 
 ```text
@@ -56,7 +58,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | What | Owner | More |
 | --- | --- | --- |
 | Ground, rivers, drainage, design storms | `World` in `world/src/world.rs` | [Terrain](WLD01_TERRAIN_SCULPTING.md), [geology](WLD02_GEOLOGY_WATERSHEDS.md) |
-| Parcels, easements and their history | `CadastralGraph` in `domain/src/cadastre/graph.rs` | [Surveys](URB01_LINEAR_RESURVEY.md) |
+| Parcels, easements and their history | `CadastralGraph` in `domain/src/cadastre/graph.rs` | [Surveys](URB01_LINEAR_RESURVEY.md); the read-only [two-lot survey](URB03_SUBDIVISION_SURVEY.md) uses land, district and road records on demand. |
 | Which cell belongs to which parcel | `Plots`, worked out from the parcels | |
 | What cells are zoned for | `Zones` in `city/src/zones.rs`; what that allows is in `city/src/zoning_rules.rs` | [Apartments](URB06_APARTMENTS.md) |
 | Areas that players draw, and their rules | `Areas` in `city/src/areas.rs` | [Policy areas](GAM02_POLICY_AREAS.md) |
@@ -82,7 +84,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | What homes cost whom | `Market` in `city/src/homes.rs`, made anew each time | [Rent assistance](SOC05_RENT_ASSISTANCE.md) |
 | Limits on rents, help with rents, evictions | `RentLimit`, `RentAssistance`, `Evictions` | [Limit](SOC05_RENT_LIMIT.md), [evictions](REA02_EVICTIONS.md) |
 | Homes of the city, and shelters | `PublicHomes`, `Shelters` | [City homes](SOC05_PUBLIC_HOMES.md), [shelters](SOC02_SHELTERS.md) |
-| Firms, their goods, trucks and accounts, and who works where | `Economy` in `city/src/economy/mod.rs` | [Offices](ECO08_OFFICES.md), [supplier choice](ECO06_SUPPLIER_PRICE_FORMATION.md) |
+| Firms, their goods, trucks and accounts, and who works where | `Economy` in `city/src/economy/mod.rs` | [Offices](ECO08_OFFICES.md), [supplier choice](ECO06_SUPPLIER_PRICE_FORMATION.md), [input stock outlook](LOG05_INPUT_STOCK.md) |
 | What goods and work cost | `Markets` in `city/src/economy/markets.rs` | [Prices and wages](ECO08_PRICES.md) |
 | Homes above shops | `Definition::has_homes`; the zone does not say it | [Mixed use](ECO08_MIXED_USE.md) |
 | Clusters of firms | nobody: `city/src/economy/clusters.rs` | [Clusters](IDN01_CLUSTERS.md) |
@@ -116,6 +118,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Stations, clinics, schools, waste sites, their staff, condition and fleets | `Services` in `city/src/services.rs` | [Staff](CIV01_CIVIC_EMPLOYMENT.md), [renewal](CIV02_CAPITAL_RENEWAL.md) |
 | How well services reach buildings | nobody: `city/src/coverage.rs` shares out what facilities can do | [Shared capacity](CIV06_SHARED_CAPACITY.md) |
 | Fires, crimes, patients, calls, vehicles and waste on its way | `FieldServices` in `city/src/field_services.rs` | [Triage](CIV04_AMBULANCE_TRIAGE.md), [fire aid](CIV03_DISTRICT_FIRE_AID.md) |
+| Hospital stays, waiting groups and admission deadlines | `Services::patients` in `city/src/patients.rs`; the hospital Inspector reads its next-intake review. | [Hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) |
 | Graves, and who waits for a funeral | `Funerals` in `city/src/funerals.rs` | [Funerals](CIV06_FUNERALS.md) |
 | The college, graduates, apprentices, skilled newcomers | `Training` in `city/src/college.rs` | [College](EDU02_COLLEGE.md), [apprentices](ECO05_APPRENTICES.md), [newcomers](EDU04_RECRUITING.md) |
 | Who is at school, meals and buses | `Attendance` in `city/src/attendance.rs` | [Attendance](EDU01_ATTENDANCE.md), [buses](EDU06_SCHOOL_BUSES.md), [high schools](CIV06_HIGH_SCHOOLS.md) |
@@ -149,7 +152,7 @@ Whether and when they come is worked out by `Fate` in `city/src/weather.rs` from
 | Which emergencies belong to a disaster | `Casualties` in `city/src/casualties.rs` | [People hurt](RSK01_PEOPLE_HURT.md) |
 | Crews in storms, barriers, cooling centers | `StormCrews`, `FloodBarriers`, `CoolingCenters` | [Cooling centers](RSK02_COOLING_CENTERS.md) |
 | What insurers repair | `FloodInsurance` in `city/src/flood_insurance.rs` | [Insurance](RSK03_FLOOD_INSURANCE.md) |
-| What the city repairs, and stronger buildings | `Reconstruction` in `city/src/reconstruction.rs` | [Rebuilding](RSK04_RECONSTRUCTION.md), [building code](RSK03_BUILDING_CODE.md) |
+| What the city repairs, and stronger buildings | `Reconstruction` in `city/src/reconstruction.rs` | [Rebuilding](RSK04_RECONSTRUCTION.md), [site change orders](BLD04_SITE_CHANGE_ORDERS.md), [building code](RSK03_BUILDING_CODE.md) |
 
 ### Money of the city
 
@@ -157,6 +160,7 @@ Whether and when they come is worked out by `Fate` in `city/src/weather.rs` from
 | --- | --- | --- |
 | The city's money | `Treasury` in `city/src/treasury.rs` | [Cash statement](GOV01_MUNICIPAL_CASH_STATEMENT.md) |
 | A month of income and bills | nobody: `budget::settle` in `city/src/budget.rs` | [Audit](GOV05_RECENT_CASH_AUDIT.md) |
+| Property assessment corrections | Buildings keeps pending one-bill reductions on the taxable lot. The tax projection and monthly settlement read that assessment; no household, lender, title or treasury is edited on approval. | [Assessment appeals](REA04_ASSESSMENT_APPEALS.md) |
 | Tax rates | `Taxes` in `city/src/taxes.rs`; `Neighbors` compares them | [Other towns](REG04_NEIGHBORS.md) |
 | Tax on profits, subsidies | `ProfitTax`, `Subsidies` | [Profit tax](ECO04_PROFIT_TAX.md), [subsidies](ECO04_SUBSIDIES.md) |
 | Bonds, and what lenders remember | `Bonds`, `CreditHistory` | [Bonds](GOV02_BONDS.md), [refinancing](GOV02_REFINANCING.md), [credit history](GOV05_CREDIT_HISTORY.md) |
@@ -172,12 +176,14 @@ Whether the city is a good borrower is worked out in the Budget panel from the l
 | What | Owner | More |
 | --- | --- | --- |
 | What people think of the mayor | nobody: `City::public_opinion` | [Public opinion](POL01_PUBLIC_OPINION.md) |
+| Mayoral eligibility | The same `Elections` authority as the ballots below | [Two-term charter](POL07_TERM_LIMITS.md). No parallel office clock or counter. |
 | Elections, campaigns, opponents, referendums | `Elections` in `city/src/elections.rs` | [Elections](POL02_ELECTIONS.md), [opponents](POL02_OPPONENTS.md), [campaigns](POL03_CAMPAIGNS.md), [referendums](POL05_REFERENDUMS.md) |
 | Petitions of residents and of firms | `Petitions`, `Appeals` | [Residents](POL04_PETITIONS.md), [firms](POL04_FIRMS.md) |
 | Protests | `Protests` in `city/src/protests.rs` | [Protests](POL05_PROTESTS.md) |
 | Promises, and rules that changed | `Promise`, `Reversals` | [Promises](POL08_PROMISES.md), [reversals](POL08_REVERSALS.md) |
 | Fraud, and newspapers | `Oversight`, `Press` | [Oversight](POL06_OVERSIGHT.md), [newspapers](MED01_NEWSPAPERS.md) |
 | Goals, and which tools a city has | `Goals` in `city/src/goals.rs` | [Goals](GAM01_GOALS.md) |
+| Market Street 1954 charter | World origin selects start; city goals record the first qualifying month end from actual transit line ledgers. | [Market Street](MOD02_MARKET_STREET.md) |
 
 ### Free time and visitors
 
@@ -252,3 +258,7 @@ Planned times decide which streets people take. Whether and how they travel depe
 ## Emissions
 
 `Carbon` owns the count of traffic since the last settlement, the footprint of the last month, the share of clean power and the climate agreement. It has no power or traffic of its own: `city/src/city/carbon.rs` reads how full `Traffic` says that streets are, and what `Supply` served when a month ends. `Utilities` owns what each station runs on, and `Skies` in `city/src/renewables.rs` says what wind and sun give in the weather of a tick.
+
+### Freight receiving windows (LOG-03)
+
+The freight fleet owns the citywide receiving rule. A journaled city edit changes it; orders, stocks, settlement and the loading bays keep their existing owners. At a firm's door a closed window makes the truck spend one tick waiting, without allocating a bay, booking income, delivering inventory, or acquiring another truck. On reopening, normal bay competition and settlement resume. Earlier road legs and export gateways are unaffected. Closing a road or a firm continues through the normal cancellation/return path. Waiting runs on the city's integer tick and uses a constant-time phase check; it does not advance a second clock.

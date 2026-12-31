@@ -2,6 +2,7 @@
 //! homes were last priced.
 
 use super::City;
+use crate::homes::Market;
 use crate::land_prices::LandPrices;
 use crate::redevelopment::Redevelopment;
 use crate::residents::{Affordability, Moves};
@@ -35,11 +36,21 @@ impl City {
         self.settle_residents(Moves::IfNeeded);
         self.review_homes(person_accessibility);
     }
+
+    /// Goes on with the prices of homes that a save has. Nobody moves.
+    pub(super) fn recall_prices(&mut self, market: Market) {
+        let person_accessibility = self.person_accessibility();
+        self.outlook.prices = self.land_prices(person_accessibility);
+        self.market = market;
+        self.residents.recount(&self.households, &self.market);
+        self.review_homes(person_accessibility);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::city::CityError;
 
     #[test]
     fn homes_cost_the_same_after_loading() {
@@ -55,5 +66,66 @@ mod tests {
         };
         let (before, after) = (affordable(&city), affordable(&again));
         assert!((before - after).abs() < 0.03, "{before} {after}");
+    }
+
+    #[test]
+    fn a_loaded_city_has_the_prices_of_the_one_that_was_saved() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..200 {
+            city.step().unwrap();
+            let again = City::load(&serde_json::to_vec(&city.saved()).unwrap())
+                .ok()
+                .unwrap();
+            assert!(city.market == again.market, "tick {}", city.tick);
+        }
+    }
+
+    #[test]
+    fn homes_get_new_prices_if_a_save_has_none() {
+        let city = City::living().ok().unwrap();
+        let mut save = serde_json::to_value(city.saved()).unwrap();
+        assert!(save.as_object_mut().unwrap().remove("homePrices").is_some());
+        let again = City::load(&serde_json::to_vec(&save).unwrap())
+            .ok()
+            .unwrap();
+        assert_eq!(again.market.offers().len(), city.market.offers().len());
+    }
+
+    #[test]
+    fn saves_with_prices_that_cannot_be_do_not_load() {
+        let city = City::living().ok().unwrap();
+        let save = serde_json::to_value(city.saved()).unwrap();
+        let load = |change: &dyn Fn(&mut serde_json::Value)| {
+            let mut save = save.clone();
+            change(&mut save["homePrices"]);
+            City::load(&serde_json::to_vec(&save).unwrap()).err()
+        };
+        assert_eq!(load(&|_| {}), None);
+        let wrong = Some(CityError::HomePrices);
+        for (field, value) in [
+            ("interestRate", (-0.1).into()),
+            ("raise", (-0.1).into()),
+            ("forChild", (-1.0).into()),
+            ("wages", vec![0.0, 0.0].into()),
+            ("wages", vec![0.0, 0.0, -1.0].into()),
+        ] {
+            assert_eq!(
+                load(&|it| it[field] = serde_json::Value::clone(&value)),
+                wrong,
+                "{field}"
+            );
+        }
+        for (field, value) in [("x", -1.0), ("y", 0.5), ("rent", -1.0), ("mostRent", -1.0)] {
+            assert_eq!(
+                load(&|it| it["buildings"][0][field] = value.into()),
+                wrong,
+                "{field}"
+            );
+        }
+        let twice = load(&|it| {
+            let homes = it["buildings"].as_array_mut().unwrap();
+            homes.push(homes[0].clone());
+        });
+        assert_eq!(twice, wrong);
     }
 }

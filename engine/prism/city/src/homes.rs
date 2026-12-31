@@ -2,6 +2,7 @@
 
 use std::cmp::Ordering;
 
+use prism_domain::home_prices::{SavedHomePrice, SavedHomePrices};
 use prism_domain::js_math::round;
 use prism_domain::math::pow;
 use prism_world::drainage::Grid;
@@ -431,6 +432,10 @@ pub struct Market {
     offers: Vec<Offer>,
     /// One for each building.
     purchases: Vec<Purchase>,
+    /// What the offers come from, in the same order.
+    quotes: Vec<Quote>,
+    help: Help,
+    incomes: Incomes,
     /// Offers by position and their scores, for each band and then each tenure that
     /// people want. The best is first, then the cheapest.
     ranked: [[Vec<(f64, usize)>; 2]; 3],
@@ -520,11 +525,90 @@ impl Market {
         });
         Ok(Self {
             interest_rate,
+            quotes: buildings.into_iter().map(|(.., quote)| quote).collect(),
+            help,
+            incomes,
             ranked,
             positions,
             offers,
             purchases,
         })
+    }
+
+    /// As it was saved. The city now owns the buildings in some cells.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a building has no homes, is there twice or has a wrong number.
+    pub(crate) fn load(
+        saved: &SavedHomePrices,
+        grid: Grid,
+        home_at: impl Fn(usize) -> Option<&'static Definition>,
+        is_public: impl Fn(usize) -> bool,
+    ) -> Result<Self, InvalidMarket> {
+        let is_price = |value: f64| value.is_finite() && value >= 0.0;
+        let wages = <[f64; SKILLS]>::try_from(saved.wages.as_slice());
+        let incomes = Incomes {
+            raise: saved.raise,
+            for_child: saved.for_child,
+            wages: wages.map_err(|_| InvalidMarket)?,
+        };
+        // Work always costs something.
+        let is_paid = |wage: &f64| wage.is_finite() && *wage > -1.0;
+        if !is_price(incomes.raise)
+            || !is_price(incomes.for_child)
+            || !incomes.wages.iter().all(is_paid)
+        {
+            return Err(InvalidMarket);
+        }
+        let buildings = saved.buildings.iter().map(|it| {
+            let cell = grid.cell_at(it.x, it.y).ok_or(InvalidMarket)?;
+            let quote = Quote {
+                cell,
+                asking_rent: it.rent,
+                most_rent: it.most_rent,
+                quality: LivingQuality {
+                    person_accessibility: it.access,
+                    service_quality: it.services,
+                    neighborhood_quality: it.neighborhood,
+                    utility_ratio: it.utilities,
+                },
+            };
+            let is_valid = quote.quality.is_finite() && quote.most_rent.is_none_or(is_price);
+            let definition = home_at(cell).filter(|_| is_valid).ok_or(InvalidMarket)?;
+            Ok((Address::new(cell, grid.width), definition, quote))
+        });
+        let buildings = buildings.collect::<Result<_, _>>()?;
+        Self::with_aid(
+            saved.interest_rate,
+            buildings,
+            saved.help,
+            incomes,
+            is_public,
+        )
+    }
+
+    /// For buildings that still have homes.
+    pub(crate) fn saved(&self, width: usize, has_homes: impl Fn(usize) -> bool) -> SavedHomePrices {
+        let quotes = self.quotes.iter().filter(|it| has_homes(it.cell));
+        let buildings = quotes.map(|quote| SavedHomePrice {
+            x: (quote.cell % width) as f64,
+            y: (quote.cell / width) as f64,
+            rent: quote.asking_rent,
+            most_rent: quote.most_rent,
+            access: quote.quality.person_accessibility,
+            services: quote.quality.service_quality,
+            neighborhood: quote.quality.neighborhood_quality,
+            utilities: quote.quality.utility_ratio,
+        });
+        SavedHomePrices {
+            interest_rate: self.interest_rate,
+            help: self.help,
+            raise: self.incomes.raise,
+            for_child: self.incomes.for_child,
+            wages: self.incomes.wages.to_vec(),
+            buildings: buildings.collect(),
+        }
     }
 
     pub fn offers(&self) -> &[Offer] {

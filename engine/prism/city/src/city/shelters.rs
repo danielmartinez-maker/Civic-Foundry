@@ -114,10 +114,10 @@ mod tests {
         }
     }
 
-    /// Goes to just after the end of the month.
+    /// Goes to when people have moved after the end of the month.
     fn end_month(city: &mut City) {
         let month = city.tick - city.tick % 50 + 50;
-        step_to(city, month);
+        step_to(city, month + 6);
     }
 
     #[test]
@@ -148,9 +148,16 @@ mod tests {
         lose_homes(&mut city, 30.0);
         assert_eq!(city.shelters().at(cell), Some(20));
         assert_eq!(city.sheltered(), 20.0);
+        let largest = city
+            .households
+            .all()
+            .iter()
+            .filter(|it| it.home().is_none());
+        let largest = largest.map(|it| it.size()).fold(0.0, f64::max);
         end_month(&mut city);
+        // Households stay together, so some beds are left if the next one does not fit.
         let homeless = city.households().homeless();
-        assert!((homeless - 20.0).abs() < 1.5, "{homeless}");
+        assert!(homeless <= 20.0 && homeless + largest > 20.0, "{homeless}");
         // They leave when the shelter goes away.
         city.tear_down(cell).unwrap();
         end_month(&mut city);

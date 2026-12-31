@@ -84,11 +84,31 @@ Two cities whose streets were emptied first, one run each:
 | Cars on the streets              | 25,742  | 21,012  |
 | Mean time for journeys in a tick | 91 ms   | 70 ms   |
 
-### What drivers do not know
+### What drivers did not know
 
-People choose between a car and other ways by how long the streets take, without the queues at junctions. In the city of 10,000 people they expected 52 ticks where 127 were needed (medians). What the planner of ways foresees is close: 119 ticks. And they leave even if a trip takes longer than it is of use.
+People chose between a car and other ways by how long the streets take, without the queues at junctions. In the city of 10,000 people they expected 52 ticks where 127 were needed (medians). What the planner of ways foresees is close: 119 ticks. And they leave even if a trip takes longer than it is of use.
 
-With both put right, 40,000 people had 4,333 cars instead of 25,742, and slightly more trips ended. But jobs, prices and firms are tuned to the times that people expect now. In the city of 10,000 people, 1,225 had a job instead of 2,454. So this is not in the game yet. It needs those numbers to be tuned again.
+Both are put right now: the time of a car is what the planner foresees, with the queues, and nobody leaves if every way takes too long.
+
+- **Access.** It is measured by the times that people expect, which are longer now. So its scale changed with them: a job is as good as out of reach from 360 ticks on instead of 240, and a shop from 270 instead of 180. Among scales of 1.5, 2, 2.5, 3 and 4 times the old one, 1.5 keeps access as it was.
+- **Patience.** People go to work through a bad jam, but not to the shops. Workers stay at home from 720 ticks on and shoppers from 405. If both gave up at 360 and 270, 45% of the ways to work were not made in the city of 40,000 people.
+
+Means after the first third of 3,000 ticks (10,000 people) and 2,400 ticks (40,000), one run each:
+
+|                        | Before | 360 and 270 | 720 and 405 |
+| ---------------------- | ------ | ----------- | ----------- |
+| 10,000 people          |        |             |             |
+| People with a job      | 2,162  | 2,285       | 2,370       |
+| Ways to work not made  | 30%    | 37%         | 19%         |
+| Ways to shops not made | 36%    | 50%         | 40%         |
+| Ways to work by car    | 40%    | 25%         | 30%         |
+| 40,000 people          |        |             |             |
+| People with a job      | 8,126  | 8,500       | 9,580       |
+| Ways to work not made  | 28%    | 45%         | 28%         |
+| Ways to shops not made | 39%    | 47%         | 38%         |
+| Ways to work by car    | 41%    | 20%         | 19%         |
+
+Those who do not drive walk or cycle. Nobody rides public transport in these cities, so where it is too far for that, people without a car have no way, before as after.
 
 ## Who serves whom
 
@@ -150,12 +170,13 @@ With 40,000 people, a round takes about 160 ms instead of 310 on the same machin
 
 It was tried for eight of the larger parts of a month what happens if they run in another tick:
 
-| Part                                        | What stands in its way                                                                                                      |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Wear of buildings, goals                    | Nothing. They run in tick 16 of a month now, which takes 10 to 40 ms off its end with 40,000 people                         |
-| Budget and moves, property, household money | Prices of homes are quoted when a month ends and are not in saves. Later parts would read older ones than a loaded city has |
-| Leaving because of stress, newspapers       | Saves are refused if the dates of these are not at the end of a month                                                       |
-| Protests                                    | Streets close and open at the end of a month                                                                                |
+| Part                                  | What stands in its way                                                                                                                 |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Wear of buildings, goals              | Nothing. They run in tick 16 of a month now, which takes 10 to 40 ms off its end with 40,000 people                                    |
+| Prices of homes, moves                | They run 6 ticks later now, see [below](#moves-after-the-end-of-a-month)                                                               |
+| Property, household money             | What owners paid and what they own is checked against the end of the last month when a save is loaded, so older saves would be refused |
+| Leaving because of stress, newspapers | Saves are refused if the dates of these are not at the end of a month                                                                  |
+| Protests                              | Streets close and open at the end of a month                                                                                           |
 
 ## Asked once, and remembered
 
@@ -164,9 +185,47 @@ It was tried for eight of the larger parts of a month what happens if they run i
 
 Both builds save the same city.
 
+## Moves after the end of a month
+
+Homes were priced twice when a month ended, and people moved right after the budget. Now the budget uses the prices that homes had last, usually from when developers looked for places six ticks before. Six ticks after the end of the month, homes get new prices and people move. Money comes in and is paid at the same time as before.
+
+Saves have the prices of homes now, `homePrices`. Before, a city that was loaded worked them out anew, so nothing that reads them could run at another time than they were quoted.
+
+With 40,000 people, in two runs each of 510 ticks by turns:
+
+| Ticks                                | Before         | After          |
+| ------------------------------------ | -------------- | -------------- |
+| Ends of months                       | 423 and 412 ms | 308 and 303 ms |
+| Ends of months in which firms settle | 446 and 437 ms | 374 and 395 ms |
+| The new tick with moves              |                | about 108 ms   |
+
+## Births and illness between rounds
+
+Births and deaths, illness and attendance at schools ran in the tick of a round, 20 ticks before the end of a month. That was needed when a loaded city measured anew how well homes are served, but saves have that now. So they run 6 ticks later, when little else happens. With 40,000 people, that tick took about 260 ms and takes about 130 now.
+
+A check of this found an older mistake: **a grown city that was saved and loaded went on in a slightly different way.** Travelers read how full streets are from the middle of the last tick, before some cars go on over small junctions, and a loaded city found those cars one street further. Now that is counted at the start of each tick. From each of 50 ticks, a city with 10,000 people saves the same after 60 more ticks, whether it was loaded or not. Before, it did not from 25 of them.
+
+Power and water have to stay in the tick of a round: power stations wear by their load, which is not in saves.
+
+## Orders of firms
+
+Every 100 ticks, firms order goods, and the city looks for the cheapest supplier of each. It looked for ways from all that could be it, as far as the straight line told: 252 for 65 orders in one such tick, of which only 22 won. Now it looks back once from the customer, which tells how far it is from all of them, and looks for the way of the winner. The same suppliers win. This also happens in tick 12 now, not in tick 17, when homes leave as well. With 40,000 people these ticks took up to 640 ms and take up to about 160 now.
+
+## Water that flows the same way
+
+In each round, the city looked for the way of water from all plants to all buildings, and of sewage back. With 40,000 people, plants, buildings and streets were the same as in the round before in 18 of 19 rounds, and then it flows the same way. So the last way is remembered, and only looked for again when any of them changed. It is not saved: a loaded city looks once and finds the same.
+
+Two more lists are made faster: which cells around a building are built on, for its temperature, and the homes near a firm that hires, which are sorted by distance only for the skill that it needs.
+
+With 40,000 people, rounds took 140 to 170 ms and take 80 to 120 now, which is below the goal of 150. Ends of months take 20 to 90 ms less.
+
+## Calls that nobody can answer yet
+
+In each round, every call that waited asked every facility of its department whether one of all vehicles was free there. Often none is, and then nothing can change. Now it is found out once which facilities have a free vehicle, and calls of a department without any keep waiting without more work. With 40,000 people, rounds take 60 to 90 ms instead of 80 to 120, and ends of months 230 to 325 if no firms settle. The game does not change.
+
 ## What is left
 
-The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. In the optimized build, ends of months in which firms settle take about 620 to 670 ms and other ends of months about 580, rounds about 160, the land market about 400 and ticks with journeys about 200. Ticks run on [a thread of their own](PRF03_BACKGROUND_TICKS.md) where a browser allows it, so the page goes on drawing meanwhile.
+The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. In the optimized build, ends of months take 230 to 325 ms, and up to 350 if firms settle, rounds 60 to 90, the land market about 280 to 330 and ticks with journeys 150 to 280. Ticks run on [a thread of their own](PRF03_BACKGROUND_TICKS.md) where a browser allows it, so the page goes on drawing meanwhile.
 
 The rest of this section is from before journeys were spread over more ticks. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes. Since then they do so in smaller parts, see [Smaller groups](#smaller-groups).
 Where the time goes in a tick with journeys, in one run of 100 ticks with about 48,000 cars. Such a tick took about 1,000 ms:

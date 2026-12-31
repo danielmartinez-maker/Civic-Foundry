@@ -75,12 +75,11 @@ impl City {
         let results = self.elections.results().last();
         let election = results
             .filter(|it| it.tick + TICKS_PER_MONTH == tick)
-            .map(|it| {
-                if is_won(it) {
-                    Event::Elected
-                } else {
-                    Event::Defeated
-                }
+            .map(|it| match (it.open_seat, is_won(it)) {
+                (true, true) => Event::OpenSeatContinuity,
+                (true, false) => Event::OpenSeatChange,
+                (false, true) => Event::Elected,
+                (false, false) => Event::Defeated,
             });
         let fate = self.fate();
         let was = |is_so: &dyn Fn(u64) -> bool| {
@@ -160,7 +159,10 @@ mod tests {
         let issues = city.press.issues().len();
         assert!(issues >= 4, "{issues}");
         let before = city.press.clone();
-        pass(&mut city, 1);
+        // Others move in soon after the papers were printed.
+        while city.press.issues().len() == issues {
+            city.step().unwrap();
+        }
         let issue = city.press.issues().last().unwrap();
         assert_eq!(
             (issue.tick / 50, issue.residents),

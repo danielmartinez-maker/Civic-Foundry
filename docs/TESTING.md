@@ -3,6 +3,12 @@
 [The test matrix](TEST_MATRIX.md) lists every command and where CI runs it. This page says what
 kind of test to write.
 
+For the planning-only [parcel survey](URB03_SUBDIVISION_SURVEY.md), run `cargo test -p prism-game --test subdivision_survey` in `engine/prism` and `python tests/smoke/rust_subdivision_smoke.py` after building. The housing smoke runs the same browser checks.
+
+The [property assessment tests](REA04_ASSESSMENT_APPEALS.md#checking-the-rule) exercise a one-bill correction, ordinary tax collection, refused requests and reload.
+
+Original quicksave regression: build the Rust web game, then run `python tests/smoke/rust_quicksave_backup_smoke.py`. The test downloads real bytes at two viewport sizes, exercises damaged and empty stores, and reopens a V9 backup through the file picker without rewriting the original.
+
 ## Where tests go
 
 | What changed | Test |
@@ -13,6 +19,8 @@ kind of test to write.
 | How systems work together over time | `game/tests/played/futures.rs` notices it. Add a test that names the rule too |
 | The page itself: buttons, keys, menus, drawing | A smoke in `tests/smoke/rust_*.py` |
 | The build, the desktop host, repository rules | `tests/*.test.mjs` |
+
+The [hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) has native admission-boundary tests and a two-viewport Chromium smoke comparing the forecast with an actual intake tick after save/load.
 
 ## What to test
 
@@ -53,6 +61,8 @@ A thousand take about a minute on four cores. A failure names the seed, and `PRI
 
 ## Sewage charges
 
+For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlook` in `engine/prism`. With a current build, `python tests/smoke/rust_inventory_outlook_smoke.py` checks a delivery in the browser at desktop and compact sizes. See [input stock outlook](LOG05_INPUT_STOCK.md).
+
 `cargo test -p prism-city --lib sewage_charges` checks the price limits, who pays for collected sewage, monthly settlement, firm costs, save round trips and refused saves. `cargo test -p prism-game --lib sewage` checks the Budget text and the Inspector bill. The play smoke sets a sewage price, steps the city and reloads it.
 
 ## Desktop failure reports
@@ -77,3 +87,11 @@ The contracts of the TypeScript game, version by version, are in
 `git show 0926cf72:docs/TESTING.md`.
 
 The keyboard preference checks in `prism-game` cover conflicts, restoring shortcuts and damaged profiles. `check_key_preferences` in `tests/smoke/rust_play_smoke.py` uses the real shortcut editor, verifies persistence after reloading, and checks that a paused city is unchanged.
+
+[Market Street, 1954](MOD02_MARKET_STREET.md): `cargo test -p prism-city --test market_street_1954` plays a real restored bus, reloads mid-trip, checks deadline and corruption cases. `python3 tests/smoke/rust_market_charter_smoke.py` checks the optional opening menu, service control, result and reload on the built game.
+
+The POL-07 charter tests run with `cargo test -p prism-city charter_` and `cargo test -p prism-game charter_`. The main play smoke also adopts the charter and checks campaign eligibility in Chromium.
+
+**Construction change orders (BLD-04).** From `engine/prism/`, run `cargo test -p prism-city reconstruction`. After building, run `python tests/smoke/rust_site_change_order_smoke.py` from the repository root for keyboard approval, withdrawal, and save reload in the real Inspector at two viewport sizes.
+
+Freight receiving windows (LOG-03): the freight-window tests exercise the interval boundary, closed-door waiting without settlement, retained cargo and fleet capacity, cancellation, a reload while waiting, unrestricted legacy saves, invalid policies and unaffected exports. After building, run `python tests/smoke/rust_receiving_windows_smoke.py` for the Economy control and save/reopen at two viewport sizes.

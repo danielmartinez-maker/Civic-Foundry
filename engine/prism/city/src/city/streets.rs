@@ -35,6 +35,8 @@ impl City {
         self.traffic.refresh(&self.network, &loads);
         self.junctions
             .see_streets(self.traffic.streets(), &self.network, tick);
+        // Travelers of this tick read it, and a city that was just loaded has the same.
+        self.traffic_report = self.traffic.report(&self.network);
         self.advance_parking(tick);
 
         let seed = self.world.climate().seed;
@@ -283,5 +285,33 @@ fn cost(network: &Network, way: usize, ticks: f64, effect: &Effect) -> f64 {
         f64::INFINITY
     } else {
         f64::max(network.road_kind(way).free_flow_ticks(), ticks) + effect.delay
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Cars go on over small junctions after it was counted how full streets are, so a loaded
+    /// city finds them elsewhere.
+    #[test]
+    fn travelers_hear_of_the_same_traffic_after_loading() {
+        let mut city = City::living().ok().unwrap();
+        let mut moved = 0;
+        for _ in 0..300 {
+            city.step().unwrap();
+            let mut one = city.clone();
+            let save = serde_json::to_vec(&city.saved()).unwrap();
+            let mut again = City::load(&save).ok().unwrap();
+            moved += usize::from(one.traffic_report != again.traffic_report);
+            one.prepare_streets(city.tick + 1);
+            again.prepare_streets(city.tick + 1);
+            assert!(
+                one.traffic_report == again.traffic_report,
+                "tick {}",
+                city.tick
+            );
+        }
+        assert!(moved > 0, "no car went on");
     }
 }

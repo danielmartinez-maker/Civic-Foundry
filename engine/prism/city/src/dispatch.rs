@@ -84,7 +84,20 @@ pub(crate) fn send_waiting(
     districts: &[Option<usize>],
     tick: u64,
 ) {
+    let mut facilities: HashMap<Department, Vec<usize>> = HashMap::new();
     let waiting = calls.waiting().into_iter();
+    // Often everyone is busy, and then many calls wait. Nobody comes back while calls are
+    // answered.
+    let can_change = |call: &&Call| {
+        let department = call.kind.department();
+        let ready = facilities.entry(department).or_insert_with(|| {
+            let mut ready = services.of(department);
+            ready.retain(|&facility| responders.idle_at(facility).is_some());
+            ready
+        });
+        !ready.is_empty() || !is_used(call.building)
+    };
+    let waiting = waiting.filter(can_change);
     let mut waiting: Vec<_> = waiting.map(|call| (call.urgency(tick), call)).collect();
     // As `Call::order`, but they are in the order of their names already.
     waiting.sort_by(|(urgency, call), (other_urgency, other)| {
@@ -92,23 +105,21 @@ pub(crate) fn send_waiting(
         most_urgent.then_with(|| call.created.cmp(&other.created))
     });
     let waiting: Vec<_> = waiting.into_iter().map(|(_, call)| call.clone()).collect();
-    let mut facilities: HashMap<Department, Vec<usize>> = HashMap::new();
     for call in waiting {
         if !is_used(call.building) {
             calls.give_up(&call.name, tick);
+            continue;
+        }
+        let department = call.kind.department();
+        let facilities = facilities.entry(department).or_default();
+        if facilities.is_empty() {
             continue;
         }
         let ends = match &call.crash {
             Some(site) => Vec::from_iter(streets.network.junction_at(site.anchor)),
             None => streets.doors(call.building),
         };
-        let department = call.kind.department();
-        let facilities = facilities
-            .entry(department)
-            .or_insert_with(|| services.of(department));
-        let ready = ready(
-            &call, facilities, responders, services, streets, districts, tick,
-        );
+        let ready = ready(&call, facilities, services, streets, districts, tick);
         let Some(offer) = best_offer(&call, &ends, &ready, services, streets) else {
             continue;
         };
@@ -116,6 +127,9 @@ pub(crate) fn send_waiting(
         if let Some(vehicle) = vehicle {
             responders.send(&vehicle, call.name.clone(), offer.trip);
             calls.answer(&call.name, offer.facility, vehicle, tick);
+            if responders.idle_at(offer.facility).is_none() {
+                facilities.retain(|&it| it != offer.facility);
+            }
         }
     }
 }
@@ -123,7 +137,6 @@ pub(crate) fn send_waiting(
 fn ready(
     call: &Call,
     facilities: &[usize],
-    responders: &Responders,
     services: &Services,
     streets: Streets,
     districts: &[Option<usize>],
@@ -148,7 +161,6 @@ fn ready(
             if nearness == Nearness::Other && !is_open_to_all {
                 return None;
             }
-            responders.idle_at(facility)?;
             Some(Ready {
                 facility,
                 nearness,
@@ -165,7 +177,6 @@ fn best_offer(
     services: &Services,
     streets: Streets,
 ) -> Option<Offer> {
-    // Often everyone is busy, and then many calls wait.
     if ends.is_empty() || ready.is_empty() {
         return None;
     }

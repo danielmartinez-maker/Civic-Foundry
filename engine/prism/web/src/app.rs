@@ -383,6 +383,13 @@ impl App {
         self.show_preview(time);
     }
 
+    fn show_receiving_status(&self) {
+        page::write(
+            "[data-receiving-status]",
+            &economy::receiving_status(&self.city),
+        );
+    }
+
     fn is_running(&self) -> bool {
         self.city.speed() > 0.0 && !menu::is_menu_open()
     }
@@ -397,6 +404,10 @@ impl App {
         self.read_at = now;
         self.readings += 1;
         self.show_hud();
+        if self.panel.as_deref() == Some("economy") {
+            // The clock can cross a receiving boundary between full Economy refreshes.
+            self.show_receiving_status();
+        }
         page::write(r#"[data-debug="traffic"]"#, &alerts::traffic(&self.city));
         page::write("[data-toll-status]", &alerts::tolls(&self.city));
         self.tell_of_goals();
@@ -497,6 +508,11 @@ impl App {
             Some("transit") => self.show_service(),
             Some("economy") => {
                 page::write_html("[data-economy-summary]", &economy::html(&self.city));
+                page::set_value(
+                    "[data-receiving-window]",
+                    self.city.economy().receiving_window().code(),
+                );
+                self.show_receiving_status();
                 page::write("[data-appeals]", &appeals::status(&self.city));
                 page::write("[data-firm-trust]", &appeals::trust(&self.city));
                 let can_answer = appeals::can_answer(&self.city);

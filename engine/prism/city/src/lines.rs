@@ -1,6 +1,8 @@
 //! Power lines and pipes along the streets. They have room for so much, and power lines lose
 //! some on the way.
 
+use std::sync::Arc;
+
 use crate::flow::Flow;
 use crate::road_groups::RoadGroups;
 use crate::roads::{RoadKind, Roads};
@@ -55,6 +57,7 @@ impl<'a> Lines<'a> {
 }
 
 /// Where a station puts power into the lines.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Feed {
     pub cell: usize,
     /// The group of streets.
@@ -63,7 +66,7 @@ pub struct Feed {
 }
 
 /// What a building takes from the lines.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Load {
     pub cell: usize,
     /// The group of streets. `None` if it is beside none.
@@ -73,6 +76,7 @@ pub struct Load {
     pub rank: usize,
 }
 
+#[derive(Clone, Debug)]
 pub struct Carried {
     /// The share that arrives at each load, from 0 to 1.
     pub shares: Vec<f64>,
@@ -81,6 +85,45 @@ pub struct Carried {
     pub used: Vec<(usize, f64)>,
     /// What lines lose in each group of streets.
     pub lost: Vec<f64>,
+}
+
+/// What flowed through the pipes of a city last. Water flows the same way again while streets,
+/// plants and buildings stay the same, and to find that way takes long.
+#[derive(Clone, Debug, Default)]
+pub struct LastFlow(Option<Arc<Flowed>>);
+
+#[derive(Debug)]
+struct Flowed {
+    /// The revision of the streets.
+    streets: u64,
+    feeds: Vec<Feed>,
+    loads: Vec<Load>,
+    carried: Carried,
+}
+
+impl LastFlow {
+    /// As `carry` for the pipes of the city that this belongs to.
+    pub fn carry(
+        &mut self,
+        streets: (&Roads, &RoadGroups),
+        feeds: Vec<Feed>,
+        loads: &[Load],
+    ) -> Carried {
+        let revision = streets.0.revision();
+        let is_same =
+            |it: &&Arc<Flowed>| it.streets == revision && it.feeds == feeds && it.loads == loads;
+        if let Some(last) = self.0.as_ref().filter(is_same) {
+            return last.carried.clone();
+        }
+        let carried = carry(Lines::pipes(streets), &feeds, loads);
+        self.0 = Some(Arc::new(Flowed {
+            streets: revision,
+            feeds,
+            loads: loads.to_vec(),
+            carried: carried.clone(),
+        }));
+        carried
+    }
 }
 
 fn parts(units: f64) -> u64 {
@@ -260,6 +303,33 @@ mod tests {
         };
         let carried = carry(Lines::power((&roads, &groups)), &[feed(500.0), far], &loads);
         assert!(carried.shares.iter().all(|&it| it == 1.0));
+    }
+
+    #[test]
+    fn what_flowed_last_only_counts_while_all_is_the_same() {
+        let (roads, groups) = street(12, RoadKind::Local);
+        let mut last = LastFlow::default();
+        let mut same = |roads: &Roads, units, loads: &[Load]| {
+            for _ in 0..2 {
+                let known = last.carry((roads, &groups), vec![feed(units)], loads);
+                let new = carry(Lines::pipes((roads, &groups)), &[feed(units)], loads);
+                assert_eq!(known.shares, new.shares);
+                assert_eq!(known.used, new.used);
+                assert_eq!(known.lost, new.lost);
+            }
+            last.0.as_ref().map(Arc::as_ptr)
+        };
+        let mut loads: Vec<_> = (2..12).map(|cell| load(cell, 60.0, 0)).collect();
+        let first = same(&roads, 1_000.0, &loads);
+        assert_eq!(same(&roads, 1_000.0, &loads), first);
+        assert_ne!(same(&roads, 200.0, &loads), first);
+        loads[3].units = 10.0;
+        same(&roads, 200.0, &loads);
+        // Wider streets have wider pipes.
+        same(&roads, 1_000.0, &loads);
+        let wide = street(12, RoadKind::Arterial).0;
+        let roads = roads.changed_to(wide.cells().to_vec());
+        same(&roads, 1_000.0, &loads);
     }
 
     #[test]

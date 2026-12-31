@@ -10,9 +10,10 @@ How the parts of a city work on each other. [Architecture](ARCHITECTURE.md) says
 | ------------ | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `Tick`       | tick                                   | Streets, services, calls and crews, firms, journeys, traffic, building sites                                      |
 | `Round`      | 10 ticks                               | Power, water and sewage, waste, emergencies and crews, breakdowns, damage and repairs                             |
-| `Month`      | 50 ticks                               | Budget and moves, property, money of households, courts, elections and all that people ask of the city            |
+| `Month`      | 50 ticks                               | Budget, property, money of households, courts, elections and all that people ask of the city                      |
 | `EarlyMonth` | 50 ticks, first at 16                  | Wear of buildings, goals                                                                                          |
-| `MidMonth`   | 50 ticks, 20 before the end of a month | Births and deaths, long illness, attendance at schools. They have a tick of their own so that none takes too long |
+| `AfterMonth` | 50 ticks, 6 after the end of a month   | Homes get their prices, and people come and move, as many as the end of the month found out that want to          |
+| `MidMonth`   | 50 ticks, 14 before the end of a month | Births and deaths, long illness, attendance at schools. They have a tick of their own so that none takes too long |
 | `MidRound`   | 10 ticks, first at 4                   | What is near each place, developers, visitors and renovations                                                     |
 | `LateRound`  | 10 ticks, first at 8                   | How well services reach each building                                                                             |
 | `LandMarket` | 250 ticks, first at 226                | Renovation, other uses, replacing and abandoning buildings                                                        |
@@ -55,7 +56,7 @@ Who works where is found at each shift of 50 ticks, by skill and by how long the
 
 ### A day of traffic
 
-Every second tick, a fiftieth of the homes sends out trips, so that each home does once in 100 ticks, to the job, the school or the shops that these people really have. They choose between walking, cycling, public transport and driving by time and money. Cars wait at junctions, queue where the next street is full, and need a place to park. How journeys went decides what a place is worth. See [Journeys](TRN08_JOURNEYS.md).
+Every second tick, a fiftieth of the homes sends out trips, so that each home does once in 100 ticks, to the job, the school or the shops that these people really have. They choose between walking, cycling, public transport and driving by time and money. Drivers count the wait at junctions too. Nobody leaves if a commute would take 720 ticks or more, or shopping 405. Cars wait at junctions, queue where the next street is full, and need a place to park. How journeys went decides what a place is worth. See [Journeys](TRN08_JOURNEYS.md).
 
 ### Services
 

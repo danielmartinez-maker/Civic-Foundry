@@ -2,9 +2,13 @@
 
 [← Wiki Home](Home.md)
 
+**Assessment appeal**: a review of one privately taxable building’s recorded condition. A successful appeal lowers its assessed value for the next bill only.
+
 **Authoritative state** — simulation truth that must be persisted or deterministically reconstructed according to its domain contract.
 
 **Battery** — stores spare power of wind parks and solar parks for calm and dark times.
+
+**Hospital bed review**: the [estimate for the next intake](../INS02_HOSPITAL_BED_REVIEW.md) at one clinic or hospital, based on its staffed beds, scheduled releases and existing waiting groups.
 
 **Derived state** — caches, indexes, rendering geometry, heatmaps, or other data computed from authoritative state and normally safe to rebuild.
 
@@ -411,3 +415,11 @@
 **Grant** — money from the region for something the city lacks. Half comes when the mayor accepts, half when the city has done it. If it is late, it pays the first half back.
 
 **Marked cell** — the cell that players without a mouse chose with Shift and the arrow keys. Enter uses the tool there.
+
+**Market Street charter:** A fictional bus restoration challenge. A qualifying line must finish passenger trips, not simply board people. See [Market Street, 1954](../MOD02_MARKET_STREET.md).
+
+**Open mayoral seat:** under the optional two-term charter the incumbent sits out. Residents choose a continuity candidate or a challenger; either result starts a new first term.
+
+**Site change order:** local approval to strengthen one damaged building as its municipal repairs finish. The city pays for the completed addition up to the approved ceiling. [Rules](../BLD04_SITE_CHANGE_ORDERS.md).
+
+**Receiving window:** The part of a 50-tick cycle when firms accept freight. Early is ticks 0–24, late is 25–49, and unrestricted is the default. This controls unloading at firms, not dispatch or gateway exports.

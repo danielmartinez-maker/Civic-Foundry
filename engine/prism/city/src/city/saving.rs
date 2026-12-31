@@ -201,6 +201,7 @@ impl City {
             hotels: self.hotels.saved(width),
             bonds: self.bonds.saved(),
             elections: self.elections.saved(),
+            charter_adopted: self.elections.charter_adopted(),
             campaign: self.elections.campaign(),
             opponent: self.elections.opponent(),
             council_leader: self.elections.leader(self.tick),
@@ -288,6 +289,10 @@ impl City {
                 let width = self.world.terrain().grid.width;
                 crate::school_runs::saved(&runs, width)
             }),
+            home_prices: Some(self.market.saved(self.world.terrain().grid.width, |cell| {
+                let building = self.buildings.on_lots().get(&cell);
+                building.is_some_and(|it| it.definition.has_homes())
+            })),
             utility_condition: Some(utilities.condition).filter(|it| !it.is_empty()),
             water_supply: utilities.stored_water.map(|levels| {
                 let level = |SavedLevel { facility_id, units }| StoredWater {

@@ -33,6 +33,9 @@ pub fn offer(city: &City, topic: Concern) -> Result<String, String> {
 pub fn why_not(city: &City, refusal: PromiseRefusal) -> String {
     let left = next_after(city.tick) - city.tick;
     match refusal {
+        PromiseRefusal::TermLimited => {
+            "Term limit: the outgoing mayor cannot make a new campaign promise.".to_owned()
+        }
         PromiseRefusal::NoVote => "Nobody votes in a city this small.".to_owned(),
         PromiseRefusal::TooEarly => format!(
             "You can also promise to improve a topic, from {} before an election.",

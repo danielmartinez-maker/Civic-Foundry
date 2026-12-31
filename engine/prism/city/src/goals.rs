@@ -18,6 +18,20 @@ pub const GOALS: [Goal; 10] = [
     Goal::Parks,
     Goal::Approval,
 ];
+/// The only historical charter that uses the Market Street result.
+pub(crate) const MARKET_STREET_ID: &str = "market-street-1954";
+/// The last month end at which the council accepts a demonstration.
+pub const MARKET_STREET_DEADLINE: u64 = 4 * crate::city::TICKS_PER_MONTH;
+/// Passenger equivalents who must finish, not board, on one qualifying bus line.
+pub const MARKET_STREET_RIDERS: u32 = 4;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CharterStatus {
+    Open,
+    Won(u64),
+    Missed,
+}
+
 /// How long a city has to be good enough: a year.
 pub const MONTHS: u32 = 12;
 /// Smaller places do too easily what is hard for a city.
@@ -88,6 +102,7 @@ pub struct Goals {
     step_by_step: bool,
     /// What they took for goals.
     rewards: BTreeMap<Goal, Reward>,
+    pub(crate) market_street_won_at: Option<u64>,
 }
 
 /// Dollars that the region gives for a goal.
@@ -114,6 +129,15 @@ impl Goals {
                 return Err(InvalidGoals);
             }
         }
+        if saved.market_street_won_at.is_some_and(|at| {
+            at == 0
+                || at > tick
+                || at > MARKET_STREET_DEADLINE
+                || !at.is_multiple_of(crate::city::TICKS_PER_MONTH)
+        }) {
+            return Err(InvalidGoals);
+        }
+        goals.market_street_won_at = saved.market_street_won_at;
         goals.step_by_step = saved.step_by_step;
         for SavedReward { goal, reward } in saved.rewards {
             let is_possible = takes_a_year(goal) && goals.reached.contains_key(&goal);
@@ -138,6 +162,7 @@ impl Goals {
                 .map(|(&goal, &months)| SavedUnderWay { goal, months })
                 .collect(),
             step_by_step: self.step_by_step,
+            market_street_won_at: self.market_street_won_at,
             rewards: {
                 let rewards = self.rewards.iter();
                 rewards

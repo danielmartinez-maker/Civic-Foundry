@@ -841,6 +841,35 @@ def check_inspector_reading() -> None:
                 assert not faint, f"{kind} with {strength} contrast: {faint}"
 
 
+def check_term_charter() -> None:
+    """Opt in through the city panel. After a win, the outgoing mayor cannot campaign."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        charter = page.get_by_role("button", name="Adopt permanent two-term limit")
+        status = page.locator("[data-term-charter]")
+        expect(status).to_contain_text("No term limit.")
+        charter.click()
+        expect(charter).to_be_disabled()
+        expect(status).to_contain_text("First term.")
+        saved = game.save()
+        assert saved["charterAdopted"] == saved["clock"]["tick"]
+        # Advance a real city, then set only the ballot outcome: unrelated saved state
+        # stays at its actual date, without relying on city balance to win reelection.
+        game.step(1200 - saved["clock"]["tick"])
+        saved = game.save()
+        saved["elections"][-1].update(votesFor=60, votesAgainst=30)
+        saved["elections"][-1].pop("taxLimit", None)
+        saved.pop("councilLeader", None)
+        game.load(saved)
+        game.step(900)
+        expect(status).to_contain_text("Second and final term.")
+        expect(page.locator('[data-action="start-campaign"]')).to_be_disabled()
+        expect(page.get_by_test_id("campaign-offer")).to_contain_text("open election")
+        expect(page.locator('[data-action="give-promise"]')).to_be_disabled()
+
+
 def check_campaign() -> None:
     """Before an election, the mayor pays to talk about one topic."""
     with open_game(start="play-living") as game:
@@ -3527,6 +3556,7 @@ def main() -> None:
         check_roundabouts(game)
     check_elections()
     check_campaign()
+    check_term_charter()
     check_referendum()
     check_grants()
     check_petitions()

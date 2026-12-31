@@ -138,10 +138,16 @@ mod tests {
     fn vehicles_drive_on_the_right_and_nothing_changes_the_city() {
         let (art, mut count) = (Catalog::rich(), 0);
         let shelf = Shelf::new(&art);
-        for mut city in towns() {
-            for _ in 0..60 {
-                city.step().expect("a good tick");
-            }
+        // Few drive at a time, so they are seen three times.
+        let times = towns().into_iter().flat_map(|mut city| {
+            (0..3).map(move |_| {
+                for _ in 0..60 {
+                    city.step().expect("a good tick");
+                }
+                city.clone()
+            })
+        });
+        for city in times {
             let before = serde_json::to_string(&city.saved()).expect("JSON");
             let land = Land::of(&city, 1.5);
             let mut traffic = Traffic::default();
