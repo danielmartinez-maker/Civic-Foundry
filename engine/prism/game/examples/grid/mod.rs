@@ -21,10 +21,22 @@ const SERVICES: [ServiceKind; 5] = [
 
 /// Streets every four cells, zones between them, and all services.
 pub fn build(blocks: usize) -> City {
+    lay_out(blocks, false)
+}
+
+/// Nearly the same, but with all streets and zones of a kind in one edit. Each edit surveys the
+/// whole land, so that a large city would take hours otherwise.
+#[allow(dead_code)]
+pub fn build_at_once(blocks: usize) -> City {
+    lay_out(blocks, true)
+}
+
+fn lay_out(blocks: usize, is_at_once: bool) -> City {
     let side = blocks * 4 + 1;
     let world = World::generate(5, side, side, 30.0, Preset::Plain).expect("a world");
     let mut city = City::found(&world, 5e9).expect("a city");
     let at = |x: usize, y: usize| y * side + x;
+    let mut streets = vec![None; side * side];
     for line in (0..side).step_by(4) {
         let kind = match line / 4 % 4 {
             0 => RoadKind::Arterial,
@@ -36,11 +48,30 @@ pub fn build(blocks: usize) -> City {
             (at(line, 0), at(line, side - 1)),
         ] {
             for cell in tools::path(side, from, to) {
-                // Crossings are there already.
-                let _ = tools::build_road(&mut city, kind, &[cell]);
+                if is_at_once {
+                    streets[cell].get_or_insert(kind);
+                } else {
+                    // Crossings are there already.
+                    let _ = tools::build_road(&mut city, kind, &[cell]);
+                }
             }
         }
     }
+    let buildable = |cell: &usize| city.world.terrain().buildable[*cell] != 0;
+    let on_land: Vec<_> = (0..side * side).filter(buildable).collect();
+    for kind in [RoadKind::Arterial, RoadKind::Local, RoadKind::Collector] {
+        let cells = on_land.iter().copied();
+        let cells: Vec<_> = cells.filter(|&it| streets[it] == Some(kind)).collect();
+        if !cells.is_empty() {
+            tools::build_road(&mut city, kind, &cells).expect("streets");
+        }
+    }
+    let kinds = [
+        ZoneKind::Commercial,
+        ZoneKind::Industrial,
+        ZoneKind::Residential,
+    ];
+    let mut zones = kinds.map(|kind| (kind, Vec::new()));
     let mut services = SERVICES.iter().cycle();
     for block in 0..blocks * blocks {
         let (x, y) = (block % blocks * 4 + 1, block / blocks * 4 + 1);
@@ -69,7 +100,18 @@ pub fn build(blocks: usize) -> City {
             3 => ZoneKind::Industrial,
             _ => ZoneKind::Residential,
         };
-        let _ = tools::paint_area(&mut city, zone.into(), [at(x, y), at(x + 2, y + 2)]);
+        if is_at_once {
+            let cells = (0..9).map(|it| corner(x + it % 3, y + it / 3));
+            let zones = zones.iter_mut().find(|it| it.0 == zone);
+            zones.expect("all kinds").1.extend(cells);
+        } else {
+            let _ = tools::paint_area(&mut city, zone.into(), [at(x, y), at(x + 2, y + 2)]);
+        }
+    }
+    for (zone, cells) in zones {
+        if !cells.is_empty() {
+            city.paint_zone(&cells, zone.into()).expect("zones");
+        }
     }
     let stops: Vec<_> = city.transit().stops().keys().copied().collect();
     for stops in stops.chunks(8) {

@@ -35,9 +35,14 @@ fn most_memory() -> Option<String> {
     Some(format!("{:.1} GB", kilobytes / 1e6))
 }
 
-fn time((blocks, population): (usize, f64), (growth, ticks): (u64, usize), folder: Option<&Path>) {
+fn time(
+    build: fn(usize) -> City,
+    (blocks, population): (usize, f64),
+    (growth, ticks): (u64, usize),
+    folder: Option<&Path>,
+) {
     let start = Instant::now();
-    let mut city = grid::build(blocks);
+    let mut city = build(blocks);
     if city.settle(population).is_err() {
         panic!("a city for them");
     }
@@ -173,7 +178,12 @@ fn time((blocks, population): (usize, f64), (growth, ticks): (u64, usize), folde
 /// As many people to a block as in the metropolis.
 fn grow(population: f64, folder: Option<&Path>) {
     let blocks = (40.0 * (population / 40_000.0).sqrt()).ceil() as usize;
-    time((blocks, population), (100, 100), folder);
+    time(
+        grid::build_at_once,
+        (blocks, population),
+        (100, 100),
+        folder,
+    );
 }
 
 fn main() {
@@ -187,6 +197,11 @@ fn main() {
     let folder = std::env::args().nth(2).map(PathBuf::from);
     let sizes = [(8, 2_000.0, 300), (20, 10_000.0, 300), (40, 40_000.0, 200)];
     for (blocks, population, growth) in sizes.into_iter().take(count.unwrap_or(sizes.len())) {
-        time((blocks, population), (growth, 500), folder.as_deref());
+        time(
+            grid::build,
+            (blocks, population),
+            (growth, 500),
+            folder.as_deref(),
+        );
     }
 }
