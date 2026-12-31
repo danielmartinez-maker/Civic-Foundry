@@ -47,22 +47,14 @@ impl City {
         has_counselors: bool,
         hours: OpeningHours,
     ) -> BTreeMap<Home, Stress> {
-        let mut homes: BTreeMap<Home, Stress> = BTreeMap::new();
         let (parks, libraries) = (self.park_access(), self.library_access());
         let (noise, nights) = (self.noise_everywhere(), self.noise_at_night(hours));
         let air = self.air();
         let (everywhere, usual) = (self.person_accessibility(), self.usual_nearness());
         let alone = worries(self.community().members());
         let (help, incomes) = (self.rent_help(), self.incomes());
-        let mut cells: Vec<_> = self
-            .households
-            .housed()
-            .keys()
-            .map(|it| it.address.cell)
-            .collect();
-        cells.sort_unstable();
-        cells.dedup();
-        let places = self.cores.each(&cells, |&cell| {
+        let cells = self.households.home_cells();
+        let homes = self.cores.each(&cells, |&cell| {
             let quality = self.quality.get(&cell);
             let supplied = self.supply.buildings.get(&cell);
             let missing = |value: Option<f64>| 1.0 - value.unwrap_or(1.0);
@@ -73,7 +65,7 @@ impl City {
             };
             let lot = self.plots.lot_at(cell);
             let way = lot.map(|lot| self.way_there(lot, everywhere, &usual));
-            Place {
+            let place = Place {
                 stuck: 1.0 - way.unwrap_or(everywhere),
                 supply: missing(supplied.map(|it| f64::min(it.power, it.water))),
                 help: missing(
@@ -89,45 +81,48 @@ impl City {
                     libraries.worth_at(self.streets(), cell),
                 ) + counseling
                     + self.traditions_at(cell),
-            }
-        });
-        let places: BTreeMap<_, _> = cells.into_iter().zip(places).collect();
-        let mut last: Option<(Home, f64)> = None;
-        for means in self.households.means(incomes) {
-            let home = means.home;
-            let cell = home.address.cell;
-            // Households in the same homes come one after another.
-            let cost = match last {
-                Some((before, cost)) if before == home => cost,
-                _ => self.cost_at_home(home, help, incomes),
             };
-            last = Some((home, cost));
-            let place = &places[&cell];
-            let (who, size) = (means.household.ages(), means.household.size());
-            let works = who.youths + who.adults > 0.0;
-            let strains = [
-                alone * money(means.income - cost, needs(size), means.savings, cost),
-                alone * debt(means.debt, cost),
-                1.0 - with_work(1.0 - means.jobless),
-                // Pensioners do not have to go anywhere each day.
-                if works {
-                    place.stuck
-                } else {
-                    place.stuck / 2.0
-                },
-                if who.children > 0.0 {
-                    f64::midpoint(place.help, place.schools)
-                } else {
-                    place.help
-                },
-                place.supply,
-                place.noise,
-                place.air,
-            ];
-            let stress = homes.entry(home).or_default();
-            stress.add(1.0, size, strains, place.relief);
-        }
-        homes
+            let mut homes: Vec<(Home, Stress)> = Vec::new();
+            let mut last: Option<(Home, f64)> = None;
+            for means in self.households.means_at(cell, false, incomes) {
+                let home = means.home;
+                // Households in the same homes come one after another.
+                let cost = match last {
+                    Some((before, cost)) if before == home => cost,
+                    _ => self.cost_at_home(home, help, incomes),
+                };
+                last = Some((home, cost));
+                let (who, size) = (means.household.ages(), means.household.size());
+                let works = who.youths + who.adults > 0.0;
+                let strains = [
+                    alone * money(means.income - cost, needs(size), means.savings, cost),
+                    alone * debt(means.debt, cost),
+                    1.0 - with_work(1.0 - means.jobless),
+                    // Pensioners do not have to go anywhere each day.
+                    if works {
+                        place.stuck
+                    } else {
+                        place.stuck / 2.0
+                    },
+                    if who.children > 0.0 {
+                        f64::midpoint(place.help, place.schools)
+                    } else {
+                        place.help
+                    },
+                    place.supply,
+                    place.noise,
+                    place.air,
+                ];
+                if homes.last().is_none_or(|(last, _)| *last != home) {
+                    homes.push((home, Stress::default()));
+                }
+                if let Some((_, stress)) = homes.last_mut() {
+                    stress.add(1.0, size, strains, place.relief);
+                }
+            }
+            homes
+        });
+        homes.into_iter().flatten().collect()
     }
 
     /// How many residents clinics have to be ready for. Those under stress and the ill count

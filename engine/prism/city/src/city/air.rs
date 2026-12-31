@@ -76,7 +76,12 @@ impl City {
                 green.add(cell, GREEN * grown);
             }
         }
-        Air::of([factories, stations, traffic, waste], green, self.wind())
+        Air::of(
+            &self.cores,
+            [factories, stations, traffic, waste],
+            green,
+            self.wind(),
+        )
     }
 
     /// Who breathes the air of now.

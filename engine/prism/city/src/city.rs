@@ -2144,16 +2144,19 @@ impl City {
     /// How much water plants would send to the buildings in use.
     fn plan_water(&mut self, consumers: &[Consumer]) -> WaterPass {
         let mut last = std::mem::take(&mut self.last_water);
-        let sources = self.sources(self.dryness());
-        let pass = water::plan(
-            &self.utilities,
-            (&self.roads, &self.road_groups),
-            &sources,
-            consumers,
-            &mut last,
-        );
+        let pass = self.water_after(&mut last, consumers);
         self.last_water = last;
         pass
+    }
+
+    fn water_after(&self, last: &mut LastFlow, consumers: &[Consumer]) -> WaterPass {
+        water::plan(
+            &self.utilities,
+            (&self.roads, &self.road_groups),
+            &self.sources(self.dryness()),
+            consumers,
+            last,
+        )
     }
 
     /// Whether plants return advanced-treated effluent to their own tanks.
@@ -2237,13 +2240,21 @@ impl City {
     /// Planning changes no tanks, wastewater queues or bills.
     fn rate_utilities(&mut self, consumers: &[Consumer]) -> WaterPass {
         let heated = self.send_heat(consumers);
-        let rating = rate(
-            &self.utilities,
-            (&self.roads, &self.road_groups),
-            &heated,
-            self.tick,
-            self.skies(),
+        let mut last = std::mem::take(&mut self.last_water);
+        // Waterworks do not need the power, so nobody waits for the other.
+        let (rating, water) = self.cores.both(
+            || {
+                rate(
+                    &self.utilities,
+                    (&self.roads, &self.road_groups),
+                    &heated,
+                    self.tick,
+                    self.skies(),
+                )
+            },
+            || self.water_after(&mut last, consumers),
         );
+        self.last_water = last;
         let buildings = rating.buildings.iter().map(|building| {
             let &BuildingRating { cell, power, water } = building;
             (cell, Supplied { power, water })
@@ -2256,7 +2267,6 @@ impl City {
         self.feel_cold(consumers);
         self.tell_services_their_power();
         self.remember_stations(rating.stations, rating.lines);
-        let water = self.plan_water(consumers);
         self.apply_water_rating(&water);
         self.water_plan = Some(WaterPlan {
             basis: self.water_basis(consumers),
@@ -3168,7 +3178,7 @@ impl City {
         let cost = |home| market.cost_of(home);
         let are_public = |home: crate::homes::Home| public_homes.is_at(home.address.cell);
         self.households
-            .settle_month(tick, incomes, cost, are_public);
+            .settle_month(&self.cores, tick, incomes, cost, are_public);
         let aid = self.households.rents(|home| market.aid_of(home));
         let private = aid.iter().filter(|it| !public_homes.is_at(it.0.cell));
         let aid: i64 = private.map(|(_, cents)| cents).sum();

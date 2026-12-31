@@ -81,6 +81,11 @@ impl Residences {
             .flat_map(|it| entries(&it.residents))
     }
 
+    /// The buildings where someone lives, in order.
+    pub fn addresses(&self) -> impl Iterator<Item = Address> {
+        self.buildings.keys().copied()
+    }
+
     pub fn living_at(&self, cell: usize) -> impl Iterator<Item = usize> {
         let address = self.addresses.get(&cell);
         let building = address.and_then(|it| self.buildings.get(it));

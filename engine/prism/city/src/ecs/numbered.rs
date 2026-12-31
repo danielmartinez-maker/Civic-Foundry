@@ -4,6 +4,7 @@ use std::fmt::Debug;
 
 use super::changes::Changes;
 use super::column::Column;
+use super::workers::Workers;
 
 /// Holes are closed once there are so many of them, and they are one entry in `HOLES`.
 const FEWEST_HOLES: usize = 64;
@@ -101,6 +102,23 @@ impl<T: Clone, N: Copy + Debug + Ord> Numbered<T, N> {
     pub fn edit_all(&mut self) -> impl Iterator<Item = (usize, &mut T)> {
         let rows = self.rows.edit_all().enumerate();
         rows.filter_map(|(entry, it)| Some((entry, it.as_mut()?)))
+    }
+
+    /// See `Column::edit_blocks`.
+    pub(crate) fn edit_blocks<S: Default + Send>(
+        &mut self,
+        workers: &Workers,
+        edit: impl Fn(&mut S, &mut T) + Sync,
+    ) -> Vec<S>
+    where
+        T: Send + Sync,
+    {
+        let edit = |sum: &mut S, it: &mut Option<T>| {
+            if let Some(it) = it {
+                edit(sum, it);
+            }
+        };
+        self.rows.edit_blocks(workers, edit)
     }
 
     pub fn remove(&mut self, entry: usize) -> Option<T> {

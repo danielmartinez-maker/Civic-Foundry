@@ -649,6 +649,7 @@ fn birth_chance(household: &Household, today: i64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ecs::Workers;
     use crate::homes::Address;
 
     const GOOD: Surroundings = Surroundings {
@@ -1001,7 +1002,13 @@ mod tests {
             });
             let incomes = crate::homes::Incomes::default();
             time("a month of money", 20, &mut || {
-                households.settle_month(50 * month, incomes, |_| 700.0, |_| false);
+                households.settle_month(
+                    &Workers::default(),
+                    50 * month,
+                    incomes,
+                    |_| 700.0,
+                    |_| false,
+                );
             });
             time("who lives where", 20, &mut || {
                 assert!(households.change_all().count() > 0);

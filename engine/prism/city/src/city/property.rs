@@ -182,8 +182,10 @@ impl City {
             self.property.ledger.register(id, kind);
         }
         // Landlords get what renters pay for the month, and what the city adds.
-        let paid = self.households.rents(|home| self.market.cost_of(home));
-        let aid = self.households.rents(|home| self.market.aid_of(home));
+        let (paid, aid) = self.cores.both(
+            || self.households.rents(|home| self.market.cost_of(home)),
+            || self.households.rents(|home| self.market.aid_of(home)),
+        );
         let rent = |address| [&paid, &aid].map(|it| it.get(&address).copied().unwrap_or(0));
         let Self {
             property,

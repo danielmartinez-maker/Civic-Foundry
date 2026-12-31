@@ -94,6 +94,37 @@ impl Workers {
     }
 }
 
+/// Nobody panics while they hold one of these.
+fn take<T>(from: &Mutex<Option<T>>) -> Option<T> {
+    from.lock().unwrap_or_else(PoisonError::into_inner).take()
+}
+
+/// The result of one of two parts.
+enum Either<A, B> {
+    First(A),
+    Second(B),
+}
+
+impl Workers {
+    /// Two results that do not need each other.
+    pub(crate) fn both<A: Send, B: Send>(
+        &self,
+        first: impl FnOnce() -> A + Send,
+        second: impl FnOnce() -> B + Send,
+    ) -> (A, B) {
+        let (first, second) = (Mutex::new(Some(first)), Mutex::new(Some(second)));
+        let part = |(): &mut (), at| match at {
+            0 => take(&first).map(|it| Either::First(it())),
+            _ => take(&second).map(|it| Either::Second(it())),
+        };
+        let mut found = self.map(2, || (), part).into_iter().flatten();
+        match (found.next(), found.next()) {
+            (Some(Either::First(first)), Some(Either::Second(second))) => (first, second),
+            _ => unreachable!("each part is done once, and they come in order"),
+        }
+    }
+}
+
 /// How many of many small things make a part.
 const CHUNK: usize = 64;
 
@@ -138,6 +169,14 @@ mod tests {
             let items: Vec<_> = (0..count).collect();
             let answers = Workers::threads(3).each(&items, |it| it + 1);
             assert_eq!(answers, (1..=count).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn two_things_come_back_in_their_places() {
+        for count in [1, 2, 4] {
+            let both = Workers::threads(count).both(|| 1, || "two");
+            assert_eq!(both, (1, "two"));
         }
     }
 
