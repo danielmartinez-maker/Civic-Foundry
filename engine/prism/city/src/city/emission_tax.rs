@@ -71,6 +71,11 @@ mod tests {
             pass(&mut free, 1);
             pass(&mut taxed, 1);
         }
+        // The city gets it when the month ends.
+        while !taxed.tick.is_multiple_of(50) {
+            pass(&mut free, 1);
+            pass(&mut taxed, 1);
+        }
         let paid = taxed.economy().ledger().flows.emission_tax as f64 / 100.0;
         assert_eq!(free.economy().ledger().flows.emission_tax, 0);
         assert_eq!(taxed.last_settlement().emission_revenue, paid);

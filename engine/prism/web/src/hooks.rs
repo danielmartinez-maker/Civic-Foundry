@@ -16,7 +16,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::app::{App, Shared};
 use crate::page;
-use crate::ticks::Fault;
+use crate::ticks::{Fault, Ticker};
 
 const METERS_PER_CELL: f64 = 30.0;
 
@@ -64,6 +64,7 @@ impl Handle {
             "frames": app.frames,
             "readings": app.readings,
             "hasThread": app.thread() != Thread::None,
+            "helpers": app.ticker.as_ref().map_or(0, Ticker::helpers),
             "jobs": counts.jobs,
             "answers": counts.answers,
             "thrownAway": counts.thrown_away,
@@ -116,7 +117,8 @@ impl Handle {
         Ok(())
     }
 
-    /// Lets the next job of the thread end in an `error` or a `panic`.
+    /// Lets the next job of the thread end in an `error`, a `panic` or
+    /// one of a `helper`.
     #[wasm_bindgen(js_name = breakThread)]
     pub fn break_thread(&self, how: &str) -> Result<(), JsValue> {
         let mut app = self.app()?;
@@ -124,6 +126,7 @@ impl Handle {
         ticker.fault = Some(match how {
             "error" => Fault::Error,
             "panic" => Fault::Panic,
+            "helper" => Fault::Helper,
             _ => return Err("no such fault".into()),
         });
         Ok(())

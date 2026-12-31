@@ -30,6 +30,8 @@ The [hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) is derived from staffed 
 
 ## When the save format may go up
 
+The First city tutorial language is a browser preference (`civic-foundry-tutorial-language`), not a city field. Only `es` opts into Spanish; missing or unknown values display English. Loading an older or another player’s city does not replace this preference.
+
 The save format tells the game how to read a file. It is not a feature counter or a release number. **Leave it alone unless at least one of these is true:**
 
 1. A field that is already saved is removed or renamed, or its type, unit or meaning changes.
@@ -346,6 +348,8 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Filters for factories.** `factoryFilters` is `true` if factories have to filter what they emit. Another kind of value makes a save invalid. Without the field they do not have to, as in all cities before, and a city like that leaves it out. The air itself is not saved. See [Air pollution](ENV02_AIR.md).
 
+**Wastewater reuse.** `waterReuse` is an optional boolean. Missing or false means discharge all treated effluent and omit the field on save. True enables advanced treatment at existing plants; non-booleans are rejected. Recovered water is already part of the normal tank level and is never added again on load. Last-pass readings are transient.
+
 **Saving water.** `waterSaving` is `true` if everyone has to save water. Another kind of value makes a save invalid. Without the field nobody has to, as in all cities before, and a city like that leaves it out. Droughts are not saved, as they follow from the seed of the map. See [Droughts](RSK01_DROUGHTS.md).
 
 **Storm crews.** `stormCrews` has whether crews are `onCall` in storms, and what is `owed` for that since the last settlement, which is not below 0. Another number makes a save invalid. Without the field there are none and nothing is owed, as in all cities before, and a city like that leaves it out. Fallen trees are in `transportation3R.incidents` like all that is in the way on streets, with the kind `hazard` and names that start with `tree:`. Storms are not saved, as they follow from the seed of the map. See [Storms](RSK01_STORMS.md).
@@ -384,7 +388,7 @@ Market Street charter: format 2, no migration. The world origin `market-street-1
 
 <a id="grants"></a>
 
-**Grants.** `grants` has at most one of `offer`, `accepted` and `owed`, and `last`. An offer or an accepted grant has the `project` (`work`, `services`, `health` or `parks`), the `target` as a share, the `amount` of both halves together and `until`, the tick when the offer ends or by when the city has to be done. `owed` is what the city still has to pay back. `last` is how the last grant ended: `project`, `tick` and `isDone`. A save without the field never had an offer, and a city with none of the four leaves it out. A save is invalid if there is more than one of the first three, if a target is not above 0 or more than is enough for the project, if an amount is not above 0 or more than $250,000, if a debt is not above 0 or more than half of that, if `until` is not the end of a month, not later than the save or later than the rules allow, or if the last grant ended in the future. See [Grants](GOV03_GRANTS.md).
+**Grants.** An approved application uses the existing offer and the last settlement supplies its reapplication date. No separate application state is saved. `grants` has at most one of `offer`, `accepted` and `owed`, and `last`. An offer or an accepted grant has the `project` (`work`, `services`, `health` or `parks`), the `target` as a share, the `amount` of both halves together and `until`, the tick when the offer ends or by when the city has to be done. `owed` is what the city still has to pay back. `last` is how the last grant ended: `project`, `tick` and `isDone`. A save without the field never had an offer, and a city with none of the four leaves it out. A save is invalid if there is more than one of the first three, if a target is not above 0 or more than is enough for the project, if an amount is not above 0 or more than $250,000, if a debt is not above 0 or more than half of that, if `until` is not the end of a month, not later than the save or later than the rules allow, or if the last grant ended in the future. See [Grants](GOV03_GRANTS.md).
 
 <a id="hotels"></a>
 

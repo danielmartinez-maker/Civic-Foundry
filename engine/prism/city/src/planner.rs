@@ -22,7 +22,7 @@ const TOLERANCE: f64 = 1e-9;
 /// How exactly the planner knows when streets will be full.
 const SLOT_TICKS: f64 = 10.0;
 /// It looks this many slots ahead. After that, streets only have what is not a car.
-const SLOTS: usize = 40;
+const SLOTS: usize = 20;
 /// Cars that get to a junction later than this are not foreseen there either.
 const FORESIGHT: f64 = SLOTS as f64 * SLOT_TICKS;
 /// The time on the fastest road, for a guess that is never too high.

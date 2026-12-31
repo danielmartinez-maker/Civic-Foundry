@@ -292,6 +292,14 @@ impl App {
         page::set_value("[data-sewage-price]", &plain(price));
         let share = self.city.sewage_charges().firm_share().value();
         page::set_value("[data-sewage-share]", &plain(share));
+        page::set_value(
+            "[data-water-reuse]",
+            if self.city.reuses_water() {
+                "reclaim"
+            } else {
+                "discharge"
+            },
+        );
         let are_paid = self.city.has_apprentices();
         page::set_value("[data-apprentices]", if are_paid { "paid" } else { "none" });
         let recruits = self.city.is_recruiting();
@@ -350,6 +358,7 @@ impl App {
         page::write("[data-water-status]", &water::status(city));
         page::write("[data-water-tariffs]", &tariffs::of_water(city));
         page::write("[data-sewage-status]", &sewage::status(city));
+        page::write("[data-reuse-reading]", &sewage::reuse_reading(city));
         page::write("[data-sewage-tariffs]", &tariffs::of_sewage(city));
         page::write("[data-room-tax-status]", &room_tax::status(city));
         page::write_html("[data-seasons]", &seasons::html(city));
@@ -533,6 +542,23 @@ impl App {
             self.set_firm_share(field, "water");
         } else if field.has_attribute("data-sewage-price") {
             self.set_sewage_price(field);
+        } else if field.has_attribute("data-water-reuse") {
+            let on = match page::value_of(field).as_str() {
+                "reclaim" => true,
+                "discharge" => false,
+                _ => return false,
+            };
+            self.city.set_water_reuse(on);
+            self.edited();
+            self.show_bonds();
+            self.say(
+                if on {
+                    "Plants will reclaim treated wastewater from the next pass."
+                } else {
+                    "Plants will discharge treated wastewater from the next pass."
+                },
+                Mood::Good,
+            );
         } else if field.has_attribute("data-sewage-share") {
             self.set_firm_share(field, "sewage");
         } else if field.has_attribute("data-apprentices") {

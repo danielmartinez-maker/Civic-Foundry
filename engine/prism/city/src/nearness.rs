@@ -10,6 +10,8 @@ use prism_world::drainage::Grid;
 use prism_world::js_math::clamp01;
 
 use crate::coverage::Streets;
+use crate::ecs::Workers;
+use crate::routes::Board;
 
 /// How many cells wide a block is.
 pub(crate) const BLOCK: usize = 8;
@@ -140,6 +142,7 @@ impl Nearness {
     /// `gateways` are the cells of streets that lead out of the city.
     pub(crate) fn measure(
         &mut self,
+        workers: &Workers,
         streets: Streets,
         [jobs, people]: [&Crowd; 2],
         gateways: &[usize],
@@ -175,15 +178,15 @@ impl Nearness {
         let is_there = |at: &usize| by_door.iter().any(|it| it[*at] > 0.0) || gateways.contains(at);
         let places: Vec<_> = (0..junctions.len()).filter(is_there).collect();
         let ends = streets.network.ends(places.iter().copied());
-        for (block, starts) in in_block.iter().enumerate() {
-            if !is_first && block % TURNS != round as usize % TURNS {
-                continue;
-            }
-            let [jobs, people, best] = if starts.is_empty() {
+        let is_due = |block: &usize| is_first || block % TURNS == round as usize % TURNS;
+        let due: Vec<_> = (0..count).filter(is_due).collect();
+        let shares = workers.map(due.len(), Board::default, |board, at| {
+            let starts = &in_block[due[at]];
+            if starts.is_empty() {
                 [None; 3]
             } else {
                 let cost = |way: usize| streets.costs[way];
-                let costs = streets.network.costs_from(starts, &ends, FAR, cost);
+                let costs = streets.network.costs_from(board, starts, &ends, FAR, cost);
                 let [jobs, people] = [0, 1].map(|of| {
                     let near = places.iter().filter_map(|&at| {
                         let nearness = 1.0 - costs[at]? / FAR;
@@ -195,7 +198,9 @@ impl Nearness {
                 let near = near.map(|cost| clamp01(1.0 - cost / FAR));
                 let best = near.fold(0.0, f64::max);
                 [jobs, people, Some(best)]
-            };
+            }
+        });
+        for (block, [jobs, people, best]) in due.into_iter().zip(shares) {
             self.jobs[block] = jobs;
             self.people[block] = people;
             self.gateways[block] = best;
@@ -236,6 +241,7 @@ mod tests {
             .collect();
         let costs = &costs;
         it.measure(
+            &Workers::default(),
             Streets {
                 network,
                 grid,

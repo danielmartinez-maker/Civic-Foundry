@@ -1,34 +1,40 @@
 //! Deep wells at the water plants of a city.
 
-use super::City;
-use crate::groundwater::Groundwater;
+use super::features::InCity;
+use super::{City, CityError};
+use crate::groundwater::{Groundwater, Plants};
 use crate::utilities::UtilityKind;
+
+impl InCity for Groundwater {
+    const REFUSED: CityError = CityError::Groundwater;
+
+    fn read(&self, city: &City) -> Plants {
+        Plants {
+            count: city.water_plants(),
+            dryness: city.dryness(),
+        }
+    }
+}
 
 impl City {
     pub fn groundwater(&self) -> &Groundwater {
-        &self.groundwater
+        &self.features.groundwater
     }
 
     /// Pumps ground water at all water plants from now on, or no longer.
     pub(super) fn do_drill_wells(&mut self, has_wells: bool) {
-        self.groundwater.drill(has_wells);
+        self.features.groundwater.drill(has_wells);
     }
 
     pub fn water_plants(&self) -> usize {
         self.utilities.of_kind(UtilityKind::Water).len()
-    }
-
-    /// The end of a month. Returns what the wells cost.
-    pub(super) fn settle_groundwater(&mut self) -> f64 {
-        let (plants, dryness) = (self.water_plants(), self.dryness());
-        self.groundwater.pass_month(plants, dryness)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::city::CityError;
+    use crate::features::Feature;
     use crate::groundwater::PRICE;
     use crate::roads::RoadKind;
     use prism_world::terrain_generator::Preset;
@@ -54,9 +60,12 @@ mod tests {
         let with = city.water_outlook(None);
         assert_eq!(with.makes, before.makes + 60 * plants as u64);
         assert_eq!(with.needs, before.needs);
-        assert_eq!(city.settle_groundwater(), PRICE * plants as f64);
+        assert_eq!(city.pass_month_of::<Groundwater>(), PRICE * plants as f64);
         for _ in 0..200 {
-            city.groundwater.pass_month(5, 0.5);
+            city.features.groundwater.pass_month(Plants {
+                count: 5,
+                dryness: 0.5,
+            });
         }
         assert!(city.water_outlook(None).makes < with.makes);
     }
@@ -68,7 +77,10 @@ mod tests {
         assert!(!text.contains("\"groundwater\""));
         city.drill_wells(true);
         for _ in 0..30 {
-            city.groundwater.pass_month(4, 0.0);
+            city.features.groundwater.pass_month(Plants {
+                count: 4,
+                dryness: 0.0,
+            });
         }
         pass(&mut city, 130);
         let mut loaded = City::load(&save(&city)).unwrap();

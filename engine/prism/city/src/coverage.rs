@@ -1,20 +1,24 @@
 //! How well services reach buildings.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeSet, BinaryHeap, HashMap};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use prism_domain::compat::city_save::{SavedAccess, Schooling};
 use prism_world::drainage::Grid;
 use prism_world::js_math::clamp01;
 use serde::Serialize;
 
+use crate::ecs::Workers;
 use crate::network::Network;
+use crate::routes::{Board, Ends};
 use crate::school_runs::SchoolRun;
 use crate::service_demand::{Needs, Site};
 use crate::services::{DEPARTMENTS, Department, Service, ServiceKind, Services};
 
 /// Less than this is nothing.
 const TOLERANCE: f64 = 1e-9;
+/// Ways to a school are first looked for up to here, without what makes them quicker.
+const FIRST_WAY_TO_SCHOOL: f64 = 150.0;
 /// A school this far away is of no use.
 const LONGEST_WAY_TO_SCHOOL: f64 = 300.0;
 
@@ -97,12 +101,6 @@ impl Streets<'_> {
     }
 }
 
-/// The least that it costs to any of these junctions.
-fn least(costs: &[Option<f64>], junctions: &[usize]) -> Option<f64> {
-    let costs = junctions.iter().filter_map(|&junction| costs[junction]);
-    costs.min_by(f64::total_cmp)
-}
-
 impl Department {
     /// Services that take this long to arrive are of no use.
     fn longest_ticks(self) -> f64 {
@@ -181,60 +179,194 @@ impl PartialOrd for Choice {
     }
 }
 
-/// How long the ways from some facilities to all sites take, one site after the other.
-/// Endless if there is no way.
-struct Travels {
-    facilities: usize,
-    ticks: Vec<f64>,
+/// The facilities that reach each site, with how long the way takes. There are far too many
+/// of both in a large city for a table of all with all.
+struct Near {
+    /// Where the list of each site begins, and where the last one ends.
+    begins: Vec<usize>,
+    /// Those that a site turns to first come first.
+    list: Vec<(usize, f64)>,
 }
 
-impl Travels {
-    fn new(facilities: usize, sites: usize, travel: impl Fn(usize, usize) -> Option<f64>) -> Self {
-        let mut ticks = Vec::with_capacity(facilities * sites);
-        for site in 0..sites {
-            let all = (0..facilities).map(|facility| travel(facility, site));
-            ticks.extend(all.map(|it| it.unwrap_or(f64::INFINITY)));
+impl Near {
+    /// `reached` has the sites that each facility reaches, each once, and `preparation` how
+    /// long each facility needs before the way.
+    fn new(sites: usize, reached: &[&[(usize, f64)]], preparation: &[f64]) -> Self {
+        let mut begins = vec![0; sites + 1];
+        for &(site, _) in reached.iter().copied().flatten() {
+            begins[site + 1] += 1;
         }
-        Self { facilities, ticks }
+        for site in 0..sites {
+            begins[site + 1] += begins[site];
+        }
+        let mut list = vec![(0, 0.0); begins[sites]];
+        let mut next = begins.clone();
+        for (facility, reached) in reached.iter().enumerate() {
+            for &(site, travel) in *reached {
+                list[next[site]] = (facility, travel);
+                next[site] += 1;
+            }
+        }
+        for ends in begins.windows(2) {
+            let cost = |&(facility, travel): &(usize, f64)| travel + preparation[facility];
+            // Among equal ones, the first facility stays first.
+            list[ends[0]..ends[1]].sort_by(|a, b| cost(a).total_cmp(&cost(b)));
+        }
+        Self { begins, list }
     }
 
-    /// Those with a way there, in the order of facilities.
-    fn to(&self, site: usize) -> impl Iterator<Item = (usize, f64)> + '_ {
-        let all = &self.ticks[site * self.facilities..][..self.facilities];
-        all.iter()
-            .copied()
-            .enumerate()
-            .filter(|it| it.1 < f64::INFINITY)
+    fn to(&self, site: usize) -> &[(usize, f64)] {
+        &self.list[self.begins[site]..self.begins[site + 1]]
+    }
+}
+
+/// Notes that are forgotten all at once, as clearing them takes longer than most searches.
+#[derive(Default)]
+struct Marks {
+    /// The search that wrote each, and the note.
+    marks: Vec<(u32, u32)>,
+    search: u32,
+}
+
+impl Marks {
+    fn begin(&mut self, count: usize) {
+        self.search = self.search.wrapping_add(1);
+        if self.search == 0 || self.marks.len() != count {
+            self.marks.clear();
+            self.marks.resize(count, (0, 0));
+            self.search = 1;
+        }
+    }
+
+    fn get(&self, at: usize) -> Option<usize> {
+        let (search, note) = self.marks[at];
+        (search == self.search).then_some(note as usize)
+    }
+
+    fn set(&mut self, at: usize, note: usize) {
+        self.marks[at] = (self.search, note as u32);
+    }
+}
+
+/// What a worker uses for one search after the other.
+#[derive(Default)]
+struct Searcher {
+    board: Board,
+    /// By junction, and by site its place in what was found.
+    met: Marks,
+    known: Marks,
+}
+
+/// Which sites are beside which junctions.
+struct Doors {
+    /// How many sites there are.
+    count: usize,
+    ends: Ends,
+    /// Where the list of each junction begins, and where the last one ends.
+    begins: Vec<usize>,
+    sites: Vec<usize>,
+}
+
+impl Doors {
+    fn of(streets: &Streets, sites: &[Site]) -> Self {
+        let doors: Vec<_> = sites.iter().map(|site| streets.doors(site.cell)).collect();
+        Self::new(streets.network, &doors)
+    }
+
+    /// `doors` has the junctions beside each site.
+    fn new(network: &Network, doors: &[Vec<usize>]) -> Self {
+        let mut begins = vec![0; network.junctions().len() + 1];
+        for &junction in doors.iter().flatten() {
+            begins[junction + 1] += 1;
+        }
+        for junction in 1..begins.len() {
+            begins[junction] += begins[junction - 1];
+        }
+        let mut next = begins.clone();
+        let mut sites = vec![0; begins[begins.len() - 1]];
+        for (site, doors) in doors.iter().enumerate() {
+            for &junction in doors {
+                sites[next[junction]] = site;
+                next[junction] += 1;
+            }
+        }
+        Self {
+            count: doors.len(),
+            ends: network.ends(doors.iter().flatten().copied()),
+            begins,
+            sites,
+        }
+    }
+
+    /// The sites within a limit from some junctions, or to them if `is_back`, each with what
+    /// the way costs, and whether there may be more beyond the limit.
+    fn within(
+        &self,
+        streets: &Streets,
+        Searcher { board, met, known }: &mut Searcher,
+        from: (&[usize], bool),
+        limit: f64,
+    ) -> (Vec<(usize, f64)>, bool) {
+        met.begin(self.begins.len());
+        known.begin(self.count);
+        let mut found: Vec<(usize, f64)> = Vec::new();
+        let cost = |way: usize| streets.costs[way];
+        let network = streets.network;
+        let is_cut = network.near(board, from, &self.ends, limit, cost, |junction, cost| {
+            if met.get(junction).is_some() {
+                return false;
+            }
+            met.set(junction, 0);
+            for &site in &self.sites[self.begins[junction]..self.begins[junction + 1]] {
+                if let Some(at) = known.get(site) {
+                    found[at].1 = f64::min(found[at].1, cost);
+                } else {
+                    known.set(site, found.len());
+                    found.push((site, cost));
+                }
+            }
+            true
+        });
+        (found, is_cut)
     }
 }
 
 /// Shares out what facilities can do, the shortest ways first, until nothing is left or nobody
 /// needs more. `room` is what is left at each, and `preparation` how long each facility needs
-/// before the way.
+/// before the way. Also returns whether someone still needs something.
 fn assign(
     wants: &[f64],
     room: &mut [f64],
     preparation: &[f64],
-    travels: &Travels,
-) -> Vec<Vec<Share>> {
-    // The next one after a facility that was full. Those that are full by now have nothing
+    near: &Near,
+) -> (Vec<Vec<Share>>, bool) {
+    // How many in the list of each site were asked. Those that are full by now have nothing
     // to give later either.
-    let next = |site: usize, after: Option<Choice>, room: &[f64]| {
-        let open = travels.to(site).filter(|&(it, _)| room[it] > TOLERANCE);
-        let choices = open.map(|(facility, travel)| Choice {
-            cost: travel + preparation[facility],
+    let mut asked = vec![0; wants.len()];
+    let mut next = |site: usize, room: &[f64]| {
+        let left = &near.to(site)[asked[site]..];
+        let skipped = left.iter().position(|&(it, _)| room[it] > TOLERANCE)?;
+        asked[site] += skipped + 1;
+        let (facility, travel) = left[skipped];
+        let cost = travel + preparation[facility];
+        let choice = Choice {
+            cost,
             facility,
             site,
-        });
-        let choices = choices.filter(|it| after.is_none_or(|after| *it < after));
-        choices.max()
+        };
+        Some((choice, travel))
     };
+    let mut travels = vec![0.0; wants.len()];
     let mut shares = vec![Vec::new(); wants.len()];
     let mut left = wants.to_vec();
-    let sites = (0..wants.len()).filter(|&site| wants[site] > 0.0);
-    let mut choices: BinaryHeap<_> = sites.filter_map(|site| next(site, None, room)).collect();
-    while let Some(choice) = choices.pop() {
-        let Choice { facility, site, .. } = choice;
+    let mut choices = BinaryHeap::new();
+    for site in (0..wants.len()).filter(|&site| wants[site] > 0.0) {
+        if let Some((choice, travel)) = next(site, room) {
+            travels[site] = travel;
+            choices.push(choice);
+        }
+    }
+    while let Some(Choice { facility, site, .. }) = choices.pop() {
         let amount = f64::min(left[site], room[facility]);
         if amount > TOLERANCE {
             room[facility] -= amount;
@@ -242,14 +374,18 @@ fn assign(
             shares[site].push(Share {
                 facility,
                 amount,
-                travel: travels.ticks[site * travels.facilities + facility],
+                travel: travels[site],
             });
         }
-        if left[site] > TOLERANCE {
-            choices.extend(next(site, Some(choice), room));
+        if left[site] > TOLERANCE
+            && let Some((choice, travel)) = next(site, room)
+        {
+            travels[site] = travel;
+            choices.push(choice);
         }
     }
-    shares
+    let is_short = left.iter().any(|&left| left > TOLERANCE);
+    (shares, is_short)
 }
 
 /// How well a department serves a site, from 0 to 1: the share of its need that someone takes
@@ -264,6 +400,7 @@ fn served(want: f64, shares: &[Share], nearness: impl Fn(f64) -> f64) -> f64 {
 /// How well services other than schools reach each site. `busy` is the number of open calls of
 /// each facility, by its position in the list. `schools` is what `schooling` found.
 pub fn access(
+    workers: &Workers,
     streets: Streets,
     services: &Services,
     sites: &[Site],
@@ -272,56 +409,75 @@ pub fn access(
     schools: &[f64],
 ) -> (Vec<Access>, HashMap<usize, Work>) {
     let mut work = HashMap::new();
-    let doors: Vec<_> = sites.iter().map(|site| streets.doors(site.cell)).collect();
-    let ends = streets.network.ends(doors.iter().flatten().copied());
+    let doors = Doors::of(&streets, sites);
     let mut all = vec![Access::default(); sites.len()];
     for (access, &education) in all.iter_mut().zip(schools) {
         access.education = education;
     }
+    let list = services.list();
     let others = DEPARTMENTS.into_iter();
-    for department in others.filter(|&it| it != Department::Education) {
-        let effectiveness = services.effectiveness(department);
-        let facilities = services.of(department);
-        let list = services.list();
-        let mut room: Vec<_> = facilities
-            .iter()
-            .map(|&at| room(&list[at], busy[at]))
-            .collect();
-        let preparation: Vec<_> = facilities
-            .iter()
-            .map(|&at| {
-                let fleet = list[at].definition.fleet;
-                fleet.map_or(0.0, |fleet| fleet.turnaround_ticks) / effectiveness
-            })
-            .collect();
-        let costs: Vec<_> = facilities
-            .iter()
-            .map(|&at| {
-                let starts = streets.doors(list[at].cell);
-                let cost = |way: usize| streets.costs[way];
-                let limit = department.longest_ticks();
-                streets.network.costs_from(&starts, &ends, limit, cost)
-            })
-            .collect();
-        let travels = Travels::new(facilities.len(), sites.len(), |facility, site| {
-            least(&costs[facility], &doors[site])
-        });
-        let wants: Vec<_> = needs.iter().map(|it| it.of(department)).collect();
-        let possible = room.clone();
-        let shares = assign(&wants, &mut room, &preparation, &travels);
-        let left = possible.iter().zip(&room);
-        for (&at, (&possible, left)) in facilities.iter().zip(left) {
-            let done = possible - left;
-            work.insert(list[at].cell, Work { done, possible });
-        }
-        let nearness = |travel: f64| clamp01(1.0 - travel / department.longest_ticks());
-        for (site, access) in all.iter_mut().enumerate() {
-            *access.of_mut(department) = if wants[site] > 0.0 {
-                served(wants[site], &shares[site], nearness)
-            } else {
-                let ways = travels.to(site).map(|it| nearness(it.1));
-                ways.fold(0.0, f64::max)
-            };
+    let others: Vec<_> = others.filter(|&it| it != Department::Education).collect();
+    // How far it is from each facility takes longest, and some departments have many.
+    let facilities = others.iter().map(|&it| services.of(it));
+    let facilities: Vec<_> = facilities.collect();
+    let all_of_them = others.iter().zip(&facilities);
+    let searches =
+        all_of_them.flat_map(|(&department, all)| all.iter().map(move |&at| (department, at)));
+    let searches: Vec<_> = searches.collect();
+    let reached = workers.map(searches.len(), Searcher::default, |searcher, search| {
+        let (department, at) = searches[search];
+        let starts = streets.doors(list[at].cell);
+        let limit = department.longest_ticks();
+        doors.within(&streets, searcher, (&starts, false), limit).0
+    });
+    let mut reached = reached.into_iter();
+    let reached: Vec<Vec<_>> = facilities
+        .iter()
+        .map(|all| reached.by_ref().take(all.len()).collect())
+        .collect();
+    let found = workers.map(
+        others.len(),
+        || (),
+        |(), part| {
+            let (department, facilities) = (others[part], &facilities[part]);
+            let effectiveness = services.effectiveness(department);
+            let mut room: Vec<_> = facilities
+                .iter()
+                .map(|&at| room(&list[at], busy[at]))
+                .collect();
+            let preparation: Vec<_> = facilities
+                .iter()
+                .map(|&at| {
+                    let fleet = list[at].definition.fleet;
+                    fleet.map_or(0.0, |fleet| fleet.turnaround_ticks) / effectiveness
+                })
+                .collect();
+            let lists: Vec<_> = reached[part].iter().map(|it: &Vec<_>| &it[..]).collect();
+            let near = Near::new(sites.len(), &lists, &preparation);
+            let wants: Vec<_> = needs.iter().map(|it| it.of(department)).collect();
+            let possible = room.clone();
+            let (shares, _) = assign(&wants, &mut room, &preparation, &near);
+            let left = possible.iter().zip(&room);
+            let work = facilities.iter().zip(left).map(|(&at, (&possible, left))| {
+                let done = possible - left;
+                (list[at].cell, Work { done, possible })
+            });
+            let nearness = |travel: f64| clamp01(1.0 - travel / department.longest_ticks());
+            let access = wants.iter().enumerate().map(|(site, &want)| {
+                if want > 0.0 {
+                    served(want, &shares[site], nearness)
+                } else {
+                    let ways = near.to(site).iter().map(|it| nearness(it.1));
+                    ways.fold(0.0, f64::max)
+                }
+            });
+            (work.collect::<Vec<_>>(), access.collect::<Vec<_>>())
+        },
+    );
+    for (&department, (done, found)) in others.iter().zip(found) {
+        work.extend(done);
+        for (access, found) in all.iter_mut().zip(found) {
+            *access.of_mut(department) = found;
         }
     }
     (all, work)
@@ -342,9 +498,71 @@ pub struct Enrollment {
     pub(crate) work: Vec<(usize, Work)>,
 }
 
+struct Seating {
+    /// The nearest school of each site is always among them.
+    near: Near,
+    shares: Vec<Vec<Share>>,
+    /// The seats that are left.
+    free: Vec<f64>,
+}
+
+/// Finds a seat for as many as possible, however far away it is. The junctions beside each
+/// school are `schools`.
+///
+/// Most find one nearby, so ways are looked for farther and farther out, until nobody could
+/// find a seat that they do not know yet.
+fn seat_all(
+    workers: &Workers,
+    streets: &Streets,
+    doors: &Doors,
+    schools: &[Vec<usize>],
+    wants: &[f64],
+    seats: &[f64],
+    to_school: f64,
+) -> Seating {
+    let sites = wants.len();
+    let everywhere: Vec<_> = schools.iter().flatten().copied().collect();
+    let to_any = (&everywhere[..], true);
+    let mut searcher = Searcher::default();
+    let (known, _) = doors.within(streets, &mut searcher, to_any, f64::INFINITY);
+    let same = vec![0.0; schools.len()];
+    let mut limit = FIRST_WAY_TO_SCHOOL;
+    // There are fewer schools than homes, so ways are looked for from the schools. Those that
+    // were full are full again, so what is farther away from them does not matter.
+    let mut wider: Vec<_> = (0..schools.len()).collect();
+    let mut reached = vec![(Vec::new(), true); schools.len()];
+    loop {
+        let found = workers.map(wider.len(), Searcher::default, |searcher, at| {
+            let to = (&schools[wider[at]][..], true);
+            let (mut found, is_cut) = doors.within(streets, searcher, to, limit);
+            for (_, ticks) in &mut found {
+                *ticks *= to_school;
+            }
+            (found, is_cut)
+        });
+        for (&school, found) in wider.iter().zip(found) {
+            reached[school] = found;
+        }
+        let lists: Vec<_> = reached.iter().map(|it| &it.0[..]).collect();
+        let near = Near::new(sites, &lists, &same);
+        let mut free = seats.to_vec();
+        let (shares, is_short) = assign(wants, &mut free, &same, &near);
+        let is_known = known.iter().all(|&(site, _)| !near.to(site).is_empty());
+        let has_use = |school: usize| !is_known || is_short && free[school] > TOLERANCE;
+        wider = (0..schools.len())
+            .filter(|&school| reached[school].1 && has_use(school))
+            .collect();
+        if wider.is_empty() {
+            return Seating { near, shares, free };
+        }
+        limit *= 2.0;
+    }
+}
+
 /// Sends pupils to schools of a kind that have seats, the shortest ways first. `wants` is how
 /// many pupils live at each site, and `to_school` how long they travel, of the usual.
 pub fn schooling(
+    workers: &Workers,
     streets: Streets,
     services: &Services,
     kind: ServiceKind,
@@ -364,22 +582,17 @@ pub fn schooling(
     };
     let schools = services.of_kind(kind);
     let seats: Vec<_> = schools.iter().map(|school| room(school, 0.0)).collect();
-    let doors: Vec<_> = sites.iter().map(|site| streets.doors(site.cell)).collect();
-    let starts = streets.network.ends(doors.iter().flatten().copied());
-    // There are fewer schools than homes, so ways are looked for from the schools.
-    let ways: Vec<_> = schools
-        .iter()
-        .map(|school| {
-            let cost = |way: usize| streets.costs[way];
-            let ends = streets.doors(school.cell);
-            streets.network.costs_to(&ends, &starts, cost)
-        })
-        .collect();
-    let travels = Travels::new(schools.len(), sites.len(), |school, site| {
-        Some(least(&ways[school], &doors[site])? * to_school)
-    });
-    let mut free = seats.clone();
-    let shares = assign(wants, &mut free, &vec![0.0; schools.len()], &travels);
+    let doors = Doors::of(&streets, sites);
+    let schools_at: Vec<_> = schools.iter().map(|it| streets.doors(it.cell)).collect();
+    let Seating { near, shares, free } = seat_all(
+        workers,
+        &streets,
+        &doors,
+        &schools_at,
+        wants,
+        &seats,
+        to_school,
+    );
 
     let work = schools.iter().zip(seats.iter().zip(&free));
     let work = work.map(|(school, (&possible, left))| {
@@ -389,19 +602,15 @@ pub fn schooling(
     let work = work.collect();
 
     let nearness = |travel: f64| clamp01(1.0 - travel / LONGEST_WAY_TO_SCHOOL);
-    let mut in_reach = BTreeSet::new();
     let (mut enrolled_ticks, mut nearest_ticks) = (0.0, 0.0);
     let mut runs = Vec::new();
     let mut access = Vec::with_capacity(sites.len());
     for (site, shares) in shares.iter().enumerate() {
-        let near = travels.to(site).map(|(school, ticks)| (ticks, school));
+        let nearest = near.to(site).first().map(|it| it.1);
         if wants[site] <= 0.0 {
-            access.push(near.map(|(ticks, _)| nearness(ticks)).fold(0.0, f64::max));
+            access.push(nearest.map_or(0.0, nearness));
             continue;
         }
-        let near: Vec<_> = near.collect();
-        in_reach.extend(near.iter().map(|&(_, school)| school));
-        let nearest = near.iter().map(|&(ticks, _)| ticks).min_by(f64::total_cmp);
         if let Some(nearest) = nearest {
             result.reachable += wants[site];
             nearest_ticks += nearest * wants[site];
@@ -424,7 +633,27 @@ pub fn schooling(
         };
     }
 
-    result.effective_seats = in_reach.iter().fold(0.0, |sum, &at| sum + seats[at]);
+    let homes = (0..sites.len()).filter(|&site| wants[site] > 0.0);
+    let homes: Vec<_> = homes
+        .flat_map(|site| streets.doors(sites[site].cell))
+        .collect();
+    let ends = streets.network.ends(schools_at.iter().flatten().copied());
+    let cost = |way: usize| streets.costs[way];
+    let from_homes = (&homes[..], false);
+    let mut in_reach = HashSet::new();
+    let mut board = Board::default();
+    let network = streets.network;
+    network.near(
+        &mut board,
+        from_homes,
+        &ends,
+        f64::INFINITY,
+        cost,
+        |at, _| in_reach.insert(at),
+    );
+    let in_reach = |&(at, _): &(usize, &f64)| schools_at[at].iter().any(|it| in_reach.contains(it));
+    let in_reach = seats.iter().enumerate().filter(in_reach);
+    result.effective_seats = in_reach.fold(0.0, |sum, (_, seats)| sum + seats);
     result.without_seat = f64::max(0.0, result.reachable - result.enrolled);
     let mut share_near = 0.0;
     if result.reachable > 0.0 {
@@ -463,15 +692,29 @@ pub fn schooling(
 mod tests {
     use super::*;
 
+    fn near(
+        sites: usize,
+        preparation: &[f64],
+        travel: impl Fn(usize, usize) -> Option<f64>,
+    ) -> Near {
+        let reached = |facility| -> Vec<_> {
+            let all = (0..sites).filter_map(|site| Some((site, travel(facility, site)?)));
+            all.collect()
+        };
+        let reached: Vec<_> = (0..preparation.len()).map(reached).collect();
+        let lists: Vec<_> = reached.iter().map(|it| &it[..]).collect();
+        Near::new(sites, &lists, preparation)
+    }
+
     /// Places on a line, by how far along they are.
     fn shares(facilities: &[(f64, f64)], sites: &[(f64, f64)]) -> (Vec<Vec<Share>>, Vec<f64>) {
         let wants: Vec<_> = sites.iter().map(|it| it.1).collect();
         let mut room: Vec<_> = facilities.iter().map(|it| it.1).collect();
-        let travels = Travels::new(facilities.len(), sites.len(), |facility, site| {
+        let none = vec![0.0; facilities.len()];
+        let near = near(sites.len(), &none, |facility, site| {
             Some(f64::abs(facilities[facility].0 - sites[site].0))
         });
-        let none = vec![0.0; facilities.len()];
-        let shares = assign(&wants, &mut room, &none, &travels);
+        let (shares, _) = assign(&wants, &mut room, &none, &near);
         (shares, room)
     }
 
@@ -579,12 +822,89 @@ mod tests {
             let mut room: Vec<_> = (0..facilities).map(|_| roll(20)).collect();
             let mut other = room.clone();
             let travel = |facility: usize, site: usize| ways[site * facilities + facility];
-            let travels = Travels::new(facilities, sites, travel);
-            let shares = assign(&wants, &mut room, &preparation, &travels);
+            let near = near(sites, &preparation, travel);
+            let (shares, _) = assign(&wants, &mut room, &preparation, &near);
             assert_eq!(shares, one_by_one(&wants, &mut other, &preparation, travel));
             assert_eq!(room, other);
             went_on += shares.iter().filter(|it| it.len() > 1).count();
         }
         assert!(went_on > 100, "{went_on}");
+    }
+
+    #[test]
+    fn seats_are_found_as_if_everyone_knew_all_schools() {
+        use prism_world::random::SeededRandom;
+
+        use crate::roads::{RoadKind, Roads};
+
+        const WIDTH: usize = 24;
+        let mut random = SeededRandom::new(11);
+        let (mut far, mut unreached, mut without) = (0, 0, 0);
+        for _ in 0..120 {
+            let mut roll = |below: f64| (random.next_f64() * below).floor();
+            let roads = (0..WIDTH * WIDTH).map(|_| (roll(10.0) < 7.0).then_some(RoadKind::Local));
+            let network = Network::build(&Roads::from_cells(roads.collect()), WIDTH);
+            let ways = network.carriageways().len();
+            // Each direction has its own, and some are closed.
+            let costs = (0..ways).map(|_| match roll(20.0) {
+                0.0 => f64::INFINITY,
+                it => it * 10.0,
+            });
+            let costs: Vec<_> = costs.collect();
+            let streets = Streets {
+                network: &network,
+                grid: Grid {
+                    width: WIDTH,
+                    height: WIDTH,
+                },
+                costs: &costs,
+            };
+            let mut doors = |count: usize| -> Vec<Vec<usize>> {
+                let mut door = || roll(network.junctions().len() as f64) as usize;
+                (0..count).map(|_| vec![door(), door()]).collect()
+            };
+            let (schools, homes) = (doors(6), doors(80));
+            let wants: Vec<_> = (0..80).map(|_| f64::max(0.0, roll(9.0) - 2.0)).collect();
+            let seats: Vec<_> = (0..6).map(|_| roll(80.0)).collect();
+            let to_school = 0.7;
+
+            let ends = network.ends(homes.iter().flatten().copied());
+            let costs = |way: usize| costs[way];
+            let table = schools.iter().map(|school| {
+                let mut board = Board::default();
+                network.costs_to(&mut board, school, &ends, f64::INFINITY, costs)
+            });
+            let table: Vec<_> = table.collect();
+            let travel = |school: usize, home: usize| {
+                let doors = homes[home].iter().filter_map(|&at| table[school][at]);
+                Some(doors.min_by(f64::total_cmp)? * to_school)
+            };
+            let mut free = seats.clone();
+            let expected = one_by_one(&wants, &mut free, &[0.0; 6], travel);
+
+            let doors = Doors::new(&network, &homes);
+            for workers in [1, 3] {
+                let workers = Workers::threads(workers);
+                let found = seat_all(
+                    &workers, &streets, &doors, &schools, &wants, &seats, to_school,
+                );
+                assert_eq!(found.shares, expected);
+                assert_eq!(found.free, free);
+                for home in 0..homes.len() {
+                    let ways = (0..6).filter_map(|school| travel(school, home));
+                    let nearest = found.near.to(home).first().map(|it| it.1);
+                    assert_eq!(nearest, ways.min_by(f64::total_cmp));
+                    unreached += usize::from(nearest.is_none());
+                }
+            }
+            let ways = expected.iter().flatten().map(|it| it.travel);
+            far += ways
+                .filter(|it| it / to_school > FIRST_WAY_TO_SCHOOL)
+                .count();
+            without += expected.iter().filter(|it| it.is_empty()).count();
+        }
+        assert!(far > 50, "{far}");
+        assert!(unreached > 50, "{unreached}");
+        assert!(without > 50, "{without}");
     }
 }

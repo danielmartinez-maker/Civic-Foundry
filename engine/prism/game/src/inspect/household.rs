@@ -129,7 +129,7 @@ mod tests {
         for _ in 0..6 * MONTH {
             city.step().unwrap();
         }
-        let all = city.households().all().iter().map(|it| it.number);
+        let all = city.households().all().map(|it| it.number);
         let months: Vec<_> = all
             .filter_map(|number| {
                 let month = city.household_month(number)?;

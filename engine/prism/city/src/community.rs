@@ -4,6 +4,8 @@ use prism_domain::community::SavedCommunity;
 pub use prism_domain::community::Support;
 use prism_world::js_math::clamp01;
 
+use crate::features::Feature;
+
 pub const SUPPORTS: [Support; 3] = [Support::None, Support::Rooms, Support::Staff];
 /// How much of the worries about money and debts neighbors take away if everyone is in a
 /// group.
@@ -12,10 +14,6 @@ const HELP: f64 = 0.3;
 const JOINING: f64 = 0.05;
 /// Fewer than this are nobody.
 const LEAST: f64 = 0.001;
-
-/// Saved groups that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidCommunity;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Community {
@@ -49,22 +47,41 @@ pub fn worries(members: f64) -> f64 {
     1.0 - HELP * clamp01(members)
 }
 
-impl Community {
-    pub(crate) fn load(saved: Option<SavedCommunity>) -> Result<Self, InvalidCommunity> {
-        let Some(SavedCommunity { support, members }) = saved else {
-            return Ok(Self::default());
-        };
-        let community = Self { support, members };
-        let is_valid =
-            (members == 0.0 || (LEAST..=1.0).contains(&members)) && community != Self::default();
-        is_valid.then_some(community).ok_or(InvalidCommunity)
+/// The people of a city, as groups of neighbors find them.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Neighbors {
+    pub residents: f64,
+    /// The share of the households that are under stress.
+    pub stressed: f64,
+}
+
+impl Feature for Community {
+    type Saved = SavedCommunity;
+    type Reads = Neighbors;
+
+    fn of_saved(saved: Self::Saved) -> Self {
+        let SavedCommunity { support, members } = saved;
+        Self { support, members }
     }
 
-    pub(crate) fn saved(&self) -> Option<SavedCommunity> {
+    fn to_saved(&self) -> Self::Saved {
         let Self { support, members } = *self;
-        (*self != Self::default()).then_some(SavedCommunity { support, members })
+        SavedCommunity { support, members }
     }
 
+    fn can_be(&self, _: u64) -> bool {
+        self.members == 0.0 || (LEAST..=1.0).contains(&self.members)
+    }
+
+    fn pass_month(&mut self, neighbors: Neighbors) -> f64 {
+        let goal = would_join(self.support, neighbors.stressed);
+        let next = clamp01(self.members + JOINING * (goal - self.members));
+        self.members = if next < LEAST { 0.0 } else { next };
+        neighbors.residents * price(self.support)
+    }
+}
+
+impl Community {
     pub fn support(&self) -> Support {
         self.support
     }
@@ -77,22 +94,20 @@ impl Community {
     pub(crate) fn give(&mut self, support: Support) {
         self.support = support;
     }
-
-    /// The end of a month in a city with this share of its households under stress.
-    pub(crate) fn pass_month(&mut self, stressed: f64) {
-        let goal = would_join(self.support, stressed);
-        let next = clamp01(self.members + JOINING * (goal - self.members));
-        self.members = if next < LEAST { 0.0 } else { next };
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::Refused;
 
     fn after(months: usize, mut it: Community, stressed: f64) -> Community {
         for _ in 0..months {
-            it.pass_month(stressed);
+            let cost = it.pass_month(Neighbors {
+                residents: 100.0,
+                stressed,
+            });
+            assert_eq!(cost, 100.0 * price(it.support()));
         }
         it
     }
@@ -126,14 +141,14 @@ mod tests {
 
     #[test]
     fn saves_only_have_what_can_be() {
-        let load = |support, members| Community::load(Some(SavedCommunity { support, members }));
+        let load = |support, members| Community::load(Some(SavedCommunity { support, members }), 0);
         for good in [with(Support::Rooms), after(3, with(Support::Staff), 0.1)] {
-            assert_eq!(Community::load(good.saved()), Ok(good));
+            assert_eq!(Community::load(good.saved(), 0), Ok(good));
         }
-        assert_eq!(Community::load(None), Ok(Community::default()));
+        assert_eq!(Community::load(None, 0), Ok(Community::default()));
         assert_eq!(Community::default().saved(), None);
         for members in [0.0, -0.1, 1.1, 1e-5, f64::NAN] {
-            assert_eq!(load(Support::None, members), Err(InvalidCommunity));
+            assert_eq!(load(Support::None, members), Err(Refused));
         }
     }
 }

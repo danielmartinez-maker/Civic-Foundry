@@ -1,24 +1,30 @@
 //! Deadlines for the permits that private builders need.
 
-use super::City;
+use super::features::InCity;
+use super::{City, CityError};
 use crate::deadlines::Deadlines;
+
+impl InCity for Deadlines {
+    const REFUSED: CityError = CityError::Deadlines;
+
+    fn read(&self, _: &City) {}
+}
 
 impl City {
     pub fn deadlines(&self) -> &Deadlines {
-        &self.deadlines
+        &self.features.deadlines
     }
 
     /// Decides about new projects in half of the time from now on, or as before. Projects
     /// that already asked for a permit go on as they are.
     pub(super) fn do_set_deadlines(&mut self, are_set: bool) {
-        self.deadlines.set(are_set);
+        self.features.deadlines.set(are_set);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::city::CityError;
 
     #[test]
     fn a_loaded_city_goes_on_in_the_same_way() {

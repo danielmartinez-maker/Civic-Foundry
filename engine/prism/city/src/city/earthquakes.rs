@@ -108,7 +108,7 @@ impl City {
             })
             .collect();
         for (at, lost) in shaken {
-            let building = &mut self.buildings.standing_mut()[at];
+            let building = self.buildings.edit(at);
             building.lifecycle = damage(&building.lifecycle, lost);
             // Insurers only cover floods.
             self.reconstruction.report(&building.id, lost);

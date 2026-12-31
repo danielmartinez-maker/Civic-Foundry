@@ -1,13 +1,12 @@
 //! What the city pays to firms, and which of them need it.
 
 use prism_city::city::City;
+use prism_city::economy::Economy;
 use prism_city::subsidies::Support;
 use prism_domain::subsidies::Trade;
 
 use crate::numbers::{dollars, whole};
 
-/// Books are settled every so many ticks.
-const SETTLEMENT_TICKS: u64 = 250;
 /// What the text takes as an example if there are no subsidies.
 const EXAMPLE: f64 = 0.2;
 
@@ -57,7 +56,7 @@ pub fn status(city: &City) -> String {
     let is_paid = support.share() > 0.0;
     let example = Support::new(EXAMPLE, support.trade()).unwrap_or_default();
     let outlook = city.forecast_subsidies(if is_paid { support } else { example });
-    let ticks = SETTLEMENT_TICKS - city.tick % SETTLEMENT_TICKS;
+    let ticks = Economy::ticks_to_settlement(city.tick);
     let paid = city.economy().ledger().flows.subsidy as f64 / 100.0;
     let (firms, amount) = (count(outlook.firms), dollars(outlook.amount, 2));
     let mut text = match (is_paid, outlook.firms) {
@@ -95,7 +94,7 @@ mod tests {
     fn players_see_who_gets_money_and_who_needs_it() {
         let mut city = City::living().ok().unwrap();
         assert_eq!(status(&city), "The city pays nothing to firms.");
-        while city.tick < 740 {
+        while city.tick < 732 {
             city.step().ok().unwrap();
         }
         let none = status(&city);

@@ -3,6 +3,8 @@
 use prism_domain::step_free::SavedStepFree;
 use prism_world::js_math::clamp01;
 
+use crate::features::Feature;
+
 /// What building costs in a month for each resident, until all is done.
 const BUILDING: f64 = 1.2;
 /// What keeping it in order costs in a month for each resident once all is done.
@@ -17,10 +19,6 @@ pub const HELPED: f64 = 0.05;
 /// Many small steps never add up exactly.
 const CLOSE: f64 = 1e-9;
 
-/// Saved ramps and lifts that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidStepFree;
-
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StepFree {
     is_built: bool,
@@ -28,21 +26,45 @@ pub struct StepFree {
     done: f64,
 }
 
-impl StepFree {
-    pub(crate) fn load(saved: Option<SavedStepFree>) -> Result<Self, InvalidStepFree> {
-        let Some(SavedStepFree { is_built, done }) = saved else {
-            return Ok(Self::default());
-        };
-        let loaded = Self { is_built, done };
-        let is_valid = (0.0..=1.0).contains(&done) && loaded != Self::default();
-        is_valid.then_some(loaded).ok_or(InvalidStepFree)
+impl Feature for StepFree {
+    type Saved = SavedStepFree;
+    /// Residents.
+    type Reads = f64;
+
+    fn of_saved(saved: Self::Saved) -> Self {
+        let SavedStepFree { is_built, done } = saved;
+        Self { is_built, done }
     }
 
-    pub(crate) fn saved(&self) -> Option<SavedStepFree> {
+    fn to_saved(&self) -> Self::Saved {
         let Self { is_built, done } = *self;
-        (*self != Self::default()).then_some(SavedStepFree { is_built, done })
+        SavedStepFree { is_built, done }
     }
 
+    fn can_be(&self, _: u64) -> bool {
+        (0.0..=1.0).contains(&self.done)
+    }
+
+    fn pass_month(&mut self, residents: f64) -> f64 {
+        let cost = if self.is_built {
+            self.cost(residents)
+        } else {
+            0.0
+        };
+        let change = if self.is_built { BUILT } else { -BROKEN };
+        let done = clamp01(self.done + change);
+        self.done = if done > 1.0 - CLOSE {
+            1.0
+        } else if done < CLOSE {
+            0.0
+        } else {
+            done
+        };
+        cost
+    }
+}
+
+impl StepFree {
     /// A city that has them everywhere.
     pub(crate) fn finished() -> Self {
         Self {
@@ -83,30 +105,12 @@ impl StepFree {
     pub fn months_left(&self) -> f64 {
         ((1.0 - self.done) / BUILT - CLOSE).ceil().max(0.0)
     }
-
-    /// The end of a month. Returns what it cost.
-    pub(crate) fn pass_month(&mut self, residents: f64) -> f64 {
-        let cost = if self.is_built {
-            self.cost(residents)
-        } else {
-            0.0
-        };
-        let change = if self.is_built { BUILT } else { -BROKEN };
-        let done = clamp01(self.done + change);
-        self.done = if done > 1.0 - CLOSE {
-            1.0
-        } else if done < CLOSE {
-            0.0
-        } else {
-            done
-        };
-        cost
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::Refused;
 
     #[test]
     fn it_takes_years_to_build_and_is_cheap_to_keep() {
@@ -144,13 +148,13 @@ mod tests {
 
     #[test]
     fn saves_only_have_what_can_be() {
-        let load = |is_built, done| StepFree::load(Some(SavedStepFree { is_built, done }));
+        let load = |is_built, done| StepFree::load(Some(SavedStepFree { is_built, done }), 0);
         for done in [-0.1, 1.1, f64::NAN] {
-            assert_eq!(load(true, done), Err(InvalidStepFree));
+            assert_eq!(load(true, done), Err(Refused));
         }
-        assert_eq!(load(false, 0.0), Err(InvalidStepFree));
+        assert_eq!(load(false, 0.0), Err(Refused));
         let ways = load(false, 0.4).unwrap();
-        assert_eq!(StepFree::load(ways.saved()), Ok(ways));
+        assert_eq!(StepFree::load(ways.saved(), 0), Ok(ways));
         assert_eq!(StepFree::default().saved(), None);
     }
 }

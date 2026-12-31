@@ -1,0 +1,84 @@
+# Multi-Resolution Simulation Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Each phase is one roadmap claim.
+
+**Goal:** Make a city of 400,000 people playable, with SIM-01 to SIM-06.
+
+**Architecture:** Repeated work goes first, then traffic becomes packets that move through flows, and one owner decides which area has which level. Matching, spreading and stocks follow on that base.
+
+**Tech Stack:** Rust as pinned, no new dependency.
+
+**Spec:** [Design](../specs/2026-12-31-multi-resolution-simulation-design.md)
+
+## Global Constraints
+
+- No `unsafe` in `domain`, `world`, `city` or `game`. No new dependency. No GPU.
+- Same save, edits and ticks give the same save, with any number of workers.
+- The save format stays 2. New state is optional and left out at its default.
+- The camera never decides an outcome.
+- A phase that says so changes no city: `futures.txt` stays as it is. Others record it again and compare grown cities before and after.
+- No tick over 150 ms with 400,000 people on four cores, at the end of all phases.
+
+## Review Focus
+
+1. A street is removed while packets are on it: they find another way or fail, and the sums still match (SIM-02).
+2. A city is saved while an area changes its level: it goes on as if it was not saved (SIM-01).
+3. A full street whose next street is full too, in a ring: traffic must move again some day (SIM-02).
+4. A city without any clinic, shop or firm: matching finds nobody and says so (SIM-05).
+5. Dirt at the edge of the map and beside water (SIM-04).
+
+## Phase 1 — SIM-06a: Work that is repeated (changes no city)
+
+**Files:** `city/src/coverage.rs`, `city/src/travel/mod.rs`, `city/src/travel/journeys.rs`, `city/src/city/travel.rs`.
+
+- [x] Services: each facility gives the sites that it reaches with the ticks, and sites turn to the nearest. No table of facilities × sites. Tests: `facilities_that_are_full_need_not_be_asked_again` (300 random cases) and `seats_are_found_as_if_everyone_knew_all_schools` (120 random towns), both against the old rule.
+- [x] `futures.txt` unchanged; time 10,000, 40,000 and 100,000 people before and after.
+
+## Phase 2 — SIM-02: Flows
+
+**Files:** Create `city/src/flows.rs`. Modify `city/src/traffic.rs`, `city/src/planner.rs`, `city/src/city/travel.rs`, `city/src/city/on_street.rs`, `city/src/invariants.rs`.
+
+**Interfaces:** Produces `Flows` with `ticks(way) -> f64`, `queue(way) -> f64`, `step(&Network, &Junctions, ...)`, and `Level { Cars, Flow }`.
+
+- [ ] Tests: a street lets out its capacity and no more; a queue grows backwards and dissolves; a ring of full streets moves again; weights add up after 2,000 ticks with random edits of streets.
+- [ ] Packets move by the time and the queue of streets. Drivers look for ways with the times of flows.
+- [ ] Compare with cars in the grown cities by the limits of the design. Correct the model until it holds.
+- [ ] The map shows packets as cars, and the traffic overlay and the Inspector say which level a street has.
+
+## Phase 3 — SIM-06b: Ways over long distances
+
+The next two were part of phase 1. They come here because flows change how much of this work is left.
+
+- [ ] Shops: homes in the same place of the grid share what they like. Test: the same trips as with the old rule in random towns, to the last bit.
+- [ ] The map of transit and the calm streets are kept until streets, lines or terrain change. Test: after each such edit it equals a new one.
+- [ ] A coarser network of areas and the best ways between their edges, renewed area by area when streets or times change. Test: no way costs more than 10 % above the best in random towns, and the share within 1 % is reported.
+- [ ] People choose with it if the end is far; near the end they use streets.
+
+## Phase 4 — SIM-01: Levels
+
+**Files:** Create `city/src/levels.rs`, `city/src/city/levels.rs`.
+
+- [ ] One owner says which level each area has and why: size of the city, a marked area, or no time left. The last follows from counts, never from a clock.
+- [ ] Edit to mark and unmark an area; optional field in saves; overlay and text of the reason.
+- [ ] Changing a level keeps all weights. Test: 500 random changes.
+
+## Phase 5 — SIM-05: Matching
+
+- [ ] `matching.rs`: seekers, places with room, a cost and who comes first. Tests: nobody over the room, nobody twice, nobody could change with another so that both gain, the same in any order of input.
+- [ ] Services use it, then jobs, then homes, each compared with before.
+- [ ] Panels say how many found nothing and why.
+
+## Phase 6 — SIM-04: Spreading
+
+- [ ] `spreading.rs`: a step on the grid with loss to wind, rain and the edge. Tests: sums match to 1e-9 per cell, an even field stays even, one source ends in the known steady state.
+- [ ] Dirt in air, then noise; land values and moves read them; overlay and reason at a parcel.
+
+## Phase 7 — SIM-03: Stocks
+
+- [ ] `economy/stocks.rs`: labor, goods, capital and money of each sector with what flowed in and out in the month. An invariant compares them with firms and households.
+- [ ] Wages and prices follow scarcity, slowly and within limits. Compare grown cities for 6,000 ticks; test an interrupted supply and a change of tax.
+- [ ] Panel of sectors with the flows and why they changed.
+
+## Phase 8 — 400,000 people
+
+- [ ] `pace -- grow 400000` before and after all phases: slowest tick, memory, save. Whatever is still over 150 ms becomes its own task.

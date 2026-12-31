@@ -241,7 +241,7 @@ impl Households {
         let brought = household.savings - household.debt;
         self.books
             .post(Party::Elsewhere, Party::Households, brought);
-        self.change().push(household);
+        self.add(household);
     }
 
     /// Lets so many people come who then look for a home.
@@ -277,8 +277,7 @@ impl Households {
         let mut left: HashMap<(usize, Tenure), f64> = HashMap::new();
         let mut next_person = self.next_person;
 
-        let all = self.change();
-        for household in &mut *all {
+        for household in self.change_all() {
             let surroundings = household.home().map(&around);
             let schooling = schooling(household.home());
             for person in household.members.iter_mut() {
@@ -310,18 +309,17 @@ impl Households {
         }
         // Relatives in other towns get what the last of a household had, and their debts.
         let mut left_behind = 0;
-        all.retain(|it| {
-            if it.members.is_empty() {
-                left_behind += it.savings - it.debt;
-            }
-            !it.members.is_empty()
-        });
+        let empty = self.enumerate().filter(|(_, it)| it.members.is_empty());
+        let empty: Vec<_> = empty.map(|(at, _)| at).collect();
+        for at in empty {
+            left_behind += self.remove(at).map_or(0, |it| it.savings - it.debt);
+        }
 
         // Those who get a child, and then those who could. A home without room for a child
         // leaves the birth to someone else in the city.
         let mut parents = Vec::new();
         let mut others = Vec::new();
-        for (at, household) in all.iter().enumerate() {
+        for (at, household) in self.enumerate() {
             let births = household.home().map_or(0.0, |home| around(home).births);
             let chance = birth_chance(household, today) * MONTH * births;
             if chance > 0.0 {
@@ -340,18 +338,23 @@ impl Households {
             if due == 0 {
                 break;
             }
-            let household = &mut all[at];
+            let Some(household) = self.at(at) else {
+                continue;
+            };
             let Place::Home(address) = household.place else {
                 continue;
             };
-            let place = (address.cell, household.tenure);
             let tenure = household.tenure;
+            let place = (address.cell, tenure);
             let room = left.entry(place).or_insert_with(|| room(address, tenure));
             if *room < 1.0 {
                 continue;
             }
             *room -= 1.0;
             due -= 1;
+            let Some(household) = self.change(at) else {
+                continue;
+            };
             household.members.add(Person {
                 number: next_person,
                 birth: today,
@@ -370,6 +373,7 @@ impl Households {
         self.adopt(orphans, today);
         self.part(tick);
         self.meet(tick, &room, &mut left);
+        self.tidy();
         deaths
     }
 
@@ -377,11 +381,11 @@ impl Households {
     /// they go to relatives in other cities.
     fn adopt(&mut self, orphans: Vec<(Place, Tenure, Members)>, today: i64) {
         for (place, tenure, children) in orphans {
-            let all = self.change();
-            let family = all.iter_mut().find(|it| {
+            let family = self.enumerate().find(|(_, it)| {
                 it.place == place && it.tenure == tenure && it.members.has_room(children.len())
             });
-            if let Some(family) = family {
+            let family = family.map(|(at, _)| at);
+            if let Some(family) = family.and_then(|at| self.change(at)) {
                 for child in children.iter() {
                     family.members.add(*child);
                 }
@@ -397,7 +401,7 @@ impl Households {
         let mut next = self.next_household;
         let mut left_home = 0.0;
         let mut new = Vec::new();
-        for household in self.change() {
+        for household in self.change_all() {
             if household.members.len() < 2 {
                 continue;
             }
@@ -449,7 +453,9 @@ impl Households {
         }
         self.next_household = next;
         self.events.left_home += left_home;
-        self.change().extend(new);
+        for household in new {
+            self.add(household);
+        }
     }
 
     /// Lets people who live alone or with children meet partners, and move to one of them if
@@ -462,17 +468,16 @@ impl Households {
     ) {
         let (seed, today) = (self.seed, self.today());
         // Those who could, in the order of their birth, by band.
-        let mut singles: [Vec<(i64, usize)>; 3] = Default::default();
-        for (at, it) in self.all().iter().enumerate() {
+        let mut singles: [Vec<(i64, usize, u32)>; 3] = Default::default();
+        for (at, it) in self.enumerate() {
             if it.ages.count() - it.ages.children == 1.0 {
-                singles[it.band as usize].push((it.members[0].birth, at));
+                singles[it.band as usize].push((it.members[0].birth, at, it.number));
             }
         }
         let mut seekers = Vec::new();
         for singles in &mut singles {
             singles.sort_unstable();
-            for &(birth, at) in &*singles {
-                let number = self.all()[at].number;
+            for &(birth, at, number) in &*singles {
                 let chance = MEETS_PARTNER * MONTH;
                 if !happens(seed, number, tick, Event::MeetPartner, chance) {
                     continue;
@@ -488,10 +493,10 @@ impl Households {
             }
         }
         let mut taken = HashSet::new();
-        let mut gone = Vec::new();
         for (one, other) in seekers {
-            let all = self.all();
-            let [a, b] = [&all[one], &all[other]];
+            let (Some(a), Some(b)) = (self.at(one), self.at(other)) else {
+                continue;
+            };
             let is_free = !taken.contains(&one) && !taken.contains(&other);
             if !is_free || !a.members.has_room(b.members.len()) {
                 continue;
@@ -521,8 +526,12 @@ impl Households {
                 continue;
             };
             taken.extend([one, other]);
-            let comes = all[comes];
-            let stays = &mut self.change()[stays];
+            let Some(comes) = self.remove(comes) else {
+                continue;
+            };
+            let Some(stays) = self.change(stays) else {
+                continue;
+            };
             for person in comes.members.iter() {
                 stays.members.add(*person);
             }
@@ -532,12 +541,6 @@ impl Households {
             let lost = both - (stays.savings - stays.debt);
             stays.count_ages(today);
             self.books.post(Party::Households, Party::Elsewhere, lost);
-            gone.push(comes.number);
-        }
-        if !gone.is_empty() {
-            gone.sort_unstable();
-            self.change()
-                .retain(|it| gone.binary_search(&it.number).is_err());
         }
     }
 }
@@ -646,6 +649,7 @@ fn birth_chance(household: &Household, today: i64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ecs::Workers;
     use crate::homes::Address;
 
     const GOOD: Surroundings = Surroundings {
@@ -681,7 +685,7 @@ mod tests {
     fn town(people: u32) -> Households {
         let mut households = Households::new(11);
         households.arrive(people, 0);
-        for household in households.change() {
+        for household in households.change_all() {
             let cell = household.number as usize % 50;
             household.place = Place::Home(Address::new(cell, 10));
         }
@@ -701,7 +705,6 @@ mod tests {
         let today = households.today();
         let mut numbers: Vec<_> = households
             .all()
-            .iter()
             .flat_map(|it| it.members.iter().map(|it| it.number))
             .collect();
         let count = numbers.len();
@@ -742,7 +745,7 @@ mod tests {
             );
         }
         // The same seed brings the same people.
-        assert_eq!(town(10_000).all(), households.all());
+        assert!(town(10_000).all().eq(households.all()));
     }
 
     #[test]
@@ -752,9 +755,9 @@ mod tests {
         for _ in 0..400 {
             households.add_household(None, &[64, 17]);
         }
-        let child = households.all()[0].members[1].number;
+        let child = households.all().next().unwrap().members[1].number;
         let find = |households: &Households| {
-            let all = households.all().iter();
+            let all = households.all();
             let mut people = all.flat_map(|it| it.members.iter().copied());
             people.find(|it| it.number == child)
         };
@@ -768,7 +771,7 @@ mod tests {
         assert!(summary.retirements > 380.0);
         // After four more years, those who studied have a degree and look for work.
         live(&mut households, 60, 1.0, GOOD);
-        let all = households.all().iter().flat_map(|it| it.members.iter());
+        let all = households.all().flat_map(|it| it.members.iter());
         let young: Vec<_> = all.filter(|it| it.years(3_600) == 23).collect();
         assert!(
             young.len() > 380
@@ -794,7 +797,7 @@ mod tests {
             households.add_household(None, &[64, 17]);
         }
         // They have their birthday soon after the last month.
-        for household in households.change() {
+        for household in households.change_all() {
             for person in household.members.iter_mut() {
                 person.birth -= TICKS_PER_YEAR - 10;
                 if person.years(500) == 64 {
@@ -804,7 +807,7 @@ mod tests {
         }
         live_until(&mut households, 580);
         let all = |households: &Households| -> Vec<Person> {
-            let all = households.all().iter();
+            let all = households.all();
             all.flat_map(|it| it.members.iter().copied()).collect()
         };
         let retired = households.events.retirements;
@@ -816,7 +819,7 @@ mod tests {
         assert_eq!(households.events.graduations, graduated);
         assert_eq!(households.events.retirements, retired);
         // Those who grow old in a very long month stop working too.
-        for household in households.change() {
+        for household in households.change_all() {
             for person in household.members.iter_mut() {
                 person.studies = false;
                 person.job = person.is_worker(590).then_some(crate::people::Job::City);
@@ -878,7 +881,7 @@ mod tests {
         let start = households.next_household;
         let (mut savings, mut met, mut parted) = (households.wealth(), 0, 0);
         for _ in 0..36 {
-            let before: Vec<_> = households.all().iter().map(|it| it.number).collect();
+            let before: Vec<_> = households.all().map(|it| it.number).collect();
             let next = households.next_household;
             live(&mut households, 1, 1.0, GOOD);
             check(&households);
@@ -898,7 +901,7 @@ mod tests {
     #[test]
     fn nobody_is_born_or_moves_together_where_there_is_no_room() {
         let mut households = town(3_000);
-        let people = |households: &Households| households.people_by_cell();
+        let people = |households: &Households| households.people_by_cell().clone();
         for month in 1..=24 {
             let before = people(&households);
             households.live_month(50 * month, |_, _| 0.0, |_| 1.0, |_| GOOD);
@@ -928,7 +931,7 @@ mod tests {
             let mut households = town(6_000);
             live(&mut households, 120, schooling, GOOD);
             let today = households.today();
-            let all = households.all().iter().flat_map(|it| it.members.iter());
+            let all = households.all().flat_map(|it| it.members.iter());
             let young: Vec<_> = all
                 .filter(|it| (18..28).contains(&it.years(today)))
                 .collect();
@@ -970,7 +973,7 @@ mod tests {
         let mut other = one.clone();
         live(&mut one, 30, 0.7, GOOD);
         live(&mut other, 30, 0.7, GOOD);
-        assert_eq!(one.all(), other.all());
+        assert!(one.all().eq(other.all()));
         assert_eq!(one.events, other.events);
     }
 
@@ -988,7 +991,7 @@ mod tests {
                 eprintln!("{count:>7} people  {name:<20} {each:>10.1?}");
             };
             time("arrive", 1, &mut || households.arrive(count, 0));
-            for household in households.change() {
+            for household in households.change_all() {
                 let cell = household.number as usize / 8;
                 household.place = Place::Home(Address::new(cell, 1_000));
             }
@@ -999,10 +1002,16 @@ mod tests {
             });
             let incomes = crate::homes::Incomes::default();
             time("a month of money", 20, &mut || {
-                households.settle_month(50 * month, incomes, |_| 700.0, |_| false);
+                households.settle_month(
+                    &Workers::default(),
+                    50 * month,
+                    incomes,
+                    |_| 700.0,
+                    |_| false,
+                );
             });
             time("who lives where", 20, &mut || {
-                households.change();
+                assert!(households.change_all().count() > 0);
                 assert!(households.people() > 0.0);
             });
             time("summary", 20, &mut || {

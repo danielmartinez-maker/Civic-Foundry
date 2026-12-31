@@ -87,6 +87,12 @@ pub struct Network {
     /// For each junction, the carriageways that arrive and leave.
     arriving: Vec<Vec<usize>>,
     leaving: Vec<Vec<usize>>,
+    /// All carriageways, by the junction where they end.
+    by_arrival: Vec<u32>,
+    /// The position of each carriageway in `by_arrival`.
+    arrival_number: Vec<u32>,
+    /// How many carriageways end at a junction before each.
+    arrivals_before: Vec<u32>,
     /// All carriageways, by where they begin and then where they end.
     ways_by_ends: Vec<usize>,
     turns: Vec<Turn>,
@@ -135,6 +141,19 @@ impl Network {
             leaving[way.from].push(index);
         }
 
+        let by_arrival: Vec<_> = arriving.iter().flatten().map(|&way| way as u32).collect();
+        let mut arrival_number = vec![0; carriageways.len()];
+        for (number, &way) in by_arrival.iter().enumerate() {
+            arrival_number[way as usize] = number as u32;
+        }
+        let mut arrivals = 0;
+        let arrivals_before = arriving.iter().map(|ways| {
+            let before = arrivals;
+            arrivals += ways.len() as u32;
+            before
+        });
+        let arrivals_before = arrivals_before.collect();
+
         let mut ways_by_ends: Vec<_> = (0..carriageways.len()).collect();
         ways_by_ends.sort_unstable_by_key(|&way: &usize| {
             let Carriageway { from, to } = carriageways[way];
@@ -150,6 +169,9 @@ impl Network {
             carriageways,
             arriving,
             leaving,
+            by_arrival,
+            arrival_number,
+            arrivals_before,
             ways_by_ends,
         };
         network.add_turns();
@@ -443,6 +465,19 @@ impl Network {
 
     pub fn arriving(&self, junction: usize) -> &[usize] {
         &self.arriving[junction]
+    }
+
+    /// The carriageway with a number, when they are counted by the junction where they end.
+    pub(crate) fn arrival(&self, number: usize) -> usize {
+        self.by_arrival[number] as usize
+    }
+
+    pub(crate) fn arrival_number(&self, way: usize) -> usize {
+        self.arrival_number[way] as usize
+    }
+
+    pub(crate) fn arrivals_before(&self, junction: usize) -> usize {
+        self.arrivals_before[junction] as usize
     }
 
     pub fn leaving(&self, junction: usize) -> &[usize] {

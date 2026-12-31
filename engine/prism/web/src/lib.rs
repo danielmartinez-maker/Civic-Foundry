@@ -5,6 +5,7 @@ mod bindings;
 mod budget;
 mod choices;
 mod city;
+mod crew;
 mod events;
 mod gl;
 mod hooks;
@@ -28,6 +29,7 @@ mod sound;
 mod storage;
 mod ticks;
 mod transit;
+mod tutorial_language;
 
 use prism_city::city::City;
 use wasm_bindgen::JsValue;

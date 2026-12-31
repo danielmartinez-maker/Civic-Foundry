@@ -14,6 +14,7 @@ use serde::Serialize;
 
 use crate::building_types::Typology;
 use crate::definitions::Definitions;
+use crate::ecs::Column;
 use crate::property::land::LandMarket;
 use crate::renovation::LEAST_RETURN;
 use crate::wear::rent_factor;
@@ -226,23 +227,43 @@ impl Rooms {
     }
 }
 
-/// Looks for parcels to join. The parcels, owners and buildings must not change.
-pub struct Assembler<'a> {
+impl Rooms {
+    /// Whether there is nothing to learn from this.
+    pub fn is_empty(&self) -> bool {
+        self.blocks.is_empty() && self.room.is_empty()
+    }
+
+    /// Takes over what somebody found out about the same survey.
+    pub fn learn(&mut self, found: Self) {
+        self.blocks.extend(found.blocks);
+        self.room.extend(found.room);
+    }
+}
+
+/// What parcels could be joined on. It must not change while anybody looks.
+pub struct Ground<'a> {
     parcels: &'a CadastralGraph,
     land: &'a LandMarket,
     /// What tearing down the buildings of each parcel costs, by position.
     demolitions: HashMap<&'a str, Vec<(usize, f64)>>,
-    neighbors: HashMap<String, Vec<String>>,
-    /// Of the same parcels.
-    known: &'a mut Rooms,
+    /// What was known before, of the same parcels.
+    known: &'a Rooms,
 }
 
-impl<'a> Assembler<'a> {
+/// Looks for parcels to join.
+pub struct Assembler<'a> {
+    ground: &'a Ground<'a>,
+    neighbors: HashMap<String, Vec<String>>,
+    /// What was not known before.
+    found: Rooms,
+}
+
+impl<'a> Ground<'a> {
     pub fn new(
-        known: &'a mut Rooms,
+        known: &'a Rooms,
         parcels: &'a CadastralGraph,
         land: &'a LandMarket,
-        standing: &'a [Building],
+        standing: &'a Column<Building>,
         definitions: &Definitions,
     ) -> Self {
         let mut demolitions: HashMap<_, Vec<_>> = HashMap::new();
@@ -258,9 +279,29 @@ impl<'a> Assembler<'a> {
             parcels,
             land,
             demolitions,
-            neighbors: HashMap::new(),
             known,
         }
+    }
+}
+
+impl<'a> Assembler<'a> {
+    pub fn new(ground: &'a Ground<'a>) -> Self {
+        Self {
+            ground,
+            neighbors: HashMap::new(),
+            found: Rooms::default(),
+        }
+    }
+
+    /// For `Rooms::learn`.
+    pub fn into_found(self) -> Rooms {
+        self.found
+    }
+
+    /// A block alone. Only for one that was asked for before.
+    fn block(&self, id: &str) -> &CadastralGraph {
+        let known = &self.ground.known.blocks;
+        known.get(id).unwrap_or_else(|| &self.found.blocks[id])
     }
 
     /// The best parcels to join with a parcel, for buildings of a kind.
@@ -277,7 +318,7 @@ impl<'a> Assembler<'a> {
         } else {
             0.0
         };
-        let (parcels, land) = (self.parcels, self.land);
+        let (parcels, land) = (self.ground.parcels, self.ground.land);
         let (Some(parcel), Some(owner)) = (parcels.get_parcel(seed), land.owner_of(seed)) else {
             return Ok(None);
         };
@@ -289,9 +330,10 @@ impl<'a> Assembler<'a> {
         }
         let district = District::of(zoning);
 
-        if !self.known.blocks.contains_key(&parcel.block_id) {
+        let is_known = |rooms: &Rooms| rooms.blocks.contains_key(&parcel.block_id);
+        if !is_known(self.ground.known) && !is_known(&self.found) {
             let block = parcels.block(&parcel.block_id)?;
-            self.known
+            self.found
                 .blocks
                 .insert(parcel.block_id.clone(), block.into());
         }
@@ -316,7 +358,7 @@ impl<'a> Assembler<'a> {
             }
             let costs = premiums + sales + holding + self.demolition(seed, &ids);
             // Joining parcels takes long to try, so first see if it could be worth it.
-            let areas = ids.iter().filter_map(|id| self.parcels.get_parcel(id));
+            let areas = ids.iter().filter_map(|id| parcels.get_parcel(id));
             let area = areas.fold(AREA_TOLERANCE_M2, |sum, parcel| sum + parcel.area_m2);
             let stories = f64::from(district.max_stories);
             let most = area * district.max_far.min(district.max_coverage_ratio * stories);
@@ -349,7 +391,7 @@ impl<'a> Assembler<'a> {
     /// What tearing down the buildings on other parcels than the first costs.
     fn demolition(&self, seed: &str, ids: &[String]) -> f64 {
         let others = ids.iter().filter(|&id| id != seed);
-        let costs = others.filter_map(|id| self.demolitions.get(id.as_str()));
+        let costs = others.filter_map(|id| self.ground.demolitions.get(id.as_str()));
         let mut costs: Vec<_> = costs.flatten().collect();
         costs.sort_by_key(|(position, _)| *position);
         costs.dedup_by_key(|(position, _)| *position);
@@ -382,13 +424,14 @@ impl<'a> Assembler<'a> {
 
     fn neighbors_of(&mut self, block: &str, id: &str) -> &[String] {
         let Self {
-            land,
+            ground,
             neighbors,
-            known,
-            ..
+            found,
         } = self;
-        let parcels = &known.blocks[block];
         neighbors.entry(id.to_owned()).or_insert_with(|| {
+            let land = ground.land;
+            let known = &ground.known.blocks;
+            let parcels = known.get(block).unwrap_or_else(|| &found.blocks[block]);
             let here = parcels.get_parcel(id);
             let mut others = parcels.adjacent_parcel_ids(id);
             others.retain(|other| {
@@ -411,20 +454,21 @@ impl<'a> Assembler<'a> {
         ids: &[String],
         district: &'static District,
     ) -> Result<f64, P2AError> {
-        if let Some(&room) = self.known.room.get(ids) {
+        let known = self.ground.known.room.get(ids);
+        if let Some(&room) = known.or_else(|| self.found.room.get(ids)) {
             return Ok(room);
         }
         let room = if let [id] = ids {
-            most_floor_area(self.parcels, id, district)?
+            most_floor_area(self.ground.parcels, id, district)?
         } else {
-            let mut joined = CadastralGraph::clone(&self.known.blocks[block]);
+            let mut joined = CadastralGraph::clone(self.block(block));
             let result = joined.assemble_parcels(ids);
             match result.resulting_parcel_ids.first() {
                 Some(id) => most_floor_area(&joined, id, district)?,
                 None => 0.0,
             }
         };
-        self.known.room.insert(ids.to_vec(), room);
+        self.found.room.insert(ids.to_vec(), room);
         Ok(room)
     }
 }
@@ -492,14 +536,16 @@ mod tests {
         }
 
         let whole = city.parcels();
-        let mut known = Rooms::default();
-        let mut assembler = Assembler::new(
-            &mut known,
+        let known = Rooms::default();
+        let nothing = Column::default();
+        let ground = Ground::new(
+            &known,
             whole,
             &city.property().land,
-            &[],
+            &nothing,
             Definitions::stock(),
         );
+        let mut assembler = Assembler::new(&ground);
         let (mut joined, mut refused) = (0, 0);
         for parcel in whole.list_parcels() {
             let zoning = Zoning::of_parcels(&parcel.zoning_district_id).unwrap();
@@ -510,7 +556,7 @@ mod tests {
                 whole.adjacent_parcel_ids(&parcel.id)
             );
             assembler
-                .known
+                .found
                 .blocks
                 .insert(parcel.block_id.clone(), block.into());
             for ids in assembler.connected(&parcel.block_id, &parcel.id) {

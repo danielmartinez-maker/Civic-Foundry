@@ -148,11 +148,7 @@ mod tests {
         lose_homes(&mut city, 30.0);
         assert_eq!(city.shelters().at(cell), Some(20));
         assert_eq!(city.sheltered(), 20.0);
-        let largest = city
-            .households
-            .all()
-            .iter()
-            .filter(|it| it.home().is_none());
+        let largest = city.households.all().filter(|it| it.home().is_none());
         let largest = largest.map(|it| it.size()).fold(0.0, f64::max);
         end_month(&mut city);
         // Households stay together, so some beds are left if the next one does not fit.

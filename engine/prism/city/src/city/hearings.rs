@@ -1,6 +1,7 @@
 //! Hearings that the city holds before private building.
 
-use super::City;
+use super::features::InCity;
+use super::{City, CityError};
 use crate::hearings::Hearings;
 use crate::protests::{Temper, USUAL};
 
@@ -10,20 +11,26 @@ pub const HEARD: Temper = Temper {
     patience: 5,
 };
 
+impl InCity for Hearings {
+    const REFUSED: CityError = CityError::Hearings;
+
+    fn read(&self, _: &City) {}
+}
+
 impl City {
     pub fn hearings(&self) -> &Hearings {
-        &self.hearings
+        &self.features.hearings
     }
 
     /// Asks the neighbors about each project from now on, or no longer. Projects that
     /// already asked for a permit go on as before.
     pub(super) fn do_hold_hearings(&mut self, are_held: bool) {
-        self.hearings.hold(are_held, self.tick);
+        self.features.hearings.hold(are_held, self.tick);
     }
 
     /// When residents march now.
     pub fn temper(&self) -> Temper {
-        if self.hearings.are_trusted(self.tick) {
+        if self.features.hearings.are_trusted(self.tick) {
             HEARD
         } else {
             USUAL
@@ -34,7 +41,6 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::city::CityError;
     use crate::hearings::TRUST_TICKS;
 
     fn pass(city: &mut City, ticks: u64) {

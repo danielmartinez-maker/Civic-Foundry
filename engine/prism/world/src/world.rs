@@ -1,5 +1,7 @@
 //! Ground and drainage held together, so calculations need no conversion.
 
+use std::sync::Arc;
+
 use prism_domain::world::raster::TerrainRaster;
 
 use crate::climate::Climate;
@@ -39,15 +41,16 @@ impl From<GeographyError> for WorldError {
 
 #[derive(Clone, Debug)]
 pub struct World {
-    terrain: Terrain,
-    hydrology: Hydrology,
+    // Copies share the ground, which hardly ever changes.
+    terrain: Arc<Terrain>,
+    hydrology: Arc<Hydrology>,
     /// Where building is allowed once the ground is dry and level enough.
-    permissions: Vec<u8>,
+    permissions: Arc<Vec<u8>>,
     /// Number of times the ground was reshaped.
     terrain_revision: u64,
     origin: Origin,
     /// Present only when this world was generated here.
-    generated: Option<Generated>,
+    generated: Option<Arc<Generated>>,
 }
 
 #[derive(Clone, Debug)]
@@ -111,7 +114,7 @@ impl World {
                 climate,
                 is_generated: true,
             },
-            generated: Some(Generated { geography, streams }),
+            generated: Some(Generated { geography, streams }.into()),
             ..world
         })
     }
@@ -134,9 +137,9 @@ impl World {
         let permissions = terrain.buildable.clone();
         terrain.apply_permissions(&permissions);
         Ok(Self {
-            terrain,
-            hydrology,
-            permissions,
+            terrain: terrain.into(),
+            hydrology: hydrology.into(),
+            permissions: permissions.into(),
             terrain_revision: 0,
             origin: Origin {
                 climate: Climate {
@@ -154,7 +157,7 @@ impl World {
     pub fn with_history(self, history: GroundHistory) -> Self {
         debug_assert_eq!(history.permissions.len(), self.terrain.grid.len());
         Self {
-            permissions: history.permissions,
+            permissions: history.permissions.into(),
             terrain_revision: history.revision,
             ..self
         }
@@ -174,8 +177,8 @@ impl World {
     }
 
     pub(crate) fn replace_ground(&mut self, terrain: Terrain, hydrology: Hydrology) {
-        self.terrain = terrain;
-        self.hydrology = hydrology;
+        self.terrain = terrain.into();
+        self.hydrology = hydrology.into();
         self.terrain_revision += 1;
     }
 
@@ -217,7 +220,7 @@ impl World {
     }
 
     pub fn generated(&self) -> Option<&Generated> {
-        self.generated.as_ref()
+        self.generated.as_deref()
     }
 
     pub fn flood(

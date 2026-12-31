@@ -1,16 +1,34 @@
 //! Groups of neighbors in a city, and what they cost.
 
-use super::City;
-use crate::community::{Community, Support, price, would_join};
+use super::features::InCity;
+use super::{City, CityError};
+use crate::community::{Community, Neighbors, Support, price, would_join};
+
+impl InCity for Community {
+    const REFUSED: CityError = CityError::Community;
+
+    fn read(&self, city: &City) -> Neighbors {
+        // Stress takes long to find out, and does not matter if there are no groups.
+        let is_there = *self != Self::default();
+        Neighbors {
+            residents: city.population(),
+            stressed: if is_there {
+                city.stress().0.share()
+            } else {
+                0.0
+            },
+        }
+    }
+}
 
 impl City {
     pub fn community(&self) -> &Community {
-        &self.community
+        &self.features.community
     }
 
     /// Helps groups of neighbors in this way from now on.
     pub(super) fn do_support_groups(&mut self, support: Support) {
-        self.community.give(support);
+        self.features.community.give(support);
     }
 
     /// What it costs in a month to help them in this way.
@@ -22,22 +40,11 @@ impl City {
     pub fn future_members(&self, support: Support) -> f64 {
         would_join(support, self.stress().0.share())
     }
-
-    /// The end of a month. Returns what it cost.
-    pub(super) fn settle_groups(&mut self) -> f64 {
-        if self.community == Community::default() {
-            return 0.0;
-        }
-        let stressed = self.stress().0.share();
-        self.community.pass_month(stressed);
-        self.groups_cost(self.community.support())
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::city::CityError;
 
     fn pass(city: &mut City, ticks: u64) {
         for _ in 0..ticks {
@@ -55,12 +62,12 @@ mod tests {
         pass(&mut city, 900);
         let before = city.stress().0;
         assert!(before.stressed_households > 1.0);
-        assert_eq!(city.settle_groups(), 0.0);
+        assert_eq!(city.pass_month_of::<Community>(), 0.0);
         city.support_groups(Support::Staff);
         assert_eq!(city.stress().0, before);
-        assert_eq!(city.settle_groups(), city.population() * 0.9);
+        assert_eq!(city.pass_month_of::<Community>(), city.population() * 0.9);
         for _ in 0..60 {
-            city.settle_groups();
+            city.pass_month_of::<Community>();
         }
         let after = city.stress().0;
         assert!(after.stressed_households < before.stressed_households);

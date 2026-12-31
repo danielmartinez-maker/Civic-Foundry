@@ -22,8 +22,30 @@ impl Number {
     }
 }
 
+/// How many small numbers there are. Columns and rows are always among them.
+const SMALL: usize = 1_000;
+/// The position of each small number, in the order of texts.
+const ORDER: [u16; SMALL] = {
+    let mut order = [0; SMALL];
+    let mut number = 0;
+    while number < SMALL {
+        // As if zeros followed it, and shorter ones first.
+        let (padded, digits) = match number {
+            0..10 => (number * 100, 1),
+            10..100 => (number * 10, 2),
+            _ => (number, 3),
+        };
+        order[number] = (padded * 3 + digits) as u16;
+        number += 1;
+    }
+    order
+};
+
 impl Ord for Number {
     fn cmp(&self, other: &Self) -> Ordering {
+        if self.0 < SMALL as u64 && other.0 < SMALL as u64 {
+            return ORDER[self.0 as usize].cmp(&ORDER[other.0 as usize]);
+        }
         let powers = [self, other].map(|number| number.0.checked_ilog10().unwrap_or(0));
         if powers[0] == powers[1] {
             return self.0.cmp(&other.0);

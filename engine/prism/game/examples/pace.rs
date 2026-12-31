@@ -3,6 +3,9 @@
 //! Each is built anew on a plain, filled with people, lives for a while and is then timed. Compare only runs
 //! on the same machine. The state at the end shows whether two versions did the same work.
 //! With a number, only that many of them are timed, and with a folder too, a save of each goes there.
+//!
+//! `pace grow 400000 [folder]` builds and times one city of that many people. That can take an hour
+//! and more memory than a computer has.
 
 mod grid;
 
@@ -24,15 +27,33 @@ fn spread(mut times: Vec<f64>) -> String {
     format!("{:8.2} {largest:8.2}", times[times.len() / 2])
 }
 
-fn time(blocks: usize, population: f64, growth: u64, folder: Option<&Path>) {
+/// The most memory that this program ever used, where Linux tells it.
+fn most_memory() -> Option<String> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let line = status.lines().find_map(|it| it.strip_prefix("VmHWM:"))?;
+    let kilobytes: f64 = line.trim().strip_suffix(" kB")?.parse().ok()?;
+    Some(format!("{:.1} GB", kilobytes / 1e6))
+}
+
+fn time(
+    build: fn(usize) -> City,
+    (blocks, population): (usize, f64),
+    (growth, ticks): (u64, usize),
+    folder: Option<&Path>,
+) {
     let start = Instant::now();
-    let mut city = grid::build(blocks);
+    let mut city = build(blocks);
     if city.settle(population).is_err() {
         panic!("a city for them");
     }
     let built = start.elapsed().as_secs_f64();
+    eprintln!("{population} people: built after {built:.0} s");
     for _ in 0..growth {
         city.step().expect("a tick");
+        if city.tick.is_multiple_of(20) {
+            let seconds = start.elapsed().as_secs_f64();
+            eprintln!("  tick {} after {seconds:.0} s", city.tick);
+        }
     }
     let grown = start.elapsed().as_secs_f64() - built;
     if let Some(folder) = folder {
@@ -52,7 +73,7 @@ fn time(blocks: usize, population: f64, growth: u64, folder: Option<&Path>) {
         ["tick", "round", "month"].map(|name| (name, Vec::new()));
     let mut systems = BTreeMap::new();
     let simulation = Instant::now();
-    for _ in 0..500 {
+    for _ in 0..ticks {
         let start = Instant::now();
         let mut last = (None, start);
         let mut end = |next| {
@@ -128,8 +149,8 @@ fn time(blocks: usize, population: f64, growth: u64, folder: Option<&Path>) {
     );
     println!("  built in {built:.2} s, {growth} ticks of growth in {grown:.2} s");
     println!(
-        "  500 simulation ticks in {elapsed:.3} s, {:.1} ticks/s",
-        500.0 / elapsed
+        "  {ticks} simulation ticks in {elapsed:.3} s, {:.1} ticks/s",
+        ticks as f64 / elapsed
     );
     println!("  milliseconds   median  largest");
     println!("  copy + drop  {}", spread(copies));
@@ -149,13 +170,38 @@ fn time(blocks: usize, population: f64, growth: u64, folder: Option<&Path>) {
         save.len() as f64 / 1e6
     );
     println!("  loading      {loading:8.2}");
+    if let Some(memory) = most_memory() {
+        println!("  most memory  {memory}");
+    }
+}
+
+/// As many people to a block as in the metropolis.
+fn grow(population: f64, folder: Option<&Path>) {
+    let blocks = (40.0 * (population / 40_000.0).sqrt()).ceil() as usize;
+    time(
+        grid::build_at_once,
+        (blocks, population),
+        (100, 100),
+        folder,
+    );
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("grow") {
+        let population = std::env::args().nth(2).and_then(|it| it.parse().ok());
+        let folder = std::env::args().nth(3).map(PathBuf::from);
+        grow(population.expect("how many people"), folder.as_deref());
+        return;
+    }
     let count = std::env::args().nth(1).and_then(|it| it.parse().ok());
     let folder = std::env::args().nth(2).map(PathBuf::from);
     let sizes = [(8, 2_000.0, 300), (20, 10_000.0, 300), (40, 40_000.0, 200)];
     for (blocks, population, growth) in sizes.into_iter().take(count.unwrap_or(sizes.len())) {
-        time(blocks, population, growth, folder.as_deref());
+        time(
+            grid::build,
+            (blocks, population),
+            (growth, 500),
+            folder.as_deref(),
+        );
     }
 }

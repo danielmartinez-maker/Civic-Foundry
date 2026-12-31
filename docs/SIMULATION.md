@@ -12,11 +12,15 @@ How the parts of a city work on each other. [Architecture](ARCHITECTURE.md) says
 | `Round`      | 10 ticks                               | Power, water and sewage, waste, emergencies and crews, breakdowns, damage and repairs                             |
 | `Month`      | 50 ticks                               | Budget, property, money of households, courts, elections and all that people ask of the city                      |
 | `EarlyMonth` | 50 ticks, first at 16                  | Wear of buildings, goals                                                                                          |
+| `NewMonth`   | 50 ticks, 2 after the end of a month   | People leave because of stress, and incomes change. Both count for the month that ended                           |
 | `AfterMonth` | 50 ticks, 6 after the end of a month   | Homes get their prices, and people come and move, as many as the end of the month found out that want to          |
 | `MidMonth`   | 50 ticks, 14 before the end of a month | Births and deaths, long illness, attendance at schools. They have a tick of their own so that none takes too long |
 | `MidRound`   | 10 ticks, first at 4                   | What is near each place, developers, visitors and renovations                                                     |
 | `LateRound`  | 10 ticks, first at 8                   | How well services reach each building                                                                             |
+| `LandValues` | 250 ticks, first at 182                | Homes get their prices, and land gets owners and values                                                           |
 | `LandMarket` | 250 ticks, first at 226                | Renovation, other uses, replacing and abandoning buildings                                                        |
+
+Some systems of `Tick` do more in some ticks. Firms make and sell goods 8 ticks before a month ends, and settle their books then in every fifth month. New emergencies break out every 100 ticks, first at 30. Patients come to clinics by themselves at 22 and 46 of each month. Parking places are counted every 20 ticks, first at 2.
 
 A year has 12 months, or 600 ticks.
 
@@ -72,7 +76,7 @@ Money, goods, water, waste and people come from somewhere and go somewhere. Test
 
 ## Profits of firms
 
-Firms settle their books every 250 ticks. Their profit is what they sold, less the goods that are gone, wages, rent, utilities, water, freight, taxes and interest.
+Firms settle their books every 250 ticks, first at 242, and work every 50, first at 42. Their profit is what they sold, less the goods that are gone, wages, rent, utilities, water, freight, taxes and interest.
 
 - **Goods in stock are no loss.** A firm that opens fills its store first, often on credit. That costs money, but the goods are still there. They become a cost once they are sold, used up or gone bad. Work adds no value to goods until they are sold.
 - **Shops ask 75% more than they pay.** From that they pay wages, rent and taxes. Usual prices are $8 for industrial inputs, $16 for manufactured goods and $24 for consumer goods. They rise and fall with what firms have in stock, see [Prices, wages and the money of households](ECO08_PRICES.md).
