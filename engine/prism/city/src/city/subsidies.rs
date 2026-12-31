@@ -21,6 +21,7 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::economy::Economy;
     use crate::economy::accounts::profit;
     use prism_domain::subsidies::Trade;
 
@@ -29,12 +30,12 @@ mod tests {
     }
 
     fn to_settlement(city: &mut City) {
-        while !(city.tick + 1).is_multiple_of(250) {
+        while !Economy::settles_books(city.tick + 1) {
             city.step().unwrap();
         }
     }
 
-    /// The same city with and without subsidies, after the first settlement in which firms
+    /// The same city with and without subsidies, at the end of the month of the first settlement in which firms
     /// paid wages.
     fn both(trade: Trade) -> [City; 2] {
         let mut without = City::living().ok().unwrap();
@@ -45,8 +46,11 @@ mod tests {
         to_settlement(&mut without);
         let mut with = again(&without);
         with.support_firms(Support::new(0.3, trade).unwrap());
-        with.step().unwrap();
-        without.step().unwrap();
+        // The city pays when the month ends.
+        while !with.tick.is_multiple_of(50) {
+            with.step().unwrap();
+            without.step().unwrap();
+        }
         [with, without]
     }
 

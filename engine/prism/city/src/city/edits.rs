@@ -376,7 +376,7 @@ mod tests {
     use super::*;
 
     /// What changes a city, but only as a part of a tick, or on its own page.
-    const NO_EDITS: [&str; 35] = [
+    const NO_EDITS: [&str; 36] = [
         "advance_parking",
         "advance_projects",
         "advance_renovations",
@@ -391,6 +391,7 @@ mod tests {
         "rehome",
         "run_city_round",
         "run_economy",
+        "appraise_land",
         "run_land_market",
         "run_life_cycle",
         "run_property_month",

@@ -185,8 +185,18 @@ impl City {
         Ok(())
     }
 
-    /// A year of the land market. Land gets owners and values, and buildings are
-    /// renovated or converted if nothing else would be better.
+    /// The first half of a year of the land market: land gets owners and values.
+    pub fn appraise_land(&mut self, tick: u64, person_accessibility: f64) -> Result<(), P2AError> {
+        self.tick = tick;
+        self.settle_buildings();
+        self.price_homes(person_accessibility);
+        let tenancies = self.tenancies()?;
+        let land_use = self.land_use(person_accessibility)?;
+        self.value_land(&tenancies, &land_use);
+        Ok(())
+    }
+
+    /// The other half: buildings are renovated or converted if nothing else would be better.
     pub fn run_land_market(
         &mut self,
         tick: u64,
@@ -194,10 +204,8 @@ impl City {
     ) -> Result<(), P2AError> {
         self.tick = tick;
         self.settle_buildings();
-        self.price_homes(person_accessibility);
         let tenancies = self.tenancies()?;
         let land_use = self.land_use(person_accessibility)?;
-        self.value_land(&tenancies, &land_use);
 
         let mut replacements = HashMap::new();
         for (cell, _, project) in self.redevelopment_for(&land_use).projects {

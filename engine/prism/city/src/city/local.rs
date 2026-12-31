@@ -162,6 +162,7 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::economy::Economy;
 
     fn living() -> City {
         let mut city = City::living().ok().unwrap();
@@ -265,7 +266,9 @@ mod tests {
         let play = |is_dark: bool| {
             let mut city = City::living().ok().unwrap();
             // Firms open in the first months, and work when a shift ends.
-            while city.tick % 50 != 49 || city.economy().firms().all(|it| !it.is_open()) {
+            while !Economy::changes_goods(city.tick + 1)
+                || city.economy().firms().all(|it| !it.is_open())
+            {
                 city.step().unwrap();
             }
             let is_busy = |it: &&crate::economy::firms::Firm| it.is_open() && it.filled_jobs > 0;

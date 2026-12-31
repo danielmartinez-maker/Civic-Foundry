@@ -114,7 +114,7 @@ mod tests {
         let mut settled = false;
         while later.tick < 260 {
             // Somebody could buy it in the land market before the firms look for places.
-            if later.tick == 249 {
+            if later.tick == 241 {
                 later.buildings.standing_mut()[position].status = BuildingStatus::Abandoned;
                 settled = true;
             }

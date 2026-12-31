@@ -32,6 +32,8 @@ const TICKS_PER_LAND_MARKET: u64 = 250;
 /// Land is sold when nothing else that takes long happens, some time before the firms settle
 /// their accounts and a month ends.
 const LAND_MARKET_AT: u64 = 226;
+/// Before that, as both take long, and also when little else happens.
+const LAND_VALUES_AT: u64 = 182;
 
 /// When a system runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,7 +53,10 @@ pub enum When {
     AfterMonth,
     /// The same, a little earlier. What happens counts for the month that ended.
     NewMonth,
+    /// Every year of the land market.
     LandMarket,
+    /// Shortly before it.
+    LandValues,
 }
 
 impl When {
@@ -66,6 +71,7 @@ impl When {
             Self::EarlyMonth => (TICKS_PER_MONTH, EARLY_MONTH),
             Self::AfterMonth => (TICKS_PER_MONTH, AFTER_MONTH),
             Self::NewMonth => (TICKS_PER_MONTH, NEW_MONTH),
+            Self::LandValues => (TICKS_PER_LAND_MARKET, LAND_VALUES_AT),
             Self::LandMarket => (TICKS_PER_LAND_MARKET, LAND_MARKET_AT),
         };
         tick % every == at
@@ -156,6 +162,7 @@ impl City {
         AfterMonth "moves" => |city, tick| city.run_moves(tick, city.person_accessibility());
         EarlyMonth "wear of buildings" => |city, tick| city.age_buildings(tick);
         Month "inspections" => |city, tick| city.inspect_buildings(tick);
+        LandValues "values of land" => |city, tick| city.appraise_land(tick, city.person_accessibility());
         LandMarket "land market" => |city, tick| city.run_land_market(tick, city.person_accessibility());
         Month "property" => |city, tick| city.run_property_month(tick);
         Month "money of households" => |city, tick| city.settle_households(tick);
@@ -529,21 +536,23 @@ mod tests {
             assert_eq!(ticks.len(), 1, "{name} is once a month");
             assert!(!When::Month.is_at(ticks[0]) && !When::Round.is_at(ticks[0]));
         }
-        let markets = (1..=TICKS_PER_LAND_MARKET).filter(|&it| When::LandMarket.is_at(it));
-        let markets: Vec<_> = markets.collect();
-        assert_eq!(markets.len(), 1);
-        assert!(
-            ![When::Month, When::MidMonth]
-                .iter()
-                .any(|it| it.is_at(markets[0]))
-        );
         // Homes leave in all ticks that are odd.
-        assert!(
-            ![When::Round, When::MidRound]
-                .iter()
-                .any(|it| it.is_at(markets[0]))
-        );
-        assert!(markets[0].is_multiple_of(2) && MID_ROUND.is_multiple_of(2));
+        assert!(MID_ROUND.is_multiple_of(2));
+        let mut before = 0;
+        for name in ["values of land", "land market"] {
+            let when = of(name).when;
+            let ticks = (1..=TICKS_PER_LAND_MARKET).filter(|&it| when.is_at(it));
+            let ticks: Vec<_> = ticks.collect();
+            assert_eq!(
+                ticks.len(),
+                1,
+                "{name} is once in {TICKS_PER_LAND_MARKET} ticks"
+            );
+            let others = [When::Month, When::MidMonth, When::Round, When::MidRound];
+            assert!(!others.iter().any(|it| it.is_at(ticks[0])), "{name}");
+            assert!(ticks[0].is_multiple_of(2) && ticks[0] > before);
+            before = ticks[0];
+        }
     }
 
     /// Much is only measured in rounds, and when a city is loaded.

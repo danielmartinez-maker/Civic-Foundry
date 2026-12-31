@@ -238,7 +238,7 @@ None of this is a part of the city, except how hard it is. Nothing here may be n
 
 `Planner` in `city/src/planner.rs` finds ways with the time in mind. It owns nothing: plans follow from what is on the streets, so a city that was opened comes to the same plans.
 
-- **Cars** know where other cars will be, in slots of ten ticks up to 400 ticks ahead, how long queues will be when they arrive, and when lights turn green. Trips that start together take each other into account, so they spread over streets before these are full.
+- **Cars** know where other cars will be, in slots of ten ticks up to 200 ticks ahead, how long queues will be when they arrive, and when lights turn green. Trips that start together take each other into account, so they spread over streets before these are full.
 - **On the way**, some drivers look around now and then, and trucks and service vehicles too. They leave their way only if another one saves at least a fifth of the time that is left, and more than ten ticks. Whoever is in a queue stays there.
 - **After road changes**, a car whose way is gone looks for another one from where it is.
 - **Sirens** let emergency vehicles skip queues and most of the delay on full streets.
