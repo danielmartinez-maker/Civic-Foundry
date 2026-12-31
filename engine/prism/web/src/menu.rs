@@ -290,6 +290,7 @@ impl App {
                 page::focus(&format!(r#"[data-dock-tab="{panel}"]"#));
             }
             "clear-layer" => self.clear_layer(),
+            "action-history" => self.open_history(),
             "undo" => {
                 self.undo_edit();
                 if self.undo.offer(self.city.tick).is_none() {
@@ -373,7 +374,7 @@ impl App {
                 self.stop_coach();
                 focus_map();
             }
-            _ => {}
+            _ => self.select_history(name),
         }
     }
 
