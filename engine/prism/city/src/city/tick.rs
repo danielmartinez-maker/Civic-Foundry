@@ -7,6 +7,7 @@ use prism_domain::error::P2AError;
 
 use super::{City, CityInput, ClearRefusal, Cleared, Moves, RoundInput};
 use crate::economy::EconomyInput;
+use crate::ecs::Workers;
 use crate::policy::InvalidPolicy;
 use crate::service_demand::People;
 use crate::zones::ZoneKind;
@@ -235,6 +236,11 @@ impl City {
     /// used any more.
     pub fn step(&mut self) -> Result<(), TickError> {
         self.step_watched(|_| {})
+    }
+
+    /// Who does the work from now on. The city becomes the same with any of them.
+    pub fn set_workers(&mut self, workers: Workers) {
+        self.cores = workers;
     }
 
     /// Like `step`. Tells `watch` which system comes next, to measure them.

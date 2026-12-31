@@ -17,7 +17,7 @@ use super::libraries::Leisure;
 use super::local::Around;
 use super::surroundings::Surroundings;
 use crate::best_use::{
-    Assembler, Assembly, BestUse, Place, Prospect, Strategy, share, usual_rent, value,
+    Assembler, Assembly, BestUse, Ground, Place, Prospect, Strategy, share, usual_rent, value,
 };
 use crate::budget::interest_rate;
 use crate::building_types::Typology;
@@ -35,6 +35,16 @@ use crate::zoning_rules::{District, frontage_meters, provided_parking, required_
 
 /// Added to the risk of a renovation if the building is for something else after it.
 const NEW_USE_RISK: f64 = 0.1;
+
+/// What the owner of a building does with it.
+struct Plan {
+    report: BestUse,
+    change: Option<Change>,
+    /// Whether they give it up now.
+    is_given_up: bool,
+    /// Whether it would pay to join parcels.
+    can_join: bool,
+}
 
 /// What happened to buildings and land. Not saved.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -219,93 +229,68 @@ impl City {
         for (cell, _, project) in self.redevelopment_for(&land_use).projects {
             replacements.insert(cell, project);
         }
-        let mut reports = Vec::new();
-        let mut changes = Vec::new();
-        let mut given_up = Vec::new();
-        let mut assemblies = 0;
+        // Only parcels of one block can be joined, so each block is a part of the work.
         let standing = self.buildings.standing();
+        let mut blocks: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+        for (position, building) in standing.iter().enumerate() {
+            let parcel = building.parcel_ids.first();
+            let parcel = parcel.and_then(|id| self.parcels.get_parcel(id));
+            let block = parcel.map_or("", |parcel| parcel.block_id.as_str());
+            blocks.entry(block).or_default().push(position);
+        }
+        let blocks: Vec<_> = blocks.into_values().collect();
         let mut rooms = std::mem::take(&mut self.rooms);
-        let known = Arc::make_mut(&mut rooms);
-        known.follow(&self.parcels);
-        let mut assembler = Assembler::new(
-            known,
+        Arc::make_mut(&mut rooms).follow(&self.parcels);
+        let ground = Ground::new(
+            &rooms,
             &self.parcels,
             &self.property.land,
             standing,
             self.definitions,
         );
-        for (position, (building, tenancy)) in standing.iter().zip(&tenancies).enumerate() {
-            let is_idle = building
-                .project
-                .as_ref()
-                .is_none_or(|project| project.phase == ProjectPhase::None);
-            let is_given_up = is_abandoned(building);
-            if building.status != BuildingStatus::Occupied && !is_given_up || !is_idle {
-                continue;
+        let parts = self.cores.map(
+            blocks.len(),
+            || (),
+            |(), at| {
+                let mut assembler = Assembler::new(&ground);
+                let plans = blocks[at].iter().map(|&position| {
+                    let tenancy = &tenancies[position];
+                    let plan = self.plan_for(
+                        &standing[position],
+                        tenancy,
+                        &land_use,
+                        tenancy.lot.and_then(|lot| replacements.get(&lot.cell)),
+                        &mut assembler,
+                    );
+                    Ok(plan?.map(|plan| (position, plan)))
+                });
+                let plans: Result<Vec<_>, P2AError> = plans.collect();
+                (plans, assembler.into_found())
+            },
+        );
+        drop(ground);
+        let mut plans = Vec::with_capacity(standing.len());
+        for (part, found) in parts {
+            if !found.is_empty() {
+                Arc::make_mut(&mut rooms).learn(found);
             }
-            let Some(typology) = self.typology_of(building) else {
-                continue;
-            };
-            let Some(place) = self.place_of(building, tenancy, &land_use) else {
-                continue;
-            };
-            let state = &building.lifecycle;
-            let (condition, backlog) = (state.condition, state.maintenance_backlog);
-            let worth = value(building, typology, &place, condition, backlog);
-            let price = if is_given_up {
-                worth * price_left(building)
-            } else {
-                worth
-            };
-            // Nobody wants a building in the dark, however many look for one.
-            let is_supplied = |cell| self.supplies_at(cell, &land_use.leisure.around) >= DARK;
-            let is_wanted =
-                self.are_wanted(typology) && self.cell_of(building).is_none_or(is_supplied);
-            let is_public = tenancy
-                .lot
-                .is_some_and(|it| self.public_homes.is_at(it.cell));
-            let is_kept = !tenancy.is_unused || is_public || tenancy.is_protected;
-            // The owner does not pay for work any more if nobody came for years.
-            let is_lost = !is_wanted && (is_given_up || !is_kept && is_hopeless(building));
-            let is_empty = tenancy.is_empty || is_given_up;
-            let renovation =
-                best_renovation(building, typology, &place, price, is_empty).filter(|_| !is_lost);
-            let conversion = if tenancy.is_empty && !is_public && !tenancy.is_protected {
-                self.best_conversion(building, typology, &place, worth)?
-            } else {
-                None
-            };
-            let replacement = tenancy.lot.and_then(|lot| replacements.get(&lot.cell));
-            let assembly = match building.parcel_ids.as_slice() {
-                [parcel] => assembler.best(parcel, typology, &place)?,
-                _ => None,
-            };
-            let prospect = |change: &Option<Change>| change.map_or_default(|it| it.prospect);
-            let mut prospects = vec![
-                (Strategy::Renovate, prospect(&renovation)),
-                (Strategy::Convert, prospect(&conversion)),
-                (Strategy::Redevelop, replacing(replacement)),
-            ];
-            if let Some(assembly) = &assembly {
-                assemblies += 1;
-                let prospect = joining(assembly, worth, typology);
-                prospects.push((Strategy::Assemble, prospect));
-            }
-            let report = BestUse::of(building, price, &prospects);
-            let change = match report.best_strategy {
-                Some(Strategy::Renovate) => renovation,
-                Some(Strategy::Convert) => conversion,
-                // Developers replace buildings, and nobody joins parcels yet.
-                _ => None,
-            };
-            if is_lost && !is_given_up && change.is_none() {
+            plans.extend(part?.into_iter().flatten());
+        }
+        self.rooms = rooms;
+        plans.sort_unstable_by_key(|it| it.0);
+
+        let mut reports = Vec::with_capacity(plans.len());
+        let mut changes = Vec::new();
+        let mut given_up = Vec::new();
+        let mut assemblies = 0;
+        for (position, plan) in plans {
+            assemblies += usize::from(plan.can_join);
+            if plan.is_given_up {
                 given_up.push(position);
             }
-            changes.extend(change.map(|change| (position, change)));
-            reports.push(report);
+            changes.extend(plan.change.map(|change| (position, change)));
+            reports.push(plan.report);
         }
-
-        self.rooms = rooms;
 
         self.renewal.given_up += given_up.len();
         for position in given_up {
@@ -327,6 +312,84 @@ impl City {
         self.renewal.highest_best_use = Arc::new(reports);
         self.renewal.last_market_tick = Some(tick);
         Ok(())
+    }
+
+    /// What the owner of a building does with it, if anybody can do anything. `replacement` is
+    /// what developers would build instead.
+    fn plan_for(
+        &self,
+        building: &Building,
+        tenancy: &Tenancy,
+        land_use: &LandUse,
+        replacement: Option<&Project>,
+        assembler: &mut Assembler,
+    ) -> Result<Option<Plan>, P2AError> {
+        let is_idle = building
+            .project
+            .as_ref()
+            .is_none_or(|project| project.phase == ProjectPhase::None);
+        let is_given_up = is_abandoned(building);
+        if building.status != BuildingStatus::Occupied && !is_given_up || !is_idle {
+            return Ok(None);
+        }
+        let Some(typology) = self.typology_of(building) else {
+            return Ok(None);
+        };
+        let Some(place) = self.place_of(building, tenancy, land_use) else {
+            return Ok(None);
+        };
+        let state = &building.lifecycle;
+        let (condition, backlog) = (state.condition, state.maintenance_backlog);
+        let worth = value(building, typology, &place, condition, backlog);
+        let price = if is_given_up {
+            worth * price_left(building)
+        } else {
+            worth
+        };
+        // Nobody wants a building in the dark, however many look for one.
+        let is_supplied = |cell| self.supplies_at(cell, &land_use.leisure.around) >= DARK;
+        let is_wanted = self.are_wanted(typology) && self.cell_of(building).is_none_or(is_supplied);
+        let is_public = tenancy
+            .lot
+            .is_some_and(|it| self.public_homes.is_at(it.cell));
+        let is_kept = !tenancy.is_unused || is_public || tenancy.is_protected;
+        // The owner does not pay for work any more if nobody came for years.
+        let is_lost = !is_wanted && (is_given_up || !is_kept && is_hopeless(building));
+        let is_empty = tenancy.is_empty || is_given_up;
+        let renovation =
+            best_renovation(building, typology, &place, price, is_empty).filter(|_| !is_lost);
+        let conversion = if tenancy.is_empty && !is_public && !tenancy.is_protected {
+            self.best_conversion(building, typology, &place, worth)?
+        } else {
+            None
+        };
+        let assembly = match building.parcel_ids.as_slice() {
+            [parcel] => assembler.best(parcel, typology, &place)?,
+            _ => None,
+        };
+        let prospect = |change: &Option<Change>| change.map_or_default(|it| it.prospect);
+        let mut prospects = vec![
+            (Strategy::Renovate, prospect(&renovation)),
+            (Strategy::Convert, prospect(&conversion)),
+            (Strategy::Redevelop, replacing(replacement)),
+        ];
+        if let Some(assembly) = &assembly {
+            let prospect = joining(assembly, worth, typology);
+            prospects.push((Strategy::Assemble, prospect));
+        }
+        let report = BestUse::of(building, price, &prospects);
+        let change = match report.best_strategy {
+            Some(Strategy::Renovate) => renovation,
+            Some(Strategy::Convert) => conversion,
+            // Developers replace buildings, and nobody joins parcels yet.
+            _ => None,
+        };
+        Ok(Some(Plan {
+            can_join: assembly.is_some(),
+            is_given_up: is_lost && !is_given_up && change.is_none(),
+            change,
+            report,
+        }))
     }
 
     /// Gives built land an owner, and says what all land with an owner is worth.

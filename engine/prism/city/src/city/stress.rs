@@ -51,10 +51,47 @@ impl City {
         let (parks, libraries) = (self.park_access(), self.library_access());
         let (noise, nights) = (self.noise_everywhere(), self.noise_at_night(hours));
         let air = self.air();
-        let mut places: BTreeMap<usize, Place> = BTreeMap::new();
         let (everywhere, usual) = (self.person_accessibility(), self.usual_nearness());
         let alone = worries(self.community().members());
         let (help, incomes) = (self.rent_help(), self.incomes());
+        let mut cells: Vec<_> = self
+            .households
+            .housed()
+            .keys()
+            .map(|it| it.address.cell)
+            .collect();
+        cells.sort_unstable();
+        cells.dedup();
+        let places = self.cores.each(&cells, |&cell| {
+            let quality = self.quality.get(&cell);
+            let supplied = self.supply.buildings.get(&cell);
+            let missing = |value: Option<f64>| 1.0 - value.unwrap_or(1.0);
+            let counseling = if has_counselors {
+                self.counseling_at(cell)
+            } else {
+                0.0
+            };
+            let lot = self.plots.lot_at(cell);
+            let way = lot.map(|lot| self.way_there(lot, everywhere, &usual));
+            Place {
+                stuck: 1.0 - way.unwrap_or(everywhere),
+                supply: missing(supplied.map(|it| f64::min(it.power, it.water))),
+                help: missing(
+                    quality
+                        .map(|it| (it.fire_safety + it.police_safety + it.healthcare_access) / 3.0),
+                ),
+                schools: missing(quality.map(|it| it.education_access)),
+                noise: noise.get(&cell).map_or(0.0, |it| it / 100.0)
+                    + nights.get(&cell).copied().unwrap_or(0.0),
+                air: self.harm_at(cell, &air),
+                relief: relief(
+                    parks.worth_at(self.streets(), cell),
+                    libraries.worth_at(self.streets(), cell),
+                ) + counseling
+                    + self.traditions_at(cell),
+            }
+        });
+        let places: BTreeMap<_, _> = cells.into_iter().zip(places).collect();
         let mut last: Option<(Home, f64)> = None;
         for means in self.households.means(incomes) {
             let home = means.home;
@@ -65,34 +102,7 @@ impl City {
                 _ => self.cost_at_home(home, help, incomes),
             };
             last = Some((home, cost));
-            let place = places.entry(cell).or_insert_with(|| {
-                let quality = self.quality.get(&cell);
-                let supplied = self.supply.buildings.get(&cell);
-                let missing = |value: Option<f64>| 1.0 - value.unwrap_or(1.0);
-                let counseling = if has_counselors {
-                    self.counseling_at(cell)
-                } else {
-                    0.0
-                };
-                let lot = self.plots.lot_at(cell);
-                let way = lot.map(|lot| self.way_there(lot, everywhere, &usual));
-                Place {
-                    stuck: 1.0 - way.unwrap_or(everywhere),
-                    supply: missing(supplied.map(|it| f64::min(it.power, it.water))),
-                    help: missing(quality.map(|it| {
-                        (it.fire_safety + it.police_safety + it.healthcare_access) / 3.0
-                    })),
-                    schools: missing(quality.map(|it| it.education_access)),
-                    noise: noise.get(&cell).map_or(0.0, |it| it / 100.0)
-                        + nights.get(&cell).copied().unwrap_or(0.0),
-                    air: self.harm_at(cell, &air),
-                    relief: relief(
-                        parks.worth_at(self.streets(), cell),
-                        libraries.worth_at(self.streets(), cell),
-                    ) + counseling
-                        + self.traditions_at(cell),
-                }
-            });
+            let place = &places[&cell];
             let (who, size) = (means.household.ages(), means.household.size());
             let works = who.youths + who.adults > 0.0;
             let strains = [

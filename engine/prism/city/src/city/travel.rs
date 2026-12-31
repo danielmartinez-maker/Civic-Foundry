@@ -112,6 +112,7 @@ impl City {
             },
             car_costs: &car_costs,
             calm: &calm,
+            cores: &self.cores,
             planner: &mut planner,
             terrain,
             junctions: &self.junctions,
@@ -276,6 +277,7 @@ impl City {
         let to_school = self.school_attendance.way_to_school();
         let kind = ServiceKind::ElementarySchool;
         let schools = schooling(
+            &self.cores,
             self.streets(),
             &self.services,
             kind,

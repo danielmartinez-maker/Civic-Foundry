@@ -1,7 +1,7 @@
 //! Finding the best journey by transit. People walk to a stop, ride, maybe change, and walk
 //! on.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use prism_domain::transit::Direction;
 use prism_world::terrain::Terrain;
@@ -186,6 +186,9 @@ impl TransitMap {
     pub fn with_walks(mut self, transit: &Transit, streets: &Streets, terrain: &Terrain) -> Self {
         let network = streets.network;
         self.walks = vec![Vec::new(); network.junctions().len()];
+        // The last stop that each junction was looked at for.
+        let mut seen = vec![0; network.junctions().len()];
+        let mut search = 0;
         for (&number, stop) in transit.stops() {
             let to = self.at(Node::Stop(number));
             let doors = streets.doors(stop.cell);
@@ -193,14 +196,18 @@ impl TransitMap {
                 let road = network.junctions()[door].cell;
                 is_gentle(terrain, stop.cell, road)
             });
-            let mut seen: BTreeSet<_> = doors.iter().copied().collect();
+            search += 1;
+            for &door in &doors {
+                seen[door] = search;
+            }
             let mut here = doors;
             for cells in 1..=MOST_CELLS_TO_STOP {
                 let mut next = Vec::new();
                 for &junction in &here {
                     for &way in network.leaving(junction) {
                         let there = network.carriageways()[way].to;
-                        if streets.costs[way].is_finite() && seen.insert(there) {
+                        if streets.costs[way].is_finite() && seen[there] != search {
+                            seen[there] = search;
                             next.push(there);
                         }
                     }

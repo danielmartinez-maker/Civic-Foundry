@@ -58,7 +58,7 @@ use crate::dispatch::send_waiting;
 use crate::droughts::{comfort, thrifty};
 use crate::economy::names::Place;
 use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
-use crate::ecs::Shared;
+use crate::ecs::{Shared, Workers};
 use crate::elections::{Elections, InvalidElections, is_within};
 use crate::emergencies::EmergencyKind;
 use crate::emission_tax::{EmissionTax, InvalidEmissionTax};
@@ -1270,6 +1270,8 @@ pub struct City {
     pub tick: u64,
     /// Not saved.
     journal: Journal,
+    /// Who does the work of a tick. Not saved, as it is the same work for any number.
+    cores: Workers,
     pub world: World,
     pub treasury: Treasury,
     renewal: RenewalReport,
@@ -1783,6 +1785,7 @@ impl City {
             auction: Auction::default(),
             tick: saved.land.tick,
             journal: Journal::default(),
+            cores: Workers::default(),
             road_groups: RoadGroups::build(&roads, *grid).into(),
             roads: roads.into(),
             zones: zones.into(),
@@ -2448,10 +2451,19 @@ impl City {
         let to_school = self.school_attendance.way_to_school();
         let pupils: Vec<_> = needs.iter().map(|it| it.pupils).collect();
         let kind = ServiceKind::ElementarySchool;
-        let enrollment = schooling(streets, &self.services, kind, sites, &pupils, to_school);
+        let enrollment = schooling(
+            &self.cores,
+            streets,
+            &self.services,
+            kind,
+            sites,
+            &pupils,
+            to_school,
+        );
         let high_schools = self.high_schools(sites);
         let schooling = enrollment.report;
         let (access, mut work) = access(
+            &self.cores,
             streets,
             &self.services,
             sites,
@@ -3184,7 +3196,15 @@ impl City {
             self.school_attendance.way_to_school(),
         );
         let streets = self.streets();
-        schooling(streets, &self.services, kind, sites, &wants, to_school)
+        schooling(
+            &self.cores,
+            streets,
+            &self.services,
+            kind,
+            sites,
+            &wants,
+            to_school,
+        )
     }
 
     /// What high schools did when that was last measured.

@@ -12,7 +12,7 @@ use crate::junctions::{Junctions, STOP_SHARE, TICKS_PER_MINUTE, entry_share};
 use crate::network::{Network, PRIVATE_CAR, Turn};
 use crate::obstructions::Effect;
 use crate::responders::EMERGENCY_DELAY;
-use crate::routes::{Board, Candidate};
+use crate::routes::Candidate;
 use crate::signals::{Control, SignalTiming};
 use crate::traffic::STREETS_WITHOUT_QUEUE;
 use crate::travel::USUAL_MONEY_WEIGHT;
@@ -212,8 +212,6 @@ pub(crate) struct Planner<'a> {
 /// What a search notes down. Others use it again, as making it takes long.
 #[derive(Debug, Default)]
 pub(crate) struct Notes {
-    /// For searches that do not mind the time.
-    pub board: Board,
     /// By carriageway.
     known: Vec<Known>,
     queue: BinaryHeap<Candidate>,
