@@ -186,7 +186,8 @@ impl Firm {
     pub fn rated_units(&self) -> f64 {
         let trade = self.trade();
         let size = f64::from(self.job_capacity) / f64::from(trade.jobs);
-        trade.produces.unwrap_or(trade.consumes).units * (self.productivity * size)
+        let original = trade.produces.unwrap_or(trade.consumes).units * (self.productivity * size);
+        original * self.equipment_multiplier()
     }
 
     /// Makes or sells goods for a cycle.
@@ -222,7 +223,7 @@ impl Firm {
             return Output::default();
         }
 
-        let wanted = cycles * viability;
+        let wanted = cycles * self.equipment_multiplier() * viability;
         let supplied = f64::min(
             wanted,
             self.stocks.get(input.commodity).on_hand / input.units,
@@ -238,6 +239,9 @@ impl Firm {
         let room = f64::max(0.0, stock.storage_capacity - stock.on_hand);
         let made = f64::min(cycles * output.units, room);
         stock.on_hand += made;
+        if made > 0.0 && self.equipment_shifts.is_some() {
+            self.wear_equipment();
+        }
         Output {
             units: made,
             missed: f64::max(0.0, wanted - supplied) * output.units,
@@ -287,18 +291,33 @@ mod tests {
         factory.stocks.at(output.commodity).on_hand = capacity;
         assert_eq!(factory.work(&GOOD).units, 0.0, "full warehouse");
         factory.stocks.at(output.commodity).on_hand = 0.0;
-        assert_eq!(factory.work(&Conditions { utility_ratio: 0.0, ..GOOD }).units, 0.0);
+        assert_eq!(
+            factory
+                .work(&Conditions {
+                    utility_ratio: 0.0,
+                    ..GOOD
+                })
+                .units,
+            0.0
+        );
         assert_eq!(factory.equipment_shifts, Some(20));
         for remaining in (0..20).rev() {
             factory.stocks.at(input.commodity).on_hand = 1000.0;
             factory.stocks.at(output.commodity).on_hand = 0.0;
             let rated = factory.rated_units();
             let made = factory.work(&GOOD).units;
-            assert_eq!(made, rated);
+            assert!((made - rated).abs() < 1e-10, "{made} vs {rated}");
             assert!(factory.stocks.get(output.commodity).on_hand <= capacity);
-            assert!((factory.stocks.get(input.commodity).on_hand
-                - (1000.0 - made / output.units * input.units)).abs() < 1e-10);
-            assert_eq!(factory.equipment_shifts, (remaining > 0).then_some(remaining));
+            assert!(
+                (factory.stocks.get(input.commodity).on_hand
+                    - (1000.0 - made / output.units * input.units))
+                    .abs()
+                    < 1e-10
+            );
+            assert_eq!(
+                factory.equipment_shifts,
+                (remaining > 0).then_some(remaining)
+            );
         }
         assert_eq!(factory.rated_units(), ordinary);
     }

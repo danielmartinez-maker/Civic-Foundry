@@ -346,6 +346,8 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Cooling centers.** `coolingCenters` has whether public buildings are `open` in heat waves, and what is `owed` for that since the last settlement, which is not below 0. Another number makes a save invalid. Without the field they are closed and nothing is owed, as in all cities before, and a city like that leaves it out. Who goes there is not saved. See [Cooling centers](RSK02_COOLING_CENTERS.md).
 
+**Factory equipment.** A firm in economyDomain.firms.firms may have equipmentShifts from 1 through 20. Only an operating or distressed manufacturer with a produced good may have it. Normally the field is absent; absent means usual rated capacity. The value counts productive shifts left, not calendar time. Closed firms and expired equipment leave it out. Purchase postings use existing firmAccounts.balances.region and firmAccounts.flows.capex in whole cents. This optional field does not change format 2. See [Factory equipment](ECO02_FIRM_EQUIPMENT.md).
+
 <a id="factory-filters"></a>
 
 **Filters for factories.** `factoryFilters` is `true` if factories have to filter what they emit. Another kind of value makes a save invalid. Without the field they do not have to, as in all cities before, and a city like that leaves it out. The air itself is not saved. See [Air pollution](ENV02_AIR.md).

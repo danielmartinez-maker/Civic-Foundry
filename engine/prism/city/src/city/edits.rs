@@ -324,6 +324,7 @@ edits! {
     SetProfitTax set_profit_tax do_set_profit_tax(rate: ProfitRate) -> ();
     SetReserveFund set_reserve_fund do_set_reserve_fund(months: u32) -> Result<f64, InvalidReserveFund>;
     SetRoadWorks set_road_works do_set_road_works(cells: [usize; 2], duration: Option<f64>) -> Result<(), WorksRefusal>;
+    BuyFirmEquipment buy_firm_equipment do_buy_firm_equipment(cell: usize, firm_id: &str => String, price_cents: i64, reserve_cents: i64) -> Result<(), crate::economy::equipment::EquipmentRefusal>;
     SetReceivingWindow set_receiving_window do_set_receiving_window(window: ReceivingWindow) -> ();
     SetRoomTax set_room_tax do_set_room_tax(dollars: u32) -> Result<(), NoSuchTax>;
     SetSewagePrice set_sewage_price do_set_sewage_price(price: f64) -> Result<(), PriceRefusal>;

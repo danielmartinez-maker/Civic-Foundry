@@ -494,6 +494,7 @@ impl App {
         }
         self.round = round;
         self.show_panel();
+        self.follow_equipment();
     }
 
     /// Writes what the open panel tells of the city. Closed ones wait until they open: in a

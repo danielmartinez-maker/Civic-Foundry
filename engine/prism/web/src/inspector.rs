@@ -1,6 +1,7 @@
 //! What players read about a place, and the forms with which they change it there.
 
 use prism_city::city::streets::ResurfaceRefusal;
+use prism_city::economy::equipment::EquipmentReview;
 use prism_city::economy::names::StopNumber;
 use prism_city::obstructions::WorkSite;
 use prism_city::property::mortgages::LoanOffer;
@@ -11,8 +12,8 @@ use prism_domain::parking::CurbRule;
 use prism_domain::transit::StopKind;
 use prism_game::inspect::editors::{self, EarthworksDraft, SIGNAL_FIELDS};
 use prism_game::inspect::{
-    self, Inspection, area, college, controls, festival, fleet, heritage, household, journey, land,
-    library, parcel, property, public_homes, shelter, source, stadium,
+    self, Inspection, area, college, controls, equipment, festival, fleet, heritage, household,
+    journey, land, library, parcel, property, public_homes, shelter, source, stadium,
 };
 use prism_game::panels::escape;
 use prism_game::panels::transit::transfers;
@@ -34,6 +35,7 @@ const WORKS: &str = r#"[data-testid="road-work-zones"]"#;
 const DISTRICTS: &str = r#"[data-testid="service-districts"]"#;
 const HOSPITAL_BOARD: &str = r#"[data-testid="hospital-board"]"#;
 const LOANS: &str = r#"[data-testid="mortgage-refinance"]"#;
+const EQUIPMENT: &str = "[data-firm-equipment]";
 const SUBDIVISION: &str = r#"[data-testid="subdivision-survey"]"#;
 const AUCTION: &str = r#"[data-testid="development-auction"]"#;
 const CARE: &str = "#utility-care-heading";
@@ -60,6 +62,7 @@ pub struct Offers {
     overhaul: Option<f64>,
     resurfacing: Option<u32>,
     site_order: Option<SiteOrder>,
+    equipment: Option<EquipmentReview>,
     works: Vec<WorkSite>,
     /// When the next road works end that it shows.
     works_end: Option<u64>,
@@ -186,6 +189,10 @@ impl App {
         if let Some(order) = self.offers.site_order {
             html += &prism_game::panels::reconstruction::site_order_form(order);
         }
+        self.offers.equipment = self.city.economy().firm_equipment_at(at);
+        if let Some(review) = &self.offers.equipment {
+            html += &format!("<div data-firm-equipment>{}</div>", equipment::html(review));
+        }
         html += &household::html(&self.city, at);
         html += &land::html(&self.city, at);
         let own = self.city.parcel_at(at).map(|it| it.id.clone());
@@ -296,6 +303,40 @@ impl App {
         }
     }
 
+    /// Refresh only the selected factory's displayed terms, once per panel round.
+    pub fn follow_equipment(&mut self) {
+        if self.offers.equipment.is_none() {
+            return;
+        }
+        let review = self
+            .selected_index()
+            .and_then(|at| self.city.economy().firm_equipment_at(at));
+        if self.offers.equipment == review {
+            return;
+        }
+        self.offers.equipment = review;
+        let Some(host) = page::find::<Element>(EQUIPMENT) else {
+            return;
+        };
+        let has_focus = page::document()
+            .active_element()
+            .is_some_and(|it| host.contains(Some(&it)));
+        let html = self
+            .offers
+            .equipment
+            .as_ref()
+            .map(equipment::html)
+            .unwrap_or_default();
+        host.set_inner_html(&html);
+        if has_focus {
+            if html.is_empty() {
+                focus_inspector();
+            } else {
+                focus_first(&["#firm-equipment-heading"]);
+            }
+        }
+    }
+
     pub fn follow_works(&mut self) {
         if self.offers.works_end.is_some_and(|it| self.city.tick >= it) {
             self.show_works();
@@ -378,6 +419,23 @@ impl App {
             }
         } else if name.starts_with("service-renewal-") {
             self.renew(&name);
+        } else if name == "firm-equipment-purchase" {
+            let Some(EquipmentReview::Purchase(quote)) = &self.offers.equipment else {
+                return;
+            };
+            let result = self
+                .city
+                .buy_firm_equipment(at, &quote.firm_id, quote.price_cents, quote.reserve_cents)
+                .map(|()| "Equipment purchased from the firm's cash.".to_owned())
+                .map_err(|reason| equipment::refused(reason).to_owned());
+            let focus = &["#firm-equipment-heading"];
+            if result.is_ok() {
+                self.after_edit(result, focus);
+            } else {
+                self.tell(result);
+                self.show_inspector();
+                focus_first(focus);
+            }
         } else if name == "rebuild-site-order" {
             if let Some(offer) = self.offers.site_order {
                 let added = !offer.approved;

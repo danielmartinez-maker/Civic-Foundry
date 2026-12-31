@@ -407,6 +407,8 @@ The target `main` protection settings are documented in `docs/repository/MAIN_BR
 
 The [canonical product specification and delivery roadmap](docs/MASTER_SPEC_AND_ROADMAP.md) defines scope, work packages, dependencies, acceptance gates and the mandatory five-digit agent claim register. Use the [agent implementation prompt](docs/AGENT_IMPLEMENTATION_PROMPT.md) to select and deliver a bounded slice. Current runtime claims must be verified against source and fresh evidence; design targets are not implementation claims.
 
+**Factory equipment:** Open an operating manufacturer's Inspector to buy firm-funded equipment. It adds up to 25% rated output, wears over 20 productive shifts, and respects the firm's base payroll reserve and existing stock limits. [Factory equipment](docs/ECO02_FIRM_EQUIPMENT.md).
+
 **Freight receiving windows:** In **Economy**, choose when firms accept deliveries. A truck arriving outside the selected half of a 50-tick cycle holds its load and fleet slot; the firm only receives and pays for the shipment after it opens. Gateway exports keep moving.
 
 ## Street directory

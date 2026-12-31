@@ -8,6 +8,7 @@ pub mod college;
 pub mod controls;
 pub mod district;
 pub mod editors;
+pub mod equipment;
 pub mod festival;
 pub mod fleet;
 pub(crate) mod ground;

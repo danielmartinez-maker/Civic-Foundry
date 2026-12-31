@@ -115,3 +115,12 @@ School catch-up lessons: `cargo test -p prism-city catch_up` checks earned lesso
 For the Housing mortgage collateral report, run `python tests/smoke/rust_collateral_smoke.py` against the built game. It uses two screen sizes, three seeded loans (including an unpriced address), three scenarios, and save/reload. The independent Rust tests cover exact cents, no cross-loan netting, unpriced exposure, empty books and portfolio totals larger than i64.
 
 Criminal benches: `cargo test -p prism-city bench_tests`, `cargo test -p prism-game staffing_round_trips`, and `python tests/smoke/rust_court_bench_smoke.py` against the packaged runtime.
+
+### Factory equipment (ECO-02)
+
+From engine/prism, run cargo test -p prism-city --lib equipment_lifecycle and
+cargo test -p prism-game --test firm_equipment. Cover productive shifts, no-input,
+power and storage checks, exact firm/region cents, refusal, journal redo, and
+format-2 save continuation. From the repository root, run npm run build and
+python tests/smoke/rust_firm_equipment_smoke.py for the real Inspector purchase
+at desktop and compact widths, via keyboard, with a balanced save fixture.

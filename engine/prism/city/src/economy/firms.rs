@@ -240,6 +240,7 @@ impl Firm {
     pub fn close(&mut self, tick: u64, trouble: Trouble) {
         self.status = FirmStatus::Closed;
         self.closure_tick = Some(tick);
+        self.equipment_shifts = None;
         self.filled_jobs = 0;
         self.vacancies = 0;
         self.trouble = Some(trouble);

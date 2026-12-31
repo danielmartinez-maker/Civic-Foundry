@@ -333,7 +333,7 @@ impl Ledger {
     }
 }
 
-fn cents(amount: f64) -> i64 {
+pub(super) fn cents(amount: f64) -> i64 {
     if amount.is_finite() {
         i64::max(0, round(amount * 100.0) as i64)
     } else {
@@ -347,7 +347,7 @@ pub fn credit_limit(firm: &Firm, sector: Sector) -> i64 {
 }
 
 /// Wages for a number of settlements, if all jobs are filled.
-fn payroll(jobs: u32, profile: &Profile, settlements: f64) -> i64 {
+pub(super) fn payroll(jobs: u32, profile: &Profile, settlements: f64) -> i64 {
     cents(
         f64::from(jobs)
             * WAGE_PER_JOB

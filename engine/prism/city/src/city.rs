@@ -2599,6 +2599,18 @@ impl City {
         &self.households
     }
 
+    /// Buys equipment only on the terms last shown for this firm.
+    pub(super) fn do_buy_firm_equipment(
+        &mut self,
+        cell: usize,
+        firm_id: &str,
+        price_cents: i64,
+        reserve_cents: i64,
+    ) -> Result<(), economy::equipment::EquipmentRefusal> {
+        self.economy
+            .buy_firm_equipment(cell, firm_id, price_cents, reserve_cents)
+    }
+
     pub(super) fn do_set_receiving_window(
         &mut self,
         window: prism_domain::economy::ReceivingWindow,
