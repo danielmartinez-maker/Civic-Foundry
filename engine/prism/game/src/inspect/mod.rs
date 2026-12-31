@@ -56,6 +56,13 @@ impl Inspection {
 /// What is in a cell of the map.
 pub fn cell(city: &City, cell: usize) -> Inspection {
     let mut inspection = describe(city, cell);
+    if let Some(address) =
+        crate::street_directory::at(city.roads().cells(), city.world.terrain().grid.width, cell)
+    {
+        inspection
+            .lines
+            .push(format!("Street directory: {}", address.caption()));
+    }
     inspection.lines.extend(floods::at(city, cell));
     inspection.lines.extend(flood_insurance::at(city, cell));
     inspection.lines.extend(reconstruction::at(city, cell));

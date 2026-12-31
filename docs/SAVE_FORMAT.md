@@ -318,6 +318,8 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="justice"></a>
 
+**Criminal court docket (LAW-05).** Optional `justice.court` stores `bench` (direct, one, two) and `waiting`, a two-element array of integer half-person units for prison and training. Each count must be 0–200. Absent means direct with no cases. Direct with cases is valid during wind-down. Salary uses the existing justice bill. Format 2 and replay of untouched cities are unchanged.
+
 **Justice.** `justice` has `sentence`, which is `warning`, `prison` or `training`: what follows for people whom the police catch from now on. `held` and `trained` are the numbers of people in prison and in training, `settled` those who found a better life after training, and `bitter` those who came out of prison worse than before. They can be fractions. `owed` has the dollars for prison and training that the city has not paid yet. A save is invalid if one of the numbers is not a number or below 0. Without the field, everyone gets a warning and nobody is held. See [Justice](LAW05_JUSTICE.md).
 
 <a id="heritage"></a>
@@ -396,7 +398,7 @@ Market Street charter: format 2, no migration. The world origin `market-street-1
 
 <a id="hotels"></a>
 
-**Hotels.** `hotels` has the `buildings` that players built, by cell: `x`, `y`, `kind` (`hotel` or `grand-hotel`) and `guests`, two whole numbers: who came in the latest 10 ticks, and who came in the 10 before and leaves next. `collected` is the room tax since the last settlement. `roomTax` is what a guest pays every 10 ticks, one of 0, 1, 4, 6 or 8 dollars; without it, that is 2. A save without the field has no hotels, and a city without hotels, without tax to settle and with the usual room tax leaves it out. A save is invalid if a hotel is off the map, on a road, on ground where nothing can be built, on a zone, on something else that stands there or in the same cell as another hotel, if it has more guests than room, if the tax is negative or not a finite number, or if players cannot choose this `roomTax`. A settlement has `roomTaxRevenue` only if there was any. See [Hotels and visitors](TOU01_HOTELS.md).
+**Hotels.** `hotels` has the `buildings` that players built, by cell: `x`, `y`, `kind` (`hotel` or `grand-hotel`) and `guests`, two whole numbers: who came in the latest 10 ticks, and who came in the 10 before and leaves next. `collected` is the room tax since the last settlement. `roomTax` is what a guest pays every 10 ticks, one of 0, 1, 4, 6 or 8 dollars; without it, that is 2. A save without the field has no hotels, and a city without hotels, without tax to settle and with the usual room tax leaves it out. A save is invalid if a hotel is off the map, on a road, on ground where nothing can be built, on a zone, on something else that stands there or in the same cell as another hotel, if it has more guests than room, if the tax is negative or not a finite number, or if players cannot choose this `roomTax`. A settlement has `roomTaxRevenue` only if there was any. See [Hotels and visitors](TOU01_HOTELS.md). Optional strictly boolean `hotels.seasonalPricing` enables private seasonal room prices. False or absent means fixed rates; false is never emitted. A nondefault policy persists even if no hotels are built. Existing tax balances, guest cohorts and save version are unchanged.
 
 <a id="festivals"></a>
 
@@ -883,6 +885,7 @@ mortgages: {
 }
 ```
 
+- **Collateral scenarios.** The Housing report reads these balances and the existing per-home appraisal. Price scenarios and report results are not serialized; choosing one never edits or posts to the city.
 - **Underwriting (7R.5).** Each home sale is split across buyer income bands in proportion to the city's owner-occupiers.
   - A buyer seeks its band's target loan-to-value: 96.5% for lower-income, 90% for middle-income and 80% for upper-income households.
   - The housing payment, which is debt service plus property tax, insurance and maintenance, may not exceed 36% of the band's monthly income. When it would, the loan shrinks.
@@ -1297,3 +1300,10 @@ Municipal operating credit is computed when read from the existing settlement. N
 ### Freight receiving windows
 
 In format 2, `economyDomain.freightVehicles.receivingWindow` is an optional enum. Missing means unrestricted, exactly the prior rule. `early` allows firm deliveries on ticks 0 through 24 modulo 50; `late` allows 25 through 49. The default (`anytime`) is omitted when writing, and an unknown value is rejected when reading a city. A waiting shipment already has an owner, position, order reference and delay in the fleet; no second copy of its cargo or timer is persisted. No version bump or conversion is required.
+
+## Street directory
+
+Street and avenue names are derived from row and column; all occupied cells and road classes come from existing saved roads. There is no new save field, format change, migration or second road network.
+
+The on-demand terminal boarding-capacity sample is derived from saved stops, queues and
+vehicles. Samples and their button state are not serialized; no migration is needed.
