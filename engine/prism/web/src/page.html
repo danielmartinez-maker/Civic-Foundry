@@ -259,6 +259,13 @@
         <section class="economy-summary" aria-label="Goals"><h3>Goals</h3><div data-goals data-testid="goals"></div></section>
         <section class="economy-summary" aria-label="Mods"><h3>Mods</h3><div data-mods data-testid="mods"></div><input id="mod-file" type="file" accept=".json,application/json" aria-label="File of a mod" hidden></section>
         <section class="economy-summary" aria-label="Grants"><h3>Grants from the region</h3><p data-grants data-testid="grants"></p>
+          <div data-grant-application>
+            <label class="field-row"><span>Project to request</span>
+              <select data-grant-project><option value="work">Employment</option><option value="services">Neighborhood services</option><option value="health">Healthcare access</option><option value="parks">Park access</option></select>
+            </label>
+            <p class="legend">Apply for a project at least five percentage points below its regional standard. Review the terms before accepting any money.</p>
+            <button class="action-btn" type="button" data-action="apply-for-grant">Apply for a grant</button>
+          </div>
           <p class="legend" data-bargain data-testid="bargain"></p>
           <button class="action-btn" type="button" data-action="ask-money" hidden>Ask for more money</button>
           <button class="action-btn" type="button" data-action="ask-time" hidden>Ask for more time</button>

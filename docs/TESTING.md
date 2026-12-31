@@ -89,3 +89,5 @@ The POL-07 charter tests run with `cargo test -p prism-city charter_` and `cargo
 **Construction change orders (BLD-04).** From `engine/prism/`, run `cargo test -p prism-city reconstruction`. After building, run `python tests/smoke/rust_site_change_order_smoke.py` from the repository root for keyboard approval, withdrawal, and save reload in the real Inspector at two viewport sizes.
 
 Freight receiving windows (LOG-03): the freight-window tests exercise the interval boundary, closed-door waiting without settlement, retained cargo and fleet capacity, cancellation, a reload while waiting, unrestricted legacy saves, invalid policies and unaffected exports. After building, run `python tests/smoke/rust_receiving_windows_smoke.py` for the Economy control and save/reopen at two viewport sizes.
+
+GOV-03 grant applications: `cargo test -p prism-city applications_` checks the award, refusals, settlement and reapplication boundary. `python tests/smoke/rust_grant_application_smoke.py` opens the City panel, applies, accepts and reloads at two viewport sizes.

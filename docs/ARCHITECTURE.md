@@ -164,7 +164,7 @@ Whether and when they come is worked out by `Fate` in `city/src/weather.rs` from
 | Bonds, and what lenders remember | `Bonds`, `CreditHistory` | [Bonds](GOV02_BONDS.md), [refinancing](GOV02_REFINANCING.md), [credit history](GOV05_CREDIT_HISTORY.md) |
 | Cities without money | `Rescue` in `city/src/rescue.rs` | [Rescue](GOV06_RESCUE.md) |
 | Money set aside, pensions | `ReserveFund`, `Pensions` | [Reserve](FIN02_RESERVE_FUND.md), [pensions](GOV04_PENSIONS.md) |
-| Grants from the region | `Grants` in `city/src/grants.rs` | [Grants](GOV03_GRANTS.md), [bargaining](POL07_BARGAINING.md) |
+| Grants from the region | `Grants` in `city/src/grants.rs` | [Offers and mayor-initiated applications](GOV03_GRANTS.md), [bargaining](POL07_BARGAINING.md) |
 | Good and bad years in the region | nobody: `city/src/slumps.rs` and `city/src/shortages.rs` | [Slumps](REG05_SLUMPS.md), [shortages](ECO07_SHORTAGES.md) |
 
 Whether the city is a good borrower is worked out in the Budget panel from the last settlement. It moves no money and is not saved.
