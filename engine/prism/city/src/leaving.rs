@@ -159,6 +159,20 @@ mod tests {
     }
 
     #[test]
+    fn a_month_is_written_down_once() {
+        // Saves can be from when people left in the tick that ends a month.
+        let mut leaving = sample();
+        let again = Left {
+            tick: 650,
+            people: 3,
+            cause: Strain::Work,
+        };
+        leaving.note(again);
+        let months = leaving.last_year(650).map(|it| (it.tick, it.people));
+        assert_eq!(months.collect::<Vec<_>>(), [(100, 2), (650, 5)]);
+    }
+
+    #[test]
     fn a_year_later_those_who_left_do_not_count() {
         let leaving = sample();
         let ticks = |now| leaving.last_year(now).map(|it| it.tick).collect::<Vec<_>>();
