@@ -234,7 +234,7 @@ Ends of months were the slowest ticks again. Some of what happened then can as w
 
 With 40,000 people, ends of months take 165 to 215 ms instead of 230 to 350.
 
-The shift of the firms, about 30 ms, stays at the end of a month. If it came 8 ticks earlier, people would still work at firms that close, and loaded cities went on differently.
+The shift of the firms, about 30 ms, could not leave alone: if it came 8 ticks earlier, people would still work at firms that close when books are settled. See [Firms are done before a month ends](#firms-are-done-before-a-month-ends).
 
 ## Work that was not needed
 
@@ -246,11 +246,33 @@ The game does not change. With 40,000 people, journeys take about 10 ms less in 
 
 ## Land gets its value first
 
-Every 250 ticks, land got owners and values, and then owners renovated, converted or gave up their buildings, all in one tick of 200 to 270 ms with 40,000 people. Now land gets its value at tick 222, and owners decide with it 4 ticks later. The first tick takes about 135 ms, and the other 140. Only the first market after a city was loaded takes longer, about 230 ms, as it has to find out again which lots go well together.
+Every 250 ticks, land got owners and values, and then owners renovated, converted or gave up their buildings, all in one tick of 200 to 270 ms with 40,000 people. Now land gets its value at tick 182, and owners decide with it at 226. The first tick takes about 100 ms, and the other 134 to 150. Only the first market after a city was loaded takes longer, about 230 ms, as it has to find out again which lots go well together.
+
+## Firms are done before a month ends
+
+Shifts and settlements come together now, 8 ticks before a month ends. The city still gets taxes and pays subsidies at the end of that month. Ends of months take about 30 ms less, and 70 if firms settle.
+
+## Not so far ahead
+
+- **How far traffic is foreseen.** Whoever plans a way by car knew how full streets will be in the next 400 ticks. Few trips take that long. Now it is 200 ticks, and ticks with journeys take about 10% less. Outlooks of 200, 280 and 400 ticks were compared, one run each. With 200, after 1,000 ticks with 40,000 people, 19% of the ways to work were not made instead of 27%, and 28.5% of those who went to work drove instead of 25.7%. With 10,000 people after 3,000 ticks it was 17.5% instead of 20.4%, and 31.3% instead of 33.4%. One run is not enough to say that ways got better, but they did not get worse.
+- **How people travel.** Who has a car and how much people shop was found out for all homes whenever a fiftieth of them left. Now it is found out for those who leave. That does not change the game, and ticks with journeys take another 10 to 15 ms less.
 
 ## What is left
 
-The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. In the optimized build, ends of months take 165 to 215 ms, ticks with journeys 110 to 180 (mostly less than 150), rounds 60 to 110, and the land market 140. Ticks run on [a thread of their own](PRF03_BACKGROUND_TICKS.md) where a browser allows it, so the page goes on drawing meanwhile.
+The goal of the overhaul, no tick over 150 ms with 40,000 people, is nearly met. All 330 ticks from 1,451 on, timed three times in the optimized build:
+
+| Run    | Mean   | Ticks over 150 ms |
+| ------ | ------ | ----------------- |
+| First  | 92 ms  | 2                 |
+| Second | 100 ms | 5                 |
+| Third  | 94 ms  | 4                 |
+
+- **Just after loading.** The first land market took 223 to 239 ms in all three runs, and the first tick more than 150 in two. They find out what a city that goes on knows already.
+- **Ends of months** took 124 to 180 ms. All others over 150 were ends of months, one to three in each run, and not always the same ones.
+
+The other goal, speed 4, needs 40 ticks a second. A city of 10,000 people can do that with about 19 ms for a tick. One of 40,000 plays about 10 a second, which is normal speed. For more, several ticks of work must run at the same time, or people must travel less often.
+
+Ticks run on [a thread of their own](PRF03_BACKGROUND_TICKS.md) where a browser allows it, so the page goes on drawing meanwhile.
 
 The rest of this section is from before journeys were spread over more ticks. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes. Since then they do so in smaller parts, see [Smaller groups](#smaller-groups).
 Where the time goes in a tick with journeys, in one run of 100 ticks with about 48,000 cars. Such a tick took about 1,000 ms:
