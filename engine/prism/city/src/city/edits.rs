@@ -39,7 +39,9 @@ use serde::{Deserialize, Serialize};
 
 use super::earthworks::EarthworksRefusal;
 use super::streets::ResurfaceRefusal;
-use super::transit::{LineService, PlaceDepotRefusal, TunnelRefusal};
+use super::transit::{
+    LineService, PlaceDepotRefusal, StationInteriorEdit, StationInteriorRefusal, TunnelRefusal,
+};
 use super::{
     BuildRoadRefusal, City, ClearRefusal, Cleared, IsolationRefusal, PlaceRefusal,
     PlaceUtilityRefusal, RenewalRefusal,
@@ -315,6 +317,7 @@ edits! {
     SetJunctionControl set_junction_control do_set_junction_control(cell: usize, control: Control) -> Result<(), ControlRefusal>;
     SetLibraryHours set_library_hours do_set_library_hours(cell: usize, hours: Hours) -> Result<(), NoLibrary>;
     SetLineService set_line_service do_set_line_service(line: LineNumber, service: LineService) -> ();
+    SetStationInterior set_station_interior do_set_station_interior(stop: StopNumber, action: StationInteriorEdit) -> Result<f64, StationInteriorRefusal>;
     SetLineStops set_line_stops do_set_line_stops(line: LineNumber, stops: &[StopNumber] => Vec<StopNumber>) -> Result<(), StopsRefusal>;
     SetMatchPrice set_match_price do_set_match_price(price: u32) -> Result<(), NoSuchPrice>;
     SetMeterRate set_meter_rate do_set_meter_rate(rate: f64) -> Result<(), InvalidMeterRate>;

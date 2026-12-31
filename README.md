@@ -254,7 +254,7 @@ Civic facility inspectors distinguish resident employees from regional recruits.
 
 Inspect a parcel to estimate a walking and transit journey to another parcel's road frontage. The estimate shows travel time, fare and transfers and states its accessibility limits. See [Parcel journey estimates](docs/TRN07_PARCEL_JOURNEYS.md).
 
-Inspect a transit stop to see its low-gradient street connections or estimate a journey using only those approaches, the same street-to-stop restriction applied to reduced-mobility travelers. See [Low-gradient transit approaches](docs/MOB05_ACCESSIBLE_APPROACHES.md).
+Inspect a transit stop to check street slopes and estimate a journey that avoids known step-free barriers. At a metro station, record stairs-only access, buy a lift, or update its service status. Reduced-mobility travelers use those same limits when planning new trips. See [Station interior access](docs/MOB09_STATION_INTERIOR.md) and [low-gradient approaches](docs/MOB05_ACCESSIBLE_APPROACHES.md).
 
 A design or a plan says what is intended. Only the code and its tests say what is there.
 

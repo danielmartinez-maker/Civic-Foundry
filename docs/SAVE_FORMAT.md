@@ -1303,3 +1303,13 @@ Street and avenue names are derived from row and column; all occupied cells and 
 
 The on-demand terminal boarding-capacity sample is derived from saved stops, queues and
 vehicles. Samples and their button state are not serialized; no migration is needed.
+
+## Metro station interior access
+
+Each metro stop in format 2 may carry `transit.network.stops[].interiorAccess` with
+`stairsOnly`, `liftOperating` or `liftOffline`. The optional field is omitted when
+unassessed, which preserves prior route behavior. Unknown values and actual access
+profiles on surface stops are rejected. No new city migration or version is required.
+The saved stop owns the profile; queues, vehicles and fare entries keep their existing
+shape and hydrate without rerouting trips already admitted. Keep a copy before opening
+an assessed city in an older build: it ignores the profile and will omit it when saving.

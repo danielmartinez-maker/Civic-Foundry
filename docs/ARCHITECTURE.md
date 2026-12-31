@@ -277,6 +277,15 @@ The freight fleet owns the citywide receiving rule. A journaled city edit change
 
 The game crate derives east–west street names and north–south avenue names from the existing road grid. Search groups contiguous runs and targets a real midpoint or intersection. The Inspector uses the same naming function, including at transit stops on roads. No directory is stored or rebuilt during city ticks.
 
+### Metro station interior access
+
+Transit owns each metro stop's optional access condition. City edits validate the
+station, enforce a fixed transition and charge capital work through Treasury before
+changing that condition. The same graph used by new weekday travel demand and the
+Inspector puts interior access on Board and Alight edges, separate from steep
+street-to-stop edges. Ride edges and already admitted queues and onboard itineraries
+are unchanged. There is no new tick phase. See [Station interior access](MOB09_STATION_INTERIOR.md).
+
 ### Terminal boarding capacity
 
 The stop Inspector asks the Rust transit owner for a read-only snapshot of open doors,

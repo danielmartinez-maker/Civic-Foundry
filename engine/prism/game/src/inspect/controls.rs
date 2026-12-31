@@ -607,7 +607,7 @@ pub fn stop_journey(city: &City, cell: usize) -> String {
     } else {
         let first = option("", "Choose a destination", false);
         format!(
-            r#"<label class="field-row">Destination<select data-testid="stop-journey-destination">{first}{options}</select></label><label class="field-row">Low-gradient stop approaches only<input type="checkbox"></label><button type="submit" class="action-btn" disabled="">Estimate journey</button><div role="status" aria-atomic="true" data-testid="stop-journey-result"></div>"#
+            r#"<label class="field-row">Destination<select data-testid="stop-journey-destination">{first}{options}</select></label><label class="field-row">Avoid known step-free barriers<input type="checkbox"></label><button type="submit" class="action-btn" disabled="">Estimate journey</button><div role="status" aria-atomic="true" data-testid="stop-journey-result"></div>"#
         )
     };
     format!(

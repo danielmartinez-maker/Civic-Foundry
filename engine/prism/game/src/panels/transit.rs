@@ -261,8 +261,13 @@ pub fn transfers(city: &City, stop: StopNumber) -> Vec<String> {
         } else {
             ""
         };
+        let interior = if transfer.interior_blocks_step_free {
+            "; a station platform has no operating lift"
+        } else {
+            ""
+        };
         let (from, to) = (line(transfer.from), line(transfer.to));
-        format!("{from} to {to}: {way}{note}.")
+        format!("{from} to {to}: {way}{note}{interior}.")
     });
     let mut lines: Vec<_> = shown.collect();
     if transfers.len() > TRANSFERS_SHOWN {

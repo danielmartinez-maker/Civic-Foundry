@@ -15,7 +15,9 @@ mod vehicles;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use prism_domain::js_math::{MAX_SAFE_INTEGER, round};
-use prism_domain::transit::{Direction, LineLedger, LineSchedule, StopKind, TransitMode};
+use prism_domain::transit::{
+    Direction, InteriorAccess, LineLedger, LineSchedule, StopKind, TransitMode,
+};
 use prism_world::drainage::Grid;
 use prism_world::js_math::clamp;
 
@@ -45,6 +47,18 @@ pub struct InvalidTransit;
 pub struct Stop {
     pub kind: StopKind,
     pub cell: usize,
+    pub interior_access: Option<InteriorAccess>,
+}
+
+impl Stop {
+    /// Interior barriers are distinct from steep street approaches. Unassessed stops
+    /// keep legacy routing; that does not certify their access.
+    pub(crate) fn interior_blocks_step_free(self) -> bool {
+        matches!(
+            self.interior_access,
+            Some(InteriorAccess::StairsOnly | InteriorAccess::LiftOffline)
+        )
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -162,9 +176,24 @@ impl Transit {
     }
 
     pub(crate) fn add_stop(&mut self, kind: StopKind, cell: usize) {
-        self.stops
-            .insert(StopNumber::new(self.next_stop), Stop { kind, cell });
+        self.stops.insert(
+            StopNumber::new(self.next_stop),
+            Stop {
+                kind,
+                cell,
+                interior_access: None,
+            },
+        );
         self.next_stop += 1;
+        self.revision += 1;
+    }
+
+    /// Only called by the city edit after checking the station, transition and budget.
+    pub(crate) fn set_interior_access(&mut self, stop: StopNumber, access: InteriorAccess) {
+        self.stops
+            .get_mut(&stop)
+            .expect("station validated before changing its interior")
+            .interior_access = Some(access);
         self.revision += 1;
     }
 

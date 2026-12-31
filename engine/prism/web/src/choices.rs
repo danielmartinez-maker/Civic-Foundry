@@ -133,6 +133,10 @@ const DEEDS: [(&str, &str); 63] = [
     (r#"[data-action="append-transit-stop"]"#, "Added stop"),
     (r#"[data-action="remove-transit-stop"]"#, "Removed stop"),
     (r#"[data-action="dig-metro-tunnels"]"#, "Metro tunnels"),
+    (
+        r#"[data-testid="station-interior-action"]"#,
+        "Station interior access",
+    ),
     (r#"[data-action="delete-transit-line"]"#, "Deleted line"),
     (r#"[data-action="apply-transit-config"]"#, "Line settings"),
     (

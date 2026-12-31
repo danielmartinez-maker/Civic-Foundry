@@ -8,7 +8,7 @@ use prism_city::travel::journeys::Journey;
 
 use crate::numbers::{fixed, plain};
 
-const GENTLE_NOTE: &str = "Only street-to-stop slopes are checked. Other sidewalks and station interiors are not assessed.";
+const GENTLE_NOTE: &str = "Checks modeled street approaches and assessed station interiors. Unassessed interiors and other sidewalks are not certified step-free.";
 
 fn fare(journey: &Journey) -> String {
     let changes = journey.rides.len().saturating_sub(1);
@@ -38,8 +38,8 @@ fn rides(city: &City, journey: &Journey) -> Vec<String> {
     rides.collect()
 }
 
-/// What a journey between two stops would take now. `is_gentle` is for people who cannot
-/// use steep ways.
+/// What a journey between two stops would take now. `is_gentle` excludes modeled street
+/// slopes and known interior barriers.
 pub fn between_stops(city: &City, stops: [StopNumber; 2], is_gentle: bool) -> Vec<String> {
     let [from, to] = stops.map(|stop| city.transit().stops().get(&stop));
     let (Some(from), Some(to)) = (from, to) else {
@@ -54,7 +54,10 @@ pub fn between_stops(city: &City, stops: [StopNumber; 2], is_gentle: bool) -> Ve
         match city.journey_between_stops(stops, is_gentle) {
             Some(journey) => between_connected_stops(city, &journey),
             None if is_gentle => {
-                vec!["No route between these stops using only low-gradient approaches.".to_owned()]
+                vec![
+                    "No route between these stops without a modeled approach or interior barrier."
+                        .to_owned(),
+                ]
             }
             None => vec!["No route between these stops on the current network.".to_owned()],
         }
