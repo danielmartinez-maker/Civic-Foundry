@@ -71,6 +71,10 @@ pub struct Vehicle {
 }
 
 impl Vehicle {
+    /// Available weighted seats after accounting for riders already aboard.
+    pub(super) fn free_seats(&self) -> f64 {
+        (self.capacity as f64 - weight(&self.onboard)).max(0.0)
+    }
     /// The position of the stop it goes to, unless it is before the first.
     pub fn next_stop(&self) -> Option<usize> {
         match self.direction {
@@ -361,8 +365,8 @@ impl Transit {
     }
 
     /// Lets people board, and returns how many.
-    fn board(&mut self, vehicle: &mut Vehicle, platform: Platform, room: f64) -> f64 {
-        let room = f64::min(room, vehicle.capacity as f64 - weight(&vehicle.onboard));
+    pub(super) fn board(&mut self, vehicle: &mut Vehicle, platform: Platform, room: f64) -> f64 {
+        let room = f64::min(room, vehicle.free_seats());
         let boarded = self.queues.board(platform, room);
         let total = weight(&boarded);
         let line = self.lines.get_mut(&vehicle.line).expect("it has a line");

@@ -565,7 +565,7 @@ pub fn stop_journey(city: &City, cell: usize) -> String {
         )
     };
     format!(
-        r#"<form aria-label="Transit journey estimate"><h4>Plan a transit journey</h4>{form}<button type="button" class="action-btn ghost">Check intermodal transfers</button><div role="status" data-testid="intermodal-transfer-result"></div></form>"#
+        r#"<form aria-label="Transit journey estimate"><h4>Plan a transit journey</h4>{form}<button type="button" class="action-btn ghost">Check intermodal transfers</button><div role="status" data-testid="intermodal-transfer-result"></div><button type="button" class="action-btn ghost" data-action="sample-terminal-capacity" data-testid="terminal-capacity-button">Check boarding capacity</button><div role="status" aria-atomic="true" data-testid="terminal-capacity-result"></div></form>"#
     )
 }
 

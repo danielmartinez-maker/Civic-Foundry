@@ -260,3 +260,11 @@ Planned times decide which streets people take. Whether and how they travel depe
 ### Freight receiving windows (LOG-03)
 
 The freight fleet owns the citywide receiving rule. A journaled city edit changes it; orders, stocks, settlement and the loading bays keep their existing owners. At a firm's door a closed window makes the truck spend one tick waiting, without allocating a bay, booking income, delivering inventory, or acquiring another truck. On reopening, normal bay competition and settlement resume. Earlier road legs and export gateways are unaffected. Closing a road or a firm continues through the normal cancellation/return path. Waiting runs on the city's integer tick and uses a constant-time phase check; it does not advance a second clock.
+
+### Terminal boarding capacity
+
+The stop Inspector asks the Rust transit owner for a read-only snapshot of open doors,
+directional queues and the per-stop boarding budget. It uses the same vehicle order,
+free-seat calculation and stop definitions as boarding. Previewing a stop cannot split
+a rider cohort, pay a fare, advance a vehicle or reserve capacity. See
+[Terminal boarding capacity](MOB08_TERMINAL_CAPACITY.md).

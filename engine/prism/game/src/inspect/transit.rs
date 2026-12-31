@@ -223,7 +223,10 @@ pub fn stop(city: &City, number: StopNumber, stop: Stop) -> Inspection {
     let vehicles = transit.vehicles().iter();
     let vehicles = vehicles.map(|(&number, vehicle)| (number, vehicle));
     let vehicles: Vec<_> = vehicles
-        .filter(|(_, it)| transit.lines()[&it.line].stops.get(it.stop) == Some(&number))
+        .filter(|(_, it)| {
+            matches!(it.duty, Duty::Stopped { .. })
+                && transit.lines()[&it.line].stops.get(it.stop) == Some(&number)
+        })
         .collect();
     let onboard = vehicles.iter().fold(0.0, |sum, (_, it)| sum + onboard(it));
     let seats: u64 = vehicles.iter().map(|(_, it)| it.capacity).sum();
@@ -378,4 +381,70 @@ pub fn vehicle(city: &City, number: VehicleNumber) -> Option<Inspection> {
             ),
         ],
     })
+}
+
+/// On-demand inspection; reading it never consumes a boarding slot.
+pub fn terminal_capacity(city: &City, stop: StopNumber) -> Vec<String> {
+    let Some(sample) = city.transit().boarding_capacity(stop) else {
+        return Vec::new();
+    };
+    let (mut waiting, mut can, mut no_vehicle, mut seats, mut platform) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    for lane in sample.lanes.values() {
+        waiting += lane.waiting;
+        can += lane.can_board;
+        no_vehicle += lane.no_vehicle();
+        seats += lane.seat_limited();
+        platform += lane.platform_limited();
+    }
+    let n = |value| fixed(value, 1);
+    let mut rows = vec![
+        format!(
+            "Boarding snapshot at tick {}. Only doors already open are counted; no new arrivals or transfers are assumed.",
+            city.tick
+        ),
+        format!(
+            "{} of {} waiting passengers can board. Shared stop limit: {} per tick.",
+            n(can),
+            n(waiting),
+            n(sample.limit)
+        ),
+        format!(
+            "Held: {} without a matching open vehicle; {} short of matching seats; {} limited by shared platform throughput.",
+            n(no_vehicle),
+            n(seats),
+            n(platform)
+        ),
+    ];
+    if no_vehicle > 0.0 {
+        rows.push("Check that the affected line is running and a vehicle is boarding in the requested direction.".into());
+    }
+    if seats > 0.0 {
+        rows.push(
+            "Matching vehicles are here but lack seats. Check fleet capacity or headway.".into(),
+        );
+    }
+    if platform > 0.0 {
+        rows.push(format!(
+            "With these same vehicles, an unrestricted platform could board {} more passengers.",
+            n(platform)
+        ));
+    }
+    for ((line, direction), lane) in sample.lanes.iter().take(8) {
+        rows.push(format!(
+            "{} · {}: {} waiting, {} open vehicles, {} free seats, {} can board.",
+            city.transit().lines()[line].name,
+            direction_name(*direction),
+            n(lane.waiting),
+            lane.open_vehicles,
+            n(lane.free_seats),
+            n(lane.can_board)
+        ));
+    }
+    if sample.lanes.len() > 8 {
+        rows.push(format!(
+            "{} additional line-directions included in totals.",
+            sample.lanes.len() - 8
+        ));
+    }
+    rows
 }
