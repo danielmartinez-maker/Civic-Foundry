@@ -1,0 +1,94 @@
+# Entity Component System Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Each phase is one roadmap claim.
+
+**Goal:** Give Civic Foundry an ECS that makes changes and copies cheap, new systems easy, and several cores usable, without changing the game.
+
+**Architecture:** `engine/prism/city/src/ecs/` has typed tables of columns in shared blocks, with changes, maintained lists, declared access and workers. Kinds of entities move into it one at a time, and their old stores go away in the same phase.
+
+**Tech Stack:** Rust as pinned, no new dependency.
+
+**Spec:** [Design](../specs/2026-12-31-entity-component-system-design.md)
+
+## Global Constraints
+
+- No `unsafe` in `domain`, `world`, `city` or `game`. No new dependency.
+- Same save, edits and ticks give the same save, with any number of workers.
+- `futures.txt` and the save format do not change in any phase.
+- One owner for each piece of state. No kind is in two stores.
+- Each phase plays 10,000 people no slower than before.
+
+## Review Focus
+
+1. A copy of a city is changed: the original must stay as it was, block for block (KRN-10).
+2. An entity is removed and its slot used again before a maintained list looks: the list must drop the old one and have the new one (KRN-10).
+3. A city is loaded in the middle of a month: maintained lists must equal those of the city that was not saved (KRN-12).
+4. A worker panics: the tick must fail as an error does today, and not wait forever (KRN-15).
+5. A browser without shared memory: everything must run on one worker with the same result (KRN-15).
+
+## Phase 1 — KRN-10: The core, and a city to measure
+
+### Task 1: Columns in shared blocks
+
+**Files:** Create `city/src/ecs/mod.rs`, `city/src/ecs/column.rs`. Modify `city/src/lib.rs`.
+
+**Interfaces:** Produces
+`Column<T: Clone>` with `len()`, `get(usize) -> Option<&T>`, `push(T)`, `set(usize, T)`, `edit(usize) -> &mut T`, `iter()`, `blocks() -> impl Iterator<Item = &[T]>`, `shared_blocks(&self, other: &Self) -> usize`, and `const BLOCK: usize = 256`.
+
+- [ ] Tests: `a_change_copies_one_block` (1,000 entries, clone, `edit(300)`: 3 of 4 blocks still shared, the original unchanged), `it_is_like_a_list` (random pushes and edits against a `Vec`), `reading_copies_nothing`.
+- [ ] Run `cargo test -p prism-city ecs::column`; they fail as there is no such type.
+- [ ] Implement with `Vec<Arc<Vec<T>>>` and `Arc::make_mut`.
+- [ ] Run again; they pass. Commit.
+
+### Task 2: What changed
+
+**Files:** Create `city/src/ecs/changes.rs`. Modify `column.rs`.
+
+**Interfaces:** Produces `Changes` with `note(usize)`, `now() -> Mark`, `since(Mark) -> Since<'_>`. `Since` is `Everything` or `These(..)`, sorted and each entry once. A `Mark` that is older than what is remembered gets `Everything`. `Column::changes()`.
+
+- [ ] Tests: `each_reader_sees_every_change_once`, `who_waited_too_long_looks_at_everything`, `edits_and_pushes_are_noted`.
+- [ ] Fail, implement as a list of entries with a limit of a quarter of the column, pass, commit.
+
+### Task 3: Tables
+
+**Files:** Create `city/src/ecs/table.rs`. Modify `kernel/store.rs` only to share the giving out of identities.
+
+**Interfaces:** Produces `table! { pub struct Name of Kind { column: Type, .. } }`, with `insert(Row) -> Id<Kind>`, `remove(Id) -> Option<Row>`, `at(Id) -> Option<usize>`, `ids()`, `identity_state()`, `restore(..)`, and one `Column` field for each column.
+
+- [ ] Tests: `a_removed_entity_names_nothing`, `a_slot_used_again_is_another_entity`, `identities_survive_saving`, `columns_have_the_same_length`.
+- [ ] Fail, implement, pass, commit.
+
+### Task 4: Maintained lists
+
+**Files:** Create `city/src/ecs/kept.rs`.
+
+**Interfaces:** Produces `trait Keep<S> { fn renew(&mut self, source: &S, since: Since); }`, `Kept<V>` with `get(&mut self, source) -> &V`, and `Groups<G: Ord>`: which entities are in each group, in order.
+
+- [ ] Tests: `kept_groups_equal_new_ones` (3,000 random inserts, removals and moves, compared after each 10), `a_reused_slot_moves_to_its_new_group`, `nothing_is_done_if_nothing_changed` (counts visits).
+- [ ] Fail, implement, pass, commit.
+
+### Task 5: A city of up to 400,000 people
+
+**Files:** Modify `game/examples/pace.rs`, `game/examples/grid/mod.rs`. Docs `PERFORMANCE_BENCHMARKS.md`.
+
+**Interfaces:** `cargo run --release -p prism-game --example pace -- grow <people> <file>` writes a save.
+
+- [ ] Grow a city to 400,000 people, or as far as memory allows, and record size of the save, memory, tick, copy, and the slowest systems.
+- [ ] If it cannot be done, write down what stopped it and at how many people. Commit.
+
+**Acceptance:** all tests above, futures unchanged, numbers for the largest city in the docs.
+
+## Later phases
+
+Each gets its tasks in this document when it is claimed, from what the phase before found out.
+
+| Phase | What moves | Done when |
+| --- | --- | --- |
+| 2, KRN-11 | Records that cost most to copy: calls and crews, land market, traffic outcomes, treasury | A copy with 40,000 people takes under 10 ms |
+| 3, KRN-12 | Households, and people as entities of their own, with lists by building, band and employer | A change of one household updates its groups only; the old `Index` is gone |
+| 4, KRN-13 | Buildings and firms | One table each; order of firms kept by a list |
+| 5, KRN-14 | Vehicles, trips, trucks and calls | A copy with 40,000 people takes under 3 ms |
+| 6, KRN-15 | Workers: blocks of a system, then systems side by side | Same saves with 1, 2, 4 and 8 workers, and in the browser; ends of months faster with 4 |
+| 7, KRN-16 | One declaration for a system: time, access, saving, what must hold. Guide and skill for new systems | An existing system is declared in one file, and the skill says how |
+
+**Stop and ask the owner if** a phase would change futures or saves, or make 10,000 people slower.

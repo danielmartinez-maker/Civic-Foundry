@@ -85,3 +85,8 @@ building. This is Phase 1 of the kernel/simulation overhaul
 - What belongs to a building ends with it: `City::settle_buildings` tells the
   insurers, the inspectors and the crews that repair, and `close_firm` the
   households and the economy. So nothing has to look up a stale `BuildingId`.
+
+## Amendment of 2026-12-31: there will be an ECS (KRN-10)
+
+- [ADR 0010](0010-entity-component-system.md) replaces "deliberately not a general ECS". Identities and
+  their generations stay as decided here.
