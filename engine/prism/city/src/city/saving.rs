@@ -25,6 +25,7 @@ use prism_world::terrain::Terrain;
 use prism_world::world::World;
 
 use super::{City, Settlement};
+use crate::features::Feature;
 use crate::lots::lot_id;
 use crate::roads::RoadKind;
 
@@ -237,21 +238,21 @@ impl City {
             specialties: self.specialties.saved(),
             appeals: self.appeals.saved(),
             leaving: self.leaving.saved(self.tick),
-            counselors: self.counselors.saved(),
-            hearings: self.hearings.saved(),
+            counselors: self.features.counselors.saved(),
+            hearings: self.features.hearings.saved(),
             research: self.research.saved(),
             culture: self.culture.saved(),
             utility_board: self.utility_board.saved(),
             opening_hours: self.opening_hours,
             reserve_fund: self.reserve_fund.saved(),
             soil: self.soil.saved(self.world.terrain().grid),
-            street_trees: self.street_trees.saved(),
+            street_trees: self.features.street_trees.saved(),
             promise: self.promise,
-            family_doctors: self.family_doctors.saved(),
-            community: self.community.saved(),
-            step_free: self.step_free.saved(),
-            groundwater: self.groundwater.saved(),
-            deadlines: self.deadlines.saved(),
+            family_doctors: self.features.family_doctors.saved(),
+            community: self.features.community.saved(),
+            step_free: self.features.step_free.saved(),
+            groundwater: self.features.groundwater.saved(),
+            deadlines: self.features.deadlines.saved(),
             family_allowance: self.family_allowance.saved(),
             advertising: self.advertising.saved(),
             nearness: self.nearness.saved(),

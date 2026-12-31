@@ -11,6 +11,7 @@ A slice is one reviewable step of the roadmap in `docs/MASTER_SPEC_AND_ROADMAP.m
 
 - Read the owning system's section in `docs/ARCHITECTURE.md`. Name the **one** system that will own the new state.
 - Read the current save format from `SAVE_FORMAT` in `engine/prism/domain/src/compat/city_save.rs`. Keep it unless `docs/SAVE_FORMAT.md` ("When the save format may go up") requires a bump. Leave the game version alone.
+- Choose the shape of the system in `docs/NEW_SYSTEMS.md`: a feature, a kind of entity, a line in the tick, or no system at all.
 - `docs/PRISM_RUST.md` says which module holds which system.
 - Write down the invariant the slice must keep (for example "household members equal housed residents").
 
@@ -28,6 +29,8 @@ Run each new test and watch it fail for the reason you expect.
 ## 2. Simulation (GREEN)
 
 - Implement it in the module of `engine/prism/city` that owns the state. If it happens over time, add it to `City::SYSTEMS` in `city/src/city/tick.rs`. If a player does it, add it to `edits!` in `city/src/city/edits.rs`.
+- A choice with a monthly bill is a feature: one file as `city/src/city/family_doctors.rs`, and the lines that `docs/NEW_SYSTEMS.md` lists. Loading, saving nothing at the default, the bill and the check of what must hold are then done.
+- State of many entities goes to `city/src/ecs/`, so that copies of a big city stay cheap. Long work in a tick is cut with `self.cores`.
 - An edit that can fail checks everything first, or works on a copy.
 - Sort before iterating a `HashMap`. Use the city's seeded random streams and `prism_domain::math`.
 

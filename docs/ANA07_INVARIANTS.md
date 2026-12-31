@@ -33,6 +33,7 @@ The last two are errors that the checks below found.
 | `SHIPMENTS`       | Each truck carries what was ordered                                                    |
 | `JOBS`, `WORKERS` | No firm has more workers than jobs, and nobody works at a firm that is gone            |
 | `RIDERS`          | No vehicle has more riders than places                                                 |
+| `FEATURES`        | Each feature is as its `can_be` allows                                                 |
 
 `Checker` asks this after each tick, and remembers what it needs to compare two of them: goods, and mistakes in the cash book. Some old saves have a cash book that never added up, so only new mistakes count.
 

@@ -199,7 +199,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Building code | `city/src/city/building_code.rs`, `city/src/reconstruction.rs`, `game/src/panels/earthquakes.rs` | None. Only this game has it; see [Building code](RSK03_BUILDING_CODE.md) |
 | Groups of neighbors | `city/src/community.rs`, `city/src/city/community.rs`, `domain/src/community.rs`, `game/src/panels/community.rs` | None. Only this game has it; see [Groups of neighbors](SOC06_COMMUNITY.md) |
 | School buses | `city/src/attendance.rs`, `city/src/coverage.rs`, `game/src/panels/attendance.rs` | None. Only this game has it; see [School buses](EDU06_SCHOOL_BUSES.md) |
-| Family doctors | `city/src/family_doctors.rs`, `city/src/city/family_doctors.rs`, `domain/src/family_doctors.rs`, `game/src/panels/family_doctors.rs` | None. Only this game has it; see [Family doctors](HLT01_FAMILY_DOCTORS.md) |
+| Family doctors | `city/src/city/family_doctors.rs`, `domain/src/family_doctors.rs`, `game/src/panels/family_doctors.rs` | None. Only this game has it; see [Family doctors](HLT01_FAMILY_DOCTORS.md) |
 | Promises before elections | `city/src/promises.rs`, `city/src/city/promises.rs`, `domain/src/promises.rs`, `game/src/panels/promises.rs` | None. Only this game has it; see [Promises before elections](POL08_PROMISES.md) |
 | Pipes, sewers and dirty ground | `city/src/lines.rs`, `city/src/soil.rs`, `domain/src/soil.rs`, `city/src/water.rs`, `city/src/sewage.rs` | None. Only this game has it; see [Pipes, sewers and dirty ground](UTL11_PIPES.md) |
 | Heating | `city/src/heating.rs`, `city/src/city/heating.rs`, `domain/src/heating.rs`, `game/src/inspect/heating.rs` | None. Only this game has it; see [Heating](UTL11_HEATING.md) |

@@ -137,8 +137,8 @@ impl City {
         }
         let (place, kind) = (&award.place, award.definition);
         let procedure = Procedure {
-            has_hearing: self.hearings.are_held(),
-            has_deadline: self.deadlines.are_set(),
+            has_hearing: self.features.hearings.are_held(),
+            has_deadline: self.features.deadlines.are_set(),
             is_dense: self.plots.lot_at(award.cell).is_some_and(|it| it.is_dense),
         };
         let known = property.permits.filed();
@@ -146,10 +146,10 @@ impl City {
         let stage = permits.stage(place, kind, tick, &self.policy, procedure);
         if property.permits.filed() > known {
             if procedure.has_hearing {
-                self.hearings.charge();
+                self.features.hearings.charge();
             }
             if procedure.has_deadline {
-                self.deadlines.charge();
+                self.features.deadlines.charge();
             }
         }
         if stage != Stage::Financing {

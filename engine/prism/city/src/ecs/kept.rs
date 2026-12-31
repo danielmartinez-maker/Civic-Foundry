@@ -162,8 +162,43 @@ mod tests {
 
     use prism_world::random::SeededRandom;
 
-    use super::super::table::tests::{Animals, animal};
+    use super::super::Column;
     use super::*;
+    use crate::kernel::{Id, Store};
+
+    #[derive(Clone, Debug, PartialEq)]
+    struct Animal;
+
+    /// A kind of entity: identities, what changed about them, and columns.
+    #[derive(Clone, Debug, Default)]
+    struct Animals {
+        identities: Store<Animal, ()>,
+        lives: Changes,
+        place: Column<Option<u32>>,
+        name: Column<String>,
+    }
+
+    impl Animals {
+        fn insert(&mut self, name: &str, place: Option<u32>) -> Id<Animal> {
+            let id = self.identities.insert(());
+            let entry = id.index() as usize;
+            self.place.put(entry, place);
+            self.name.put(entry, name.to_owned());
+            self.lives.note(entry, self.identities.slots());
+            id
+        }
+
+        fn remove(&mut self, id: Id<Animal>) {
+            if self.identities.remove(id).is_some() {
+                let entry = id.index() as usize;
+                self.lives.note(entry, self.identities.slots());
+            }
+        }
+
+        fn there(&self) -> Vec<Id<Animal>> {
+            self.identities.iter().map(|it| it.0).collect()
+        }
+    }
 
     thread_local! {
         static VISITS: Cell<usize> = const { Cell::new(0) };
@@ -175,16 +210,16 @@ mod tests {
 
     impl Keep<Animals> for ByPlace {
         fn changes(animals: &Animals) -> Vec<&Changes> {
-            vec![animals.lives(), animals.place.changes()]
+            vec![&animals.lives, animals.place.changes()]
         }
 
         fn entries(animals: &Animals) -> usize {
-            animals.slots()
+            animals.identities.slots()
         }
 
         fn renew(&mut self, animals: &Animals, entry: usize) {
             VISITS.set(VISITS.get() + 1);
-            let is_there = animals.id_at(entry).is_some();
+            let is_there = animals.identities.id_at(entry).is_some();
             let place = animals.place[entry].filter(|_| is_there);
             self.0.put(entry, place);
         }
@@ -201,15 +236,14 @@ mod tests {
         let (mut animals, mut kept) = (Animals::default(), Kept::<ByPlace>::default());
         let mut copy = (animals.clone(), kept.clone());
         for step in 0..3_000 {
-            let there: Vec<_> = animals.entries().collect();
+            let there = animals.there();
             let place = Some(below(12) as u32).filter(|it| *it < 10);
             match below(5) {
-                0 | 1 => drop(animals.insert(animal("x", place))),
-                2 if !there.is_empty() => {
-                    drop(animals.remove(there[below(there.len())].1));
-                }
+                0 | 1 => drop(animals.insert("x", place)),
+                2 if !there.is_empty() => animals.remove(there[below(there.len())]),
                 _ if !there.is_empty() => {
-                    *animals.place.edit(there[below(there.len())].0) = place;
+                    let entry = there[below(there.len())].index() as usize;
+                    *animals.place.edit(entry) = place;
                 }
                 _ => {}
             }
@@ -221,7 +255,7 @@ mod tests {
                 copy = (animals.clone(), kept.clone());
             }
         }
-        assert!(animals.slots() > 500);
+        assert!(animals.identities.slots() > 500);
         // The copy from before does not know what happened since then.
         let (animals, mut kept) = copy;
         assert_eq!(
@@ -233,11 +267,11 @@ mod tests {
     #[test]
     fn a_reused_slot_moves_to_its_new_group() {
         let (mut animals, mut kept) = (Animals::default(), Kept::<ByPlace>::default());
-        let cat = animals.insert(animal("cat", Some(1)));
-        let dog = animals.insert(animal("dog", Some(1)));
+        let cat = animals.insert("cat", Some(1));
+        let dog = animals.insert("dog", Some(1));
         assert_eq!(members(&mut kept, &animals, 1), [0, 1]);
         animals.remove(cat);
-        animals.insert(animal("owl", Some(2)));
+        animals.insert("owl", Some(2));
         assert_eq!(members(&mut kept, &animals, 1), [1]);
         assert_eq!(members(&mut kept, &animals, 2), [0]);
         animals.remove(dog);
@@ -248,7 +282,7 @@ mod tests {
     fn it_looks_only_at_what_changed() {
         let (mut animals, mut kept) = (Animals::default(), Kept::<ByPlace>::default());
         for place in 0..1_000 {
-            animals.insert(animal("x", Some(place % 7)));
+            animals.insert("x", Some(place % 7));
         }
         let visits = |kept: &mut Kept<ByPlace>, animals: &Animals| {
             let before = VISITS.get();

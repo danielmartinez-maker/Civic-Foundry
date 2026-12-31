@@ -43,7 +43,7 @@ pub mod emergencies;
 pub mod emission_tax;
 pub mod evictions;
 pub mod family_allowance;
-pub mod family_doctors;
+pub mod features;
 pub mod festivals;
 pub mod field_services;
 pub mod flood_insurance;
@@ -167,3 +167,5 @@ pub mod wear;
 pub mod weather;
 pub mod zones;
 pub mod zoning_rules;
+
+pub use city::family_doctors;

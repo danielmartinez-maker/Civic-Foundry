@@ -143,12 +143,14 @@
 
 **What became different:** systems do not run side by side. A tick is a list in which each system reads what those above it wrote, and most of the time goes to a few systems that are long by themselves. So the work inside of these is cut instead. Ways by car stay one after another, because each choice changes the next one.
 
-## Later phases
+## Phase 7 — KRN-16: A system in one place
 
-Each gets its tasks in this document when it is claimed, from what the phase before found out.
+- [x] `Feature`: what saves have of a small system, what must hold, what it reads of the city and what a month does are declared together. `features!` lists all of them, and loads, bills and checks them.
+- [x] Eight systems are features: counselors, hearings, trees along streets, family doctors, groups of neighbors, ramps and lifts, deep wells and deadlines. The city pays them in the order of before, and the bill is added up in the same way.
+- [x] Family doctors are all in one file, as the example.
+- [x] What must hold of a feature is the same rule for saves and for cities that tests play.
+- [x] [How to add a system](../../NEW_SYSTEMS.md), and the skill says when to read it.
 
-| Phase | What moves | Done when |
-| --- | --- | --- |
-| 7, KRN-16 | One declaration for a system: time, access, saving, what must hold. Guide and skill for new systems | An existing system is declared in one file, and the skill says how |
+**What became different:** the time of a feature is always the end of a month, and its order in the tick is that of the list. Large systems have no common declaration: each has a shape of its own, and `City::SYSTEMS` already has their time and order in one place. `table!` is gone, as no kind of entity needed it. Identities (`Store`) and columns do the same without a macro.
 
 **Stop and ask the owner if** a phase would change futures or saves, or make 10,000 people slower.

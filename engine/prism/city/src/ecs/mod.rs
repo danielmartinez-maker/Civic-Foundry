@@ -1,7 +1,6 @@
 //! The entity component system (KRN-10, ADR 0010).
 //!
-//! A kind of entity has a table: identities, as in `kernel`, and a column for each thing that is
-//! known about them. Copies of a city share columns, block by block, until one of them changes.
+//! A kind of entity has identities, as in `kernel`, and columns with what is known about them. Copies of a city share columns, block by block, until one of them changes.
 //! Columns write down what changed, and lists that are kept up to date read only that.
 //!
 //! Everything is in the order of slots. What has to be in another order is a kept list. Kinds whose
@@ -16,7 +15,6 @@ pub mod kept;
 pub mod lookup;
 pub mod numbered;
 pub mod shared;
-pub mod table;
 pub mod workers;
 
 pub use changes::{Changes, Mark};

@@ -42,6 +42,7 @@ pub const GOODS: &str = "goods only appear and vanish at work";
 pub const SHIPMENTS: &str = "each truck carries what was ordered";
 pub const JOBS: &str = "firms have no more workers than jobs";
 pub const WORKERS: &str = "people work at firms that are open";
+pub const FEATURES: &str = "features are as they can be";
 pub const RIDERS: &str = "vehicles have no more riders than places";
 
 /// Checks a city again and again. It remembers what it needs to compare two ticks.
@@ -101,6 +102,10 @@ pub fn violations(city: &City) -> Vec<Violation> {
     money(city, &mut must);
     firms(city, &mut must);
     riders(city, &mut must);
+    let impossible = city.impossible_feature();
+    must(FEATURES, impossible.is_none(), &|| {
+        impossible.unwrap_or_default().into()
+    });
     found
 }
 
