@@ -70,6 +70,7 @@ pub mod reputation;
 pub mod rescue;
 pub mod reserve_fund;
 pub mod reversals;
+pub mod road_appropriation;
 pub mod room_tax;
 pub mod rows;
 pub mod seasons;
