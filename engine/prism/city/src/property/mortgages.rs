@@ -664,3 +664,5 @@ fn load_mortgage(saved: &SavedMortgage, grid: &Grid) -> Option<Mortgage> {
         && loan.payment >= month_of_interest(loan.principal, loan.rate);
     is_valid.then_some(loan)
 }
+
+pub mod collateral;

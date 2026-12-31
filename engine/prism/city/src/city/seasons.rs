@@ -7,6 +7,20 @@ use crate::hotels::Interest;
 use crate::seasons::{MARKET_PRICE, appeal, season_at};
 
 impl City {
+    pub(super) fn do_set_seasonal_pricing(&mut self, enabled: bool) {
+        self.hotels.set_seasonal_pricing(enabled);
+    }
+
+    /// Both the per-season arrival forecast and the current booking round use this factor.
+    pub(super) fn visitor_season_factor(&self, season: Season, market: bool) -> f64 {
+        let baseline = appeal(season, market) * self.sales() * (1.0 + self.nights().visitors);
+        if self.hotels.seasonal_pricing() {
+            baseline * crate::seasons::price_appeal(self.hotels.room_price(season))
+        } else {
+            baseline
+        }
+    }
+
     pub fn has_winter_market(&self) -> bool {
         self.winter_market
     }
@@ -20,7 +34,7 @@ impl City {
     /// season, with or without the market.
     pub fn visitors_in(&self, season: Season, has_market: bool) -> u32 {
         let interest = Interest {
-            season: appeal(season, has_market) * self.sales() * (1.0 + self.nights().visitors),
+            season: self.visitor_season_factor(season, has_market),
             ..self.interest()
         };
         interest.visitors()
@@ -46,6 +60,43 @@ mod tests {
         for _ in 0..ticks {
             city.step().unwrap();
         }
+    }
+
+    #[test]
+    fn seasonal_quotes_change_real_bookings_not_the_tax_rate() {
+        use crate::hotels::{HotelKind, USUAL_TAX};
+        let mut city = City::living().ok().unwrap();
+        let save = |c: &City| serde_json::to_vec(&c.saved()).unwrap();
+        let baseline = save(&city);
+        let counts = |c: &City| SEASONS.map(|s| c.visitors_in(s, false));
+        let flat = counts(&city);
+        city.set_seasonal_pricing(true);
+        assert_eq!(
+            SEASONS.map(|s| city.hotels().room_price(s)),
+            [80, 100, 120, 100]
+        );
+        let priced = counts(&city);
+        assert!(
+            priced[0] > flat[0] && priced[2] < flat[2],
+            "{priced:?} / {flat:?}"
+        );
+        assert_eq!([flat[1], flat[3]], [priced[1], priced[3]]);
+        assert_eq!(city.interest().visitors(), priced[0]);
+        assert_eq!(city.forecast_room_tax(USUAL_TAX).revenue, 0.0);
+        let mut loaded = City::load(&save(&city)).unwrap();
+        assert!(loaded.hotels().seasonal_pricing());
+        assert_eq!(counts(&loaded), priced);
+        loaded.set_seasonal_pricing(false);
+        assert_eq!(save(&loaded), baseline);
+        // Actual turnover only taxes occupied beds; the larger private price never enters public cash.
+        let cell = 0;
+        city.hotels.add(HotelKind::GrandHotel, cell);
+        let came = city.hotels.turn_over(cell, priced[0]).came;
+        assert_eq!(came, priced[0].min(120));
+        assert_eq!(city.hotels.settle(), 0.0);
+        city.hotels.turn_over(cell, 0);
+        assert_eq!(city.hotels.settle(), f64::from(came * USUAL_TAX));
+        assert_eq!(city.hotels.settle(), 0.0);
     }
 
     #[test]

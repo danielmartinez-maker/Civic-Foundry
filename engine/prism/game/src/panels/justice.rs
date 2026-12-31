@@ -4,6 +4,42 @@ use prism_city::city::City;
 use prism_city::justice::{FINDS_WORK, MADE_WORSE, PRISON_COST, Sentence, TRAINING_COST};
 
 use super::rows::{Row, money, number, percent, rows_html};
+use prism_city::justice::{BENCH_COST, Bench};
+
+pub fn bench_choice(city: &City) -> &'static str {
+    match city.justice().bench() {
+        Bench::Direct => "direct",
+        Bench::One => "one",
+        Bench::Two => "two",
+    }
+}
+pub fn parse_bench(key: &str) -> Option<Bench> {
+    match key {
+        "direct" => Some(Bench::Direct),
+        "one" => Some(Bench::One),
+        "two" => Some(Bench::Two),
+        _ => None,
+    }
+}
+pub fn court_status(city: &City) -> String {
+    let j = city.justice();
+    if j.judges() == 0 {
+        return "Direct sentencing. No court payroll or waiting cases.".into();
+    }
+    let [prison, training] = j
+        .queue()
+        .map(|n| number(f64::from(n) * prism_city::justice::CAUGHT));
+    let intake = if j.bench() == Bench::Direct {
+        "New cases go directly to sentencing. One judge stays until the docket clears."
+    } else {
+        "Warnings go home immediately. Each docket can hold 100 people; excess referrals receive a warning."
+    };
+    format!(
+        "{} hearings a month · {} monthly payroll. Awaiting prison hearings: {prison}; training hearings: {training}. {intake}",
+        j.hearing_capacity(),
+        money(f64::from(j.judges()) * BENCH_COST)
+    )
+}
 
 /// Each choice as the page has it.
 const CHOICES: [(&str, Sentence); 3] = [
@@ -26,7 +62,11 @@ pub fn of_choice(name: &str) -> Option<Sentence> {
 
 /// What happens to those who are caught from now on, and whether there are any.
 pub fn status(city: &City) -> String {
-    let rule = rule(city.justice().sentence());
+    let sentence = city.justice().sentence();
+    let mut rule = rule(sentence);
+    if city.justice().bench() != Bench::Direct && sentence != Sentence::Warning {
+        rule = format!("New referrals wait for a hearing before starting this sentence. {rule}");
+    }
     if city.has_police() {
         rule
     } else {
@@ -93,6 +133,32 @@ pub fn html(city: &City) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn staffing_round_trips_and_charges_only_while_staffed() {
+        let mut city = City::starter().ok().unwrap();
+        let initial = serde_json::to_vec(&city.saved()).unwrap();
+        assert_eq!(bench_choice(&city), "direct");
+        assert_eq!(parse_bench("four"), None);
+        let _ = court_status(&city);
+        assert_eq!(serde_json::to_vec(&city.saved()).unwrap(), initial);
+        city.staff_court(parse_bench("two").unwrap());
+        assert_eq!(bench_choice(&city), "two");
+        assert!(court_status(&city).contains("8 hearings"));
+        let raw = serde_json::to_vec(&city.saved()).unwrap();
+        let mut loaded = City::load(&raw).unwrap();
+        for _ in 0..51 {
+            loaded.step().unwrap();
+            city.step().unwrap();
+        }
+        assert_eq!(
+            serde_json::to_vec(&loaded.saved()).unwrap(),
+            serde_json::to_vec(&city.saved()).unwrap()
+        );
+        let mut bad = serde_json::from_slice::<serde_json::Value>(&raw).unwrap();
+        bad["justice"]["court"]["waiting"] = serde_json::json!([201, 0]);
+        assert!(City::load(&serde_json::to_vec(&bad).unwrap()).is_err());
+    }
 
     #[test]
     fn players_read_what_each_sentence_means() {

@@ -104,7 +104,7 @@ const TOOL_WORDS: [(&str, &str); 41] = [
 ];
 
 /// The title, the panel, the part of it and other words.
-const PANELS: [(&str, &str, Option<&str>, &str); 90] = [
+const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
     ("City", "city", None, "overview"),
     (
         "Difficulty",
@@ -385,6 +385,12 @@ const PANELS: [(&str, &str, Option<&str>, &str); 90] = [
         "budget",
         Some("winter-market"),
         "visitors tourists summer hotels season",
+    ),
+    (
+        "Hotel room prices",
+        "budget",
+        Some("hotel-pricing"),
+        "visitors tourists winter summer hotels season room prices rates discount premium",
     ),
     (
         "Culture and traditions",
@@ -925,6 +931,31 @@ fn position(city: &City, cell: usize) -> String {
 
 /// What goes with all words that are typed. Each may be only the start of a word.
 pub fn search(city: &City, news: &News, typed: &str) -> Results {
+    use crate::street_directory::Pair;
+    match crate::street_directory::pair(
+        city.roads().cells(),
+        city.world.terrain().grid.width,
+        typed,
+    ) {
+        Pair::Found { title, cell } => {
+            return Results {
+                is_asked: true,
+                more: 0,
+                shown: vec![Found {
+                    kind: "Cross streets",
+                    title,
+                    target: Target::Go(Remedy::Place(cell)),
+                }],
+            };
+        }
+        Pair::Absent => {
+            return Results {
+                is_asked: true,
+                ..Results::default()
+            };
+        }
+        Pair::Fuzzy => {}
+    }
     let typed = words(typed);
     if typed.is_empty() {
         return Results::default();
@@ -952,7 +983,7 @@ pub fn search(city: &City, news: &News, typed: &str) -> Results {
         let target = Target::Tool(spec.id);
         offer("Tool", spec.label, tool_words(spec.label), target);
     }
-    for (title, panel, part, other) in PANELS {
+    for &(title, panel, part, other) in PANELS {
         let target = Target::Go(Remedy::Panel(panel, part));
         offer("Panel", title, other, target);
     }
@@ -1012,6 +1043,17 @@ pub fn search(city: &City, news: &News, typed: &str) -> Results {
         let title = format!("{} road {}", capitalized(road.name()), position(city, cell));
         let target = Target::Go(Remedy::Place(cell));
         offer("Street", &title, "street", target);
+    }
+    if crate::street_directory::requested(&typed) {
+        let grid = &city.world.terrain().grid;
+        crate::street_directory::visit(city.roads().cells(), grid.width, |kind, title, cell| {
+            let hints = if kind == "Cross streets" {
+                "cross streets crossing junction intersection directory at and"
+            } else {
+                "named street directory"
+            };
+            offer(kind, &title, hints, Target::Go(Remedy::Place(cell)));
+        });
     }
     for (cell, person) in city.named_people() {
         let title = format!(
@@ -1090,7 +1132,7 @@ mod tests {
             .iter()
             .map(|it| (it.label, Target::Tool(it.id)))
             .collect();
-        for (title, panel, part, _) in PANELS {
+        for &(title, panel, part, _) in PANELS {
             assert!(PAGE.contains(&format!(r#"data-dock="{panel}""#)), "{panel}");
             if let Some(part) = part {
                 let has = |end| PAGE.contains(&format!(" data-{part}{end}"));
@@ -1285,5 +1327,68 @@ mod tests {
             (empty.summary(), empty.html()),
             (String::new(), String::new())
         );
+    }
+}
+
+#[cfg(test)]
+mod street_directory_tests {
+    use super::*;
+
+    #[test]
+    fn actual_named_junction_is_searchable_inspectable_and_read_only() {
+        let city = City::living().ok().unwrap();
+        let news = News::default();
+        let before = serde_json::to_vec(&city.saved()).unwrap();
+        let cell = (0..city.roads().cells().len())
+            .find(|&at| city.junction(at).is_some())
+            .unwrap();
+        let width = city.world.terrain().grid.width;
+        let names = crate::street_directory::at(city.roads().cells(), width, cell).unwrap();
+        let spoken = names.caption();
+        let target = Target::Go(Remedy::Place(cell));
+        let results = search(&city, &news, &spoken);
+        assert!(
+            results
+                .shown
+                .iter()
+                .any(|it| it.kind == "Cross streets" && it.target == target),
+            "{spoken}"
+        );
+        let inspect = crate::inspect::cell(&city, cell);
+        assert!(inspect.lines.iter().any(|it| it.contains(&spoken)));
+        assert_eq!(before, serde_json::to_vec(&city.saved()).unwrap());
+        let loaded = City::load(&before).unwrap();
+        assert_eq!(results, search(&loaded, &news, &spoken));
+    }
+}
+
+#[cfg(test)]
+mod exact_crossing_tests {
+    use super::*;
+    #[test]
+    fn two_exact_names_reject_a_reversed_axis_match() {
+        let city = City::living().ok().unwrap();
+        let news = News::default();
+        let request = "Lower Willow Street & Ivy Avenue 4";
+        let found = search(&city, &news, request);
+        assert_eq!(
+            found.shown.len(),
+            1,
+            "two complete street names must never return the swapped street and avenue"
+        );
+        assert_eq!(found.more, 0);
+        let swapped = search(&city, &news, "Lower Willow Avenue & Ivy Street 4");
+        assert!(
+            swapped
+                .shown
+                .iter()
+                .all(|it| it.target != found.shown[0].target)
+        );
+        assert_eq!(
+            found,
+            search(&city, &news, "Ivy Avenue 4 at Lower Willow Street")
+        );
+        let missing = search(&city, &news, "Pine Street 900 & Grove Avenue 913");
+        assert!(missing.shown.is_empty() && missing.more == 0);
     }
 }
