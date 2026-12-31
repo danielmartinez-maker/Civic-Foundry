@@ -32,4 +32,11 @@ pub struct SavedHotels {
     /// How many percent of their rooms hotels rent out at most. Absent for all.
     #[serde(default, rename = "roomLimit", skip_serializing_if = "Option::is_none")]
     pub room_limit: Option<u32>,
+    /// Hotels adjust private room rates by season. Older saves use a fixed price.
+    #[serde(
+        default,
+        rename = "seasonalPricing",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub seasonal_pricing: bool,
 }

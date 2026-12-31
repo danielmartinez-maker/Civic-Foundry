@@ -21,4 +21,12 @@ Over a whole year, as many want to come as before there were seasons.
 
 **Saves.** The optional field [`winterMarket`](SAVE_FORMAT.md#winter-market).
 
-**Not there yet.** Prices of rooms that change by season, conventions, and what stadiums and festivals earn by season.
+## Hotel room prices
+
+In Budget, set **Hotel room prices** to **Winter discount, summer premium**. The fixed rate is $100 per guest per week. The seasonal policy quotes $80 in winter, $120 in summer and $100 during spring and autumn. These are private room prices before the separately chosen city tax. The city does not earn the room charge.
+
+The simulation uses one demand model for the four seasonal previews and the booking round. Before rounding whole guests, a 20% discount increases that season’s prospective arrivals by 20%, and a 20% premium reduces them by 20%. The existing seasonal pattern, winter market, demand from attractions, room tax, accessible hotels and available beds still apply. For example, a winter market raises the interest factor to 1.10; the winter discount multiplies that by 1.20. A stranded hotel still gets no arrivals. Previously admitted guests are not displaced when rates change. Taxes still accrue only on actual occupied beds and settle once, independently of the room charge.
+
+The hotel owner saves the policy as an optional boolean. Turning it off restores ordinary demand and the original save shape. There is no separate private hotel cash ledger or new city subsidy.
+
+**Not there yet.** Conventions, and what stadiums and festivals earn by season.

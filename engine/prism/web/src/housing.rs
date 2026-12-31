@@ -52,7 +52,31 @@ impl App {
         let html = family_allowance::html(&self.city);
         page::write_html("[data-families-effects]", &html);
         page::write("[data-evictions-status]", &evictions::status(&self.city));
+        self.show_mortgage_collateral();
         self.compare_housing();
+    }
+
+    /// The off option skips all loan and appraisal work.
+    pub fn show_mortgage_collateral(&self) {
+        use prism_city::property::mortgages::collateral::PriceCase;
+        use prism_game::panels::collateral;
+
+        let case = match page::value("[data-mortgage-case]").as_str() {
+            "current" => Some(PriceCase::Current),
+            "down10" => Some(PriceCase::DownTen),
+            "down20" => Some(PriceCase::DownTwenty),
+            _ => None,
+        };
+        let report = case.map_or_else(String::new, |case| {
+            collateral::html(
+                &self
+                    .city
+                    .property()
+                    .mortgages
+                    .collateral(self.city.market(), case),
+            )
+        });
+        page::write_html(r#"[data-testid="mortgage-stress-results"]"#, &report);
     }
 
     /// Changes how much rents may rise to what a field says.
