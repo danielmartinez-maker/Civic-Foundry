@@ -135,7 +135,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Flu | `Flu` in `city/src/flu.rs` | [Flu](HLT03_FLU.md), [early warning](HLT06_EARLY_WARNING.md) |
 | Long illness and medicines | `LongIllness` in `city/src/long_illness.rs` | [Long illness](HLT02_LONG_ILLNESS.md), [medicines](HLT04_MEDICINES.md) |
 | Family doctors, counselors | `FamilyDoctors`, `Counselors` | [Doctors](HLT01_FAMILY_DOCTORS.md), [counselors](HLT05_COUNSELORS.md) |
-| Prison, and work and training instead | `Justice` in `city/src/justice.rs` | [Justice](LAW05_JUSTICE.md) |
+| Criminal hearing benches, prison, and work and training instead | `Justice` in `city/src/justice.rs` | [Justice](LAW05_JUSTICE.md) |
 
 The landfill inspector and the close command share the assessment in `city/src/service_reports.rs`. Waste, trucks away from home and service references take precedence. Each other operating landfill with room, a truck and a round trip contributes its effective capacity once, even when several roads serve it. The sum must be positive and cover the closing site within the existing tolerance. The inspector reads the assessment on demand. No tick or save field changes.
 
@@ -271,3 +271,19 @@ Planned times decide which streets people take. Whether and how they travel depe
 ### Freight receiving windows (LOG-03)
 
 The freight fleet owns the citywide receiving rule. A journaled city edit changes it; orders, stocks, settlement and the loading bays keep their existing owners. At a firm's door a closed window makes the truck spend one tick waiting, without allocating a bay, booking income, delivering inventory, or acquiring another truck. On reopening, normal bay competition and settlement resume. Earlier road legs and export gateways are unaffected. Closing a road or a firm continues through the normal cancellation/return path. Waiting runs on the city's integer tick and uses a constant-time phase check; it does not advance a second clock.
+
+## Street directory
+
+The game crate derives east–west street names and north–south avenue names from the existing road grid. Search groups contiguous runs and targets a real midpoint or intersection. The Inspector uses the same naming function, including at transit stops on roads. No directory is stored or rebuilt during city ticks.
+
+### Terminal boarding capacity
+
+The stop Inspector asks the Rust transit owner for a read-only snapshot of open doors,
+directional queues and the per-stop boarding budget. It uses the same vehicle order,
+free-seat calculation and stop definitions as boarding. Previewing a stop cannot split
+a rider cohort, pay a fare, advance a vehicle or reserve capacity. See
+[Terminal boarding capacity](MOB08_TERMINAL_CAPACITY.md).
+
+### Residential mortgage collateral
+
+Housing can request an on-demand collateral report from `Property.mortgages` against the current residential `Market`. Each active loan uses its building's per-home appraisal, the same source as the building inspector. The optional 10% and 20% declines are scenarios, not changes to prices or underwriting. Round the base appraisal to cents, then round the stressed price to the nearest cent. Sum positive shortfalls for individual loans; never offset a borrower's shortfall with another borrower's equity. Missing or invalid appraisals contribute to outstanding and unpriced principal but never to a measured shortfall. The report uses fixed-size citywide and origination-band accumulators, without copying or sorting the loan book. No simulation tick, cash posting, save field, or migration depends on the report.

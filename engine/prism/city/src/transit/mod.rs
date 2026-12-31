@@ -3,6 +3,7 @@
 //!
 //! Numbers of lines and stops that are gone are never given again.
 
+mod capacity;
 mod fleet;
 pub mod modes;
 pub(crate) mod passengers;
@@ -23,6 +24,7 @@ use crate::coverage::Streets;
 use crate::economy::names::{LineNumber, Number, StopNumber, VehicleNumber};
 use crate::network::Network;
 
+pub use capacity::{BoardingCapacity, BoardingLane};
 pub use fleet::{Depot, Fleet, FleetReport, Unit, UnitState};
 pub use passengers::{Cohort, Leg, Platform, Queue, Queues};
 pub use vehicles::{Duty, Vehicle};

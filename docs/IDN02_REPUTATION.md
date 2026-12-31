@@ -16,4 +16,8 @@ People talk about where they live. A district with good schools, doctors, parks 
 
 **Who owns it.** `Reputations` in `engine/prism/city/src/reputation.rs` owns the names. What residents think stays with public opinion, and prices with the market for land and homes. See [the save format](SAVE_FORMAT.md#reputations).
 
-**Not there yet.** Districts with rules for architecture, names of streets or single places, and campaigns that improve a name. The numbers are first guesses.
+**Not there yet.** Districts with rules for architecture, player-given names for streets or single places, and campaigns that improve a name. The numbers are first guesses.
+
+## Street names
+
+The [street directory](UX04_SEARCH.md#street-directory) now gives built road stretches and corners stable grid names. Naming individual buildings, player-written renames, district architecture rules and reputation campaigns remain outside this slice.

@@ -48,6 +48,8 @@ Open **Economy** for an **Economy advisor** briefing above the detailed figures.
 
 In **Inspect**, select a vacant zoned parcel and open **Subdivision survey**. It compares two centerline cuts against the district’s lot area and current street frontage requirements. It shows the proposed cut and both lots without changing the city.
 
+At a transit stop, select **Check boarding capacity** to see whether waiting riders lack an open vehicle, seats in their direction, or platform throughput. [Reading the stop report](docs/MOB08_TERMINAL_CAPACITY.md).
+
 ### Closing an empty landfill
 
 Inspect the site and look for **Decommission empty landfill**. If the other landfills cannot take over, the inspector compares their combined usable capacity with what this site provides. Check for room, working trucks and a road route there and back. Use **Waste depot** under **Services** for replacement capacity. The legacy **Landfill** tool provides utility capacity only. A site with waste or outstanding service obligations must stay open.
@@ -406,3 +408,9 @@ The target `main` protection settings are documented in `docs/repository/MAIN_BR
 The [canonical product specification and delivery roadmap](docs/MASTER_SPEC_AND_ROADMAP.md) defines scope, work packages, dependencies, acceptance gates and the mandatory five-digit agent claim register. Use the [agent implementation prompt](docs/AGENT_IMPLEMENTATION_PROMPT.md) to select and deliver a bounded slice. Current runtime claims must be verified against source and fresh evidence; design targets are not implementation claims.
 
 **Freight receiving windows:** In **Economy**, choose when firms accept deliveries. A truck arriving outside the selected half of a 50-tick cycle holds its load and fleet slot; the firm only receives and pays for the shipment after it opens. Gateway exports keep moving.
+
+## Street directory
+
+Open **Search** (/) and type a street or two cross streets to locate actual roads. The [street directory](docs/UX04_SEARCH.md#street-directory) also appears in the Inspector.
+
+In City → Justice, hire criminal judges, follow the waiting lists for prison and training, or wind down hearings. [Court staffing](docs/LAW05_JUSTICE.md).

@@ -22,7 +22,14 @@ pub fn html(city: &City) -> String {
             name
         };
         let count = city.visitors_in(season, city.has_winter_market());
-        Row::new(name, visitors(count))
+        let arrival_text = visitors(count);
+        let detail = if city.hotels().seasonal_pricing() {
+            let price = money(f64::from(city.hotels().room_price(season)));
+            format!("{arrival_text}, {price} per guest per week")
+        } else {
+            arrival_text
+        };
+        Row::new(name, detail)
     });
     rows_html(&rows)
 }
@@ -70,6 +77,12 @@ mod tests {
         for part in ["Winter, now", "Spring", "Summer", "Autumn", " each week"] {
             assert!(text.contains(part), "{part} is not in {text}");
         }
+        city.set_seasonal_pricing(true);
+        let priced = html(&city);
+        assert!(priced.contains("$80 per guest per week"));
+        assert!(priced.contains("$120 per guest per week"));
+        city.set_seasonal_pricing(false);
+        assert_eq!(text, html(&city));
         let offer = market(&city);
         assert!(offer.contains("would cost $1,200 in each of the 3 months"));
         assert!(offer.ends_with("so nobody can stay."), "{offer}");
