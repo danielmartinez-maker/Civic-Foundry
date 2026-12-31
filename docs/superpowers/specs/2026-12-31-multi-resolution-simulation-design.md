@@ -48,7 +48,7 @@ With 410,000 people the first two took 194 s and 134 s for 100 ticks. One group 
 
 | Item | What it is here | Changes how cities develop |
 | --- | --- | --- |
-| SIM-06 | Work that is repeated for each group is kept; services find who is near without a table of every facility with every building; ways over long distances use a coarser network first | No for the first two, yes for the last |
+| SIM-06 | Work that is repeated for each group is kept; services find who is near without a table of every facility with every building; cars look for ways on all cores at once, and shops are chosen without looking at each | No for the first two, yes for the last, in cities with flows |
 | SIM-02 | Flows and packets for traffic, compared with cars in the same cities | Yes, in large cities |
 | SIM-01 | One owner of levels: which area has which and why, areas that players mark, and what must add up when an area changes level | Only where levels change |
 | SIM-05 | One way to match with limited room, for services, jobs and homes, with who found nothing and why | Yes |
