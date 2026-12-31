@@ -42,14 +42,11 @@ use crate::carbon::{Carbon, InvalidCarbon};
 use crate::casualties::{Casualties, InvalidCasualties};
 use crate::chronicle::{Chronicle, InvalidChronicle};
 use crate::college::{InvalidTraining, Training};
-use crate::community::{Community, InvalidCommunity};
 use crate::congestion::TrafficReport;
 use crate::cooling_centers::{CoolingCenters, InvalidCoolingCenters};
-use crate::counselors::{Counselors, InvalidCounselors};
 use crate::coverage::{Access, Classes, Enrollment, Streets, Work, access, schooling};
 use crate::credit_history::{CreditHistory, InvalidCreditHistory};
 use crate::culture::{Culture, InvalidCulture};
-use crate::deadlines::{Deadlines, InvalidDeadlines};
 use crate::definitions::{Definitions, ModError};
 use crate::demand::{DemandInput, demand};
 use crate::developers::{Developers, InvalidDevelopers};
@@ -64,7 +61,6 @@ use crate::emergencies::EmergencyKind;
 use crate::emission_tax::{EmissionTax, InvalidEmissionTax};
 use crate::evictions::{Evictions, InvalidEvictions};
 use crate::family_allowance::{FamilyAllowance, InvalidFamilyAllowance};
-use crate::family_doctors::{FamilyDoctors, InvalidFamilyDoctors};
 use crate::festivals::{Festivals, InvalidFestivals};
 use crate::field_services::{FieldServices, InvalidFieldServices, Places};
 use crate::flood_insurance::{FloodInsurance, InvalidFloodInsurance};
@@ -73,8 +69,6 @@ use crate::flu::{Flu, InvalidFlu};
 use crate::funerals::{Funerals, InvalidFunerals};
 use crate::goals::{Goals, InvalidGoals};
 use crate::grants::{Grants, InvalidGrants};
-use crate::groundwater::{Groundwater, InvalidGroundwater};
-use crate::hearings::{Hearings, InvalidHearings};
 use crate::heating::{HeatPass, Heating, InvalidHeating};
 use crate::heritage::{Heritage, HeritageAccess, InvalidHeritage};
 use crate::homes::{Address, Band, InvalidMarket, LivingQuality, Market, MinimumWage, Quote, Room};
@@ -145,9 +139,7 @@ use crate::signals::{Control, SignalTiming};
 use crate::soil::{InvalidSoil, Soil};
 use crate::specialties::{InvalidSpecialties, Specialties};
 use crate::stadium::{InvalidStadium, Stadium};
-use crate::step_free::{InvalidStepFree, StepFree};
 use crate::storms::{InvalidStormCrews, StormCrews};
-use crate::street_trees::{InvalidStreetTrees, StreetTrees};
 use crate::stress::Stress;
 use crate::subsidies::{InvalidSubsidies, Subsidies};
 use crate::taxes::{Comparison, InvalidRate, TaxRefusal, Taxes};
@@ -205,7 +197,8 @@ mod elections;
 mod emission_tax;
 mod evictions;
 mod family_allowance;
-mod family_doctors;
+pub mod family_doctors;
+mod features;
 mod festivals;
 mod flood_insurance;
 mod floods;
@@ -881,21 +874,9 @@ impl From<InvalidLeaving> for CityError {
     }
 }
 
-impl From<InvalidCounselors> for CityError {
-    fn from(_: InvalidCounselors) -> Self {
-        Self::Counselors
-    }
-}
-
 impl From<InvalidChronicle> for CityError {
     fn from(_: InvalidChronicle) -> Self {
         Self::Chronicle
-    }
-}
-
-impl From<InvalidHearings> for CityError {
-    fn from(_: InvalidHearings) -> Self {
-        Self::Hearings
     }
 }
 
@@ -935,39 +916,9 @@ impl From<InvalidAdvertising> for CityError {
     }
 }
 
-impl From<InvalidDeadlines> for CityError {
-    fn from(_: InvalidDeadlines) -> Self {
-        Self::Deadlines
-    }
-}
-
 impl From<InvalidFamilyAllowance> for CityError {
     fn from(_: InvalidFamilyAllowance) -> Self {
         Self::FamilyAllowance
-    }
-}
-
-impl From<InvalidGroundwater> for CityError {
-    fn from(_: InvalidGroundwater) -> Self {
-        Self::Groundwater
-    }
-}
-
-impl From<InvalidStepFree> for CityError {
-    fn from(_: InvalidStepFree) -> Self {
-        Self::StepFree
-    }
-}
-
-impl From<InvalidCommunity> for CityError {
-    fn from(_: InvalidCommunity) -> Self {
-        Self::Community
-    }
-}
-
-impl From<InvalidFamilyDoctors> for CityError {
-    fn from(_: InvalidFamilyDoctors) -> Self {
-        Self::FamilyDoctors
     }
 }
 
@@ -986,12 +937,6 @@ impl From<InvalidSoil> for CityError {
 impl From<InvalidAreas> for CityError {
     fn from(_: InvalidAreas) -> Self {
         Self::Areas
-    }
-}
-
-impl From<InvalidStreetTrees> for CityError {
-    fn from(_: InvalidStreetTrees) -> Self {
-        Self::StreetTrees
     }
 }
 
@@ -1327,9 +1272,9 @@ pub struct City {
     reversals: Reversals,
     appeals: Appeals,
     leaving: Shared<Leaving>,
-    counselors: Counselors,
+    /// Small systems that are all of one shape.
+    features: features::Features,
     chronicle: Chronicle,
-    hearings: Hearings,
     research: Research,
     culture: Culture,
     credit_history: CreditHistory,
@@ -1342,13 +1287,7 @@ pub struct City {
     areas: Areas,
     /// What can be in the city.
     definitions: &'static Definitions,
-    street_trees: StreetTrees,
     promise: Option<Promise>,
-    family_doctors: FamilyDoctors,
-    community: Community,
-    step_free: StepFree,
-    groundwater: Groundwater,
-    deadlines: Deadlines,
     family_allowance: FamilyAllowance,
     /// Whether the city holds a market each winter.
     winter_market: bool,
@@ -1445,6 +1384,8 @@ impl City {
         let mut saved = import_city_save_json(save)?;
         let mods = std::mem::take(&mut saved.mods);
         let definitions = Definitions::load(mods).map_err(CityError::Mods)?;
+        let now = saved.land.tick;
+        let features = features::Features::load(&mut saved, now)?;
         let world = load_world(saved.land.mirror.world.snapshot(), saved.land.earthworks)?;
         let roads = Roads::load(&saved.roads, &world)?;
         let mut network = Network::build(&roads, world.terrain().grid.width);
@@ -1599,8 +1540,6 @@ impl City {
         let school_attendance = Attendance::load(saved.attendance)?;
         let subsidies = Subsidies::load(saved.subsidies)?;
         let appeals = Appeals::load(saved.appeals, saved.land.tick)?;
-        let counselors = Counselors::load(saved.counselors)?;
-        let hearings = Hearings::load(saved.hearings, saved.land.tick)?;
         let chronicle = Chronicle::load(saved.chronicle, saved.land.tick)?;
         let cells = roads.cells().len();
         let leaving = Leaving::load(saved.leaving, saved.land.tick, cells)?;
@@ -1830,9 +1769,8 @@ impl City {
             reversals: Reversals::default(),
             appeals,
             leaving: leaving.into(),
-            counselors,
+            features,
             chronicle,
-            hearings,
             research,
             culture,
             credit_history: CreditHistory::load(saved.credit_history)?,
@@ -1844,13 +1782,7 @@ impl City {
             soil: Soil::load(saved.soil, *grid)?,
             areas: Areas::load(saved.areas, grid.len())?,
             definitions,
-            street_trees: StreetTrees::load(saved.street_trees)?,
             promise: crate::promises::load(saved.promise, tick)?,
-            family_doctors: FamilyDoctors::load(saved.family_doctors)?,
-            community: Community::load(saved.community)?,
-            step_free: StepFree::load(saved.step_free)?,
-            groundwater: Groundwater::load(saved.groundwater)?,
-            deadlines: Deadlines::load(saved.deadlines)?,
             family_allowance: FamilyAllowance::load(saved.family_allowance)?,
             winter_market: saved.winter_market,
             park_lights: saved.park_lights,
@@ -3062,46 +2994,41 @@ impl City {
             fines: self.inspections.hand_over(),
             emissions: self.emission_tax.settle(),
             utilities: self.utilities.operating_cost() + climate.clean_power,
-            services: self.services.total_operating_cost()
-                + self.cooling_centers.settle()
-                + self.storm_crews.settle()
-                + self.flood_barriers.settle()
-                + self.flood_premium(self.flood_insurance.in_force())
-                + self.flu.settle()
-                + self.flu.laboratory_cost()
-                + self.long_illness.settle()
-                + self.counselors.settle()
-                + self.hearings.settle()
-                + self.settle_street_trees()
-                + self.settle_family_doctors()
-                + self.settle_groups()
-                + self.settle_step_free()
-                + self.settle_groundwater()
-                + self.deadlines.settle()
-                + self.justice.settle()
-                + self.school_attendance.settle()
-                + self.subsidies.settle()
-                + self.settle_specialties()
-                + self.research.pass_month()
-                + self.market_cost()
-                + self.settle_culture()
-                + self.settle_recruiting()
-                + self.settle_apprentices()
-                + self.settle_advertising()
-                + self.reconstruction.settle()
-                + self.rent_assistance.settle()
-                + self.family_allowance.settle()
-                + self.stadium_upkeep()
-                + self.college_upkeep()
-                + self.libraries.operating_cost()
-                + self.shelters.operating_cost()
-                + self.funerals.operating_cost()
-                + self.heating_cost()
-                + self.public_homes_upkeep()
-                + self.heritage.settle()
-                + self.inspections.settle()
-                + self.auditors_cost()
-                + self.books_cost(),
+            services: {
+                let bill = self.services.total_operating_cost()
+                    + self.cooling_centers.settle()
+                    + self.storm_crews.settle()
+                    + self.flood_barriers.settle()
+                    + self.flood_premium(self.flood_insurance.in_force())
+                    + self.flu.settle()
+                    + self.flu.laboratory_cost()
+                    + self.long_illness.settle();
+                self.settle_features(bill)
+                    + self.justice.settle()
+                    + self.school_attendance.settle()
+                    + self.subsidies.settle()
+                    + self.settle_specialties()
+                    + self.research.pass_month()
+                    + self.market_cost()
+                    + self.settle_culture()
+                    + self.settle_recruiting()
+                    + self.settle_apprentices()
+                    + self.settle_advertising()
+                    + self.reconstruction.settle()
+                    + self.rent_assistance.settle()
+                    + self.family_allowance.settle()
+                    + self.stadium_upkeep()
+                    + self.college_upkeep()
+                    + self.libraries.operating_cost()
+                    + self.shelters.operating_cost()
+                    + self.funerals.operating_cost()
+                    + self.heating_cost()
+                    + self.public_homes_upkeep()
+                    + self.heritage.settle()
+                    + self.inspections.settle()
+                    + self.auditors_cost()
+                    + self.books_cost()
+            },
             transit: input.transit_cost,
             parks: self.parks.operating_cost() + self.lights_cost(),
             climate_charge: climate.charge,

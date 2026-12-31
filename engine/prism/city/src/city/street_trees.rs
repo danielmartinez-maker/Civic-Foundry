@@ -1,16 +1,25 @@
 //! Trees along the streets of a city, and how much cooler they make it.
 
-use super::City;
+use super::features::InCity;
+use super::{City, CityError};
 use crate::street_trees::{SHADE, StreetTrees};
+
+impl InCity for StreetTrees {
+    const REFUSED: CityError = CityError::StreetTrees;
+
+    fn read(&self, city: &City) -> f64 {
+        city.streets_for_trees()
+    }
+}
 
 impl City {
     pub fn street_trees(&self) -> &StreetTrees {
-        &self.street_trees
+        &self.features.street_trees
     }
 
     /// Plants trees along all streets and cares for them from now on, or no longer.
     pub(super) fn do_plant_street_trees(&mut self, are_planted: bool) {
-        self.street_trees.plant(are_planted);
+        self.features.street_trees.plant(are_planted);
     }
 
     /// Whether a street with room for trees is there. Bridges have none.
@@ -26,13 +35,7 @@ impl City {
 
     /// What trees cost this month, if the city cares for them.
     pub fn street_trees_cost(&self) -> f64 {
-        self.street_trees.cost(self.streets_for_trees())
-    }
-
-    /// The end of a month. Returns what it cost.
-    pub(super) fn settle_street_trees(&mut self) -> f64 {
-        let cells = self.streets_for_trees();
-        self.street_trees.pass_month(cells)
+        self.features.street_trees.cost(self.streets_for_trees())
     }
 
     /// How many degrees cooler it is in a cell if trees along streets are that far.
@@ -56,7 +59,7 @@ impl City {
 
     /// The same with the trees of now.
     pub(super) fn shade_of_now(&self, cell: usize) -> f64 {
-        self.shade(cell, self.street_trees.grown())
+        self.shade(cell, self.features.street_trees.grown())
     }
 
     /// How many degrees cooler it is at the mean home if trees are that far.
@@ -74,7 +77,6 @@ impl City {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::city::CityError;
 
     fn pass(city: &mut City, ticks: u64) {
         for _ in 0..ticks {
@@ -94,13 +96,13 @@ mod tests {
         let air = |city: &City| city.breathing(&city.air()).mean;
         let heat = |city: &City| city.heat(home).local.air_temperature;
         let (dirty, hot) = (air(&city), heat(&city));
-        assert_eq!(city.settle_street_trees(), 0.0);
+        assert_eq!(city.pass_month_of::<StreetTrees>(), 0.0);
         city.plant_street_trees(true);
         let price = city.street_trees_cost();
         assert!(price > 0.0);
-        assert_eq!(city.settle_street_trees(), price);
+        assert_eq!(city.pass_month_of::<StreetTrees>(), price);
         for _ in 0..50 {
-            city.settle_street_trees();
+            city.pass_month_of::<StreetTrees>();
         }
         assert!(air(&city) < dirty);
         assert!((city.breathing(&city.air_with_trees(0.0)).mean - dirty).abs() < 1e-12);

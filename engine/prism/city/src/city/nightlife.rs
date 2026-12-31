@@ -56,7 +56,7 @@ impl City {
 
     /// The share of the households that would be under stress with these hours.
     pub fn stress_at(&self, hours: OpeningHours) -> f64 {
-        let homes = self.stress_with(self.counselors.is_paid(), hours);
+        let homes = self.stress_with(self.features.counselors.is_paid(), hours);
         let (mut all, mut stressed) = (0.0, 0.0);
         for stress in homes.values() {
             all += stress.households;

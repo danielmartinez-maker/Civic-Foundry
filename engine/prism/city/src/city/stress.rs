@@ -38,7 +38,7 @@ impl City {
 
     /// Those who live in the same homes, together.
     pub(super) fn stress_at_home(&self) -> BTreeMap<Home, Stress> {
-        self.stress_with(self.counselors.is_paid(), self.opening_hours)
+        self.stress_with(self.features.counselors.is_paid(), self.opening_hours)
     }
 
     /// The same if counselors help, or if they do not, and if shops are open that long.

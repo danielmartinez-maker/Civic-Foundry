@@ -61,7 +61,7 @@ Before changing any roadmap implementation item, follow the five-digit claim pro
 
 ## How a feature slice lands
 
-Load the `civic-foundry-slice` skill for the full checklist. In short:
+[`docs/NEW_SYSTEMS.md`](docs/NEW_SYSTEMS.md) says where the parts of a new system go. Load the `civic-foundry-slice` skill for the full checklist. In short:
 
 1. The rule in the module of `engine/prism/city` that owns the state, with a line in `City::SYSTEMS` (`city/src/city/tick.rs`) if it happens over time, and one in `edits!` (`city/src/city/edits.rs`) if a player does it.
 2. A test of the rule, and of whatever must add up or match.
