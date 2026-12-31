@@ -6,7 +6,7 @@ use prism_domain::compat::city_save::{SavedCall, SavedCallKind, SavedCallStatus,
 use prism_domain::js_math::is_safe_integer;
 
 use crate::field_services::{InvalidFieldServices, Places};
-use crate::records::{Record, Records};
+use crate::records::{Name, Record, Records};
 use crate::responders::{Event, Progress};
 use crate::services::{Department, moved_up};
 
@@ -202,7 +202,7 @@ impl Calls {
         tick: u64,
         severity: f64,
         crash: Option<CrashSite>,
-    ) -> String {
+    ) -> Name<Call> {
         self.0.add(|name| Call {
             name,
             kind,
@@ -219,6 +219,10 @@ impl Calls {
 
     pub fn get(&self, name: &str) -> Option<&Call> {
         self.0.get(name)
+    }
+
+    pub(crate) fn named(&self, name: &Name<Call>) -> Option<&Call> {
+        self.0.named(name)
     }
 
     /// Those that are not over, in the order of their names.

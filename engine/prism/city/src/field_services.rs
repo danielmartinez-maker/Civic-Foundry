@@ -162,7 +162,7 @@ impl FieldServices {
             && self
                 .collection
                 .known_calls()
-                .all(|name| self.calls.get(name).is_some())
+                .all(|name| self.calls.named(name).is_some())
     }
 
     pub(crate) fn saved(&self, places: &Places) -> SavedFieldServices {

@@ -162,3 +162,14 @@ Two systems take most of the time in the largest city, and both grow faster than
 | Journeys and better ways | 3.1 | 194.0 | 63 |
 | Reach of services | 1.0 | 134.3 | 138 |
 | Everything else | 3.0 | 60.4 | 20 |
+
+### Copies that share what did not change
+
+On 2026-12-31, two grown cities before and after KRN-11. The background worker copies the city, runs a tick on the copy and drops the old one. Milliseconds, the faster of two runs for each tick, twice in turns:
+
+| City | Ticks | All | Median | Largest | Over 150 ms |
+| --- | --- | --- | --- | --- | --- |
+| 10,000 people, before | 210 | 3,712 / 3,566 | 16.9 / 16.6 | 62 / 63 | 0 / 0 |
+| 10,000 people, after | 210 | 3,086 / 3,139 | 14.3 / 14.3 | 58 / 60 | 0 / 0 |
+| 40,000 people, before | 110 | 13,915 / 13,849 | 128 / 128 | 270 / 266 | 22 / 23 |
+| 40,000 people, after | 110 | 11,857 / 11,651 | 113 / 110 | 259 / 250 | 6 / 5 |

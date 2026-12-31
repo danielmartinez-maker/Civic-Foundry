@@ -82,13 +82,22 @@
 
 **What it found:** one round of vehicles took 53 seconds with 100,000 people, and a new zone more than a second in a city for 40,000. PRF-03 brought them down to 0.3 and 0.5 seconds. In the largest city, journeys take half of the time and the reach of services a third, so phases 2 to 5 alone will not make it playable.
 
+## Phase 2 — KRN-11: What costs most to copy
+
+- [x] `Records` (calls and emergencies) keep their entries in a `Column`. A `Name` is the number of a record, and takes memory of its own only for odd names in old saves. Tests compare it with a plain list and with the order of the texts.
+- [x] Waste collection remembers calls by `Name`.
+- [x] The treasury keeps its payments in a `Column`.
+- [x] Copies share the best uses of land, land that could be redeveloped, the lists of the land market and the accounts of owners as a whole. They change once a month or less often.
+- [x] The outcomes of trips stay as they are: there are never more than 128. What costs time to copy in traffic are the vehicles, which are part of phase 5.
+
+**Result**, in ms, the fastest of 25 copies in a grown city of 40,000 people, four times in turns: 23.9 to 25.5 before, 9.8 to 10.1 after. That is only just what was asked for.
+
 ## Later phases
 
 Each gets its tasks in this document when it is claimed, from what the phase before found out.
 
 | Phase | What moves | Done when |
 | --- | --- | --- |
-| 2, KRN-11 | Records that cost most to copy: calls and crews, land market, traffic outcomes, treasury | A copy with 40,000 people takes under 10 ms |
 | 3, KRN-12 | Households, and people as entities of their own, with lists by building, band and employer | A change of one household updates its groups only; the old `Index` is gone |
 | 4, KRN-13 | Buildings and firms | One table each; order of firms kept by a list |
 | 5, KRN-14 | Vehicles, trips, trucks and calls | A copy with 40,000 people takes under 3 ms |

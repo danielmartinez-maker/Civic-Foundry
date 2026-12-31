@@ -2,6 +2,7 @@
 //! whole currency.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::cadastre::id_order::{compare_ids, id_key};
@@ -19,13 +20,14 @@ struct Holding {
     value: f64,
 }
 
+/// Copies share its lists, which change only at the end of a month or when somebody builds.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LandMarket {
     /// By parcel.
-    holdings: BTreeMap<String, Holding>,
+    holdings: Arc<BTreeMap<String, Holding>>,
     /// The oldest first. They can name parcels that are gone.
-    deals: Vec<SavedDeal>,
-    traded: BTreeSet<String>,
+    deals: Arc<Vec<SavedDeal>>,
+    traded: Arc<BTreeSet<String>>,
 }
 
 impl LandMarket {
@@ -57,9 +59,9 @@ impl LandMarket {
         }
         let traded = deals.iter().flat_map(|deal| deal.parcel_ids.clone());
         Ok(Self {
-            traded: traded.collect(),
-            holdings,
-            deals,
+            traded: Arc::new(traded.collect()),
+            holdings: Arc::new(holdings),
+            deals: Arc::new(deals),
         })
     }
 
@@ -73,7 +75,7 @@ impl LandMarket {
         });
         SavedLandMarket {
             holdings: holdings.collect(),
-            transactions: self.deals.clone(),
+            transactions: self.deals.to_vec(),
             next_transaction_id: self.deals.len() as i64 + 1,
         }
     }
@@ -118,7 +120,7 @@ impl LandMarket {
         if is_new {
             let owner = format!("owner:{parcel}");
             let holding = Holding { owner, value: 0.0 };
-            self.holdings.insert(parcel.into(), holding);
+            Arc::make_mut(&mut self.holdings).insert(parcel.into(), holding);
         }
         is_new
     }
@@ -126,7 +128,7 @@ impl LandMarket {
     /// Changes what owners would sell their parcels for. Returns how many are different.
     pub fn revalue(&mut self, value: impl Fn(&str) -> Option<f64>) -> usize {
         let mut changed = 0;
-        for (parcel, holding) in &mut self.holdings {
+        for (parcel, holding) in Arc::make_mut(&mut self.holdings) {
             if let Some(value) = value(parcel).filter(|&value| value != holding.value) {
                 holding.value = value;
                 changed += 1;
@@ -141,7 +143,7 @@ impl LandMarket {
         let standing = buildings.standing().iter();
         let built_on: BTreeSet<_> = standing.flat_map(|it| &it.parcel_ids).collect();
         let before = self.holdings.len();
-        self.holdings.retain(|parcel, holding| {
+        Arc::make_mut(&mut self.holdings).retain(|parcel, holding| {
             holding.owner.strip_prefix("owner:") != Some(parcel)
                 || built_on.contains(parcel)
                 || self.traded.contains(parcel)
