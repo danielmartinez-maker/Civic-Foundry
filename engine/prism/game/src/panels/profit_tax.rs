@@ -1,6 +1,7 @@
 //! What a tax on the profits of firms brings, and who pays it.
 
 use prism_city::city::City;
+use prism_city::economy::Economy;
 use prism_city::profit_tax::{ProfitRate, SPARED_SETTLEMENTS};
 
 use crate::numbers::{dollars, whole};
@@ -24,7 +25,7 @@ pub fn status(city: &City) -> String {
     let has_tax = rate.share() > 0.0;
     let example = ProfitRate::new(EXAMPLE, rate.spares_new()).unwrap_or_default();
     let forecast = city.forecast_profit_tax(if has_tax { rate } else { example });
-    let ticks = SETTLEMENT_TICKS - city.tick % SETTLEMENT_TICKS;
+    let ticks = Economy::ticks_to_settlement(city.tick);
     let paid = city.economy().ledger().flows.profit_tax as f64 / 100.0;
     let mut text = if forecast.firms == 0 {
         "No firm has settled its books yet.".to_owned()
@@ -64,7 +65,7 @@ mod tests {
     fn players_see_who_pays_and_how_much() {
         let mut city = City::living().ok().unwrap();
         assert_eq!(status(&city), "No firm has settled its books yet.");
-        while city.tick < 1_490 {
+        while city.tick < 1_482 {
             city.step().unwrap();
         }
         let free = status(&city);

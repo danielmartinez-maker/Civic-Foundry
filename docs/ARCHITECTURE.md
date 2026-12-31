@@ -11,6 +11,8 @@ Paths below start in `engine/prism/`. How the old TypeScript game was built is i
 
 Quicksave backups read persistent browser slots through `web/src/storage.rs` and use the existing file handoff. They never call the simulation or a storage write; see [Saves as files](GAM01_SAVE_FILES.md).
 
+`City::pump` commits water delivery and sewage treatment together. [Water reuse](UTL05_WATER_REUSE.md) moves a bounded share of treated effluent into the same plant’s existing tank, after that pass’s deliveries. The mayor’s switch is a journaled city edit; Budget and Inspector read measurements rather than running the simulation.
+
 ## What runs
 
 ```text
@@ -27,7 +29,7 @@ Each crate may use those below it, never one above. `view` and `models` draw the
 - **`city` decides everything that happens.** `game` and `web` read a `City` and pass on what players do. They have no rules or prices of their own.
 - **Electron only hosts the page.** It loads local files, without Node in the page, and refuses to open other sites. No state of a city gets to its main process. See [ADR 0002](adr/0002-desktop-gpu-runtime.md).
 - The desktop main process builds the failure dialog from build metadata and known renderer exit categories. It writes the preview to the clipboard only on request. No page bridge, network request or saved state is involved.
-- **Ticks run on a second thread** where the browser shares memory, and on the page otherwise. The thread gets a copy of the city, and the page takes over the result unless an edit came first. Edits always run on the page. `game/src/pace.rs` decides when ticks are due, and `web/src/ticks.rs` knows the thread. See [ADR 0007](adr/0007-background-ticks.md).
+- **Ticks run on a second thread** where the browser shares memory, and on the page otherwise. The thread gets a copy of the city, and the page takes over the result unless an edit came first. Edits always run on the page. `game/src/pace.rs` decides when ticks are due, and `web/src/ticks.rs` knows the thread. Up to seven more Web Workers do parts of its ticks (`web/src/crew.rs`), if there are processors for them. See [ADR 0007](adr/0007-background-ticks.md).
 - **The C++ in `cpp/` is not a part of the game.**
 
 ## How a city changes
@@ -41,6 +43,8 @@ The seed, the edits and their ticks are therefore all that is needed to play a c
 
 ## One owner for each piece of state
 
+The First city guide owns its presentation language. Each lesson has one action ID shared by both translations. Changing languages redraws the same lesson without issuing a command to the city or changing which tool is active.
+
 `City` in `city/src/city.rs` has a field for each owner. These rules hold for all of them:
 
 - **Only the owner changes its state.** Others call its methods. Two owners never keep the same fact.
@@ -48,6 +52,10 @@ The seed, the edits and their ticks are therefore all that is needed to play a c
 - **What can be worked out is not kept.** Stress, public opinion, air, poverty and the weather have no owner. If working something out takes long, a cache may keep it, which is never saved and never decides anything.
 - **Money moves by posting.** `Treasury` has the money of the city, `accounts.rs` that of firms, the property `Ledger` that of owners and lenders, and `Books` that of households. Whoever pays says who gets it.
 - **Buildings have an identity** that is never used again: `BuildingId`, from the `Store` in `city/src/kernel/`. A map cell is a place and not a building. Other things have numbers that their owners never give out twice, with a type for each kind, such as `StopNumber` in `city/src/economy/names.rs`. See [ADR 0008](adr/0008-kernel-authority.md) and [Entity counters](KRN01_ENTITY_COUNTERS.md).
+- **Columns of entities** are in `city/src/ecs/` ([ADR 0010](adr/0010-entity-component-system.md)). A `Column` shares blocks between copies of a city and notes what changed, and a `Kept` list reads only what changed. Kinds that already have numbers of their own, which are never used again, are `Numbered`: `Households` and the firms of `Economy` (`economy/directory.rs`) are. Who lives in which building, and what follows from that, is counted by `residences.rs`, again only for buildings where something changed, and never decides anything. Buildings that stand are in a column, in the order of their identifiers, and are found by cell without a search. The other owners of today stay as they are. Service calls, emergencies (`records.rs`) and the payments of the treasury are kept in columns by their owners, so that copies of a city share them.
+- **Small systems of one shape are features.** What a player turns on or off, what remembers a little and has a monthly bill is a `Feature` (`city/src/features.rs`): what saves have, what must hold, what it reads and what a month does are declared together. The list in `city/src/city/features.rs` loads, bills and checks all of them, in one order. [How to add a system](NEW_SYSTEMS.md) has the steps for each kind of system.
+- **Work on several cores.** `City` has `cores`, the `Workers` of `city/src/ecs/workers.rs`, which are not saved. A system may cut work that only reads the city into parts: `each` for a list, `map` for numbered parts, `both` for two things, and `edit_blocks` for a column of which each entry changes on its own. Results come back in the order of the parts, so a city is the same with any number of workers. A part must not depend on another. Numbers that are added up over parts must be whole; fractions are added in the usual order afterwards. Whoever searches for ways gives each worker a `Board` of its own.
+- **What copies cost.** Each tick runs on a copy of the city, so everything that is copied whole costs time in every tick. What stays the same in most ticks is `Shared` (roads, zones, supply, the home market, the property market): copies share it until one asks to change it. Ask only when something changes, because asking copies all of it; `tick_copies_share_the_map_until_a_road_edit` checks this. Large maps of which a few entries change in a tick are a `Lookup` (cars that park, waste, orders, credits of turns, names of calls), which copies only the small part with the entry. A `Lookup` has no order, as a `HashMap` has none.
 
 ## Where things are
 
@@ -63,6 +71,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | What cells are zoned for | `Zones` in `city/src/zones.rs`; what that allows is in `city/src/zoning_rules.rs` | [Apartments](URB06_APARTMENTS.md) |
 | Areas that players draw, and their rules | `Areas` in `city/src/areas.rs` | [Policy areas](GAM02_POLICY_AREAS.md) |
 | Buildings, their identity, wear and state | `Buildings` in `city/src/buildings.rs`; rules in `city/src/wear.rs` | [Abandoned](URB06_ABANDONED.md) |
+| Construction openings desk | Read-only: `Buildings::on_lots` is authoritative on opening status and date. `City::works_at` supplies a linked financing award, never a replacement opening date. | [Construction openings](BLD05_CONSTRUCTION_OPENINGS.md) |
 | Which buildings, goods, trades and sectors there are | `Definitions` in `city/src/definitions.rs` | [Mods](MOD07_MODS.md) |
 | What facilities, streets and vehicles cost and can do | `Numbers` in `city/src/numbers.rs` | [Mods](MOD07_MODS.md) |
 | Who may build what, and developers' money | `Developers` in `city/src/developers.rs` | [Competition](REA06_DEVELOPMENT_COMPETITION.md) |
@@ -128,6 +137,8 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Family doctors, counselors | `FamilyDoctors`, `Counselors` | [Doctors](HLT01_FAMILY_DOCTORS.md), [counselors](HLT05_COUNSELORS.md) |
 | Prison, and work and training instead | `Justice` in `city/src/justice.rs` | [Justice](LAW05_JUSTICE.md) |
 
+The landfill inspector and the close command share the assessment in `city/src/service_reports.rs`. Waste, trucks away from home and service references take precedence. Each other operating landfill with room, a truck and a round trip contributes its effective capacity once, even when several roads serve it. The sum must be positive and cover the closing site within the existing tolerance. The inspector reads the assessment on demand. No tick or save field changes.
+
 ### Power, water and air
 
 | What | Owner | More |
@@ -164,7 +175,7 @@ Whether and when they come is worked out by `Fate` in `city/src/weather.rs` from
 | Bonds, and what lenders remember | `Bonds`, `CreditHistory` | [Bonds](GOV02_BONDS.md), [refinancing](GOV02_REFINANCING.md), [credit history](GOV05_CREDIT_HISTORY.md) |
 | Cities without money | `Rescue` in `city/src/rescue.rs` | [Rescue](GOV06_RESCUE.md) |
 | Money set aside, pensions | `ReserveFund`, `Pensions` | [Reserve](FIN02_RESERVE_FUND.md), [pensions](GOV04_PENSIONS.md) |
-| Grants from the region | `Grants` in `city/src/grants.rs` | [Grants](GOV03_GRANTS.md), [bargaining](POL07_BARGAINING.md) |
+| Grants from the region | `Grants` in `city/src/grants.rs` | [Offers and mayor-initiated applications](GOV03_GRANTS.md), [bargaining](POL07_BARGAINING.md) |
 | Good and bad years in the region | nobody: `city/src/slumps.rs` and `city/src/shortages.rs` | [Slumps](REG05_SLUMPS.md), [shortages](ECO07_SHORTAGES.md) |
 
 Whether the city is a good borrower is worked out in the Budget panel from the last settlement. It moves no money and is not saved.
@@ -236,7 +247,7 @@ None of this is a part of the city, except how hard it is. Nothing here may be n
 
 `Planner` in `city/src/planner.rs` finds ways with the time in mind. It owns nothing: plans follow from what is on the streets, so a city that was opened comes to the same plans.
 
-- **Cars** know where other cars will be, in slots of ten ticks up to 400 ticks ahead, how long queues will be when they arrive, and when lights turn green. Trips that start together take each other into account, so they spread over streets before these are full.
+- **Cars** know where other cars will be, in slots of ten ticks up to 200 ticks ahead, how long queues will be when they arrive, and when lights turn green. Trips that start together take each other into account, so they spread over streets before these are full.
 - **On the way**, some drivers look around now and then, and trucks and service vehicles too. They leave their way only if another one saves at least a fifth of the time that is left, and more than ten ticks. Whoever is in a queue stays there.
 - **After road changes**, a car whose way is gone looks for another one from where it is.
 - **Sirens** let emergency vehicles skip queues and most of the delay on full streets.

@@ -14,6 +14,7 @@ use crate::service_demand::Site;
 use crate::services::{Department, ServiceKind};
 use crate::travel::{
     Demand, Gathering, Home, Leaving, Places, Scene, StreetJourney, Travel, TravelReport,
+    calm_groups,
 };
 use crate::zones::ZoneKind;
 
@@ -101,6 +102,7 @@ impl City {
                 responders.divert(&planner, &self.network);
             }
         }
+        let calm = calm_groups(&self.network, &car_costs);
         let scene = Scene {
             groups: &self.road_groups,
             streets: Streets {
@@ -109,6 +111,8 @@ impl City {
                 costs: &self.street_costs,
             },
             car_costs: &car_costs,
+            calm: &calm,
+            cores: &self.cores,
             planner: &mut planner,
             terrain,
             junctions: &self.junctions,
@@ -120,7 +124,11 @@ impl City {
             parking: &mut self.parking,
             tolls: &tolls,
         };
-        let demand = Demand::of(&self.households);
+        let guests = places.hotels.iter().map(|it| it.0);
+        let people = places.events.iter().flat_map(|event| &event.people);
+        let others: HashSet<_> = guests.chain(people.map(|it| it.0)).collect();
+        let leaves = |cell| leaving.has(cell) || others.contains(&cell);
+        let demand = Demand::of(&self.households, leaves);
         let arrived = self
             .travel
             .run((self.tick, leaving), &places, &demand, scene);
@@ -154,25 +162,25 @@ impl City {
             .map(|firm| (firm.number.get(), firm.cell))
             .collect();
         let mut work: BTreeMap<(usize, usize), f64> = BTreeMap::new();
-        let today = self.households.today();
-        for (home, household) in self.households.at_home() {
-            let cell = home.address.cell;
+        for (cell, jobs) in self.households.jobs() {
             if !leaving.has(cell) {
                 continue;
             }
-            let here = homes.entry(cell).or_insert_with(|| Home {
+            let people = self.households.people_at(cell);
+            let home = Home {
                 cell,
+                people,
                 ..Home::default()
-            });
-            here.people += household.size();
-            for person in household.members.iter().filter(|it| it.is_worker(today)) {
-                let at = match person.job {
-                    Some(Job::Firm(number)) => firms.get(&number).copied(),
+            };
+            homes.insert(cell, home);
+            for &(person, job) in jobs {
+                let at = match job {
+                    Job::Firm(number) => firms.get(&number).copied(),
                     // The city does not say who works where, but nobody changes places.
-                    Some(Job::City) if !offices.is_empty() => {
-                        Some(offices[person.number as usize % offices.len()])
+                    Job::City if !offices.is_empty() => {
+                        Some(offices[person as usize % offices.len()])
                     }
-                    _ => None,
+                    Job::City => None,
                 };
                 if let Some(at) = at {
                     *work.entry((cell, at)).or_default() += 1.0;
@@ -269,6 +277,7 @@ impl City {
         let to_school = self.school_attendance.way_to_school();
         let kind = ServiceKind::ElementarySchool;
         let schools = schooling(
+            &self.cores,
             self.streets(),
             &self.services,
             kind,
@@ -318,6 +327,9 @@ mod tests {
     use prism_domain::travel::TravelMode;
 
     use super::*;
+    use crate::network::BICYCLE;
+    use crate::roads::RoadKind;
+    use crate::routes::Board;
     use crate::traffic::{Purpose, Traffic};
 
     /// All homes, if nobody is on the road yet.
@@ -330,6 +342,63 @@ mod tests {
         let groups = 0..50;
         let groups = groups.flat_map(|group| city.leaving_homes(Leaving::Homes(group), &sites));
         groups.collect()
+    }
+
+    #[test]
+    fn who_leaves_travels_as_if_all_were_known() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..300 {
+            city.step().unwrap();
+        }
+        let all = Demand::of(&city.households, |_| true);
+        let mut compared = 0;
+        for leaving in (1..=100).filter_map(Travel::leaving) {
+            let some = Demand::of(&city.households, |cell| leaving.has(cell));
+            let homes = city.households.housed().keys().map(|it| it.address.cell);
+            for cell in homes.filter(|&cell| leaving.has(cell)) {
+                assert_eq!(some.shopping(cell), all.shopping(cell));
+                assert_eq!(some.segments(cell), all.segments(cell));
+                compared += 1;
+            }
+            // Where nobody lives, people are like the city.
+            assert_eq!(some.segments(usize::MAX), all.segments(usize::MAX));
+        }
+        assert!(compared > 10, "{compared}");
+    }
+
+    #[test]
+    fn people_cycle_only_between_places_that_calm_streets_connect() {
+        let mut city = City::living().ok().unwrap();
+        city.step().unwrap();
+        let network = &city.network;
+        let mut costs = city.car_costs();
+        // A few streets are closed, one each way.
+        costs
+            .iter_mut()
+            .step_by(9)
+            .for_each(|it| *it = f64::INFINITY);
+        let calm = calm_groups(network, &costs);
+        let is_open = |way: usize| {
+            let ends = network.carriageways()[way];
+            let is_calm = |at: usize| network.junctions()[at].kind != RoadKind::Arterial;
+            costs[way].is_finite() && is_calm(ends.from) && is_calm(ends.to)
+        };
+        let (mut connected, mut apart) = (0, 0);
+        for start in (0..calm.len()).step_by(3) {
+            for end in (0..calm.len()).filter(|&end| end != start) {
+                let way = network.cells_with_turns_within(
+                    &mut Board::default(),
+                    1_000.0,
+                    [start, end],
+                    BICYCLE,
+                    is_open,
+                );
+                connected += usize::from(way.is_some());
+                apart += usize::from(calm[start] != calm[end]);
+                assert!(way.is_none() || calm[start] == calm[end], "{start} {end}");
+            }
+        }
+        assert!(connected > 100 && apart > 100, "{connected} {apart}");
     }
 
     #[test]

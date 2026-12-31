@@ -109,7 +109,7 @@ mod tests {
         empty.isolated_plants.clear();
         empty.condition.clear();
         (empty.stored_water, empty.queued_sewage) = (None, None);
-        city.utilities = Utilities::load(empty, grid, city.tick).unwrap();
+        city.utilities = Utilities::load(empty, grid, city.tick).unwrap().into();
         city
     }
 
@@ -135,7 +135,10 @@ mod tests {
             assert!(city.tick < start + 100 * MONTH, "nobody leaves");
             pass(&mut city, 1);
         }
-        assert!(city.tick.is_multiple_of(MONTH));
+        // Shortly after a month has ended, and it counts for that month.
+        assert_eq!(city.tick % MONTH, 2);
+        let last = city.departures().last_year(city.tick).last();
+        assert_eq!(last.map(|it| it.tick), Some(city.tick - 2));
     }
 
     #[test]

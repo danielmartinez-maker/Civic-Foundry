@@ -14,6 +14,7 @@ Start with **[Civic Foundry Wiki Home](wiki/Home.md)** for a structured overview
 ## Canonical technical references
 
 - [Architecture](ARCHITECTURE.md) — runtime boundaries and authoritative ownership.
+- [How to add a system](NEW_SYSTEMS.md) — where the parts of a new system go, by its shape.
 - [Save Format](SAVE_FORMAT.md) — persistence and migration authority, including [when the save format may go up](SAVE_FORMAT.md#when-the-save-format-may-go-up).
 - [Simulation](SIMULATION.md) — simulation-system behavior and contracts.
 - [Testing](TESTING.md) — verification strategy and test gates.

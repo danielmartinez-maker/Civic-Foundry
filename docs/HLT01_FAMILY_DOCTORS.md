@@ -10,7 +10,7 @@ Family doctors treat many patients themselves, so that clinics and hospitals hav
 
 **What players see.** How many residents have a family doctor now and in the end, how many fewer patients that means, and the price.
 
-**Who owns it.** `FamilyDoctors` in `engine/prism/city/src/family_doctors.rs` owns whether the city pays and how many residents have one. Clinics and hospitals get fewer patients from `City::future_patients`.
+**Who owns it.** `FamilyDoctors` in `engine/prism/city/src/city/family_doctors.rs` owns whether the city pays and how many residents have one. Clinics and hospitals get fewer patients from `City::future_patients`.
 
 **Saves.** The optional field [`familyDoctors`](SAVE_FORMAT.md#family-doctors), absent if nobody has one and the city pays none.
 

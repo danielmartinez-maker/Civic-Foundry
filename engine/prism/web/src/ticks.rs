@@ -9,9 +9,14 @@ use std::mem;
 use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 
+use crate::crew::Helpers;
+use crate::page;
 use js_sys::{Array, Date};
 use prism_city::city::City;
+use prism_city::ecs::{Crew, Workers};
 use prism_game::pace::{Order, Thread};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -21,6 +26,10 @@ use web_sys::{ErrorEvent, MessageEvent, Worker, WorkerOptions, WorkerType};
 const SCRIPT: &str = "./game/ticks.js";
 /// What the script says once it can play.
 const READY: &str = "ready";
+/// More than this would mostly wait for each other.
+const MOST_HELPERS: usize = 7;
+/// Processors that helpers leave to the page and the thread itself.
+const TAKEN: usize = 2;
 
 /// The city that the page shows. Whoever takes it to change it makes a job that is under way
 /// useless, also if nothing changes in the end.
@@ -69,6 +78,8 @@ impl DerefMut for Shown {
 pub enum Fault {
     Error,
     Panic,
+    /// Of one that helps the thread.
+    Helper,
 }
 
 /// What goes to the thread and comes back.
@@ -81,6 +92,7 @@ struct Job {
     old: Option<Arc<City>>,
     played: u32,
     fault: Option<Fault>,
+    helpers: Arc<Helpers>,
     result: Result<Option<City>, String>,
 }
 
@@ -99,7 +111,9 @@ impl Job {
                 return;
             }
             Some(Fault::Panic) => panic!("a test"),
+            Some(Fault::Helper) => break_helper(&self.helpers),
         }
+        city.set_workers(Workers::new(self.helpers.clone()));
         while self.played < self.order.ticks {
             if let Err(error) = city.step() {
                 self.result = Err(format!("{error:?}"));
@@ -110,6 +124,8 @@ impl Job {
                 break;
             }
         }
+        // The page must not wait for others, so there it works alone.
+        city.set_workers(Workers::default());
         self.result = Ok(Some(city));
     }
 
@@ -125,6 +141,50 @@ impl Job {
         // SAFETY: `send` made it from a box, and by contract this is the only one who has it.
         unsafe { Box::from_raw(number as usize as *mut Self) }
     }
+}
+
+/// Lets a helper fail in the middle of a job.
+fn break_helper(helpers: &Helpers) {
+    assert!(helpers.count() > 0, "there are no helpers");
+    let own = thread::current().id();
+    let has_joined = AtomicBool::new(false);
+    helpers.work(&|| {
+        if thread::current().id() != own {
+            has_joined.store(true, Ordering::SeqCst);
+            panic!("a test");
+        }
+        while !has_joined.load(Ordering::SeqCst) {
+            std::hint::spin_loop();
+        }
+    });
+}
+
+/// Gives a helper what it needs to find the others.
+fn invite(helpers: &Arc<Helpers>) -> u32 {
+    Arc::into_raw(helpers.clone()) as usize as u32
+}
+
+/// # Safety
+///
+/// The number must come from [`invite`]. That one is never taken back, so the helpers are there
+/// as long as the page.
+unsafe fn invited(number: u32) -> &'static Helpers {
+    // SAFETY: by contract.
+    unsafe { &*(number as usize as *const Helpers) }
+}
+
+/// What a helper does until the page needs it no more.
+#[wasm_bindgen]
+pub fn help(helpers: u32) {
+    // SAFETY: only `ticks.js` calls this, with the number that `Ticker::open` sent.
+    unsafe { invited(helpers) }.help();
+}
+
+/// What a helper that broke says at last.
+#[wasm_bindgen(js_name = failToHelp)]
+pub fn fail_to_help(helpers: u32) {
+    // SAFETY: as in `help`.
+    unsafe { invited(helpers) }.fail();
 }
 
 /// What the thread does with a job from the page. It must give back the answer.
@@ -154,6 +214,7 @@ pub enum Landing {
 /// The thread, as the page knows it.
 pub struct Ticker {
     worker: Worker,
+    helpers: Arc<Helpers>,
     mail: Rc<RefCell<Mail>>,
     has_job: bool,
     old: Option<Arc<City>>,
@@ -220,14 +281,32 @@ impl Ticker {
 
         let parts = Array::of2(&wasm_bindgen::module(), &wasm_bindgen::memory());
         worker.post_message(&parts)?;
+        let helpers = Arc::<Helpers>::default();
+        let processors = page::window().navigator().hardware_concurrency() as usize;
+        for _ in 0..processors.saturating_sub(TAKEN).min(MOST_HELPERS) {
+            // Those that do not start are not missed: the others do their part.
+            let helper = Worker::new_with_options(SCRIPT, &options)?;
+            let parts = Array::of3(
+                &wasm_bindgen::module(),
+                &wasm_bindgen::memory(),
+                &invite(&helpers).into(),
+            );
+            helper.post_message(&parts)?;
+        }
         Ok(Self {
             worker,
+            helpers,
             mail,
             has_job: false,
             old: None,
             counts: Counts::default(),
             fault: None,
         })
+    }
+
+    /// How many help the thread by now.
+    pub fn helpers(&self) -> usize {
+        self.helpers.count()
     }
 
     pub fn thread(&self) -> Thread {
@@ -247,6 +326,7 @@ impl Ticker {
             old: self.old.take(),
             played: 0,
             fault: self.fault.take(),
+            helpers: self.helpers.clone(),
             result: Ok(None),
         });
         self.has_job = true;
@@ -296,5 +376,7 @@ impl Drop for Ticker {
     /// keeps the page waiting forever. So this is only for one that broke or never started.
     fn drop(&mut self) {
         self.worker.terminate();
+        // They may have a lock on the memory too, so they go by themselves.
+        self.helpers.dismiss();
     }
 }

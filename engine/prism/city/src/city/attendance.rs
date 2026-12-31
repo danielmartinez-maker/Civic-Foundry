@@ -63,7 +63,7 @@ impl City {
             return Vec::new();
         }
         let poverty = self.wealth().by_building;
-        let homes = pupils.into_iter().map(|(cell, pupils)| Home {
+        let homes = pupils.iter().map(|(&cell, &pupils)| Home {
             cell,
             pupils,
             poor: poverty.get(&cell).map_or(0.0, |it| it.share()),

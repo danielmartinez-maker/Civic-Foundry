@@ -29,7 +29,7 @@ impl City {
     /// Residents by district.
     fn people_by_district(&self) -> BTreeMap<usize, f64> {
         let mut people = BTreeMap::new();
-        for (cell, count) in self.households.people_by_cell() {
+        for (&cell, count) in self.households.people_by_cell() {
             if let Some(district) = self.field_services.districts.by_cell[cell] {
                 *people.entry(district).or_insert(0.0) += count;
             }

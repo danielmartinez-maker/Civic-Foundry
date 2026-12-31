@@ -74,7 +74,7 @@ impl City {
                 curbs: grid.sides(cell).filter(has_curb).collect(),
             })
             .collect();
-        self.parking.survey(&destinations, width);
+        self.parking.survey(&self.cores, &destinations, width);
     }
 
     fn width(&self) -> usize {

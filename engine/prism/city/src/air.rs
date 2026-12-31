@@ -2,6 +2,7 @@
 //! here is saved but whether factories need filters, as all else follows from what goes on
 //! in the city.
 
+use crate::ecs::Workers;
 use prism_world::js_math::{clamp01, round};
 
 use crate::weather::hash_unit;
@@ -185,18 +186,27 @@ pub struct Air {
 
 impl Air {
     /// `dirt` is what comes out in each cell, as in `DIRT`, and `green` has 1 for trees.
-    pub(crate) fn of(dirt: [Layer; 4], green: Layer, wind: Wind) -> Self {
-        let green = green.spread(None);
-        let spread = |layer: Layer| {
-            let mut all = layer.spread(Some(wind));
+    pub(crate) fn of(workers: &Workers, dirt: [Layer; 4], green: Layer, wind: Wind) -> Self {
+        let [factories, stations, traffic, waste] = dirt;
+        let layers = [green, factories, stations, traffic, waste];
+        let spread = workers.map(
+            layers.len(),
+            || (),
+            |(), at| {
+                let wind = (at > 0).then_some(wind);
+                layers[at].clone().spread(wind)
+            },
+        );
+        let mut spread = spread.into_iter();
+        let green = spread.next().unwrap_or_default();
+        let dirt = [(); 4].map(|()| {
+            let mut all = spread.next().unwrap_or_default();
             for (amount, green) in all.iter_mut().zip(&green) {
                 *amount *= 1.0 - CLEANED * clamp01(*green);
             }
             all
-        };
-        Self {
-            dirt: dirt.map(spread),
-        }
+        });
+        Self { dirt }
     }
 
     /// How dirty the air is, from 0 to 100.
@@ -248,7 +258,12 @@ mod tests {
         for cell in 0..WIDTH * HEIGHT {
             trees.add(cell, green);
         }
-        Air::of([factories, empty(), empty(), empty()], trees, wind)
+        Air::of(
+            &Workers::default(),
+            [factories, empty(), empty(), empty()],
+            trees,
+            wind,
+        )
     }
 
     #[test]

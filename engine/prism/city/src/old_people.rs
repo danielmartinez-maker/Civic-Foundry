@@ -465,14 +465,15 @@ impl Settlers {
         };
         people.next_household += 1;
         people.next_person += (grown_ups + children) as u32;
-        people.change().push(household);
+        people.add(household);
     }
 
     fn done(mut self) -> Households {
         let formed = self.people.next_household.into();
         self.people.formed = self.people.formed.min(formed);
         let [savings, debt] = self.purse.map(|it| round(it) as i64);
-        if let Some(last) = self.people.change().last_mut() {
+        let last = self.people.entries().checked_sub(1);
+        if let Some(last) = last.and_then(|at| self.people.change(at)) {
             last.savings += savings;
             last.debt += debt;
         }
@@ -526,7 +527,7 @@ pub(crate) fn remember_unemployment(
         return Err(InvalidPeople);
     }
     let today = people.today();
-    let all = people.change().iter_mut();
+    let all = people.change_all();
     let mut idle = all
         .flat_map(|it| it.members.iter_mut())
         .filter(|it| it.is_worker(today) && it.job.is_none());
@@ -573,7 +574,7 @@ mod tests {
         let cities = [0, 12_000].map(|tick| city_of(1_000.0, tick).unwrap());
         assert_eq!([0, 1].map(|it| cities[it].today()), [0, 12_000]);
         let ages = cities.map(|it| {
-            let all = it.all().iter().flat_map(|it| it.members.iter());
+            let all = it.all().flat_map(|it| it.members.iter());
             all.map(|person| person.years(it.today()))
                 .collect::<Vec<_>>()
         });

@@ -2,14 +2,12 @@
 
 use prism_domain::hearings::SavedHearings;
 
+use crate::features::{Feature, is_money};
+
 /// What a hearing costs the city.
 pub const PRICE: f64 = 300.0;
 /// How long it takes until people feel that they are heard.
 pub const TRUST_TICKS: u64 = 150;
-
-/// Saved hearings that cannot be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InvalidHearings;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Hearings {
@@ -17,24 +15,31 @@ pub struct Hearings {
     owed: f64,
 }
 
-impl Hearings {
-    pub(crate) fn load(saved: Option<SavedHearings>, now: u64) -> Result<Self, InvalidHearings> {
-        let Some(SavedHearings { since, owed }) = saved else {
-            return Ok(Self::default());
-        };
-        let hearings = Self { since, owed };
-        let is_valid = owed.is_finite()
-            && owed >= 0.0
-            && since.is_none_or(|it| it <= now)
-            && hearings != Self::default();
-        is_valid.then_some(hearings).ok_or(InvalidHearings)
+impl Feature for Hearings {
+    type Saved = SavedHearings;
+    type Reads = ();
+
+    fn of_saved(saved: Self::Saved) -> Self {
+        let SavedHearings { since, owed } = saved;
+        Self { since, owed }
     }
 
-    pub(crate) fn saved(&self) -> Option<SavedHearings> {
+    fn to_saved(&self) -> Self::Saved {
         let Self { since, owed } = *self;
-        (*self != Self::default()).then_some(SavedHearings { since, owed })
+        SavedHearings { since, owed }
     }
 
+    fn can_be(&self, now: u64) -> bool {
+        is_money(self.owed) && self.since.is_none_or(|it| it <= now)
+    }
+
+    /// Hands over the bill.
+    fn pass_month(&mut self, (): ()) -> f64 {
+        std::mem::take(&mut self.owed)
+    }
+}
+
+impl Hearings {
     pub fn are_held(&self) -> bool {
         self.since.is_some()
     }
@@ -61,16 +66,12 @@ impl Hearings {
     pub(crate) fn charge(&mut self) {
         self.owed += PRICE;
     }
-
-    /// Hands over the bill.
-    pub(crate) fn settle(&mut self) -> f64 {
-        std::mem::take(&mut self.owed)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::Refused;
 
     #[test]
     fn trust_takes_time_and_choosing_again_does_not_start_over() {
@@ -101,7 +102,7 @@ mod tests {
             (Some(1), -1.0),
             (None, f64::INFINITY),
         ] {
-            assert_eq!(load(since, owed), Err(InvalidHearings));
+            assert_eq!(load(since, owed), Err(Refused));
         }
     }
 }

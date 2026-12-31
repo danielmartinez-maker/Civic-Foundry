@@ -223,9 +223,66 @@ With 40,000 people, rounds took 140 to 170 ms and take 80 to 120 now, which is b
 
 In each round, every call that waited asked every facility of its department whether one of all vehicles was free there. Often none is, and then nothing can change. Now it is found out once which facilities have a free vehicle, and calls of a department without any keep waiting without more work. With 40,000 people, rounds take 60 to 90 ms instead of 80 to 120, and ends of months 230 to 325 if no firms settle. The game does not change.
 
+## Less at once when a month ends
+
+Ends of months were the slowest ticks again. Some of what happened then can as well happen a little later:
+
+- **People who leave because of stress, and changes of income** come 2 ticks after the end of a month. They count for the month that ended, as before.
+- **New emergencies** break out in the third round after an end of a month instead of that round.
+- **Places to park** are counted 2 ticks after a round.
+- **Patients who come to clinics by themselves** came at each change of staff, and to know how many, the stress of the whole city was found out. That fell on ticks with many journeys or the land market. Now they come in ticks 22 and 46 of a month, as many as before.
+
+With 40,000 people, ends of months take 165 to 215 ms instead of 230 to 350.
+
+The shift of the firms, about 30 ms, could not leave alone: if it came 8 ticks earlier, people would still work at firms that close when books are settled. See [Firms are done before a month ends](#firms-are-done-before-a-month-ends).
+
+## Work that was not needed
+
+- **Ways by bicycle.** People do not cycle along arterials. If calm streets do not lead from one place to another, a search looked at all streets within reach before it gave up. Now it is known beforehand which junctions calm streets connect.
+- **Other uses for empty buildings.** What could be built anew on the lot was drawn with all its setbacks, though only the area, the street front and the zone matter.
+- **Homes that make way for others.** Prices of land and what is around each home were found out twice in the tick of the land market.
+
+The game does not change. With 40,000 people, journeys take about 10 ms less in a tick, and about five of six ticks take no more than 150 ms.
+
+## Land gets its value first
+
+Every 250 ticks, land got owners and values, and then owners renovated, converted or gave up their buildings, all in one tick of 200 to 270 ms with 40,000 people. Now land gets its value at tick 182, and owners decide with it at 226. The first tick takes about 100 ms, and the other 134 to 150. Only the first market after a city was loaded takes longer, about 230 ms, as it has to find out again which lots go well together.
+
+## Firms are done before a month ends
+
+Shifts and settlements come together now, 8 ticks before a month ends. The city still gets taxes and pays subsidies at the end of that month. Ends of months take about 30 ms less, and 70 if firms settle.
+
+## Not so far ahead
+
+- **How far traffic is foreseen.** Whoever plans a way by car knew how full streets will be in the next 400 ticks. Few trips take that long. Now it is 200 ticks, and ticks with journeys take about 10% less. Outlooks of 200, 280 and 400 ticks were compared, one run each. With 200, after 1,000 ticks with 40,000 people, 19% of the ways to work were not made instead of 27%, and 28.5% of those who went to work drove instead of 25.7%. With 10,000 people after 3,000 ticks it was 17.5% instead of 20.4%, and 31.3% instead of 33.4%. One run is not enough to say that ways got better, but they did not get worse.
+- **How people travel.** Who has a car and how much people shop was found out for all homes whenever a fiftieth of them left. Now it is found out for those who leave. That does not change the game, and ticks with journeys take another 10 to 15 ms less.
+
+## Asked only when needed
+
+- **Homes and the flu.** Every round listed all homes for the flu, also in summer and while nobody was ill. Now it does so only if someone is ill or immune, the flu arrives, or people get vaccinated. Newspapers ask who is ill only if someone is.
+- **Residents** are counted once after owners fail and courts decide, not after each of the two.
+
+That does not change the game. It saves about 5 ms at the end of a month and 2 in other rounds.
+
 ## What is left
 
-The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. In the optimized build, ends of months take 230 to 325 ms, and up to 350 if firms settle, rounds 60 to 90, the land market about 280 to 330 and ticks with journeys 150 to 280. Ticks run on [a thread of their own](PRF03_BACKGROUND_TICKS.md) where a browser allows it, so the page goes on drawing meanwhile.
+The goal of the overhaul, no tick over 150 ms with 40,000 people, is not met. How near it is depends on the machine. The same build played the same 330 ticks from 1,451 on, on a machine that others use too:
+
+| Runs                     | Mean          | Ticks over 150 ms |
+| ------------------------ | ------------- | ----------------- |
+| Three, one after another | 92 to 100 ms  | 2 to 5            |
+| Six, up to an hour later | 107 to 159 ms | 8 to 206          |
+
+So times of single runs say little here. To compare two builds, play them in turns, take the fastest of several runs for each tick, and look at systems that did not change as well.
+
+In the first three runs:
+
+- **Just after loading.** The first land market took 223 to 239 ms in all three runs, and the first tick more than 150 in two. They find out what a city that goes on knows already.
+- **Ends of months** took 124 to 180 ms. All others over 150 were ends of months, one to three in each run, and not always the same ones.
+
+The other goal, speed 4, needs 40 ticks a second. A city of 10,000 people can do that with about 19 ms for a tick. One of 40,000 plays 6 to 11 a second, and 10 would be normal speed. For more, several ticks of work must run at the same time, or people must travel less often.
+
+Ticks run on [a thread of their own](PRF03_BACKGROUND_TICKS.md) where a browser allows it, so the page goes on drawing meanwhile.
 
 The rest of this section is from before journeys were spread over more ticks. Journeys take most of a slow tick. They foresee where all cars go (0.3 s), let some look for better ways, and plan the trips of a tenth of all homes. Since then they do so in smaller parts, see [Smaller groups](#smaller-groups).
 Where the time goes in a tick with journeys, in one run of 100 ticks with about 48,000 cars. Such a tick took about 1,000 ms:
@@ -253,3 +310,22 @@ With 10,000 people, usual ticks take up to about 170 ms, and those at the end of
 
 - `cargo test -p prism-city --lib` covers the flow, firms that open one after another, and drivers who go around a jam.
 - With only the change to senders, saves after 110 ticks of the city above were equal byte for byte.
+
+## The nearest vehicle
+
+When a call had to be answered, the city searched the streets from every facility that had a free vehicle, and then took the one that is there first. A larger city has more calls, more facilities and more streets, so this grew with all three. Most calls came at once when many vehicles were free, for example soon after a large city was made.
+
+`dispatch.rs` now searches from the call outwards, and stops as soon as nobody farther away can be there first. It looks closely only at vehicles that arrive within 0.001 ticks of the first. If none of them can come back, it asks everyone, as before. A test compares both ways in 400 random street networks. Futures and saves do not change.
+
+The slowest round of vehicles in new cities of `pace`, in ms, one run each on the same machine:
+
+| Residents | Before | After |
+| --------- | ------ | ----- |
+| 40,933    | 2,104  | 49    |
+| 102,497   | 52,791 | 286   |
+
+## Zoning in a large city
+
+Every change of a street or zone surveys all land, and compares it with the parcels that are there. To see whether each zoning district still has the same land, the city joined all of its parcels, one after another. Now it joins only those that differ: parcels never overlap, so what both surveys have in common makes no difference. Parcels, saves and futures do not change.
+
+Another zone for one block of a new city with streets for 40,000 people took 1,135 to 1,371 ms, and takes 461 to 479 ms now (three times each, on the same machine). The rest is the survey of the whole city, spread over making the parcels, checking them and finding their outlines. Only a survey of the changed blocks would make it much faster.

@@ -14,6 +14,7 @@ pub mod chronicle;
 pub mod climate;
 pub mod clusters;
 pub mod collateral;
+pub mod commissioning;
 pub mod community;
 pub mod counselors;
 pub mod credit_history;

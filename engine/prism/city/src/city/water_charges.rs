@@ -57,7 +57,7 @@ impl City {
         if price == 0.0 {
             return;
         }
-        let mut taken = self.households.people_by_cell();
+        let mut taken = self.households.people_by_cell().clone();
         for firm in self.economy.firms().filter(|firm| firm.is_open()) {
             *taken.entry(firm.cell).or_default() += f64::from(firm.filled_jobs);
         }

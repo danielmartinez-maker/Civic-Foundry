@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 
 use prism_city::city::City;
+use prism_city::ecs::Workers;
 use prism_city::invariants::Checker;
 use prism_domain::compat::city_save::ByZone;
 use prism_game::panels::housing::Sample;
@@ -290,6 +291,36 @@ fn replayed_session_matches_played_session_byte_for_byte() {
         let players: Vec<_> = sessions.map(|it| scope.spawn(it)).collect();
         for player in players {
             player.join().expect("plays");
+        }
+    });
+}
+
+/// Several cores do parts of a tick, which must not change anything, whoever is done first.
+#[test]
+fn cities_are_the_same_with_any_number_of_workers() {
+    let towns = saves::read("towns.jsonl");
+    let towns = towns.iter().zip(200_u32..).skip(1).step_by(3);
+    thread::scope(|scope| {
+        for ((name, save), seed) in towns {
+            scope.spawn(move || {
+                let play = |workers: usize| {
+                    let mut city = City::load(save.as_bytes()).expect(name);
+                    city.set_workers(Workers::threads(workers));
+                    let mut random = SeededRandom::new(seed);
+                    player::found_utilities(&mut city, &mut random);
+                    player::play_all(&mut city, &mut random);
+                    for _ in 0..200 {
+                        city.step().expect(name);
+                        let _ = player::play(&mut city, &mut random);
+                    }
+                    serde_json::to_string(&city.saved()).expect(name)
+                };
+                let alone = play(1);
+                for workers in [2, 5] {
+                    // Not `assert_eq`, which would write both saves.
+                    assert!(play(workers) == alone, "{name}: {workers} workers");
+                }
+            });
         }
     });
 }

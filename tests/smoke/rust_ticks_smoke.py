@@ -53,6 +53,17 @@ def hold_up(game: Game, milliseconds: int) -> None:
     game.page.evaluate("(ms) => { const end = Date.now() + ms; while (Date.now() < end); }", milliseconds)
 
 
+def wait_for_helpers(game: Game) -> int:
+    """All but two processors help the thread, and never more than seven."""
+    wanted = game.page.evaluate(
+        "() => Math.max(0, Math.min(7, navigator.hardwareConcurrency - 2))",
+    )
+    game.page.wait_for_function(
+        "wanted => JSON.parse(window.__civicApp.state()).helpers === wanted", arg=wanted,
+    )
+    return wanted
+
+
 def check_same_results(name: str) -> None:
     save = town(name)
     width, height = save["terrain"]["width"], save["terrain"]["height"]
@@ -70,6 +81,7 @@ def check_same_results(name: str) -> None:
     told = []
     with open_game(1000, 700) as game:
         assert game.state()["hasThread"], "there is no thread"
+        wait_for_helpers(game)
         load(game, save)
         game.call("setSpeed", 4)
         for place, act in enumerate(acts):
@@ -218,8 +230,11 @@ def check_broken_thread() -> None:
 
 def check_failing_tick() -> None:
     """The real thread, with a tick that fails there."""
-    for how in ("error", "panic"):
+    for how in ("error", "panic", "helper"):
         with open_game(1000, 700, may_fail=True) as game:
+            if how == "helper" and not wait_for_helpers(game):
+                print("there are no processors for helpers here")
+                continue
             load(game, town("builders 1"))
             game.call("breakThread", how)
             game.call("setSpeed", 1)

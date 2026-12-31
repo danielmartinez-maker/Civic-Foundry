@@ -57,30 +57,52 @@ impl City {
     /// What it would be if everyone who wants to `has_work`, and renters with low
     /// incomes got this help and had these wages.
     pub fn wealth_if(&self, has_work: bool, help: Help, incomes: Incomes) -> Wealth {
+        let cells = self.households.home_cells();
+        let buildings = self.cores.each(&cells, |&cell| {
+            let mut last: Option<(Home, f64)> = None;
+            let means = self.households.means_at(cell, has_work, incomes);
+            let means = means.map(|means| {
+                let home = means.home;
+                // Households in the same homes come one after another.
+                let cost = match last {
+                    Some((before, cost)) if before == home => cost,
+                    _ => self.cost_at_home(home, help, incomes),
+                };
+                last = Some((home, cost));
+                let is_poor = means.income - cost < needs(means.household.size());
+                (means.household.kind, is_poor, means.income, means.savings)
+            });
+            means.collect::<Vec<_>>()
+        });
         let mut wealth = Wealth::default();
-        let (mut earned, mut savings) = (Vec::new(), Vec::new());
-        let mut last: Option<(Home, f64)> = None;
-        for means in self.households.means_if(has_work, incomes) {
-            let home = means.home;
-            // Households in the same homes come one after another.
-            let cost = match last {
-                Some((before, cost)) if before == home => cost,
-                _ => self.cost_at_home(home, help, incomes),
-            };
-            last = Some((home, cost));
-            let is_poor = means.income - cost < needs(means.household.size());
-            wealth.all.add(is_poor);
-            let of_kind = wealth.by_kind.entry(means.household.kind).or_default();
-            of_kind.add(is_poor);
-            let here = wealth.by_building.entry(home.address.cell).or_default();
-            here.add(is_poor);
-            earned.push((1.0, means.income));
-            savings.push((1.0, means.savings));
+        let [mut earned, mut savings] = [const { Vec::new() }; 2];
+        for (cell, households) in cells.into_iter().zip(buildings) {
+            let mut here = Poverty::default();
+            for (kind, is_poor, income, saved) in households {
+                wealth.all.add(is_poor);
+                wealth.by_kind.entry(kind).or_default().add(is_poor);
+                here.add(is_poor);
+                earned.push((1.0, income));
+                savings.push((1.0, saved));
+            }
+            wealth.by_building.insert(cell, here);
         }
-        wealth.median_income = median(&earned);
-        wealth.median_savings = median(&savings);
-        wealth.income_gap = gap(&earned);
-        wealth.savings_gap = gap(&savings);
+        let both = [&earned, &savings];
+        // Each sorts everyone once more.
+        let found = self.cores.map(
+            4,
+            || (),
+            |(), at| {
+                let of = both[at % 2];
+                if at < 2 { median(of) } else { gap(of) }
+            },
+        );
+        if let [income, saved, income_gap, savings_gap] = found[..] {
+            wealth.median_income = income;
+            wealth.median_savings = saved;
+            wealth.income_gap = income_gap;
+            wealth.savings_gap = savings_gap;
+        }
         wealth
     }
 

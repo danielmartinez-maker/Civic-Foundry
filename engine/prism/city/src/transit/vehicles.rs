@@ -13,7 +13,7 @@ use crate::coverage::Streets;
 use crate::economy::names::{LineNumber, Number, StopNumber, VehicleNumber};
 use crate::network::Network;
 use crate::roads::RoadKind;
-use crate::routes::Route;
+use crate::routes::{Board, Route};
 
 const TOLERANCE: f64 = 1e-9;
 /// Vehicles that arrive no later than this are on time.
@@ -558,7 +558,9 @@ impl Streets<'_> {
         let ends = self.network.ends(doors.iter().flatten().copied());
         let cost = |way| travel_ticks(mode, self.network.road_kind(way), self.costs[way]);
         let starts = self.doors(from);
-        let costs = self.network.costs_from(&starts, &ends, f64::INFINITY, cost);
+        let costs =
+            self.network
+                .costs_from(&mut Board::default(), &starts, &ends, f64::INFINITY, cost);
         let least = |doors: Vec<usize>| {
             let costs = doors.into_iter().filter_map(|door| costs[door]);
             costs.min_by(f64::total_cmp)
