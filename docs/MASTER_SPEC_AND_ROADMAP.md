@@ -341,7 +341,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | SIM-03 | AVAILABLE | - | - | - | - | Stock-and-flow economic aggregates tightly coupled to micro firm/household agents. System-dynamics stocks for labor, capital, goods and money. Extends Economy/Markets/Households. | - |
 | SIM-04 | AVAILABLE | - | - | - | - | Spatial diffusion and cellular automata for land value, pollution, noise, desirability and service influence maps. Coupled to micro agents and World. | - |
 | SIM-05 | AVAILABLE | - | - | - | - | Advanced capacity-constrained matching, auction or flow-based market clearing for jobs, housing, services and freight. Replaces or augments sequential matching. | - |
-| SIM-06 | CLAIMED | 24117 | Claude | 2026-12-31T16:05:46Z | feature/sim-06-24117-repeated-work | Data-oriented component arrays, job-system parallelism and hierarchical pathfinding (HPA*/flow fields) for high-volume entities. | - |
+| SIM-06 | IN_PROGRESS | 24117 | Claude | 2026-12-31T16:05:46Z | feature/sim-06-24117-repeated-work | Data-oriented component arrays, job-system parallelism and hierarchical pathfinding (HPA*/flow fields) for high-volume entities. | - |
 
 ## 4. Detailed work packages
 
