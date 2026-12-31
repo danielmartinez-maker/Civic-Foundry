@@ -35,10 +35,10 @@
 **Interfaces:** Produces
 `Column<T: Clone>` with `len()`, `get(usize) -> Option<&T>`, `push(T)`, `set(usize, T)`, `edit(usize) -> &mut T`, `iter()`, `blocks() -> impl Iterator<Item = &[T]>`, `shared_blocks(&self, other: &Self) -> usize`, and `const BLOCK: usize = 256`.
 
-- [ ] Tests: `a_change_copies_one_block` (1,000 entries, clone, `edit(300)`: 3 of 4 blocks still shared, the original unchanged), `it_is_like_a_list` (random pushes and edits against a `Vec`), `reading_copies_nothing`.
-- [ ] Run `cargo test -p prism-city ecs::column`; they fail as there is no such type.
-- [ ] Implement with `Vec<Arc<Vec<T>>>` and `Arc::make_mut`.
-- [ ] Run again; they pass. Commit.
+- [x] Tests: `a_change_copies_one_block` (1,000 entries, clone, `edit(300)`: 3 of 4 blocks still shared, the original unchanged), `it_is_like_a_list` (random pushes and edits against a `Vec`), `reading_copies_nothing`.
+- [x] Run `cargo test -p prism-city ecs::column`; they fail as there is no such type.
+- [x] Implement with `Vec<Arc<Vec<T>>>` and `Arc::make_mut`.
+- [x] Run again; they pass. Commit.
 
 ### Task 2: What changed
 
@@ -46,8 +46,8 @@
 
 **Interfaces:** Produces `Changes` with `note(usize)`, `now() -> Mark`, `since(Mark) -> Since<'_>`. `Since` is `Everything` or `These(..)`, sorted and each entry once. A `Mark` that is older than what is remembered gets `Everything`. `Column::changes()`.
 
-- [ ] Tests: `each_reader_sees_every_change_once`, `who_waited_too_long_looks_at_everything`, `edits_and_pushes_are_noted`.
-- [ ] Fail, implement as a list of entries with a limit of a quarter of the column, pass, commit.
+- [x] Tests: `each_reader_sees_every_change_once`, `who_waited_too_long_looks_at_everything`, `edits_and_pushes_are_noted`.
+- [x] Fail, implement as a list of entries with a limit of a quarter of the column, pass, commit.
 
 ### Task 3: Tables
 
@@ -55,8 +55,8 @@
 
 **Interfaces:** Produces `table! { pub struct Name of Kind { column: Type, .. } }`, with `insert(Row) -> Id<Kind>`, `remove(Id) -> Option<Row>`, `at(Id) -> Option<usize>`, `ids()`, `identity_state()`, `restore(..)`, and one `Column` field for each column.
 
-- [ ] Tests: `a_removed_entity_names_nothing`, `a_slot_used_again_is_another_entity`, `identities_survive_saving`, `columns_have_the_same_length`.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: `a_removed_entity_names_nothing`, `a_slot_used_again_is_another_entity`, `identities_survive_saving`, `columns_have_the_same_length`.
+- [x] Fail, implement, pass, commit.
 
 ### Task 4: Maintained lists
 
@@ -64,8 +64,8 @@
 
 **Interfaces:** Produces `trait Keep<S> { fn renew(&mut self, source: &S, since: Since); }`, `Kept<V>` with `get(&mut self, source) -> &V`, and `Groups<G: Ord>`: which entities are in each group, in order.
 
-- [ ] Tests: `kept_groups_equal_new_ones` (3,000 random inserts, removals and moves, compared after each 10), `a_reused_slot_moves_to_its_new_group`, `nothing_is_done_if_nothing_changed` (counts visits).
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: `kept_groups_equal_new_ones` (3,000 random inserts, removals and moves, compared after each 10), `a_reused_slot_moves_to_its_new_group`, `nothing_is_done_if_nothing_changed` (counts visits).
+- [x] Fail, implement, pass, commit.
 
 ### Task 5: A city of up to 400,000 people
 
@@ -73,10 +73,14 @@
 
 **Interfaces:** `cargo run --release -p prism-game --example pace -- grow <people> <file>` writes a save.
 
-- [ ] Grow a city to 400,000 people, or as far as memory allows, and record size of the save, memory, tick, copy, and the slowest systems.
-- [ ] If it cannot be done, write down what stopped it and at how many people. Commit.
+- [x] Grow a city to 400,000 people, or as far as memory allows, and record size of the save, memory, tick, copy, and the slowest systems.
+- [x] If it cannot be done, write down what stopped it and at how many people. Commit.
 
 **Acceptance:** all tests above, futures unchanged, numbers for the largest city in the docs.
+
+**What became different:** `Column::put` sets an entry or adds the next one, in place of `push` and `set`. `Changes::since` returns `None` when anything may have changed, and `Kept` removes doubles. `Keep::renew` gets one entry at a time, so that a list cannot forget to look at everything. `Kept::of` is `get`. The test for equal lengths of columns fell away, as each row fills all of them.
+
+**What it found:** one round of vehicles took 53 seconds with 100,000 people, and a new zone more than a second in a city for 40,000. PRF-03 brought them down to 0.3 and 0.5 seconds. In the largest city, journeys take half of the time and the reach of services a third, so phases 2 to 5 alone will not make it playable.
 
 ## Later phases
 

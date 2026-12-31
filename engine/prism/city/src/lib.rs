@@ -37,6 +37,7 @@ pub mod dispatch;
 pub mod droughts;
 pub mod earthquakes;
 pub mod economy;
+pub mod ecs;
 pub mod elections;
 pub mod emergencies;
 pub mod emission_tax;
