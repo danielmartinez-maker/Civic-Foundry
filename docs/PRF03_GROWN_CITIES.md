@@ -323,3 +323,9 @@ The slowest round of vehicles in new cities of `pace`, in ms, one run each on th
 | --------- | ------ | ----- |
 | 40,933    | 2,104  | 49    |
 | 102,497   | 52,791 | 286   |
+
+## Zoning in a large city
+
+Every change of a street or zone surveys all land, and compares it with the parcels that are there. To see whether each zoning district still has the same land, the city joined all of its parcels, one after another. Now it joins only those that differ: parcels never overlap, so what both surveys have in common makes no difference. Parcels, saves and futures do not change.
+
+Another zone for one block of a new city with streets for 40,000 people took 1,135 to 1,371 ms, and takes 461 to 479 ms now (three times each, on the same machine). The rest is the survey of the whole city, spread over making the parcels, checking them and finding their outlines. Only a survey of the changed blocks would make it much faster.
