@@ -12,11 +12,14 @@ How the parts of a city work on each other. [Architecture](ARCHITECTURE.md) says
 | `Round`      | 10 ticks                               | Power, water and sewage, waste, emergencies and crews, breakdowns, damage and repairs                             |
 | `Month`      | 50 ticks                               | Budget, property, money of households, courts, elections and all that people ask of the city                      |
 | `EarlyMonth` | 50 ticks, first at 16                  | Wear of buildings, goals                                                                                          |
+| `NewMonth`   | 50 ticks, 2 after the end of a month   | People leave because of stress, and incomes change. Both count for the month that ended                           |
 | `AfterMonth` | 50 ticks, 6 after the end of a month   | Homes get their prices, and people come and move, as many as the end of the month found out that want to          |
 | `MidMonth`   | 50 ticks, 14 before the end of a month | Births and deaths, long illness, attendance at schools. They have a tick of their own so that none takes too long |
 | `MidRound`   | 10 ticks, first at 4                   | What is near each place, developers, visitors and renovations                                                     |
 | `LateRound`  | 10 ticks, first at 8                   | How well services reach each building                                                                             |
 | `LandMarket` | 250 ticks, first at 226                | Renovation, other uses, replacing and abandoning buildings                                                        |
+
+Some systems of `Tick` do more in some ticks. New emergencies break out every 100 ticks, first at 30. Patients come to clinics by themselves at 22 and 46 of each month. Parking places are counted every 20 ticks, first at 2.
 
 A year has 12 months, or 600 ticks.
 

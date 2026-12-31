@@ -58,7 +58,7 @@ The long ticks are shorter, but all together take 13% longer, as where cars go i
 Then the work of a month was spread over several ticks, and less of it done twice:
 
 - Births and deaths, long illness and attendance at schools come 20 ticks before the end of a month. That is the tick of a round, as only rounds measure what they read.
-- Firms order supplies and send trucks 17 ticks after a shift ends, and not in the same tick.
+- Firms order supplies and send trucks 12 ticks after a shift ends, and not in the same tick.
 - Guests of hotels, and people who go to events, set off without a forecast of all traffic. Their cars look for a better way soon afterwards.
 - How stressed people are is found once for illness and attendance, and what a home costs once for all who live there.
 

@@ -7,7 +7,12 @@ use prism_world::js_math::clamp01;
 use crate::services::{Department, InvalidServices, Services, moved_up};
 use crate::upkeep::round3;
 
+/// Each time.
 const WALK_INS_PER_RESIDENT: f64 = 0.003;
+const TICKS_PER_MONTH: u64 = 50;
+/// The ticks of a month in which they come. Few other things happen then, and how many come
+/// takes a while to find out.
+const WALK_INS_AT: [u64; 2] = [22, 46];
 const WALK_IN_STAY_TICKS: u64 = 50;
 const SHORTEST_AMBULANCE_STAY: f64 = 100.0;
 const STAY_FOR_SEVERITY: f64 = 200.0;
@@ -221,6 +226,11 @@ impl Services {
     }
 
     /// Some residents walk in at every shift. Larger facilities get more of them.
+    /// Whether patients come by themselves in this tick.
+    pub(crate) fn brings_walk_ins(tick: u64) -> bool {
+        WALK_INS_AT.contains(&(tick % TICKS_PER_MONTH))
+    }
+
     pub(crate) fn receive_walk_ins(&mut self, tick: u64, residents: u64) {
         let total = (residents as f64 * WALK_INS_PER_RESIDENT).floor();
         let facilities = self.of(Department::Healthcare);
@@ -443,6 +453,12 @@ mod board_tests {
         assert_eq!((empty.next_discharge, empty.oldest_deadline), (None, None));
         assert_eq!((empty.occupied, empty.waiting), (0, 0));
     }
+    #[test]
+    fn patients_come_twice_a_month() {
+        let come = (1..=100).filter(|&tick| Services::brings_walk_ins(tick));
+        assert_eq!(come.collect::<Vec<_>>(), [22, 46, 72, 96]);
+    }
+
     #[test]
     fn hospital_board_matches_next_real_admission_for_mixed_cohorts() {
         let mut services = super::tests::clinic();

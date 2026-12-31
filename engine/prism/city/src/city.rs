@@ -2387,7 +2387,7 @@ impl City {
     pub fn run_services(&mut self, tick: u64, unemployed: u64, residents: u64) -> bool {
         self.tick = tick;
         let is_shift = self.services.advance_shift(tick, unemployed, residents);
-        if is_shift {
+        if Services::brings_walk_ins(tick) {
             let patients = self.future_patients();
             self.services.receive_walk_ins(tick, patients);
         }
