@@ -98,6 +98,8 @@
 
 **Save V28 to V34** — each adds one field to the version before it: V28 pavement wear, V29 resident civic staff, V30 crossing reservations, V31 terrain sculpting, V32 private-car left-turn bans, V33 unemployment duration, V34 isolated alternate power feeders.
 
+**Reclaimed water**: treated effluent returned to a water plant’s existing tank for later supply. Reclamation never counts as a fresh withdrawal or adds to this pass’s deliveries. See [Water reuse](../UTL05_WATER_REUSE.md).
+
 **Wastewater** — the Phase 9.2 live-core integer wastewater pass owned by `WastewaterSystem`: 80% of delivered water (`floor(delivered × 4/5)` per building) returns as inflow, is collected treatment-first into each water facility's bounded pending queue (150 units), treated at catalogue capacity and discharged, conserving exactly; inflow no facility can accept discharges untreated. Untreated discharge is a Phase 10 input only and changes no ratio in 9.2.
 
 **Curb regulation** — the rule governing a street segment's curb spaces (free, metered, permit, no parking, time-limited or loading), owned by `ParkingAuthoritySystem`. By default it is derived per building (retail and non-low commercial metered, high residential permit-priced, industrial time-limited, other residential/commercial free); a player override replaces it for the spaces on that one segment only, priced through the existing metered/permit table, and clearing the override restores the derived regulation.

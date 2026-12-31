@@ -299,6 +299,7 @@ edits! {
     RunSchoolBuses run_school_buses do_run_school_buses(has_buses: bool) -> ();
     RushRepair rush_repair do_rush_repair(cell: usize) -> Result<f64, CareRefusal>;
     SaveForPensions save_for_pensions do_save_for_pensions(set_aside: SetAside) -> ();
+    SetWaterReuse set_water_reuse do_set_water_reuse(reuse: bool) -> ();
     SaveWater save_water do_save_water(saves: bool) -> ();
     Sculpt sculpt do_sculpt(#[serde(with = "WorkOnGround")] work: Earthworks) -> Result<Quote, EarthworksRefusal>;
     SetCleanPower set_clean_power do_set_clean_power(share: f64) -> Result<(), InvalidShare>;
