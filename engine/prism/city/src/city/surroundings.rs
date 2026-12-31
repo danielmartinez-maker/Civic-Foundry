@@ -1,7 +1,5 @@
 //! What noise, abandoned neighbors and sales nearby do to the worth of a place.
 
-use std::collections::BTreeMap;
-
 use prism_world::js_math::{clamp, clamp01};
 
 use super::City;
@@ -24,7 +22,7 @@ const MOST: f64 = 1.25;
 #[derive(Clone, Debug)]
 pub struct Surroundings {
     /// The index of street noise, by cell.
-    noise: BTreeMap<usize, f64>,
+    noise: Vec<f64>,
     /// Cells with abandoned buildings, in order.
     abandoned: Vec<usize>,
     /// Where homes were sold, and for how much of what they should cost. The oldest first.
@@ -43,7 +41,7 @@ impl Surroundings {
 
     /// How much street noise disturbs people in a cell, from 0 to 1.
     pub fn noise(&self, cell: usize) -> f64 {
-        let index = self.noise.get(&cell).copied().unwrap_or(0.0);
+        let index = self.noise[cell];
         clamp01((index - QUIET) / (100.0 - QUIET))
     }
 
@@ -101,8 +99,12 @@ mod tests {
     use crate::zones::ZoneKind;
 
     fn around(noise: &[(usize, f64)], abandoned: &[usize], sales: &[(usize, f64)]) -> Surroundings {
+        let mut all = vec![0.0; 40 * 40];
+        for &(cell, index) in noise {
+            all[cell] = index;
+        }
         Surroundings {
-            noise: noise.iter().copied().collect(),
+            noise: all,
             abandoned: abandoned.to_vec(),
             sales: sales.to_vec(),
             map_width: 40,
@@ -169,7 +171,7 @@ mod tests {
         let prices = city.land_prices(0.5);
         let worth = |city: &City, change: &dyn Fn(&mut Surroundings)| {
             let mut leisure = city.leisure();
-            leisure.surroundings.noise.clear();
+            leisure.surroundings.noise.fill(0.0);
             change(&mut leisure.surroundings);
             let conditions = city.lot_conditions(&lot, 0.5, &leisure);
             let prices = prices.at(ZoneKind::Residential, &conditions);
@@ -177,7 +179,7 @@ mod tests {
         };
         let quiet = worth(&city, &|_| {});
         let loud = worth(&city, &|it| {
-            it.noise.insert(home, 90.0);
+            it.noise[home] = 90.0;
         });
         assert!(loud.0 < quiet.0 && loud.1 < quiet.1);
         // Sales say what land is worth, and not what tenants pay.
@@ -212,7 +214,7 @@ mod tests {
             .unwrap();
         assert!(dirt > 0.0);
         let air = city.air();
-        assert!(city.harm_at(home, &air) > air.harm(home));
+        assert!(city.harm_at(home) > air.harm(home));
         let save = serde_json::to_vec(&city.saved()).unwrap();
         let again = City::load(&save).ok().unwrap();
         assert_eq!(again.soil(), city.soil());

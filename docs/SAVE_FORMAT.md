@@ -226,6 +226,10 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Offices.** Firms can have the kind `office` and the trade `professional_services`. See [Offices, customers and jobs that are missing](ECO08_OFFICES.md).
 
+<a id="air"></a>
+
+**Dirty air.** `air` has what is in the air from `factories`, `stations`, `traffic` and `waste`. Each is a list of dirty cells next to each other in a row, row by row, with the `x` and `y` of the first one and `dirt` for each of them, in parts of 1/262,144 of a unit and above 0. A list is absent if it is empty. `went` has what came and where dirt went in the last round, in the same parts: `came`, `fell`, `washed`, `taken` and `left`. All of `air` is absent if the air is clean. Saves from before have none, so their air starts clean and fills up within two months. Cells off the map, out of order or named twice, and amounts that cannot be make a save invalid. See [Air pollution](ENV02_AIR.md).
+
 <a id="soil"></a>
 
 **Dirty ground.** `soil` has the `cells` that sewage made dirty, row by row, each with `x`, `y` and `dirt`, which is above 0 and at most 1. It is absent if all ground is clean, as in saves from before. An empty list, cells off the map, out of order or named twice, or other numbers make a save invalid. See [Pipes, sewers and dirty ground](UTL11_PIPES.md).

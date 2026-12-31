@@ -6,6 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::advertising::SavedAdvertising;
+use crate::air::SavedAir;
 use crate::appeals::SavedAppeals;
 use crate::areas::SavedArea;
 use crate::attendance::SavedAttendance;
@@ -395,6 +396,9 @@ pub struct SavedCity {
     /// Absent if voters wait for nothing that the mayor promised.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub promise: Option<SavedPromise>,
+    /// What is in the air. Absent if all of it is clean.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub air: Option<SavedAir>,
     /// Where sewage made the ground dirty. Absent if all of it is clean.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub soil: Option<SavedSoil>,
@@ -1796,6 +1800,7 @@ pub struct ImportedCity {
     pub community: Option<SavedCommunity>,
     pub family_doctors: Option<SavedFamilyDoctors>,
     pub promise: Option<SavedPromise>,
+    pub air: Option<SavedAir>,
     pub soil: Option<SavedSoil>,
     pub street_trees: Option<SavedStreetTrees>,
     pub reserve_fund: Option<SavedReserveFund>,
@@ -2170,6 +2175,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         community: save.community,
         family_doctors: save.family_doctors,
         promise: save.promise,
+        air: save.air,
         soil: save.soil,
         street_trees: save.street_trees,
         reserve_fund: save.reserve_fund,

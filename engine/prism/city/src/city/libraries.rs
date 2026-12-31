@@ -6,7 +6,6 @@ use super::local::Around;
 use super::nearness::Usual;
 use super::surroundings::Surroundings;
 use super::{City, PlaceRefusal};
-use crate::air::Air;
 use crate::festivals::{Draw, audience};
 use crate::heritage::HeritageAccess;
 use crate::libraries::{
@@ -21,7 +20,6 @@ pub struct Leisure {
     pub parks: ParkAccess,
     pub libraries: LibraryAccess,
     pub heritage: HeritageAccess,
-    pub air: Air,
     pub nearness: Usual,
     pub around: Around,
     pub surroundings: Surroundings,
@@ -44,7 +42,6 @@ impl City {
             parks: self.park_access(),
             libraries: self.library_access(),
             heritage: self.heritage_access(),
-            air: self.air(),
             nearness: self.usual_nearness(),
             around: self.around(),
             surroundings: self.surroundings(),

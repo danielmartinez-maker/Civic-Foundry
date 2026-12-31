@@ -27,7 +27,7 @@ use prism_world::world::{GroundHistory, Origin, World, WorldError};
 use serde::{Deserialize, Serialize};
 
 use crate::advertising::{Advertising, InvalidAdvertising};
-use crate::air::Air;
+use crate::air::{Air, InvalidAir};
 use crate::appeals::{Appeals, InvalidAppeals};
 use crate::areas::{Areas, InvalidAreas};
 use crate::attendance::{Attendance, InvalidAttendance};
@@ -497,6 +497,8 @@ pub enum CityError {
     SchoolRuns = 95,
     /// Prices of homes that are not there, or that are no prices.
     HomePrices = 96,
+    /// Dirt in the air off the map, or that cannot be.
+    Air = 97,
 }
 
 impl From<P2AError> for CityError {
@@ -931,6 +933,12 @@ impl From<InvalidPromise> for CityError {
     }
 }
 
+impl From<InvalidAir> for CityError {
+    fn from(_: InvalidAir) -> Self {
+        Self::Air
+    }
+}
+
 impl From<InvalidSoil> for CityError {
     fn from(_: InvalidSoil) -> Self {
         Self::Soil
@@ -1286,6 +1294,7 @@ pub struct City {
     utility_board: UtilityBoard,
     opening_hours: OpeningHours,
     reserve_fund: ReserveFund,
+    air: Air,
     soil: Soil,
     areas: Areas,
     /// What can be in the city.
@@ -1788,6 +1797,7 @@ impl City {
             utility_board: UtilityBoard::load(saved.utility_board, tick)?,
             opening_hours: saved.opening_hours,
             reserve_fund: ReserveFund::load(saved.reserve_fund)?,
+            air: Air::load(saved.air, *grid)?,
             soil: Soil::load(saved.soil, *grid)?,
             areas: Areas::load(saved.areas, grid.len())?,
             definitions,
@@ -2222,8 +2232,8 @@ impl City {
     }
 
     /// How much bad air, dirty ground and cold harm those who live in a cell, from 0 to 1.
-    pub(super) fn harm_at(&self, cell: usize, air: &Air) -> f64 {
-        harm(&self.soil, &self.heating, air, cell)
+    pub(super) fn harm_at(&self, cell: usize) -> f64 {
+        harm(&self.soil, &self.heating, &self.air, cell)
     }
 
     /// The end of a month for dirty ground.
@@ -2457,7 +2467,6 @@ impl City {
         let collection = &self.field_services.collection;
         let heat = self.heat_wave().map(|_| self.heat_risks());
         let heat = heat.unwrap_or_default();
-        let air = self.air();
         let residents = self.households.needy();
         let living = |cell: usize| residents.get(&cell).copied().unwrap_or_default();
         self.find_needs(sites, &input.people, |cell| Situation {
@@ -2468,7 +2477,7 @@ impl City {
             unresolved: unresolved(cell),
             heat: heat.get(&cell).map_or(0.0, |it| it.score),
             sick: self.flu.at(cell).sick,
-            bad_air: self.harm_at(cell, &air),
+            bad_air: self.harm_at(cell),
         })
     }
 
@@ -2868,7 +2877,7 @@ impl City {
                 Influence::Heritage,
                 self.heritage_worth(lot, &leisure.heritage),
             ),
-            (Influence::Air, self.harm_at(lot.cell, &leisure.air)),
+            (Influence::Air, self.harm_at(lot.cell)),
             (Influence::Name, self.reputation_at(lot.cell)),
             (Influence::Noise, noise),
             (Influence::Blight, around.blight(lot.cell)),
@@ -3178,15 +3187,14 @@ impl City {
         }
         let room = |address: Address, tenure| free.get(&(address, tenure)).copied().unwrap_or(0.0);
         let access = &self.access;
-        let air = self.air();
-        let (soil, heating) = (&self.soil, &self.heating);
+        let (soil, heating, air) = (&self.soil, &self.heating, &self.air);
         let waiting = self.funerals.waiting_by_cell();
         let around = |home: crate::homes::Home| life::Surroundings {
             births: stress.get(&home).map_or(1.0, Stress::births),
             care: access
                 .get(&home.address.cell)
                 .map_or(0.0, |it| it.healthcare),
-            bad_air: harm(soil, heating, &air, home.address.cell),
+            bad_air: harm(soil, heating, air, home.address.cell),
             unburied: crate::funerals::harm(waiting.get(&home.address.cell).copied().unwrap_or(0)),
         };
         let sites = self.sites();
