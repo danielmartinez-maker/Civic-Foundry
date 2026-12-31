@@ -450,10 +450,16 @@ impl App {
             let result = self.city.fund_research(effort);
             self.after_edit(college::funded(effort, result), &[RESEARCH]);
         } else if name == "area-set-rules" {
-            let fields = ["area-taxes", "area-funding", "area-limit", "area-traffic"];
-            let [taxes, funding, limit, traffic] =
+            let fields = [
+                "area-taxes",
+                "area-funding",
+                "area-limit",
+                "area-traffic",
+                "area-detail-level",
+            ];
+            let [taxes, funding, limit, traffic, detail] =
                 fields.map(|it| page::value(&format!(r#"[data-testid="{it}"]"#)));
-            let rules = area::choice(&taxes, &funding, &limit, &traffic);
+            let rules = area::choice([&taxes, &funding, &limit, &traffic, &detail]);
             let (Some(rules), Some(number)) = (rules, self.city.areas().at(at)) else {
                 return;
             };

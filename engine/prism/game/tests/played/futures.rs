@@ -324,3 +324,21 @@ fn cities_are_the_same_with_any_number_of_workers() {
         }
     });
 }
+
+/// Exercise the opt-in policy on a real session without reassigning existing random edits.
+#[test]
+fn catch_up_policy_replays_at_the_same_school_round() {
+    let mut city = City::living().unwrap_or_else(|reason| panic!("{}", reason.0));
+    for _ in 0..100 {
+        city.step().expect("ready schools");
+    }
+    city.offer_catch_up(true);
+    for _ in 0..50 {
+        city.step().expect("school round");
+    }
+    assert!(city.school_attendance().recovered() > 0.0);
+    city.offer_catch_up(false);
+    let recording = Recording::of(&city).expect("recording");
+    let replayed = recording.play(|_| {}).expect("same edits");
+    assert_eq!(mark_of(&replayed), mark_of(&city));
+}

@@ -164,10 +164,12 @@ enum Mode {
     Batched,
 }
 
+type DrawRun = (Option<i32>, Range<usize>);
+
 struct Card {
     /// Exact contents of this context's array buffer. A restored card starts empty.
-    vertices: Vec<u8>,
-    runs: Vec<(Option<i32>, Range<usize>)>,
+    vertices: VertexUploads,
+    runs: Vec<DrawRun>,
     batches: Vec<Batch>,
     legacy: Program,
     batched: Option<Program>,
@@ -259,7 +261,8 @@ impl Painter {
         let gl = &self.gl;
         gl.viewport(0, 0, width as i32, height as i32);
         let data = bytes(mesh);
-        let change = upload(&mut self.card.vertices, data);
+        let budget = MAX_RENDER_CACHE.saturating_sub(self.card.range_capacity());
+        let change = self.card.vertices.next_in_budget(data, budget);
         let prefix = change.unchanged_vertices(mesh);
         match change {
             Upload::Replace => {
@@ -275,12 +278,18 @@ impl Painter {
             Upload::Keep => {}
         }
         if self.card.mode.get() == Mode::Batched {
+            if self.card.runs.capacity() != 0 {
+                // The calibration can switch modes once; the old list is no
+                // longer needed after it committed to batching.
+                self.card.runs = Vec::new();
+            }
             update_batches(&mut self.card.batches, mesh, prefix);
         } else {
             update_runs(&mut self.card.runs, mesh, prefix);
         }
         self.card
             .draw(gl, mesh, camera, daylight, size, (width, height));
+        self.card.bound_cache();
     }
 }
 
@@ -372,6 +381,22 @@ impl Program {
 }
 
 impl Card {
+    fn range_capacity(&self) -> usize {
+        self.runs.capacity() * size_of::<DrawRun>()
+            + self.batches.capacity() * (size_of::<Batch>() + ATLAS_SLOTS * size_of::<i32>())
+    }
+
+    fn bound_cache(&mut self) {
+        // A large draw may require a temporary list, just like the full
+        // legacy path. Do not keep any of it past the current frame if the
+        // combined vertex and range backing allocations exceed the budget.
+        if self.range_capacity() + self.vertices.mirror.capacity() > MAX_RENDER_CACHE {
+            self.vertices = VertexUploads::default();
+            self.runs = Vec::new();
+            self.batches = Vec::new();
+        }
+    }
+
     fn new(gl: &Gl, requested: Option<&str>) -> Result<Self, JsValue> {
         // Emulated graphics cards were measurably slower with the wider shader.
         // Don't compile or calibrate that shader on a known software renderer.
@@ -438,7 +463,7 @@ impl Card {
             gl.bind_texture(Gl::TEXTURE_2D, no_marks.as_ref());
         }
         Ok(Self {
-            vertices: Vec::new(),
+            vertices: VertexUploads::default(),
             runs: Vec::new(),
             batches: Vec::new(),
             legacy,
@@ -466,7 +491,7 @@ impl Card {
         camera: &Camera,
         light: Daylight,
         size: (f64, f64),
-        runs: &[(Option<i32>, Range<usize>)],
+        runs: &[DrawRun],
     ) {
         self.legacy.prepare(gl, camera, light, size);
         for (sheet, corners) in runs {
@@ -622,7 +647,7 @@ fn best_mode(single: f64, batch: f64) -> Mode {
 
 /// Original one-atlas draw path. A run crossing the edited boundary can
 /// owe its sheet to a changed triangle, so rebuild from that run's start.
-fn update_runs(result: &mut Vec<(Option<i32>, Range<usize>)>, mesh: &Mesh, prefix: usize) {
+fn update_runs(result: &mut Vec<DrawRun>, mesh: &Mesh, prefix: usize) {
     result.truncate(result.partition_point(|(_, range)| range.end <= prefix));
     let resume = result.last().map_or(0, |(_, range)| range.end);
     for (i, triangle) in mesh.0[resume..].as_chunks::<3>().0.iter().enumerate() {
@@ -769,33 +794,98 @@ impl Upload {
     }
 }
 
-/// The buffer may be longer than the frame. Only the current mesh determines
-/// draw ranges. Keep the unused tail in the mirror too, in case the view grows.
-fn upload(previous: &mut Vec<u8>, frame: &[u8]) -> Upload {
-    if frame.len() > previous.len() {
-        previous.clear();
-        previous.extend_from_slice(frame);
-        return Upload::Replace;
+const UPLOAD_BLOCK: usize = 4096;
+const MAX_RENDER_CACHE: usize = 64 * 1024 * 1024;
+const DENSE_MIN_BYTES: usize = 8 * UPLOAD_BLOCK;
+const DENSE_BYPASS: u8 = 7;
+
+/// Only an advisory signal for re-enabling the mirror. Even a false match
+/// results in a full upload; draw data is never retained based on sampling.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct UploadProbe {
+    length: usize,
+    samples: [u64; 4],
+}
+
+impl UploadProbe {
+    fn new(frame: &[u8]) -> Self {
+        let last = frame.len() - size_of::<u64>();
+        Self {
+            length: frame.len(),
+            samples: std::array::from_fn(|i| {
+                let at = i * last / 3;
+                u64::from_ne_bytes(*frame[at..].first_chunk().expect("sample fits"))
+            }),
+        }
     }
-    // Compare blocks so a change near either end is cheap to find, even on
-    // large maps. The final block may be shorter. No hash collisions or float
-    // comparisons can hide a change in the vertex bytes.
-    const BLOCK: usize = 4096;
-    let mut blocks = previous[..frame.len()]
-        .chunks(BLOCK)
-        .zip(frame.chunks(BLOCK));
-    let Some(first) = blocks.position(|(old, new)| different(old, new)) else {
-        return Upload::Keep;
-    };
-    let last = blocks
-        .rposition(|(old, new)| different(old, new))
-        .map_or(first, |i| first + 1 + i);
-    let changed = first * BLOCK..((last + 1) * BLOCK).min(frame.len());
-    previous[changed.clone()].copy_from_slice(&frame[changed.clone()]);
-    if changed.len() == previous.len() {
-        Upload::Replace
-    } else {
-        Upload::Update(changed)
+}
+
+#[derive(Default)]
+struct VertexUploads {
+    /// Exact contents of the GPU buffer when nonempty, including the unused tail.
+    mirror: Vec<u8>,
+    /// After a dense edit, use the original full-upload path briefly without
+    /// comparing or copying bytes. Re-seed once to recover on a stable frame.
+    bypass: u8,
+    observed: Option<UploadProbe>,
+}
+
+impl VertexUploads {
+    #[cfg(test)]
+    fn next(&mut self, frame: &[u8]) -> Upload {
+        self.next_in_budget(frame, MAX_RENDER_CACHE)
+    }
+
+    fn next_in_budget(&mut self, frame: &[u8], budget: usize) -> Upload {
+        if frame.len() > budget {
+            *self = Self::default();
+            return Upload::Replace;
+        }
+        if self.mirror.capacity() > budget {
+            *self = Self::default();
+        }
+        if self.bypass != 0 {
+            self.bypass -= 1;
+            if frame.len() >= DENSE_MIN_BYTES {
+                let observed = UploadProbe::new(frame);
+                if self.observed.replace(observed) != Some(observed) {
+                    return Upload::Replace;
+                }
+            }
+            self.bypass = 0;
+            self.observed = None;
+        }
+        if frame.len() > self.mirror.len() {
+            self.mirror = frame.to_vec();
+            return Upload::Replace;
+        }
+        // Compare blocks so a change near either end is cheap to find. Exact
+        // bytes also cover tint, UV and floating-point position changes.
+        let mut blocks = self.mirror[..frame.len()]
+            .chunks(UPLOAD_BLOCK)
+            .zip(frame.chunks(UPLOAD_BLOCK));
+        let Some(first) = blocks.position(|(old, new)| different(old, new)) else {
+            return Upload::Keep;
+        };
+        let last = blocks
+            .rposition(|(old, new)| different(old, new))
+            .map_or(first, |i| first + 1 + i);
+        let changed = first * UPLOAD_BLOCK..((last + 1) * UPLOAD_BLOCK).min(frame.len());
+        if frame.len() >= DENSE_MIN_BYTES && changed.len() >= frame.len() - frame.len() / 4 {
+            // A nearly full bufferSubData plus a CPU shadow copy is usually
+            // worse than replacing the buffer. Retire the stale mirror before
+            // any draw so no prefix or range can survive this full upload.
+            self.mirror = Vec::new();
+            self.bypass = DENSE_BYPASS;
+            self.observed = Some(UploadProbe::new(frame));
+            return Upload::Replace;
+        }
+        self.mirror[changed.clone()].copy_from_slice(&frame[changed.clone()]);
+        if changed.len() == self.mirror.len() {
+            Upload::Replace
+        } else {
+            Upload::Update(changed)
+        }
     }
 }
 
@@ -826,10 +916,10 @@ mod tests {
 
     #[test]
     fn redraws_only_transfer_changed_vertices_and_survive_buffer_reuse() {
-        let mut previous = Vec::new();
+        let mut previous = VertexUploads::default();
         let mut gpu = Vec::new();
         let mut submit = |frame: &[u8]| {
-            let sent = match upload(&mut previous, frame) {
+            let sent = match previous.next(frame) {
                 Upload::Replace => {
                     gpu = frame.to_vec();
                     frame.len()
@@ -860,13 +950,65 @@ mod tests {
     }
 
     #[test]
+    fn dense_changes_use_a_full_upload_without_retaining_the_changed_bytes() {
+        let old = vec![0; 4096 * 8];
+        let mut previous = VertexUploads::default();
+        assert_eq!(previous.next(&old), Upload::Replace);
+        let mut frame = old;
+        frame[4096..4096 * 7].fill(42);
+        assert_eq!(previous.next(&frame), Upload::Replace);
+        assert!(previous.mirror.is_empty());
+        assert_eq!(previous.mirror.capacity(), 0);
+        for _ in 0..DENSE_BYPASS {
+            frame[0] ^= 1;
+            assert_eq!(previous.next(&frame), Upload::Replace);
+            assert!(previous.mirror.is_empty());
+        }
+        assert_eq!(previous.next(&frame), Upload::Replace);
+        assert_eq!(previous.next(&frame), Upload::Keep);
+    }
+
+    #[test]
+    fn a_dense_jump_recovers_on_the_next_stable_frame() {
+        let mut previous = VertexUploads::default();
+        let old = vec![0; 4096 * 8];
+        let frame = vec![42; old.len()];
+        assert_eq!(previous.next(&old), Upload::Replace);
+        assert_eq!(previous.next(&frame), Upload::Replace);
+        assert!(previous.mirror.is_empty());
+        assert_eq!(previous.next(&frame), Upload::Replace);
+        assert_eq!(previous.next(&frame), Upload::Keep);
+    }
+
+    #[test]
+    fn very_large_frames_do_not_leave_a_cpu_upload_mirror() {
+        let mut previous = VertexUploads::default();
+        assert_eq!(previous.next(&[42; 4096]), Upload::Replace);
+        let frame = vec![0; 64 * 1024 * 1024 + 1];
+        assert_eq!(previous.next(&frame), Upload::Replace);
+        assert!(previous.mirror.is_empty());
+        assert_eq!(previous.mirror.capacity(), 0);
+    }
+
+    #[test]
+    fn occupied_range_budget_retires_the_mirror_before_reuse() {
+        let mut previous = VertexUploads::default();
+        let frame = vec![42; 4096];
+        assert_eq!(previous.next(&frame), Upload::Replace);
+        assert_eq!(previous.next_in_budget(&frame, 4095), Upload::Replace);
+        assert_eq!(previous.mirror.capacity(), 0);
+        assert_eq!(previous.next_in_budget(&frame, 4096), Upload::Replace);
+        assert_eq!(previous.next_in_budget(&frame, 4096), Upload::Keep);
+    }
+
+    #[test]
     fn a_restored_context_needs_all_the_vertices_again() {
-        let mut previous = Vec::new();
+        let mut previous = VertexUploads::default();
         let frame = [1; 84];
-        assert_eq!(upload(&mut previous, &frame), Upload::Replace);
-        assert_eq!(upload(&mut previous, &frame), Upload::Keep);
-        previous.clear();
-        assert_eq!(upload(&mut previous, &frame), Upload::Replace);
+        assert_eq!(previous.next(&frame), Upload::Replace);
+        assert_eq!(previous.next(&frame), Upload::Keep);
+        previous = VertexUploads::default();
+        assert_eq!(previous.next(&frame), Upload::Replace);
     }
 
     fn mesh(sheets: impl IntoIterator<Item = i32>) -> Mesh {
@@ -886,7 +1028,7 @@ mod tests {
         )
     }
 
-    fn runs(mesh: &Mesh) -> Vec<(Option<i32>, Range<usize>)> {
+    fn runs(mesh: &Mesh) -> Vec<DrawRun> {
         let mut result = Vec::new();
         update_runs(&mut result, mesh, 0);
         result
@@ -894,7 +1036,7 @@ mod tests {
 
     #[test]
     fn reused_draw_ranges_match_a_fresh_pass_after_edits_and_resizing() {
-        let mut previous = Vec::new();
+        let mut previous = VertexUploads::default();
         let mut single = Vec::new();
         let mut grouped = Vec::new();
         let mut data = mesh((0..1300).map(|i| i % 12 - 1));
@@ -914,7 +1056,7 @@ mod tests {
                 vertex.sheet = sheet as f32;
             }
             let frame = Mesh(data.0[..len * 3].to_vec());
-            let prefix = upload(&mut previous, bytes(&frame)).unchanged_vertices(&frame);
+            let prefix = previous.next(bytes(&frame)).unchanged_vertices(&frame);
             update_runs(&mut single, &frame, prefix);
             update_batches(&mut grouped, &frame, prefix);
             assert_eq!(single, runs(&frame));
@@ -925,11 +1067,12 @@ mod tests {
     #[test]
     fn a_change_in_any_byte_of_a_block_is_visible() {
         let mut frame = vec![0; 4096 + 84];
-        let mut previous = frame.clone();
+        let mut previous = VertexUploads::default();
+        assert_eq!(previous.next(&frame), Upload::Replace);
         for i in 0..frame.len() {
             frame[i] = 1;
-            assert_ne!(upload(&mut previous, &frame), Upload::Keep);
-            assert_eq!(previous, frame);
+            assert_ne!(previous.next(&frame), Upload::Keep);
+            assert_eq!(previous.mirror, frame);
         }
     }
 

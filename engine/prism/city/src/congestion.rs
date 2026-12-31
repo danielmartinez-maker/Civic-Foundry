@@ -79,15 +79,28 @@ impl TrafficReport {
         outcomes: impl Iterator<Item = &'a Outcome> + Clone,
         vehicles: usize,
     ) -> Self {
-        // Sums have to add up in the game's order.
-        let ordered = || network.ways_by_ends().iter().map(|&way| &streets[way]);
-        let volume: f64 = total(ordered().map(|street| street.weighted_vehicles));
-        let average = |value: fn(&Congestion) -> f64| {
-            if volume == 0.0 {
-                return 0.0;
+        // Sums have to add up in the game's order. Streets are many, so this goes over them once.
+        let (mut volume, mut speed, mut congestion) = (0.0, 0.0, 0.0);
+        // Those that tie stay in that order.
+        let mut worst: Vec<usize> = Vec::with_capacity(BOTTLENECKS + 1);
+        for &way in network.ways_by_ends() {
+            let street = &streets[way];
+            let weight = street.weighted_vehicles;
+            volume += weight;
+            speed += street.cells_per_second * weight;
+            congestion += street.weighted_congestion();
+            let cost = street.weighted_congestion();
+            let is_worse = |&other: &usize| {
+                let other = streets[other].weighted_congestion();
+                other.total_cmp(&cost).is_ge()
+            };
+            let place = worst.partition_point(is_worse);
+            if weight > 0.0 && place < BOTTLENECKS {
+                worst.insert(place, way);
+                worst.truncate(BOTTLENECKS);
             }
-            total(ordered().map(|street| value(street) * street.weighted_vehicles)) / volume
-        };
+        }
+        let average = |sum: f64| if volume == 0.0 { 0.0 } else { sum / volume };
 
         let is_commute = |outcome: &&Outcome| outcome.purpose == Purpose::Commute;
         let commutes = outcomes
@@ -100,17 +113,6 @@ impl TrafficReport {
             !outcome.success || outcome.actual_ticks > outcome.free_flow_ticks * DELAYED
         }));
 
-        let mut worst: Vec<_> = network
-            .ways_by_ends()
-            .iter()
-            .copied()
-            .filter(|&way| streets[way].weighted_vehicles > 0.0)
-            .collect();
-        worst.sort_by(|&a, &b| {
-            let [a, b] = [a, b].map(|way| streets[way].weighted_congestion());
-            b.total_cmp(&a)
-        });
-        worst.truncate(BOTTLENECKS);
         Self {
             active_vehicle_count: vehicles,
             average_commute_ticks: if commuters == 0.0 {
@@ -118,8 +120,8 @@ impl TrafficReport {
             } else {
                 total(commutes.map(Outcome::weighted_ticks)) / commuters
             },
-            average_network_speed: average(|street| street.cells_per_second),
-            congestion_index: clamp01(average(|street| street.congestion)),
+            average_network_speed: average(speed),
+            congestion_index: clamp01(average(congestion)),
             delayed_trip_share: if everyone == 0.0 {
                 0.0
             } else {

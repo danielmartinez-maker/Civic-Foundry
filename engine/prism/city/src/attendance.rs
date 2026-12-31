@@ -22,6 +22,14 @@ pub const BY_BUS: f64 = 0.5;
 /// How much pupils learn at home while schools are closed, of what they would at school.
 pub const AT_HOME: f64 = 0.5;
 
+/// Price of one whole pupil-month of extra teaching.
+pub const CATCH_UP_COST: f64 = 60.0;
+
+/// A quarter of missed instruction may be made up. Pupils need to attend to use it.
+fn recoverable(present: f64) -> f64 {
+    0.25 * present.min(1.0 - present)
+}
+
 /// Saved attendance that cannot be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidAttendance;
@@ -101,6 +109,8 @@ impl Absence {
 pub struct Attendance {
     has_meals: bool,
     has_buses: bool,
+    catch_up: bool,
+    recovered: f64,
     present: f64,
     owed: f64,
 }
@@ -111,6 +121,8 @@ impl Default for Attendance {
         Self {
             has_meals: false,
             has_buses: false,
+            catch_up: false,
+            recovered: 0.0,
             present: 1.0,
             owed: 0.0,
         }
@@ -122,12 +134,16 @@ impl Attendance {
         let Some(saved) = saved else {
             return Ok(Self::default());
         };
-        let is_valid =
-            (0.0..=1.0).contains(&saved.present) && saved.owed.is_finite() && saved.owed >= 0.0;
+        let is_valid = (0.0..=1.0).contains(&saved.present)
+            && saved.owed.is_finite()
+            && saved.owed >= 0.0
+            && (0.0..=recoverable(saved.present)).contains(&saved.recovered);
         is_valid
             .then_some(Self {
                 has_meals: saved.meals,
                 has_buses: saved.buses,
+                catch_up: saved.catch_up,
+                recovered: saved.recovered,
                 present: saved.present,
                 owed: saved.owed,
             })
@@ -138,6 +154,8 @@ impl Attendance {
         (*self != Self::default()).then_some(SavedAttendance {
             meals: self.has_meals,
             buses: self.has_buses,
+            catch_up: self.catch_up,
+            recovered: self.recovered,
             present: self.present,
             owed: self.owed,
         })
@@ -174,6 +192,20 @@ impl Attendance {
         self.owed
     }
 
+    pub fn has_catch_up(&self) -> bool {
+        self.catch_up
+    }
+
+    pub(crate) fn offer_catch_up(&mut self, offered: bool) {
+        self.catch_up = offered;
+    }
+
+    /// Completed extra instruction from the last school round. Turning funding off
+    /// must not undo lessons already taught.
+    pub fn recovered(&self) -> f64 {
+        self.recovered
+    }
+
     /// Hands over the bill.
     pub(crate) fn settle(&mut self) -> f64 {
         std::mem::take(&mut self.owed)
@@ -191,9 +223,14 @@ impl Attendance {
     /// they learn at home, and there are no meals and buses.
     pub(crate) fn advance(&mut self, homes: &[Home], enrolled: f64, is_closed: bool) {
         self.present = self.report(homes).present();
+        self.recovered = 0.0;
         if is_closed {
             self.present *= AT_HOME;
             return;
+        }
+        if self.catch_up && enrolled > 0.0 {
+            self.recovered = recoverable(self.present);
+            self.owed += enrolled * self.recovered * CATCH_UP_COST;
         }
         if self.has_meals {
             self.owed += enrolled * MEALS_COST;
@@ -214,6 +251,33 @@ mod tests {
             pupils: 10.0,
             ..Home::default()
         }
+    }
+
+    #[test]
+    fn catch_up_teaches_and_bills_only_for_delivered_lessons() {
+        let mut school = Attendance::default();
+        let homes = [Home {
+            pupils: 100.0,
+            poor: 1.0,
+            ..Default::default()
+        }];
+        school.offer_catch_up(true);
+        school.advance(&homes, 80.0, false);
+        assert!((school.present() - 0.77).abs() < 1e-12);
+        assert!((school.recovered() - 0.0575).abs() < 1e-12);
+        assert!((school.settle() - 4.6 * 60.0).abs() < 1e-9);
+        assert_eq!(school.settle(), 0.0);
+        school.advance(&homes, 80.0, true);
+        assert_eq!((school.recovered(), school.owed()), (0.0, 0.0));
+        school.advance(&homes, 0.0, false);
+        assert_eq!((school.recovered(), school.owed()), (0.0, 0.0));
+        let sick = [Home {
+            pupils: 10.0,
+            sick: 1.0,
+            ..Default::default()
+        }];
+        school.advance(&sick, 10.0, false);
+        assert_eq!((school.recovered(), school.owed()), (0.0, 0.0));
     }
 
     #[test]

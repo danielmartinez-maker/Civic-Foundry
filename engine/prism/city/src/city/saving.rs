@@ -184,7 +184,7 @@ impl City {
             pavement_wear: Some(self.saved_wear()),
             transportation_3r: Some(Transportation {
                 intersections: self.junctions.saved(&self.network),
-                dynamic_routing: self.routing.saved(&self.network),
+                dynamic_routing: self.routing.saved(),
                 incidents: self.saved_obstructions(),
                 parking: self.saved_parking(),
                 tolls: self.tolls.saved(width),

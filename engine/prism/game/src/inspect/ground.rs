@@ -2,6 +2,7 @@
 
 use prism_city::city::sights::Heat;
 use prism_city::city::{City, watershed_name};
+use prism_city::levels::Reason;
 use prism_city::lines::line_capacity;
 use prism_city::obstructions::Severity;
 use prism_city::roads::RoadKind;
@@ -71,6 +72,7 @@ pub fn road(city: &City, cell: usize, road: RoadKind) -> Inspection {
         format!("Congestion: {}%", whole(flow.congestion * 100.0)),
         format!("Average speed: {} cells/s", fixed(flow.cells_per_second, 2)),
     ]);
+    lines.extend(known_traffic(city, cell));
     lines.push(power_line(city, cell, road));
     match city.resurfacing(cell) {
         Some(pavement) => lines.extend([
@@ -91,6 +93,20 @@ pub fn road(city: &City, cell: usize, road: RoadKind) -> Inspection {
         title: format!("{} road", capitalized(road.name())),
         lines,
     }
+}
+
+/// What drivers know of each other here, and why.
+fn known_traffic(city: &City, cell: usize) -> Option<String> {
+    let junction = city.network().junction_at(cell)?;
+    let known = match city.levels().reason(junction, city.areas().at(cell)) {
+        Reason::SmallCity => "where each car will be, because the city is small",
+        Reason::Watched => "where each car will be, because the area is watched closely",
+        Reason::LargeCity => "how full streets are now, because the city is large",
+        Reason::TooMuch => {
+            "how full streets are now, because all watched areas together have too many junctions"
+        }
+    };
+    Some(format!("Drivers know {known}"))
 }
 
 /// Lights, kerbs and crashes.

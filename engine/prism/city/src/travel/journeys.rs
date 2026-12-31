@@ -107,15 +107,56 @@ pub struct Transfer {
 
 /// All ways to get around by transit at one moment.
 pub(crate) struct TransitMap {
-    /// Sorted. The junctions come first, in the order of the network.
-    nodes: Vec<Node>,
+    /// Nodes have numbers. Those of junctions come first, in the order of the network.
+    junctions: usize,
+    /// All other nodes, sorted.
+    others: Vec<Node>,
     /// The steps from each node, in the order of the game's names.
-    steps: Vec<Vec<Step>>,
+    steps: Steps,
     /// A street may be open in only one direction.
     has_incoming: Vec<bool>,
     /// The ways on foot between each junction and the stops that are near, but not beside it.
     /// Empty if nobody walks to stops.
-    walks: Vec<Vec<Step>>,
+    walks: Steps,
+}
+
+/// The steps from each node. Most junctions are near no stop, so only nodes with steps need a
+/// list.
+#[derive(Debug, Default)]
+struct Steps {
+    /// By node, which list has its steps, counted from 1. 0 if it has none.
+    places: Vec<u32>,
+    lists: Vec<Vec<Step>>,
+}
+
+impl Steps {
+    fn new(nodes: usize) -> Self {
+        Self {
+            places: vec![0; nodes],
+            lists: Vec::new(),
+        }
+    }
+
+    fn from(&self, node: usize) -> &[Step] {
+        match self.places.get(node) {
+            None | Some(0) => &[],
+            Some(&place) => &self.lists[place as usize - 1],
+        }
+    }
+
+    fn push(&mut self, node: usize, step: Step) {
+        if self.places[node] == 0 {
+            self.lists.push(Vec::new());
+            self.places[node] = u32::try_from(self.lists.len()).expect("fewer than 2^32 nodes");
+        }
+        self.lists[self.places[node] as usize - 1].push(step);
+    }
+
+    fn sort(&mut self) {
+        for steps in &mut self.lists {
+            steps.sort_unstable_by_key(|step| (step.kind, step.to));
+        }
+    }
 }
 
 impl TransitMap {
@@ -130,17 +171,17 @@ impl TransitMap {
             let stops = it.stops.iter();
             stops.map(move |&stop| Node::Platform { line, stop })
         });
-        let mut nodes: Vec<_> = (0..streets.network.junctions().len())
-            .map(Node::Junction)
-            .chain(platforms)
-            .chain(transit.stops().keys().copied().map(Node::Stop))
-            .collect();
-        nodes.sort_unstable();
+        let stops = transit.stops().keys().copied().map(Node::Stop);
+        let mut others: Vec<_> = platforms.chain(stops).collect();
+        others.sort_unstable();
+        let junctions = streets.network.junctions().len();
+        let nodes = junctions + others.len();
         let mut map = Self {
-            steps: vec![Vec::new(); nodes.len()],
-            has_incoming: vec![false; nodes.len()],
-            walks: Vec::new(),
-            nodes,
+            junctions,
+            others,
+            steps: Steps::new(nodes),
+            has_incoming: vec![false; nodes],
+            walks: Steps::default(),
         };
 
         for (&number, stop) in transit.stops() {
@@ -175,9 +216,7 @@ impl TransitMap {
                 }
             }
         }
-        for steps in &mut map.steps {
-            steps.sort_unstable_by_key(|step| (step.kind, step.to));
-        }
+        map.steps.sort();
         map
     }
 
@@ -185,7 +224,7 @@ impl TransitMap {
     /// they go.
     pub fn with_walks(mut self, transit: &Transit, streets: &Streets, terrain: &Terrain) -> Self {
         let network = streets.network;
-        self.walks = vec![Vec::new(); network.junctions().len()];
+        self.walks = Steps::new(network.junctions().len());
         // The last stop that each junction was looked at for.
         let mut seen = vec![0; network.junctions().len()];
         let mut search = 0;
@@ -213,13 +252,14 @@ impl TransitMap {
                     }
                 }
                 for &junction in &next {
-                    self.walks[junction].push(Step {
+                    let step = Step {
                         kind: StepKind::Walk,
                         to,
                         ticks: DOOR_TICKS + (cells * WALK_TICKS) as f64,
                         fare: 0.0,
                         is_steep: !is_gentle_door || cells > MOST_CELLS_FOR_ALL,
-                    });
+                    };
+                    self.walks.push(junction, step);
                 }
                 here = next;
             }
@@ -229,7 +269,7 @@ impl TransitMap {
 
     /// The ways on foot from a junction to stops that are not beside it.
     fn walks_at(&self, node: usize) -> &[Step] {
-        self.walks.get(node).map_or(&[], Vec::as_slice)
+        self.walks.from(node)
     }
 
     /// Lets people walk along all streets that are open.
@@ -240,28 +280,34 @@ impl TransitMap {
                 self.add(from, to, StepKind::Stroll, WALK_TICKS as f64, 0.0, false);
             }
         }
-        for steps in &mut self.steps {
-            steps.sort_unstable_by_key(|step| (step.kind, step.to));
-        }
+        self.steps.sort();
         self
     }
 
     fn at(&self, node: Node) -> usize {
-        self.nodes
-            .binary_search(&node)
-            .expect("all nodes are there")
+        if let Node::Junction(junction) = node {
+            return junction;
+        }
+        let other = self.others.binary_search(&node);
+        self.junctions + other.expect("all nodes are there")
+    }
+
+    fn node(&self, at: usize) -> Node {
+        at.checked_sub(self.junctions)
+            .map_or(Node::Junction(at), |other| self.others[other])
     }
 
     fn add(&mut self, from: Node, to: Node, kind: StepKind, ticks: f64, fare: f64, is_steep: bool) {
         let [from, to] = [from, to].map(|node| self.at(node));
         self.has_incoming[to] = true;
-        self.steps[from].push(Step {
+        let step = Step {
             kind,
             to,
             ticks,
             fare,
             is_steep,
-        });
+        };
+        self.steps.push(from, step);
     }
 
     /// The journey between two junctions that costs the least time and money.
@@ -276,7 +322,7 @@ impl TransitMap {
         // allocating seven search states for every node on the map.
         let can_walk = |step: &Step| !(avoids_slopes && step.is_steep);
         let is_far = |node: usize| !self.walks_at(node).iter().any(can_walk);
-        let cannot_start = !self.steps[start].iter().any(can_walk) && is_far(start);
+        let cannot_start = !self.steps.from(start).iter().any(can_walk) && is_far(start);
         let cannot_end = !self.has_incoming[end] && is_far(end);
         if start != end && (cannot_start || cannot_end) {
             return None;
@@ -302,16 +348,16 @@ impl TransitMap {
     pub fn transfers_at(&self, transit: &Transit, stop: StopNumber) -> Vec<Transfer> {
         let is_ride = |step: &Step| step.kind == StepKind::Ride;
         let boards = |stop: StopNumber| {
-            let steps = self.steps[self.at(Node::Stop(stop))].iter();
+            let steps = self.steps.from(self.at(Node::Stop(stop))).iter();
             let steps = steps.filter(|step| step.kind == StepKind::Board);
-            steps.filter_map(|step| match self.nodes[step.to] {
+            steps.filter_map(|step| match self.node(step.to) {
                 Node::Platform { line, .. } => Some((line, step.to)),
                 _ => None,
             })
         };
         let arrivals: Vec<_> = boards(stop)
             .filter(|&(_, platform)| {
-                let mut steps = self.steps.iter().flatten();
+                let mut steps = self.steps.lists.iter().flatten();
                 steps.any(|step| is_ride(step) && step.to == platform)
             })
             .map(|(line, _)| line)
@@ -319,12 +365,12 @@ impl TransitMap {
 
         // By stop, whether every way to it is steep.
         let mut near = BTreeMap::new();
-        for first in &self.steps[self.at(Node::Stop(stop))] {
-            let Node::Junction(_) = self.nodes[first.to] else {
+        for first in self.steps.from(self.at(Node::Stop(stop))) {
+            let Node::Junction(_) = self.node(first.to) else {
                 continue;
             };
-            for second in &self.steps[first.to] {
-                if let Node::Stop(other) = self.nodes[second.to]
+            for second in self.steps.from(first.to) {
+                if let Node::Stop(other) = self.node(second.to)
                     && other != stop
                 {
                     let is_steep = first.is_steep || second.is_steep;
@@ -338,7 +384,7 @@ impl TransitMap {
         let mut transfers = Vec::new();
         for (to_stop, ticks, is_steep) in std::iter::once((stop, 0.0, false)).chain(near) {
             let onward: Vec<_> = boards(to_stop)
-                .filter(|&(_, platform)| self.steps[platform].iter().any(is_ride))
+                .filter(|&(_, platform)| self.steps.from(platform).iter().any(is_ride))
                 .collect();
             for &from in &arrivals {
                 for &(to, _) in &onward {
@@ -374,7 +420,7 @@ impl TransitMap {
     }
 
     /// The best journey from any of the starts to any of the ends. They are positions in
-    /// `nodes`, which are the same as those of junctions.
+    /// the map, which are the same as those of junctions.
     pub fn search(
         &self,
         board: &mut Board,
@@ -383,7 +429,7 @@ impl TransitMap {
         avoids_slopes: bool,
     ) -> Option<Journey> {
         let state = |node: usize, boardings: usize| node * (MOST_BOARDINGS + 1) + boardings;
-        let states = state(self.nodes.len(), 0);
+        let states = state(self.junctions + self.others.len(), 0);
         // From where a state was reached and by which kind of step, as one number. Of steps to the
         // same place, the names go by kind and then by start, and so do these numbers.
         let name = |from: usize, kind: StepKind| kind as usize * states + from;
@@ -429,7 +475,7 @@ impl TransitMap {
                 (&[][..], &last[from..to])
             };
             let walks = first.iter().chain(last.iter().map(|it| &it.1));
-            for step in self.steps[node].iter().chain(walks) {
+            for step in self.steps.from(node).iter().chain(walks) {
                 let is_boarding = step.kind == StepKind::Board;
                 let boardings_then = boardings + usize::from(is_boarding);
                 if avoids_slopes && step.is_steep || boardings_then > MOST_BOARDINGS {
@@ -463,14 +509,18 @@ impl TransitMap {
             let name = board.from(at)?;
             let (from, kind) = (name % states, KINDS[name / states]);
             let [from_node, node] = [from, at].map(|state| state / (MOST_BOARDINGS + 1));
-            let steps = self.steps[from_node].iter().chain(self.walks_at(from_node));
+            let steps = self
+                .steps
+                .from(from_node)
+                .iter()
+                .chain(self.walks_at(from_node));
             let mut steps = steps.filter(|step| step.kind == kind);
             let step = steps.find(|step| step.to == node).copied().or_else(|| {
                 let mut back = self.walks_at(node).iter();
                 let back = back.find(|step| kind == StepKind::Walk && step.to == from_node);
                 back.map(|step| Step { to: node, ..*step })
             })?;
-            path.push((self.nodes[from_node], self.nodes[node], step));
+            path.push((self.node(from_node), self.node(node), step));
             at = from;
         }
         path.reverse();
@@ -664,9 +714,9 @@ mod tests {
         let near = (0..streets.network.junctions().len()).filter(|&junction| {
             let is_there = |stop: StopNumber| {
                 let stop = map.at(Node::Stop(stop));
-                map.walks[junction].iter().any(|step| step.to == stop)
+                map.walks.from(junction).iter().any(|step| step.to == stop)
             };
-            is_there(line.stops[0]) && map.steps[junction].is_empty()
+            is_there(line.stops[0]) && map.steps.from(junction).is_empty()
         });
         let near: Vec<_> = near.collect();
         assert!(!near.is_empty());
@@ -688,7 +738,7 @@ mod tests {
         }
         // Without stops nearby nobody rides.
         assert!(
-            map.walks.iter().all(|it| it.iter().all(|step| {
+            map.walks.lists.iter().all(|it| it.iter().all(|step| {
                 step.ticks <= DOOR_TICKS + (MOST_CELLS_TO_STOP * WALK_TICKS) as f64
             }))
         );

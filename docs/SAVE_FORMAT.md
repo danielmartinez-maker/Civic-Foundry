@@ -308,6 +308,8 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="attendance"></a>
 
+**Catch-up lessons.** Optional format-2 fields inside `attendance`: `catchUp` (bool, default false) and `recovered` (number, default 0). The latter is instruction earned per enrolled pupil in the last school round, separate from physical attendance. It must be finite and between zero and one quarter of the lesser of attendance and its complement. Disabling future lessons does not erase earned instruction. The existing `owed` balance includes their cost.
+
 **Going to school.** `attendance` has `present`, the share of all pupils who were at school on a usual day of the last month, from 0 to 1. `meals` is there if the city pays for free meals at schools, `buses` if it runs [school buses](EDU06_SCHOOL_BUSES.md), and `owed` has the dollars for both that it has not paid yet. A save is invalid if `present` is not from 0 to 1, or `owed` is not a number or below 0. Without the field, all pupils are there until the next month ends. See [Going to school](EDU01_ATTENDANCE.md).
 
 <a id="justice"></a>
@@ -362,7 +364,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 Market Street charter: format 2, no migration. The world origin `market-street-1954` selects the scenario. Optional `goals.marketStreetWonAt` records the first successful hearing (50, 100, 150 or 200), no later than the saved tick. A result on another map or outside those hearings is refused. Without the field, the scenario clock distinguishes open and missed charters; other cities have no charter.
 
-**Policy areas.** `areas` has a `number` from 1 to 8, `cells` in order, and the rules that differ from the city: `taxes` and `funding` in percent (-50, -25, 25 or 50), `isCalm`, and `limit` (`small` or `medium`). It is absent without areas. See [Policy areas](GAM02_POLICY_AREAS.md).
+**Policy areas.** `areas` has a `number` from 1 to 8, `cells` in order, and the rules that differ from the city: `taxes` and `funding` in percent (-50, -25, 25 or 50), `isCalm`, `isWatched`, and `limit` (`small` or `medium`). It is absent without areas. See [Policy areas](GAM02_POLICY_AREAS.md).
 
 **Mods.** `mods` has the whole file of each mod, in the order in which the city got them. A firm in a trade of a mod has its id as `trade`, goods of mods are `extra1` to `extra4`, and the lists of `markets` go on after three goods if one of a mod does not cost what it usually does. All are absent without mods. A save is invalid if a mod breaks [the rules](MOD07_MODS.md), or if a building, a trade or goods are unknown.
 
