@@ -7,6 +7,13 @@ use prism_domain::transit::{InteriorAccess, StopKind};
 
 use super::controls::short_dollars;
 
+pub(super) fn has_assessed_interiors(city: &City) -> bool {
+    city.transit()
+        .stops()
+        .values()
+        .any(|stop| stop.interior_access.is_some())
+}
+
 pub fn at(city: &City, cell: usize) -> Option<(StopNumber, &Stop)> {
     city.transit()
         .stops()

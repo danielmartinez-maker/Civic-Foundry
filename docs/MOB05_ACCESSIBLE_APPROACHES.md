@@ -1,6 +1,6 @@
 # Low-gradient transit approaches (MOB-05)
 
-Inspect a stop to see how many connected street tiles give it a low-gradient approach. In **Plan a transit journey**, check **Avoid known step-free barriers** to compare the route with this restriction. An otherwise usable stop can have a steep street connection; a different frontage or a stop on flatter ground can help. Both endpoints need a qualifying connection in this estimate.
+Inspect a stop to see how many connected street tiles give it a low-gradient approach. In **Plan a transit journey**, check **Low-gradient stop approaches only** (shown as **Avoid known step-free barriers** when the city has assessed a metro station interior) to compare the route with this restriction. An otherwise usable stop can have a steep street connection; a different frontage or a stop on flatter ground can help. Both endpoints need a qualifying connection in this estimate.
 
 The game measures the difference between the centers of the stop and its cardinal road neighbor, divided by the map's physical cell length. The threshold is 8% in either direction. This is a simulation rule for existing road-to-stop links, not a claim that a sidewalk, crossing, vehicle, or station interior is step-free. [MOB-09](MOB09_STATION_INTERIOR.md) adds an optional, separately modeled interior condition for metro stations; the street-grade calculation is unchanged.
 

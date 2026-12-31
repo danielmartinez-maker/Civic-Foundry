@@ -6,7 +6,7 @@ Use **Report lift out of service** when you want to test or model an interruptio
 
 ## What a new trip can do
 
-- When estimating a trip, select **Avoid known step-free barriers**. New trips for reduced-mobility travelers use the same rules. Board and Alight edges at stairs-only stations or stations with a lift out of service are unavailable. Staying aboard through that station is still possible.
+- When estimating a trip, select **Avoid known step-free barriers**. Before you assess a station, the same option is labeled **Low-gradient stop approaches only**. New trips for reduced-mobility travelers use the same rules. Board and Alight edges at stairs-only stations or stations with a lift out of service are unavailable. Staying aboard through that station is still possible.
 - A transfer at the same station crosses both platform access edges. A transfer between neighboring stops also crosses their street approaches. A good interior is no substitute for a flatter street approach.
 - The planner rejects known barriers. It does not certify an unassessed station, another sidewalk, a safe crossing, or a vehicle's accessibility.
 - The change applies to new trip plans; riders whose itineraries already entered an existing queue or vehicle keep them. They stay in the normal transit capacity, patience, and fare pipeline and do not pay a second fare just because the lift changes state.

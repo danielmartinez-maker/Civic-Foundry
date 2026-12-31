@@ -57,11 +57,13 @@ def main() -> None:
             expect(result).to_contain_text("Board Crosstown Metro")
             inspect(places[1])
             expect(interior).to_contain_text("Unassessed")
+            expect(page.get_by_role("checkbox", name="Low-gradient stop approaches only")).to_be_visible()
             assert condition() is None
             funds = game.state()["funds"]
             control.focus()
             page.keyboard.press("Enter")
             expect(interior).to_contain_text("Stairs only")
+            expect(page.get_by_role("checkbox", name="Avoid known step-free barriers")).to_be_visible()
             expect(control).to_be_focused()
             assert condition() == "stairsOnly" and game.state()["funds"] == funds
 
