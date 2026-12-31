@@ -30,6 +30,8 @@ The [hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) is derived from staffed 
 
 ## When the save format may go up
 
+The First city tutorial language is a browser preference (`civic-foundry-tutorial-language`), not a city field. Only `es` opts into Spanish; missing or unknown values display English. Loading an older or another player’s city does not replace this preference.
+
 The save format tells the game how to read a file. It is not a feature counter or a release number. **Leave it alone unless at least one of these is true:**
 
 1. A field that is already saved is removed or renamed, or its type, unit or meaning changes.

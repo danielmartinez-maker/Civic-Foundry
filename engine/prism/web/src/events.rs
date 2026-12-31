@@ -356,6 +356,10 @@ fn change(app: &mut App, control: &Element) {
             app.choose_sound_level(group, &list.value());
             return;
         }
+        if list.id() == "tutorial-language" {
+            app.choose_tutorial_language(&list.value());
+            return;
+        }
         if list.id() == "text-size" {
             app.reading.size = Size::of_id(&list.value()).unwrap_or_default();
             storage::keep_text_size(app.reading.size);

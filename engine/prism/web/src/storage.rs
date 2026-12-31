@@ -23,6 +23,7 @@ const PACKED: &str = "civic-foundry-save-compressed";
 const DAYLIGHT: &str = "civic-foundry-daylight";
 const LAYER_COLORS: &str = "civic-foundry-layer-colors";
 pub const CLEAR_COLORS: &str = "clear";
+const TUTORIAL_LANGUAGE: &str = "civic-foundry-tutorial-language";
 const TEXT_SIZE: &str = "civic-foundry-text-size";
 const CONTRAST: &str = "civic-foundry-contrast";
 const MUTED_NEWS: &str = "civic-foundry-muted-news";
@@ -172,6 +173,14 @@ pub fn keep_colors(colors: Colors) {
             Colors::Usual => browser.remove_item(LAYER_COLORS),
         };
     }
+}
+
+pub fn tutorial_language() -> crate::tutorial_language::Language {
+    crate::tutorial_language::Language::from_id(kept(TUTORIAL_LANGUAGE).as_deref().unwrap_or(""))
+}
+
+pub fn keep_tutorial_language(language: crate::tutorial_language::Language) {
+    keep_choice(TUTORIAL_LANGUAGE, language.id());
 }
 
 /// How large the player wants texts and panels.

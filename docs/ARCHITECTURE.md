@@ -43,6 +43,8 @@ The seed, the edits and their ticks are therefore all that is needed to play a c
 
 ## One owner for each piece of state
 
+The First city guide owns its presentation language. Each lesson has one action ID shared by both translations. Changing languages redraws the same lesson without issuing a command to the city or changing which tool is active.
+
 `City` in `city/src/city.rs` has a field for each owner. These rules hold for all of them:
 
 - **Only the owner changes its state.** Others call its methods. Two owners never keep the same fact.
