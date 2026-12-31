@@ -391,7 +391,10 @@ impl App {
         let count = LESSONS.len();
         let language = self.guide.language;
         let (copy, label) = match language {
-            Language::English => (&lesson.english, format!("First city · {} of {count}", at + 1)),
+            Language::English => (
+                &lesson.english,
+                format!("First city · {} of {count}", at + 1),
+            ),
             Language::Spanish => (
                 &lesson.spanish,
                 format!("Primera ciudad · {} de {count}", at + 1),
