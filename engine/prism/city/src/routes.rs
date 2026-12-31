@@ -748,7 +748,7 @@ mod tests {
             // Many cost the same, and some lead nowhere.
             let mut ways = vec![Vec::new(); places];
             for _ in 0..100 {
-                let [from, to] = [0; 2].map(|_| random.next_below(40) as usize);
+                let [from, to] = [0; 2].map(|_| random.next_below(40));
                 let cost = match random.next_below(8) {
                     0 => f64::INFINITY,
                     cost => cost as f64 / 3.0,
@@ -760,9 +760,9 @@ mod tests {
                     step(to, cost);
                 }
             };
-            let starts = [random.next_below(40) as usize, 7];
-            let limit = [2.5, 6.0, f64::INFINITY][random.next_below(3) as usize];
-            let last = random.next_below(60) as usize;
+            let starts = [random.next_below(40), 7];
+            let limit = [2.5, 6.0, f64::INFINITY][random.next_below(3)];
+            let last = random.next_below(60);
             let look = |is_around: bool| {
                 let mut found = Vec::new();
                 let mut board = Board::default();
