@@ -32,8 +32,8 @@ const TICKS_PER_LAND_MARKET: u64 = 250;
 /// Land is sold when nothing else that takes long happens, some time before the firms settle
 /// their accounts and a month ends.
 const LAND_MARKET_AT: u64 = 226;
-/// Shortly before, as both take long.
-const LAND_VALUES_AT: u64 = 222;
+/// Before that, as both take long, and also when little else happens.
+const LAND_VALUES_AT: u64 = 182;
 
 /// When a system runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

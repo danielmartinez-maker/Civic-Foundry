@@ -123,7 +123,11 @@ impl City {
             parking: &mut self.parking,
             tolls: &tolls,
         };
-        let demand = Demand::of(&self.households);
+        let guests = places.hotels.iter().map(|it| it.0);
+        let people = places.events.iter().flat_map(|event| &event.people);
+        let others: HashSet<_> = guests.chain(people.map(|it| it.0)).collect();
+        let leaves = |cell| leaving.has(cell) || others.contains(&cell);
+        let demand = Demand::of(&self.households, leaves);
         let arrived = self
             .travel
             .run((self.tick, leaving), &places, &demand, scene);
@@ -335,6 +339,28 @@ mod tests {
         let groups = 0..50;
         let groups = groups.flat_map(|group| city.leaving_homes(Leaving::Homes(group), &sites));
         groups.collect()
+    }
+
+    #[test]
+    fn who_leaves_travels_as_if_all_were_known() {
+        let mut city = City::living().ok().unwrap();
+        for _ in 0..300 {
+            city.step().unwrap();
+        }
+        let all = Demand::of(&city.households, |_| true);
+        let mut compared = 0;
+        for leaving in (1..=100).filter_map(Travel::leaving) {
+            let some = Demand::of(&city.households, |cell| leaving.has(cell));
+            let homes = city.households.housed().keys().map(|it| it.address.cell);
+            for cell in homes.filter(|&cell| leaving.has(cell)) {
+                assert_eq!(some.shopping(cell), all.shopping(cell));
+                assert_eq!(some.segments(cell), all.segments(cell));
+                compared += 1;
+            }
+            // Where nobody lives, people are like the city.
+            assert_eq!(some.segments(usize::MAX), all.segments(usize::MAX));
+        }
+        assert!(compared > 10, "{compared}");
     }
 
     #[test]
