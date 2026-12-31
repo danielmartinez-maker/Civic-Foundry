@@ -1,6 +1,8 @@
 //! What players see of the market for homes. Like the game, a city remembers it from when
 //! homes were last priced.
 
+use std::sync::Arc;
+
 use super::City;
 use crate::homes::Market;
 use crate::land_prices::LandPrices;
@@ -12,7 +14,7 @@ pub struct HousingOutlook {
     pub prices: LandPrices,
     pub affordability: Affordability,
     /// Without its projects, because those are for developers.
-    pub redevelopment: Redevelopment,
+    pub redevelopment: Arc<Redevelopment>,
 }
 
 impl City {
@@ -23,12 +25,13 @@ impl City {
     /// Finds out who can afford their home, and which homes could make way for others.
     pub(super) fn review_homes(&mut self, person_accessibility: f64) {
         let affordability = self.residents.affordability(&self.households, &self.market);
-        self.outlook.redevelopment = self.redevelopment_at(
+        let redevelopment = self.redevelopment_at(
             &self.outlook.prices,
             &affordability,
             person_accessibility,
             &self.leisure(),
         );
+        self.outlook.redevelopment = Arc::new(redevelopment);
         self.outlook.affordability = affordability;
     }
 
@@ -45,7 +48,7 @@ impl City {
     pub(super) fn recall_prices(&mut self, market: Market) {
         let person_accessibility = self.person_accessibility();
         self.outlook.prices = self.land_prices(person_accessibility);
-        self.market = market;
+        self.market = market.into();
         self.residents.recount(&self.households, &self.market);
         self.review_homes(person_accessibility);
     }

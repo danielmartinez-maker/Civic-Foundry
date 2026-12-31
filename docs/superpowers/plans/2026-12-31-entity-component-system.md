@@ -82,16 +82,63 @@
 
 **What it found:** one round of vehicles took 53 seconds with 100,000 people, and a new zone more than a second in a city for 40,000. PRF-03 brought them down to 0.3 and 0.5 seconds. In the largest city, journeys take half of the time and the reach of services a third, so phases 2 to 5 alone will not make it playable.
 
+## Phase 2 — KRN-11: What costs most to copy
+
+- [x] `Records` (calls and emergencies) keep their entries in a `Column`. A `Name` is the number of a record, and takes memory of its own only for odd names in old saves. Tests compare it with a plain list and with the order of the texts.
+- [x] Waste collection remembers calls by `Name`.
+- [x] The treasury keeps its payments in a `Column`.
+- [x] Copies share the best uses of land, land that could be redeveloped, the lists of the land market and the accounts of owners as a whole. They change once a month or less often.
+- [x] The outcomes of trips stay as they are: there are never more than 128. What costs time to copy in traffic are the vehicles, which are part of phase 5.
+
+**Result**, in ms, the fastest of 25 copies in a grown city of 40,000 people, four times in turns: 23.9 to 25.5 before, 9.8 to 10.1 after. That is only just what was asked for.
+
+## Phase 3 — KRN-12: Households
+
+- [x] `Numbered`: entities in the order of numbers that are never used again. Whoever goes leaves a hole, and `tidy` closes holes when there are many. A test compares it with a map.
+- [x] `Households` is `Numbered`. A change of one household copies its block and nothing else.
+- [x] `Residences` is a kept list in place of `Index`: who lives in which homes, groups, who works where, people, needs and pupils by building. It counts only buildings where somebody changed.
+- [x] `Shown` lets an owner be asked while nobody may change it.
+- [x] The invariant "everyone is counted once" compares the kept counts with new ones in every city that tests play.
+
+**What became different:**
+
+- Households and people have no slots with generations. Their numbers are saved and never used again, so they are identities already, and the game goes through households in this order. A second identity would be a second source of truth.
+- People stay inside their household. Nearly everything that reads people goes through whole households, and a table of their own would be slower for it.
+- There are no lists by band or employer. In 100 ticks of a city of 40,000, nobody was laid off, so nothing would have used them. What was asked most often was people by building, 119 times, and that is kept.
+
+**Result:** saves are the same, byte for byte. Counts that took about 300 ms in 100 ticks take about 70. All ticks together are 1 to 2% faster with 40,000 people, and as fast as before with 10,000. The copy of the city and dropping the old one take 1.3 ms more per tick, though households take no time to copy. Why is not known.
+
+## Phase 4 — KRN-13: Buildings and firms
+
+- [x] Firms are `Numbered`, in the order in which they were founded. `Directory` keeps the order of their names, where 12 comes before 2, as rules go through them in that order. It finds the firm in a building without a search.
+- [x] Buildings that stand are in a `Column`. A change copies one block.
+- [x] `Buildings` remembers which building stands in which cell and which are near a cell, until one is built, removed or replaced.
+- [x] Renovations and flood insurance change only buildings that they are about.
+- [x] The invariant "what stands on a lot is what was built there" also compares what is remembered with a new search.
+
+**What became different:** buildings have no table of their own. They have identities already (KRN-05), and what stands is stored in the order of names that saves have. A second order by slot would have to be kept in step for nothing.
+
+**Result:** saves are the same, byte for byte. The maps of earthquakes and of the condition of buildings stopped the page for 1.6 seconds each time they were drawn, with 40,000 people. Now it is 29 ms and 6 ms, and it grows with the city and not with its square. Ticks with their copies are 2% faster with 40,000 people and 1 to 5% with 10,000.
+
+## Phase 5 — KRN-14: Vehicles, trips, trucks and calls
+
+- [x] Measured what a tick pays for its copy, part by part, with cold caches: 11.5 ms to copy and 5.8 ms to drop the old city, with 40,000 people.
+- [x] `Lookup`: a map in small parts that copies share. Cars that park (27,000), waste of buildings, orders, credits of turns and names of calls are in one.
+- [x] Places to park (19,000) are shared, and only how many are taken is copied.
+- [x] `Shared`: state that stays the same in most ticks. 24 parts of the city are.
+- [x] The way and trip of a car are shared, and only where it is changes.
+- [x] A test checks that a tick does not copy what it does not change.
+
+**What became different:** vehicles, trips and calls have no `table!`. Rules go through them in the order of names that saves have, and only what is copied cost time. So what stays the same on a trip is shared instead. `table!` waits for a new kind of entity in KRN-16, or goes.
+
+**Result:** saves are the same, byte for byte. A copy that nothing changed in takes 0.6 ms with 40,000 people, where it took 5 to 8. In ticks it takes 2 to 3 ms, where it took 11 to 12, and dropping the old city 2 to 3 ms and not 5. Ticks with their copies are 9% faster with 40,000 people and 14% with 10,000. Most systems are 3 to 5% slower than before, probably because the copy used to bring the city into the caches of the processor before they ran.
+
 ## Later phases
 
 Each gets its tasks in this document when it is claimed, from what the phase before found out.
 
 | Phase | What moves | Done when |
 | --- | --- | --- |
-| 2, KRN-11 | Records that cost most to copy: calls and crews, land market, traffic outcomes, treasury | A copy with 40,000 people takes under 10 ms |
-| 3, KRN-12 | Households, and people as entities of their own, with lists by building, band and employer | A change of one household updates its groups only; the old `Index` is gone |
-| 4, KRN-13 | Buildings and firms | One table each; order of firms kept by a list |
-| 5, KRN-14 | Vehicles, trips, trucks and calls | A copy with 40,000 people takes under 3 ms |
 | 6, KRN-15 | Workers: blocks of a system, then systems side by side | Same saves with 1, 2, 4 and 8 workers, and in the browser; ends of months faster with 4 |
 | 7, KRN-16 | One declaration for a system: time, access, saving, what must hold. Guide and skill for new systems | An existing system is declared in one file, and the skill says how |
 

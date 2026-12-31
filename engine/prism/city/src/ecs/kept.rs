@@ -1,7 +1,7 @@
 //! Lists and totals that are kept up to date from what changed.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use super::changes::{Changes, Mark};
 
@@ -15,6 +15,9 @@ pub trait Keep<S>: Clone + Default {
 
     /// Takes in how an entry is now. It may know the entry from before, or not.
     fn renew(&mut self, source: &S, entry: usize);
+
+    /// All entries that changed were taken in. For what is counted once for many of them.
+    fn finish(&mut self, _source: &S) {}
 }
 
 /// Copies share it until one of them changes it. It must always read the same source, or a copy
@@ -49,17 +52,48 @@ impl<V> Kept<V> {
                 for entry in entries {
                     value.renew(source, entry as usize);
                 }
+                value.finish(source);
             }
             None => {
                 let mut value = V::default();
                 for entry in 0..V::entries(source) {
                     value.renew(source, entry);
                 }
+                value.finish(source);
                 self.value = Arc::new(value);
             }
         }
         self.seen = changes.iter().map(|it| it.now()).collect();
         &self.value
+    }
+}
+
+/// A kept value for owners who are asked while nobody may change them. They have to say when they
+/// change.
+#[derive(Clone, Debug, Default)]
+pub struct Shown<V> {
+    before: Kept<V>,
+    now: OnceLock<Kept<V>>,
+}
+
+impl<V> Shown<V> {
+    /// The source changed, or will before anyone asks again.
+    pub fn outdate(&mut self) {
+        if let Some(it) = self.now.take() {
+            self.before = it;
+        }
+    }
+
+    pub fn of<S>(&self, source: &S) -> &V
+    where
+        V: Keep<S>,
+    {
+        let now = self.now.get_or_init(|| {
+            let mut now = self.before.clone();
+            now.of(source);
+            now
+        });
+        &now.value
     }
 }
 

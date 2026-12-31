@@ -1,6 +1,7 @@
 //! How developers build in a city.
 
 use std::mem;
+use std::sync::Arc;
 
 use prism_domain::buildings::LotBuildingStatus;
 use prism_domain::cadastre::id_order::id_key;
@@ -77,7 +78,8 @@ impl City {
         self.drafts = drafts;
         let mut opportunities = opportunities?;
         self.review_homes(person_accessibility);
-        let replaced = mem::take(&mut self.outlook.redevelopment.projects).into_iter();
+        let redevelopment = Arc::make_mut(&mut self.outlook.redevelopment);
+        let replaced = mem::take(&mut redevelopment.projects).into_iter();
         opportunities.extend(replaced.map(|(cell, place, project)| Opportunity {
             cell,
             place,
@@ -180,6 +182,7 @@ impl City {
                 rent,
                 price: asking.unwrap_or(worth),
             };
+            let property = &mut **property;
             property.displacements.settle(
                 &eviction,
                 tick,
@@ -232,8 +235,10 @@ impl City {
         self.buildings.open(tick);
         let mut ended = self.developers.collect(tick);
         ended.sort_by_cached_key(|award| id_key(award));
-        self.property
-            .end_projects(&ended, false, &self.developers, tick as i64);
+        if !ended.is_empty() {
+            let (property, developers) = (&mut self.property, &self.developers);
+            property.end_projects(&ended, false, developers, tick as i64);
+        }
     }
 
     /// Makes what stands on parcels match the buildings on lots. Has to come at the end of
@@ -427,6 +432,7 @@ mod tests {
     use prism_domain::inspections::{Strictness, Visits};
 
     use super::*;
+    use crate::buildings::{ground, is_on};
     use crate::flood_insurance::Cover;
     use crate::invariants::{BUILDINGS, violations};
 
@@ -450,7 +456,7 @@ mod tests {
         let mut homes = city.buildings.on_lots().iter();
         let small = homes.find(|(_, it)| it.definition.id == "residential_cottage");
         let cell = *small.unwrap().0;
-        for building in city.buildings.standing_mut() {
+        for building in city.buildings.edit_all() {
             building.lifecycle.effective_age = 40.0;
         }
         (city, cell)
@@ -489,6 +495,36 @@ mod tests {
     }
 
     #[test]
+    fn buildings_are_found_where_they_stand_after_each_change() {
+        let (mut city, cell) = worn();
+        let width = city.world.terrain().grid.width;
+        let check = |city: &City| {
+            assert!(city.buildings.are_found(width));
+            let standing = city.buildings.standing();
+            let mut found = 0;
+            for cell in city.buildings.on_lots().keys().chain([&cell]) {
+                let ground = ground(*cell, width);
+                let first = standing.iter().find(|it| is_on(&it.footprint, &ground));
+                let here = city.standing_at(*cell);
+                assert_eq!(here.map(|it| &it.id), first.map(|it| &it.id));
+                found += usize::from(here.is_some());
+            }
+            found
+        };
+        let before = check(&city);
+        assert!(before > 3);
+        replace(&mut city, cell);
+        assert_eq!(check(&city), before);
+        city.settle_buildings();
+        assert_eq!(check(&city), before);
+        city.buildings.remove(cell);
+        assert!(!city.buildings.by_cell().contains_key(&cell));
+        city.settle_buildings();
+        check(&city);
+        assert!(city.buildings.surveyed(cell).is_none());
+    }
+
+    #[test]
     fn a_new_building_gets_no_claims_and_orders_of_the_old_one() {
         let (mut city, cell) = worn();
         let position = city.buildings.by_cell()[&cell];
@@ -513,13 +549,13 @@ mod tests {
     #[test]
     fn opened_cities_get_the_buildings_that_were_built() {
         let (mut city, cell) = worn();
-        let old = city.buildings.standing().to_vec();
+        let old = city.buildings.standing().clone();
         replace(&mut city, cell);
         city.settle_buildings();
         // Older versions kept what stood there before.
-        for (building, old) in city.buildings.standing_mut().iter_mut().zip(old) {
+        for (building, old) in city.buildings.edit_all().zip(old.iter()) {
             assert_eq!(building.id, old.id);
-            *building = old;
+            building.clone_from(old);
         }
         assert_eq!(wrong(&city), 1);
         let mut opened = again(&city);

@@ -9,7 +9,7 @@ use prism_domain::cadastre::types::WorldPoint;
 use prism_domain::error::P2AError;
 use prism_domain::js_math::round;
 use prism_world::js_math::{clamp, max, min};
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 
 use super::City;
 use super::abandonment::{DARK, is_abandoned, is_hopeless, price_left};
@@ -56,7 +56,12 @@ pub struct RenewalReport {
     pub holdings_registered: usize,
     pub holdings_released: usize,
     /// For each building that is in use.
-    pub highest_best_use: Vec<BestUse>,
+    #[serde(serialize_with = "as_list")]
+    pub highest_best_use: Arc<Vec<BestUse>>,
+}
+
+fn as_list<S: Serializer>(uses: &Arc<Vec<BestUse>>, to: S) -> Result<S::Ok, S::Error> {
+    uses.as_slice().serialize(to)
 }
 
 /// Who is in a standing building.
@@ -128,8 +133,11 @@ impl City {
     /// Goes on with renovations.
     pub fn advance_renovations(&mut self, tick: u64) {
         self.tick = tick;
-        for building in self.buildings.standing_mut() {
-            if renovation::advance(building, tick as f64) {
+        let standing = self.buildings.standing().iter().enumerate();
+        let renovated = standing.filter(|(_, it)| it.status == BuildingStatus::Renovation);
+        let renovated: Vec<_> = renovated.map(|(at, _)| at).collect();
+        for at in renovated {
+            if renovation::advance(self.buildings.edit(at), tick as f64) {
                 self.renewal.renovations_completed += 1;
             }
         }
@@ -177,7 +185,7 @@ impl City {
                 service_stress: self.service_stress(building, &around),
             };
             let lifecycle = wear::age(building, typology, &care);
-            self.buildings.standing_mut()[position].lifecycle = lifecycle;
+            self.buildings.edit(position).lifecycle = lifecycle;
             aged += 1;
         }
         self.renewal.aged_buildings = aged;
@@ -301,10 +309,10 @@ impl City {
 
         self.renewal.given_up += given_up.len();
         for position in given_up {
-            self.buildings.standing_mut()[position].status = BuildingStatus::Abandoned;
+            self.buildings.edit(position).status = BuildingStatus::Abandoned;
         }
         for (position, change) in changes {
-            let building = &mut self.buildings.standing_mut()[position];
+            let building = self.buildings.edit(position);
             self.renewal.taken_over += usize::from(is_abandoned(building));
             change
                 .quote
@@ -316,7 +324,7 @@ impl City {
             }
         }
         self.renewal.assembly_candidates = assemblies;
-        self.renewal.highest_best_use = reports;
+        self.renewal.highest_best_use = Arc::new(reports);
         self.renewal.last_market_tick = Some(tick);
         Ok(())
     }

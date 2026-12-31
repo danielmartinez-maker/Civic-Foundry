@@ -111,7 +111,11 @@ fn buildings(city: &City, must: Must) {
     if buildings.is_unsettled() {
         return;
     }
-    for (cell, position) in buildings.by_cell() {
+    let width = city.world.terrain().grid.width;
+    must(BUILDINGS, buildings.are_found(width), &|| {
+        "a new search finds buildings elsewhere".into()
+    });
+    for (&cell, &position) in buildings.by_cell() {
         let (built, standing) = (&buildings.on_lots()[&cell], &buildings.standing()[position]);
         let is_so = built.construction_started_tick == standing.year_built
             && (built.status == LotBuildingStatus::Construction)
@@ -146,6 +150,10 @@ fn people(city: &City, must: Must) {
     numbers.dedup();
     must(PEOPLE, numbers.len() == members, &|| {
         format!("{members} members have {} numbers", numbers.len())
+    });
+
+    must(PEOPLE, households.are_counted_right(), &|| {
+        "a new count of who lives where differs from the kept one".into()
     });
 
     let mut living: BTreeMap<usize, usize> = BTreeMap::new();
@@ -191,11 +199,7 @@ fn room(city: &City, must: Must) {
 
 fn workers(city: &City, must: Must) {
     let mut staff: BTreeMap<u64, u32> = BTreeMap::new();
-    let members = city
-        .households()
-        .all()
-        .iter()
-        .flat_map(|it| it.members.iter());
+    let members = city.households().all().flat_map(|it| it.members.iter());
     for person in members {
         if let Some(Job::Firm(number)) = person.job {
             *staff.entry(number).or_default() += 1;
@@ -307,7 +311,7 @@ mod tests {
         let staffed = firms.filter(|it| it.is_open() && it.filled_jobs > 0);
         let (firm, cell) = staffed.map(|it| (it.number.get(), it.cell)).next().unwrap();
         let staff = |city: &City| {
-            let households = city.households().all().iter();
+            let households = city.households().all();
             let people = households.flat_map(|it| it.members.iter());
             let staff = people.filter(|it| it.job == Some(Job::Firm(firm)));
             staff.count()

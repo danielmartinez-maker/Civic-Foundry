@@ -328,7 +328,9 @@ impl City {
                 workforce: jobs.workforce as f64,
                 unemployed: jobs.workforce.saturating_sub(jobs.employed) as f64,
             },
-            elementary_pupils: self.households.pupils().into_iter().collect(),
+            elementary_pupils: (self.households.pupils().iter())
+                .map(|(&cell, &pupils)| (cell, pupils))
+                .collect(),
             water: {
                 let supplied = self.supply.buildings.iter();
                 supplied.map(|(&cell, it)| (cell, it.water)).collect()
@@ -608,10 +610,20 @@ mod tests {
         assert!(std::ptr::eq(shown.parcels(), worker.parcels()));
         assert!(std::ptr::eq(shown.lots(), worker.lots()));
         assert!(std::ptr::eq(shown.network(), worker.network()));
-        assert!(std::ptr::eq(
-            shown.buildings().standing(),
-            worker.buildings().standing()
-        ));
+        let standing = [&shown, &worker].map(|it| it.buildings().standing());
+        let blocks = standing[0].blocks().len();
+        assert!(blocks > 0);
+        assert_eq!(standing[0].shared_blocks(standing[1]), blocks);
+        // Who asks to change these in each tick, whether or not something changes, has all of
+        // it copied in each tick.
+        assert!(std::ptr::eq(shown.world.terrain(), worker.world.terrain()));
+        assert!(std::ptr::eq(&*shown.roads, &*worker.roads));
+        assert!(std::ptr::eq(&*shown.zones, &*worker.zones));
+        assert!(std::ptr::eq(&*shown.market, &*worker.market));
+        assert!(std::ptr::eq(&*shown.property, &*worker.property));
+        assert!(std::ptr::eq(&*shown.pavement, &*worker.pavement));
+        assert!(std::ptr::eq(&*shown.utilities, &*worker.utilities));
+        assert!(std::ptr::eq(&*shown.supply, &*worker.supply));
 
         let turn = shown
             .network()

@@ -9,7 +9,7 @@ use crate::network::Network;
 use crate::obstructions::{
     CrashMarker, Detour, Effect, Obstructions, Risks, WorkSite, WorksRefusal,
 };
-use crate::pavement::Resurfacing;
+use crate::pavement::{Pavement, Resurfacing};
 use crate::routing::StreetTime;
 use crate::storms::Storm;
 use crate::travel::USUAL_MONEY_WEIGHT;
@@ -41,7 +41,9 @@ impl City {
 
         let seed = self.world.climate().seed;
         let traffic = self.traffic.streets();
-        self.pavement.wear(&self.network, traffic, seed, tick);
+        if Pavement::is_wear_due(tick) {
+            self.pavement.wear(&self.network, traffic, seed, tick);
+        }
         let risks = Risks {
             network: &self.network,
             junctions: &self.junctions,
@@ -185,7 +187,7 @@ impl City {
         self.pavement.follow_roads(&self.network);
         let effects = self.obstructions.effects(&self.network, self.tick);
         let ways = effects.iter().enumerate();
-        (self.street_ticks, self.street_costs) = ways
+        let (ticks, costs): (Vec<_>, Vec<_>) = ways
             .map(|(way, effect)| {
                 let known = known.get(&self.network.ends_of(way)).copied();
                 known.unwrap_or_else(|| {
@@ -194,6 +196,7 @@ impl City {
                 })
             })
             .unzip();
+        (self.street_ticks, self.street_costs) = (ticks.into(), costs.into());
     }
 
     /// What it takes to make the streets at a cell as new. `None` if there are none.

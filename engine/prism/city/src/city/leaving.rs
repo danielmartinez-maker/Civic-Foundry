@@ -109,7 +109,7 @@ mod tests {
         empty.isolated_plants.clear();
         empty.condition.clear();
         (empty.stored_water, empty.queued_sewage) = (None, None);
-        city.utilities = Utilities::load(empty, grid, city.tick).unwrap();
+        city.utilities = Utilities::load(empty, grid, city.tick).unwrap().into();
         city
     }
 

@@ -121,6 +121,7 @@ pub mod reputation;
 pub mod rescue;
 pub mod research;
 pub mod reserve_fund;
+mod residences;
 pub mod residents;
 pub mod responders;
 pub mod reversals;

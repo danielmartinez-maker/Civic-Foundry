@@ -7,7 +7,9 @@ use prism_domain::cadastre::id_order::id_key;
 use prism_domain::compat::city_save::{SavedBuildingWaste, SavedCallStatus, SavedCollection};
 
 use crate::calls::{Call, CallKind, Calls};
+use crate::ecs::Lookup;
 use crate::field_services::{InvalidFieldServices, Places};
+use crate::records::Name;
 use crate::service_demand::Site;
 use crate::services::{Department, Services};
 
@@ -34,12 +36,12 @@ struct BuildingWaste {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Collection {
     /// By cell.
-    buildings: HashMap<usize, BuildingWaste>,
+    buildings: Lookup<usize, BuildingWaste>,
     next_number: u64,
     /// The calls for buildings, by cell.
-    calls: HashMap<usize, String>,
+    calls: Lookup<usize, Name<Call>>,
     /// What trucks carry, by call.
-    cargo: HashMap<String, f64>,
+    cargo: HashMap<Name<Call>, f64>,
     /// Waste that belongs to no facility.
     queue: f64,
     /// Counts since the city began.
@@ -57,9 +59,9 @@ impl Collection {
             return Err(InvalidFieldServices);
         }
         let mut collection = Self {
-            buildings: HashMap::new(),
+            buildings: Lookup::default(),
             next_number: 0,
-            calls: HashMap::new(),
+            calls: Lookup::default(),
             cargo: HashMap::new(),
             queue: saved.processing_queue,
             processed: saved.processed_total,
@@ -79,12 +81,16 @@ impl Collection {
             collection.add(cell, state);
         }
         for (call, amount) in saved.job_cargo {
-            if collection.cargo.insert(call, amount).is_some() {
+            if collection.cargo.insert(Name::new(&call), amount).is_some() {
                 return Err(InvalidFieldServices);
             }
         }
         for (name, call) in saved.job_assignments {
-            if collection.calls.insert(building(&name)?, call).is_some() {
+            if collection
+                .calls
+                .insert(building(&name)?, Name::new(&call))
+                .is_some()
+            {
                 return Err(InvalidFieldServices);
             }
         }
@@ -102,9 +108,9 @@ impl Collection {
             };
             (saved.building_id.clone(), saved)
         });
-        let cargo = self.cargo.iter().map(|(call, &load)| (call.clone(), load));
+        let cargo = self.cargo.iter().map(|(call, &load)| (call.text(), load));
         let calls = self.calls.iter();
-        let calls = calls.map(|(&cell, call)| (places.building_name(cell), call.clone()));
+        let calls = calls.map(|(&cell, call)| (places.building_name(cell), call.text()));
         SavedCollection {
             buildings: by_name(buildings).into_iter().map(|(_, b)| b).collect(),
             processing_queue: self.queue,
@@ -115,7 +121,7 @@ impl Collection {
     }
 
     /// The names of all calls it knows of.
-    pub(crate) fn known_calls(&self) -> impl Iterator<Item = &String> {
+    pub(crate) fn known_calls(&self) -> impl Iterator<Item = &Name<Call>> {
         self.calls.values().chain(self.cargo.keys())
     }
 
@@ -147,7 +153,7 @@ impl Collection {
                 self.add(site.cell, waste);
             }
         }
-        if self.buildings.len() > sites.len() {
+        if self.buildings.count() > sites.len() {
             let used: BTreeSet<_> = sites.iter().map(|site| site.cell).collect();
             self.buildings.retain(|cell, _| used.contains(cell));
             self.calls.retain(|cell, _| used.contains(cell));
@@ -196,13 +202,11 @@ impl Collection {
         };
         let known = self.known_calls();
         let known: BTreeSet<_> = known
-            .filter(|name| calls.get(name).is_some_and(needs_work))
+            .filter(|name| calls.named(name).is_some_and(needs_work))
             .cloned()
             .collect();
-        let mut known: Vec<_> = known.into_iter().collect();
-        known.sort_by_cached_key(|call| id_key(call));
         for name in known {
-            let Some(call) = calls.get(&name) else {
+            let Some(call) = calls.named(&name) else {
                 continue;
             };
             if call.kind != CallKind::Garbage {
@@ -253,7 +257,8 @@ impl Collection {
     /// Forgets a building. What trucks carry from it belongs to nobody now.
     pub(crate) fn forget_building(&mut self, building: usize, calls: &[String]) {
         self.buildings.remove(&building);
-        for call in calls {
+        let calls: Vec<_> = calls.iter().map(|call| Name::new(call)).collect();
+        for call in &calls {
             if let Some(load) = self.cargo.remove(call) {
                 self.queue += load;
             }

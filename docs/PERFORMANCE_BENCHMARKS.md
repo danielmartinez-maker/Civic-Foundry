@@ -162,3 +162,51 @@ Two systems take most of the time in the largest city, and both grow faster than
 | Journeys and better ways | 3.1 | 194.0 | 63 |
 | Reach of services | 1.0 | 134.3 | 138 |
 | Everything else | 3.0 | 60.4 | 20 |
+
+### Copies that share what did not change
+
+On 2026-12-31, two grown cities before and after KRN-11. The background worker copies the city, runs a tick on the copy and drops the old one. Milliseconds, the faster of two runs for each tick, twice in turns:
+
+| City | Ticks | All | Median | Largest | Over 150 ms |
+| --- | --- | --- | --- | --- | --- |
+| 10,000 people, before | 210 | 3,712 / 3,566 | 16.9 / 16.6 | 62 / 63 | 0 / 0 |
+| 10,000 people, after | 210 | 3,086 / 3,139 | 14.3 / 14.3 | 58 / 60 | 0 / 0 |
+| 40,000 people, before | 110 | 13,915 / 13,849 | 128 / 128 | 270 / 266 | 22 / 23 |
+| 40,000 people, after | 110 | 11,857 / 11,651 | 113 / 110 | 259 / 250 | 6 / 5 |
+
+### Counts by building that are kept
+
+On 2026-12-31, before and after KRN-12, with a copy of the city for each tick. Milliseconds for 100 ticks of a grown city of 40,000 people and 200 of one of 10,000, the fastest of seven runs for each system and tick, twice in turns:
+
+| | 40,000 before | 40,000 after | 10,000 before | 10,000 after |
+| --- | --- | --- | --- | --- |
+| All | 9,111 / 9,383 | 9,024 / 9,219 | 2,506 / 2,522 | 2,491 / 2,562 |
+| Reach of services | 955 / 972 | 870 / 894 | | |
+| Economy | 315 / 324 | 271 / 276 | | |
+| Developers | 486 / 495 | 447 / 457 | | |
+| Needs for services | 143 / 147 | 111 / 114 | | |
+| Copy, and dropping the old city | 1,465 / 1,516 | 1,607 / 1,638 | | |
+
+### Finding buildings and firms
+
+On 2026-12-31, before and after KRN-13. Drawing a map of the city in the page, once, in ms:
+
+| Map | 10,000 before | 10,000 after | 40,000 before | 40,000 after |
+| --- | --- | --- | --- | --- |
+| Earthquakes | 82 | 5 | 1,672 | 27 to 29 |
+| Condition | 79 | 1.4 | 1,621 | 6 |
+
+100 ticks with 40,000 people, with a copy of the city for each, took 9,122 ms before and 8,977 after; 200 ticks with 10,000 took 2,745 and 2,617. That is the fastest of six runs for each system and tick.
+
+### What a tick pays for its copy
+
+On 2026-12-31, before and after KRN-14, in ms:
+
+| | 10,000 before | 10,000 after | 40,000 before | 40,000 after |
+| --- | --- | --- | --- | --- |
+| Copy and drop, nothing changed | 0.88 | 0.10 | 4.8 to 8.3 | 0.61 |
+| Copy in a tick | 2.2 | 0.4 | 11.2 | 2.3 |
+| Drop of the old city in a tick | 1.1 | 0.5 | 5.3 | 2.2 |
+| A tick with both | 15.3 | 13.1 | 98.8 | 90.3 |
+
+The last three are the means of 60 ticks (200 with 10,000 people), of which each is the fastest of five runs.

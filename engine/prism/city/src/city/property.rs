@@ -53,7 +53,7 @@ impl City {
     }
 
     fn trading_owners(&self) -> impl Iterator<Item = &str> {
-        let Property { land, ledger, .. } = &self.property;
+        let Property { land, ledger, .. } = &*self.property;
         let deals = ledger.pending(land.deals()).iter();
         let traders = deals.flat_map(|deal| [deal.buyer_id.as_str(), deal.seller_id.as_str()]);
         land.owners().chain(traders)
@@ -174,7 +174,7 @@ impl City {
             .map(String::from)
             .collect();
         let units = self.units();
-        let standing = self.buildings.by_cell();
+        let standing = self.buildings.by_cell().clone();
         let cells = self.cells_of_parcels(&standing);
         let kinds = strangers.iter();
         let kinds: Vec<_> = kinds.map(|id| self.classify(id, &cells, &units)).collect();
@@ -201,7 +201,7 @@ impl City {
             construction,
             permits,
             ..
-        } = property;
+        } = &mut **property;
         let tick = tick as i64;
         ledger.post_deals(land.deals());
         let awards = developers.awards();
