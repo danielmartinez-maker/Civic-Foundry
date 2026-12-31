@@ -71,6 +71,17 @@ impl<K, V> Store<K, V> {
         })
     }
 
+    /// How many slots there are, with and without a value.
+    pub fn slots(&self) -> usize {
+        self.slots.len()
+    }
+
+    /// The ID of what is in a slot, if something is.
+    pub fn id_at(&self, slot: usize) -> Option<Id<K>> {
+        self.slots.get(slot)?.as_ref()?;
+        Some(Id::new(slot as u32, self.generations[slot]))
+    }
+
     /// The generations of all slots, and the free ones. A save keeps them, so that stale
     /// IDs stay stale.
     pub fn identity_state(&self) -> (&[u32], &[u32]) {
