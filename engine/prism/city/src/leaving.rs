@@ -109,7 +109,11 @@ impl Leaving {
 
     pub(crate) fn note(&mut self, left: Left) {
         self.left.retain(|it| it.tick + YEAR > left.tick);
-        self.left.push(left);
+        match self.left.last_mut() {
+            // A save from when people left in the tick that ends a month.
+            Some(last) if last.tick == left.tick => last.people += left.people,
+            _ => self.left.push(left),
+        }
     }
 }
 

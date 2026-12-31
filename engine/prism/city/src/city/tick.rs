@@ -26,6 +26,8 @@ const TICKS_PER_MONTH: u64 = 50;
 const EARLY_MONTH: u64 = 16;
 /// The tick of a month in which people move, as many as its end found out that want to.
 const AFTER_MONTH: u64 = 6;
+/// When only few other things happen.
+const NEW_MONTH: u64 = 2;
 const TICKS_PER_LAND_MARKET: u64 = 250;
 /// Land is sold when nothing else that takes long happens, some time before the firms settle
 /// their accounts and a month ends.
@@ -47,6 +49,8 @@ pub enum When {
     EarlyMonth,
     /// Shortly after a month has ended.
     AfterMonth,
+    /// The same, a little earlier. What happens counts for the month that ended.
+    NewMonth,
     LandMarket,
 }
 
@@ -61,6 +65,7 @@ impl When {
             Self::MidMonth => (TICKS_PER_MONTH, MID_MONTH),
             Self::EarlyMonth => (TICKS_PER_MONTH, EARLY_MONTH),
             Self::AfterMonth => (TICKS_PER_MONTH, AFTER_MONTH),
+            Self::NewMonth => (TICKS_PER_MONTH, NEW_MONTH),
             Self::LandMarket => (TICKS_PER_LAND_MARKET, LAND_MARKET_AT),
         };
         tick % every == at
@@ -155,8 +160,19 @@ impl City {
         Month "property" => |city, tick| city.run_property_month(tick);
         Month "money of households" => |city, tick| city.settle_households(tick);
         MidMonth "births and deaths" => |city, tick| city.run_life_cycle(tick, city.graduates());
-        Month "leaving because of stress" => |city, tick| city.leave_because_of_stress(tick);
-        Month "incomes" => |city, tick| city.change_incomes(tick, TICKS_PER_MONTH);
+        NewMonth "leaving because of stress" => |city, tick| {
+            // Nobody leaves for a month that never was.
+            if tick > TICKS_PER_MONTH {
+                city.leave_because_of_stress(tick - NEW_MONTH);
+            }
+        };
+        NewMonth "incomes" => |city, tick| {
+            if tick > TICKS_PER_MONTH {
+                city.change_incomes(tick - NEW_MONTH, TICKS_PER_MONTH);
+            }
+            city.residents.recount(&city.households, &city.market);
+            city.units = None;
+        };
         MidMonth "illness and attendance" => |city, _| {
             // It takes long to find, and both ask for it.
             let stress = city.stress().1;
