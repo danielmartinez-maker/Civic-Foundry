@@ -165,6 +165,8 @@ enum Mode {
 }
 
 struct Card {
+    /// Exact contents of this context's array buffer. A restored card starts empty.
+    vertices: Vec<u8>,
     legacy: Program,
     batched: Option<Program>,
     mode: Cell<Mode>,
@@ -236,7 +238,7 @@ impl Painter {
     /// `size` is that of the map on the page, and `density` how many real pixels each of its
     /// pixels has.
     pub fn draw(
-        &self,
+        &mut self,
         mesh: &Mesh,
         camera: &Camera,
         daylight: Daylight,
@@ -254,7 +256,20 @@ impl Painter {
         }
         let gl = &self.gl;
         gl.viewport(0, 0, width as i32, height as i32);
-        gl.buffer_data_with_u8_array(Gl::ARRAY_BUFFER, bytes(mesh), Gl::DYNAMIC_DRAW);
+        let data = bytes(mesh);
+        match upload(&mut self.card.vertices, data) {
+            Upload::Replace => {
+                gl.buffer_data_with_u8_array(Gl::ARRAY_BUFFER, data, Gl::DYNAMIC_DRAW)
+            }
+            Upload::Update(range) => {
+                gl.buffer_sub_data_with_i32_and_u8_array(
+                    Gl::ARRAY_BUFFER,
+                    range.start as i32,
+                    &data[range],
+                );
+            }
+            Upload::Keep => {}
+        }
         self.card
             .draw(gl, mesh, camera, daylight, size, (width, height));
     }
@@ -414,6 +429,7 @@ impl Card {
             gl.bind_texture(Gl::TEXTURE_2D, no_marks.as_ref());
         }
         Ok(Self {
+            vertices: Vec::new(),
             legacy,
             batched,
             mode: Cell::new(mode),
@@ -713,6 +729,44 @@ fn smooth(gl: &Gl) {
     }
 }
 
+/// One contiguous update avoids a WebGL call for each moving object.
+#[derive(Debug, PartialEq, Eq)]
+enum Upload {
+    Replace,
+    Update(Range<usize>),
+    Keep,
+}
+
+/// The buffer may be longer than the frame. Only the current mesh determines
+/// draw ranges. Keep the unused tail in the mirror too, in case the view grows.
+fn upload(previous: &mut Vec<u8>, frame: &[u8]) -> Upload {
+    if frame.len() > previous.len() {
+        previous.clear();
+        previous.extend_from_slice(frame);
+        return Upload::Replace;
+    }
+    // Compare blocks so a change near either end is cheap to find, even on
+    // large maps. The final block may be shorter. No hash collisions or float
+    // comparisons can hide a change in the vertex bytes.
+    const BLOCK: usize = 4096;
+    let mut blocks = previous[..frame.len()]
+        .chunks(BLOCK)
+        .zip(frame.chunks(BLOCK));
+    let Some(first) = blocks.position(|(old, new)| old != new) else {
+        return Upload::Keep;
+    };
+    let last = blocks
+        .rposition(|(old, new)| old != new)
+        .map_or(first, |i| first + 1 + i);
+    let changed = first * BLOCK..((last + 1) * BLOCK).min(frame.len());
+    previous[changed.clone()].copy_from_slice(&frame[changed.clone()]);
+    if changed.len() == previous.len() {
+        Upload::Replace
+    } else {
+        Upload::Update(changed)
+    }
+}
+
 fn bytes(mesh: &Mesh) -> &[u8] {
     let corners = mesh.0.as_slice();
     // SAFETY: a `Vertex` has no padding and no pointers, and the bytes live as long.
@@ -722,6 +776,51 @@ fn bytes(mesh: &Mesh) -> &[u8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redraws_only_transfer_changed_vertices_and_survive_buffer_reuse() {
+        let mut previous = Vec::new();
+        let mut gpu = Vec::new();
+        let mut submit = |frame: &[u8]| {
+            let sent = match upload(&mut previous, frame) {
+                Upload::Replace => {
+                    gpu = frame.to_vec();
+                    frame.len()
+                }
+                Upload::Update(range) => {
+                    gpu[range.clone()].copy_from_slice(&frame[range.clone()]);
+                    range.len()
+                }
+                Upload::Keep => 0,
+            };
+            assert_eq!(&gpu[..frame.len()], frame);
+            sent
+        };
+        let mut frame = vec![3; 84 * 2_000];
+        assert_eq!(submit(&frame), frame.len());
+        assert_eq!(submit(&frame), 0);
+        frame[84 * 1_000 + 7] = 4;
+        assert!(submit(&frame) < frame.len() / 10);
+        assert_eq!(submit(&frame[..84]), 0);
+        assert_eq!(submit(&[]), 0);
+        frame[0] = 11;
+        submit(&frame[..84]);
+        frame[84 * 1_999 + 83] = 12;
+        submit(&frame);
+        frame.extend([7; 84]);
+        submit(&frame);
+        assert_eq!(submit(&frame), 0);
+    }
+
+    #[test]
+    fn a_restored_context_needs_all_the_vertices_again() {
+        let mut previous = Vec::new();
+        let frame = [1; 84];
+        assert_eq!(upload(&mut previous, &frame), Upload::Replace);
+        assert_eq!(upload(&mut previous, &frame), Upload::Keep);
+        previous.clear();
+        assert_eq!(upload(&mut previous, &frame), Upload::Replace);
+    }
 
     fn mesh(sheets: impl IntoIterator<Item = i32>) -> Mesh {
         Mesh(

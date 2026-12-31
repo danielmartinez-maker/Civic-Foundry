@@ -22,6 +22,7 @@ MEASURE = """
   };
   const gl = WebGL2RenderingContext.prototype;
   const clear = gl.clear, bufferData = gl.bufferData, draw = gl.drawArrays;
+  const bufferSubData = gl.bufferSubData;
   const shaderSource = gl.shaderSource;
   window.atlasShaderCount = 0;
   gl.shaderSource = function (shader, source) {
@@ -29,36 +30,47 @@ MEASURE = """
     return shaderSource.call(this, shader, source);
   };
   let frame = null;
-  let mesh = { vertices: 0, singleAtlasDraws: 0 };
+  let buffer = new Uint8Array(), transferred = 0, replaced = false;
   let completed = [];
   gl.clear = function (...args) {
     if (this.canvas.id === 'world') {
       if (frame?.draws.length) completed.push(frame);
-      frame = { draws: [], ...mesh };
+      frame = { draws: [], capacity: buffer.length / 28, transferred, replaced,
+                singleAtlasDraws: 0, previous: -1 };
+      transferred = 0;
+      replaced = false;
     }
     return clear.apply(this, args);
   };
   gl.bufferData = function (...args) {
     const bytes = args[1];
     if (this.canvas.id === 'world' && ArrayBuffer.isView(bytes)) {
-      mesh = { vertices: 0, singleAtlasDraws: 0 };
-      const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      mesh.vertices = data.byteLength / 28;
-      let previous = -1;
-      for (let i = 16; i < data.byteLength; i += 84) {
-        const atlas = data.getFloat32(i, true);
-        if (atlas >= 0 && atlas !== previous) {
-          mesh.singleAtlasDraws++;
-          previous = atlas;
-        }
-      }
-      if (mesh.vertices && !mesh.singleAtlasDraws) mesh.singleAtlasDraws = 1;
-      if (frame && !frame.draws.length) Object.assign(frame, mesh);
+      buffer = new Uint8Array(bytes);
+      transferred += bytes.byteLength;
+      replaced = true;
     }
     return bufferData.apply(this, args);
   };
+  gl.bufferSubData = function (...args) {
+    if (this.canvas.id === 'world') {
+      buffer.set(args[2], args[1]);
+      transferred += args[2].byteLength;
+    }
+    return bufferSubData.apply(this, args);
+  };
   gl.drawArrays = function (mode, first, count) {
-    if (frame && this.canvas.id === 'world') frame.draws.push([mode, first, count]);
+    if (frame && this.canvas.id === 'world') {
+      frame.draws.push([mode, first, count]);
+      // Count only submitted triangles. A smaller view can reuse a larger buffer.
+      const data = new DataView(buffer.buffer);
+      for (let i = first; i < first + count; i += 3) {
+        const atlas = data.getFloat32(28 * i + 16, true);
+        if (atlas >= 0 && atlas !== frame.previous) {
+          frame.singleAtlasDraws++;
+          frame.previous = atlas;
+        }
+      }
+    }
     return draw.call(this, mode, first, count);
   };
   window.readAtlasFrames = () => {
@@ -110,7 +122,14 @@ def check(width: int, height: int, force: bool = True) -> None:
             for mode, first, count in frame["draws"]:
                 assert mode == 4 and first == at and count % 3 == 0, frame
                 at += count
-            assert at == frame["vertices"], frame
+            assert 0 < at <= frame["capacity"], frame
+            if frame["replaced"]:
+                assert at == frame["capacity"], frame
+            frame["vertices"] = at
+        sent = sum(f["transferred"] for f in frames)
+        full = sum(f["vertices"] * 28 for f in frames)
+        print(f"{width}x{height}: uploaded {sent} of {full} vertex bytes", flush=True)
+        assert sent < full, "no vertex data reused across redraws"
         old = median(f["singleAtlasDraws"] for f in frames)
         new = median(len(f["draws"]) for f in frames)
         print(f"{width}x{height}: {old} single-atlas draws, {new} submitted", flush=True)
