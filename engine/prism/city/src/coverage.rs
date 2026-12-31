@@ -8,7 +8,9 @@ use prism_world::drainage::Grid;
 use prism_world::js_math::clamp01;
 use serde::Serialize;
 
+use crate::ecs::Workers;
 use crate::network::Network;
+use crate::routes::Board;
 use crate::school_runs::SchoolRun;
 use crate::service_demand::{Needs, Site};
 use crate::services::{DEPARTMENTS, Department, Service, ServiceKind, Services};
@@ -264,6 +266,7 @@ fn served(want: f64, shares: &[Share], nearness: impl Fn(f64) -> f64) -> f64 {
 /// How well services other than schools reach each site. `busy` is the number of open calls of
 /// each facility, by its position in the list. `schools` is what `schooling` found.
 pub fn access(
+    workers: &Workers,
     streets: Streets,
     services: &Services,
     sites: &[Site],
@@ -278,50 +281,74 @@ pub fn access(
     for (access, &education) in all.iter_mut().zip(schools) {
         access.education = education;
     }
+    let list = services.list();
     let others = DEPARTMENTS.into_iter();
-    for department in others.filter(|&it| it != Department::Education) {
-        let effectiveness = services.effectiveness(department);
-        let facilities = services.of(department);
-        let list = services.list();
-        let mut room: Vec<_> = facilities
-            .iter()
-            .map(|&at| room(&list[at], busy[at]))
-            .collect();
-        let preparation: Vec<_> = facilities
-            .iter()
-            .map(|&at| {
-                let fleet = list[at].definition.fleet;
-                fleet.map_or(0.0, |fleet| fleet.turnaround_ticks) / effectiveness
-            })
-            .collect();
-        let costs: Vec<_> = facilities
-            .iter()
-            .map(|&at| {
-                let starts = streets.doors(list[at].cell);
-                let cost = |way: usize| streets.costs[way];
-                let limit = department.longest_ticks();
-                streets.network.costs_from(&starts, &ends, limit, cost)
-            })
-            .collect();
-        let travels = Travels::new(facilities.len(), sites.len(), |facility, site| {
-            least(&costs[facility], &doors[site])
-        });
-        let wants: Vec<_> = needs.iter().map(|it| it.of(department)).collect();
-        let possible = room.clone();
-        let shares = assign(&wants, &mut room, &preparation, &travels);
-        let left = possible.iter().zip(&room);
-        for (&at, (&possible, left)) in facilities.iter().zip(left) {
-            let done = possible - left;
-            work.insert(list[at].cell, Work { done, possible });
-        }
-        let nearness = |travel: f64| clamp01(1.0 - travel / department.longest_ticks());
-        for (site, access) in all.iter_mut().enumerate() {
-            *access.of_mut(department) = if wants[site] > 0.0 {
-                served(wants[site], &shares[site], nearness)
-            } else {
-                let ways = travels.to(site).map(|it| nearness(it.1));
-                ways.fold(0.0, f64::max)
-            };
+    let others: Vec<_> = others.filter(|&it| it != Department::Education).collect();
+    // How far it is from each facility takes longest, and some departments have many.
+    let facilities = others.iter().map(|&it| services.of(it));
+    let facilities: Vec<_> = facilities.collect();
+    let all_of_them = others.iter().zip(&facilities);
+    let searches =
+        all_of_them.flat_map(|(&department, all)| all.iter().map(move |&at| (department, at)));
+    let searches: Vec<_> = searches.collect();
+    let costs = workers.map(searches.len(), Board::default, |board, search| {
+        let (department, at) = searches[search];
+        let starts = streets.doors(list[at].cell);
+        let cost = |way: usize| streets.costs[way];
+        let limit = department.longest_ticks();
+        streets
+            .network
+            .costs_from(board, &starts, &ends, limit, cost)
+    });
+    let mut costs = costs.into_iter();
+    let costs: Vec<Vec<_>> = facilities
+        .iter()
+        .map(|all| costs.by_ref().take(all.len()).collect())
+        .collect();
+    let found = workers.map(
+        others.len(),
+        || (),
+        |(), part| {
+            let (department, facilities, costs) = (others[part], &facilities[part], &costs[part]);
+            let effectiveness = services.effectiveness(department);
+            let mut room: Vec<_> = facilities
+                .iter()
+                .map(|&at| room(&list[at], busy[at]))
+                .collect();
+            let preparation: Vec<_> = facilities
+                .iter()
+                .map(|&at| {
+                    let fleet = list[at].definition.fleet;
+                    fleet.map_or(0.0, |fleet| fleet.turnaround_ticks) / effectiveness
+                })
+                .collect();
+            let travels = Travels::new(facilities.len(), sites.len(), |facility, site| {
+                least(&costs[facility], &doors[site])
+            });
+            let wants: Vec<_> = needs.iter().map(|it| it.of(department)).collect();
+            let possible = room.clone();
+            let shares = assign(&wants, &mut room, &preparation, &travels);
+            let left = possible.iter().zip(&room);
+            let work = facilities.iter().zip(left).map(|(&at, (&possible, left))| {
+                let done = possible - left;
+                (list[at].cell, Work { done, possible })
+            });
+            let nearness = |travel: f64| clamp01(1.0 - travel / department.longest_ticks());
+            let access = wants.iter().enumerate().map(|(site, &want)| {
+                if want > 0.0 {
+                    served(want, &shares[site], nearness)
+                } else {
+                    let ways = travels.to(site).map(|it| nearness(it.1));
+                    ways.fold(0.0, f64::max)
+                }
+            });
+            (work.collect::<Vec<_>>(), access.collect::<Vec<_>>())
+        },
+    );
+    for (&department, (done, found)) in others.iter().zip(found) {
+        work.extend(done);
+        for (access, found) in all.iter_mut().zip(found) {
+            *access.of_mut(department) = found;
         }
     }
     (all, work)
@@ -345,6 +372,7 @@ pub struct Enrollment {
 /// Sends pupils to schools of a kind that have seats, the shortest ways first. `wants` is how
 /// many pupils live at each site, and `to_school` how long they travel, of the usual.
 pub fn schooling(
+    workers: &Workers,
     streets: Streets,
     services: &Services,
     kind: ServiceKind,
@@ -367,16 +395,12 @@ pub fn schooling(
     let doors: Vec<_> = sites.iter().map(|site| streets.doors(site.cell)).collect();
     let starts = streets.network.ends(doors.iter().flatten().copied());
     // There are fewer schools than homes, so ways are looked for from the schools.
-    let ways: Vec<_> = schools
-        .iter()
-        .map(|school| {
-            let cost = |way: usize| streets.costs[way];
-            let ends = streets.doors(school.cell);
-            streets
-                .network
-                .costs_to(&ends, &starts, f64::INFINITY, cost)
-        })
-        .collect();
+    let ways = workers.map(schools.len(), Board::default, |board, at| {
+        let cost = |way: usize| streets.costs[way];
+        let ends = streets.doors(schools[at].cell);
+        let network = streets.network;
+        network.costs_to(board, &ends, &starts, f64::INFINITY, cost)
+    });
     let travels = Travels::new(schools.len(), sites.len(), |school, site| {
         Some(least(&ways[school], &doors[site])? * to_school)
     });

@@ -26,7 +26,7 @@ use crate::property::land::LandMarket;
 use crate::property::mortgages::{HomeLoans, LoanOffer, LoanOffers, LoanRefusal};
 use crate::redevelopment::{Pressure, Verdict};
 use crate::roads::RoadKind;
-use crate::routes::Route;
+use crate::routes::{Board, Route};
 use crate::service_demand::FireRisk;
 use crate::service_reports::{
     ClosingRefusal, LandfillReadiness, ReplacementCapacity, assess_landfill, closable_landfill,
@@ -192,23 +192,41 @@ impl City {
     /// The index of `noise_at` for each cell where a vehicle can be heard.
     pub(super) fn noise_everywhere(&self) -> BTreeMap<usize, f64> {
         let grid = &self.world.terrain().grid;
-        let mut heard = vec![0_i64; grid.len()];
-        for (way, traffic) in self.traffic.streets().iter().enumerate() {
-            if traffic.weighted_vehicles <= 0.0 {
-                continue;
-            }
-            let (x, y) = self.middle_of(way);
-            let around = |middle: f64, end: usize| {
-                let first = f64::max(0.0, (middle - HEARING_CELLS).ceil()) as usize;
-                first..usize::min(end, (middle + HEARING_CELLS).floor() as usize + 1)
-            };
-            for row in around(y, grid.height) {
-                for column in around(x, grid.width) {
-                    if let Some(loudness) = self.loudness(way, (column, row)) {
-                        let cell = row * grid.width + column;
-                        heard[cell] += in_steps(loudness);
+        /// How many streets make a part of the work.
+        const PART: usize = 4_096;
+        let streets = self.traffic.streets();
+        let parts = streets.len().div_ceil(PART);
+        let parts = self.cores.map(
+            parts,
+            || (),
+            |(), part| {
+                let mut heard = vec![0_i64; grid.len()];
+                for (way, traffic) in streets.iter().enumerate().skip(part * PART).take(PART) {
+                    if traffic.weighted_vehicles <= 0.0 {
+                        continue;
+                    }
+                    let (x, y) = self.middle_of(way);
+                    let around = |middle: f64, end: usize| {
+                        let first = f64::max(0.0, (middle - HEARING_CELLS).ceil()) as usize;
+                        first..usize::min(end, (middle + HEARING_CELLS).floor() as usize + 1)
+                    };
+                    for row in around(y, grid.height) {
+                        for column in around(x, grid.width) {
+                            if let Some(loudness) = self.loudness(way, (column, row)) {
+                                let cell = row * grid.width + column;
+                                heard[cell] += in_steps(loudness);
+                            }
+                        }
                     }
                 }
+                heard
+            },
+        );
+        let mut heard = vec![0_i64; grid.len()];
+        for part in parts {
+            // These are whole numbers, so their order does not matter.
+            for (all, part) in heard.iter_mut().zip(part) {
+                *all += part;
             }
         }
         let heard = heard.into_iter().enumerate().filter(|it| it.1 > 0);
@@ -616,7 +634,7 @@ impl City {
         let streets = self.streets();
         let map = TransitMap::of(&self.transit, &streets, self.world.terrain());
         let map = map.with_strolls(&streets);
-        map.search(&self.transit, starts, ends, false)
+        map.search(&mut Board::default(), &self.transit, (starts, ends), false)
     }
 
     /// The quickest way by bicycle from any of these junctions to any of those.

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use super::{City, PlaceRefusal};
 use crate::funerals::{Funerals, Kind, LONGEST_WAY};
+use crate::routes::Board;
 
 impl City {
     pub fn funerals(&self) -> &Funerals {
@@ -42,11 +43,12 @@ impl City {
             let ends = streets.network.ends(ends);
             // Nobody has to look for a way if nobody waits.
             let places = self.funerals.list().filter(|_| !homes.is_empty());
+            let mut board = Board::default();
             let ways = places.map(|(place, _)| {
                 let cost = |way: usize| streets.costs[way];
                 let starts = streets.doors(place);
                 let network = streets.network;
-                let costs = network.costs_from(&starts, &ends, LONGEST_WAY, cost);
+                let costs = network.costs_from(&mut board, &starts, &ends, LONGEST_WAY, cost);
                 let ways = doors.iter().filter_map(|(home, doors)| {
                     let ways = doors.iter().filter_map(|&door| costs[door]);
                     Some((*home, ways.min_by(f64::total_cmp)?))

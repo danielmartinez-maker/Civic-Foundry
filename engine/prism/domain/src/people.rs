@@ -53,6 +53,22 @@ pub struct Month {
     pub bankruptcies: u32,
 }
 
+impl Month {
+    /// Adds what others pay and get.
+    pub fn include(&mut self, other: &Self) {
+        self.wages += other.wages;
+        self.support += other.support;
+        self.allowance += other.allowance;
+        self.living += other.living;
+        self.rent += other.rent;
+        self.public_rent += other.public_rent;
+        self.homes += other.homes;
+        self.written_off += other.written_off;
+        self.rent_aid += other.rent_aid;
+        self.bankruptcies += other.bankruptcies;
+    }
+}
+
 /// Where the money of households comes from and goes to, in cents. It is checked where it is
 /// loaded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

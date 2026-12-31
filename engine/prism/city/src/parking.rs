@@ -15,6 +15,7 @@ use crate::building_types::{Definition, Intensity};
 use crate::economy::names::Place;
 use crate::economy::trucks::Bay;
 use crate::ecs::Lookup;
+use crate::ecs::Workers;
 use crate::lots::{lot_cell, lot_id};
 use crate::records::given_number;
 use crate::roads::RoadKind;
@@ -456,11 +457,12 @@ impl Parking {
 
     /// Makes the places to park those of these buildings. Where some have parked, they
     /// may stay.
-    pub fn survey(&mut self, destinations: &[Destination], width: usize) {
+    pub fn survey(&mut self, workers: &Workers, destinations: &[Destination], width: usize) {
         let mut held = self.held();
         let mut facilities = BTreeMap::new();
-        for destination in destinations {
-            for (spot, mut facility) in self.places_at(destination, width) {
+        let places = workers.each(destinations, |it| self.places_at(it, width));
+        for places in places {
+            for (spot, mut facility) in places {
                 let occupied = held.remove(&spot).unwrap_or(0);
                 facility.capacity = facility.capacity.max(occupied);
                 facilities.insert(spot, (facility, occupied));

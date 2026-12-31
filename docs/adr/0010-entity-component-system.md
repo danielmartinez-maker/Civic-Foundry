@@ -19,7 +19,7 @@ Many more systems and much larger cities are to come. Measured on 2026-12-31 wit
 - **Columns** are cut into blocks of 256 entries. Copies of a city share blocks, and a change copies one block.
 - **Changes** are written down by the columns. Maintained lists read them and update only what changed. A test makes each list again from nothing and compares.
 - **Access** is declared by each system. A migrated system gets only the tables that it declared, so the compiler checks it.
-- **Workers** are passed in. `game` and tests use threads of the system, the page uses Web Workers, and one worker is always possible. Work is cut in the same way whatever their number, and results are put together in the order of the blocks.
+- **Workers** are passed in. `game` and tests use threads of the system, the page uses Web Workers, and one worker is always possible. Work is cut in the same way whatever their number, and results are put together in the order of the parts. Systems still run one after another, as each reads what those above it wrote; only the work inside of a system is cut.
 - One system changes each column. Saves, `futures.txt` and the order of entities stay as they are, unless a phase says otherwise.
 
 ## Consequences

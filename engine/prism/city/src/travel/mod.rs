@@ -16,6 +16,7 @@ use serde::Serialize;
 
 use crate::coverage::Streets;
 use crate::economy::names::{LineNumber, TripNumber};
+use crate::ecs::Workers;
 use crate::homes::Address;
 use crate::junctions::Junctions;
 use crate::network::{BICYCLE, Network};
@@ -23,7 +24,7 @@ use crate::parking::Parking;
 use crate::planner::{Mover, Planner, Start, search};
 use crate::reached::Reached;
 use crate::roads::RoadKind;
-use crate::routes::Route;
+use crate::routes::{Board, Route};
 use crate::signals::Control;
 use crate::traffic::{Purpose, Traffic, Trip};
 use crate::transit::Transit;
@@ -177,6 +178,7 @@ pub(crate) struct Scene<'a, 'b> {
     pub car_costs: &'a [f64],
     /// See `calm_groups`.
     pub calm: &'a [usize],
+    pub cores: &'a Workers,
     /// Knows of all cars on their way.
     pub planner: &'a mut Planner<'b>,
     pub terrain: &'a Terrain,
@@ -717,8 +719,14 @@ impl Travel {
             &scene.streets,
             scene.terrain,
         );
-        for trip in trips {
-            let count = self.travel(trip, demand, &map, &mut scene);
+        // Those who set off are in the way of others, so they choose one after another. What does
+        // not depend on traffic can be found out for all at once.
+        let around = Around::of(&scene);
+        let prospects = scene.cores.map(trips.len(), Board::default, |board, at| {
+            Prospect::of(&trips[at], demand, &map, &around, board)
+        });
+        for (trip, prospect) in trips.into_iter().zip(prospects) {
+            let count = self.travel(trip, prospect, &mut scene);
             if let Occasion::Event(event) = trip.occasion {
                 arrived[event] += count;
             }
@@ -815,18 +823,7 @@ impl Travel {
     }
 
     /// Returns how many of them find a way.
-    fn travel(
-        &mut self,
-        trip: PersonTrip,
-        demand: &Demand,
-        map: &TransitMap,
-        scene: &mut Scene,
-    ) -> f64 {
-        let doors = [trip.origin, trip.destination].map(|cell| scene.streets.doors(cell));
-        let ends = scene
-            .streets
-            .network
-            .connect(scene.groups, &doors[0], &doors[1]);
+    fn travel(&mut self, trip: PersonTrip, prospect: Prospect, scene: &mut Scene) -> f64 {
         let mut decide = |mode, cost| {
             self.note(
                 &trip,
@@ -839,7 +836,7 @@ impl Travel {
                 },
             );
         };
-        let Some([start, end]) = ends else {
+        let Some([start, end]) = prospect.ends else {
             decide(TravelMode::Unmet, f64::INFINITY);
             return 0.0;
         };
@@ -848,9 +845,13 @@ impl Travel {
             return trip.weight;
         }
 
-        let segments = demand.segments(trip.origin);
-        let weights = weights(trip.weight, &segments);
-        let ways = find_ways(&trip, [start, end], (&segments, &weights), map, scene);
+        let Prospect {
+            segments,
+            weights,
+            known,
+            ..
+        } = prospect;
+        let ways = find_ways(&trip, [start, end], (&segments, &weights), known, scene);
         let choices = self.choices(&trip, &segments, &ways, scene);
         let picks = ways.settle(&trip, &choices, &weights, scene);
 
@@ -1074,11 +1075,125 @@ pub(crate) fn calm_groups(network: &Network, car_costs: &[f64]) -> Vec<usize> {
     groups
 }
 
+/// What a trip needs to know that others who set off do not change.
+struct Prospect {
+    /// The junctions where it begins and ends.
+    ends: Option<[usize; 2]>,
+    segments: Vec<Segment>,
+    weights: Vec<f64>,
+    known: Known,
+}
+
+/// The ways that do not depend on traffic.
+#[derive(Default)]
+struct Known {
+    /// In cells.
+    shortest_walk: Option<f64>,
+    shortest_ride: Option<f64>,
+    /// As in `Ways`.
+    transit: Vec<Journey>,
+    gentle: Option<usize>,
+}
+
+/// The parts of a scene that do not change while people set off.
+struct Around<'a> {
+    streets: Streets<'a>,
+    groups: &'a crate::road_groups::RoadGroups,
+    car_costs: &'a [f64],
+    calm: &'a [usize],
+    transit: &'a Transit,
+}
+
+impl<'a> Around<'a> {
+    fn of(scene: &'a Scene) -> Self {
+        Self {
+            streets: scene.streets,
+            groups: scene.groups,
+            car_costs: scene.car_costs,
+            calm: scene.calm,
+            transit: scene.transit,
+        }
+    }
+}
+
+impl Prospect {
+    fn of(
+        trip: &PersonTrip,
+        demand: &Demand,
+        map: &TransitMap,
+        around: &Around,
+        board: &mut Board,
+    ) -> Self {
+        let doors = [trip.origin, trip.destination].map(|cell| around.streets.doors(cell));
+        let network = around.streets.network;
+        let ends = network.connect(around.groups, &doors[0], &doors[1]);
+        let segments = demand.segments(trip.origin);
+        let known = ends.filter(|[start, end]| start != end);
+        let known = known.map(|ends| Known::of(ends, &segments, map, around, board));
+        Self {
+            ends,
+            weights: weights(trip.weight, &segments),
+            segments,
+            known: known.unwrap_or_default(),
+        }
+    }
+}
+
+impl Known {
+    fn of(
+        [start, end]: [usize; 2],
+        segments: &[Segment],
+        map: &TransitMap,
+        around: &Around,
+        board: &mut Board,
+    ) -> Self {
+        let network = around.streets.network;
+        let costs = around.streets.costs;
+        let best = map.plan(board, around.transit, [start, end], false);
+        let needs_gentle = best.as_ref().is_some_and(|best| best.is_steep)
+            && segments.iter().any(|segment| segment.is_reduced);
+        let gentle = if needs_gentle {
+            map.plan(board, around.transit, [start, end], true)
+        } else {
+            None
+        };
+        let gentle_at = if needs_gentle {
+            gentle.is_some().then_some(1)
+        } else {
+            Some(0)
+        };
+
+        let [from, to] = [start, end].map(|junction| network.position(junction));
+        let is_near = from.0.abs_diff(to.0) + from.1.abs_diff(to.1) <= LONGEST_RIDE;
+        let can_walk = |way: usize| costs[way].is_finite();
+        let can_cycle_on = |way: usize| around.car_costs[way].is_finite() && is_calm(network, way);
+        // To search for a way that does not exist takes longest.
+        let can_cycle = is_near
+            && around.calm[start] == around.calm[end]
+            && segments.iter().any(|segment| !segment.is_reduced);
+        let shortest_walk = is_near
+            .then(|| network.cells_within(board, LONGEST_WALK, start, end, can_walk))
+            .flatten();
+        let shortest_ride = can_cycle
+            .then(|| {
+                let limit = LONGEST_RIDE as f64;
+                network.cells_with_turns_within(board, limit, [start, end], BICYCLE, can_cycle_on)
+            })
+            .flatten();
+        Self {
+            shortest_walk,
+            shortest_ride,
+            transit: best.into_iter().chain(gentle).collect(),
+            gentle: gentle_at,
+        }
+    }
+}
+
 fn find_ways(
     trip: &PersonTrip,
     [start, end]: [usize; 2],
     (segments, weights): (&[Segment], &[f64]),
-    map: &TransitMap,
+    known: Known,
     scene: &Scene,
 ) -> Ways {
     let network = scene.streets.network;
@@ -1105,46 +1220,19 @@ fn find_ways(
     } else {
         None
     };
-    let best = map.plan(scene.transit, start, end, false);
-    let needs_gentle = best.as_ref().is_some_and(|best| best.is_steep)
-        && segments.iter().any(|segment| segment.is_reduced);
-    let gentle = if needs_gentle {
-        map.plan(scene.transit, start, end, true)
-    } else {
-        None
-    };
-    let gentle_at = if needs_gentle {
-        gentle.is_some().then_some(1)
-    } else {
-        Some(0)
-    };
-
-    let [from, to] = [start, end].map(|junction| network.position(junction));
-    let is_near = from.0.abs_diff(to.0) + from.1.abs_diff(to.1) <= LONGEST_RIDE;
     let can_walk = |way: usize| costs[way].is_finite();
     let can_cycle_on = |way: usize| scene.car_costs[way].is_finite() && is_calm(network, way);
-    // To search for a way that does not exist takes longest.
-    let can_cycle = is_near
-        && scene.calm[start] == scene.calm[end]
-        && segments.iter().any(|segment| !segment.is_reduced);
-    let shortest_walk = is_near
-        .then(|| network.cells_within(LONGEST_WALK, start, end, can_walk))
-        .flatten();
-    let shortest_ride = can_cycle
-        .then(|| {
-            let limit = LONGEST_RIDE as f64;
-            network.cells_with_turns_within(limit, start, end, BICYCLE, can_cycle_on)
-        })
-        .flatten();
     let ends = [start, end];
     Ways {
-        walk: shortest_walk
+        walk: known
+            .shortest_walk
             .and_then(|cells| stroll(scene, trip.departed, ends, cells, false, can_walk)),
-        cycle: shortest_ride
+        cycle: known
+            .shortest_ride
             .and_then(|cells| stroll(scene, trip.departed, ends, cells, true, can_cycle_on)),
         car,
-        transit: best.into_iter().chain(gentle).collect(),
-        gentle: gentle_at,
+        transit: known.transit,
+        gentle: known.gentle,
         end: network.junctions()[end].cell,
     }
 }

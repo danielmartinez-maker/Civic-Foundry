@@ -1,9 +1,10 @@
 //! One thing that is known about each entity of a kind.
 
 use std::ops::Index;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use super::changes::Changes;
+use super::workers::Workers;
 
 /// How many entries are copied together.
 pub const BLOCK: usize = 256;
@@ -113,6 +114,33 @@ impl<T: Clone> Column<T> {
         let blocks = self.blocks.iter_mut();
         blocks.flat_map(|block| Arc::make_mut(block).iter_mut())
     }
+
+    /// The same on several cores. Each block is a part of the work, with a sum of its own that
+    /// starts with the default. Returns these sums, in the order of the blocks.
+    pub(crate) fn edit_blocks<S: Default + Send>(
+        &mut self,
+        workers: &Workers,
+        edit: impl Fn(&mut S, &mut T) + Sync,
+    ) -> Vec<S>
+    where
+        T: Send + Sync,
+    {
+        self.changes.note_all();
+        let blocks: Vec<_> = self.blocks.iter_mut().map(Mutex::new).collect();
+        workers.map(
+            blocks.len(),
+            || (),
+            |(), at| {
+                // Nobody else has this block, so the lock is only to say so.
+                let mut block = blocks[at].lock().unwrap_or_else(PoisonError::into_inner);
+                let mut sum = S::default();
+                for it in Arc::make_mut(*block) {
+                    edit(&mut sum, it);
+                }
+                sum
+            },
+        )
+    }
 }
 
 /// What changed when makes no difference.
@@ -200,6 +228,26 @@ mod tests {
         assert_eq!((column.len(), column.blocks().len()), (BLOCK * 2, 2));
         let empty = Column::<usize>::default();
         assert!(empty.is_empty() && empty.get(0).is_none());
+    }
+
+    #[test]
+    fn several_workers_edit_blocks_as_one_does() {
+        let column: Column<u64> = (0..1_000).collect();
+        let edited = [1, 4].map(|count| {
+            let mut copy = column.clone();
+            let mark = copy.changes().now();
+            let sums = copy.edit_blocks(&Workers::threads(count), |sum: &mut u64, it| {
+                *it += 1;
+                *sum += *it;
+            });
+            assert_eq!(copy.changes().since(mark), None);
+            assert_eq!(sums.len(), 4);
+            assert_eq!(sums.iter().sum::<u64>(), copy.iter().sum::<u64>());
+            (sums, copy.iter().copied().collect::<Vec<_>>())
+        });
+        assert_eq!(edited[0], edited[1]);
+        assert_eq!(edited[0].1, (1..=1_000).collect::<Vec<_>>());
+        assert_eq!(column[0], 0, "a copy that changes leaves others alone");
     }
 
     #[test]

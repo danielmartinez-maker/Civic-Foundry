@@ -210,3 +210,20 @@ On 2026-12-31, before and after KRN-14, in ms:
 | A tick with both | 15.3 | 13.1 | 98.8 | 90.3 |
 
 The last three are the means of 60 ticks (200 with 10,000 people), of which each is the fastest of five runs.
+
+### Work on several cores
+
+On 2026-12-31, before and after KRN-15, on a machine with four processors. A copy of the city, a tick on it, and dropping the old one, in ms, for 110 ticks of a grown city of 40,000 people. For each system and tick the fastest of four runs:
+
+| | Before | 1 worker | 2 workers | 4 workers |
+| --- | --- | --- | --- | --- |
+| All | 10,414 | 8,946 | 8,271 | 7,515 |
+| Slowest tick | 246 | 246 | 208 | 148 |
+| Ticks over 150 ms | 3 | 2 | 2 | 0 |
+| Journeys and better ways | 4,232 | 2,685 | 2,640 | 2,553 |
+| Reach of services | 1,144 | 1,208 | 888 | 616 |
+| Nearness | 364 | 356 | 251 | 124 |
+
+So most of the gain needs no second core: searches for ways no longer clear lists as long as the city. In single runs, ticks still go over 150 ms. With 10,000 people, 200 ticks took 2,849 ms before, 2,650 with one worker and 2,580 with four.
+
+In a browser on the same machine, which also draws the page, 110 ticks took 10.5 to 13.3 s without helpers (median 11.5) and 9.6 to 11.6 s with two (median 11.0), in five runs each. More processors were not measured.

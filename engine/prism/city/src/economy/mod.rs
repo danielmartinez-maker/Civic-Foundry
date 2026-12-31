@@ -55,7 +55,7 @@ use crate::people::Job;
 use crate::planner::Planner;
 use crate::profit_tax::{Forecast, ProfitRate};
 use crate::road_groups::RoadGroups;
-use crate::routes::{Ends, Reach, Route};
+use crate::routes::{Board, Ends, Reach, Route};
 use crate::service_demand::Site;
 use crate::shortages::Surcharges;
 use crate::specialties::Specialties;
@@ -1433,8 +1433,13 @@ impl Economy {
                 .flat_map(|it| frontages[&it.2.from].iter().copied());
             let unknown = network.ends(unknown.filter(|&start| drives[start].is_none()));
             if unknown.count() > 1 {
-                let times =
-                    network.costs_to(doors, &unknown, f64::INFINITY, |way| around.costs[way]);
+                let times = network.costs_to(
+                    &mut Board::default(),
+                    doors,
+                    &unknown,
+                    f64::INFINITY,
+                    |way| around.costs[way],
+                );
                 for (least, _, offer) in &mut offers {
                     let starts = frontages[&offer.from].iter();
                     let known = starts.map(|&start| match &drives[start] {

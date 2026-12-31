@@ -112,6 +112,7 @@ impl City {
             },
             car_costs: &car_costs,
             calm: &calm,
+            cores: &self.cores,
             planner: &mut planner,
             terrain,
             junctions: &self.junctions,
@@ -276,6 +277,7 @@ impl City {
         let to_school = self.school_attendance.way_to_school();
         let kind = ServiceKind::ElementarySchool;
         let schools = schooling(
+            &self.cores,
             self.streets(),
             &self.services,
             kind,
@@ -327,6 +329,7 @@ mod tests {
     use super::*;
     use crate::network::BICYCLE;
     use crate::roads::RoadKind;
+    use crate::routes::Board;
     use crate::traffic::{Purpose, Traffic};
 
     /// All homes, if nobody is on the road yet.
@@ -383,7 +386,13 @@ mod tests {
         let (mut connected, mut apart) = (0, 0);
         for start in (0..calm.len()).step_by(3) {
             for end in (0..calm.len()).filter(|&end| end != start) {
-                let way = network.cells_with_turns_within(1_000.0, start, end, BICYCLE, is_open);
+                let way = network.cells_with_turns_within(
+                    &mut Board::default(),
+                    1_000.0,
+                    [start, end],
+                    BICYCLE,
+                    is_open,
+                );
                 connected += usize::from(way.is_some());
                 apart += usize::from(calm[start] != calm[end]);
                 assert!(way.is_none() || calm[start] == calm[end], "{start} {end}");

@@ -17,7 +17,7 @@ use prism_world::drainage::Grid;
 use serde::Serialize;
 
 use crate::economy::labor::Worker;
-use crate::ecs::{Changes, Numbered, Shown};
+use crate::ecs::{Changes, Numbered, Shown, Workers};
 use crate::homes::{Address, BANDS, Band, BandProfile, Home, Incomes, Room, TENURES, Tenure};
 use prism_domain::people::Month;
 
@@ -748,19 +748,22 @@ impl Households {
         waiting.into_iter().rev().collect()
     }
 
-    /// What households with a home have in a month, in the order of the homes.
-    pub(crate) fn means(&self, incomes: Incomes) -> impl Iterator<Item = Means<'_>> {
-        self.means_if(false, incomes)
+    /// The cells of the buildings where someone lives, in the order of their names.
+    pub(crate) fn home_cells(&self) -> Vec<usize> {
+        let addresses = self.residences().addresses();
+        addresses.map(|it| it.cell).collect()
     }
 
-    /// The same if everyone who wants to `has_work`.
-    pub(crate) fn means_if(
+    /// What the households in a building have in a month, in the order of the homes. `has_work`
+    /// says that everyone has work who wants to.
+    pub(crate) fn means_at(
         &self,
+        cell: usize,
         has_work: bool,
         incomes: Incomes,
     ) -> impl Iterator<Item = Means<'_>> {
         let today = self.today();
-        self.at_home().map(move |(home, household)| {
+        self.living_at(cell).map(move |(home, household)| {
             let (workers, employed) = household.workers(today);
             let employed = if has_work { workers } else { employed };
             let usual = BandProfile::of(home.band).monthly_income;
@@ -797,17 +800,16 @@ impl Households {
     /// Those for homes that `are_public` go to the city.
     pub fn settle_month(
         &mut self,
+        workers: &Workers,
         tick: u64,
         incomes: Incomes,
-        home_cost: impl Fn(Home) -> f64,
-        are_public: impl Fn(Home) -> bool,
+        home_cost: impl Fn(Home) -> f64 + Sync,
+        are_public: impl Fn(Home) -> bool + Sync,
     ) {
         let today = self.today();
-        let mut month = Month::default();
-        let mut lost = 0;
-        for household in self.money() {
+        let settle = |(month, lost): &mut (Month, i64), household: &mut Household| {
             let Some(own) = HouseholdMonth::of(household, today, incomes, &home_cost) else {
-                continue;
+                return;
             };
             month.wages += own.wages;
             month.support += own.support;
@@ -827,7 +829,13 @@ impl Households {
             } else {
                 pay(household, -left);
             }
-            lost += before + left - (household.savings - household.debt);
+            *lost += before + left - (household.savings - household.debt);
+        };
+        let (mut month, mut lost) = (Month::default(), 0);
+        // These are whole cents, so it does not matter that they are added in parts.
+        for (part, lost_in_part) in self.all.edit_blocks(workers, settle) {
+            month.include(&part);
+            lost += lost_in_part;
         }
         self.books.close_month(month);
         self.books.post(Party::Households, Party::Elsewhere, lost);
@@ -1376,18 +1384,35 @@ mod tests {
         let renter = home(1, Tenure::Renter);
         let number = households.add_household(Some(renter), &[40]);
         let income = |households: &Households| {
-            let means = households.means(Incomes::default()).next().unwrap();
+            let means = {
+                let cell = households.home_cells()[0];
+                let mut means = households.means_at(cell, false, Incomes::default());
+                means.next()
+            }
+            .unwrap();
             means.income
         };
         let jobless = income(&households);
         households.hire(&[Some(Job::City)], 50);
         let working = income(&households);
         assert_eq!(jobless, 0.35 * working);
-        households.settle_month(50, Incomes::default(), |_| 100.0, |_| false);
+        households.settle_month(
+            &Workers::default(),
+            50,
+            Incomes::default(),
+            |_| 100.0,
+            |_| false,
+        );
         let spare = working * 0.5 - 100.0;
         assert_eq!(households.find(number).unwrap().savings, cents(spare));
         // What they lack comes from what they saved, and then they borrow.
-        households.settle_month(100, Incomes::default(), |_| 1e4, |_| false);
+        households.settle_month(
+            &Workers::default(),
+            100,
+            Incomes::default(),
+            |_| 1e4,
+            |_| false,
+        );
         let it = *households.find(number).unwrap();
         assert_eq!(it.savings, 0);
         assert_eq!(it.debt, cents(1e4 - working * 0.5) - cents(spare));

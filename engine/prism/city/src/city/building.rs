@@ -368,7 +368,8 @@ impl City {
     ) -> Redevelopment {
         let width = self.world.terrain().grid.width;
         let in_use = affordability.by_building.iter();
-        let homes = in_use.filter_map(|state| {
+        let in_use: Vec<_> = in_use.collect();
+        let homes = self.cores.each(&in_use, |state| {
             let building = self.buildings.on_lots().get(&state.cell)?;
             let lot = self.plots.lot_at(state.cell)?;
             let plot = self.plot(lot, prices, person_accessibility, leisure);
@@ -398,7 +399,7 @@ impl City {
                 options,
             })
         });
-        let homes: Vec<_> = homes.collect();
+        let homes: Vec<_> = homes.into_iter().flatten().collect();
 
         let pairs = self.market.buildings();
         let offers = pairs.flat_map(|(rental, owned, _)| [owned, rental]);

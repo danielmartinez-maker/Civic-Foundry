@@ -37,7 +37,13 @@ impl City {
         let gateways = self.economy.gateways();
         let gateways: Vec<_> = gateways.map(|(place, _)| place.cell(width)).collect();
         let round = tick / TICKS_PER_ROUND;
-        nearness.measure(self.streets(), [&jobs, &people], &gateways, round);
+        nearness.measure(
+            &self.cores,
+            self.streets(),
+            [&jobs, &people],
+            &gateways,
+            round,
+        );
         self.nearness = nearness;
     }
 

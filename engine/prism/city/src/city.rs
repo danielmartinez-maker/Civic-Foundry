@@ -58,7 +58,7 @@ use crate::dispatch::send_waiting;
 use crate::droughts::{comfort, thrifty};
 use crate::economy::names::Place;
 use crate::economy::{self, Economy, EconomyInput, InvalidEconomy};
-use crate::ecs::Shared;
+use crate::ecs::{Shared, Workers};
 use crate::elections::{Elections, InvalidElections, is_within};
 use crate::emergencies::EmergencyKind;
 use crate::emission_tax::{EmissionTax, InvalidEmissionTax};
@@ -1270,6 +1270,8 @@ pub struct City {
     pub tick: u64,
     /// Not saved.
     journal: Journal,
+    /// Who does the work of a tick. Not saved, as it is the same work for any number.
+    cores: Workers,
     pub world: World,
     pub treasury: Treasury,
     renewal: RenewalReport,
@@ -1783,6 +1785,7 @@ impl City {
             auction: Auction::default(),
             tick: saved.land.tick,
             journal: Journal::default(),
+            cores: Workers::default(),
             road_groups: RoadGroups::build(&roads, *grid).into(),
             roads: roads.into(),
             zones: zones.into(),
@@ -2141,16 +2144,19 @@ impl City {
     /// How much water plants would send to the buildings in use.
     fn plan_water(&mut self, consumers: &[Consumer]) -> WaterPass {
         let mut last = std::mem::take(&mut self.last_water);
-        let sources = self.sources(self.dryness());
-        let pass = water::plan(
-            &self.utilities,
-            (&self.roads, &self.road_groups),
-            &sources,
-            consumers,
-            &mut last,
-        );
+        let pass = self.water_after(&mut last, consumers);
         self.last_water = last;
         pass
+    }
+
+    fn water_after(&self, last: &mut LastFlow, consumers: &[Consumer]) -> WaterPass {
+        water::plan(
+            &self.utilities,
+            (&self.roads, &self.road_groups),
+            &self.sources(self.dryness()),
+            consumers,
+            last,
+        )
     }
 
     /// Whether plants return advanced-treated effluent to their own tanks.
@@ -2234,13 +2240,21 @@ impl City {
     /// Planning changes no tanks, wastewater queues or bills.
     fn rate_utilities(&mut self, consumers: &[Consumer]) -> WaterPass {
         let heated = self.send_heat(consumers);
-        let rating = rate(
-            &self.utilities,
-            (&self.roads, &self.road_groups),
-            &heated,
-            self.tick,
-            self.skies(),
+        let mut last = std::mem::take(&mut self.last_water);
+        // Waterworks do not need the power, so nobody waits for the other.
+        let (rating, water) = self.cores.both(
+            || {
+                rate(
+                    &self.utilities,
+                    (&self.roads, &self.road_groups),
+                    &heated,
+                    self.tick,
+                    self.skies(),
+                )
+            },
+            || self.water_after(&mut last, consumers),
         );
+        self.last_water = last;
         let buildings = rating.buildings.iter().map(|building| {
             let &BuildingRating { cell, power, water } = building;
             (cell, Supplied { power, water })
@@ -2253,7 +2267,6 @@ impl City {
         self.feel_cold(consumers);
         self.tell_services_their_power();
         self.remember_stations(rating.stations, rating.lines);
-        let water = self.plan_water(consumers);
         self.apply_water_rating(&water);
         self.water_plan = Some(WaterPlan {
             basis: self.water_basis(consumers),
@@ -2448,10 +2461,19 @@ impl City {
         let to_school = self.school_attendance.way_to_school();
         let pupils: Vec<_> = needs.iter().map(|it| it.pupils).collect();
         let kind = ServiceKind::ElementarySchool;
-        let enrollment = schooling(streets, &self.services, kind, sites, &pupils, to_school);
+        let enrollment = schooling(
+            &self.cores,
+            streets,
+            &self.services,
+            kind,
+            sites,
+            &pupils,
+            to_school,
+        );
         let high_schools = self.high_schools(sites);
         let schooling = enrollment.report;
         let (access, mut work) = access(
+            &self.cores,
             streets,
             &self.services,
             sites,
@@ -3156,7 +3178,7 @@ impl City {
         let cost = |home| market.cost_of(home);
         let are_public = |home: crate::homes::Home| public_homes.is_at(home.address.cell);
         self.households
-            .settle_month(tick, incomes, cost, are_public);
+            .settle_month(&self.cores, tick, incomes, cost, are_public);
         let aid = self.households.rents(|home| market.aid_of(home));
         let private = aid.iter().filter(|it| !public_homes.is_at(it.0.cell));
         let aid: i64 = private.map(|(_, cents)| cents).sum();
@@ -3184,7 +3206,15 @@ impl City {
             self.school_attendance.way_to_school(),
         );
         let streets = self.streets();
-        schooling(streets, &self.services, kind, sites, &wants, to_school)
+        schooling(
+            &self.cores,
+            streets,
+            &self.services,
+            kind,
+            sites,
+            &wants,
+            to_school,
+        )
     }
 
     /// What high schools did when that was last measured.
