@@ -12,6 +12,8 @@ Choose **Play starter city** to explore on your own. **Menu** pauses play and le
 
 Inspect an occupied private building to review its property assessment. Worn buildings can qualify for a one-bill reduction. See [Property assessment appeals](docs/REA04_ASSESSMENT_APPEALS.md).
 
+In **Budget → Sewage charges**, choose **Reclaim for plant tanks** to store part of the treated wastewater for the next delivery. Inspect a water plant to see how much it recovered. See [Water reuse](docs/UTL05_WATER_REUSE.md).
+
 Before opening an older city, go to **Menu → Saved cities → Back up stored quicksave** to keep the original file. See [Saves as files](docs/GAM01_SAVE_FILES.md).
 
 ### Settle Mountain Valley

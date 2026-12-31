@@ -11,6 +11,8 @@ Paths below start in `engine/prism/`. How the old TypeScript game was built is i
 
 Quicksave backups read persistent browser slots through `web/src/storage.rs` and use the existing file handoff. They never call the simulation or a storage write; see [Saves as files](GAM01_SAVE_FILES.md).
 
+`City::pump` commits water delivery and sewage treatment together. [Water reuse](UTL05_WATER_REUSE.md) moves a bounded share of treated effluent into the same plant’s existing tank, after that pass’s deliveries. The mayor’s switch is a journaled city edit; Budget and Inspector read measurements rather than running the simulation.
+
 ## What runs
 
 ```text

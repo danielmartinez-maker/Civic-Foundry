@@ -29,4 +29,4 @@ Power stations and water plants wear down, and those in a bad condition break do
 
 In the starter town of the tests, which nobody looks after, the first breakdown comes between tick 4,000 and 5,000. By tick 8,000 there were 12, and power or water was short in 810 ticks.
 
-Not there yet: reuse of wastewater, crews with a number and a place, and breakdowns of pipes and lines.
+[Wastewater reuse](UTL05_WATER_REUSE.md) is a separate waterworks decision. Crews with a number and a place, and breakdowns of pipes and lines, remain open.

@@ -10,6 +10,17 @@ fn money(value: f64) -> String {
     dollars(value, 2)
 }
 
+/// Actual volumes from the last committed pass, distinct from the policy for the next one.
+pub fn reuse_reading(city: &City) -> String {
+    let Some((tick, treated, reclaimed)) = city.water_reuse_reading() else {
+        return "Waiting for the next water pass.".to_owned();
+    };
+    format!(
+        "Last water pass (tick {tick}): {treated} units treated, {reclaimed} returned to tanks, {} discharged.",
+        treated - reclaimed
+    )
+}
+
 /// What sewage brings in, compared to what water plants cost.
 pub fn status(city: &City) -> String {
     let charges = city.sewage_charges();

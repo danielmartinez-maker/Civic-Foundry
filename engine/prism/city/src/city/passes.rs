@@ -104,6 +104,18 @@ impl City {
         &self.passes.lines
     }
 
+    /// Committed last-pass tick, treated effluent and units returned to tanks. Not saved.
+    pub fn water_reuse_reading(&self) -> Option<(u64, u64, u64)> {
+        let water = self.passes.water.as_ref()?;
+        let sewage = self.passes.sewage.as_ref()?;
+        let reclaimed = sewage
+            .facilities
+            .iter()
+            .map(|plant| plant.reclaimed_units)
+            .sum();
+        Some((water.tick, sewage.treated_units, reclaimed))
+    }
+
     /// In order of their names, whatever changed since.
     pub(super) fn last_stations(&self) -> &[Station] {
         self.passes.stations.as_ref().map_or(&[], |past| &past.pass)
