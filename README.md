@@ -44,6 +44,10 @@ Open **Economy** for an **Economy advisor** briefing above the detailed figures.
 
 In **Inspect**, select a vacant zoned parcel and open **Subdivision survey**. It compares two centerline cuts against the district’s lot area and current street frontage requirements. It shows the proposed cut and both lots without changing the city.
 
+### Closing an empty landfill
+
+Inspect the site and look for **Decommission empty landfill**. If the other landfills cannot take over, the inspector compares their combined usable capacity with what this site provides. Check for room, working trucks and a road route there and back. Use **Waste depot** under **Services** for replacement capacity. The legacy **Landfill** tool provides utility capacity only. A site with waste or outstanding service obligations must stay open.
+
 ## Geological materials and watersheds
 
 Terrain inspection reports the actual upper soil material, in-place volume, groundwater/bedrock limits on dry excavation, upstream contributing area, basin size and downstream outlet/channel lengths. Surveys follow edits and reloads without adding saved state or inventing mining reserves. See [WLD-02 surveys](docs/WLD02_GEOLOGY_WATERSHEDS.md).

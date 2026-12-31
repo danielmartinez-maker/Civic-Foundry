@@ -29,7 +29,8 @@ use crate::roads::RoadKind;
 use crate::routes::Route;
 use crate::service_demand::FireRisk;
 use crate::service_reports::{
-    ClosingRefusal, LandfillReadiness, closable_landfill, landfill_readiness,
+    ClosingRefusal, LandfillReadiness, ReplacementCapacity, assess_landfill, closable_landfill,
+    landfill_readiness,
 };
 use crate::travel::TransitMap;
 use crate::travel::journeys::{Journey, Transfer, is_gentle};
@@ -494,6 +495,12 @@ impl City {
         let station = stations.find(is_it)?;
         let groups = self.road_groups.beside(cell).len();
         Some((station.is_isolated, groups.saturating_sub(1)))
+    }
+
+    /// The same assessment as closure, including the capacity behind a refusal.
+    pub fn landfill_replacement(&self, name: &str) -> Result<ReplacementCapacity, ClosingRefusal> {
+        assess_landfill(name, &self.services, &self.field_services, self.streets())
+            .map(|(_, replacement)| replacement)
     }
 
     /// Why a landfill cannot close.
