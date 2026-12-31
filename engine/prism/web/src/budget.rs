@@ -537,6 +537,17 @@ impl App {
             self.edited();
             self.show_panel();
             self.say("Freight receiving hours updated.", Mood::Good);
+        } else if field.has_attribute("data-warehouse-admission") {
+            use prism_domain::economy::WarehouseAdmission;
+            let admission = match page::value_of(field).as_str() {
+                "unrestricted" => WarehouseAdmission::Unrestricted,
+                "shelfSpace" => WarehouseAdmission::ShelfSpace,
+                _ => return false,
+            };
+            self.city.set_warehouse_admission(admission);
+            self.edited();
+            self.show_panel();
+            self.say("Warehouse receiving capacity updated.", Mood::Good);
         } else if field.has_attribute("data-parking-rate") {
             self.set_parking(field);
         } else if field.has_attribute("data-toll-rate") {

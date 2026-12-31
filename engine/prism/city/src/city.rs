@@ -2606,6 +2606,13 @@ impl City {
         self.economy.set_receiving_window(window);
     }
 
+    pub(super) fn do_set_warehouse_admission(
+        &mut self,
+        admission: prism_domain::economy::WarehouseAdmission,
+    ) {
+        self.economy.set_warehouse_admission(admission);
+    }
+
     pub fn economy(&self) -> &Economy {
         &self.economy
     }

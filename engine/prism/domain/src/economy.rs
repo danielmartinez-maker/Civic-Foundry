@@ -296,9 +296,37 @@ pub struct SavedOrder {
 pub struct SavedTrucks {
     #[serde(default, skip_serializing_if = "ReceivingWindow::is_unrestricted")]
     pub receiving_window: ReceivingWindow,
+    #[serde(default, skip_serializing_if = "WarehouseAdmission::is_unrestricted")]
+    pub warehouse_admission: WarehouseAdmission,
     pub next_vehicle_id: u64,
     pub dispatch_capacity: u64,
     pub vehicles: Vec<SavedTruck>,
+}
+
+/// Whether new freight can dispatch without available shelf space at the receiving warehouse.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WarehouseAdmission {
+    #[default]
+    Unrestricted,
+    ShelfSpace,
+}
+
+impl WarehouseAdmission {
+    fn is_unrestricted(&self) -> bool {
+        !self.is_limited()
+    }
+
+    pub fn is_limited(self) -> bool {
+        self == Self::ShelfSpace
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Unrestricted => "unrestricted",
+            Self::ShelfSpace => "shelfSpace",
+        }
+    }
 }
 
 /// The part of each 50-tick economic month when firms take delivery.

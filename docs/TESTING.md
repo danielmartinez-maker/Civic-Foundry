@@ -61,6 +61,8 @@ A thousand take about a minute on four cores. A failure names the seed, and `PRI
 
 ## Sewage charges
 
+Warehouse admission: run `cargo test -p prism-city warehouse_admission` for capacity, cargo return and saved policy. With a current build, run `python tests/smoke/rust_warehouse_admission_smoke.py` to verify the Economy control and warehouse Inspector at two viewport sizes.
+
 For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlook` in `engine/prism`. With a current build, `python tests/smoke/rust_inventory_outlook_smoke.py` checks a delivery in the browser at desktop and compact sizes. See [input stock outlook](LOG05_INPUT_STOCK.md).
 
 `cargo test -p prism-city --lib sewage_charges` checks the price limits, who pays for collected sewage, monthly settlement, firm costs, save round trips and refused saves. `cargo test -p prism-game --lib sewage` checks the Budget text and the Inspector bill. The play smoke sets a sewage price, steps the city and reloads it.

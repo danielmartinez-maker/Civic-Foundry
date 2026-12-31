@@ -46,6 +46,7 @@ const FIELDS: &[(&str, &str)] = &[
     ("[data-inspections], [data-strictness]", "Inspections"),
     ("[data-rent-assistance]", "Help with rents"),
     ("[data-receiving-window]", "When firms accept deliveries"),
+    ("[data-warehouse-admission]", "Warehouse receiving capacity"),
     ("[data-rent-limit]", "Limit on rents"),
     ("[data-minimum-wage]", "Minimum wage"),
     ("[data-families]", "Family allowance"),

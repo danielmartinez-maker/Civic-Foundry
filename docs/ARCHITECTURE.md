@@ -104,6 +104,8 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Stress | nobody: `City::stress`; `Leaving` counts who goes because of it | [Stress](SOC04_STRESS.md) |
 | Groups of neighbors, ramps and lifts | `Community`, `StepFree` | [Neighbors](SOC06_COMMUNITY.md), [ramps](SOC03_STEP_FREE.md) |
 
+[Warehouse admission](LOG01_WAREHOUSE_ADMISSION.md) checks projected shelf room in the Economy before dispatch. It derives incoming and return holds from live trucks and makes no new ledger; only the optional freight policy is saved.
+
 ### Streets and journeys
 
 | What | Owner | More |

@@ -836,6 +836,13 @@
           </label>
           <p class="legend" data-receiving-status data-testid="receiving-status"></p>
           <p class="legend">Outside the window, trucks keep their cargo and fleet slot until firms reopen. Exports through gateways are unaffected.</p>
+          <label class="field-row"><span>Warehouse receiving capacity</span>
+            <select data-warehouse-admission data-testid="warehouse-admission" aria-describedby="warehouse-admission-help">
+              <option value="unrestricted">Unrestricted</option>
+              <option value="shelfSpace">Require shelf space</option>
+            </select>
+          </label>
+          <p class="legend" id="warehouse-admission-help">Each good has its own shelf limit. New warehouse loads wait if they do not fit. Cargo already on trucks still arrives, and warehouse space is held for any outbound load that might return. Inspect a warehouse for remaining space.</p>
         </section>
         <section class="economy-summary" aria-label="Petitions of firms"><h3>Petitions of firms</h3><p data-appeals data-testid="appeals"></p>
           <div data-appeal-answers hidden>
