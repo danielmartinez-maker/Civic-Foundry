@@ -137,6 +137,7 @@ pub const GAME_VERSION: &str = "0.35.0";
 pub const SAVE_FORMAT: u32 = 2;
 /// The first format that saves `residents` as persons, and not how many there are.
 const FIRST_WITH_PERSONS: u32 = 2;
+const FIRST_WITH_ROAD_APPROPRIATION: u32 = 2;
 /// First numbered version that saves `transportation3R`.
 const FIRST_WITH_JUNCTIONS: u32 = 10;
 /// First numbered version that saves `curbRegulationOverrides`.
@@ -1962,7 +1963,8 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         });
     }
     if let Some(cap) = save.treasury.road_appropriation
-        && (marker != SaveMarker::SaveFormat(SAVE_FORMAT) || !cap.is_valid_at(save.clock.tick))
+        && (!matches!(marker, SaveMarker::SaveFormat(version) if version >= FIRST_WITH_ROAD_APPROPRIATION)
+            || !cap.is_valid_at(save.clock.tick))
     {
         return Err(P2AError::Decode {
             message: "invalid treasury.roadAppropriation".into(),

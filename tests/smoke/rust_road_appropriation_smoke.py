@@ -1,5 +1,7 @@
 """Adopt a real construction budget, build roads, and check the Treasury and reload."""
 
+import re
+
 from playwright.sync_api import Error as PlaywrightError, expect
 
 from rust_game import open_game
@@ -24,6 +26,14 @@ def check(width: int, height: int) -> None:
         expect(state).to_contain_text("$92.83 left")
         before = game.save()
         assert before["treasury"]["balance"] == 500_000
+        undo, redo = page.get_by_test_id("undo"), page.get_by_test_id("redo")
+        expect(undo).to_have_attribute("aria-label", re.compile("^Undo Road construction limit"))
+        undo.click()
+        expect(state).to_contain_text("No limit.")
+        assert "roadAppropriation" not in game.save()["treasury"]
+        redo.click()
+        expect(state).to_contain_text("$92.83 left")
+        assert game.save() == before
         game.use("road-local", (11, 7), (12, 7))
         paid = game.save()
         expect(state).to_contain_text("$92.83 paid; $0.00 left")
