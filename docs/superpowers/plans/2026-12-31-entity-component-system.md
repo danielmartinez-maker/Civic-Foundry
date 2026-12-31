@@ -133,13 +133,22 @@
 
 **Result:** saves are the same, byte for byte. A copy that nothing changed in takes 0.6 ms with 40,000 people, where it took 5 to 8. In ticks it takes 2 to 3 ms, where it took 11 to 12, and dropping the old city 2 to 3 ms and not 5. Ticks with their copies are 9% faster with 40,000 people and 14% with 10,000. Most systems are 3 to 5% slower than before, probably because the copy used to bring the city into the caches of the processor before they ran.
 
+## Phase 6 — KRN-15: Several cores
+
+- [x] `Workers`: a job is cut into numbered parts in the same way for any number of workers, and results come back in the order of the parts. `Threads` does it in `game` and tests, and one worker is the default.
+- [x] A search for a way no longer clears lists as long as the city. It writes on a `Board`, and each worker has one of its own.
+- [x] Parts that do not need each other run at the same time: reach of services, nearness, the land market, sites for developers, noise, air, the ways by transit, bicycle and foot of all trips of a tick, stress, wealth, places to park, power and water, and the money of households (block by block, `Column::edit_blocks`).
+- [x] In the browser, `web/src/crew.rs`: Web Workers that wait in the shared memory and join the jobs of the thread for ticks. The page never waits for them.
+- [x] Tests: the same results for 0 to 8 workers, cities that are played with 1, 2 and 5 workers have the same saves, and the smoke of ticks compares the browser with helpers to ticks on the page.
+
+**What became different:** systems do not run side by side. A tick is a list in which each system reads what those above it wrote, and most of the time goes to a few systems that are long by themselves. So the work inside of these is cut instead. Ways by car stay one after another, because each choice changes the next one.
+
 ## Later phases
 
 Each gets its tasks in this document when it is claimed, from what the phase before found out.
 
 | Phase | What moves | Done when |
 | --- | --- | --- |
-| 6, KRN-15 | Workers: blocks of a system, then systems side by side | Same saves with 1, 2, 4 and 8 workers, and in the browser; ends of months faster with 4 |
 | 7, KRN-16 | One declaration for a system: time, access, saving, what must hold. Guide and skill for new systems | An existing system is declared in one file, and the skill says how |
 
 **Stop and ask the owner if** a phase would change futures or saves, or make 10,000 people slower.
