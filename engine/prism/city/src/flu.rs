@@ -122,6 +122,12 @@ fn arrival(fate: Fate, year: u64) -> Option<u64> {
     Some(year * TICKS_PER_YEAR + ARRIVAL.start + offset)
 }
 
+/// Whether the flu comes in the round that ends at a tick.
+fn arrives(fate: Fate, tick: u64) -> bool {
+    let came = arrival(fate, tick / TICKS_PER_YEAR);
+    came.is_some_and(|came| came <= tick && came + TICKS_PER_ROUND > tick)
+}
+
 /// When the flu comes that people know of with this notice. It has not come yet.
 pub fn coming(fate: impl Into<Fate>, tick: u64, notice: u64) -> Option<u64> {
     let fate = fate.into();
@@ -303,6 +309,15 @@ impl Flu {
         report
     }
 
+    /// Whether `advance` looks at homes at all in this tick. That is seldom so in years without
+    /// flu, and it takes long to list them.
+    pub(crate) fn asks_about_homes(&self, fate: impl Into<Fate>, tick: u64) -> bool {
+        !SUMMER.contains(&(tick % TICKS_PER_YEAR))
+            && (!self.buildings.is_empty()
+                || arrives(fate.into(), tick)
+                || self.vaccinating && is_season(tick))
+    }
+
     /// A round of ten ticks that ends at a tick. `homes` are in the order of their cells.
     pub(crate) fn advance(&mut self, fate: impl Into<Fate>, tick: u64, homes: &[Household]) {
         let fate = fate.into();
@@ -317,8 +332,7 @@ impl Flu {
         if self.is_there() {
             self.spread(if WINTER.contains(&day) { 1.0 } else { WARM }, homes);
         }
-        let came = arrival(fate, tick / TICKS_PER_YEAR);
-        if came.is_some_and(|came| came <= tick && came + TICKS_PER_ROUND > tick) {
+        if arrives(fate, tick) {
             self.arrive(fate.seed, tick, homes);
         }
         if self.vaccinating && is_season(tick) {
@@ -451,6 +465,29 @@ mod tests {
             assert!(is_season(day - NOTICE) && is_season(day));
         }
         assert!(!is_season(300) && is_season(450) && !is_season(150));
+    }
+
+    #[test]
+    fn without_asking_about_homes_nothing_would_have_happened() {
+        let homes = town();
+        for is_vaccinating in [false, true] {
+            let mut flu = Flu::default();
+            flu.set_vaccinating(is_vaccinating);
+            let (mut asked, mut rounds) = (0, 0);
+            for tick in (0..first(7) + 2 * TICKS_PER_YEAR).step_by(TICKS_PER_ROUND as usize) {
+                rounds += 1;
+                let asks = flu.asks_about_homes(7, tick);
+                let mut other = flu.clone();
+                flu.advance(7, tick, &homes);
+                if asks {
+                    asked += 1;
+                } else {
+                    other.advance(7, tick, &[]);
+                    assert_eq!(flu, other, "tick {tick}");
+                }
+            }
+            assert!(asked > 0 && asked < rounds, "{asked} of {rounds}");
+        }
     }
 
     #[test]
