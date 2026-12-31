@@ -144,8 +144,6 @@ impl City {
         let times = ways.map(|(way, (&ticks, effect))| {
             let free = network.road_kind(way).free_flow_ticks();
             StreetTime {
-                ends: network.ends_of(way),
-                free,
                 congestion: f64::max(0.0, ticks - free),
                 obstructions: effect.delay,
                 is_blocked: effect.is_closed() || effect.has_no_lanes,

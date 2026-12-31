@@ -150,7 +150,8 @@ impl City {
         }
         if !is_for_guests {
             let look = self.tick / TICKS_PER_LOOK;
-            self.traffic.divert(&mut planner, &self.network, look);
+            self.traffic
+                .divert(&mut planner, &self.network, look, &self.cores);
             if self.tick % TICKS_PER_FLEET_LOOK == FLEET_LOOKS_AT {
                 self.economy
                     .divert_trucks(&planner, &self.network, junctions);

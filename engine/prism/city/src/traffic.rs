@@ -10,7 +10,7 @@ use prism_domain::compat::city_save::{
 use prism_domain::js_math::MAX_SAFE_INTEGER;
 
 use crate::congestion::{Congestion, TrafficReport};
-use crate::ecs::Shared;
+use crate::ecs::{Shared, Workers};
 use crate::junctions::{Junctions, Queued};
 use crate::network::Network;
 use crate::obstructions::Effect;
@@ -647,11 +647,36 @@ impl Traffic {
     /// Not everyone looks at the same time: in a large city that would take too long for one
     /// tick, and all would choose the same streets. `look` counts the times that some did.
     /// Afterwards the planner knows where all cars go.
-    pub(crate) fn divert(&mut self, planner: &mut Planner, network: &Network, look: u64) {
+    pub(crate) fn divert(
+        &mut self,
+        planner: &mut Planner,
+        network: &Network,
+        look: u64,
+        cores: &Workers,
+    ) {
         self.ways = Ways::default();
         let looks = |vehicle: &Vehicle| {
             !vehicle.is_queued && (vehicle.number() + look).is_multiple_of(LOOKS_PER_TURN)
         };
+        if planner.knows_flows() {
+            // Where they go from here changes nothing that others know, so all look at once.
+            let starts = self.forecast_without(planner, network, &[], |_| false);
+            let vehicles = self.vehicles.iter().zip(starts).enumerate();
+            let looking = vehicles.filter(|(_, (vehicle, _))| looks(vehicle));
+            let looking: Vec<_> = looking.map(|(at, (_, (start, _)))| (at, start)).collect();
+            let planner = &*planner;
+            let ways = cores.each(&looking, |&(at, start)| {
+                let vehicle = &self.vehicles[at];
+                let mover = Mover::car(vehicle.trip.weight);
+                planner.diversion(start, &vehicle.ahead(network), mover)
+            });
+            for ((at, _), ways) in looking.into_iter().zip(ways) {
+                if let Some(ways) = ways {
+                    self.vehicles[at].turn_off(network, &ways);
+                }
+            }
+            return;
+        }
         let plans = self.forecast_without(planner, network, &[], looks);
         for (vehicle, (start, plan)) in self.vehicles.iter_mut().zip(plans) {
             if !looks(vehicle) || !planner.is_held_up(&plan) {
@@ -1197,7 +1222,7 @@ mod tests {
             let mut divert = |others: Vec<f64>, look: u64| {
                 let mut planner =
                     Planner::new(&network, &junctions, &effects, others, 9, knowledge);
-                traffic.divert(&mut planner, &network, look);
+                traffic.divert(&mut planner, &network, look, &Workers::default());
                 cells_of(&traffic).to_vec()
             };
             let mut others = vec![0.0; network.carriageways().len()];
