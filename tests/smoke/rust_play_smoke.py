@@ -562,10 +562,11 @@ def check_protests() -> None:
         expect(talk).to_be_hidden()
         game.step(200 - game.save()["clock"]["tick"])
         page.locator('[data-action="promise-petition"]').click()
-        # People who are content would forgive the mayor.
+        # People who are content would forgive the mayor. With childcare, a
+        # residential tax of 25% leaves district 1 angry enough to march.
         page.get_by_test_id("tab-budget").click()
         tax = page.locator('[data-tax="residential"]')
-        tax.fill("20")
+        tax.fill("25")
         tax.press("Enter")
         page.get_by_test_id("tab-city").click()
         game.step(400)
