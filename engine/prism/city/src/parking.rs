@@ -24,6 +24,8 @@ const HIGHEST_METER_RATE: f64 = 4.0;
 const TICKS_PER_SWEEP: u64 = 100;
 /// How often places to park follow the buildings.
 const TICKS_PER_SURVEY: u64 = 20;
+/// Not in a round, as much happens then.
+const SURVEY_AT: u64 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Kind {
@@ -308,7 +310,7 @@ impl Parking {
     }
 
     pub fn is_survey_due(tick: u64) -> bool {
-        tick.is_multiple_of(TICKS_PER_SURVEY)
+        tick % TICKS_PER_SURVEY == SURVEY_AT
     }
 
     /// Makes the places to park those of these buildings. Where some have parked, they

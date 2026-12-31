@@ -1161,6 +1161,8 @@ const TICKS_PER_WASTE: u64 = 50;
 /// would with one next door.
 const ELSEWHERE: f64 = 0.7;
 const TICKS_PER_EMERGENCIES: u64 = 100;
+/// Not in the round that ends a month, as much happens then.
+const EMERGENCIES_AT: u64 = 30;
 
 /// What `City::run_city_round` cannot know.
 #[derive(Clone, Debug, Deserialize)]
@@ -2385,7 +2387,7 @@ impl City {
     pub fn run_services(&mut self, tick: u64, unemployed: u64, residents: u64) -> bool {
         self.tick = tick;
         let is_shift = self.services.advance_shift(tick, unemployed, residents);
-        if is_shift {
+        if Services::brings_walk_ins(tick) {
             let patients = self.future_patients();
             self.services.receive_walk_ins(tick, patients);
         }
@@ -2500,7 +2502,7 @@ impl City {
         self.pay_storm_crews();
         self.pay_flood_barriers();
         self.spread_flu(tick);
-        if tick.is_multiple_of(TICKS_PER_EMERGENCIES) {
+        if tick % TICKS_PER_EMERGENCIES == EMERGENCIES_AT {
             let unresolved = self.field_services.emergencies.unresolved();
             let unresolved = |cell: usize| unresolved.get(&cell).copied().unwrap_or_default();
             let needs = self.needs_of_now(&sites, input);
