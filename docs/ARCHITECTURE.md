@@ -62,159 +62,159 @@ If a name below is not enough, its file starts with a sentence about what it doe
 
 ### Land and buildings
 
-| What | Owner | More |
-| --- | --- | --- |
-| Ground, rivers, drainage, design storms | `World` in `world/src/world.rs` | [Terrain](WLD01_TERRAIN_SCULPTING.md), [geology](WLD02_GEOLOGY_WATERSHEDS.md) |
-| Parcels, easements and their history | `CadastralGraph` in `domain/src/cadastre/graph.rs` | [Surveys](URB01_LINEAR_RESURVEY.md); the read-only [two-lot survey](URB03_SUBDIVISION_SURVEY.md) uses land, district and road records on demand. |
-| Which cell belongs to which parcel | `Plots`, worked out from the parcels | |
-| What cells are zoned for | `Zones` in `city/src/zones.rs`; what that allows is in `city/src/zoning_rules.rs` | [Apartments](URB06_APARTMENTS.md) |
-| Areas that players draw, and their rules | `Areas` in `city/src/areas.rs` | [Policy areas](GAM02_POLICY_AREAS.md) |
-| Buildings, their identity, wear and state | `Buildings` in `city/src/buildings.rs`; rules in `city/src/wear.rs` | [Abandoned](URB06_ABANDONED.md) |
-| Construction openings desk | Read-only: `Buildings::on_lots` is authoritative on opening status and date. `City::works_at` supplies a linked financing award, never a replacement opening date. | [Construction openings](BLD05_CONSTRUCTION_OPENINGS.md) |
-| Which buildings, goods, trades and sectors there are | `Definitions` in `city/src/definitions.rs` | [Mods](MOD07_MODS.md) |
-| What facilities, streets and vehicles cost and can do | `Numbers` in `city/src/numbers.rs` | [Mods](MOD07_MODS.md) |
-| Who may build what, and developers' money | `Developers` in `city/src/developers.rs` | [Competition](REA06_DEVELOPMENT_COMPETITION.md) |
-| Land owners, homes for sale, loans, permits, building sites | `Property` in `city/src/property/mod.rs` | [Schedules](REA01_CONSTRUCTION_SCHEDULE.md), [mortgages](REA03_MORTGAGE_EQUITY.md) |
-| How near places are to jobs, people and ways out | `Nearness` in `city/src/nearness.rs` | [Nearness](URB06_NEARNESS.md) |
-| Prices of land and homes | nobody: `LotConditions` in `city/src/land_prices.rs`, from `City::lot_conditions` | [By place](URB06_LOCAL_CONDITIONS.md), [surroundings](URB06_SURROUNDINGS.md), [why a place costs what it does](ANA07_INVARIANTS.md#why-land-costs-what-it-does) |
-| Protected buildings | `Heritage` in `city/src/heritage.rs` | [Heritage](LAW04_HERITAGE.md) |
-| Inspectors and what they ask of owners | `Inspections` in `city/src/inspections.rs` | [Inspections](LAW04_INSPECTIONS.md) |
-| Hearings and deadlines for permits | `Hearings` and `Deadlines` | [Hearings](LAW01_HEARINGS.md), [deadlines](LAW06_DEADLINES.md) |
-| What the city pays to tear down a building | nobody: `City::compensation` | [Compensation](LAW03_COMPENSATION.md) |
+| What                                                        | Owner                                                                                                                                                              | More                                                                                                                                                            |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ground, rivers, drainage, design storms                     | `World` in `world/src/world.rs`                                                                                                                                    | [Terrain](WLD01_TERRAIN_SCULPTING.md), [geology](WLD02_GEOLOGY_WATERSHEDS.md)                                                                                   |
+| Parcels, easements and their history                        | `CadastralGraph` in `domain/src/cadastre/graph.rs`                                                                                                                 | [Surveys](URB01_LINEAR_RESURVEY.md); the read-only [two-lot survey](URB03_SUBDIVISION_SURVEY.md) uses land, district and road records on demand.                |
+| Which cell belongs to which parcel                          | `Plots`, worked out from the parcels                                                                                                                               |                                                                                                                                                                 |
+| What cells are zoned for                                    | `Zones` in `city/src/zones.rs`; what that allows is in `city/src/zoning_rules.rs`                                                                                  | [Apartments](URB06_APARTMENTS.md)                                                                                                                               |
+| Areas that players draw, and their rules                    | `Areas` in `city/src/areas.rs`                                                                                                                                     | [Policy areas](GAM02_POLICY_AREAS.md)                                                                                                                           |
+| Buildings, their identity, wear and state                   | `Buildings` in `city/src/buildings.rs`; rules in `city/src/wear.rs`                                                                                                | [Abandoned](URB06_ABANDONED.md)                                                                                                                                 |
+| Construction openings desk                                  | Read-only: `Buildings::on_lots` is authoritative on opening status and date. `City::works_at` supplies a linked financing award, never a replacement opening date. | [Construction openings](BLD05_CONSTRUCTION_OPENINGS.md)                                                                                                         |
+| Which buildings, goods, trades and sectors there are        | `Definitions` in `city/src/definitions.rs`                                                                                                                         | [Mods](MOD07_MODS.md)                                                                                                                                           |
+| What facilities, streets and vehicles cost and can do       | `Numbers` in `city/src/numbers.rs`                                                                                                                                 | [Mods](MOD07_MODS.md)                                                                                                                                           |
+| Who may build what, and developers' money                   | `Developers` in `city/src/developers.rs`                                                                                                                           | [Competition](REA06_DEVELOPMENT_COMPETITION.md)                                                                                                                 |
+| Land owners, homes for sale, loans, permits, building sites | `Property` in `city/src/property/mod.rs`                                                                                                                           | [Schedules](REA01_CONSTRUCTION_SCHEDULE.md), [mortgages](REA03_MORTGAGE_EQUITY.md)                                                                              |
+| How near places are to jobs, people and ways out            | `Nearness` in `city/src/nearness.rs`                                                                                                                               | [Nearness](URB06_NEARNESS.md)                                                                                                                                   |
+| Prices of land and homes                                    | nobody: `LotConditions` in `city/src/land_prices.rs`, from `City::lot_conditions`                                                                                  | [By place](URB06_LOCAL_CONDITIONS.md), [surroundings](URB06_SURROUNDINGS.md), [why a place costs what it does](ANA07_INVARIANTS.md#why-land-costs-what-it-does) |
+| Protected buildings                                         | `Heritage` in `city/src/heritage.rs`                                                                                                                               | [Heritage](LAW04_HERITAGE.md)                                                                                                                                   |
+| Inspectors and what they ask of owners                      | `Inspections` in `city/src/inspections.rs`                                                                                                                         | [Inspections](LAW04_INSPECTIONS.md)                                                                                                                             |
+| Hearings and deadlines for permits                          | `Hearings` and `Deadlines`                                                                                                                                         | [Hearings](LAW01_HEARINGS.md), [deadlines](LAW06_DEADLINES.md)                                                                                                  |
+| What the city pays to tear down a building                  | nobody: `City::compensation`                                                                                                                                       | [Compensation](LAW03_COMPENSATION.md)                                                                                                                           |
 
 ### People, homes and work
 
-| What | Owner | More |
-| --- | --- | --- |
-| Who lives in the city, where, with whom, their job, health and money | `Households` in `city/src/households.rs`; a life is in `city/src/life.rs` | [People](PER05_PEOPLE.md) |
-| Where money of households comes from and goes to | `Books` in `city/src/household_books.rs`, a part of `Households` | [Prices](ECO08_PRICES.md) |
-| Which household moves where | `Residents` in `city/src/residents.rs`, which only counts moves | [People](PER05_PEOPLE.md) |
-| What homes cost whom | `Market` in `city/src/homes.rs`, made anew each time | [Rent assistance](SOC05_RENT_ASSISTANCE.md) |
-| Limits on rents, help with rents, evictions | `RentLimit`, `RentAssistance`, `Evictions` | [Limit](SOC05_RENT_LIMIT.md), [evictions](REA02_EVICTIONS.md) |
-| Homes of the city, and shelters | `PublicHomes`, `Shelters` | [City homes](SOC05_PUBLIC_HOMES.md), [shelters](SOC02_SHELTERS.md) |
-| Firms, their goods, trucks and accounts, and who works where | `Economy` in `city/src/economy/mod.rs` | [Offices](ECO08_OFFICES.md), [supplier choice](ECO06_SUPPLIER_PRICE_FORMATION.md), [input stock outlook](LOG05_INPUT_STOCK.md) |
-| What goods and work cost | `Markets` in `city/src/economy/markets.rs` | [Prices and wages](ECO08_PRICES.md) |
-| Homes above shops | `Definition::has_homes`; the zone does not say it | [Mixed use](ECO08_MIXED_USE.md) |
-| Clusters of firms | nobody: `city/src/economy/clusters.rs` | [Clusters](IDN01_CLUSTERS.md) |
-| What a city is known for | `Specialties` in `city/src/specialties.rs` | [Specialties](IDN04_SPECIALTIES.md) |
-| Minimum wage, family allowance | `City` and `FamilyAllowance`; `Incomes` in `city/src/homes.rs` applies both | [Minimum wage](SOC01_MINIMUM_WAGE.md), [allowance](SOC01_FAMILY_ALLOWANCE.md) |
-| Who rises and falls in income | `Mobility` in `city/src/mobility.rs` | [Mobility](SOC04_MOBILITY.md) |
-| Who is poor | nobody: `City::wealth`; `WealthYears` keeps earlier years | [Poverty](SOC01_POVERTY.md) |
-| Stress | nobody: `City::stress`; `Leaving` counts who goes because of it | [Stress](SOC04_STRESS.md) |
-| Groups of neighbors, ramps and lifts | `Community`, `StepFree` | [Neighbors](SOC06_COMMUNITY.md), [ramps](SOC03_STEP_FREE.md) |
+| What                                                                 | Owner                                                                       | More                                                                                                                           |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Who lives in the city, where, with whom, their job, health and money | `Households` in `city/src/households.rs`; a life is in `city/src/life.rs`   | [People](PER05_PEOPLE.md)                                                                                                      |
+| Where money of households comes from and goes to                     | `Books` in `city/src/household_books.rs`, a part of `Households`            | [Prices](ECO08_PRICES.md)                                                                                                      |
+| Which household moves where                                          | `Residents` in `city/src/residents.rs`, which only counts moves             | [People](PER05_PEOPLE.md)                                                                                                      |
+| What homes cost whom                                                 | `Market` in `city/src/homes.rs`, made anew each time                        | [Rent assistance](SOC05_RENT_ASSISTANCE.md)                                                                                    |
+| Limits on rents, help with rents, evictions                          | `RentLimit`, `RentAssistance`, `Evictions`                                  | [Limit](SOC05_RENT_LIMIT.md), [evictions](REA02_EVICTIONS.md)                                                                  |
+| Homes of the city, and shelters                                      | `PublicHomes`, `Shelters`                                                   | [City homes](SOC05_PUBLIC_HOMES.md), [shelters](SOC02_SHELTERS.md)                                                             |
+| Firms, their goods, trucks and accounts, and who works where         | `Economy` in `city/src/economy/mod.rs`                                      | [Offices](ECO08_OFFICES.md), [supplier choice](ECO06_SUPPLIER_PRICE_FORMATION.md), [input stock outlook](LOG05_INPUT_STOCK.md) |
+| What goods and work cost                                             | `Markets` in `city/src/economy/markets.rs`                                  | [Prices and wages](ECO08_PRICES.md)                                                                                            |
+| Homes above shops                                                    | `Definition::has_homes`; the zone does not say it                           | [Mixed use](ECO08_MIXED_USE.md)                                                                                                |
+| Clusters of firms                                                    | nobody: `city/src/economy/clusters.rs`                                      | [Clusters](IDN01_CLUSTERS.md)                                                                                                  |
+| What a city is known for                                             | `Specialties` in `city/src/specialties.rs`                                  | [Specialties](IDN04_SPECIALTIES.md)                                                                                            |
+| Minimum wage, family allowance                                       | `City` and `FamilyAllowance`; `Incomes` in `city/src/homes.rs` applies both | [Minimum wage](SOC01_MINIMUM_WAGE.md), [allowance](SOC01_FAMILY_ALLOWANCE.md)                                                  |
+| Who rises and falls in income                                        | `Mobility` in `city/src/mobility.rs`                                        | [Mobility](SOC04_MOBILITY.md)                                                                                                  |
+| Who is poor                                                          | nobody: `City::wealth`; `WealthYears` keeps earlier years                   | [Poverty](SOC01_POVERTY.md)                                                                                                    |
+| Stress                                                               | nobody: `City::stress`; `Leaving` counts who goes because of it             | [Stress](SOC04_STRESS.md)                                                                                                      |
+| Groups of neighbors, ramps and lifts                                 | `Community`, `StepFree`                                                     | [Neighbors](SOC06_COMMUNITY.md), [ramps](SOC03_STEP_FREE.md)                                                                   |
 
 ### Streets and journeys
 
-| What | Owner | More |
-| --- | --- | --- |
-| Road cells, also bridges | `Roads` in `city/src/roads.rs` | [Bridges](BLD06_ROAD_BRIDGES.md) |
-| Streets and turns | `Network` in `city/src/network.rs`, built from the roads | [Turn bans](TRN02_TURN_RESTRICTIONS.md) |
-| Stops, signals, roundabouts, and who waits there | `Junctions` in `city/src/junctions.rs` | [Roundabouts](TRN03_ROUNDABOUTS.md), [full streets](TRN08_STREETS.md) |
-| Cars on their way | `Traffic` in `city/src/traffic.rs` | [Route planning](#route-planning) |
-| Who travels where and how, and how well that went | `Travel` in `city/src/travel/mod.rs` | [Journeys](TRN08_JOURNEYS.md), [access](TRN08_ACCESS.md) |
-| Places to park | `Parking` in `city/src/parking.rs` | [Loading](TRN05_LOADING_CURBS.md) |
-| Lines, stops, depots, vehicles, passengers, tunnels | `Transit` in `city/src/transit/mod.rs` | [Fleets](MOB06_FLEET_INDEX.md), [boarding](MOB07_PLATFORM_BOARDING.md) |
-| Crashes, road works, trees and water on streets | `Obstructions` in `city/src/obstructions.rs` | [Road works](TRN06_TEMPORARY_ROAD_WORKS.md) |
-| Worn streets | `Pavement` in `city/src/pavement.rs` | [Pavement](TRN01_PAVEMENT_MAINTENANCE.md) |
-| Tolls | `Tolls` in `city/src/tolls.rs` | [Road tolls](#road-tolls) |
-| Trees along streets | `StreetTrees` in `city/src/street_trees.rs` | [Street trees](PUB01_STREET_TREES.md) |
+| What                                                | Owner                                                    | More                                                                   |
+| --------------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Road cells, also bridges                            | `Roads` in `city/src/roads.rs`                           | [Bridges](BLD06_ROAD_BRIDGES.md)                                       |
+| Streets and turns                                   | `Network` in `city/src/network.rs`, built from the roads | [Turn bans](TRN02_TURN_RESTRICTIONS.md)                                |
+| Stops, signals, roundabouts, and who waits there    | `Junctions` in `city/src/junctions.rs`                   | [Roundabouts](TRN03_ROUNDABOUTS.md), [full streets](TRN08_STREETS.md)  |
+| Cars on their way                                   | `Traffic` in `city/src/traffic.rs`                       | [Route planning](#route-planning)                                      |
+| Who travels where and how, and how well that went   | `Travel` in `city/src/travel/mod.rs`                     | [Journeys](TRN08_JOURNEYS.md), [access](TRN08_ACCESS.md)               |
+| Places to park                                      | `Parking` in `city/src/parking.rs`                       | [Loading](TRN05_LOADING_CURBS.md)                                      |
+| Lines, stops, depots, vehicles, passengers, tunnels | `Transit` in `city/src/transit/mod.rs`                   | [Fleets](MOB06_FLEET_INDEX.md), [boarding](MOB07_PLATFORM_BOARDING.md) |
+| Crashes, road works, trees and water on streets     | `Obstructions` in `city/src/obstructions.rs`             | [Road works](TRN06_TEMPORARY_ROAD_WORKS.md)                            |
+| Worn streets                                        | `Pavement` in `city/src/pavement.rs`                     | [Pavement](TRN01_PAVEMENT_MAINTENANCE.md)                              |
+| Tolls                                               | `Tolls` in `city/src/tolls.rs`                           | [Road tolls](#road-tolls)                                              |
+| Trees along streets                                 | `StreetTrees` in `city/src/street_trees.rs`              | [Street trees](PUB01_STREET_TREES.md)                                  |
 
 ### Services
 
-| What | Owner | More |
-| --- | --- | --- |
-| Stations, clinics, schools, waste sites, their staff, condition and fleets | `Services` in `city/src/services.rs` | [Staff](CIV01_CIVIC_EMPLOYMENT.md), [renewal](CIV02_CAPITAL_RENEWAL.md) |
-| How well services reach buildings | nobody: `city/src/coverage.rs` shares out what facilities can do | [Shared capacity](CIV06_SHARED_CAPACITY.md) |
-| Fires, crimes, patients, calls, vehicles and waste on its way | `FieldServices` in `city/src/field_services.rs` | [Triage](CIV04_AMBULANCE_TRIAGE.md), [fire aid](CIV03_DISTRICT_FIRE_AID.md) |
-| Hospital stays, waiting groups and admission deadlines | `Services::patients` in `city/src/patients.rs`; the hospital Inspector reads its next-intake review. | [Hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) |
-| Graves, and who waits for a funeral | `Funerals` in `city/src/funerals.rs` | [Funerals](CIV06_FUNERALS.md) |
-| The college, graduates, apprentices, skilled newcomers | `Training` in `city/src/college.rs` | [College](EDU02_COLLEGE.md), [apprentices](ECO05_APPRENTICES.md), [newcomers](EDU04_RECRUITING.md) |
-| Who is at school, meals and buses | `Attendance` in `city/src/attendance.rs` | [Attendance](EDU01_ATTENDANCE.md), [buses](EDU06_SCHOOL_BUSES.md), [high schools](CIV06_HIGH_SCHOOLS.md) |
-| Research | `Research` in `city/src/research.rs` | [Research](EDU03_RESEARCH.md) |
-| Flu | `Flu` in `city/src/flu.rs` | [Flu](HLT03_FLU.md), [early warning](HLT06_EARLY_WARNING.md) |
-| Long illness and medicines | `LongIllness` in `city/src/long_illness.rs` | [Long illness](HLT02_LONG_ILLNESS.md), [medicines](HLT04_MEDICINES.md) |
-| Family doctors, counselors | `FamilyDoctors`, `Counselors` | [Doctors](HLT01_FAMILY_DOCTORS.md), [counselors](HLT05_COUNSELORS.md) |
-| Prison, and work and training instead | `Justice` in `city/src/justice.rs` | [Justice](LAW05_JUSTICE.md) |
+| What                                                                       | Owner                                                                                                | More                                                                                                     |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Stations, clinics, schools, waste sites, their staff, condition and fleets | `Services` in `city/src/services.rs`                                                                 | [Staff](CIV01_CIVIC_EMPLOYMENT.md), [renewal](CIV02_CAPITAL_RENEWAL.md)                                  |
+| How well services reach buildings                                          | nobody: `city/src/coverage.rs` shares out what facilities can do                                     | [Shared capacity](CIV06_SHARED_CAPACITY.md)                                                              |
+| Fires, crimes, patients, calls, vehicles and waste on its way              | `FieldServices` in `city/src/field_services.rs`                                                      | [Triage](CIV04_AMBULANCE_TRIAGE.md), [fire aid](CIV03_DISTRICT_FIRE_AID.md)                              |
+| Hospital stays, waiting groups and admission deadlines                     | `Services::patients` in `city/src/patients.rs`; the hospital Inspector reads its next-intake review. | [Hospital bed review](INS02_HOSPITAL_BED_REVIEW.md)                                                      |
+| Graves, and who waits for a funeral                                        | `Funerals` in `city/src/funerals.rs`                                                                 | [Funerals](CIV06_FUNERALS.md)                                                                            |
+| The college, graduates, apprentices, skilled newcomers                     | `Training` in `city/src/college.rs`                                                                  | [College](EDU02_COLLEGE.md), [apprentices](ECO05_APPRENTICES.md), [newcomers](EDU04_RECRUITING.md)       |
+| Who is at school, meals and buses                                          | `Attendance` in `city/src/attendance.rs`                                                             | [Attendance](EDU01_ATTENDANCE.md), [buses](EDU06_SCHOOL_BUSES.md), [high schools](CIV06_HIGH_SCHOOLS.md) |
+| Research                                                                   | `Research` in `city/src/research.rs`                                                                 | [Research](EDU03_RESEARCH.md)                                                                            |
+| Flu                                                                        | `Flu` in `city/src/flu.rs`                                                                           | [Flu](HLT03_FLU.md), [early warning](HLT06_EARLY_WARNING.md)                                             |
+| Long illness and medicines                                                 | `LongIllness` in `city/src/long_illness.rs`                                                          | [Long illness](HLT02_LONG_ILLNESS.md), [medicines](HLT04_MEDICINES.md)                                   |
+| Family doctors, counselors                                                 | `FamilyDoctors`, `Counselors`                                                                        | [Doctors](HLT01_FAMILY_DOCTORS.md), [counselors](HLT05_COUNSELORS.md)                                    |
+| Prison, and work and training instead                                      | `Justice` in `city/src/justice.rs`                                                                   | [Justice](LAW05_JUSTICE.md)                                                                              |
 
 The landfill inspector and the close command share the assessment in `city/src/service_reports.rs`. Waste, trucks away from home and service references take precedence. Each other operating landfill with room, a truck and a round trip contributes its effective capacity once, even when several roads serve it. The sum must be positive and cover the closing site within the existing tolerance. The inspector reads the assessment on demand. No tick or save field changes.
 
 ### Power, water and air
 
-| What | Owner | More |
-| --- | --- | --- |
-| Stations, plants, batteries and their condition | `Utilities` in `city/src/utilities.rs` | [Breakdowns](UTL05_BREAKDOWNS.md), [wind and sun](ENV06_WIND_SUN.md), [isolation](UTL10_ALTERNATE_FEEDER_ISOLATION.md) |
-| What each building gets | `Supply` of `City`, from `power.rs`, `water.rs` and `sewage.rs` in `city/src/` | [Water sources](UTL03_SHARED_WATER_SOURCE_AUDIT.md) |
-| What lines and pipes carry | nobody: `lines::carry` in `city/src/lines.rs` | [Power lines](UTL11_POWER_LINES.md), [pipes](UTL11_PIPES.md) |
-| Heating plants and cold buildings | `Heating` in `city/src/heating.rs` | [Heating](UTL11_HEATING.md) |
-| Prices of water and sewage | `WaterCharges`, `SewageCharges`; `UtilityBoard` can set them | [Water](UTL09_WATER_CHARGES.md), [sewage](UTL09_SEWAGE_CHARGES.md), [board](INS01_UTILITY_BOARD.md) |
-| Dirty ground, ground water | `Soil`, `Groundwater` | [Dirty ground](UTL11_PIPES.md), [ground water](ENV03_GROUNDWATER.md) |
-| Air | nobody: `City::air`; `EmissionTax` has the tax | [Air](ENV02_AIR.md), [tax](ENV02_EMISSION_TAX.md) |
-| Footprint, clean power, climate agreement | `Carbon` in `city/src/carbon.rs` | [Carbon](ENV06_CARBON_POLICIES.md), [emissions](#emissions) |
+| What                                            | Owner                                                                          | More                                                                                                                   |
+| ----------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| Stations, plants, batteries and their condition | `Utilities` in `city/src/utilities.rs`                                         | [Breakdowns](UTL05_BREAKDOWNS.md), [wind and sun](ENV06_WIND_SUN.md), [isolation](UTL10_ALTERNATE_FEEDER_ISOLATION.md) |
+| What each building gets                         | `Supply` of `City`, from `power.rs`, `water.rs` and `sewage.rs` in `city/src/` | [Water sources](UTL03_SHARED_WATER_SOURCE_AUDIT.md)                                                                    |
+| What lines and pipes carry                      | nobody: `lines::carry` in `city/src/lines.rs`                                  | [Power lines](UTL11_POWER_LINES.md), [pipes](UTL11_PIPES.md)                                                           |
+| Heating plants and cold buildings               | `Heating` in `city/src/heating.rs`                                             | [Heating](UTL11_HEATING.md)                                                                                            |
+| Prices of water and sewage                      | `WaterCharges`, `SewageCharges`; `UtilityBoard` can set them                   | [Water](UTL09_WATER_CHARGES.md), [sewage](UTL09_SEWAGE_CHARGES.md), [board](INS01_UTILITY_BOARD.md)                    |
+| Dirty ground, ground water                      | `Soil`, `Groundwater`                                                          | [Dirty ground](UTL11_PIPES.md), [ground water](ENV03_GROUNDWATER.md)                                                   |
+| Air                                             | nobody: `City::air`; `EmissionTax` has the tax                                 | [Air](ENV02_AIR.md), [tax](ENV02_EMISSION_TAX.md)                                                                      |
+| Footprint, clean power, climate agreement       | `Carbon` in `city/src/carbon.rs`                                               | [Carbon](ENV06_CARBON_POLICIES.md), [emissions](#emissions)                                                            |
 
 ### Weather and disasters
 
 Whether and when they come is worked out by `Fate` in `city/src/weather.rs` from the seed, the year and the difficulty. Nothing of it is saved. `HeatWave`, `Drought`, `Storm`, `Flood` and `Earthquake` have their own files. See [A warmer climate](ENV07_WARMING.md), [heat waves](RSK01_HEAT_WAVES.md), [droughts](RSK01_DROUGHTS.md), [storms](RSK01_STORMS.md), [floods](RSK01_FLOODS.md) and [earthquakes](RSK01_EARTHQUAKES.md).
 
-| What | Owner | More |
-| --- | --- | --- |
-| Which emergencies belong to a disaster | `Casualties` in `city/src/casualties.rs` | [People hurt](RSK01_PEOPLE_HURT.md) |
-| Crews in storms, barriers, cooling centers | `StormCrews`, `FloodBarriers`, `CoolingCenters` | [Cooling centers](RSK02_COOLING_CENTERS.md) |
-| What insurers repair | `FloodInsurance` in `city/src/flood_insurance.rs` | [Insurance](RSK03_FLOOD_INSURANCE.md) |
-| What the city repairs, and stronger buildings | `Reconstruction` in `city/src/reconstruction.rs` | [Rebuilding](RSK04_RECONSTRUCTION.md), [site change orders](BLD04_SITE_CHANGE_ORDERS.md), [building code](RSK03_BUILDING_CODE.md) |
+| What                                          | Owner                                             | More                                                                                                                              |
+| --------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Which emergencies belong to a disaster        | `Casualties` in `city/src/casualties.rs`          | [People hurt](RSK01_PEOPLE_HURT.md)                                                                                               |
+| Crews in storms, barriers, cooling centers    | `StormCrews`, `FloodBarriers`, `CoolingCenters`   | [Cooling centers](RSK02_COOLING_CENTERS.md)                                                                                       |
+| What insurers repair                          | `FloodInsurance` in `city/src/flood_insurance.rs` | [Insurance](RSK03_FLOOD_INSURANCE.md)                                                                                             |
+| What the city repairs, and stronger buildings | `Reconstruction` in `city/src/reconstruction.rs`  | [Rebuilding](RSK04_RECONSTRUCTION.md), [site change orders](BLD04_SITE_CHANGE_ORDERS.md), [building code](RSK03_BUILDING_CODE.md) |
 
 ### Money of the city
 
-| What | Owner | More |
-| --- | --- | --- |
-| The city's money | `Treasury` in `city/src/treasury.rs` | [Cash statement](GOV01_MUNICIPAL_CASH_STATEMENT.md) |
-| A month of income and bills | nobody: `budget::settle` in `city/src/budget.rs` | [Audit](GOV05_RECENT_CASH_AUDIT.md) |
-| Property assessment corrections | Buildings keeps pending one-bill reductions on the taxable lot. The tax projection and monthly settlement read that assessment; no household, lender, title or treasury is edited on approval. | [Assessment appeals](REA04_ASSESSMENT_APPEALS.md) |
-| Tax rates | `Taxes` in `city/src/taxes.rs`; `Neighbors` compares them | [Other towns](REG04_NEIGHBORS.md) |
-| Tax on profits, subsidies | `ProfitTax`, `Subsidies` | [Profit tax](ECO04_PROFIT_TAX.md), [subsidies](ECO04_SUBSIDIES.md) |
-| Bonds, and what lenders remember | `Bonds`, `CreditHistory` | [Bonds](GOV02_BONDS.md), [refinancing](GOV02_REFINANCING.md), [credit history](GOV05_CREDIT_HISTORY.md) |
-| Cities without money | `Rescue` in `city/src/rescue.rs` | [Rescue](GOV06_RESCUE.md) |
-| Money set aside, pensions | `ReserveFund`, `Pensions` | [Reserve](FIN02_RESERVE_FUND.md), [pensions](GOV04_PENSIONS.md) |
-| Grants from the region | `Grants` in `city/src/grants.rs` | [Offers and mayor-initiated applications](GOV03_GRANTS.md), [bargaining](POL07_BARGAINING.md) |
-| Good and bad years in the region | nobody: `city/src/slumps.rs` and `city/src/shortages.rs` | [Slumps](REG05_SLUMPS.md), [shortages](ECO07_SHORTAGES.md) |
+| What                             | Owner                                                                                                                                                                                          | More                                                                                                    |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| The city's money                 | `Treasury` in `city/src/treasury.rs`                                                                                                                                                           | [Cash statement](GOV01_MUNICIPAL_CASH_STATEMENT.md)                                                     |
+| A month of income and bills      | nobody: `budget::settle` in `city/src/budget.rs`                                                                                                                                               | [Audit](GOV05_RECENT_CASH_AUDIT.md)                                                                     |
+| Property assessment corrections  | Buildings keeps pending one-bill reductions on the taxable lot. The tax projection and monthly settlement read that assessment; no household, lender, title or treasury is edited on approval. | [Assessment appeals](REA04_ASSESSMENT_APPEALS.md)                                                       |
+| Tax rates                        | `Taxes` in `city/src/taxes.rs`; `Neighbors` compares them                                                                                                                                      | [Other towns](REG04_NEIGHBORS.md)                                                                       |
+| Tax on profits, subsidies        | `ProfitTax`, `Subsidies`                                                                                                                                                                       | [Profit tax](ECO04_PROFIT_TAX.md), [subsidies](ECO04_SUBSIDIES.md)                                      |
+| Bonds, and what lenders remember | `Bonds`, `CreditHistory`                                                                                                                                                                       | [Bonds](GOV02_BONDS.md), [refinancing](GOV02_REFINANCING.md), [credit history](GOV05_CREDIT_HISTORY.md) |
+| Cities without money             | `Rescue` in `city/src/rescue.rs`                                                                                                                                                               | [Rescue](GOV06_RESCUE.md)                                                                               |
+| Money set aside, pensions        | `ReserveFund`, `Pensions`                                                                                                                                                                      | [Reserve](FIN02_RESERVE_FUND.md), [pensions](GOV04_PENSIONS.md)                                         |
+| Grants from the region           | `Grants` in `city/src/grants.rs`                                                                                                                                                               | [Offers and mayor-initiated applications](GOV03_GRANTS.md), [bargaining](POL07_BARGAINING.md)           |
+| Good and bad years in the region | nobody: `city/src/slumps.rs` and `city/src/shortages.rs`                                                                                                                                       | [Slumps](REG05_SLUMPS.md), [shortages](ECO07_SHORTAGES.md)                                              |
 
 Whether the city is a good borrower is worked out in the Budget panel from the last settlement. It moves no money and is not saved.
 
 ### Politics
 
-| What | Owner | More |
-| --- | --- | --- |
-| What people think of the mayor | nobody: `City::public_opinion` | [Public opinion](POL01_PUBLIC_OPINION.md) |
-| Mayoral eligibility | The same `Elections` authority as the ballots below | [Two-term charter](POL07_TERM_LIMITS.md). No parallel office clock or counter. |
-| Elections, campaigns, opponents, referendums | `Elections` in `city/src/elections.rs` | [Elections](POL02_ELECTIONS.md), [opponents](POL02_OPPONENTS.md), [campaigns](POL03_CAMPAIGNS.md), [referendums](POL05_REFERENDUMS.md) |
-| Petitions of residents and of firms | `Petitions`, `Appeals` | [Residents](POL04_PETITIONS.md), [firms](POL04_FIRMS.md) |
-| Protests | `Protests` in `city/src/protests.rs` | [Protests](POL05_PROTESTS.md) |
-| Promises, and rules that changed | `Promise`, `Reversals` | [Promises](POL08_PROMISES.md), [reversals](POL08_REVERSALS.md) |
-| Fraud, and newspapers | `Oversight`, `Press` | [Oversight](POL06_OVERSIGHT.md), [newspapers](MED01_NEWSPAPERS.md) |
-| Goals, and which tools a city has | `Goals` in `city/src/goals.rs` | [Goals](GAM01_GOALS.md) |
-| Market Street 1954 charter | World origin selects start; city goals record the first qualifying month end from actual transit line ledgers. | [Market Street](MOD02_MARKET_STREET.md) |
+| What                                         | Owner                                                                                                          | More                                                                                                                                   |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| What people think of the mayor               | nobody: `City::public_opinion`                                                                                 | [Public opinion](POL01_PUBLIC_OPINION.md)                                                                                              |
+| Mayoral eligibility                          | The same `Elections` authority as the ballots below                                                            | [Two-term charter](POL07_TERM_LIMITS.md). No parallel office clock or counter.                                                         |
+| Elections, campaigns, opponents, referendums | `Elections` in `city/src/elections.rs`                                                                         | [Elections](POL02_ELECTIONS.md), [opponents](POL02_OPPONENTS.md), [campaigns](POL03_CAMPAIGNS.md), [referendums](POL05_REFERENDUMS.md) |
+| Petitions of residents and of firms          | `Petitions`, `Appeals`                                                                                         | [Residents](POL04_PETITIONS.md), [firms](POL04_FIRMS.md)                                                                               |
+| Protests                                     | `Protests` in `city/src/protests.rs`                                                                           | [Protests](POL05_PROTESTS.md)                                                                                                          |
+| Promises, and rules that changed             | `Promise`, `Reversals`                                                                                         | [Promises](POL08_PROMISES.md), [reversals](POL08_REVERSALS.md)                                                                         |
+| Fraud, and newspapers                        | `Oversight`, `Press`                                                                                           | [Oversight](POL06_OVERSIGHT.md), [newspapers](MED01_NEWSPAPERS.md)                                                                     |
+| Goals, and which tools a city has            | `Goals` in `city/src/goals.rs`                                                                                 | [Goals](GAM01_GOALS.md)                                                                                                                |
+| Market Street 1954 charter                   | World origin selects start; city goals record the first qualifying month end from actual transit line ledgers. | [Market Street](MOD02_MARKET_STREET.md)                                                                                                |
 
 ### Free time and visitors
 
-| What | Owner | More |
-| --- | --- | --- |
-| Parks, libraries, the stadium, festivals | `Parks`, `Libraries`, `Stadium`, `Festivals` | [Parks](PUB01_PARKS.md), [lights](PUB01_PARK_LIGHTS.md), [libraries](LIF01_LIBRARIES.md), [stadium](TOU02_STADIUM.md), [festivals](TOU03_FESTIVALS.md) |
-| Hotels and their guests | `Hotels` in `city/src/hotels.rs`; who wants to come is in `city/src/city/visitors.rs` | [Hotels](TOU01_HOTELS.md), [seasons](TOU04_SEASONS.md), [crowds](TOU05_CROWDS.md) |
-| Names of districts, culture, advertising | `Reputations`, `Culture`, `Advertising` | [Names](IDN02_REPUTATION.md), [culture](LIF02_CULTURE.md), [advertising](IDN03_ADVERTISING.md) |
-| Until when shops are open | `OpeningHours`; effects in `city/src/nightlife.rs` | [Opening hours](LIF01_OPENING_HOURS.md) |
-| What happened in the city | `Chronicle` in `city/src/chronicle.rs`, which nothing reads | [Chronicle](HIS04_CHRONICLE.md) |
+| What                                     | Owner                                                                                 | More                                                                                                                                                   |
+| ---------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Parks, libraries, the stadium, festivals | `Parks`, `Libraries`, `Stadium`, `Festivals`                                          | [Parks](PUB01_PARKS.md), [lights](PUB01_PARK_LIGHTS.md), [libraries](LIF01_LIBRARIES.md), [stadium](TOU02_STADIUM.md), [festivals](TOU03_FESTIVALS.md) |
+| Hotels and their guests                  | `Hotels` in `city/src/hotels.rs`; who wants to come is in `city/src/city/visitors.rs` | [Hotels](TOU01_HOTELS.md), [seasons](TOU04_SEASONS.md), [crowds](TOU05_CROWDS.md)                                                                      |
+| Names of districts, culture, advertising | `Reputations`, `Culture`, `Advertising`                                               | [Names](IDN02_REPUTATION.md), [culture](LIF02_CULTURE.md), [advertising](IDN03_ADVERTISING.md)                                                         |
+| Until when shops are open                | `OpeningHours`; effects in `city/src/nightlife.rs`                                    | [Opening hours](LIF01_OPENING_HOURS.md)                                                                                                                |
+| What happened in the city                | `Chronicle` in `city/src/chronicle.rs`, which nothing reads                           | [Chronicle](HIS04_CHRONICLE.md)                                                                                                                        |
 
 ### What players see
 
-| What | Where | More |
-| --- | --- | --- |
-| Tools and what they answer | `game/src/tools.rs` | [Previews](UX02_PREVIEWS.md) |
-| The Inspector, panels, map layers | `game/src/inspect/`, `game/src/panels/`, `game/src/overlays/` | [Colors](UX05_CLEAR_COLORS.md) |
-| The picture | `game/src/scene/`, drawn by `web/src/gl.rs`, or in 3D by `view/src/painter.rs` | [ADR 0006](adr/0006-real-3d-view.md) |
-| Keyboard shortcuts | `game/src/keys.rs` defines default actions; `game/src/keys/bindings.rs` validates profile overrides. The web app owns the live profile, restored by `web/src/storage.rs`; no city or save fields. | [Keyboard shortcuts](UX03_KEYBOARD.md) |
-| News, search, keys, sounds | `news.rs`, `search.rs`, `keys.rs` and `sound/` in `game/src/` | [News](UX04_CITY_NEWS.md), [search](UX04_SEARCH.md), [keys](UX03_KEYBOARD.md), [sounds](AUD01_CITY_SOUNDS.md) |
-| Undo | `Undo` in `game/src/undo.rs`, which keeps earlier saves | [Undo](UX02_UNDO.md) |
-| Saves in the browser and as files | `storage.rs`, `slots.rs` and `save_files.rs` in `web/src/` | [Slots](GAM01_SAVE_SLOTS.md), [files](GAM01_SAVE_FILES.md) |
-| How hard a city is | `Difficulty`, set when a city begins | [Difficulty](GAM01_DIFFICULTY.md) |
+| What                              | Where                                                                                                                                                                                             | More                                                                                                          |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Tools and what they answer        | `game/src/tools.rs`                                                                                                                                                                               | [Previews](UX02_PREVIEWS.md)                                                                                  |
+| The Inspector, panels, map layers | `game/src/inspect/`, `game/src/panels/`, `game/src/overlays/`                                                                                                                                     | [Colors](UX05_CLEAR_COLORS.md)                                                                                |
+| The picture                       | `game/src/scene/`, drawn by `web/src/gl.rs`, or in 3D by `view/src/painter.rs`                                                                                                                    | [ADR 0006](adr/0006-real-3d-view.md)                                                                          |
+| Keyboard shortcuts                | `game/src/keys.rs` defines default actions; `game/src/keys/bindings.rs` validates profile overrides. The web app owns the live profile, restored by `web/src/storage.rs`; no city or save fields. | [Keyboard shortcuts](UX03_KEYBOARD.md)                                                                        |
+| News, search, keys, sounds        | `news.rs`, `search.rs`, `keys.rs` and `sound/` in `game/src/`                                                                                                                                     | [News](UX04_CITY_NEWS.md), [search](UX04_SEARCH.md), [keys](UX03_KEYBOARD.md), [sounds](AUD01_CITY_SOUNDS.md) |
+| Undo                              | `Undo` in `game/src/undo.rs`, which keeps earlier saves                                                                                                                                           | [Undo](UX02_UNDO.md)                                                                                          |
+| Saves in the browser and as files | `storage.rs`, `slots.rs` and `save_files.rs` in `web/src/`                                                                                                                                        | [Slots](GAM01_SAVE_SLOTS.md), [files](GAM01_SAVE_FILES.md)                                                    |
+| How hard a city is                | `Difficulty`, set when a city begins                                                                                                                                                              | [Difficulty](GAM01_DIFFICULTY.md)                                                                             |
 
 None of this is a part of the city, except how hard it is. Nothing here may be needed to know what happens next.
 
