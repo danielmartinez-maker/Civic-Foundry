@@ -18,4 +18,6 @@ When the police come to a crime in time, they catch somebody in half of the case
 
 **Who owns it.** `Justice` in `engine/prism/city/src/justice.rs` owns the choice, how many people are where, and what the city owes for them. `Emergencies` tells it to how many crimes the police came. `City::find_needs` uses the result for the crimes of all buildings. The save has it in `justice`, see [Save format](SAVE_FORMAT.md#justice).
 
-**Not there yet.** Civil courts, courts and prisons as buildings, kinds of crimes, and judges.
+**Criminal hearing benches.** In City → Justice choose one or two judges. Each costs $2,400 per month and can hear four weighted people per month. Prison and training referrals keep the sentence in force when police reported them. They wait outside custody and do not change crime until admitted. Hearings alternate evenly between the two dockets while both have cases; either can take unused slots. Each docket can hold 100 people. Once full, extra arrivals receive warnings. Month end pays the bench and existing caseload, releases existing participants, then admits those heard; newcomers do not complete part of a sentence on their hearing day. Choosing no new hearings restores direct sentencing immediately. One paid judge clears any old cases, then payroll stops.
+
+**Not there yet.** Civil courts, court and prison buildings, named judges and kinds of crimes.

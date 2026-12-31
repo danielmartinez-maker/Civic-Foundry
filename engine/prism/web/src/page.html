@@ -486,6 +486,15 @@
               <option value="training">Work and training</option>
             </select>
           </label>
+          <label class="field-row">
+            <span>Criminal court staffing</span>
+            <select data-court-bench data-testid="court-bench">
+              <option value="direct" selected>No new hearings</option>
+              <option value="one">One judge</option>
+              <option value="two">Two judges</option>
+            </select>
+          </label>
+          <p class="legend" data-court-status data-testid="court-status"></p>
           <p class="legend" data-sentence-status data-testid="sentence-status"></p>
           <div data-justice data-testid="justice"></div>
         </section>
@@ -948,6 +957,19 @@
           <div data-mobility data-testid="mobility-panel" class="economy-summary"></div>
           <div data-stress data-testid="stress-panel" class="economy-summary"></div>
           <div data-testid="real-estate-finance-panel" class="economy-summary"></div>
+          <section class="economy-summary" aria-labelledby="mortgage-stress-heading">
+            <h3 id="mortgage-stress-heading">Mortgage collateral</h3>
+            <label>Appraisal scenario
+              <select data-mortgage-case>
+                <option value="off">Off</option>
+                <option value="current">Current appraisals</option>
+                <option value="down10">Prices down 10%</option>
+                <option value="down20">Prices down 20%</option>
+              </select>
+            </label>
+            <p class="legend">Compare what borrowers owe with what their homes would be worth. Exploring a price change does not change the city.</p>
+            <div data-testid="mortgage-stress-results"></div>
+          </section>
           <div data-policy-host></div>
         </div>
       </section>
@@ -1102,6 +1124,14 @@
           </select>
         </label>
         <p data-crowds data-testid="crowds" role="status"></p>
+        <label class="field-row">
+          <span>Hotel room prices</span>
+          <select data-hotel-pricing data-testid="hotel-pricing" aria-describedby="hotel-pricing-help">
+            <option value="fixed" selected>Same price all year</option>
+            <option value="seasonal">Winter discount, summer premium</option>
+          </select>
+        </label>
+        <p id="hotel-pricing-help">The fixed rate is $100 per guest per week, before city room tax. Seasonal rates appear below. Only the tax on occupied rooms goes to the city.</p>
         <h4>Who wants to come</h4>
         <div data-seasons data-testid="seasons"></div>
         <label class="field-row">

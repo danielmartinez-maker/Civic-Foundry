@@ -232,6 +232,7 @@ impl App {
             "[data-school-buses]",
             if has_buses { OFFERED } else { "none" },
         );
+        page::set_value("[data-court-bench]", justice::bench_choice(&self.city));
         page::set_value("[data-sentence]", justice::choice(&self.city));
         let is_offered = self.city.long_illness().has_checkups();
         page::set_value("[data-checkups]", if is_offered { OFFERED } else { "none" });
@@ -269,6 +270,14 @@ impl App {
         page::set_value("[data-advertising]", advertising::name(reach));
         let limit = self.city.hotels().room_limit();
         page::set_value("[data-room-limit]", &limit.to_string());
+        page::set_value(
+            "[data-hotel-pricing]",
+            if self.city.hotels().seasonal_pricing() {
+                "seasonal"
+            } else {
+                "fixed"
+            },
+        );
         let is_held = self.city.has_winter_market();
         page::set_value(
             "[data-winter-market]",
@@ -637,6 +646,13 @@ impl App {
             self.run_school_buses(field);
         } else if field.has_attribute("data-meals") {
             self.set_meals(field);
+        } else if field.has_attribute("data-court-bench") {
+            if let Some(bench) = justice::parse_bench(&page::value_of(field)) {
+                self.city.staff_court(bench);
+                self.edited();
+                self.show_mood();
+                self.say(&justice::court_status(&self.city), Mood::Good);
+            }
         } else if field.has_attribute("data-sentence") {
             self.set_sentence(field);
         } else if field.has_attribute("data-checkups") {
@@ -659,6 +675,23 @@ impl App {
             self.set_opening_hours(field);
         } else if field.has_attribute("data-hearings") {
             self.hold_hearings(field);
+        } else if field.has_attribute("data-hotel-pricing") {
+            let seasonal = match page::value_of(field).as_str() {
+                "fixed" => false,
+                "seasonal" => true,
+                _ => return false,
+            };
+            self.city.set_seasonal_pricing(seasonal);
+            self.edited();
+            self.show_bonds();
+            self.say(
+                if seasonal {
+                    "Hotels now offer lower winter rates and higher summer rates."
+                } else {
+                    "Hotels now charge the same room price year-round."
+                },
+                Mood::Good,
+            );
         } else if field.has_attribute("data-winter-market") {
             self.hold_winter_market(field);
         } else if field.has_attribute("data-advertising") {

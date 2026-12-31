@@ -12,6 +12,24 @@ pub const SEASONS: [Season; 4] = [
 pub const MARKET_PRICE: f64 = 1_200.0;
 const TICKS_PER_SEASON: u64 = 150;
 
+/// Private weekly rate per occupied bed in simulation dollars, before the public room tax.
+pub const STANDARD_ROOM_PRICE: u32 = 100;
+
+/// A fixed summer premium and winter discount; shoulders keep the standard rate.
+pub fn room_price(season: Season, seasonal: bool) -> u32 {
+    match (seasonal, season) {
+        (true, Season::Winter) => 80,
+        (true, Season::Summer) => 120,
+        _ => STANDARD_ROOM_PRICE,
+    }
+}
+
+/// Unit demand elasticity near the standard rate: a 20% higher quote deters 20% of
+/// prospective new guests. Existing occupants stay, and scarce rooms still cap arrivals.
+pub(crate) fn price_appeal(price: u32) -> f64 {
+    f64::from((2 * STANDARD_ROOM_PRICE).saturating_sub(price)) / f64::from(STANDARD_ROOM_PRICE)
+}
+
 /// The season of a tick.
 pub fn season_at(tick: u64) -> Season {
     SEASONS[(tick / TICKS_PER_SEASON % 4) as usize]
