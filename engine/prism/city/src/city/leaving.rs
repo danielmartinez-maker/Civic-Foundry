@@ -121,6 +121,35 @@ mod tests {
     }
 
     #[test]
+    fn soc04_stress_relocation_is_optional_and_continues_exactly() {
+        let mut city = City::living().ok().unwrap();
+        pass(&mut city, 100);
+        let before = serde_json::to_value(city.saved()).unwrap();
+        assert!(before["leaving"].get("stressRelocation").is_none());
+        city.choose_stress_relocation(true);
+        assert!(city.departures().stress_relocation());
+        let saved = serde_json::to_value(city.saved()).unwrap();
+        assert_eq!(saved["leaving"]["stressRelocation"], true);
+        let mut bad = saved.clone();
+        bad["leaving"]["stressRelocation"] = serde_json::json!("yes");
+        assert!(City::load(bad.to_string().as_bytes()).is_err());
+        let mut loaded = City::load(saved.to_string().as_bytes()).unwrap();
+        assert!(loaded.departures().stress_relocation());
+        pass(&mut city, 50);
+        pass(&mut loaded, 50);
+        assert_eq!(
+            serde_json::to_value(city.saved()).unwrap(),
+            serde_json::to_value(loaded.saved()).unwrap()
+        );
+        city.choose_stress_relocation(false);
+        assert!(
+            serde_json::to_value(city.saved()).unwrap()["leaving"]
+                .get("stressRelocation")
+                .is_none()
+        );
+    }
+
+    #[test]
     fn people_leave_only_after_long_stress() {
         let mut city = hard();
         let start = city.tick;
