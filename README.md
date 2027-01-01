@@ -66,7 +66,7 @@ Inspect empty terrain to raise, lower or level a bounded brush. Quotes show cut,
 
 ## Road tolls
 
-Place toll points on roads with the Toll point tool and set the rate in the City panel. Drivers pay each time they pass. Some choose another way or another mode, and the city gets the money each month.
+Place toll points on roads with the Toll point tool and set the rate in the City panel. Drivers pay each time they pass. Some choose another way or another mode, and the city gets the money each month. Tolls can also follow traffic: half on quiet streets, and twice as much on busy ones. See [Tolls that follow traffic](docs/TRN05_BUSY_TOLLS.md).
 
 ## Roundabouts
 
@@ -246,6 +246,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Residents: **family allowance** — families get money for each child, which lifts some of them out of poverty. See [Family allowance](docs/SOC01_FAMILY_ALLOWANCE.md).
 - Parks: **lights in parks** — they cost money each month and make homes near parks safer. See [Lights in parks](docs/PUB01_PARK_LIGHTS.md).
 - Housing: **rent assistance** — help renters with low incomes, who then keep more money and can choose better homes. The country pays most of it. See [Rent assistance](docs/SOC05_RENT_ASSISTANCE.md).
+- Housing: **municipal rental covenant** — inspect a private rented building and set a 3-, 6-, or 12-bill fixed ceiling at 90% of the current gross rent. The existing rent and aid rules take the lower price, without a new subsidy. See [Rental covenants](docs/REA05_RENTAL_COVENANTS.md).
 - Housing: **rent limit** — choose how much private owners may raise rents in a year. They repair and build less for it. See [Limits on rents](docs/SOC05_RENT_LIMIT.md).
 - Housing: **minimum wage** — make firms pay people with low incomes more. Fewer are poor, but weak firms close sooner. See [Minimum wages](docs/SOC01_MINIMUM_WAGE.md).
 - Buildings: **heritage** — protect old buildings from being replaced. The city pays for a part of their repairs. See [Heritage](docs/LAW04_HERITAGE.md).
@@ -255,6 +256,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Housing: **evictions** — see who is behind with the rent, and choose when owners can evict them. See [Rent arrears and evictions](docs/REA02_EVICTIONS.md).
 - People: **social mobility** — work, good schools and a college let households rise to higher incomes; missing work and debts let them fall. See [Social mobility](docs/SOC04_MOBILITY.md).
 - Housing: **incomes and poverty** — see who is poor and where, how unequal incomes and savings are, and what would help. See [Incomes, savings and poverty](docs/SOC01_POVERTY.md).
+- Housing: **last months of households** — see how people, work, income, savings and debt changed from month to month. See [Last months of households](docs/HOU03_MONTHS.md).
 - Housing: **shelters** — people who lost their home stay in the city while they have a bed, and move into the next home that they can have. See [Shelters](docs/SOC02_SHELTERS.md).
 - People: **households** — everyone is a person with an age, schooling, health and a job at one firm, in a household with its own money and home. See [People and households](docs/PER05_PEOPLE.md).
 - Insight: **why** — the Inspector says step by step what makes land worth what it is, and where the money of each household goes. See [Invariants and explanations](docs/ANA07_INVARIANTS.md).
@@ -430,3 +432,9 @@ The [canonical product specification and delivery roadmap](docs/MASTER_SPEC_AND_
 Open **Search** (/) and type a street or two cross streets to locate actual roads. The [street directory](docs/UX04_SEARCH.md#street-directory) also appears in the Inspector.
 
 In City → Justice, hire criminal judges, follow the waiting lists for prison and training, or wind down hearings. [Court staffing](docs/LAW05_JUSTICE.md).
+
+
+In Transit, toggle **Integrated transfer fares** to offer half-price onward
+boarding within 30 ticks of a completed ride. The estimate reflects expected
+waits; actual boarding determines eligibility and payment. [Integrated fare
+policy](docs/MOB10_INTEGRATED_FARES.md).

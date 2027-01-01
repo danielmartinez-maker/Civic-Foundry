@@ -71,6 +71,14 @@ For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlo
 
 `cargo test -p prism-city --lib social_tariff` checks [help with water bills](UTL09_SOCIAL_TARIFF.md): only households with low incomes pay less, the city gets exactly what all pay, the panel and the bills of all buildings agree, and saves. The play smoke (`check_social_tariff`) makes the choice in the browser.
 
+## Last months of households
+
+`cargo test -p prism-city --lib household_months` checks that [each month](HOU03_MONTHS.md) matches the households and their books, that only two years are kept, and saves. `cargo test -p prism-game --lib household_months` checks the panel.
+
+## Tolls
+
+`cargo test -p prism-city --lib tolls` checks points, rates, what cars pay, [prices that follow traffic](TRN05_BUSY_TOLLS.md) and saves. The play smoke (`check_tolls`) does the same in the browser.
+
 ## Desktop failure reports
 
 Run `node --test tests/build_script.test.mjs` for desktop failure reports. The Electron stand-in checks the exact preview and copied text, unknown reasons, cancellation, clipboard exceptions and silent smoke exits. On Windows, check Escape with existing clipboard text and compare a copied report with the preview.
@@ -140,6 +148,10 @@ python tests/smoke/rust_firm_equipment_smoke.py for the real Inspector purchase
 at desktop and compact widths, via keyboard, with a balanced save fixture.
 
 **Stormwater detention (UTL-01).** From `engine/prism`, run `cargo test -p prism-world detention` for catchment inflows, capacity, pass-through, downstream channel relief, unchanged zero-storage routing, and conservation. The portable play smoke includes `python tests/smoke/rust_detention_smoke.py` for keyboard access, result invalidation, a dry storm, and paused-city save equality at two viewport sizes.
+
+### Municipal rental covenants (REA-05)
+
+From engine/prism run cargo test -p prism-city --lib covenant. The native cases check exact bill dates, global ceiling precedence, actual aid and rent accounting, refusals, journal, continuation, malformed saves and demolition. Run python tests/smoke/rust_rental_covenant_smoke.py against a built or packaged game at desktop and compact widths for selection, keyboard, exact save/reload, expiration and renewal.
 
 ### Public research patents (EDU-03)
 

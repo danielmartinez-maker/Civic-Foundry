@@ -211,6 +211,7 @@ edits! {
     AddBattery add_battery do_add_battery(cell: usize) -> Result<(), BatteryRefusal>;
     AdmitFraud admit_fraud do_admit_fraud() -> Result<f64, NothingToSay>;
     Advertise advertise do_advertise(reach: Reach) -> ();
+    ApplyRentCovenant apply_rent_covenant do_apply_rent_covenant(cell: usize, identity: u64, gross_cents: i64, first_bill: u64, months: u8) -> Result<(), crate::rent_limit::CovenantRefusal>;
     AssistRenters assist_renters do_assist_renters(help: Help) -> ();
     Bargain bargain do_bargain(ask: Ask) -> Result<Grant, BargainRefusal>;
     Begin begin do_begin(difficulty: Difficulty) -> ();
@@ -318,6 +319,7 @@ edits! {
     SetFunding set_funding do_set_funding(department: Department, percent: f64) -> f64;
     SetJunctionControl set_junction_control do_set_junction_control(cell: usize, control: Control) -> Result<(), ControlRefusal>;
     SetLibraryHours set_library_hours do_set_library_hours(cell: usize, hours: Hours) -> Result<(), NoLibrary>;
+    SetIntegratedFares set_integrated_fares do_set_integrated_fares(enabled: bool) -> ();
     SetLineService set_line_service do_set_line_service(line: LineNumber, service: LineService) -> ();
     SetStationInterior set_station_interior do_set_station_interior(stop: StopNumber, action: StationInteriorEdit) -> Result<f64, StationInteriorRefusal>;
     SetLineStops set_line_stops do_set_line_stops(line: LineNumber, stops: &[StopNumber] => Vec<StopNumber>) -> Result<(), StopsRefusal>;
@@ -340,6 +342,7 @@ edits! {
     SetShelterBeds set_shelter_beds do_set_shelter_beds(cell: usize, beds: u32) -> Result<(), BedsRefusal>;
     SetSignalTiming set_signal_timing do_set_signal_timing(cell: usize, timing: Option<SignalTiming>) -> Result<(), ControlRefusal>;
     SetTaxes set_taxes do_set_taxes(rates: ByZone) -> Result<(), TaxRefusal>;
+    LetTollsFollowTraffic let_tolls_follow_traffic do_let_tolls_follow_traffic(follows: bool) -> ();
     SetTollRate set_toll_rate do_set_toll_rate(rate: f64) -> Result<(), InvalidTollRate>;
     SetTuition set_tuition do_set_tuition(dollars: u32) -> Result<(), NoSuchFee>;
     SetTurnBan set_turn_ban do_set_turn_ban(turn: usize, banned: bool) -> bool;

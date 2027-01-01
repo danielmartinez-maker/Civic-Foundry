@@ -153,6 +153,7 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         lines::vehicles(city),
         lines::status(city, None),
         alerts::traffic(city),
+        alerts::tolls(city),
         // What could be done with each building. No panel has it yet.
         format!("{:?}", city.renewal()),
     ];

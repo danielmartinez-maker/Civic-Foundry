@@ -355,6 +355,10 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Earlier years of incomes and savings.** `wealth` is a list of at most 10 years, the oldest first, absent before the first year ended. Each has the `tick` at which it ended, a multiple of 600, how many `households` there were and how many of them were `poor`, and how unequal incomes and savings were, as `incomeGap` and `savingsGap` from 0 to 1. A save is invalid if a year is in the future or not in order, had no households, or had more poor households than households.
 
+<a id="household-months"></a>
+
+**Last months of households.** `residents.months` is a list of at most 24 months, the oldest first, absent before the first month ended. Each has the `tick` at which it ended, a multiple of 50, how many `people` and `households` there were, how many were `employed` and `unemployed`, and in whole cents the `income` and `spending` of the month and the `savings` and `debt` at its end. A save is invalid if a month is in the future or not in order, has more households or workers than people, or has an amount below 0.
+
 <a id="mobility"></a>
 
 **Moves to other income groups.** `mobility` has how many households have `risen` and `fallen` in `thisYear` and in `lastYear`, which is absent in the first year. Without the field, as in all cities before, none did yet. The numbers can be fractions; negative or impossibly large ones make a save invalid. Households that fell keep their savings, so the most that a household can have saved is now what one with high incomes can have, whatever its band is.
@@ -362,6 +366,8 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 **Goods in stock.** Accounts in `firmAccounts` have `stock`, what the goods in stock cost at the last settlement in whole cents, which is not below 0. Statements there have `stocked`, how much that changed, if it did, which can be below 0. Other numbers make a save invalid. Without `stock`, as in all cities before, nobody counted, and the next settlement of the firm counts neither gain nor loss from its goods. See [Profits of firms](SIMULATION.md#profits-of-firms).
 
 **Cooling centers.** `coolingCenters` has whether public buildings are `open` in heat waves, and what is `owed` for that since the last settlement, which is not below 0. Another number makes a save invalid. Without the field they are closed and nothing is owed, as in all cities before, and a city like that leaves it out. Who goes there is not saved. See [Cooling centers](RSK02_COOLING_CENTERS.md).
+
+**Municipal rental covenants.** Optional rentCovenants lists the stable building slot and generation, quoted gross monthly cents, term months (3, 6 or 12), and signedTick. The ceiling is floor(90% of gross cents); expiry is the regular AfterMonth market reappraisal after the final bill. Missing or empty means no covenants; empty is omitted. Reject duplicates, stale or nonprivate building identities, invalid money/term, future signatures and expired entries. No format bump. See [Rental covenants](REA05_RENTAL_COVENANTS.md).
 
 **Factory equipment.** Temporary production tooling is separate from an account's reusable equipment stock. A firm in economyDomain.firms.firms may have equipmentShifts from 1 through 20. Only an operating or distressed manufacturer with a produced good may have it. Normally the field is absent; absent means usual rated capacity. The value counts productive shifts left, not calendar time. Closed firms and expired equipment leave it out. Purchase postings use existing firmAccounts.balances.region and firmAccounts.flows.capex in whole cents. This optional field does not change format 2. See [Factory equipment](ECO02_FIRM_EQUIPMENT.md).
 
@@ -471,6 +477,7 @@ transportation3R: {
     points: string[]  // road cells as "x,y", row by row
     rate: number      // above 0, at most 20
     collected: number // paid by cars, not yet in the treasury
+    followsTraffic?: true // absent if prices never change
   }
 }
 ```
@@ -1334,3 +1341,17 @@ profiles on surface stops are rejected. No new city migration or version is requ
 The saved stop owns the profile; queues, vehicles and fare entries keep their existing
 shape and hydrate without rerouting trips already admitted. Keep a copy before opening
 an assessed city in an older build: it ignores the profile and will omit it when saving.
+
+
+## Integrated transit fares
+
+Format 2 optionally stores `transit.network.integratedFares` (true; omitted means
+legacy separate fares) and `transferSince` on existing saved passenger cohorts
+in the queue and onboard lists. A token is absent until an actual completed ride
+under the policy. Its tick must be no later than the saved clock and cohort's
+enqueue tick; a token while the policy is off is contradictory. The current leg's
+`paidFare` still holds the exact refundable amount, not a fare estimate. Split
+cohorts share the previous completion tick but each retains its own paid amount.
+Disabling the policy removes outstanding rights without changing earlier charges.
+No save version or migration is required. Older builds omit these optional fields
+when resaving; keep a backup before downgrading.

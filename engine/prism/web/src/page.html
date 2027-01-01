@@ -755,6 +755,13 @@
               <option value="10">$10</option>
             </select>
           </label>
+          <label class="field-row">
+            <span>Toll changes</span>
+            <select data-toll-mode data-testid="toll-mode">
+              <option value="fixed" selected>Never</option>
+              <option value="traffic">With traffic</option>
+            </select>
+          </label>
           <p class="legend" data-toll-status data-testid="toll-status" role="status">No toll points. Place them on roads with the Toll point tool.</p>
         </div>
         <section class="panel-section" aria-label="Occupied parcel road access"><h3>Occupied parcel road access</h3> <button type="button" class="action-btn" data-action="road-access-audit">Check road access</button> <div data-road-access-audit data-testid="road-access-audit"></div> </section>
@@ -846,6 +853,8 @@
         <div class="transit-summary" data-transit-summary data-testid="transit-summary"></div>
         <h3>Operations</h3>
         <h3>Fare settlement</h3>
+        <button class="action-btn" type="button" data-action="toggle-integrated-fares" data-testid="integrated-fares-toggle" aria-pressed="false">Integrated transfer fares</button>
+        <p class="legend">Half the next fare when boarding within 30 ticks of completing a ride. Each transfer is checked at actual boarding; free first rides qualify.</p>
         <button class="action-btn" type="button" data-action="sample-transit-fare">Check fare settlement</button>
         <p data-transit-fare-result data-testid="transit-fare-settlement" role="status">No snapshot sampled yet.</p>
         <div class="transit-operations" data-transit-operations data-testid="transit-operations-panel" tabindex="-1"></div>

@@ -67,6 +67,7 @@ pub mod heritage;
 pub mod homes;
 pub mod hotels;
 pub mod household_books;
+pub mod household_months;
 pub mod households;
 pub mod inspections;
 pub mod invariants;

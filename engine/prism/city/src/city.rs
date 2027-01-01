@@ -277,6 +277,7 @@ mod subsidies;
 mod surroundings;
 mod tariffs;
 mod tick;
+pub(crate) use tick::AFTER_MONTH as RENT_REPRICE_TICK;
 #[cfg(test)]
 mod water_reuse_tests;
 pub(crate) use tick::TICKS_PER_MONTH;
@@ -785,6 +786,7 @@ impl City {
             &Land {
                 grid,
                 network: &network,
+                tick: saved.land.tick,
                 is_buildable: &|cell| {
                     let [x, y] = position(cell);
                     world.buildable_cell(x, y).is_some()
@@ -859,7 +861,7 @@ impl City {
         let rent_assistance = RentAssistance::load(saved.rent_assistance)?;
         let press = Press::load(saved.press, saved.land.tick)?;
         let rescue = Rescue::load(saved.rescue, saved.land.tick)?;
-        let rent_limit = RentLimit::load(saved.rent_limit, grid, saved.land.tick)?;
+        let mut rent_limit = RentLimit::load(saved.rent_limit, grid, saved.land.tick)?;
         let flu = Flu::load(saved.flu, &world)?;
         let justice = Justice::load(saved.justice)?;
         let school_attendance = Attendance::load(saved.attendance)?;
@@ -927,6 +929,14 @@ impl City {
         let public_homes = PublicHomes::load(saved.public_homes, &world, |cell| {
             let building = buildings.on_lots().get(&cell);
             building.is_some_and(|it| it.definition.zone == ZoneKind::Residential)
+        })?;
+        rent_limit.load_covenants(saved.rent_covenants, saved.land.tick, |id| {
+            buildings.cell_of(id).is_some_and(|cell| {
+                !public_homes.is_at(cell)
+                    && buildings
+                        .by_id(id)
+                        .is_some_and(|it| it.definition.has_homes())
+            })
         })?;
         if buildings.assessments().any(|cell| public_homes.is_at(cell)) {
             return Err(Invalid("buildings").into());
@@ -2297,7 +2307,11 @@ impl City {
             let quote = Quote {
                 cell: site.cell,
                 asking_rent: site.definition.base_rent * rent * rent_factor * premium,
-                most_rent: self.rent_limit.most(address, self.tick),
+                most_rent: self.rent_limit.effective_ceiling(
+                    address,
+                    || self.buildings.id_at(site.cell),
+                    self.tick,
+                ),
                 quality: LivingQuality {
                     person_accessibility: lot.person_accessibility,
                     service_quality: lot.service_quality,
@@ -2915,7 +2929,7 @@ impl City {
             loads: &loads,
             effects: &self.obstructions.effects(&self.network, tick),
             crossings: &on_foot.chain(crossings.iter().copied()).collect(),
-            tolls: &self.tolls.prices(network),
+            tolls: &self.toll_prices(),
         };
         let tolls =
             self.traffic
