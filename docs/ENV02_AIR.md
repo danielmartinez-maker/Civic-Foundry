@@ -12,7 +12,19 @@ Factories, gas power stations, cars and trucks, and waste depots make the air di
 | A waste depot                            | 40      |
 | Power from wind and sun, buses and trams | nothing |
 
-**Where it goes.** Dirt spreads over about 9 tiles in all directions, and the wind moves all of it by 3 tiles. The wind of a season, 150 ticks, comes from one direction, which follows from the seed of the map. Trees and parks all around take 40% out of the air. What is left gives a number from 0, clean, to 100. From 15 on the air does harm, from 40 on it is bad, and above 75 it does not get worse for people.
+**Where it goes.** Dirt stays in the air for a while. In each tick:
+
+- 18% of what is in a cell moves to each of its four neighbors. Wind sends more to where it blows and less the other way, by up to 9%.
+- 1.8% falls to the ground.
+- Rain washes out up to 6%, the more the heavier it is.
+- Trees and parks take 1.5% where they are.
+- What crosses the edge of the map is gone. The air that comes in from there is clean.
+
+The amounts are whole numbers. What came into the air is always still there, or in one of these places: `city/src/spreading.rs` counts it, and its tests compare the sums.
+
+The wind of a season, 150 ticks, comes from one direction, which follows from the seed of the map. Its strength is that of the weather for wind parks. In dry weather, dirt adds up for about two months; rain clears the air in a few weeks. A source keeps about as many units in the air as the table says, over dry and wet times.
+
+What is there gives a number from 0, clean, to 100. From 15 on the air does harm, from 40 on it is bad, and above 75 it does not get worse for people.
 
 **What it does.**
 
@@ -27,10 +39,10 @@ Factories, gas power stations, cars and trucks, and waste depots make the air di
 - Tax what factories emit, so that some buy filters by themselves; see [A tax on emissions](ENV02_EMISSION_TAX.md).
 - Make all factories use filters, in the City panel under Air. They take away 60% of what factories emit. Factories pay for them with each worker, half as much again as for power and water, so some earn too little.
 
-**What players see.** The City panel says how good the air at home is, how many residents live in bad air, what makes it dirty and where the wind comes from. The map layer "Dirty air", under Services, shows it for all land. The Inspector tells of the air in each place with its two main sources. A message comes when a fifth of the residents live in bad air.
+**What players see.** The City panel says how good the air at home is, how many residents live in bad air, what makes it dirty, where the dirt went and where the wind comes from. The map layer "Dirty air", under Services, shows it for all land. The Inspector tells of the air in each place with its two main sources. A message comes when a fifth of the residents live in bad air.
 
-**An example.** The sample town has an index of 12 to 26 at home over its first two years, and at times 20 of its 178 residents are in bad air. Gas stations do the most harm there, before traffic.
+**An example.** The sample town has an index of 5 to 25 at home over its first two years. It is lowest after rain and highest in a long dry spell, when up to 30 of its 200 residents are in bad air. Gas stations do the most harm there, before traffic.
 
-**Who owns it.** Nothing stores the air. `City::air` in `engine/prism/city/src/city/air.rs` works it out from the firms, the power stations, the vehicles on the road, the depots, the trees and the parks each time that anyone asks. Only the rule for factories is saved, see [the save format](SAVE_FORMAT.md#factory-filters).
+**Who owns it.** `Air` in `engine/prism/city/src/air.rs` has what is in the air. The system "dirty air" lets ten ticks pass at the end of each round, with what the firms, the power stations, the vehicles on the road and the depots emit then. All others only read it. Saves have it as `air`, see [the save format](SAVE_FORMAT.md#air), and the rule for factories, see [factory filters](SAVE_FORMAT.md#factory-filters).
 
 **Not there yet.** Dirty water and soil, noise in decibels, exhaust of buses, chimneys that smoke more, and air that slows down plants.

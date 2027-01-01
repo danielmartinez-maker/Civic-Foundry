@@ -2,6 +2,7 @@
 
 use prism_city::air::{Air, BAD, Dirt, FILTERED};
 use prism_city::city::City;
+use prism_city::spreading::Flows;
 
 use super::rows::{Row, capitalized, percent, rows_html};
 use crate::numbers::whole;
@@ -47,7 +48,7 @@ pub fn html(city: &City) -> String {
         "Wind this season",
         format!("From the {}", city.wind().name()),
     );
-    let breathing = city.breathing(&city.air());
+    let breathing = city.breathing(city.air());
     if breathing.residents <= 0.0 {
         return rows_html(&[wind]);
     }
@@ -76,8 +77,28 @@ pub fn html(city: &City) -> String {
             capitalized(&list(&breathing.sources, breathing.sources.len())),
         ));
     }
+    if let Some(went) = where_it_went(city.air().went()) {
+        rows.push(Row::new("Where it went", went));
+    }
     rows.push(wind);
     rows_html(&rows)
+}
+
+/// What took the dirt out of the air in the last round, the most first.
+fn where_it_went(went: Flows) -> Option<String> {
+    let ways = [
+        ("fell to the ground", went.fell),
+        ("washed out by rain", went.washed),
+        ("taken by trees", went.taken),
+        ("blown off the map", went.left),
+    ];
+    let gone = went.gone();
+    let mut ways: Vec<_> = ways.into_iter().filter(|it| it.1 > 0).collect();
+    ways.sort_by_key(|&(_, amount)| std::cmp::Reverse(amount));
+    let ways = ways
+        .into_iter()
+        .map(|(name, amount)| format!("{} {name}", percent(amount as f64 / gone as f64)));
+    (gone > 0).then(|| ways.collect::<Vec<_>>().join(" · "))
 }
 
 /// What a rule for filters does.
@@ -94,7 +115,7 @@ pub fn filters(city: &City) -> String {
 
 /// What players should know if many live in bad air.
 pub fn news(city: &City) -> Option<String> {
-    let breathing = city.breathing(&city.air());
+    let breathing = city.breathing(city.air());
     let share = breathing.in_bad_air / f64::max(1.0, breathing.residents);
     let is_bad = share >= MANY;
     is_bad.then(|| {
@@ -138,6 +159,8 @@ mod tests {
         for part in [
             "Air at home",
             "In bad air",
+            "Where it went",
+            "fell to the ground",
             "Gas power stations",
             "From the",
         ] {
@@ -146,6 +169,22 @@ mod tests {
         let empty = City::starter().ok().unwrap();
         assert!(!html(&empty).contains("Air at home"));
         assert_eq!(news(&empty), None);
+    }
+
+    #[test]
+    fn players_read_where_dirt_went() {
+        let went = Flows {
+            came: 9,
+            fell: 6,
+            washed: 0,
+            taken: 1,
+            left: 3,
+        };
+        assert_eq!(
+            where_it_went(went).unwrap(),
+            "60% fell to the ground · 30% blown off the map · 10% taken by trees"
+        );
+        assert_eq!(where_it_went(Flows::default()), None);
     }
 
     #[test]
@@ -168,8 +207,10 @@ mod tests {
                 .iter()
                 .all(|it| (0.0..=1.0).contains(&it.value))
         );
+        let noise = View::named(Layer::Service, "noise").expect("a view");
+        assert!(!Overlay::of(&city, noise).marks.is_empty());
         let home = *city.buildings().on_lots().keys().next().unwrap();
-        let air = at(&city.air(), home);
+        let air = at(city.air(), home);
         let lines = crate::inspect::cell(&city, home).lines;
         assert!(lines.contains(&air), "{lines:?}");
     }

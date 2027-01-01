@@ -75,6 +75,8 @@ From `engine/prism`, run `cargo test -p prism-game --lib landfill_guidance`. Che
 
 ## Browser smokes
 
+Run `python tests/smoke/rust_road_appropriation_smoke.py` against the built game. Both viewport sizes adopt a road budget, verify the actual Treasury charge, refuse an over-budget build without changing the save, then reload and confirm the next month's allowance.
+
 Run `python tests/smoke/rust_tutorial_language_smoke.py` against the packaged game. It exercises the six Spanish lessons, working zoning shortcut, backward and forward navigation, English fallback and reload at two viewport sizes.
 
 The smokes play in Chromium: they press the buttons, use the tools, and compare saves and

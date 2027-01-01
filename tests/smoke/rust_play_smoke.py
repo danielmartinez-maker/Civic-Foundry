@@ -14,6 +14,7 @@ from readable import PANELS, covers_close, low_contrast, out_of_reach
 from rust_action_history_smoke import check as check_action_history
 from rust_construction_openings_smoke import check as check_construction_openings
 from rust_game import ROOT, open_game
+from rust_road_appropriation_smoke import check as check_road_appropriation
 
 ROAD = '[data-testid="tool-road-local"]'
 SAVE_KEY = "civic-foundry-save-v7"
@@ -1921,8 +1922,12 @@ def check_air() -> None:
         air = page.get_by_test_id("air")
         expect(air).to_contain_text("Gas power stations (")
         expect(air).to_contain_text("From the ")
+        expect(air).to_contain_text("fell to the ground")
         page.get_by_test_id("service-overlay").select_option("air")
         expect(page.locator("#overlay-legend")).to_contain_text("The wind comes from the")
+        assert game.save()["air"]["traffic"]
+        page.get_by_test_id("service-overlay").select_option("noise")
+        expect(page.locator("#overlay-legend")).to_contain_text("Buildings, trees and parks")
         page.get_by_test_id("service-overlay").select_option("none")
 
         assert "factoryFilters" not in game.save()
@@ -3094,6 +3099,20 @@ def check_family_doctors() -> None:
         expect(doctors).to_have_value("paid")
 
 
+def check_unmatched() -> None:
+    """Players read who finds no work, home, seat or help, and why."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        game.step(100)
+        reasons = page.get_by_test_id("unmatched")
+        for label in ("Work", "Homes", "Elementary schools", "Fire", "Police"):
+            expect(reasons).to_contain_text(label)
+        # This town has no police station.
+        expect(reasons).to_contain_text("100% too far")
+
+
 def check_street_trees() -> None:
     """The city plants trees along streets, and the save keeps them."""
     with open_game(start="play-living") as game:
@@ -3604,6 +3623,7 @@ def main() -> None:
     check_reserve_fund()
     check_street_trees()
     check_family_doctors()
+    check_unmatched()
     check_community()
     check_step_free()
     check_wells()
@@ -3638,6 +3658,7 @@ def main() -> None:
     for size in [(1600, 1000), (1024, 650)]:
         check_construction_openings(*size)
         check_action_history(*size)
+        check_road_appropriation(*size)
     check_heritage()
     check_rescue()
     check_newspapers()

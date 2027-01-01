@@ -65,7 +65,7 @@ mod tests {
     fn players_see_who_pays_and_how_much() {
         let mut city = City::living().ok().unwrap();
         assert_eq!(status(&city), "No firm has settled its books yet.");
-        while city.tick < 1_482 {
+        while city.tick < 982 {
             city.step().unwrap();
         }
         let free = status(&city);
