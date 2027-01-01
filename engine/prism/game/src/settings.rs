@@ -486,6 +486,9 @@ pub const SETTINGS: &[Setting] = &[
     setting!("fire-aid", "Fire crews from other towns", |city| city.fire_aid().is_agreed(), City::agree_on_fire_aid,
         "none" = false, "Fire crews of other towns no longer come.";
         "agreed" = true, "Fire crews of other towns come if the city has nobody to send.";),
+    setting!("loan-guarantees", "Loans of new firms", |city| city.loan_guarantees().is_offered(), City::vouch_for_loans,
+        "no" = false, "The city vouches for no new loans.";
+        "yes" = true, "The city vouches for the debts of new firms.";),
     setting!("taxis", "Taxis", |city| city.taxis().licenses(), City::license_taxis,
         "none" = Licenses::None, "The city licenses no taxis.";
         "few" = Licenses::Few, "A few taxis drive in the city.";

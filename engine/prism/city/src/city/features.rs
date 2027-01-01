@@ -76,6 +76,7 @@ features! {
     deadlines: crate::deadlines::Deadlines,
     internet: crate::internet::Internet,
     taxis: crate::taxis::Taxis,
+    loan_guarantees: crate::loan_guarantees::LoanGuarantees,
     fire_aid: crate::fire_aid::FireAid,
     car_tax: crate::car_tax::CarTax,
     city_radio: crate::city_radio::CityRadio,

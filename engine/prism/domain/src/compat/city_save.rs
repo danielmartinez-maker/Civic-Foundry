@@ -99,6 +99,7 @@ use crate::storm_crews::SavedStormCrews;
 use crate::street_trees::SavedStreetTrees;
 use crate::subsidies::SavedSubsidies;
 use crate::taxis::SavedTaxis;
+use crate::loan_guarantees::SavedLoanGuarantees;
 use crate::fire_aid::SavedFireAid;
 use crate::tolls::SavedTolls;
 use crate::training::SavedTraining;
@@ -413,6 +414,9 @@ pub struct SavedCity {
     /// Absent if the city licenses no taxis.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taxis: Option<SavedTaxis>,
+    /// Absent if the city vouches for no loans and never paid for any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loan_guarantees: Option<SavedLoanGuarantees>,
     /// Absent if there is no agreement with other towns and none of their crews is here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fire_aid: Option<SavedFireAid>,
@@ -1899,6 +1903,7 @@ pub struct ImportedCity {
     pub family_doctors: Option<SavedFamilyDoctors>,
     pub internet: Option<SavedInternet>,
     pub taxis: Option<SavedTaxis>,
+    pub loan_guarantees: Option<SavedLoanGuarantees>,
     pub fire_aid: Option<SavedFireAid>,
     pub car_tax: Option<SavedCarTax>,
     pub city_radio: Option<SavedCityRadio>,
@@ -2318,6 +2323,7 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
         family_doctors: save.family_doctors,
         internet: save.internet,
         taxis: save.taxis,
+        loan_guarantees: save.loan_guarantees,
         fire_aid: save.fire_aid,
         car_tax: save.car_tax,
         city_radio: save.city_radio,

@@ -98,6 +98,7 @@ pub mod storm_crews;
 pub mod street_trees;
 pub mod subsidies;
 pub mod taxis;
+pub mod loan_guarantees;
 pub mod fire_aid;
 pub mod tolls;
 pub mod training;

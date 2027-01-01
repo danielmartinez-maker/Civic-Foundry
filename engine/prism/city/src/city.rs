@@ -289,6 +289,7 @@ mod subsidies;
 mod surroundings;
 mod tariffs;
 pub mod taxis;
+pub mod loan_guarantees;
 pub mod fire_aid;
 mod tick;
 pub mod warnings;
@@ -1215,6 +1216,10 @@ impl City {
             return Err(CityError::Damaged("rescue"));
         }
         city.measure_streets(&city.obstructions.effects(&city.network, tick));
+        let mut loans = city.features.loan_guarantees.loans().keys();
+        if !loans.all(|&number| city.economy.knows_firm(number)) {
+            return Err(CityError::Damaged("loan_guarantees"));
+        }
         if !city.has_known_owners() {
             return Err(CityError::Damaged("property"));
         }
@@ -2090,6 +2095,7 @@ impl City {
             graduates: self.training.graduates(),
             profit_rate: self.profit_tax.rate(),
             support: self.subsidies.support(),
+            guarantees: &self.features.loan_guarantees,
             specialties: &self.specialties,
             research: boost(self.research.knowledge()),
             trust: self.appeals.trust(tick),
@@ -2112,6 +2118,9 @@ impl City {
         self.subsidies.owe(given as f64 / 100.0);
         let taxed = after.emission_tax - before.emission_tax;
         self.emission_tax.collect(taxed as f64 / 100.0);
+        let called = self.economy.take_called();
+        self.features.loan_guarantees.owe(called as f64 / 100.0);
+        self.follow_loans(tick);
     }
 
     pub fn market(&self) -> &Market {

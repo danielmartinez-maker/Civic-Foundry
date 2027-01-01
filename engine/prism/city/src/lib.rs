@@ -189,6 +189,7 @@ pub use city::family_doctors;
 pub use city::internet;
 pub use city::park_programs;
 pub use city::taxis;
+pub use city::loan_guarantees;
 pub use city::fire_aid;
 pub use city::warnings;
 

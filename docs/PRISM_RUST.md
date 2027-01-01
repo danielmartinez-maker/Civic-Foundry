@@ -202,6 +202,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Family doctors | `city/src/city/family_doctors.rs`, `domain/src/family_doctors.rs`, `game/src/panels/family_doctors.rs` | None. Only this game has it; see [Family doctors](HLT01_FAMILY_DOCTORS.md) |
 | Fast internet | `city/src/city/internet.rs`, `domain/src/internet.rs`, `game/src/panels/internet.rs` | None. Only this game has it; see [Fast internet](UTL02_INTERNET.md) |
 | Taxis | `city/src/city/taxis.rs`, `city/src/travel/mod.rs`, `domain/src/taxis.rs`, `game/src/panels/taxis.rs` | None. Only this game has it; see [Taxis](MOB01_TAXIS.md) |
+| Loans of new firms | `city/src/city/loan_guarantees.rs`, `domain/src/loan_guarantees.rs`, `game/src/panels/loan_guarantees.rs` | None. Only this game has it; see [Loans of new firms](FIN04_LOAN_GUARANTEES.md) |
 | Fire crews from other towns | `city/src/city/fire_aid.rs`, `domain/src/fire_aid.rs`, `game/src/panels/fire_aid.rs` | None. Only this game has it; see [Fire crews from other towns](CIV03_OUTSIDE_FIRE_AID.md) |
 | Tax on cars | `city/src/city/car_tax.rs`, `domain/src/car_tax.rs`, `game/src/panels/car_tax.rs` | None. Only this game has it; see [Tax on cars](ENV02_CAR_TAX.md) |
 | City radio | `city/src/city/city_radio.rs`, `domain/src/city_radio.rs`, `game/src/panels/city_radio.rs` | None. Only this game has it; see [City radio](MED01_CITY_RADIO.md) |

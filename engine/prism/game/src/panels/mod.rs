@@ -97,6 +97,7 @@ pub mod stress;
 pub mod subsidies;
 pub mod tariffs;
 pub mod taxis;
+pub mod loan_guarantees;
 pub mod fire_aid;
 pub mod transit;
 pub mod unmatched;

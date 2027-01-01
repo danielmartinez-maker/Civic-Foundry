@@ -233,6 +233,7 @@ edits! {
     RunCityRadio run_city_radio do_run_city_radio(is_on_air: bool) -> ();
     TaxCars tax_cars do_tax_cars(rate: CarRate) -> ();
     AgreeOnFireAid agree_on_fire_aid do_agree_on_fire_aid(is_agreed: bool) -> ();
+    VouchForLoans vouch_for_loans do_vouch_for_loans(is_offered: bool) -> ();
     PayWarnings pay_warnings do_pay_warnings(is_paid: bool) -> ();
     OfferParkPrograms offer_park_programs do_offer_park_programs(are_offered: bool) -> ();
     PayChargingPoints pay_charging_points do_pay_charging_points(is_paid: bool) -> ();

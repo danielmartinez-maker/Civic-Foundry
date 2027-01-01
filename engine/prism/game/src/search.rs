@@ -537,6 +537,12 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         "mutual aid neighbors brigade firefighters agreement",
     ),
     (
+        "Loans of new firms",
+        "city",
+        Some("loan-guarantees"),
+        "guarantee banks startups debts credit insolvency",
+    ),
+    (
         "Taxis",
         "city",
         Some("taxis"),
