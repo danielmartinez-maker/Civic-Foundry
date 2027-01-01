@@ -79,6 +79,7 @@ struct Step {
     fare: f64,
     /// A modeled street approach or interior that a step-free itinerary cannot use.
     blocks_step_free: bool,
+    ride_direction: Option<Direction>,
 }
 
 /// A whole journey. Times are in ticks.
@@ -232,11 +233,24 @@ impl TransitMap {
                     barrier,
                 );
             }
-            for (&from, rides) in line.stops.iter().zip(rides) {
+            for (at, (&from, rides)) in line.stops.iter().zip(rides).enumerate() {
                 for (to, ticks) in rides {
                     if let Some(ticks) = ticks.filter(|&ticks| ticks > 0.0) {
-                        let ends = [platform(from), platform(to)];
-                        map.add(ends[0], ends[1], StepKind::Ride, ticks, 0.0, false);
+                        let direction =
+                            if at.checked_sub(1).and_then(|at| line.stops.get(at)) == Some(&to) {
+                                Direction::Reverse
+                            } else {
+                                Direction::Forward
+                            };
+                        let step = Step {
+                            kind: StepKind::Ride,
+                            to: map.at(platform(to)),
+                            ticks,
+                            fare: 0.0,
+                            blocks_step_free: false,
+                            ride_direction: Some(direction),
+                        };
+                        map.add_step(platform(from), step);
                     }
                 }
             }
@@ -291,6 +305,7 @@ impl TransitMap {
                         ticks: DOOR_TICKS + (cells * WALK_TICKS) as f64,
                         fare: 0.0,
                         blocks_step_free: !is_gentle_door || cells > MOST_CELLS_FOR_ALL,
+                        ride_direction: None,
                     };
                     walks.push((junction, step));
                 }
@@ -343,15 +358,20 @@ impl TransitMap {
         fare: f64,
         blocks_step_free: bool,
     ) {
-        let [from, to] = [from, to].map(|node| self.at(node));
-        self.has_incoming[to] = true;
         let step = Step {
             kind,
-            to,
+            to: self.at(to),
             ticks,
             fare,
             blocks_step_free,
+            ride_direction: None,
         };
+        self.add_step(from, step);
+    }
+
+    fn add_step(&mut self, from: Node, step: Step) {
+        self.has_incoming[step.to] = true;
+        let from = self.at(from);
         self.steps.push(from, step);
     }
 
@@ -477,14 +497,22 @@ impl TransitMap {
         (starts, ends): (&[usize], &[usize]),
         avoids_slopes: bool,
     ) -> Option<Journey> {
-        let state = |node: usize, boardings: usize| node * (MOST_BOARDINGS + 1) + boardings;
-        let states = state(self.junctions + self.others.len(), 0);
+        // The extra phase exists only with integrated fares. A fictitious Board/Alight
+        // loop cannot establish the preceding ride required for a discounted connection.
+        let integrated = transit.integrated_fares();
+        // A ride must continue in one direction once started: even a fictitious
+        // out-and-back ride cannot create a zero-distance ticket.
+        let phases = if integrated { 3 } else { 1 };
+        let state = |node: usize, boardings: usize, phase: usize| {
+            (node * (MOST_BOARDINGS + 1) + boardings) * phases + if integrated { phase } else { 0 }
+        };
+        let states = state(self.junctions + self.others.len(), 0, 0);
         // From where a state was reached and by which kind of step, as one number. Of steps to the
         // same place, the names go by kind and then by start, and so do these numbers.
         let name = |from: usize, kind: StepKind| kind as usize * states + from;
         board.begin(states);
         for &start in starts {
-            let state = state(start, 0);
+            let state = state(start, 0, 0);
             board.set(state, 0.0, None);
             board.queue.push(Candidate::new(state, 0.0, 0.0));
         }
@@ -501,8 +529,9 @@ impl TransitMap {
             if cost > board.cost(at) + TOLERANCE {
                 continue;
             }
-            let node = at / (MOST_BOARDINGS + 1);
-            let boardings = at % (MOST_BOARDINGS + 1);
+            let node = at / phases / (MOST_BOARDINGS + 1);
+            let boardings = at / phases % (MOST_BOARDINGS + 1);
+            let phase = at % phases;
             let is_better = found.is_none_or(|(state, least)| {
                 cost < least - TOLERANCE || (cost - least).abs() <= TOLERANCE && at < state
             });
@@ -527,17 +556,33 @@ impl TransitMap {
             for step in self.steps.from(node).iter().chain(walks) {
                 let is_boarding = step.kind == StepKind::Board;
                 let boardings_then = boardings + usize::from(is_boarding);
-                if avoids_slopes && step.blocks_step_free || boardings_then > MOST_BOARDINGS {
+                let ride = match step.ride_direction {
+                    Some(Direction::Forward) => 1,
+                    Some(Direction::Reverse) => 2,
+                    None => 0,
+                };
+                if avoids_slopes && step.blocks_step_free
+                    || boardings_then > MOST_BOARDINGS
+                    || integrated && step.kind == StepKind::Alight && phase == 0
+                    || integrated && ride != 0 && phase != 0 && ride != phase
+                {
                     continue;
                 }
                 let mut ticks = step.ticks;
                 if is_boarding {
-                    ticks += step.fare * TICKS_PER_FARE;
+                    ticks += estimated_fare(step, integrated && boardings > 0) * TICKS_PER_FARE;
                     if boardings > 0 {
                         ticks += CHANGE_TICKS;
                     }
                 }
-                let next = state(step.to, boardings_then);
+                let phase_then = if is_boarding {
+                    0
+                } else if ride != 0 {
+                    ride
+                } else {
+                    phase
+                };
+                let next = state(step.to, boardings_then, phase_then);
                 let cost = cost + ticks;
                 let known = board.cost(next);
                 let name = name(at, step.kind);
@@ -553,11 +598,11 @@ impl TransitMap {
 
         let (mut at, _) = found?;
         let mut path = Vec::new();
-        let is_start = |at: usize| starts.iter().any(|&start| state(start, 0) == at);
+        let is_start = |at: usize| starts.iter().any(|&start| state(start, 0, 0) == at);
         while !is_start(at) {
             let name = board.from(at)?;
             let (from, kind) = (name % states, KINDS[name / states]);
-            let [from_node, node] = [from, at].map(|state| state / (MOST_BOARDINGS + 1));
+            let [from_node, node] = [from, at].map(|state| state / phases / (MOST_BOARDINGS + 1));
             let steps = self
                 .steps
                 .from(from_node)
@@ -574,6 +619,15 @@ impl TransitMap {
         }
         path.reverse();
         Some(journey(&path, transit))
+    }
+}
+
+/// Expected wait on the onward platform is an estimate; live payment uses actual waiting.
+fn estimated_fare(step: &Step, connection: bool) -> f64 {
+    if connection && step.ticks <= crate::transit::TRANSFER_FARE_WINDOW as f64 {
+        crate::transit::transfer_fare(step.fare)
+    } else {
+        step.fare
     }
 }
 
@@ -614,7 +668,14 @@ fn journey(path: &[(Node, Node, Step)], transit: &Transit) -> Journey {
         walking: ticks(&[StepKind::Walk, StepKind::Stroll]),
         waiting: ticks(&[StepKind::Board]),
         riding: ticks(&[StepKind::Ride]),
-        fare: path.iter().fold(0.0, |sum, (.., step)| sum + step.fare),
+        fare: {
+            let mut boarded = false;
+            path.iter().fold(0.0, |sum, (.., step)| {
+                let fare = estimated_fare(step, transit.integrated_fares() && boarded);
+                boarded |= step.kind == StepKind::Board;
+                sum + fare
+            })
+        },
         rides,
         blocks_step_free: path.iter().any(|(.., step)| step.blocks_step_free),
     }

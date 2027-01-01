@@ -27,6 +27,7 @@ pub mod station_interior;
 pub(crate) use project::company_name;
 pub mod property;
 pub mod public_homes;
+pub mod rental_covenant;
 mod service;
 pub mod shelter;
 pub mod source;

@@ -851,6 +851,10 @@ impl App {
             self.replace_city(city);
             // A restored road or terrain can change the catchment and storage.
             self.invalidate_weather("Run a new comparison after restoring a checkpoint.");
+            page::write(
+                "[data-transit-fare-result]",
+                "Run a new fare settlement check after restoring a checkpoint.",
+            );
             let tick = self.city.tick;
             if self.baseline.as_ref().is_some_and(|it| it.tick > tick) {
                 self.forget_housing("Baseline cleared, as the city went back to before it.");

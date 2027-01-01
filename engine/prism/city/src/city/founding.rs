@@ -234,6 +234,7 @@ impl City {
                 destination,
                 waiting_since: 0,
                 paid: None,
+                transfer_since: None,
             });
             if !queued {
                 return Err("the charter's shift workers could not queue".into());

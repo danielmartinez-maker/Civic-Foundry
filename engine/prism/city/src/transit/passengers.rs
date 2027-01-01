@@ -31,6 +31,8 @@ pub struct Cohort {
     pub waiting_since: u64,
     /// What they paid all together for the ride they are on.
     pub paid: Option<f64>,
+    /// Previous successful ride's alighting tick. Independent of the current ride's refund.
+    pub transfer_since: Option<u64>,
 }
 
 impl Cohort {
