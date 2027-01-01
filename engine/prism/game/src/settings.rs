@@ -15,7 +15,7 @@ use prism_city::rent_limit::Rise;
 use prism_city::subsidies::{MovingHelp, Support as Subsidy};
 use prism_domain::advertising::{Audience, Reach};
 use prism_domain::community::Support;
-use prism_domain::culture::Funding;
+use prism_domain::culture::{CultureMonth, Funding};
 use prism_domain::economy::{DispatchOrdering, ReceivingWindow, Sector, WarehouseAdmission};
 use prism_domain::emission_tax::EmissionRate;
 use prism_domain::family_allowance::{Allowance, Families};
@@ -27,9 +27,9 @@ use prism_domain::social_tariff::SocialTariff;
 use prism_domain::subsidies::Trade;
 
 use crate::panels::{
-    counselors, crowds, difficulty, family_allowance, flood_insurance, justice, minimum_wage,
-    reconstruction, rent_limit, reserve_fund, rows::percent, specialties, subsidies, tariffs,
-    utility_board,
+    counselors, crowds, culture, difficulty, family_allowance, flood_insurance, justice,
+    minimum_wage, reconstruction, rent_limit, reserve_fund, rows::percent, specialties, subsidies,
+    tariffs, utility_board,
 };
 
 /// What players read after a change, or why there was none.
@@ -456,6 +456,11 @@ pub const SETTINGS: &[Setting] = &[
         "none" = Funding::None, "The city no longer pays for culture. Traditions fade slowly.";
         "some" = Funding::Some, "Clubs and choirs get some money from the city.";
         "generous" = Funding::Generous, "Clubs, choirs and theater groups get a lot of money from the city.";),
+    setting!("culture-month", "Month of culture", |city| city.culture().month(),
+        |city, month| or(city.plan_culture_month(month), "The month of culture has begun. Choose again when it is over."),
+        "none" = None; "spring" = Some(CultureMonth::Spring);
+        "summer" = Some(CultureMonth::Summer); "autumn" = Some(CultureMonth::Autumn);
+        says culture::month),
     setting!("community", "Groups of neighbors", |city| city.community().support(), City::support_groups,
         "none" = Support::None, "The city no longer helps groups of neighbors.";
         "rooms" = Support::Rooms, "Groups of neighbors can use rooms of the city for free.";

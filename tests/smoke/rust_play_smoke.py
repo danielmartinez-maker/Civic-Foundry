@@ -3074,6 +3074,11 @@ def check_culture() -> None:
         culture.select_option("generous")
         expect(page.locator("#notification")).to_contain_text("a lot of money")
         assert game.save()["culture"] == {"funding": "generous"}, game.save()["culture"]
+        month = page.get_by_test_id("culture-month")
+        month.select_option("summer")
+        expect(page.get_by_test_id("culture-month-status")).to_contain_text("begins in")
+        assert game.save()["culture"]["month"] == "summer"
+        month.select_option("none")
         game.step(100)
         expect(traditions).to_contain_text("First steps")
         save = game.save()

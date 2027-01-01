@@ -237,6 +237,7 @@ impl App {
         );
         page::write("[data-step-free-status]", &step_free::status(&self.city));
         page::write("[data-culture-status]", &culture::status(&self.city));
+        page::write("[data-culture-month-status]", &culture::month(&self.city));
         page::write_html("[data-traditions]", &culture::html(&self.city));
         page::write("[data-counselors-status]", &counselors::status(&self.city));
         page::write("[data-doctors-status]", &family_doctors::status(&self.city));

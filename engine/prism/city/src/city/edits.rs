@@ -6,13 +6,14 @@
 //! be one of them.
 
 use crate::Invalid;
+use crate::culture::MonthHasBegun;
 use crate::difficulty::SandboxStays;
 use prism_domain::advertising::{Audience, Reach};
 use prism_domain::appeals::SavedAppeal as Appeal;
 use prism_domain::cadastre::resurvey::SurveyRefusal;
 use prism_domain::community::Support;
 use prism_domain::compat::city_save::{ByZone, SavedPolicy};
-use prism_domain::culture::Funding;
+use prism_domain::culture::{CultureMonth, Funding};
 use prism_domain::difficulty::Difficulty;
 use prism_domain::economy::Sector;
 use prism_domain::economy::{DispatchOrdering, ReceivingWindow, WarehouseAdmission};
@@ -294,6 +295,7 @@ edits! {
     PlanFestival plan_festival do_plan_festival(park: usize, tick: u64, price: u32) -> Result<f64, FestivalRefusal>;
     HelpToMove help_to_move do_help_to_move(help: MovingHelp) -> ();
     HelpWithRepairs help_with_repairs do_help_with_repairs(helps: bool) -> ();
+    PlanCultureMonth plan_culture_month do_plan_culture_month(month: Option<CultureMonth>) -> Result<(), MonthHasBegun>;
     PlanInspections plan_inspections do_plan_inspections(visits: Visits, strictness: Strictness) -> ();
     SetSiteOrder set_site_order do_set_site_order(cell: usize, identity: u64, price: f64, add: bool) -> Option<()>;
     PlanReconstruction plan_reconstruction do_plan_reconstruction(first: Option<First>, stronger: bool) -> ();

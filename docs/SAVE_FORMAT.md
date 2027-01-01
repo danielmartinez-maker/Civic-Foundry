@@ -283,7 +283,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="culture"></a>
 
-**Culture.** `culture` has the `funding` (`some` or `generous`; absent for none) and the `traditions`, each with a `district`, where the first is 1, and a `strength` from 0.001 to 1. Unknown or repeated districts, other numbers, or a field with neither make a save invalid. See [Culture](LIF02_CULTURE.md).
+**Culture.** `culture` has the `funding` (`some` or `generous`; absent for none) and the `traditions`, each with a `district`, where the first is 1, and a `strength` from 0.001 to 1. `month` is when the city holds its month of culture each year: `spring`, `summer` or `autumn`, absent for none. Unknown or repeated districts, other numbers, or a field with nothing make a save invalid. See [Culture](LIF02_CULTURE.md).
 
 <a id="winter-market"></a>
 

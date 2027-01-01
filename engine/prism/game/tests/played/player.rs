@@ -5,7 +5,7 @@ use prism_city::areas::{AreaRules, FUNDING_STEPS, Limit, TAX_STEPS};
 use prism_city::bonds::TERMS;
 use prism_city::city::City;
 use prism_city::college::{COURSES, PLACES, TUITIONS};
-use prism_city::culture::FUNDINGS;
+use prism_city::culture::{CultureMonth, FUNDINGS, Funding};
 use prism_city::definitions::{EXAMPLE, read};
 use prism_city::economy::names::LineNumber;
 use prism_city::evictions::Rule;
@@ -537,6 +537,13 @@ fn hold_winter_market(city: &mut City, random: &mut SeededRandom, _: usize) -> O
 fn fund_culture(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let funding = pick(random, &FUNDINGS).ok_or("no funding")?;
     city.fund_culture(funding);
+    let month = match funding {
+        Funding::None => CultureMonth::Spring,
+        Funding::Some => CultureMonth::Summer,
+        Funding::Generous => CultureMonth::Autumn,
+    };
+    // This year's may have begun, which is no reason to stop.
+    let _ = city.plan_culture_month(Some(month));
     Ok(())
 }
 
