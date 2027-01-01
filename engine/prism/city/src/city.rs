@@ -2337,8 +2337,9 @@ impl City {
         let sites = self.sites();
         let sites: Vec<_> = homes(&sites).collect();
         let quotes = self.cores.each(&sites, |site| {
-            let lot =
-                self.lot_conditions(self.plots.lot_at(site.cell)?, person_accessibility, leisure);
+            let place = self.plots.lot_at(site.cell)?;
+            let parks = self.park_worth(place, &leisure.parks);
+            let lot = self.lot_conditions(place, person_accessibility, leisure);
             let rent = prices
                 .at(ZoneKind::Residential, &lot)
                 .market_rent_multiplier;
@@ -2361,6 +2362,8 @@ impl City {
                     utility_ratio: lot.utility_ratio,
                     schools: access.map(|it| it.education),
                     clinics: access.map(|it| it.healthcare),
+                    parks: Some(parks),
+                    quiet: Some(1.0 - leisure.surroundings.noise(site.cell)),
                 },
             };
             Some((address, site.definition, quote))

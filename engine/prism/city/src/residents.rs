@@ -849,6 +849,8 @@ mod tests {
             utility_ratio: 1.0,
             schools: None,
             clinics: None,
+            parks: None,
+            quiet: None,
         };
         let quotes = homes.iter().map(|&(cell, asking_rent)| {
             let quote = Quote {
@@ -1124,6 +1126,8 @@ mod tests {
                 utility_ratio: 1.0,
                 schools: Some(schools),
                 clinics: Some(1.0 - schools),
+                parks: None,
+                quiet: None,
             };
             let quote = Quote {
                 cell,
@@ -1156,6 +1160,44 @@ mod tests {
             assert!((schools + score(Taste::Clinics) - usual).abs() < 1e-12);
             assert!((schools.abs() - 0.1).abs() < 1e-12);
         }
+    }
+
+    /// Parks and quiet count for less than schools and medical help, and for nobody else.
+    #[test]
+    fn families_like_parks_and_old_people_like_quiet_streets() {
+        let definition = crate::definitions::Definitions::stock()
+            .building("residential_apartment")
+            .expect("a kind");
+        let offer = |schools, parks, quiet| {
+            let quality = LivingQuality {
+                person_accessibility: 0.5,
+                service_quality: 0.5,
+                neighborhood_quality: 0.5,
+                utility_ratio: 1.0,
+                schools: Some(schools),
+                clinics: Some(0.5),
+                parks: Some(parks),
+                quiet: Some(quiet),
+            };
+            let quote = Quote {
+                cell: 1,
+                asking_rent: 300.0,
+                most_rent: None,
+                public_rent: None,
+                quality,
+            };
+            let homes = vec![(Address::new(1, 100), definition, quote)];
+            Market::new(0.05, homes).expect("a market").offers()[0]
+        };
+        let bare = offer(0.5, 0.0, 0.0);
+        let green = offer(0.5, 1.0, 0.0);
+        let quiet = offer(0.5, 0.0, 1.0);
+        assert!((green.liking(Taste::Schools) - bare.liking(Taste::Schools) - 0.3).abs() < 1e-12);
+        assert!((quiet.liking(Taste::Clinics) - bare.liking(Taste::Clinics) - 0.3).abs() < 1e-12);
+        for taste in [Taste::None, Taste::Jobs, Taste::Clinics] {
+            assert_eq!(green.liking(taste), bare.liking(taste));
+        }
+        assert!(offer(1.0, 0.0, 0.0).liking(Taste::Schools) > green.liking(Taste::Schools));
     }
 
     /// People who have what they want stay, and the others move by choice.
@@ -1202,7 +1244,11 @@ mod tests {
         // Older saves do not say it, and then all are in the middle until homes are priced.
         for home in save["homePrices"]["buildings"].as_array_mut().unwrap() {
             let home = home.as_object_mut().unwrap();
-            assert!(home.remove("schools").is_some() && home.remove("clinics").is_some());
+            assert!(
+                ["schools", "clinics", "parks", "quiet"]
+                    .iter()
+                    .all(|it| home.remove(*it).is_some())
+            );
         }
         let old = all(&load(&save));
         assert!(old.iter().all(|it| it[1] == 0.5 && it[2] == 0.5));

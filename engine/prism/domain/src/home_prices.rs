@@ -46,4 +46,9 @@ pub struct SavedHomePrice {
     pub schools: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clinics: Option<f64>,
+    /// What parks nearby are worth, and how quiet it is. Absent if that is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parks: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quiet: Option<f64>,
 }
