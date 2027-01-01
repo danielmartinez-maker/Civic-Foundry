@@ -121,7 +121,7 @@ mod tests {
 
     #[test]
     fn losses_in_one_sector_make_loans_dearer_for_all() {
-        let sectors = [Sector::ALL[0], Sector::ALL[1]];
+        let sectors = [Sector::Retail, Sector::Machinery];
         let books = Books::from([
             (sectors[0], book(600, 400, 500)),
             (sectors[1], book(1_000, 0, 0)),
@@ -130,7 +130,7 @@ mod tests {
         assert_eq!(interest_in(&books, sectors[0]), INTEREST * 2.25);
         assert_eq!(interest_in(&books, sectors[1]), INTEREST * 1.25);
         // Also for those who had no books yet.
-        assert_eq!(interest_in(&books, Sector::ALL[2]), INTEREST * 1.25);
+        assert_eq!(interest_in(&books, Sector::Wholesale), INTEREST * 1.25);
         assert_eq!(loss_everywhere(&Books::default()), 0.0);
     }
 }
