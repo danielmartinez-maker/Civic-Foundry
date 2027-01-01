@@ -54,6 +54,39 @@ mod tests {
     }
 
     #[test]
+    fn soc03_service_reach_partitions_actual_residents_and_missing_observations() {
+        use crate::services::Department;
+
+        let mut city = City::living().ok().unwrap();
+        city.access.clear();
+        let people = city.households().people() as u64;
+        assert!(people > 0);
+        let unknown = city.service_reach(Department::Healthcare);
+        assert_eq!(unknown.total.people(), people);
+        assert_eq!(unknown.total.unknown, people);
+        assert!(unknown.worst.is_empty());
+
+        let homes = city.households().home_cells();
+        for cell in homes {
+            city.access.entry(cell).or_default().healthcare = 0.25;
+        }
+        let before = save(&city);
+        let audit = city.service_reach(Department::Healthcare);
+        assert_eq!(audit.total.people(), people);
+        assert_eq!(
+            audit.total.partial,
+            people - city.households().homeless() as u64
+        );
+        assert_eq!(audit.total.unknown, city.households().homeless() as u64);
+        assert_eq!(
+            audit.by_age.iter().map(|it| it.people()).sum::<u64>(),
+            people
+        );
+        assert!(!audit.worst.is_empty());
+        assert_eq!(save(&city), before);
+    }
+
+    #[test]
     fn more_people_get_to_work_and_the_city_pays() {
         let mut city = City::living().ok().unwrap();
         pass(&mut city, 150);
