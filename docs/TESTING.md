@@ -24,6 +24,10 @@ The [hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) has native admission-bou
 
 For [specialist referrals](HLT01_FAMILY_DOCTORS.md), run `cargo test -p prism-city hlt01` in `engine/prism`. The tests check that the same people arrive, only staffed slots are used, earlier queues keep their place, ordinary routing is the fallback, and old/new saves continue correctly. After building, run `python tests/smoke/rust_specialist_referrals_smoke.py` for the two-viewport policy and reload test.
 
+For the [service reach audit](SOC03_STEP_FREE.md), run `cargo test -p prism-city soc03`. Check all residents partition by age, measured zero/partial/full coverage, explicit missing observations, ranked site ties, actual building demolition and identity invalidation, exact reload and 50-tick continuation without audit mutation. After building, run `python tests/smoke/rust_service_reach_smoke.py` for the two-viewport sampling, location inspection and reload checks.
+
+When integrating SOC-03 with LAW-06, `python tests/smoke/rust_service_appeal_independence_smoke.py` verifies that sampling real resident coverage neither alters a pending firm appeal nor charges the treasury, and the paid continuance neither changes the sampled partition nor prevents exact 50-tick save continuation. Both viewport sizes are part of portable acceptance.
+
 ## What to test
 
 - **The rule**, with numbers that a reader can check by hand.
@@ -101,6 +105,8 @@ Run `node --test tests/build_script.test.mjs` for desktop failure reports. The E
 From `engine/prism`, run `cargo test -p prism-game --lib landfill_guidance`. Check a lone site, disconnected roads, restored access, worn equipment and equal capacity. The button must agree with the city's decision. Inspecting a site and trying a refused closure must leave the same save bytes, and reloading must give the same advice.
 
 ## Browser smokes
+
+`python tests/smoke/rust_appeal_continuance_smoke.py` validates the paid $250 deadline extension, unchanged refusal, actual undo/redo, reload and expiry at two viewport sizes.
 
 Run `python tests/smoke/rust_council_bond_vote_smoke.py` against the built game. It verifies an actual council motion, recorded poll, binding borrowing authorization, no debt or cash movement, reload and refusal of a second motion at both viewport sizes.
 

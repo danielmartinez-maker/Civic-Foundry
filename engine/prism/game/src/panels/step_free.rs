@@ -1,8 +1,10 @@
 //! Ramps and lifts, and who gets to work because of them.
 
 use prism_city::city::City;
+use prism_city::services::Department;
+use prism_city::step_free::ReachCounts;
 
-use super::rows::{money, percent};
+use super::rows::{integer, money, percent};
 use crate::numbers::fixed;
 
 fn share(value: f64) -> String {
@@ -33,6 +35,61 @@ pub fn status(city: &City) -> String {
             "{without} of the workers can get to work. With ramps and lifts everywhere it would be {with}. That takes {left} months and costs {price} a month at first."
         )
     }
+}
+
+/// One on-demand snapshot, not a simulation updater.
+pub fn service_reach(city: &City, department: Department) -> String {
+    let audit = city.service_reach(department);
+    let number = |value: u64| integer(value as f64);
+    let line = |label: &str, counts: ReachCounts| {
+        format!(
+            "<li><strong>{label}</strong> ({} people): {} none, {} partial, {} full, {} unknown.</li>",
+            number(counts.people()),
+            number(counts.none),
+            number(counts.partial),
+            number(counts.full),
+            number(counts.unknown)
+        )
+    };
+    let mut groups = line("All residents", audit.total);
+    for (label, counts) in ["Children", "Youths", "Adults", "Seniors"]
+        .into_iter()
+        .zip(audit.by_age)
+    {
+        groups.push_str(&line(label, counts));
+    }
+    let width = city.world.terrain().grid.width;
+    let mut sites = String::new();
+    for site in &audit.worst {
+        let (x, y) = (site.cell % width, site.cell / width);
+        let location = city.buildings().id_at(site.cell).map_or_else(
+            || format!("Site ({x}, {y}) unavailable"),
+            |id| {
+                let packed = id.packed();
+                format!(
+                    r#"<button type="button" data-x="{x}" data-y="{y}" data-reach-building="{packed}">Inspect ({x}, {y})</button>"#
+                )
+            },
+        );
+        sites.push_str(&format!(
+            "<li>{location}: {} residents, {} coverage.</li>",
+            number(site.residents),
+            percent(site.access),
+        ));
+    }
+    let sites = if sites.is_empty() {
+        "<p>No measured deficient occupied sites.</p>".to_owned()
+    } else {
+        format!("<ul>{sites}</ul>")
+    };
+    format!(
+        "<p><strong>Service reach: {} at tick {}.</strong> Snapshot; sample again after the city changes.</p><p>Residents are counted by age and measured coverage of their home building. None is zero, full is 100%, and partial is between those. Unknown includes {} people without a home, plus occupied sites without a measurement. These are not disability counts or step-free journeys.</p><ul>{groups}</ul><p>Showing {} of {} measured deficient occupied sites, ranked by residents × coverage shortfall. Inspect the current map site.</p>{sites}",
+        department.name(),
+        city.tick,
+        number(audit.unhoused),
+        audit.worst.len(),
+        audit.deficient_sites
+    )
 }
 
 #[cfg(test)]

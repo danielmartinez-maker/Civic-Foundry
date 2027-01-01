@@ -19,4 +19,6 @@ The numbers are ticks until the permit is there; 50 ticks are a month. Planning 
 
 **Saves.** The optional field [`deadlines`](SAVE_FORMAT.md#deadlines).
 
-**Not there yet.** Deadlines for appeals, elections or the city's own projects, and fees for late decisions. The price is a first guess.
+**Also available.** A paid [written continuance](LAW06_APPEAL_CONTINUANCE.md) for an unanswered firm appeal.
+
+**Not there yet.** Other appeal deadlines, elections or the city's own projects, and fees for late decisions. The prices are first guesses.

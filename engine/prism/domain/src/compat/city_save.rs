@@ -1979,6 +1979,17 @@ pub fn import_city_save_json(bytes: &[u8]) -> Result<ImportedCity, P2AError> {
     let marker = read_marker(header)?;
 
     let save: SavedCity = serde_json::from_slice(bytes).map_err(decode_error)?;
+    if save
+        .appeals
+        .as_ref()
+        .and_then(|appeals| appeals.open)
+        .is_some_and(|appeal| appeal.continued)
+        && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
+    {
+        return Err(P2AError::Decode {
+            message: "appeals.open.continued requires save format 2".into(),
+        });
+    }
     if save.council_bond_vote.is_some()
         && !matches!(marker, SaveMarker::SaveFormat(version) if version >= 2)
     {
