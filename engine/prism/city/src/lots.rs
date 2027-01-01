@@ -9,7 +9,7 @@ use std::ops::Range;
 use prism_domain::cadastre::geometry::point_in_ring;
 use prism_domain::cadastre::graph::CadastralGraph;
 use prism_domain::cadastre::id_order::{compare_ids, id_key};
-use prism_domain::cadastre::types::WorldPoint;
+use prism_domain::cadastre::types::{MUNICIPAL_CORRIDOR_PREFIX, WorldPoint};
 use prism_domain::error::P2AError;
 use prism_domain::js_math::round;
 use prism_world::drainage::Grid;
@@ -155,6 +155,8 @@ pub(crate) struct Plots {
     /// The parcels at the middle of each map cell, in order of their identifiers. The
     /// middle can be on the line between two.
     at: Vec<Vec<usize>>,
+    /// Derived from the cadastral rights; empty on the ordinary no-corridor map.
+    utility_corridors: Vec<bool>,
 }
 
 impl Plots {
@@ -189,12 +191,34 @@ impl Plots {
                 lots_of[position].push(*lot);
             }
         }
+        let protected: std::collections::BTreeSet<_> = parcels
+            .list_easements()
+            .iter()
+            .filter(|it| it.id.starts_with(MUNICIPAL_CORRIDOR_PREFIX))
+            .flat_map(|it| it.parcel_ids.iter().map(String::as_str))
+            .collect();
+        let utility_corridors = if protected.is_empty() {
+            Vec::new()
+        } else {
+            at.iter()
+                .map(|positions| {
+                    positions
+                        .iter()
+                        .any(|&position| protected.contains(list[position].id.as_str()))
+                })
+                .collect()
+        };
         Ok(Self {
             lots,
             in_order,
             lots_of,
             at,
+            utility_corridors,
         })
+    }
+
+    pub fn utility_corridor(&self, cell: usize) -> bool {
+        self.utility_corridors.get(cell).copied().unwrap_or(false)
     }
 
     pub fn lots(&self) -> &[Lot] {

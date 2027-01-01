@@ -416,6 +416,7 @@ impl App {
         self.readings += 1;
         if changed_by_edit {
             self.follow_patents();
+            self.follow_clinical_study();
         }
         self.show_hud();
         if self.panel.as_deref() == Some("economy") {
@@ -515,6 +516,7 @@ impl App {
         self.follow_rental_covenant();
         self.follow_assessment();
         self.follow_patents();
+        self.follow_clinical_study();
     }
 
     /// Writes what the open panel tells of the city. Closed ones wait until they open: in a
@@ -530,6 +532,10 @@ impl App {
             Some("economy") => {
                 page::write_html("[data-economy-summary]", &economy::html(&self.city));
                 self.show_receiving_status();
+                page::write(
+                    "[data-loading-overflow-status]",
+                    economy::loading_overflow_status(&self.city),
+                );
                 page::write(
                     "[data-freight-dispatch-status]",
                     &economy::dispatch_status(&self.city),

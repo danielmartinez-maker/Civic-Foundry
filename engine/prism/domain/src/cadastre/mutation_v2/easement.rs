@@ -3,7 +3,9 @@ use std::collections::BTreeSet;
 use super::super::geometry::{normalize_point, point_in_ring};
 use super::super::graph::CadastralGraph;
 use super::super::id_order::distinct_ids;
-use super::super::types::{Easement, EasementKind, PolygonRing, WorldPoint};
+use super::super::types::{
+    Easement, EasementKind, MUNICIPAL_CORRIDOR_PREFIX, PolygonRing, WorldPoint,
+};
 use super::{CadastralMutationResult, committed, error_reason, point_key, rejected, unique_id};
 
 const EASEMENT_SAMPLE_STEPS: usize = 8;
@@ -16,7 +18,44 @@ impl CadastralGraph {
         kind: EasementKind,
         geometry: &[WorldPoint],
     ) -> CadastralMutationResult {
-        match create_easement_candidate(self, parcel_ids, kind, geometry) {
+        match create_easement_candidate(self, parcel_ids, kind, geometry, None) {
+            Ok((candidate, result)) => {
+                *self = candidate;
+                result
+            }
+            Err(reason) => rejected(reason),
+        }
+    }
+
+    /// Exclusive municipal utility right on one previously unencumbered parcel.
+    /// The city separately checks present ownership, occupation and zoning.
+    #[must_use]
+    pub fn create_municipal_utility_corridor(
+        &mut self,
+        parcel_id: &str,
+        geometry: &[WorldPoint],
+    ) -> CadastralMutationResult {
+        if self
+            .get_parcel(parcel_id)
+            .is_none_or(|parcel| parcel.owner_id.is_some())
+            || self
+                .list_easements()
+                .iter()
+                .any(|it| it.parcel_ids.iter().any(|id| id == parcel_id))
+        {
+            return rejected("corridor-parcel-unavailable".to_owned());
+        }
+        let id = format!("{MUNICIPAL_CORRIDOR_PREFIX}{parcel_id}");
+        if self.get_easement(&id).is_some() {
+            return rejected("corridor-already-exists".to_owned());
+        }
+        match create_easement_candidate(
+            self,
+            &[parcel_id.to_owned()],
+            EasementKind::Utility,
+            geometry,
+            Some(id),
+        ) {
             Ok((candidate, result)) => {
                 *self = candidate;
                 result
@@ -42,6 +81,7 @@ fn create_easement_candidate(
     parcel_ids: &[String],
     kind: EasementKind,
     geometry: &[WorldPoint],
+    id_base: Option<String>,
 ) -> Result<(CadastralGraph, CadastralMutationResult), String> {
     let before = graph.snapshot();
     let target_ids = distinct_ids(parcel_ids);
@@ -82,14 +122,14 @@ fn create_easement_candidate(
         .iter()
         .map(|easement| easement.id.clone())
         .collect::<BTreeSet<_>>();
-    let easement_id = unique_id(
-        &format!(
+    let id_base = id_base.unwrap_or_else(|| {
+        format!(
             "easement:{}:{}",
             easement_kind_name(kind),
             target_ids.join("+")
-        ),
-        &used_ids,
-    );
+        )
+    });
+    let easement_id = unique_id(&id_base, &used_ids);
     let mut candidate_snapshot = before;
     candidate_snapshot.easements.push(Easement {
         id: easement_id,

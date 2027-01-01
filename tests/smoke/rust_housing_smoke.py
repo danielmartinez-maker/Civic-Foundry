@@ -9,6 +9,7 @@ from playwright.sync_api import expect
 from rust_crew_dispatch_smoke import check as check_crew_dispatch
 from rust_game import open_game
 from rust_subdivision_smoke import check_subdivision
+from rust_utility_corridor_smoke import check as check_utility_corridor
 
 LAYERS = [
     "traffic-overlay", "service-overlay", "transit-overlay",
@@ -283,6 +284,7 @@ def main() -> None:
         check_subdivision(game)
     for size in [(1600, 1000), (1024, 650)]:
         check_crew_dispatch(*size)
+        check_utility_corridor(*size)
     print("RUST_HOUSING_SMOKE_PASS", {"tick": save["clock"]["tick"]})
 
 

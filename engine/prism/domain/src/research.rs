@@ -21,6 +21,14 @@ impl Effort {
     }
 }
 
+/// Historical anonymous case review; never a reference to a living facility or patient.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClinicalStudy {
+    pub tick: u64,
+    pub cases: u64,
+}
+
 /// The numbers are not checked here.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,6 +40,12 @@ pub struct SavedResearch {
     /// Filing ticks, in milestone order. No records are saved at the default.
     #[serde(default, skip_serializing_if = "no_patents")]
     pub patents: [Option<u64>; 3],
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::compat::city_save::not_null"
+    )]
+    pub clinical_study: Option<ClinicalStudy>,
 }
 
 fn no_patents(patents: &[Option<u64>; 3]) -> bool {

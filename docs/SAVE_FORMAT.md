@@ -291,7 +291,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="research"></a>
 
-**Research.** `research` has the `effort` (`small`, `large` or `leading`; absent for none) and the `knowledge`, which is 0 or from 0.001 to 1. Optional `patents` is exactly three entries: filing ticks for workshop methods, precision tooling and process engineering, then nulls for unfiled stages (e.g. `[150,null,null]`). Missing means no filings; canonical saves omit that default. Non-null ticks must be positive, strictly increasing, contiguous from the first stage, and not in the future. Knowledge must be at least the last disclosed floor (0.05/0.10/0.15). Patent expiry is derived, not saved. An effort without a college, other numbers, or a field with neither effort nor knowledge make a save invalid. A historical disclosure without a college is valid and retains its floor. Format 2 unchanged. See [Research](EDU03_RESEARCH.md).
+**Research.** `research` has the `effort` (`small`, `large` or `leading`; absent for none) and the `knowledge`, which is 0 or from 0.001 to 1. Optional `patents` is exactly three entries: filing ticks for workshop methods, precision tooling and process engineering, then nulls for unfiled stages (e.g. `[150,null,null]`). Missing means no filings; canonical saves omit that default. Non-null ticks must be positive, strictly increasing, contiguous from the first stage, and not in the future. Knowledge must be at least the last disclosed floor (0.05/0.10/0.15). Patent expiry is derived, not saved. An effort without a college, other numbers, or a field with neither effort nor knowledge make a save invalid. A historical disclosure without a college is valid and retains its floor. Optional `clinicalStudy` holds the last completed review's positive integer `tick` (no later than save tick) and integer `cases` (1–20); no hospital identifier or patient details. Missing means no completed review, null and unknown review fields are invalid. A record without any current effort or knowledge is valid history, not a knowledge floor; no format bump. Format 2 unchanged. See [Research](EDU03_RESEARCH.md).
 
 <a id="hearings"></a>
 
@@ -508,7 +508,7 @@ Save V33 stores a bounded ordered unemployment cohort history and last observati
 
 Save V32 adds `privateCarLeftTurnBans`, a sorted list of unique live left-turn movement IDs. The live transportation runtime owns this list and removes only private-car routing permission. Loading validates all IDs against the rebuilt road graph and rejects corruption; V31 and older default to no restrictions. Existing trips, traffic queues and independently configured signals retain their state. See [directional turn restrictions](TRN02_TURN_RESTRICTIONS.md).
 
-Player work-zone windows (TRN-06) reuse the existing transportation incident list as bounded partial closures; they do not add a save field or migration. See [temporary road works](TRN06_TEMPORARY_ROAD_WORKS.md).
+Player work-zone windows (TRN-06) reuse the existing transportation incident list as bounded partial closures. BLD-02 adds a complete closure using the same `road-works:` ID, zero `capacityMultiplier`, and zero `traversalPenaltyTicks`; legacy partial windows retain 0.6 and eight ticks. The existing incident owner validates capacity, a valid start/end interval and finite penalties; the command bounds newly created windows to 10–120 ticks. Format 2 gains no new fields or migration. See [temporary road works](TRN06_TEMPORARY_ROAD_WORKS.md) and [complete closures](BLD02_CONSTRUCTION_CLOSURES.md).
 
 Save V30 adds `crossings`, the mobility scheduler's pending and active right-of-way windows. Each record identifies a live road junction by `node` and carries integer ticks `start` (inclusive) and `end` (exclusive). Walking reserves 18 ticks and cycling reserves nine. Identical windows share one record. Hydration validates the full list, rejects duplicate, expired, malformed or disconnected entries, and installs it only after validation. V29 and earlier saves migrate with an empty schedule and ignore injected windows. Display traces remain transient.
 
@@ -1293,6 +1293,8 @@ Housing follows the same progressive rule at the V7 link. Saves before V7 carry 
 
 ## Derived and non-persisted state
 
+Municipal utility corridors use the existing easement record in `urbanFabric.easements`, with kind `utility`, a reserved `easement:municipal-utility-corridor:<parcel-id>` identifier, exactly one known vacant unowned parcel, and a validated two-point anchor inside it. The city refuses contradictory reserved records and builds protection from the survey at load; there is no new save field or version. Older utility easements keep their existing meaning and cannot be released through the new municipal control.
+
 The [stormwater detention preview](UTL01_STORMWATER_DETENTION.md) reads the current ground, drainage and seal mask. A proposal, its result, and the chosen capacity are not city state. There is no save field, migration or replay command.
 
 V11 — and every layer built on it — still excludes state that can be deterministically reconstructed or is presentation-only, including:
@@ -1336,6 +1338,10 @@ Geological-material and watershed surveys add no save fields or version. V31 ter
 ## Municipal operating credit
 
 Municipal operating credit is computed when read from the existing settlement. No grade or reserve estimate is saved, and loading does not change the settlement.
+
+### Last-mile loading overflow
+
+Optional format-2 `economyDomain.freightVehicles.loadingOverflow`: `returnAndRetry` returns and retries an actual truck's unchanged order if its designated bays are full at the existing final-edge patience boundary. The default `streetFallback` is omitted and preserves previous saves and development. Unknown modes or nondefault values in pre-format-2 saves are refused. Existing order, inventory, vehicle and parking state retain their own fields, including in-flight progress and receiving windows. No format or version bump.
 
 ### Freight receiving windows
 

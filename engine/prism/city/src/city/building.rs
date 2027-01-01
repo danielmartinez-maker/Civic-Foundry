@@ -326,7 +326,8 @@ impl City {
 
     /// Whether something stands on a lot. Zones of old saves can lie under facilities.
     pub(super) fn is_taken(&self, cell: usize) -> bool {
-        self.buildings.on_lots().contains_key(&cell)
+        self.plots.utility_corridor(cell)
+            || self.buildings.on_lots().contains_key(&cell)
             || self.utilities.is_at(cell)
             || self.services.at(cell).is_some()
             || self.transit.is_at(cell)
@@ -453,6 +454,43 @@ mod tests {
     use crate::buildings::{ground, is_on};
     use crate::flood_insurance::Cover;
     use crate::invariants::{BUILDINGS, violations};
+
+    #[test]
+    fn municipal_corridor_removes_actual_private_auction_opportunities() {
+        use prism_world::terrain_generator::Preset;
+        use prism_world::world::World;
+
+        let world = World::generate(42, 24, 16, 30.0, Preset::Plain).unwrap();
+        let mut city = City::found(&world, 2_000_000.0).unwrap();
+        let road: Vec<_> = (2..=12).map(|x| (f64::from(x), 8.0)).collect();
+        city.build_road(&road, crate::roads::RoadKind::Local)
+            .unwrap();
+        city.paint_zone(&[(4.0, 7.0), (5.0, 7.0)], Zoning::Residential)
+            .unwrap();
+        city.conditions.demand.residential = 1.0;
+        let cell = 7 * 24 + 4;
+        let parcel = city.parcel_at(cell).unwrap().id.clone();
+        let has_offer = |city: &City| {
+            city.vacant_places(1.0, &city.leisure(), &mut Drafts::default())
+                .unwrap()
+                .iter()
+                .any(|it| it.place == parcel)
+        };
+        assert!(
+            has_offer(&city),
+            "the unreserved real parcel must be offered first"
+        );
+        city.reserve_utility_corridor(cell, &parcel).unwrap();
+        assert!(
+            !has_offer(&city),
+            "a real development auction must omit the protected parcel"
+        );
+        city.release_utility_corridor(cell, &parcel).unwrap();
+        assert!(
+            has_offer(&city),
+            "release must restore the original opportunity"
+        );
+    }
 
     fn again(city: &City) -> City {
         City::load(&serde_json::to_vec(&city.saved()).unwrap()).unwrap()
