@@ -224,7 +224,7 @@ Each row is independently editable. Scope is a short description or actual owned
 | LIF-02 | REVIEW | 47945 | Claude | 2027-01-01T16:17:28Z | feature/lif-02-47945-culture-festival-week | A week of culture once a year, in a season that players choose: it costs money, brings visitors and lets traditions grow. Owned: Culture, optional saved field, City panel, tests and docs. Buildings for culture and traditions of single groups stay open. | Claim: [#1044](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1044); implementation: [#1055](https://github.com/danielmartinez-maker/Civic-Foundry/pull/1055). See [Culture](LIF02_CULTURE.md); earlier slices in completed claims. |
 | ARC-01 | AVAILABLE | - | - | - | - | Regional architectural families; eras and material palettes | - |
 | ARC-02 | AVAILABLE | - | - | - | - | procedural facade grammar; rooflines and setbacks | - |
-| ARC-03 | AVAILABLE | - | - | - | - | adaptive reuse; landmarks | - |
+| ARC-03 | CLAIMED | 89350 | Claude | 2027-01-01T20:53:15Z | feature/arc-03-89350-landmarks-reconcile | Landmarks: compare the protection of old buildings (LAW-04) with this item, test what is missing, and record it. Adaptive reuse stays open. Owned: heritage tests and docs. | - |
 | ARC-04 | AVAILABLE | - | - | - | - | lot-fit variants; building aging | - |
 | ARC-05 | AVAILABLE | - | - | - | - | interiors as occupancy abstractions; modular asset kits | - |
 | ARC-06 | CLAIMED | 86197 | Claude | 2027-01-01T20:11:39Z | feature/arc-06-86197-building-art-register | Buildings in the register of pictures: which atlas has which kinds of buildings, their terms and sizes, checked against the sprites that the game uses. Owned with ART-05: assets/register.json, its test and docs. | - |
