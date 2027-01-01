@@ -3030,8 +3030,10 @@ def check_stay_grants() -> None:
         game.call("setSpeed", 0)
         page.get_by_test_id("tab-economy").click()
         status = page.get_by_test_id("stay-grants-status")
+        # By then, the first firms closed.
+        game.step(1_300 - game.save()["clock"]["tick"])
         save = game.save()
-        save["training"] = {"graduates": [0, 60]}
+        save["training"] = {"graduates": [0, 8]}
         game.load(save)
         game.step(50)
         expect(status).to_contain_text("find no job that needs what they know")

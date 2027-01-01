@@ -43,7 +43,7 @@ impl City {
     }
 
     /// How many of them would leave in a month now. People with less skills take their homes.
-    pub fn leaving(&self, are_paid: bool) -> [f64; 2] {
+    pub fn graduates_leaving(&self, are_paid: bool) -> [f64; 2] {
         let share = RESTLESS * if are_paid { STILL_LEAVE } else { 1.0 };
         self.graduates_without_fitting_jobs().map(|it| it * share)
     }
@@ -52,7 +52,7 @@ impl City {
     pub(super) fn settle_leaving(&mut self) -> f64 {
         let are_paid = self.pays_to_stay();
         let [trades, degrees] = self.graduates_without_fitting_jobs();
-        self.training.say_goodbye(self.leaving(are_paid));
+        self.training.say_goodbye(self.graduates_leaving(are_paid));
         if are_paid {
             PRICE * (trades + degrees)
         } else {
@@ -75,10 +75,10 @@ mod tests {
         serde_json::to_string(&city.saved()).unwrap()
     }
 
-    /// A city where so many know a trade or have a degree, and the market knows it.
+    /// A city whose first firms closed, with so many graduates whom the market knows of.
     fn with_graduates(graduates: [f64; 2]) -> City {
         let mut city = City::living().ok().unwrap();
-        pass(&mut city, 120);
+        pass(&mut city, 1_200);
         city.training.welcome(graduates);
         pass(&mut city, 50);
         city
@@ -94,7 +94,7 @@ mod tests {
 
     #[test]
     fn graduates_leave_where_few_jobs_need_them() {
-        let mut city = with_graduates([0.0, 60.0]);
+        let mut city = with_graduates([0.0, 8.0]);
         let report = *city.economy().labor_report().unwrap();
         assert!(report.supply.high > report.jobs.high, "{report:?}");
         let before = city.training().graduates()[1];
@@ -116,15 +116,21 @@ mod tests {
     #[test]
     fn nobody_leaves_a_city_without_graduates_or_with_enough_jobs() {
         let mut city = City::living().ok().unwrap();
-        pass(&mut city, 150);
+        pass(&mut city, 250);
         city.pay_to_stay(true);
         assert_eq!(city.settle_leaving(), 0.0);
         assert_eq!(city.training().graduates(), [0.0; 2]);
+        // Firms are new and look for more people than there are.
+        let report = city.economy().labor_report().unwrap();
+        assert!(report.jobs.mid > report.supply.mid && report.jobs.high > report.supply.high);
+        city.training.welcome([3.0, 2.0]);
+        assert_eq!(city.settle_leaving(), 0.0);
+        assert_eq!(city.training().graduates(), [3.0, 2.0]);
     }
 
     #[test]
     fn a_loaded_city_goes_on_in_the_same_way() {
-        let mut city = with_graduates([10.0, 40.0]);
+        let mut city = with_graduates([4.0, 8.0]);
         assert!(!save(&city).contains("\"stayGrants\""));
         city.pay_to_stay(true);
         assert!(save(&city).contains("\"stayGrants\":true"));

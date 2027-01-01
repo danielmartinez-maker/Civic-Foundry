@@ -19,7 +19,7 @@ pub fn status(city: &City) -> String {
     if idle <= 0.0 {
         return "There are enough jobs for all graduates, so nobody leaves.".to_owned();
     }
-    let gone = |are_paid| fixed(city.leaving(are_paid).iter().sum(), 1);
+    let gone = |are_paid| fixed(city.graduates_leaving(are_paid).iter().sum(), 1);
     let start = format!(
         "{} of {} graduates find no job that needs what they know.",
         fixed(idle, 1),
@@ -47,16 +47,20 @@ mod tests {
 
     #[test]
     fn players_read_how_many_leave_and_what_changes_that() {
+        assert_eq!(status(&City::starter().ok().unwrap()), UNCOUNTED);
         let mut city = City::living().ok().unwrap();
-        assert_eq!(status(&city), UNCOUNTED);
         for _ in 0..50 {
             city.step().ok().unwrap();
         }
         assert!(status(&city).starts_with("Nobody learned a trade"));
+        // By then, the first firms closed.
+        while city.tick < 1_300 {
+            city.step().ok().unwrap();
+        }
         let mut save = serde_json::to_value(city.saved()).unwrap();
-        save["training"] = serde_json::json!({ "graduates": [0, 60] });
+        save["training"] = serde_json::json!({ "graduates": [0, 8] });
         let mut city = City::load(save.to_string().as_bytes()).ok().unwrap();
-        for _ in 0..40 {
+        for _ in 0..50 {
             city.step().ok().unwrap();
         }
         let text = status(&city);
