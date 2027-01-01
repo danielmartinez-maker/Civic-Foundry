@@ -1,7 +1,10 @@
 //! Fraud in city hall: what players notice, what they can do, and what it costs in votes.
 
 use prism_city::city::City;
-use prism_city::oversight::{BACK, BELIEVED, CLEAR, End, HONEST, LIED, PROOF, PROVEN, Scandal};
+use prism_city::oversight::{
+    AWARD, BACK, BELIEVED, CLEAR, End, HONEST, JUSTICE, LIED, NoTrial, PROOF, PROVEN, Scandal,
+    TRIAL, WIN, lawyers_price,
+};
 
 use super::elections::months;
 use super::rows::{money, percent};
@@ -91,6 +94,66 @@ fn ended(end: End, returned: f64) -> String {
     }
 }
 
+/// Judges, and what the city can get from them. Empty if there is nothing to say.
+pub fn trial(city: &City) -> String {
+    let oversight = city.oversight();
+    if let Some(it) = oversight.trial() {
+        return format!(
+            "The city is in court to get {} back. Judges decide in about {}.",
+            money(it.claim),
+            months((it.since + TRIAL).saturating_sub(city.tick))
+        );
+    }
+    if let Ok(claim) = oversight.claim() {
+        return format!(
+            "Those who took the money still have {}. Lawyers cost {} now. After {}, judges give the city {} back with a chance of {}, and you win {} back. {}",
+            money(claim),
+            money(lawyers_price(claim)),
+            months(TRIAL),
+            money(claim * AWARD),
+            percent(WIN),
+            votes(JUSTICE),
+            refused(city)
+        )
+        .trim_end()
+        .to_owned();
+    }
+    oversight
+        .judgment()
+        .map_or_else(String::new, |it| judged(it.returned))
+}
+
+fn judged(returned: f64) -> String {
+    if returned > 0.0 {
+        format!(
+            "The city won in court and got {} back after the fraud.",
+            money(returned)
+        )
+    } else {
+        "The city lost in court and gets nothing back after the fraud.".to_owned()
+    }
+}
+
+pub fn can_sue(city: &City) -> bool {
+    city.trial_offer().is_ok()
+}
+
+/// Why the city cannot go to court now. Empty if it can.
+pub fn refused(city: &City) -> &'static str {
+    match city.trial_offer() {
+        Ok(_) => "",
+        Err(NoTrial::NoMoney) => "The city does not have enough money for lawyers.",
+        Err(NoTrial::InCourt) => "The city is in court already.",
+        Err(NoTrial::NobodyToBlame) => "There is nobody to take to court.",
+    }
+}
+
+/// What to tell players about a judgment after a tick, and whether it is good.
+pub fn judged_after(city: &City, tick: u64) -> Option<(String, bool)> {
+    let it = city.oversight().judgment().filter(|it| it.tick > tick)?;
+    Some((judged(it.returned), it.returned > 0.0))
+}
+
 pub fn can_answer(city: &City) -> bool {
     city.oversight().scandal().is_some_and(|it| !it.denied)
 }
@@ -147,6 +210,30 @@ mod tests {
         assert!(text.contains("that nobody can explain."), "{text}");
         let due = super::super::budget::cash_statement(&city);
         assert!(due.contains("nobody can explain"), "{due}");
+    }
+
+    #[test]
+    fn players_read_what_a_trial_costs_and_how_it_ends() {
+        let mut city = town(&serde_json::json!({
+            "last": { "tick": 0, "end": "proven", "missing": 900.0 }, "distrust": 0.1
+        }));
+        let text = trial(&city);
+        assert!(
+            text.contains("still have $900. Lawyers cost $190 now.")
+                && text.ends_with("you win 2 of 100 votes back."),
+            "{text}"
+        );
+        assert!(can_sue(&city));
+        city.sue_for_fraud().unwrap();
+        assert!(!can_sue(&city));
+        assert!(trial(&city).contains("in court to get $900 back"));
+        for _ in 0..TRIAL + 50 {
+            city.step().ok().unwrap();
+        }
+        let (text, _) = judged_after(&city, 0).unwrap();
+        assert_eq!(text, trial(&city));
+        assert_eq!(judged_after(&city, city.tick), None);
+        assert_eq!(trial(&City::living().ok().unwrap()), "");
     }
 
     #[test]

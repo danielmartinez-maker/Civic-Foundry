@@ -734,6 +734,10 @@ fn watch_city_hall(city: &mut City, random: &mut SeededRandom, _: usize) -> Outc
     let is_yes = random.next_below(2) == 0;
     if city.oversight().scandal().is_none() {
         city.pay_auditors(is_yes);
+        // Not each time: most often, there is nobody to take to court.
+        if is_yes && city.trial_offer().is_ok() {
+            return city.sue_for_fraud().map_err(refusal);
+        }
         Ok(())
     } else if is_yes {
         city.admit_fraud().map(|_| ()).map_err(refusal)

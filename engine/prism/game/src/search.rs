@@ -147,7 +147,7 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         "City hall",
         "city",
         Some("oversight"),
-        "auditors fraud scandal corruption trust oversight unexplained",
+        "auditors fraud scandal corruption trust oversight unexplained trial court lawyers judges",
     ),
     (
         "Protests",

@@ -183,6 +183,8 @@ impl App {
         page::write("[data-reversals]", &reversals::status(&self.city));
         page::write("[data-scandal]", &oversight::scandal(&self.city));
         page::set_hidden(SCANDAL_ANSWERS, !oversight::can_answer(&self.city));
+        page::write("[data-trial]", &oversight::trial(&self.city));
+        page::set_hidden("[data-sue]", !oversight::can_sue(&self.city));
         page::write("[data-petitions]", &petitions::status(&self.city));
         page::write_html("[data-petition-votes]", &petitions::votes(&self.city));
         page::set_hidden(PETITION_ANSWERS, !petitions::can_answer(&self.city));
@@ -500,6 +502,16 @@ impl App {
         self.show_mood();
     }
 
+    fn sue_for_fraud(&mut self) {
+        let result = self.city.sue_for_fraud();
+        self.tell(match result {
+            Ok(()) => Ok(oversight::trial(&self.city)),
+            Err(_) => Err(oversight::refused(&self.city).to_owned()),
+        });
+        self.edited();
+        self.show_books();
+    }
+
     fn answer_scandal(&mut self, is_honest: bool) {
         let result = if is_honest {
             let result = self.city.admit_fraud();
@@ -681,6 +693,7 @@ impl App {
             "ask-time" => self.bargain(Ask::Time),
             "join-agreement" => self.change_agreement(true),
             "leave-agreement" => self.change_agreement(false),
+            "sue-for-fraud" => self.sue_for_fraud(),
             "admit-fraud" => self.answer_scandal(true),
             "deny-fraud" => self.answer_scandal(false),
             "promise-petition" => self.answer_petition(true),

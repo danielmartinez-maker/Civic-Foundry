@@ -73,7 +73,7 @@ use crate::journal::Journal;
 use crate::junctions::ControlRefusal;
 use crate::libraries::{Hours, NoLibrary};
 use crate::obstructions::WorksRefusal;
-use crate::oversight::NothingToSay;
+use crate::oversight::{NoTrial, NothingToSay};
 use crate::parking::{CurbRefusal, InvalidMeterRate};
 use crate::parks::ParkKind;
 use crate::petitions::{NothingToAnswer, Petition};
@@ -246,6 +246,7 @@ edits! {
     DeclinePetition decline_petition do_decline_petition() -> Result<Petition, NothingToAnswer>;
     DefaultOnBonds default_on_bonds do_default_on_bonds() -> Result<f64, RescueRefusal>;
     DeleteLine delete_line do_delete_line(line: LineNumber) -> Option<f64>;
+    SueForFraud sue_for_fraud do_sue_for_fraud() -> Result<(), NoTrial>;
     DenyFraud deny_fraud do_deny_fraud() -> Result<(), NothingToSay>;
     DigTunnels dig_tunnels do_dig_tunnels(line: LineNumber) -> Result<f64, TunnelRefusal>;
     DrawArea draw_area do_draw_area(area: Option<u32>, cells: &[usize] => Vec<usize>) -> Result<u32, AreaRefusal>;

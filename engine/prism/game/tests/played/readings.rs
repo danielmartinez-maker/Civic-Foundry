@@ -63,6 +63,7 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         family_allowance::status(city),
         family_allowance::html(city),
         oversight::scandal(city),
+        oversight::trial(city),
         floods::html(city),
         floods::barriers(city),
         flood_insurance::status(city),

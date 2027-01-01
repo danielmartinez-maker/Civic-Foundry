@@ -67,6 +67,7 @@ const DEEDS: &[(&str, &str)] = &[
         r#"[data-action="admit-fraud"], [data-action="deny-fraud"]"#,
         "Answer to the scandal",
     ),
+    (r#"[data-action="sue-for-fraud"]"#, "Trial after the fraud"),
     (
         r#"[data-action="promise-petition"], [data-action="decline-petition"]"#,
         "Answer to the petition",

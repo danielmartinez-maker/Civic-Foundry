@@ -1425,6 +1425,17 @@ def check_scandal() -> None:
         page.locator('[data-action="admit-fraud"]').click()
         expect(scandal).to_contain_text("The city got $450 back.")
         assert "scandal" not in game.save()["oversight"]
+        trial = page.get_by_test_id("trial")
+        expect(trial).to_contain_text("still have $450. Lawyers cost $145 now.")
+        page.locator('[data-action="sue-for-fraud"]').click()
+        expect(trial).to_contain_text("The city is in court to get $450 back.")
+        expect(page.locator('[data-action="sue-for-fraud"]')).to_be_hidden()
+        save = game.save()
+        assert save["oversight"]["trial"]["claim"] == 450, save["oversight"]
+        game.load(save)
+        game.step(250)
+        expect(trial).to_contain_text("in court and")
+        assert "trial" not in game.save()["oversight"]
 
 
 def check_inspections() -> None:
