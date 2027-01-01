@@ -24,6 +24,10 @@ The [hospital bed review](INS02_HOSPITAL_BED_REVIEW.md) has native admission-bou
 
 For [specialist referrals](HLT01_FAMILY_DOCTORS.md), run `cargo test -p prism-city hlt01` in `engine/prism`. The tests check that the same people arrive, only staffed slots are used, earlier queues keep their place, ordinary routing is the fallback, and old/new saves continue correctly. After building, run `python tests/smoke/rust_specialist_referrals_smoke.py` for the two-viewport policy and reload test.
 
+For the [service reach audit](SOC03_STEP_FREE.md), run `cargo test -p prism-city soc03`. Check all residents partition by age, measured zero/partial/full coverage, explicit missing observations, ranked site ties, actual building demolition and identity invalidation, exact reload and 50-tick continuation without audit mutation. After building, run `python tests/smoke/rust_service_reach_smoke.py` for the two-viewport sampling, location inspection and reload checks.
+
+When integrating SOC-03 with LAW-06, `python tests/smoke/rust_service_appeal_independence_smoke.py` verifies that sampling real resident coverage neither alters a pending firm appeal nor charges the treasury, and the paid continuance neither changes the sampled partition nor prevents exact 50-tick save continuation. Both viewport sizes are part of portable acceptance.
+
 ## What to test
 
 - **The rule**, with numbers that a reader can check by hand.
@@ -71,6 +75,12 @@ For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlo
 
 `cargo test -p prism-city --lib social_tariff` checks [help with water bills](UTL09_SOCIAL_TARIFF.md): only households with low incomes pay less, the city gets exactly what all pay, the panel and the bills of all buildings agree, and saves. The play smoke (`check_social_tariff`) makes the choice in the browser.
 
+## Who wants which home
+
+`cargo test -p prism-city --lib -- firm_moves moving::` checks that [firms without a building](URB05_FIRM_MOVES.md) move with all they have, that no money appears, when they close instead, and saves. `check_firm_moves` in the play smoke reads what players are told.
+
+`cargo test -p prism-city --lib residents::` checks that [families move to schools and old people to clinics](HOU02_TASTES.md), who moves by choice, and saves.
+
 ## Last months of households
 
 `cargo test -p prism-city --lib household_months` checks that [each month](HOU03_MONTHS.md) matches the households and their books, that only two years are kept, and saves. `cargo test -p prism-game --lib household_months` checks the panel.
@@ -88,6 +98,8 @@ Run `node --test tests/build_script.test.mjs` for desktop failure reports. The E
 From `engine/prism`, run `cargo test -p prism-game --lib landfill_guidance`. Check a lone site, disconnected roads, restored access, worn equipment and equal capacity. The button must agree with the city's decision. Inspecting a site and trying a refused closure must leave the same save bytes, and reloading must give the same advice.
 
 ## Browser smokes
+
+`python tests/smoke/rust_appeal_continuance_smoke.py` validates the paid $250 deadline extension, unchanged refusal, actual undo/redo, reload and expiry at two viewport sizes.
 
 Run `python tests/smoke/rust_council_bond_vote_smoke.py` against the built game. It verifies an actual council motion, recorded poll, binding borrowing authorization, no debt or cash movement, reload and refusal of a second motion at both viewport sizes.
 
@@ -152,3 +164,14 @@ at desktop and compact widths, via keyboard, with a balanced save fixture.
 ### Municipal rental covenants (REA-05)
 
 From engine/prism run cargo test -p prism-city --lib covenant. The native cases check exact bill dates, global ceiling precedence, actual aid and rent accounting, refusals, journal, continuation, malformed saves and demolition. Run python tests/smoke/rust_rental_covenant_smoke.py against a built or packaged game at desktop and compact widths for selection, keyboard, exact save/reload, expiration and renewal.
+
+### Timed metro connections (MOB-06)
+
+From engine/prism run cargo test -p prism-city --lib timed_metro_connection
+and cargo test -p prism-city --lib timed_connection_window. The real 20-tick
+feeder and 12-tick metro dwell fixture compares 0/5/10 caps, actual 8-tick
+extension, seven riders, exact $28/$21 charges and exact mid-dwell continuation;
+it checks direct and cancelled feeders, invalid settings and saves, counter
+subset, and both line orders. Run python tests/smoke/rust_timed_metro_connection_smoke.py
+against built or packaged game contents at both viewport sizes for the real
+UI control, fare and hold readings, reload, disabled surface mode and Inspector.

@@ -517,6 +517,7 @@ mod index_tests {
                     fleet_limit: 6,
                     ..Default::default()
                 },
+                connection_hold_ticks: 0,
                 schedule: Default::default(),
                 last_arrivals: BTreeMap::new(),
             };

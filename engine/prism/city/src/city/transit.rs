@@ -95,6 +95,15 @@ impl City {
         self.transit.set_integrated_fares(enabled);
     }
 
+    /// Changes the existing line's future arrival policy through the journal.
+    pub(super) fn do_set_connection_hold(
+        &mut self,
+        line: LineNumber,
+        ticks: u64,
+    ) -> Result<(), crate::transit::ConnectionHoldRefusal> {
+        self.transit.set_connection_hold(line, ticks)
+    }
+
     /// Adds a line without stops, which does not run yet. `None` if there are too many.
     pub(super) fn do_create_line(&mut self, mode: TransitMode, name: &str) -> Option<LineNumber> {
         self.transit.create_line(mode, name)
@@ -504,6 +513,13 @@ mod tests {
     /// ticks are needed to meet the arriving transfer.
     #[test]
     fn timed_metro_connection_earns_real_boarding_and_is_bounded() {
+        // Both stable line-ID orders must produce the same real connection.
+        for receiver_first in [false, true] {
+            timed_metro_connection_case(receiver_first);
+        }
+    }
+
+    fn timed_metro_connection_case(receiver_first: bool) {
         use crate::roads::RoadKind;
         use crate::transit::{Cohort, Duty, Leg};
         use prism_domain::transit::Direction;
@@ -518,8 +534,13 @@ mod tests {
         }
         let stops: Vec<_> = city.transit().stops().keys().copied().collect();
         let [a, b, c] = [stops[0], stops[1], stops[2]];
-        let first = line(&mut city, TransitMode::Metro, &[a, b]);
-        let second = line(&mut city, TransitMode::Metro, &[b, c]);
+        let (first, second) = if receiver_first {
+            let second = line(&mut city, TransitMode::Metro, &[b, c]);
+            (line(&mut city, TransitMode::Metro, &[a, b]), second)
+        } else {
+            let first = line(&mut city, TransitMode::Metro, &[a, b]);
+            (first, line(&mut city, TransitMode::Metro, &[b, c]))
+        };
         for route in [first, second] {
             city.dig_tunnels(route).unwrap();
         }
@@ -600,6 +621,7 @@ mod tests {
                 schedule.hold_ticks, extension,
                 "actual hold for selected {cap}-tick cap"
             );
+            assert_eq!(schedule.connection_hold_ticks, extension);
             let stopped = city
                 .transit()
                 .vehicles()
@@ -621,10 +643,27 @@ mod tests {
             assert_eq!(city.save_file(), restored.save_file());
             let second_line = &city.transit().lines()[&second];
             assert_eq!(second_line.schedule.hold_ticks, extension);
+            assert_eq!(second_line.schedule.connection_hold_ticks, extension);
             assert_eq!(second_line.ledger.boardings, boarded);
             assert_eq!(second_line.ledger.fare_revenue, boarded * 3.0);
             assert_eq!(travelers(&city), 7.0, "no riders disappear");
             if extension > 0 {
+                // Turning the option off during an allocated dwell never
+                // restarts it or fabricates a new wait after save/load.
+                let mut switched = City::load(&saved).unwrap();
+                switched.set_connection_hold(second, 0).unwrap();
+                let changed = switched.save_file().unwrap();
+                let mut reopened = City::load(&changed).unwrap();
+                run(&mut switched, 25);
+                run(&mut reopened, 25);
+                assert_eq!(switched.save_file(), reopened.save_file());
+                assert_eq!(
+                    switched.transit().lines()[&second]
+                        .schedule
+                        .connection_hold_ticks,
+                    8
+                );
+                assert_eq!(switched.transit().lines()[&second].ledger.boardings, 7.0);
                 run(&mut city, 40);
                 assert_eq!(
                     city.transit().lines()[&second]
@@ -635,6 +674,77 @@ mod tests {
                 assert_eq!(travelers(&city), 0.0);
             }
         }
+
+        // A genuine in-flight train with no onward connection does not justify
+        // even the maximum extra dwell. The feeder's passengers still alight.
+        let mut direct: serde_json::Value = serde_json::from_slice(&base).unwrap();
+        let vehicles = direct["transit"]["mobility"]["vehicles"]["vehicles"]
+            .as_array_mut()
+            .unwrap();
+        let feeder = vehicles
+            .iter_mut()
+            .find(|v| v["lineId"] == first.to_string())
+            .unwrap();
+        let rider = feeder["onboard"]
+            .as_array_mut()
+            .unwrap()
+            .first_mut()
+            .unwrap();
+        rider["transferLegs"] = serde_json::json!([]);
+        rider["destinationRoadNodeId"] = serde_json::json!("n:9,9");
+        let mut city = City::load(&serde_json::to_vec(&direct).unwrap()).unwrap();
+        city.set_connection_hold(second, 20).unwrap();
+        city.set_line_service(second, service(6.0, true));
+        run(&mut city, 26);
+        assert_eq!(
+            city.transit().lines()[&second]
+                .schedule
+                .connection_hold_ticks,
+            0
+        );
+        assert_eq!(city.transit().lines()[&second].ledger.boardings, 0.0);
+        assert_eq!(
+            city.transit().lines()[&first]
+                .ledger
+                .completed_passenger_weight,
+            7.0
+        );
+        assert_eq!(travelers(&city), 0.0);
+
+        // An inbound run that has been disabled before this tick is not a
+        // live feeder even if its last saved duty is still Tunnel.
+        let mut cancelled = City::load(&base).unwrap();
+        cancelled.set_connection_hold(second, 20).unwrap();
+        cancelled.set_line_service(first, service(4.0, false));
+        cancelled.set_line_service(second, service(6.0, true));
+        run(&mut cancelled, 1);
+        assert_eq!(
+            cancelled.transit().lines()[&second]
+                .schedule
+                .connection_hold_ticks,
+            0
+        );
+        assert_eq!(cancelled.transit().lines()[&first].ledger.fare_revenue, 0.0);
+        assert_eq!(travelers(&cancelled), 7.0);
+    }
+
+    #[test]
+    fn timed_metro_connection_refuses_invalid_caps_and_surface_modes() {
+        let (mut city, stops) = town(StopKind::SurfaceStop, 2);
+        let bus = line(&mut city, TransitMode::Bus, &stops);
+        let before = city.save_file().unwrap();
+        assert!(city.set_connection_hold(bus, 10).is_err());
+        assert!(city.set_connection_hold(bus, 7).is_err());
+        assert_eq!(city.save_file().unwrap(), before);
+        let (mut city, stops) = town(StopKind::MetroStation, 2);
+        let metro = line(&mut city, TransitMode::Metro, &stops);
+        let before = city.save_file().unwrap();
+        assert!(city.set_connection_hold(metro, 7).is_err());
+        assert_eq!(city.save_file().unwrap(), before);
+        assert!(city.set_connection_hold(metro, 20).is_ok());
+        assert_eq!(city.transit().lines()[&metro].connection_hold_ticks, 20);
+        assert!(city.set_connection_hold(metro, 0).is_ok());
+        assert_eq!(city.save_file().unwrap(), before);
     }
 
     #[test]
@@ -662,6 +772,25 @@ mod tests {
             );
             assert_eq!(city.save_file().unwrap(), before);
         }
+    }
+
+    #[test]
+    fn timed_metro_connection_save_refuses_impossible_hold_subset() {
+        let (mut city, stops) = town(StopKind::MetroStation, 2);
+        let number = line(&mut city, TransitMode::Metro, &stops);
+        let mut saved: serde_json::Value =
+            serde_json::from_slice(&city.save_file().unwrap()).unwrap();
+        let schedules = saved["transitFleet"]["schedules"].as_array_mut().unwrap();
+        let selected = schedules
+            .iter_mut()
+            .find(|s| s["lineId"] == number.to_string())
+            .unwrap();
+        assert_eq!(selected["holdTicks"], 0);
+        selected["connectionHoldTicks"] = serde_json::json!(1);
+        assert_eq!(
+            City::load(&serde_json::to_vec(&saved).unwrap()).err(),
+            Some(super::super::CityError::Damaged("transit"))
+        );
     }
 
     #[test]

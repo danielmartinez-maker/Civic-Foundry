@@ -230,6 +230,7 @@ edits! {
     CloseLandfill close_landfill do_close_landfill(name: &str => String) -> Result<(), ClosingRefusal>;
     CreateLine create_line do_create_line(mode: TransitMode, name: &str => String) -> Option<LineNumber>;
     DeclineAppeal decline_appeal do_decline_appeal() -> Result<Appeal, NothingToAnswer>;
+    ContinueAppeal continue_appeal do_continue_appeal() -> Result<Appeal, crate::appeals::ContinuanceRefusal>;
     DeclinePetition decline_petition do_decline_petition() -> Result<Petition, NothingToAnswer>;
     DefaultOnBonds default_on_bonds do_default_on_bonds() -> Result<f64, RescueRefusal>;
     DeleteLine delete_line do_delete_line(line: LineNumber) -> Option<f64>;
@@ -319,6 +320,7 @@ edits! {
     SetJunctionControl set_junction_control do_set_junction_control(cell: usize, control: Control) -> Result<(), ControlRefusal>;
     SetLibraryHours set_library_hours do_set_library_hours(cell: usize, hours: Hours) -> Result<(), NoLibrary>;
     SetIntegratedFares set_integrated_fares do_set_integrated_fares(enabled: bool) -> ();
+    SetConnectionHold set_connection_hold do_set_connection_hold(line: LineNumber, ticks: u64) -> Result<(), crate::transit::ConnectionHoldRefusal>;
     SetLineService set_line_service do_set_line_service(line: LineNumber, service: LineService) -> ();
     SetStationInterior set_station_interior do_set_station_interior(stop: StopNumber, action: StationInteriorEdit) -> Result<f64, StationInteriorRefusal>;
     SetLineStops set_line_stops do_set_line_stops(line: LineNumber, stops: &[StopNumber] => Vec<StopNumber>) -> Result<(), StopsRefusal>;

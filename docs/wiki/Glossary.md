@@ -206,6 +206,8 @@
 
 **Referendum** — a vote that the mayor calls after a lost election. A yes allows higher taxes or new bonds until the next election, although the council forbids them.
 
+**Written continuance** — a single paid administrative extension of the response deadline for an existing unanswered firm appeal. It never extends a promise.
+
 **City news** — the list of all problems a city has now, and of those that are over.
 
 **Difficulty** — how much money a new city has and how often trouble comes to it: easy, normal or hard. In the sandbox, money does not run out and there is no such trouble.
@@ -448,3 +450,5 @@
 
 
 **Integrated transfer fare**: An optional citywide discount on the next leg's posted fare when boarding within 30 ticks of a successfully completed ride. See [Integrated fare policy](../MOB10_INTEGRATED_FARES.md).
+
+**Timed metro connection**: An optional receiving-line limit that allows a metro train to extend its ordinary open-door wait for actual transferring riders already in a compatible inbound metro tunnel. The limit is extra ticks per arrival, not a guaranteed connection. See [Timed metro connections](../MOB06_TIMED_METRO_CONNECTIONS.md).

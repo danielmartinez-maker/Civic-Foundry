@@ -93,11 +93,13 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Who lives in the city, where, with whom, their job, health and money | `Households` in `city/src/households.rs`; a life is in `city/src/life.rs` | [People](PER05_PEOPLE.md) |
 | Where money of households comes from and goes to | `Books` in `city/src/household_books.rs`, a part of `Households` | [Prices](ECO08_PRICES.md) |
 | How households were in the last months | `Months` in `city/src/household_months.rs`, a part of `Households`. Nothing reads it but panels | [Last months](HOU03_MONTHS.md) |
+| What people of an age look for in a home | nobody: `Taste` in `city/src/homes.rs` follows from who lives in a household | [Tastes](HOU02_TASTES.md) |
 | Which household moves where | `Residents` in `city/src/residents.rs`, which only counts moves | [People](PER05_PEOPLE.md) |
 | What homes cost whom | `Market` in `city/src/homes.rs`, made anew each time | [Rent assistance](SOC05_RENT_ASSISTANCE.md) |
 | Limits on rents, help with rents, evictions | `RentLimit`, `RentAssistance`, `Evictions` | [Limit](SOC05_RENT_LIMIT.md), [rental covenants](REA05_RENTAL_COVENANTS.md), [evictions](REA02_EVICTIONS.md) |
 | Homes of the city, and shelters | `PublicHomes`, `Shelters` | [City homes](SOC05_PUBLIC_HOMES.md), [shelters](SOC02_SHELTERS.md) |
 | Firms, their goods, trucks and accounts, and who works where | `Economy` in `city/src/economy/mod.rs` | [Offices](ECO08_OFFICES.md), [supplier choice](ECO06_SUPPLIER_PRICE_FORMATION.md), [input stock outlook](LOG05_INPUT_STOCK.md), [factory equipment](ECO02_FIRM_EQUIPMENT.md) |
+| Where a firm goes without its building | `Economy` in `city/src/economy/moving.rs` | [Firms that move](URB05_FIRM_MOVES.md) |
 | What goods and work cost | `Markets` in `city/src/economy/markets.rs` | [Prices and wages](ECO08_PRICES.md) |
 | What sectors have, and what came and went | `SectorBooks` in `city/src/economy/sector_books.rs`, a part of `Economy`; it counts and decides nothing | [Sectors](ECO08_SECTORS.md) |
 | Equipment of firms | `Account` in `city/src/economy/accounts.rs` | [Sectors](ECO08_SECTORS.md) |
@@ -108,7 +110,7 @@ If a name below is not enough, its file starts with a sentence about what it doe
 | Who rises and falls in income | `Mobility` in `city/src/mobility.rs` | [Mobility](SOC04_MOBILITY.md) |
 | Who is poor | nobody: `City::wealth`; `WealthYears` keeps earlier years | [Poverty](SOC01_POVERTY.md) |
 | Stress | nobody: `City::stress`; `Leaving` counts who goes because of it | [Stress](SOC04_STRESS.md) |
-| Groups of neighbors, ramps and lifts | `Community`, `StepFree` | [Neighbors](SOC06_COMMUNITY.md), [ramps](SOC03_STEP_FREE.md) |
+| Groups of neighbors, ramps and lifts, service reach audit | `Community`, `StepFree`; read-only audit of `Households` and `City::access_at` | [Neighbors](SOC06_COMMUNITY.md), [ramps](SOC03_STEP_FREE.md) |
 
 [Warehouse admission](LOG01_WAREHOUSE_ADMISSION.md) checks projected shelf room in the Economy before dispatch. It derives incoming and return holds from live trucks and makes no new ledger; only the optional freight policy is saved.
 
@@ -199,6 +201,7 @@ Whether the city is a good borrower is worked out in the Budget panel from the l
 | Elections, campaigns, opponents, referendums | `Elections` in `city/src/elections.rs` | [Elections](POL02_ELECTIONS.md), [opponents](POL02_OPPONENTS.md), [campaigns](POL03_CAMPAIGNS.md), [referendums](POL05_REFERENDUMS.md) |
 | Binding bond motion | Elections stores a single optional poll record in a defeated term; seats and result derive from actual election/poll counts. Loan approval remains in the ordinary bond offer. | [Council bond votes](POL03_COUNCIL_BOND_VOTES.md) |
 | Petitions of residents and of firms | `Petitions`, `Appeals` | [Residents](POL04_PETITIONS.md), [firms](POL04_FIRMS.md) |
+| Written firm appeal continuance | Appeals owns the existing due date; the City checks a quote, pays a single $250 administrative posting through the Treasury, then updates the pending appeal. | [Continuance](LAW06_APPEAL_CONTINUANCE.md) |
 | Protests | `Protests` in `city/src/protests.rs` | [Protests](POL05_PROTESTS.md) |
 | Promises, and rules that changed | `Promise`, `Reversals` | [Promises](POL08_PROMISES.md), [reversals](POL08_REVERSALS.md) |
 | Fraud, and newspapers | `Oversight`, `Press` | [Oversight](POL06_OVERSIGHT.md), [newspapers](MED01_NEWSPAPERS.md) |
@@ -321,3 +324,21 @@ Board/Alight loop can reduce a fare. Actual boarding evaluates elapsed ticks and
 stores the amount actually paid, independently of the route estimate. Normal
 ride completion renews a connection right; forced removal/retry does not.
 No extra simulation phase or fiscal ledger is introduced.
+
+### Timed metro connections (MOB-06)
+
+Transit owns the receiving line's optional extra-dwell limit, the actual
+in-flight vehicle duty and riders, and the existing timetable counter.
+After the existing all-vehicles alighting pass and before any vehicle moves,
+a tick-local, ordered snapshot records only compatible onward riders already
+in a metro tunnel approaching an opted-in receiver's actual station and
+direction. Ordinary FIFO boarding and shared platform capacity run first;
+spare seats and an ETA within ordinary dwell plus bunching wait plus the
+selected limit allow exactly the necessary additional dwell once on arrival.
+The same platform window cannot hold two receivers. It changes existing
+`Duty::Stopped.wait` and a subset of the existing schedule hold counter,
+not fleet procurement, queues, fare eligibility, financial settlement or
+route estimates. A disabled/failing feeder is not a qualifying approach;
+a cancelled receiver uses the existing failure/refund path. A policy change
+affects future arrivals only. When all lines are off, the original movement
+and save behavior remains, with no feeder scan. See [timed metro connections](MOB06_TIMED_METRO_CONNECTIONS.md).

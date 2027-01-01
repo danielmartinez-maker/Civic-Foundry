@@ -223,6 +223,36 @@ pub fn status(city: &City, number: Option<LineNumber>) -> String {
     format!("<strong>{}</strong>{}", escape(&line.name), spans.concat())
 }
 
+/// What the existing line records about actual timed transfer extensions.
+pub fn connection_hold_status(line: Option<&Line>) -> String {
+    let Some(line) = line else {
+        return "Select a metro line.".to_owned();
+    };
+    if line.mode != prism_domain::transit::TransitMode::Metro {
+        return "Timed connections need a metro receiving line.".to_owned();
+    }
+    let allocated = line.schedule.connection_hold_ticks;
+    let limit = line.connection_hold_ticks;
+    if limit == 0 {
+        format!("Timed connections off · {allocated} extra ticks allocated previously.")
+    } else {
+        format!("Up to {limit} extra ticks per arrival · {allocated} extra ticks allocated.")
+    }
+}
+
+/// Applies the typed edit, describing a refusal without changing the line.
+pub fn apply_connection_hold(city: &mut City, line: LineNumber, ticks: u64) -> Result<(), String> {
+    use prism_city::transit::ConnectionHoldRefusal::*;
+    city.set_connection_hold(line, ticks).map_err(|why| {
+        match why {
+            NoLine => "Select an existing transit line.",
+            InvalidTicks => "Choose 0, 5, 10 or 20 extra ticks.",
+            MetroOnly => "Only metro receiving lines can hold for a timed connection.",
+        }
+        .to_owned()
+    })
+}
+
 /// What players can set for a line.
 /// Changes all settings of a line, or says why none.
 pub fn apply(city: &mut City, number: LineNumber, settings: Settings) -> Result<(), String> {

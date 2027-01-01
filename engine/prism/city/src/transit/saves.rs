@@ -16,7 +16,7 @@ use super::fleet::{CONTRACT_UNITS, UNSAFE};
 use super::passengers::SPLIT;
 use super::{
     Cohort, Depot, Duty, Fleet, Leg, Line, Platform, Queue, Queues, Stop, Transit, Unit, UnitState,
-    Vehicle, allowed_fare, allowed_headway, are_distinct, modes,
+    Vehicle, allowed_fare, allowed_headway, are_distinct, modes, valid_connection_hold,
 };
 use crate::economy::names::{LineNumber, Number, StopNumber, VehicleNumber};
 use crate::network::Network;
@@ -302,6 +302,7 @@ impl Transit {
             headway_ticks: line.headway as f64,
             fare: line.fare,
             enabled: line.is_enabled,
+            connection_hold_ticks: line.connection_hold_ticks,
         });
         let has_metro = (self.stops.values()).any(|it| it.kind == StopKind::MetroStation);
         let tunnels = self.tunnels.iter().map(|pair| pair.map(stop_id));
@@ -480,12 +481,16 @@ fn read_lines(
         });
         let stops: Vec<_> = stops.collect::<Option<_>>()?;
         let is_distinct = are_distinct(&stops);
+        if !valid_connection_hold(saved.mode, saved.connection_hold_ticks) {
+            return None;
+        }
         let line = Line {
             name: saved.name,
             mode: saved.mode,
             headway: allowed_headway(saved.headway_ticks),
             fare: allowed_fare(saved.fare),
             is_enabled: saved.enabled && stops.len() >= 2,
+            connection_hold_ticks: saved.connection_hold_ticks,
             stops,
             ledger: LineLedger::default(),
             schedule: LineSchedule::default(),
@@ -529,13 +534,16 @@ fn read_schedules(saved: &[SavedSchedule], lines: &mut BTreeMap<LineNumber, Line
     let mut seen = HashSet::new();
     for SavedSchedule { line_id, schedule } in saved {
         let number = LineNumber::read(line_id)?;
-        let is_valid = schedule.on_time_arrivals <= schedule.arrivals
+        let line = lines.get_mut(&number)?;
+        let is_valid = (schedule.connection_hold_ticks == 0 || line.mode == TransitMode::Metro)
+            && schedule.on_time_arrivals <= schedule.arrivals
             && schedule.bunched_arrivals <= schedule.arrivals
             && schedule.missed_slots <= schedule.scheduled_runs
+            && schedule.connection_hold_ticks <= schedule.hold_ticks
             && is_amount(schedule.arrival_lateness_ticks)
             && is_amount(schedule.left_behind_weight)
             && seen.insert(number);
-        lines.get_mut(&number)?.schedule = schedule.clone();
+        line.schedule = schedule.clone();
         if !is_valid {
             return None;
         }
