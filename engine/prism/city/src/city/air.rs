@@ -119,6 +119,13 @@ impl City {
         [factories, stations, traffic, waste]
     }
 
+    /// How much dirt cars bring into the air in a tick.
+    #[cfg(test)]
+    pub(super) fn traffic_dirt(&self) -> u64 {
+        let [_, _, traffic, _] = self.emitted();
+        traffic.total()
+    }
+
     /// Who breathes the air of now.
     pub fn breathing(&self, air: &Air) -> Breathing {
         let people = self.residents_by_cell();
