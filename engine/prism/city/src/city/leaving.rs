@@ -120,7 +120,6 @@ mod tests {
             .sum()
     }
 
-
     #[test]
     fn soc04_stress_relocation_choice_survives_existing_loading() {
         let mut city = City::living().ok().unwrap();
