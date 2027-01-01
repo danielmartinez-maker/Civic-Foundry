@@ -16,6 +16,7 @@ use prism_domain::world::raster::{RasterError, TerrainRaster};
 use prism_domain::world::types::SurfaceWaterClass;
 use prism_game::numbers::plain;
 use prism_game::panels::{
+    fire_aid,
     air, appeals, attendance, budget, campaign, car_tax, carbon, chronicle, city_radio, climate,
     community, council, counselors, culture, deadlines, difficulty, drought, earthquakes,
     elections, electric_cars, emission_tax, escape, family_doctors, flood_insurance, floods, flu,
@@ -254,6 +255,7 @@ impl App {
         );
         page::write("[data-city-radio-status]", &city_radio::status(&self.city));
         page::write("[data-car-tax-status]", &car_tax::status(&self.city));
+        page::write("[data-fire-aid-status]", &fire_aid::status(&self.city));
         page::write("[data-taxis-status]", &taxis::status(&self.city));
         page::write("[data-internet-status]", &internet::status(&self.city));
         page::write("[data-doctors-status]", &family_doctors::status(&self.city));

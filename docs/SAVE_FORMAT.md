@@ -200,6 +200,10 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 **Tax on cars.** `carTax` has the `rate`, `none`, `low` or `high`, and what was `collected` since the last budget, in dollars, which is never below zero. The month of the household books has `carTax` and `interest` in cents, and the last budget has `carTaxRevenue`; each is absent if it was nothing. See [Tax on cars](ENV02_CAR_TAX.md) and [Banks](FIN01_BANKS.md).
 
+<a id="fire-aid"></a>
+
+**Fire aid.** `fireAid` has `isAgreed`, whether other towns send fire crews to new fires; `calls`, the ids of the jobs for fires that such crews fight now; and `came`, to how many fires they came since the last end of a month. The last two are left out if there are none, and the whole field if there is no agreement either. A job that is unknown or not for a fire that still burns makes a save invalid. See [Fire crews from other towns](CIV03_OUTSIDE_FIRE_AID.md).
+
 <a id="taxis"></a>
 
 **Taxis.** `taxis` has the `licenses`, which are `none`, `few` or `many`, and how many people took a taxi in this month so far, `rides`, and in the last one, `lastRides`. Both are 0 if left out. Numbers below 0 make a save invalid, as does a field without licenses and rides. See [Taxis](MOB01_TAXIS.md).

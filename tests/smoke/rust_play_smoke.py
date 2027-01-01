@@ -3444,6 +3444,28 @@ def check_warnings_programs_and_radio() -> None:
         assert save["cityRadio"] == {"isOnAir": True}, save["cityRadio"]
 
 
+def check_fire_aid() -> None:
+    """The city agrees with other towns on help with fires, and the save keeps it."""
+    with open_game(start="play-living") as game:
+        page = game.page
+        game.call("setSpeed", 0)
+        page.get_by_test_id("tab-city").click()
+        aid = page.get_by_test_id("fire-aid")
+        status = page.get_by_test_id("fire-aid-status")
+        expect(status).to_contain_text("Nobody comes if the city has no fire engine to send.")
+        assert "fireAid" not in game.save()
+        aid.select_option("agreed")
+        expect(page.locator("#notification")).to_contain_text("Fire crews of other towns come")
+        expect(status).to_contain_text("so the city pays $40.")
+        save = game.save()
+        assert save["fireAid"] == {"isAgreed": True}, save["fireAid"]
+        aid.select_option("none")
+        expect(page.locator("#notification")).to_contain_text("no longer come")
+        assert "fireAid" not in game.save()
+        game.load(save)
+        expect(aid).to_have_value("agreed")
+
+
 def check_taxis() -> None:
     """People take taxis once the city licenses them, and the save keeps it."""
     with open_game(start="play-living") as game:
@@ -4129,6 +4151,7 @@ def main() -> None:
     check_family_doctors()
     check_internet()
     check_taxis()
+    check_fire_aid()
     check_warnings_programs_and_radio()
     check_electric_cars()
     check_specialist_referrals()

@@ -11,7 +11,7 @@ use prism_game::overlays::{Overlay, View};
 use prism_game::panels::housing::Sample;
 use prism_game::panels::hud::Hud;
 use prism_game::panels::{
-    advertising, air, appeals, apprentices, attendance, banks, bonds, brain_drain, budget, car_tax,
+    fire_aid,    advertising, air, appeals, apprentices, attendance, banks, bonds, brain_drain, budget, car_tax,
     carbon, chronicle, city_radio, climate, clusters, community, counselors, credit_history,
     crowds, culture, deadlines, drought, earthquakes, economy, electric_cars, emission_tax,
     evictions, family_allowance, family_doctors, finance, flood_insurance, floods, flu, goals,
@@ -101,6 +101,7 @@ pub fn panels(city: &mut City, start: &Sample) -> String {
         family_doctors::status(city),
         internet::status(city),
         taxis::status(city),
+        fire_aid::status(city),
         car_tax::status(city),
         city_radio::status(city),
         park_programs::status(city),

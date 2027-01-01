@@ -232,6 +232,7 @@ edits! {
     BuildRoad build_road do_build_road(path: &[(f64, f64)] => Vec<(f64, f64)>, kind: RoadKind) -> Result<f64, BuildRoadRefusal>;
     RunCityRadio run_city_radio do_run_city_radio(is_on_air: bool) -> ();
     TaxCars tax_cars do_tax_cars(rate: CarRate) -> ();
+    AgreeOnFireAid agree_on_fire_aid do_agree_on_fire_aid(is_agreed: bool) -> ();
     PayWarnings pay_warnings do_pay_warnings(is_paid: bool) -> ();
     OfferParkPrograms offer_park_programs do_offer_park_programs(are_offered: bool) -> ();
     PayChargingPoints pay_charging_points do_pay_charging_points(is_paid: bool) -> ();

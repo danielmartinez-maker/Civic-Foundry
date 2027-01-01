@@ -189,6 +189,7 @@ pub use city::family_doctors;
 pub use city::internet;
 pub use city::park_programs;
 pub use city::taxis;
+pub use city::fire_aid;
 pub use city::warnings;
 
 /// This part of a save cannot be.

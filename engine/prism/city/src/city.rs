@@ -59,7 +59,7 @@ use crate::economy::names::Place;
 use crate::economy::{self, Economy, EconomyInput};
 use crate::ecs::{Shared, Workers};
 use crate::elections::{Elections, is_within};
-use crate::emergencies::EmergencyKind;
+use crate::emergencies::{Course, EmergencyKind};
 use crate::emission_tax::EmissionTax;
 use crate::evictions::Evictions;
 use crate::family_allowance::FamilyAllowance;
@@ -289,6 +289,7 @@ mod subsidies;
 mod surroundings;
 mod tariffs;
 pub mod taxis;
+pub mod fire_aid;
 mod tick;
 pub mod warnings;
 pub(crate) use tick::AFTER_MONTH as RENT_REPRICE_TICK;
@@ -912,6 +913,10 @@ impl City {
         let mirror = &saved.land.mirror.world;
         let field_services =
             FieldServices::load(saved.field_services, &places, &buildings, mirror)?;
+        let mut aided = features.fire_aid.calls().iter();
+        if !aided.all(|call| field_services.is_burning(call)) {
+            return Err(CityError::Damaged("fire_aid"));
+        }
         let districts = field_services.districts.names.len();
         let petitions = Petitions::load(saved.petitions, saved.land.tick, districts)?;
         let culture = Culture::load(saved.culture, districts)?;
@@ -1946,6 +1951,7 @@ impl City {
     /// follows from it.
     pub fn step_field_services(&mut self, tick: u64) {
         self.tick = tick;
+        self.bring_fire_aid(tick);
         self.field_services.step(
             (
                 &self.cores,
@@ -1957,7 +1963,10 @@ impl City {
             ),
             &mut self.junctions,
             &mut self.services,
-            |cell| self.buildings.in_use(cell),
+            Course {
+                used: |cell| self.buildings.in_use(cell),
+                aided: self.features.fire_aid.calls(),
+            },
             &mut self.obstructions,
             tick,
         );

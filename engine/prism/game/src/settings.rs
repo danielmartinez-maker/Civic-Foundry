@@ -483,6 +483,9 @@ pub const SETTINGS: &[Setting] = &[
         "none" = CarRate::None, "People pay no tax on cars.";
         "low" = CarRate::Low, "People pay $10 a month for each car.";
         "high" = CarRate::High, "People pay $25 a month for each car.";),
+    setting!("fire-aid", "Fire crews from other towns", |city| city.fire_aid().is_agreed(), City::agree_on_fire_aid,
+        "none" = false, "Fire crews of other towns no longer come.";
+        "agreed" = true, "Fire crews of other towns come if the city has nobody to send.";),
     setting!("taxis", "Taxis", |city| city.taxis().licenses(), City::license_taxis,
         "none" = Licenses::None, "The city licenses no taxis.";
         "few" = Licenses::Few, "A few taxis drive in the city.";

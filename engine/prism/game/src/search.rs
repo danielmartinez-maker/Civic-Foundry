@@ -531,6 +531,12 @@ const PANELS: &[(&str, &str, Option<&str>, &str)] = &[
         "vehicles drivers traffic congestion revenue ownership",
     ),
     (
+        "Fire crews from other towns",
+        "city",
+        Some("fire-aid"),
+        "mutual aid neighbors brigade firefighters agreement",
+    ),
+    (
         "Taxis",
         "city",
         Some("taxis"),

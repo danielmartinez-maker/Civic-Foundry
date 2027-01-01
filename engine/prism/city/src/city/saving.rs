@@ -261,6 +261,7 @@ impl City {
             family_doctors: self.features.family_doctors.saved(),
             internet: self.features.internet.saved(),
             taxis: self.features.taxis.saved(),
+            fire_aid: self.features.fire_aid.saved(),
             car_tax: self.features.car_tax.saved(),
             city_radio: self.features.city_radio.saved(),
             park_programs: self.features.park_programs.saved(),

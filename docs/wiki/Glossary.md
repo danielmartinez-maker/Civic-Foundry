@@ -320,6 +320,8 @@
 
 **Utility board** — experts who set the prices of water and sewage instead of the mayor.
 
+**Fire aid** — crews of other towns that fight a fire for a price when the city has nobody to send.
+
 **Tuition fee** — what a student at the college pays each month.
 
 **Family allowance** — money that families get each month for each child.

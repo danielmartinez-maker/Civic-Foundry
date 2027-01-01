@@ -696,6 +696,7 @@ fn plant_street_trees(city: &mut City, random: &mut SeededRandom, _: usize) -> O
     let are_planted = random.next_below(3) != 0;
     city.plant_street_trees(are_planted);
     city.offer_park_programs(are_planted);
+    city.agree_on_fire_aid(are_planted);
     city.run_city_radio(!are_planted);
     Ok(())
 }
