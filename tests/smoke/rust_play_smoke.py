@@ -2874,6 +2874,21 @@ def check_chronicle() -> None:
         assert save["chronicle"]["years"][0]["tick"] == 600
         game.load(save)
         expect(chronicle).to_contain_text("100 people live here")
+        # Players add notes of their own.
+        write = game.page.get_by_test_id("write-note")
+        write.click()
+        expect(game.page.locator("#notification")).to_contain_text("Write something first")
+        game.page.get_by_test_id("note").fill("We built <this> town.")
+        write.click()
+        expect(chronicle.locator("q")).to_have_text("We built <this> town.")
+        expect(game.page.get_by_test_id("note")).to_have_value("")
+        save = game.save()
+        assert save["chronicle"]["notes"] == [{"tick": 600, "text": "We built <this> town."}]
+        chronicle.get_by_text("Take out").click()
+        expect(chronicle.locator("q")).to_have_count(0)
+        assert "notes" not in game.save()["chronicle"]
+        game.load(save)
+        expect(chronicle.locator("q")).to_have_count(1)
 
 
 def check_hearings() -> None:

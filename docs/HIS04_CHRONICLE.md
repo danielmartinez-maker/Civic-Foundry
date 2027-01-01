@@ -13,6 +13,8 @@ The city writes down what happened in it and when. Players read it in the City p
 
 Most of this is written down at the end of a month. Disasters have the month in which they began.
 
+**Your notes.** Players write notes of their own, of up to 200 characters. Each gets the month in which it was written and stands among what happened then. Notes can be taken out again. A city keeps up to 100 of them and forgets none by itself.
+
 **What it changes.** Nothing. The chronicle only watches, and nothing in the city reads it.
 
 **How long it gets.** At most 300 events and 200 years. After that, the oldest disasters, elections, votes and money troubles go first, and then the oldest years. The sizes of the city and the first buildings stay.
@@ -23,4 +25,4 @@ Most of this is written down at the end of a month. Disasters have the month in 
 
 **Saves.** The optional field [`chronicle`](SAVE_FORMAT.md#chronicle).
 
-**Not there yet.** Changes in how the city gets its energy, pictures, maps of earlier years and texts that players write.
+**Not there yet.** Changes in how the city gets its energy, pictures, and maps of earlier years.

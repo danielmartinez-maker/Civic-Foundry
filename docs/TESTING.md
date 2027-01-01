@@ -86,6 +86,8 @@ For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlo
 
 `cargo test -p prism-city --lib park` checks how weather and visitors [wear parks down](PUB01_PARK_WEAR.md), what a worn park is worth, and that a renewal costs what was agreed or changes nothing. `check_park_wear` of the play smoke renews one in the Inspector. It also checks that only parks under water suffer in a flood, and all of them in a storm.
 
+`cargo test -p prism-city --lib chronicle` checks what the [chronicle](HIS04_CHRONICLE.md) tells, the limits of the notes that players write, and saves. `check_chronicle` of the play smoke writes a note in the browser and takes it out.
+
 `cargo test -p prism-game --lib sound` checks what can be [heard](AUD01_CITY_SOUNDS.md) and how captions say it. `check_sounds` and `check_sound_captions` of the play smoke use both in a browser.
 
 `cargo test -p prism-city --lib profit_tax` checks who pays the [profit tax](ECO04_PROFIT_TAX.md), how losses lower it, that firms keep their losses in saves, and that they lose them when the rule ends. `check_profit_tax` of the play smoke sets all of its choices.

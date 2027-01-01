@@ -192,7 +192,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Procedure: [written firm appeal continuance](docs/LAW06_APPEAL_CONTINUANCE.md) buys one extra month for a $250 administrative fee before an unanswered appeal expires.
 - People: **leaving because of stress** — where most households are under stress for long, some leave the city. See [Household stress](docs/SOC04_STRESS.md).
 - Health: **counselors** — the city can pay counselors in clinics, who help people under stress. See [Counselors](docs/HLT05_COUNSELORS.md).
-- History: **a chronicle** — the city writes down its sizes, elections, disasters and first public buildings, and how each year ended. See [Chronicle](docs/HIS04_CHRONICLE.md).
+- History: **a chronicle** — the city writes down its sizes, elections, disasters and first public buildings, and how each year ended. Players add notes of their own. See [Chronicle](docs/HIS04_CHRONICLE.md).
 - Law: **public hearings** — the city can ask neighbors before others build, which takes longer but keeps people calm. See [Public hearings](docs/LAW01_HEARINGS.md).
 - Education: **research at the college** — the city can pay researchers, and over the years factories make more. Three earned public patent milestones preserve published knowledge through college closure and legal expiry. See [Research](docs/EDU03_RESEARCH.md).
 - Visitors: **seasons and a winter market** — more visitors come in summer, and a market draws some in winter. See [Seasons](docs/TOU04_SEASONS.md).

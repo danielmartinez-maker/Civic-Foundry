@@ -55,6 +55,7 @@ use crate::definitions::ModError;
 use crate::goals::{Goal, Reward, RewardRefusal};
 
 use crate::carbon::{AgreementRefusal, InvalidShare};
+use crate::chronicle::{Note, NoteRefusal};
 use crate::college::{Course, NoSuchFee, NoSuchPlaces};
 use crate::economy::names::{LineNumber, StopNumber};
 use crate::elections::CampaignRefusal;
@@ -204,6 +205,8 @@ enum Change {
 }
 
 edits! {
+    WriteNote write_note do_write_note(text: &str => String) -> Result<(), NoteRefusal>;
+    RemoveNote remove_note do_remove_note(number: usize) -> Result<Note, NoteRefusal>;
     AddMod add_mod do_add_mod(file: &ModFile => ModFile) -> Result<(), ModError>;
     ApplyForGrant apply_for_grant do_apply_for_grant(project: GrantProject) -> Result<Grant, ApplicationRefusal>;
     AcceptGrant accept_grant do_accept_grant() -> Result<Grant, NothingOffered>;

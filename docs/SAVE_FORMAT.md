@@ -295,7 +295,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="chronicle"></a>
 
-**Chronicle.** `chronicle` has `events` and `years`, each absent if empty, with the oldest first. An event has its `tick`, `what` happened and, for `residents`, how many `people`. Events are sorted by tick and then by kind, none is in the future, and a size or a first building is there once. A year has the `tick` at which it ended, `people`, `jobs`, `cash` and, unless nobody lived there, `approval` from 0 to 1. At most 300 events and 200 years. Anything else makes a save invalid. A city without the field starts its chronicle when it is opened. See [Chronicle](HIS04_CHRONICLE.md).
+**Chronicle.** `chronicle` has `events`, `years` and `notes`, each absent if empty, with the oldest first. An event has its `tick`, `what` happened and, for `residents`, how many `people`. Events are sorted by tick and then by kind, none is in the future, and a size or a first building is there once. A year has the `tick` at which it ended, `people`, `jobs`, `cash` and, unless nobody lived there, `approval` from 0 to 1. A note has the `tick` in which the player wrote it and its `text`, one line of 1 to 200 characters without control characters or needless spaces. At most 300 events, 200 years and 100 notes. Anything else makes a save invalid. A city without the field starts its chronicle when it is opened. See [Chronicle](HIS04_CHRONICLE.md).
 
 <a id="counselors"></a>
 

@@ -583,6 +583,11 @@
         </section>
         <section class="economy-summary" aria-label="Chronicle"><h3>Chronicle</h3>
           <p class="legend">What happened in the city, the newest year first.</p>
+          <label class="field-row">
+            <span>Your note</span>
+            <input data-note data-testid="note" type="text" maxlength="200" autocomplete="off">
+          </label>
+          <button type="button" class="action-btn" data-action="write-note" data-testid="write-note">Write it down</button>
           <div data-chronicle data-testid="chronicle"></div>
         </section>
         <section class="economy-summary" aria-label="Counselors"><h3>Counselors</h3>
