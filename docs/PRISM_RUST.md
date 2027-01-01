@@ -202,6 +202,7 @@ Paths on the right were under `src/` until commit `0926cf72`. Older documents us
 | Family doctors | `city/src/city/family_doctors.rs`, `domain/src/family_doctors.rs`, `game/src/panels/family_doctors.rs` | None. Only this game has it; see [Family doctors](HLT01_FAMILY_DOCTORS.md) |
 | Fast internet | `city/src/city/internet.rs`, `domain/src/internet.rs`, `game/src/panels/internet.rs` | None. Only this game has it; see [Fast internet](UTL02_INTERNET.md) |
 | Taxis | `city/src/city/taxis.rs`, `city/src/travel/mod.rs`, `domain/src/taxis.rs`, `game/src/panels/taxis.rs` | None. Only this game has it; see [Taxis](MOB01_TAXIS.md) |
+| Credits | `assets/register.json`, `game/src/panels/credits.rs` | None. Only this game has it; see [The register of pictures and libraries](ART05_ASSET_REGISTER.md) |
 | Leased fields, timber | `city/src/fields.rs`, `city/src/woods.rs`, `city/src/city/land_use.rs`, `domain/src/fields.rs`, `domain/src/woods.rs`, `game/src/panels/fields.rs`, `game/src/panels/woods.rs` | None. Only this game has it; see [Leased fields and timber](RES01_FIELDS.md) |
 | Plans for debts | `city/src/city/debt_advice.rs`, `domain/src/debt_advice.rs`, `game/src/panels/debt_advice.rs` | None. Only this game has it; see [Plans to pay debts back](REA02_DEBT_PLANS.md) |
 | Rule on debt | `city/src/city/debt_rule.rs`, `domain/src/debt_rule.rs`, `game/src/panels/debt_rule.rs` | None. Only this game has it; see [A rule on debt](GOV04_DEBT_RULE.md) |

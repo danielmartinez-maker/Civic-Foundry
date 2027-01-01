@@ -10,7 +10,8 @@ use prism_game::overlays::{Layer, View};
 use prism_game::pace::{Pace, Thread, Turn};
 use prism_game::panels::housing::Sample;
 use prism_game::panels::{
-    appeals, apprentices, banks, brain_drain, clusters, economy, recruiting, sectors, specialties,
+    appeals, apprentices, banks, brain_drain, clusters, credits, economy, recruiting, sectors,
+    specialties,
 };
 use prism_game::scene::camera::{Lay, Point};
 use prism_game::scene::mesh::Mesh;
@@ -218,6 +219,7 @@ pub fn start(city: City) -> Result<(), JsValue> {
     let app = Rc::new(RefCell::new(app));
     app.borrow_mut().show.expect_sheets();
     app.borrow_mut().show_all();
+    page::write_html("[data-credits]", &credits::html());
     events::wire(&app)?;
     watch_context(&app)?;
     crate::hooks::expose(&app)?;

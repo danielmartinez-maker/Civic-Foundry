@@ -24,6 +24,7 @@ pub mod community;
 pub mod council;
 pub mod counselors;
 pub mod credit_history;
+pub mod credits;
 pub mod crowds;
 pub mod culture;
 pub mod deadlines;

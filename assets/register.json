@@ -1,0 +1,843 @@
+{
+  "about": "Every picture of the game and every library it is built with. tests/asset_register.test.mjs compares it with the repository.",
+  "sources": {
+    "engine/prism/art": "Models, colors and layouts in Rust that Blender renders. Made for this game.",
+    "tools/isometric_art.py": "Drawings that a program makes from numbers. Made for this game.",
+    "assets/source": "Drawings that are kept as their instructions. Made for this game."
+  },
+  "terms": "All pictures of this game were made for it, by programs in its repository. They have the same terms as the game.",
+  "mostBytes": 5000000,
+  "pictures": [
+    {
+      "path": "assets/rendered/avenues.png",
+      "from": "engine/prism/art",
+      "shows": "Wide streets with two lanes each way",
+      "slot": [198, 102]
+    },
+    {
+      "path": "assets/rendered/cars.png",
+      "from": "engine/prism/art",
+      "shows": "Parked cars",
+      "slot": [120, 96]
+    },
+    {
+      "path": "assets/rendered/factories.png",
+      "from": "engine/prism/art",
+      "shows": "Factories and large warehouses",
+      "slot": [192, 276],
+      "buildings": ["factories"]
+    },
+    {
+      "path": "assets/rendered/factoriesdyes.png",
+      "from": "engine/prism/art",
+      "shows": "Where paint and lights are: factories and large warehouses",
+      "slot": [96, 138],
+      "buildings": ["factories"]
+    },
+    {
+      "path": "assets/rendered/fleet.png",
+      "from": "engine/prism/art",
+      "shows": "Service vehicles, trucks and buses",
+      "slot": [174, 126]
+    },
+    {
+      "path": "assets/rendered/fleetdyes.png",
+      "from": "engine/prism/art",
+      "shows": "Where paint and lights are: service vehicles, trucks and buses",
+      "slot": [87, 63]
+    },
+    {
+      "path": "assets/rendered/flora.png",
+      "from": "engine/prism/art",
+      "shows": "Trees and bushes",
+      "slot": [144, 192]
+    },
+    {
+      "path": "assets/rendered/floradyes.png",
+      "from": "engine/prism/art",
+      "shows": "Where paint and lights are: trees and bushes",
+      "slot": [72, 96]
+    },
+    {
+      "path": "assets/rendered/ground.png",
+      "from": "engine/prism/art",
+      "shows": "Grass and bare ground",
+      "slot": [198, 102]
+    },
+    {
+      "path": "assets/rendered/homes.png",
+      "from": "engine/prism/art",
+      "shows": "Houses of up to two stories",
+      "slot": [192, 192],
+      "buildings": ["homes"]
+    },
+    {
+      "path": "assets/rendered/homesdyes.png",
+      "from": "engine/prism/art",
+      "shows": "Where paint and lights are: houses of up to two stories",
+      "slot": [96, 96],
+      "buildings": ["homes"]
+    },
+    {
+      "path": "assets/rendered/landmarks.png",
+      "from": "engine/prism/art",
+      "shows": "The stadium, the college, libraries, and wind and solar parks",
+      "slot": [192, 228],
+      "buildings": ["landmarks"]
+    },
+    {
+      "path": "assets/rendered/landmarksdyes.png",
+      "from": "engine/prism/art",
+      "shows": "Where paint and lights are: the stadium, the college, libraries, and wind and solar parks",
+      "slot": [96, 114],
+      "buildings": ["landmarks"]
+    },
+    {
+      "path": "assets/rendered/lots.png",
+      "from": "engine/prism/art",
+      "shows": "Gardens and yards of small buildings",
+      "slot": [198, 102]
+    },
+    {
+      "path": "assets/rendered/midrise.png",
+      "from": "engine/prism/art",
+      "shows": "Blocks of flats, and flats above shops",
+      "slot": [192, 228],
+      "buildings": ["flats"]
+    },
+    {
+      "path": "assets/rendered/midrisedyes.png",
+      "from": "engine/prism/art",
+      "shows": "Where paint and lights are: blocks of flats, and flats above shops",
+      "slot": [96, 114],
+      "buildings": ["flats"]
+    },
+    {
+      "path": "assets/rendered/morefactories.png",
+      "from": "engine/prism/art",
+      "shows": "More factories",
+      "slot": [192, 276],
+      "buildings": ["factories"]
+    },
+    {
+      "path": "assets/rendered/morefactoriesdyes.png",
+      "from": "engine/prism/art",
+      "shows": "Where paint and lights are: more factories",
+      "slot": [96, 138],
+      "buildings": ["factories"]
+    },
+    {
+      "path": "assets/rendered/morehomes.png",
+      "from": "engine/prism/art",
+      "shows": "More houses",
+      "slot": [192, 192],
+      "buildings": ["homes"]
+    },
+    {
+      "path": "assets/rendered/morehomesdyes.png",
+      "from": "engine/prism/art",
+      "shows": "Where paint and lights are: more houses",
+      "slot": [96, 96],
+      "buildings": ["homes"]
+    },
+    {
+      "path": "assets/rendered/morelots.png",
+      "from": "engine/prism/art",
+      "shows": "More gardens and yards",
+      "slot": [198, 102]
+    },
+    {
+      "path": "assets/rendered/moremidrise.png",
+      "from": "engine/prism/art",
+      "shows": "More blocks of flats",
+      "slot": [192, 228],
+      "buildings": ["flats"]
+    },
+    {
+      "path": "assets/rendered/moremidrisedyes.png",
+      "from": "engine/prism/art",
+      "shows": "Where paint and lights are: more blocks of flats",
+      "slot": [96, 114],
+      "buildings": ["flats"]
+    },
+    {
+      "path": "assets/rendered/moreoffices.png",
+      "from": "engine/prism/art",
+      "shows": "More offices",
+      "slot": [192, 336],
+      "buildings": ["offices"]
+    },
+    {
+      "path": "assets/rendered/moreofficesdyes.png",
+      "from": "engine/prism/art",
+      "shows": "Where paint and lights are: more offices",
+      "slot": [96, 168],
+      "buildings": ["offices"]
+    },
+    {
+      "path": "assets/rendered/moreshades.png",
+      "from": "engine/prism/art",
+      "shows": "More shadows of large buildings",
+      "slot": [222, 84]
+    },
+    {
+      "path": "assets/rendered/moreshops.png",
+      "from": "engine/prism/art",
+      "shows": "More small shops",
+      "slot": [192, 192],
+      "buildings": ["shops"]
+    },
+    {
+      "path": "assets/rendered/moreshopsdyes.png",
+      "from": "engine/prism/art",
+      "shows": "Where paint and lights are: more small shops",
+      "slot": [96, 96],
+      "buildings": ["shops"]
+    },
+    {
+      "path": "assets/rendered/moretowers.png",
+      "from": "engine/prism/art",
+      "shows": "More high blocks of flats",
+      "slot": [192, 336],
+      "buildings": ["flats"]
+    },
+    {
+      "path": "assets/rendered/moretowersdyes.png",
+      "from": "engine/prism/art",
+      "shows": "Where paint and lights are: more high blocks of flats",
+      "slot": [96, 168],
+      "buildings": ["flats"]
+    },
+    {
+      "path": "assets/rendered/moreworkshops.png",
+      "from": "engine/prism/art",
+      "shows": "More workshops",
+      "slot": [192, 228],
+      "buildings": ["workshops"]
+    },
+    {
+      "path": "assets/rendered/moreworkshopsdyes.png",
+      "from": "engine/prism/art",
+      "shows": "Where paint and lights are: more workshops",
+      "slot": [96, 114],
+      "buildings": ["workshops"]
+    },
+    {
+      "path": "assets/rendered/nature.png",
+      "from": "engine/prism/art",
+      "shows": "Water, beaches and rock",
+      "slot": [198, 102]
+    },
+    {
+      "path": "assets/rendered/offices.png",
+      "from": "engine/prism/art",
+      "shows": "Offices",
+      "slot": [192, 336],
+      "buildings": ["offices"]
+    },
+    {
+      "path": "assets/rendered/officesdyes.png",
+      "from": "engine/prism/art",
+      "shows": "Where paint and lights are: offices",
+      "slot": [96, 168],
+      "buildings": ["offices"]
+    },
+    {
+      "path": "assets/rendered/people.png",
+      "from": "engine/prism/art",
+      "shows": "People who walk, cycle and work",
+      "slot": [54, 54]
+    },
+    {
+      "path": "assets/rendered/peopledyes.png",
+      "from": "engine/prism/art",
+      "shows": "Where paint and lights are: people who walk, cycle and work",
+      "slot": [54, 54]
+    },
+    {
+      "path": "assets/rendered/public.png",
+      "from": "engine/prism/art",
+      "shows": "Schools, clinics, stations and plants of the city",
+      "slot": [192, 228],
+      "buildings": ["public services"]
+    },
+    {
+      "path": "assets/rendered/publicdyes.png",
+      "from": "engine/prism/art",
+      "shows": "Where paint and lights are: schools, clinics, stations and plants of the city",
+      "slot": [96, 114],
+      "buildings": ["public services"]
+    },
+    {
+      "path": "assets/rendered/shades.png",
+      "from": "engine/prism/art",
+      "shows": "Shadows of large buildings",
+      "slot": [222, 84]
+    },
+    {
+      "path": "assets/rendered/shadows.png",
+      "from": "engine/prism/art",
+      "shows": "Shadows of trees and small buildings",
+      "slot": [144, 72]
+    },
+    {
+      "path": "assets/rendered/shops.png",
+      "from": "engine/prism/art",
+      "shows": "Small shops and houses with shops",
+      "slot": [192, 192],
+      "buildings": ["shops"]
+    },
+    {
+      "path": "assets/rendered/shopsdyes.png",
+      "from": "engine/prism/art",
+      "shows": "Where paint and lights are: small shops and houses with shops",
+      "slot": [96, 96],
+      "buildings": ["shops"]
+    },
+    {
+      "path": "assets/rendered/sites.png",
+      "from": "engine/prism/art",
+      "shows": "Construction sites",
+      "slot": [192, 336],
+      "buildings": ["construction sites"]
+    },
+    {
+      "path": "assets/rendered/streets.png",
+      "from": "engine/prism/art",
+      "shows": "Streets, lanes and crossings",
+      "slot": [198, 102]
+    },
+    {
+      "path": "assets/rendered/towers.png",
+      "from": "engine/prism/art",
+      "shows": "High blocks of flats",
+      "slot": [192, 336],
+      "buildings": ["flats"]
+    },
+    {
+      "path": "assets/rendered/towersdyes.png",
+      "from": "engine/prism/art",
+      "shows": "Where paint and lights are: high blocks of flats",
+      "slot": [96, 168],
+      "buildings": ["flats"]
+    },
+    {
+      "path": "assets/rendered/traffic.png",
+      "from": "engine/prism/art",
+      "shows": "Private cars in the streets",
+      "slot": [102, 78]
+    },
+    {
+      "path": "assets/rendered/trafficdyes.png",
+      "from": "engine/prism/art",
+      "shows": "Where paint and lights are: private cars in the streets",
+      "slot": [102, 78]
+    },
+    {
+      "path": "assets/rendered/workshops.png",
+      "from": "engine/prism/art",
+      "shows": "Workshops and small warehouses",
+      "slot": [192, 228],
+      "buildings": ["workshops"]
+    },
+    {
+      "path": "assets/rendered/workshopsdyes.png",
+      "from": "engine/prism/art",
+      "shows": "Where paint and lights are: workshops and small warehouses",
+      "slot": [96, 114],
+      "buildings": ["workshops"]
+    },
+    {
+      "path": "assets/rendered/yards.png",
+      "from": "engine/prism/art",
+      "shows": "Yards of large buildings",
+      "slot": [198, 102]
+    },
+    {
+      "path": "assets/source/buildings.svg",
+      "from": "tools/isometric_art.py",
+      "shows": "Size of the sheet of buildings"
+    },
+    {
+      "path": "assets/source/civic.svg",
+      "from": "assets/source",
+      "shows": "Services and plants of the city"
+    },
+    {
+      "path": "assets/source/construction.svg",
+      "from": "tools/isometric_art.py",
+      "shows": "Size of the sheet of building sites"
+    },
+    {
+      "path": "assets/source/roads.svg",
+      "from": "tools/isometric_art.py",
+      "shows": "Size of the sheet of roads"
+    },
+    {
+      "path": "assets/source/terrain.svg",
+      "from": "tools/isometric_art.py",
+      "shows": "Size of the sheet of ground"
+    },
+    {
+      "path": "assets/source/utilities.svg",
+      "from": "tools/isometric_art.py",
+      "shows": "Size of the sheet of pipes and wires"
+    },
+    {
+      "path": "assets/source/vegetation.svg",
+      "from": "tools/isometric_art.py",
+      "shows": "Size of the sheet of plants"
+    },
+    {
+      "path": "assets/source/vehicles.svg",
+      "from": "tools/isometric_art.py",
+      "shows": "Size of the sheet of vehicles"
+    }
+  ],
+  "code": [
+    {
+      "path": "engine/prism/domain/src/clipper",
+      "what": "Clipper2, which joins and cuts shapes on the map",
+      "by": "Angus Johnson and Jeremy Tribby",
+      "terms": "BSL-1.0"
+    }
+  ],
+  "libraries": [
+    {
+      "name": "anyhow",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "arrayvec",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "autocfg",
+      "terms": "Apache-2.0 OR MIT"
+    },
+    {
+      "name": "base64",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "bit-set",
+      "terms": "Apache-2.0 OR MIT"
+    },
+    {
+      "name": "bit-vec",
+      "terms": "Apache-2.0 OR MIT"
+    },
+    {
+      "name": "bitflags",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "bumpalo",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "bytemuck",
+      "terms": "Zlib OR Apache-2.0 OR MIT"
+    },
+    {
+      "name": "bytemuck_derive",
+      "terms": "Zlib OR Apache-2.0 OR MIT"
+    },
+    {
+      "name": "cfg-if",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "cfg_aliases",
+      "terms": "MIT"
+    },
+    {
+      "name": "codespan-reporting",
+      "terms": "Apache-2.0"
+    },
+    {
+      "name": "concurrent-queue",
+      "terms": "Apache-2.0 OR MIT"
+    },
+    {
+      "name": "crossbeam-deque",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "crossbeam-epoch",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "crossbeam-utils",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "crunchy",
+      "terms": "MIT"
+    },
+    {
+      "name": "document-features",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "either",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "equivalent",
+      "terms": "Apache-2.0 OR MIT"
+    },
+    {
+      "name": "fallible-iterator",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "foldhash",
+      "terms": "Zlib"
+    },
+    {
+      "name": "futures-core",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "futures-task",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "futures-util",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "gimli",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "glam",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "half",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "hashbrown",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "heck",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "id-arena",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "indexmap",
+      "terms": "Apache-2.0 OR MIT"
+    },
+    {
+      "name": "itoa",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "js-sys",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "leb128",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "leb128fmt",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "libc",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "libloading",
+      "terms": "ISC"
+    },
+    {
+      "name": "libm",
+      "terms": "MIT"
+    },
+    {
+      "name": "litrs",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "lock_api",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "log",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "macro_rules_attribute",
+      "terms": "Apache-2.0 OR MIT OR Zlib"
+    },
+    {
+      "name": "macro_rules_attribute-proc_macro",
+      "terms": "Apache-2.0 OR MIT OR Zlib"
+    },
+    {
+      "name": "memchr",
+      "terms": "Unlicense OR MIT"
+    },
+    {
+      "name": "naga",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "naga-types",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "num-traits",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "once_cell",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "parking_lot",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "parking_lot_core",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "pastey",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "pin-project-lite",
+      "terms": "Apache-2.0 OR MIT"
+    },
+    {
+      "name": "portable-atomic",
+      "terms": "Apache-2.0 OR MIT"
+    },
+    {
+      "name": "portable-atomic-util",
+      "terms": "Apache-2.0 OR MIT"
+    },
+    {
+      "name": "proc-macro2",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "profiling",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "quote",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "raw-window-handle",
+      "terms": "MIT OR Apache-2.0 OR Zlib"
+    },
+    {
+      "name": "rayon",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "rayon-core",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "redox_syscall",
+      "terms": "MIT"
+    },
+    {
+      "name": "renderdoc-sys",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "rustc-demangle",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "rustc-hash",
+      "terms": "Apache-2.0 OR MIT"
+    },
+    {
+      "name": "rustversion",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "scopeguard",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "semver",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "serde",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "serde_core",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "serde_derive",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "serde_json",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "slab",
+      "terms": "MIT"
+    },
+    {
+      "name": "smallvec",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "stable_deref_trait",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "static_assertions",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "syn",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "termcolor",
+      "terms": "Unlicense OR MIT"
+    },
+    {
+      "name": "thiserror",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "thiserror-impl",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "tokio",
+      "terms": "MIT"
+    },
+    {
+      "name": "unicode-ident",
+      "terms": "(MIT OR Apache-2.0) AND Unicode-3.0"
+    },
+    {
+      "name": "unicode-width",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "walrus",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "walrus-macro",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "wasm-bindgen",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "wasm-bindgen-cli-support",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "wasm-bindgen-futures",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "wasm-bindgen-macro",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "wasm-bindgen-macro-support",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "wasm-bindgen-shared",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "wasm-encoder",
+      "terms": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+    },
+    {
+      "name": "wasmparser",
+      "terms": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+    },
+    {
+      "name": "web-sys",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "wgpu",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "wgpu-core",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "wgpu-core-deps-linux-android-bsd",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "wgpu-core-deps-windows",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "wgpu-hal",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "wgpu-naga-bridge",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "wgpu-sync",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "wgpu-types",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "winapi-util",
+      "terms": "Unlicense OR MIT"
+    },
+    {
+      "name": "windows-link",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "windows-sys",
+      "terms": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "zerocopy",
+      "terms": "BSD-2-Clause OR Apache-2.0 OR MIT"
+    },
+    {
+      "name": "zerocopy-derive",
+      "terms": "BSD-2-Clause OR Apache-2.0 OR MIT"
+    },
+    {
+      "name": "zmij",
+      "terms": "MIT"
+    }
+  ]
+}

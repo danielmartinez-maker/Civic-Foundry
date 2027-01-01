@@ -3520,6 +3520,7 @@ def check_land_use() -> None:
             page.get_by_test_id(name).select_option(value)
             expect(message).to_contain_text(said)
         expect(page.get_by_test_id("fields-status")).to_contain_text("The soil gives 100%")
+        expect(page.get_by_test_id("credits")).to_contain_text("Angus Johnson")
         expect(page.get_by_test_id("woods-status")).to_contain_text("forest")
         game.step(200)
         after = game.save()
