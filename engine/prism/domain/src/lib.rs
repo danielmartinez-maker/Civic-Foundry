@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod advertising;
+pub mod air;
 pub mod appeals;
 pub mod areas;
 pub mod attendance;
@@ -77,6 +78,7 @@ pub mod research;
 pub mod reserve_fund;
 pub mod reversals;
 pub mod school_runs;
+pub mod sectors;
 pub mod sewage_charges;
 pub mod shelters;
 pub mod soil;

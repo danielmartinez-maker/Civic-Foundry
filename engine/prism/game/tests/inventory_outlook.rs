@@ -28,6 +28,8 @@ fn firm_inspector_separates_target_dispatched_and_unassigned_cargo() {
         .expect("Living City ships inputs to a firm");
     let mut save = city.saved();
     let economy = &mut save.city.economy_domain;
+    // The books of sectors know nothing of the goods that are put here by hand.
+    economy.sectors = None;
     let live: f64 = economy
         .freight_vehicles
         .vehicles
@@ -108,6 +110,7 @@ fn firm_inspector_separates_target_dispatched_and_unassigned_cargo() {
         .unwrap()
         .record;
     record.on_hand = record.target_stock + 10.0;
+    boundary.city.economy_domain.sectors = None;
     let over_target = City::load(&serde_json::to_vec(&boundary).unwrap()).unwrap();
     let surplus = inspect::cell(&over_target, cell).text();
     assert!(

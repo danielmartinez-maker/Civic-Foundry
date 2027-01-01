@@ -16,6 +16,8 @@ Inspect an occupied private building to review its property assessment. Worn bui
 
 In **Budget → Sewage charges**, choose **Reclaim for plant tanks** to store part of the treated wastewater for the next delivery. Inspect a water plant to see how much it recovered. See [Water reuse](docs/UTL05_WATER_REUSE.md).
 
+Use **Budget → Road construction budget** to set a monthly cash-spending limit for new roads and bridges. See [Road construction budget](docs/GOV01_ROAD_APPROPRIATION.md).
+
 Before opening an older city, go to **Menu → Saved cities → Back up stored quicksave** to keep the original file. See [Saves as files](docs/GAM01_SAVE_FILES.md).
 
 ### Settle Mountain Valley
@@ -205,6 +207,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Education: **high schools** — children from 14 to 17 need a seat of their own, and finish school more often with one nearby. See [High schools](docs/CIV06_HIGH_SCHOOLS.md).
 - Services: **cemeteries and crematoriums** — hearses fetch those who died. Who waits too long makes the people of that building ill. See [Cemeteries and hearses](docs/CIV06_FUNERALS.md).
 - Economy: **prices and wages that move** — what is scarce gets dearer, wages rise where workers lack, and every cent that households pay is a cent that someone gets. See [Prices, wages and the money of households](docs/ECO08_PRICES.md).
+- Economy: **sectors and equipment** — firms wear out their machines and need cash for new ones, and the Economy panel says for each line of business what it has, what came and went, and what holds it back. See [Sectors](docs/ECO08_SECTORS.md).
 - Economy: **offices and shared customers** — offices need people with good schooling, shops share the customers there are, and demand follows the jobs that are missing. See [Offices, customers and jobs that are missing](docs/ECO08_OFFICES.md).
 - Zones: **homes above shops** — a mixed-use zone for buildings where people live above a shop or an office. See [Homes above shops](docs/ECO08_MIXED_USE.md).
 - Zones: **policy areas** — draw areas with taxes, budgets for services, building sizes and traffic rules of their own, or watch their traffic closely in a large city. See [Policy areas](docs/GAM02_POLICY_AREAS.md).

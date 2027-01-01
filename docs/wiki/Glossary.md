@@ -352,7 +352,7 @@
 
 **Flood barriers** — barriers that crews put up in floods for money. They hold back a meter of water.
 
-**Dirty air** — what factories, gas stations, traffic and waste put into the air, as a number from 0 to 100. From 40 on the air is bad.
+**Dirty air** — what factories, gas stations, traffic and waste put into the air, as a number from 0 to 100. From 40 on the air is bad. It stays until it falls, rain washes it out, trees take it or the wind carries it off the map.
 
 **Earthquake** — shaking of the ground that nobody knows of before. It damages buildings, the more the softer the ground is.
 

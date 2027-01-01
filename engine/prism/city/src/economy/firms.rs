@@ -451,9 +451,9 @@ pub fn opening_score(climate: &Climate, opportunity: f64) -> f64 {
 /// The sector whose jobs the people without work fit best, and how good the chance is.
 /// `idle` counts those people by skill. `cluster` says how good the cluster of a sector is
 /// there, from 0 to 1, which counts, too.
-pub fn opportunity<'a>(
+pub fn opportunity(
     firm: &Firm,
-    firms: impl Iterator<Item = &'a Firm>,
+    open: &OpenJobs,
     idle: &[u64; SKILLS],
     population: f64,
     cluster: impl Fn(Sector) -> f64,
@@ -467,7 +467,7 @@ pub fn opportunity<'a>(
         }
     }
     let (sector, fit, _) = best;
-    let gap = market_gap(firm.kind, firms, population);
+    let gap = market_gap(firm.kind, open, population);
     let chance = clamp01(MARKET_GAP_WEIGHT * gap + LABOR_FIT_WEIGHT * f64::max(0.0, fit));
     (sector.expect("a fit is never negative"), chance)
 }
@@ -483,51 +483,64 @@ fn labor_fit(profile: &Profile, jobs: u32, idle: &[u64; SKILLS]) -> f64 {
     fits.fold(0.0, |sum, fit| sum + fit)
 }
 
+/// What the open firms of a city offer together.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OpenJobs {
+    retail: u32,
+    office: u32,
+    manufacturing: u32,
+    retailers: usize,
+    wholesalers: u32,
+}
+
+impl OpenJobs {
+    pub fn of<'a>(firms: impl Iterator<Item = &'a Firm>) -> Self {
+        let mut sums = Self::default();
+        for firm in firms {
+            sums.add(firm);
+        }
+        sums
+    }
+
+    /// Counts a firm if it is open.
+    pub fn add(&mut self, firm: &Firm) {
+        if !firm.is_open() {
+            return;
+        }
+        match firm.kind {
+            FirmKind::RetailLocal => {
+                self.retail += firm.job_capacity;
+                self.retailers += 1;
+            }
+            FirmKind::Office => self.office += firm.job_capacity,
+            FirmKind::WholesaleLogistics => self.wholesalers += 1,
+            FirmKind::LightManufacturing | FirmKind::AssemblyManufacturing => {
+                self.manufacturing += firm.job_capacity;
+            }
+        }
+    }
+}
+
 /// Demand that nobody serves yet, from 0 to 1.
-fn market_gap<'a>(kind: FirmKind, firms: impl Iterator<Item = &'a Firm>, population: f64) -> f64 {
-    let open = firms.filter(|firm| firm.is_open());
-    let jobs = |open: &mut dyn Iterator<Item = &'a Firm>| {
-        f64::from(open.map(|firm| firm.job_capacity).sum::<u32>())
+fn market_gap(kind: FirmKind, open: &OpenJobs, population: f64) -> f64 {
+    let gap = |jobs: u32, demand: f64, unknown: f64| {
+        if demand <= 0.0 {
+            unknown
+        } else {
+            clamp01(1.0 - f64::from(jobs) / demand)
+        }
     };
     match kind {
-        FirmKind::RetailLocal => {
-            let demand = population * RETAIL_JOBS_PER_RESIDENT;
-            let jobs = jobs(&mut open.filter(|firm| firm.kind == kind));
-            if demand <= 0.0 {
-                0.0
-            } else {
-                clamp01(1.0 - jobs / demand)
-            }
-        }
-        FirmKind::Office => {
-            let demand = population * OFFICE_JOBS_PER_RESIDENT;
-            let jobs = jobs(&mut open.filter(|firm| firm.kind == kind));
-            if demand <= 0.0 {
-                0.0
-            } else {
-                clamp01(1.0 - jobs / demand)
-            }
-        }
+        FirmKind::RetailLocal => gap(open.retail, population * RETAIL_JOBS_PER_RESIDENT, 0.0),
+        FirmKind::Office => gap(open.office, population * OFFICE_JOBS_PER_RESIDENT, 0.0),
+        FirmKind::WholesaleLogistics if open.retailers == 0 => UNKNOWN_GAP,
         FirmKind::WholesaleLogistics => {
-            let (mut retailers, mut wholesalers) = (0_usize, 0_u32);
-            for firm in open {
-                retailers += usize::from(firm.kind == FirmKind::RetailLocal);
-                wholesalers += u32::from(firm.kind == kind);
-            }
-            if retailers == 0 {
-                return UNKNOWN_GAP;
-            }
-            let needed = retailers.div_ceil(RETAILERS_PER_WHOLESALER);
-            clamp01(1.0 - f64::from(wholesalers) / needed as f64)
+            let needed = open.retailers.div_ceil(RETAILERS_PER_WHOLESALER);
+            clamp01(1.0 - f64::from(open.wholesalers) / needed as f64)
         }
         FirmKind::LightManufacturing | FirmKind::AssemblyManufacturing => {
             let capacity = population * 0.5 * INDUSTRIAL_JOBS_PER_WORKER;
-            let jobs = jobs(&mut open.filter(|firm| is_manufacturer(firm.kind)));
-            if capacity <= 0.0 {
-                UNKNOWN_GAP
-            } else {
-                clamp01(1.0 - jobs / capacity)
-            }
+            gap(open.manufacturing, capacity, UNKNOWN_GAP)
         }
     }
 }
@@ -627,8 +640,9 @@ mod tests {
     #[test]
     fn a_shop_has_no_chance_where_nobody_lives() {
         let firm = shop(FirmStatus::Forming);
-        let chance =
-            |population, idle| opportunity(&firm, [].into_iter(), &idle, population, |_| 0.0).1;
+        let chance = |population, idle| {
+            opportunity(&firm, &OpenJobs::default(), &idle, population, |_| 0.0).1
+        };
         assert_eq!(chance(0.0, [0; 3]), 0.0);
         assert_eq!(chance(1000.0, [20, 20, 20]), 1.0);
     }
@@ -638,7 +652,14 @@ mod tests {
         let founder = Firm::forming(FirmNumber::new(1), 0, FirmKind::LightManufacturing, 0);
         let choose = |near: Option<Sector>| {
             let cluster = |sector| if Some(sector) == near { 1.0 } else { 0.0 };
-            opportunity(&founder, [].into_iter(), &[90, 90, 90], 1000.0, cluster).0
+            opportunity(
+                &founder,
+                &OpenJobs::default(),
+                &[90, 90, 90],
+                1000.0,
+                cluster,
+            )
+            .0
         };
         for profile in Profile::open_to(founder.kind) {
             assert_eq!(choose(Some(profile.sector)), profile.sector);
@@ -688,7 +709,7 @@ mod tests {
             open(FirmKind::RetailLocal),
             open(FirmKind::LightManufacturing),
         ];
-        let gap = |kind, population| market_gap(kind, firms.iter(), population);
+        let gap = |kind, population| market_gap(kind, &OpenJobs::of(firms.iter()), population);
         // Shops have 0.06 jobs for each resident, and factories 0.25.
         near(gap(FirmKind::RetailLocal, 200.0), 1.0 - 8.0 / 12.0);
         near(
@@ -697,7 +718,7 @@ mod tests {
         );
         near(gap(FirmKind::WholesaleLogistics, 100.0), 1.0);
         near(
-            market_gap(FirmKind::WholesaleLogistics, [].iter(), 100.0),
+            market_gap(FirmKind::WholesaleLogistics, &OpenJobs::default(), 100.0),
             0.3,
         );
         near(gap(FirmKind::AssemblyManufacturing, 0.0), 0.3);
@@ -706,8 +727,9 @@ mod tests {
     #[test]
     fn the_market_and_the_workforce_count_equally_for_a_founder() {
         let firm = shop(FirmStatus::Forming);
-        let chance =
-            |population, idle| opportunity(&firm, [].into_iter(), &idle, population, |_| 0.0).1;
+        let chance = |population, idle| {
+            opportunity(&firm, &OpenJobs::default(), &idle, population, |_| 0.0).1
+        };
         assert!((chance(0.0, [20; 3]) - 0.5).abs() < 1e-9);
         assert!((chance(1000.0, [0; 3]) - 0.5).abs() < 1e-9);
     }

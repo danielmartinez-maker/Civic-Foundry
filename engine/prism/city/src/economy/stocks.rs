@@ -1,8 +1,11 @@
 //! Goods that firms hold, use and make.
 
 use prism_domain::economy::{Commodity, FirmKind, Stock};
+use prism_domain::math::pow;
+use prism_domain::sectors::Limit;
 use prism_world::js_math::clamp01;
 
+use crate::economy::accounts::full_equipment;
 use crate::economy::firms::{Firm, Trade};
 
 /// The goods of every city. Mods can add others.
@@ -19,6 +22,8 @@ pub type ByGood = [f64; GOODS];
 
 /// Enough for wages, rent and taxes, also in shops that lack some workers.
 const SHOP_MARKUP: f64 = 1.75;
+/// How much work depends on equipment: with half of it, firms do 81% of the work.
+const EQUIPMENT: f64 = 0.3;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Good {
@@ -132,7 +137,7 @@ impl Stocks {
 }
 
 /// What a firm did in a cycle.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Output {
     /// Units that were made or sold.
     pub units: f64,
@@ -140,6 +145,8 @@ pub struct Output {
     pub missed: f64,
     /// What customers pay for work, not for goods.
     pub fees: f64,
+    /// Which shares of the work it could do were not done, and why.
+    pub limits: [(Limit, f64); 4],
 }
 
 /// What a cycle of work depends on, besides the firm.
@@ -175,11 +182,13 @@ impl Firm {
         }
     }
 
-    pub fn spoil(&mut self) {
+    /// Lets goods go bad. Returns how many units.
+    pub fn spoil(&mut self) -> f64 {
         let lost = self.spoilage();
         if let Some(stock) = &mut self.stocks.0[Commodity::ConsumerGoods as usize] {
             stock.on_hand -= lost;
         }
+        lost
     }
 
     /// What it makes or sells in a cycle if nothing is missing.
@@ -187,6 +196,20 @@ impl Firm {
         let trade = self.trade();
         let size = f64::from(self.job_capacity) / f64::from(trade.jobs);
         trade.produces.unwrap_or(trade.consumes).units * (self.productivity * size)
+    }
+
+    /// How much of its work a firm can do with the equipment it has, from 0 to 1. What is worn out
+    /// can be made up for in part.
+    pub fn equipped(&self) -> f64 {
+        let Some(account) = &self.account else {
+            return 1.0;
+        };
+        let full = full_equipment(self.job_capacity, self.profile());
+        if account.equipment >= full {
+            1.0
+        } else {
+            pow(account.equipment as f64 / full as f64, EQUIPMENT)
+        }
     }
 
     /// Makes or sells goods for a cycle.
@@ -197,29 +220,51 @@ impl Firm {
             0 => 0.0,
             jobs => clamp01(f64::from(self.filled_jobs) / f64::from(jobs) * conditions.know_how),
         };
-        let viability = f64::min(
-            f64::min(
-                staffing * conditions.attendance,
-                clamp01(conditions.utility_ratio),
-            ),
-            clamp01(conditions.service_ratio),
-        );
+        let equipment = self.equipped();
+        let (viability, [first, second]) = viability(staffing, conditions);
+        let worn = (Limit::Equipment, 1.0 - equipment);
+        let limits = [first, second].map(|(limit, share)| (limit, equipment * share));
+        let possible = equipment * viability;
         let size = f64::from(self.job_capacity) / f64::from(trade.jobs);
-        let cycles = self.productivity * size * conditions.cluster;
+        let cycles = self.productivity * size * conditions.cluster * equipment;
         let input = trade.consumes;
         let Some(output) = trade.produces else {
-            let wanted = input.units * cycles * viability * f64::max(0.0, conditions.local_demand);
+            let demand = f64::max(0.0, conditions.local_demand);
+            let wanted = input.units * cycles * viability * demand;
             let stock = self.stocks.at(input.commodity);
             let sold = f64::min(stock.on_hand, wanted);
             stock.on_hand -= sold;
+            let missed = f64::max(0.0, wanted - sold);
+            let served = f64::min(1.0, demand);
+            // Nothing can be missing where nobody wants anything.
+            let short = if wanted > 0.0 { missed / wanted } else { 0.0 };
             return Output {
                 units: sold,
-                missed: f64::max(0.0, wanted - sold),
-                fees: trade.fees * f64::from(self.job_capacity) * viability * conditions.cluster,
+                missed,
+                fees: trade.fees
+                    * f64::from(self.job_capacity)
+                    * viability
+                    * conditions.cluster
+                    * equipment,
+                limits: [
+                    worn,
+                    limits[0],
+                    limits[1],
+                    if short * served > 1.0 - served {
+                        (Limit::Goods, possible * (1.0 - served * (1.0 - short)))
+                    } else {
+                        (Limit::Buyers, possible * (1.0 - served * (1.0 - short)))
+                    },
+                ],
             };
         };
-        if viability <= 0.0 {
-            return Output::default();
+        if possible <= 0.0 {
+            return Output {
+                units: 0.0,
+                missed: 0.0,
+                fees: 0.0,
+                limits: [worn, limits[0], limits[1], (Limit::Goods, 0.0)],
+            };
         }
 
         let wanted = cycles * viability;
@@ -231,6 +276,7 @@ impl Firm {
         let store = self.stocks.get(output.commodity);
         let room = f64::max(0.0, store.storage_capacity - store.on_hand) / output.units;
         let cycles = f64::min(supplied, room);
+        let idle = possible * (1.0 - cycles / wanted);
 
         let stock = self.stocks.at(input.commodity);
         stock.on_hand -= f64::min(stock.on_hand, f64::max(0.0, cycles * input.units));
@@ -242,8 +288,39 @@ impl Firm {
             units: made,
             missed: f64::max(0.0, wanted - supplied) * output.units,
             fees: 0.0,
+            limits: [
+                worn,
+                limits[0],
+                limits[1],
+                if room < supplied {
+                    (Limit::Room, idle)
+                } else {
+                    (Limit::Goods, idle)
+                },
+            ],
         }
     }
+}
+
+/// How much of its work a firm with all its equipment could do, and what keeps it from the rest.
+/// Only the scarcest counts.
+fn viability(staffing: f64, conditions: &Conditions) -> (f64, [(Limit, f64); 2]) {
+    let present = staffing * conditions.attendance;
+    let utilities = clamp01(conditions.utility_ratio);
+    let services = clamp01(conditions.service_ratio);
+    let viability = f64::min(f64::min(present, utilities), services);
+    let nothing = (Limit::Illness, 0.0);
+    let limits = if present <= viability {
+        [
+            (Limit::Workers, 1.0 - staffing),
+            (Limit::Illness, staffing - present),
+        ]
+    } else if utilities <= viability {
+        [(Limit::Utilities, 1.0 - viability), nothing]
+    } else {
+        [(Limit::Services, 1.0 - viability), nothing]
+    };
+    (viability, limits)
 }
 
 #[cfg(test)]
@@ -314,23 +391,13 @@ mod tests {
     fn goods_change_but_do_not_appear() {
         let mut firm = firm(FirmKind::WholesaleLogistics);
         firm.stocks.prepare(firm.trade());
-        assert_eq!(
-            firm.work(&GOOD),
-            Output {
-                units: 0.0,
-                missed: 2.0,
-                fees: 0.0,
-            }
-        );
+        let done = firm.work(&GOOD);
+        assert_eq!((done.units, done.missed, done.fees), (0.0, 2.0, 0.0));
+        assert!(done.limits.contains(&(Limit::Goods, 1.0)));
         firm.stocks.put(Commodity::ManufacturedGoods, 1.5);
-        assert_eq!(
-            firm.work(&GOOD),
-            Output {
-                units: 1.5,
-                missed: 0.5,
-                fees: 0.0,
-            }
-        );
+        let done = firm.work(&GOOD);
+        assert_eq!((done.units, done.missed, done.fees), (1.5, 0.5, 0.0));
+        assert!(done.limits.contains(&(Limit::Goods, 0.25)));
         assert_eq!(firm.stocks.get(Commodity::ManufacturedGoods).on_hand, 0.0);
         assert_eq!(firm.stocks.get(Commodity::ConsumerGoods).on_hand, 1.5);
     }

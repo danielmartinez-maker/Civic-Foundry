@@ -9,6 +9,7 @@ use prism_domain::buildings::{BuildingStatus, LotBuildingStatus};
 
 use crate::city::City;
 use crate::economy::Economy;
+use crate::economy::sector_books::adds_up;
 use crate::household_books::Party;
 use crate::people::{Ages, Job};
 use crate::transit::passengers::weight;
@@ -37,7 +38,9 @@ pub const HOMES: &str = "people live in homes that stand";
 pub const ROOM: &str = "homes have no more people than room";
 pub const HOUSEHOLD_MONEY: &str = "money of households has two sides";
 pub const FIRM_MONEY: &str = "money of firms has two sides";
+pub const SECTORS: &str = "what sectors have is what came without what went";
 pub const TREASURY: &str = "the cash book of the city adds up";
+pub const ROAD_APPROPRIATION: &str = "road construction does not exceed its budget";
 pub const GOODS: &str = "goods only appear and vanish at work";
 pub const SHIPMENTS: &str = "each truck carries what was ordered";
 pub const JOBS: &str = "firms have no more workers than jobs";
@@ -100,6 +103,14 @@ pub fn violations(city: &City) -> Vec<Violation> {
     room(city, &mut must);
     workers(city, &mut must);
     money(city, &mut must);
+    if let Some(cap) = city.treasury.saved_road_appropriation() {
+        must(ROAD_APPROPRIATION, cap.is_valid_at(city.tick), &|| {
+            format!(
+                "{} cents paid from a {} cent allowance in period {} at tick {}",
+                cap.spent_cents, cap.limit_cents, cap.period, city.tick
+            )
+        });
+    }
     firms(city, &mut must);
     riders(city, &mut must);
     let impossible = city.impossible_feature();
@@ -239,6 +250,9 @@ fn money(city: &City, must: Must) {
 
 fn firms(city: &City, must: Must) {
     let economy = city.economy();
+    for (sector, book) in economy.open_books() {
+        must(SECTORS, adds_up(&book), &|| format!("{sector:?}: {book:?}"));
+    }
     must(SHIPMENTS, economy.are_shipments_right(), &|| {
         "a truck and its order do not fit".to_owned()
     });
@@ -299,11 +313,12 @@ mod tests {
         assert_eq!(named(checker.check(&city)), Vec::<&str>::new());
         city.step().unwrap();
         city.economy_mut().plant_goods(5.0);
-        assert_eq!(named(checker.check(&city)), [GOODS]);
+        assert_eq!(named(checker.check(&city)), [SECTORS, GOODS]);
+        // They stay too many for the books of their sector.
         city.step().unwrap();
-        assert_eq!(named(checker.check(&city)), Vec::<&str>::new());
+        assert_eq!(named(checker.check(&city)), [SECTORS]);
         city.households_mut().plant_savings(1);
-        assert_eq!(named(checker.check(&city)), [HOUSEHOLD_MONEY]);
+        assert_eq!(named(checker.check(&city)), [HOUSEHOLD_MONEY, SECTORS]);
     }
 
     #[test]
