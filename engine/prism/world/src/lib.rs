@@ -4,6 +4,7 @@
 //! changes the maps that players know.
 
 pub mod climate;
+pub mod detention;
 pub mod drainage;
 pub mod earthworks;
 pub mod flood;

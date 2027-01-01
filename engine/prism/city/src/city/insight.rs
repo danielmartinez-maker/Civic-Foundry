@@ -23,7 +23,7 @@ use crate::homes::Address;
 use crate::lots::{CELL_METERS, lot_cell, lot_id, parse_cell};
 use crate::network::{BICYCLE, TurnKind};
 use crate::noise::{Cover, Field, HEARD, loudness};
-use crate::property::construction::FinancedProject;
+use crate::property::construction::{FinancedProject, crew_demand};
 use crate::property::home_market::Asking;
 use crate::property::land::LandMarket;
 use crate::property::mortgages::{HomeLoans, LoanOffer, LoanOffers, LoanRefusal};
@@ -574,6 +574,12 @@ impl City {
         self.auction.opportunities[bid.opportunity]
             .project
             .definition
+    }
+
+    /// Crew count finance would assess for this bid's actual opportunity.
+    pub fn bid_crew_demand(&self, bid: &Bid) -> Option<i64> {
+        let project = &self.auction.opportunities.get(bid.opportunity)?.project;
+        Some(crew_demand(project))
     }
 }
 
