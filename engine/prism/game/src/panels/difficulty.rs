@@ -74,8 +74,10 @@ mod tests {
         for difficulty in Difficulty::ALL {
             assert_eq!(of_id(id(difficulty)), Some(difficulty));
             let option = format!(r#"<option value="{}""#, id(difficulty));
-            // In the menu, and for maps of the player's own.
-            assert_eq!(page.matches(&option).count(), 2, "{option}");
+            // In the menu, for maps of the player's own, and for later.
+            let is_for_later = [Difficulty::Easy, Difficulty::Hard].contains(&difficulty);
+            let lists = if is_for_later { 3 } else { 2 };
+            assert_eq!(page.matches(&option).count(), lists, "{option}");
             let mut city = City::starter().ok().unwrap();
             city.begin(difficulty);
             assert!(status(&city).starts_with(title(difficulty)));
