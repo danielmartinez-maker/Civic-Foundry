@@ -576,6 +576,7 @@ impl App {
             Err(_) => Err(oversight::refused(&self.city).to_owned()),
         });
         self.edited();
+        self.show_mood();
         self.show_books();
     }
 
