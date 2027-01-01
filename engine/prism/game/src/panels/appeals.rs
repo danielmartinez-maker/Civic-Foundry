@@ -1,6 +1,8 @@
 //! What firms ask of the mayor, and what each answer would change.
 
-use prism_city::appeals::{Answer, Appeal, PROMISE_TICKS, TICKS_PER_APPEAL, Wish};
+use prism_city::appeals::{
+    Answer, Appeal, CONTINUANCE_FEE, ContinuanceRefusal, PROMISE_TICKS, TICKS_PER_APPEAL, Wish,
+};
 use prism_city::city::City;
 use prism_city::petitions::Ending;
 
@@ -91,6 +93,29 @@ pub fn trust(city: &City) -> String {
 
 pub fn can_answer(city: &City) -> bool {
     city.appeals().open().is_some_and(|it| !it.is_promised)
+}
+
+pub fn continuance_refusal(why: ContinuanceRefusal) -> &'static str {
+    match why {
+        ContinuanceRefusal::NoUnanswered => "No unanswered firm appeal.",
+        ContinuanceRefusal::Expired => "The response deadline has passed.",
+        ContinuanceRefusal::AlreadyContinued => {
+            "Already continued. No further extension is allowed."
+        }
+        ContinuanceRefusal::InvalidDeadline => "The appeal has no verifiable filing deadline.",
+        ContinuanceRefusal::InsufficientFunds => "There is not enough city cash for the $250 fee.",
+    }
+}
+
+pub fn continuance_offer(offer: Result<Appeal, ContinuanceRefusal>) -> String {
+    match offer {
+        Ok(appeal) => format!(
+            "Pay {} for one written continuance. The new response deadline is tick {}.",
+            crate::numbers::dollars(CONTINUANCE_FEE, 2),
+            appeal.until
+        ),
+        Err(why) => continuance_refusal(why).to_owned(),
+    }
 }
 
 /// What the player reads after promising something.

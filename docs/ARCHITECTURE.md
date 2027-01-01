@@ -197,6 +197,7 @@ Whether the city is a good borrower is worked out in the Budget panel from the l
 | Elections, campaigns, opponents, referendums | `Elections` in `city/src/elections.rs` | [Elections](POL02_ELECTIONS.md), [opponents](POL02_OPPONENTS.md), [campaigns](POL03_CAMPAIGNS.md), [referendums](POL05_REFERENDUMS.md) |
 | Binding bond motion | Elections stores a single optional poll record in a defeated term; seats and result derive from actual election/poll counts. Loan approval remains in the ordinary bond offer. | [Council bond votes](POL03_COUNCIL_BOND_VOTES.md) |
 | Petitions of residents and of firms | `Petitions`, `Appeals` | [Residents](POL04_PETITIONS.md), [firms](POL04_FIRMS.md) |
+| Written firm appeal continuance | Appeals owns the existing due date; the City checks a quote, pays a single $250 administrative posting through the Treasury, then updates the pending appeal. | [Continuance](LAW06_APPEAL_CONTINUANCE.md) |
 | Protests | `Protests` in `city/src/protests.rs` | [Protests](POL05_PROTESTS.md) |
 | Promises, and rules that changed | `Promise`, `Reversals` | [Promises](POL08_PROMISES.md), [reversals](POL08_REVERSALS.md) |
 | Fraud, and newspapers | `Oversight`, `Press` | [Oversight](POL06_OVERSIGHT.md), [newspapers](MED01_NEWSPAPERS.md) |

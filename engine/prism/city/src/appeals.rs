@@ -12,6 +12,29 @@ use crate::petitions::NothingToAnswer;
 pub const TICKS_PER_APPEAL: u64 = 250;
 /// How long the mayor has to answer.
 const ANSWER_TICKS: u64 = 100;
+/// One written continuance buys a month of administrative time, not a new promise.
+pub const CONTINUANCE_TICKS: u64 = 50;
+pub const CONTINUANCE_FEE: f64 = 250.0;
+pub const CONTINUANCE_POSTING: &str = "Firm appeal continuance";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ContinuanceRefusal {
+    NoUnanswered,
+    Expired,
+    AlreadyContinued,
+    InvalidDeadline,
+    InsufficientFunds,
+}
+
+/// A real appeal is filed on the five-month cycle. Derive its filing tick from
+/// the open response deadline, accounting for the single statutory extension.
+fn filed(until: u64, continued: bool, tick: u64) -> bool {
+    let term = ANSWER_TICKS + if continued { CONTINUANCE_TICKS } else { 0 };
+    until <= prism_domain::js_math::MAX_SAFE_INTEGER as u64
+        && until
+            .checked_sub(term)
+            .is_some_and(|at| at > 0 && at <= tick && at.is_multiple_of(TICKS_PER_APPEAL))
+}
 /// How long the mayor has to do what was promised.
 pub const PROMISE_TICKS: u64 = 300;
 const TICKS_PER_MONTH: u64 = 50;
@@ -83,13 +106,14 @@ impl Appeals {
             let longest = if it.is_promised {
                 (tick + PROMISE_TICKS).next_multiple_of(TICKS_PER_MONTH)
             } else {
-                tick + ANSWER_TICKS
+                tick + ANSWER_TICKS + if it.continued { CONTINUANCE_TICKS } else { 0 }
             };
             (FEWEST_FIRMS..=MOST_FIRMS).contains(&it.firms)
                 && (0.0..=1.0).contains(&it.target)
                 && it.until > tick
                 && it.until <= longest
                 && it.until.is_multiple_of(TICKS_PER_MONTH)
+                && (!it.continued || (!it.is_promised && filed(it.until, true, tick)))
         };
         let was_possible = |it: &Answer| {
             let can_envy = it.ending == Ending::Kept && is_tax(it.wish);
@@ -144,10 +168,42 @@ impl Appeals {
             .ok_or(NothingToAnswer)
     }
 
+    /// Preview the only valid response continuance. Nothing changes until the
+    /// City has paid the charge from the Treasury.
+    pub(crate) fn continuance_quote(&self, tick: u64) -> Result<Appeal, ContinuanceRefusal> {
+        let appeal = self
+            .unanswered()
+            .map_err(|_| ContinuanceRefusal::NoUnanswered)?;
+        if tick >= appeal.until {
+            return Err(ContinuanceRefusal::Expired);
+        }
+        if appeal.continued {
+            return Err(ContinuanceRefusal::AlreadyContinued);
+        }
+        if !filed(appeal.until, false, tick) {
+            return Err(ContinuanceRefusal::InvalidDeadline);
+        }
+        let until = appeal
+            .until
+            .checked_add(CONTINUANCE_TICKS)
+            .filter(|&until| until <= prism_domain::js_math::MAX_SAFE_INTEGER as u64)
+            .ok_or(ContinuanceRefusal::InvalidDeadline)?;
+        Ok(Appeal {
+            until,
+            continued: true,
+            ..appeal
+        })
+    }
+
+    pub(crate) fn record_continuance(&mut self, paid: Appeal) {
+        self.0.open = Some(paid);
+    }
+
     pub(crate) fn promise(&mut self, tick: u64) -> Result<Appeal, NothingToAnswer> {
         let promised = Appeal {
             until: (tick + PROMISE_TICKS).next_multiple_of(TICKS_PER_MONTH),
             is_promised: true,
+            continued: false,
             ..self.unanswered()?
         };
         self.0.open = Some(promised);
@@ -221,6 +277,7 @@ impl Appeals {
             target: fine + (of(burdens, wish) - fine) * accepted,
             until: tick + ANSWER_TICKS,
             is_promised: false,
+            continued: false,
         })
     }
 }
@@ -239,6 +296,34 @@ mod tests {
         let mut appeals = Appeals::default();
         review(&mut appeals, 250, burdens);
         appeals
+    }
+
+    #[test]
+    fn continuance_is_one_month_and_never_after_the_response_deadline() {
+        let mut appeals = asked(HIGH_TAX);
+        let before = appeals.clone();
+        assert_eq!(
+            appeals.continuance_quote(350),
+            Err(ContinuanceRefusal::Expired)
+        );
+        assert_eq!(appeals, before);
+        let continued = appeals.continuance_quote(349).unwrap();
+        assert_eq!(continued.until, 400);
+        assert!(continued.continued);
+        appeals.record_continuance(continued);
+        assert_eq!(
+            appeals.continuance_quote(349),
+            Err(ContinuanceRefusal::AlreadyContinued)
+        );
+        let saved = appeals.saved();
+        assert_eq!(Appeals::load(saved, 349), Ok(appeals.clone()));
+        let promised = appeals.promise(349).unwrap();
+        assert!(!promised.continued);
+        assert_eq!(promised.until, 650);
+        assert_eq!(
+            appeals.continuance_quote(350),
+            Err(ContinuanceRefusal::NoUnanswered)
+        );
     }
 
     #[test]

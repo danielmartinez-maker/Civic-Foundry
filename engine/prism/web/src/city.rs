@@ -430,6 +430,20 @@ impl App {
         self.show_books();
     }
 
+    fn continue_firm_appeal(&mut self) {
+        let result = self.city.continue_appeal();
+        if result.is_ok() {
+            self.edited();
+            self.show_panel();
+            self.show_books();
+        }
+        self.tell(
+            result
+                .map(|appeal| format!("Continuance paid. Answer by tick {}.", appeal.until))
+                .map_err(appeals::continuance_refusal),
+        );
+    }
+
     fn answer_firms(&mut self, is_promise: bool) {
         let result = if is_promise {
             let result = self.city.promise_appeal();
@@ -597,6 +611,7 @@ impl App {
             "decline-petition" => self.answer_petition(false),
             "promise-appeal" => self.answer_firms(true),
             "decline-appeal" => self.answer_firms(false),
+            "continue-appeal" => self.continue_firm_appeal(),
             "talk-with-protesters" => self.answer_protest(true),
             "clear-protest" => self.answer_protest(false),
             _ => return false,

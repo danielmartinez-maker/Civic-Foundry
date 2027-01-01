@@ -79,6 +79,8 @@ From `engine/prism`, run `cargo test -p prism-game --lib landfill_guidance`. Che
 
 ## Browser smokes
 
+`python tests/smoke/rust_appeal_continuance_smoke.py` validates the paid $250 deadline extension, unchanged refusal, actual undo/redo, reload and expiry at two viewport sizes.
+
 Run `python tests/smoke/rust_council_bond_vote_smoke.py` against the built game. It verifies an actual council motion, recorded poll, binding borrowing authorization, no debt or cash movement, reload and refusal of a second motion at both viewport sizes.
 
 Run `python tests/smoke/rust_road_appropriation_smoke.py` against the built game. Both viewport sizes adopt a road budget, verify the actual Treasury charge, refuse an over-budget build without changing the save, then reload and confirm the next month's allowance.
