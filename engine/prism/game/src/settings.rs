@@ -11,7 +11,7 @@ use prism_city::reconstruction::First;
 use prism_city::rent_assistance::Help;
 use prism_city::rent_limit::Rise;
 use prism_city::subsidies::Support as Subsidy;
-use prism_domain::advertising::Reach;
+use prism_domain::advertising::{Audience, Reach};
 use prism_domain::community::Support;
 use prism_domain::culture::Funding;
 use prism_domain::economy::{DispatchOrdering, ReceivingWindow, Sector, WarehouseAdmission};
@@ -416,6 +416,9 @@ pub const SETTINGS: &[Setting] = &[
         "none" = Reach::None, "The city no longer advertises.";
         "region" = Reach::Region, "The city advertises in the region.";
         "country" = Reach::Country, "The city advertises in the whole country.";),
+    setting!("advertising-audience", "Whom to advertise to", |city| city.advertising().audience(), City::address_advertising,
+        "visitors" = Audience::Visitors, "The city advertises to visitors. They have heard nothing of it yet.";
+        "residents" = Audience::Residents, "The city advertises to people who look for a home. They have heard nothing of it yet.";),
     setting!("room-limit", "Rooms of hotels", |city| city.hotels().room_limit(),
         |city, limit| or(city.limit_rooms(limit), "Limit on rooms rejected"),
         "100" = 100; "75" = 75; "50" = 50;

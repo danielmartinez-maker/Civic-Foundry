@@ -6,7 +6,7 @@
 //! be one of them.
 
 use crate::Invalid;
-use prism_domain::advertising::Reach;
+use prism_domain::advertising::{Audience, Reach};
 use prism_domain::appeals::SavedAppeal as Appeal;
 use prism_domain::cadastre::resurvey::SurveyRefusal;
 use prism_domain::community::Support;
@@ -214,6 +214,7 @@ edits! {
     AcceptRescue accept_rescue do_accept_rescue() -> Result<f64, RescueRefusal>;
     AddBattery add_battery do_add_battery(cell: usize) -> Result<(), BatteryRefusal>;
     AdmitFraud admit_fraud do_admit_fraud() -> Result<f64, NothingToSay>;
+    AddressAdvertising address_advertising do_address_advertising(audience: Audience) -> ();
     Advertise advertise do_advertise(reach: Reach) -> ();
     ApplyRentCovenant apply_rent_covenant do_apply_rent_covenant(cell: usize, identity: u64, gross_cents: i64, first_bill: u64, months: u8) -> Result<(), crate::rent_limit::CovenantRefusal>;
     AssistRenters assist_renters do_assist_renters(help: Help) -> ();

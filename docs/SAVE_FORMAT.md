@@ -222,7 +222,7 @@ An optional `reconstruction.siteOrders` lists pairs of building identifier and a
 
 <a id="advertising"></a>
 
-**Advertising.** `advertising` has where the city advertises, `reach` (`region` or `country`; absent for nowhere), and the share of people outside who have `heard` of it, 0 or from 0.001 to 1. Other numbers, or a field that says nothing, make a save invalid. See [Advertising](IDN03_ADVERTISING.md).
+**Advertising.** `advertising` has where the city advertises, `reach` (`region` or `country`; absent for nowhere), and the share of people outside who have `heard` of it, 0 or from 0.001 to 1. `audience` is `residents` if it is for people who look for a home, and absent if it is for visitors. Other numbers, or a field that says nothing, make a save invalid. See [Advertising](IDN03_ADVERTISING.md).
 
 <a id="parking-spaces"></a>
 

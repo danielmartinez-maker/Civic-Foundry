@@ -2110,11 +2110,11 @@ impl City {
     }
 
     /// How many people want to come in a month, if there are homes for `free` more.
-    fn coming_people(&self, attractiveness: f64, free: f64) -> i64 {
+    pub(crate) fn coming_people(&self, attractiveness: f64, free: f64) -> i64 {
         let jobs = self.economy.employment();
         let open_jobs = jobs.total_jobs.saturating_sub(jobs.employed) as f64;
         let luck = luck(self.households.seed, 0, self.tick, Event::Arrival);
-        life::newcomers(attractiveness, free, open_jobs, luck)
+        life::newcomers(attractiveness, free, open_jobs, self.more_newcomers(), luck)
     }
 
     pub fn schooling(&self) -> &Schooling {

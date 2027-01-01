@@ -3026,6 +3026,12 @@ def check_advertising() -> None:
         advertising.select_option("country")
         expect(page.locator("#notification")).to_contain_text("advertises in the whole country")
         assert game.save()["advertising"] == {"reach": "country", "heard": 0}
+        audience = page.get_by_test_id("advertising-audience")
+        audience.select_option("residents")
+        expect(status).to_contain_text("more new residents in the end")
+        assert game.save()["advertising"]["audience"] == "residents"
+        audience.select_option("visitors")
+        assert "audience" not in game.save()["advertising"]
         game.step(50)
         expect(status).to_contain_text("8% of the people outside have heard of it")
         save = game.save()

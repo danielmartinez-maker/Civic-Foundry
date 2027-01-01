@@ -219,7 +219,7 @@ What is there now, besides land, zones, streets, transit, services, utilities an
 - Zones: **policy areas** — draw areas with taxes, budgets for services, building sizes and traffic rules of their own, or watch their traffic closely in a large city. See [Policy areas](docs/GAM02_POLICY_AREAS.md).
 - Water: **pipes, sewers and dirty ground** — pipes carry only so much, and sewage that overflows makes the ground dirty and runs into rivers. See [Pipes, sewers and dirty ground](docs/UTL11_PIPES.md).
 - Land: **noise, neighbors and sales nearby** — loud streets and abandoned buildings make land cheaper, and it follows what people paid for homes. See [Noise, neighbors and sales nearby](docs/URB06_SURROUNDINGS.md).
-- Visitors: **advertising for the city** — people outside hear what the city is known for, and more of them come. See [Advertising](docs/IDN03_ADVERTISING.md).
+- Visitors: **advertising for the city** — people outside hear what the city is known for, and more of them come, to visit or to live here. See [Advertising](docs/IDN03_ADVERTISING.md).
 - Region: **bargaining over grants** — ask for more money and do more for it, or take more time and get less. See [Bargaining](docs/POL07_BARGAINING.md).
 - Visitors: **crowds** — too many guests for the size of the city bother those who live near hotels, and the city can limit the rooms. See [Crowds](docs/TOU05_CROWDS.md).
 - Building: **deadlines for permits** — the city decides about private projects in half of the time and pays extra staff. See [Deadlines](docs/LAW06_DEADLINES.md).

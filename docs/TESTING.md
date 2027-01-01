@@ -88,6 +88,8 @@ For the firm stock outlook, run `cargo test -p prism-game --test inventory_outlo
 
 `cargo test -p prism-city --lib chronicle` checks what the [chronicle](HIS04_CHRONICLE.md) tells, the limits of the notes that players write, and saves. `check_chronicle` of the play smoke writes a note in the browser and takes it out.
 
+`cargo test -p prism-city --lib advertising` checks [advertising](IDN03_ADVERTISING.md): who has heard of the city, how many more visitors or new residents want to come, and saves. `check_advertising` of the play smoke chooses both in the browser.
+
 `cargo test -p prism-game --lib sound` checks what can be [heard](AUD01_CITY_SOUNDS.md) and how captions say it. `check_sounds` and `check_sound_captions` of the play smoke use both in a browser.
 
 `cargo test -p prism-city --lib profit_tax` checks who pays the [profit tax](ECO04_PROFIT_TAX.md), how losses lower it, that firms keep their losses in saves, and that they lose them when the rule ends. `check_profit_tax` of the play smoke sets all of its choices.

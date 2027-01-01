@@ -4,6 +4,7 @@ use prism_domain::buildings::LotBuildingStatus;
 use prism_world::js_math::clamp01;
 
 use super::{City, PlaceRefusal};
+use crate::advertising::Audience;
 use crate::heritage::SIGHTS_EACH;
 use crate::homes::Address;
 use crate::hotels::{
@@ -85,7 +86,7 @@ impl City {
                     .least(),
             ) * clamp01(self.person_accessibility()),
             room_tax: self.hotels.room_tax(),
-            advertised: self.advertised(self.advertising.heard()),
+            advertised: self.advertised(self.advertising.heard_by(Audience::Visitors)),
             season: self.visitor_season_factor(season_at(self.tick), self.winter_market),
         }
     }

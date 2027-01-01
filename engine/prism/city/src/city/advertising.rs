@@ -1,7 +1,7 @@
 //! Advertising for a city and what comes of it.
 
 use super::City;
-use crate::advertising::{Advertising, Reach, gain};
+use crate::advertising::{Advertising, Audience, Reach, gain};
 
 impl City {
     pub fn advertising(&self) -> &Advertising {
@@ -13,12 +13,22 @@ impl City {
         self.advertising.advertise(reach);
     }
 
+    /// Advertises to them from now on.
+    pub(super) fn do_address_advertising(&mut self, audience: Audience) {
+        self.advertising.address(audience);
+    }
+
+    /// How many more people want to live here because of advertising, as a share.
+    pub(super) fn more_newcomers(&self) -> f64 {
+        self.advertised(self.advertising.heard_by(Audience::Residents))
+    }
+
     /// How well the city knows its best trade, from 0 to 1.
     fn fame(&self) -> f64 {
         self.specialties.known().first().map_or(0.0, |it| it.1)
     }
 
-    /// How many more visitors want to come, as a share, if so many have heard of the city.
+    /// How many more people want to come, as a share, if so many have heard of the city.
     pub fn advertised(&self, heard: f64) -> f64 {
         gain(heard, self.fame())
     }
@@ -72,6 +82,35 @@ mod tests {
     }
 
     #[test]
+    fn those_who_look_for_a_home_come_instead_of_visitors() {
+        let mut city = City::living().ok().unwrap();
+        pass(&mut city, 40);
+        city.advertise(Reach::Country);
+        city.address_advertising(Audience::Residents);
+        // How many want to come, over many months.
+        let coming = |city: &City| {
+            let mut city = city.clone();
+            let months = (0..2_000).map(|month| {
+                city.tick = month * 50;
+                city.coming_people(1.0, 500.0)
+            });
+            months.sum::<i64>() as f64
+        };
+        let before = coming(&city);
+        for _ in 0..60 {
+            city.settle_advertising();
+        }
+        assert_eq!(city.interest().advertised, 0.0);
+        let gain = city.more_newcomers();
+        assert!(gain > 0.05, "{gain}");
+        assert!((coming(&city) / before - 1.0 - gain).abs() < 0.01);
+        // Nobody comes if there is no home.
+        assert_eq!(city.coming_people(1.0, 0.0), 0);
+        city.address_advertising(Audience::Visitors);
+        assert_eq!(city.more_newcomers(), 0.0);
+    }
+
+    #[test]
     fn a_loaded_city_goes_on_in_the_same_way() {
         let mut city = City::living().ok().unwrap();
         assert!(
@@ -80,6 +119,7 @@ mod tests {
                 .contains("\"advertising\"")
         );
         city.advertise(Reach::Region);
+        city.address_advertising(Audience::Residents);
         pass(&mut city, 130);
         let mut loaded = City::load(&save(&city)).unwrap();
         assert_eq!(loaded.advertising(), city.advertising());

@@ -1,6 +1,6 @@
 //! Plays a city at random, but always in the same way for the same seed.
 
-use prism_city::advertising::REACHES;
+use prism_city::advertising::{Audience, REACHES};
 use prism_city::areas::{AreaRules, FUNDING_STEPS, Limit, TAX_STEPS};
 use prism_city::bonds::TERMS;
 use prism_city::city::City;
@@ -545,6 +545,10 @@ fn run_laboratory(city: &mut City, _: &mut SeededRandom, _: usize) -> Outcome {
 fn advertise(city: &mut City, random: &mut SeededRandom, _: usize) -> Outcome {
     let reach = pick(random, &REACHES).ok_or("no reach")?;
     city.advertise(reach);
+    if random.next_below(3) == 0 {
+        let audience = pick(random, &[Audience::Visitors, Audience::Residents]);
+        city.address_advertising(audience.unwrap_or_default());
+    }
     Ok(())
 }
 
